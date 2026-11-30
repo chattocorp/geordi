@@ -2,4 +2,4 @@
 type: feature
 ---
 
-You can group the sidebar by repository again. Your top-level workspaces are listed under their repositories, and each keeps its child workspaces under it. Folders are hidden in this view. Switch with the new button beside the filters.
+Workspaces you haven't put in a folder are now grouped by repository at the top of the sidebar, above your folders. Each one keeps the workspaces under it, even ones in other repositories. You can still drag workspaces anywhere: into folders, or under another workspace from any repository.

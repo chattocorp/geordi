@@ -5,7 +5,7 @@ import {
 	nested,
 	nextUnread,
 	outlineRows,
-	repositoryGroups,
+	sidebarRows,
 	stepThrough,
 	unfolded,
 	isInactive,
@@ -373,7 +373,7 @@ describe('zooming', () => {
 	});
 });
 
-describe('repositoryGroups', () => {
+describe('sidebarRows', () => {
 	const item = (id: string, parentId: string | null = null, workspace = true) => ({
 		id,
 		parentId,
@@ -382,46 +382,54 @@ describe('repositoryGroups', () => {
 		done: false,
 		workspace
 	});
-	// a folder holding a lead in geordi, whose child works in sample; a project; and more
+	// a folder with a workspace in it; a lead filed nowhere, whose child works in sample; a project
 	const items = [
 		item('folder', null, false),
-		item('lead', 'folder'),
+		item('filed', 'folder'),
+		item('lead'),
 		item('child', 'lead'),
-		item('loose', 'folder'),
+		item('loose'),
 		item('project'),
-		item('archived'),
 		item('other')
 	];
 	const workspaces = [
-		{ id: 'lead', repoId: 'geordi', parentId: null },
-		{ id: 'child', repoId: 'sample', parentId: 'lead' },
-		{ id: 'loose', repoId: 'sample', parentId: null },
-		{ id: 'project', repoId: null, parentId: null },
-		{ id: 'other', repoId: 'geordi', parentId: null }
+		{ id: 'filed', repoId: 'geordi' },
+		{ id: 'lead', repoId: 'geordi' },
+		{ id: 'child', repoId: 'sample' },
+		{ id: 'loose', repoId: 'sample' },
+		{ id: 'project', repoId: null },
+		{ id: 'other', repoId: 'geordi' }
 	];
-	const groups = (options: Parameters<typeof outlineRows>[2] = {}) =>
-		repositoryGroups(
-			items,
-			workspaces,
-			[
-				{ id: 'sample', name: 'sample-project' },
-				{ id: 'geordi', name: 'Geordi' }
-			],
-			options
-		).map(({ repoId, rows }) => [
-			repoId,
-			rows.map(({ workspace, depth }) => `${workspace.id}@${depth}`)
-		]);
+	const repos = [
+		{ id: 'sample', name: 'sample-project' },
+		{ id: 'geordi', name: 'Geordi' }
+	];
+	const rowsOf = (rows: { workspace: { id: string }; depth: number }[]) =>
+		rows.map(({ workspace, depth }) => `${workspace.id}@${depth}`);
+	const shown = (options: Parameters<typeof sidebarRows>[3] = {}) => {
+		const { groups, rows } = sidebarRows(items, workspaces, repos, options);
+		return {
+			groups: groups.map(({ repoId, rows }) => [repoId, rowsOf(rows)]),
+			rows: rowsOf(rows)
+		};
+	};
 
-	it('groups the workspaces that report to no one by repository, with what is under them', () => {
-		expect(groups()).toEqual([
-			[null, ['project@0']],
-			['geordi', ['lead@0', 'child@1', 'other@0']],
-			['sample', ['loose@0']]
-		]);
+	it('groups what is in no folder by repository, by name, above the folders', () => {
+		expect(shown()).toEqual({
+			groups: [
+				[null, ['project@0']],
+				['geordi', ['lead@0', 'child@1', 'other@0']],
+				['sample', ['loose@0']]
+			],
+			rows: ['folder@0', 'filed@1']
+		});
 	});
 
 	it('folds what is under a workspace', () => {
-		expect(groups({ folded: ['lead'] })[1]).toEqual(['geordi', ['lead@0', 'other@0']]);
+		expect(shown({ folded: ['lead'] }).groups[1]).toEqual(['geordi', ['lead@0', 'other@0']]);
+	});
+
+	it('shows only what is under the item zoomed into, ungrouped', () => {
+		expect(shown({ zoom: 'folder' })).toEqual({ groups: [], rows: ['filed@0'] });
 	});
 });

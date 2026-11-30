@@ -65,7 +65,6 @@ const everywhere = (at: Partial<Everywhere> = {}): Everywhere =>
 			sidebarOpen: true,
 			wide: true,
 			activeOnly: true,
-			grouped: false,
 			focus: null,
 			theme: 'system',
 			sections: [],

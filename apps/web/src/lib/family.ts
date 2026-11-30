@@ -322,32 +322,32 @@ export function zoomTrail<T extends OutlineEntry>(items: T[], zoom: string | nul
 	return lineOf(new Map(items.map((item) => [item.id, item])), zoom).reverse();
 }
 
-/** What the grouped sidebar needs to know of a workspace in use: also who it reports to. */
-type Grouped = Shown & { parentId: string | null };
+/** A list of the sidebar's rows, top to bottom: as `outlineRows` gives them. */
+type Rows<T extends OutlineEntry> = ReturnType<typeof outlineRows<T>>;
 
 /**
- * The sidebar grouped by repository (FDR-019): no folders, and each workspace that reports to
- * no one, with what is under it, under its repository's heading. A tree stays whole, so a
- * child in another repository stays under its parent. Groups come in alphabetical order of their
- * repositories' names, projects (`repoId: null`) first; within one, workspaces keep their order in the outline.
- * What shows is as `outlineRows` says, but for zooming, which is the outline's.
+ * What the sidebar shows (FDR-019): at the top, the workspaces filed in no folder, each with
+ * what is under it, under their repository's heading (`groups`, projects first, then the
+ * repositories by name; within one, in their order in the outline); below them, the folders
+ * with what is in them (`rows`). A tree stays whole, so a child in another repository stays
+ * under its parent. Zoomed into an item (`zoom`), only what is under it, ungrouped.
  */
-export function repositoryGroups<T extends OutlineEntry>(
+export function sidebarRows<T extends OutlineEntry>(
 	items: T[],
-	workspaces: Grouped[],
+	workspaces: Shown[],
 	repos: { id: string; name: string }[],
-	options: Parameters<typeof outlineRows>[2] = {}
-): { repoId: string | null; rows: ReturnType<typeof outlineRows<T>> }[] {
-	const byId = new Map(workspaces.map((workspace) => [workspace.id, workspace]));
-	const entries = items.flatMap((item) => {
-		const workspace = item.workspace && byId.get(item.id);
-		return workspace ? [{ ...item, parentId: workspace.parentId }] : [];
-	});
-	const groups = new Map<string | null, ReturnType<typeof outlineRows<T>>>();
-	let group: ReturnType<typeof outlineRows<T>> = [];
-	for (const row of outlineRows(entries, workspaces, options)) {
+	{ zoom = null, ...options }: Parameters<typeof outlineRows>[2] & { zoom?: string | null } = {}
+): { groups: { repoId: string | null; rows: Rows<T> }[]; rows: Rows<T> } {
+	if (zoom && items.some(({ id }) => id === zoom))
+		return { groups: [], rows: outlineRows(zoomedInto(items, zoom), workspaces, options) };
+	const byId = new Map(items.map((item) => [item.id, item]));
+	const loose = (item: T) => !!lineOf(byId, item.id).at(-1)?.workspace;
+	const repoOf = new Map(workspaces.map((workspace) => [workspace.id, workspace.repoId]));
+	const groups = new Map<string | null, Rows<T>>();
+	let group: Rows<T> = [];
+	for (const row of outlineRows(items.filter(loose), workspaces, options)) {
 		if (row.depth === 0) {
-			const repoId = byId.get(row.workspace.id)?.repoId ?? null;
+			const repoId = repoOf.get(row.workspace.id) ?? null;
 			group = groups.get(repoId) ?? [];
 			groups.set(repoId, group);
 		}
@@ -356,11 +356,18 @@ export function repositoryGroups<T extends OutlineEntry>(
 	const names = new Map(repos.map((repo) => [repo.id, repo.name]));
 	// projects have no name: they come first
 	const name = (repoId: string | null) => (repoId === null ? '' : (names.get(repoId) ?? repoId));
-	return [...groups]
-		.map(([repoId, rows]) => ({ repoId, rows }))
-		.sort((a, b) =>
-			name(a.repoId).localeCompare(name(b.repoId), undefined, { sensitivity: 'base' })
-		);
+	return {
+		groups: [...groups]
+			.map(([repoId, rows]) => ({ repoId, rows }))
+			.sort((a, b) =>
+				name(a.repoId).localeCompare(name(b.repoId), undefined, { sensitivity: 'base' })
+			),
+		rows: outlineRows(
+			items.filter((item) => !loose(item)),
+			workspaces,
+			options
+		)
+	};
 }
 
 /** What a repository's group is folded away by, in the list of what is folded. */

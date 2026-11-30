@@ -14,6 +14,12 @@
 		/** Lit up: a drop would put the dragged item under it. */
 		target: boolean;
 	};
+
+	/**
+	 * The item being dragged to another place (FDR-016, FDR-019): one for every outline on
+	 * screen, so that it can be dropped in another (the sidebar's repositories, its folders).
+	 */
+	const drag = $state<{ entry: Entry | null }>({ entry: null });
 </script>
 
 <script lang="ts">
@@ -48,7 +54,8 @@
 		back,
 		onzoom,
 		zoomable = () => true,
-		editable = true,
+		newFolder = true,
+		topLevel = () => true,
 		indented = false
 	}: {
 		rows: Row[];
@@ -76,8 +83,10 @@
 		onzoom?: (id: string | null) => void;
 		/** Whether an entry can be zoomed into. */
 		zoomable?: (entry: Entry) => boolean;
-		/** Whether its items can be written, added and dragged; else it only shows them (grouped by repository). */
-		editable?: boolean;
+		/** Whether its last line starts a new folder (FDR-019). */
+		newFolder?: boolean;
+		/** Whether the item being dragged may be dropped here at the top, under nothing. */
+		topLevel?: (dragged: Entry) => boolean;
 		/** Whether its rows sit one level in from where it starts: under a heading, as a repository's. */
 		indented?: boolean;
 	} = $props();
@@ -110,12 +119,15 @@
 	const motion = () => ({ duration: prefersReducedMotion.current ? 0 : MOTION, easing: cubicOut });
 
 	/**
-	 * The item being dragged to another place (FDR-016, FDR-019), and where it would go: above
-	 * a row, onto it (under that item) or below it, or below the last row. What is under it goes
-	 * along; the workspaces among that report to the workspace of the nearest item above them.
+	 * Where the item being dragged (`drag`) would go: above a row, onto it (under that item) or
+	 * below it, or below the last row. What is under it goes along; the workspaces among that
+	 * report to the workspace of the nearest item above them.
 	 */
-	let dragged = $state<Entry | null>(null);
 	let dropAt = $state<ReturnType<typeof dropTarget<Entry>>>(undefined);
+	// a drag that ended anywhere, in this list or another, drops nothing here
+	$effect(() => {
+		if (!drag.entry) dropAt = undefined;
+	});
 
 	/**
 	 * How deep the pointer is in the list: one level for each indent from its left edge.
@@ -138,6 +150,7 @@
 	 * one place, from either side.
 	 */
 	function overList(event: DragEvent & { currentTarget: HTMLElement }) {
+		const dragged = drag.entry;
 		if (!dragged) return;
 		const shown = [...event.currentTarget.querySelectorAll<HTMLElement>(':scope > li[data-row]')];
 		if (!shown.length) return;
@@ -156,7 +169,7 @@
 						: { onto: index };
 		}
 		event.preventDefault();
-		const target = dropTarget(rows, dragged, place, true);
+		const target = dropTarget(rows, dragged, place, topLevel(dragged));
 		// a folder stays out from under a workspace's row
 		dropAt =
 			target && !dragged.workspace && target.reparents && isWorkspace(target.parentId)
@@ -167,10 +180,10 @@
 
 	function drop(event: DragEvent) {
 		event.preventDefault();
-		if (dragged && dropAt) {
+		if (drag.entry && dropAt) {
 			const { before, parentId, reparents } = dropAt;
 			void moveItem({
-				itemId: dragged.id,
+				itemId: drag.entry.id,
 				before,
 				...(reparents && { parentId: parentId ?? root })
 			});
@@ -179,7 +192,7 @@
 	}
 
 	function endDrag() {
-		dragged = null;
+		drag.entry = null;
 		dropAt = undefined;
 	}
 
@@ -411,10 +424,10 @@
 {/if}
 <!-- a row folds what is under it from its sign -->
 <ul
-	class={['space-y-px', editable && 'pb-4']}
+	class={['space-y-px', newFolder && 'pb-4']}
 	bind:this={list}
-	ondragover={editable ? overList : undefined}
-	ondrop={editable ? drop : undefined}
+	ondragover={overList}
+	ondrop={drop}
 	ondragleave={(event) => {
 		if (!event.currentTarget.contains(event.relatedTarget as Node | null)) dropAt = undefined;
 	}}
@@ -454,10 +467,10 @@
 							}) ?? [])
 						: itemMenu(entry, index)
 			)}
-			draggable={editable && canDrag}
+			draggable={canDrag}
 			onkeydown={(event) => rowKeys(event, index)}
 			ondragstart={(event) => {
-				dragged = entry;
+				drag.entry = entry;
 				event.dataTransfer?.setData('text/plain', entry.text);
 				if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
 			}}
@@ -479,7 +492,7 @@
 					under,
 					fold,
 					isFolded,
-					dragging: dragged?.id === entry.id,
+					dragging: drag.entry?.id === entry.id,
 					target: dropping === 'onto'
 				})}
 			{:else}
@@ -490,7 +503,7 @@
 					note={archived ? undefined : entry.note}
 					{truncate}
 					href={archived ? resolve('/workspaces/[id]', { id: entry.id }) : undefined}
-					dragging={dragged?.id === entry.id}
+					dragging={drag.entry?.id === entry.id}
 					highlighted={dropping === 'onto'}
 					{fold}
 					onsave={(text) => editItem({ itemId: entry.id, text })}
@@ -501,7 +514,7 @@
 		</li>
 	{/each}
 	<!-- the outline's last line: where something new is written (FDR-019) -->
-	{#if editable}<li>
+	{#if newFolder}<li>
 			<button
 				type="button"
 				class="item w-full gap-1 px-1 text-base text-faint"

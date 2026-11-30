@@ -19,14 +19,7 @@
 	import AddRepository from '#lib/components/AddRepository.svelte';
 	import { theme } from '#lib/theme.svelte.ts';
 	import { daemon } from '#lib/daemon.svelte.ts';
-	import {
-		groupKey,
-		nextUnread,
-		outlineRows,
-		repositoryGroups,
-		stepThrough,
-		zoomedInto
-	} from '#lib/family.ts';
+	import { groupKey, nextUnread, sidebarRows, stepThrough } from '#lib/family.ts';
 	import { zoomInHistory } from '#lib/zoom.svelte.ts';
 	import { pressed } from '@geordi/ui/keys';
 	import { ask, badge, isLooking, seen, unread, watch } from '#lib/notifications.svelte.ts';
@@ -111,26 +104,25 @@
 
 	/** Whether the sidebar shows only the active workspaces, leaving out the inactive ones. */
 	const activeOnly = persisted('geordi:active-only', true);
-	/** Whether the sidebar groups workspaces by repository, instead of showing the outline. */
-	const grouped = persisted('geordi:by-repository', false);
 
 	/** Goes to the workspace above (-1) or below (1) the one on screen, as the sidebar lists them. */
 	function stepWorkspace(step: 1 | -1 | 'unread') {
 		const all = nav.current;
 		if (!all) return;
 		// the workspaces, as the sidebar shows them (FDR-019)
-		const options = {
+		const { groups, rows } = sidebarRows(all.items, all.workspaces, all.repos, {
 			activeOnly: activeOnly.current,
 			focus: focus.current,
 			folded: folded.current,
-			viewed
-		};
-		const rows = grouped.current
-			? repositoryGroups(all.items, all.workspaces, all.repos, options).flatMap(
-					({ repoId, rows }) => (folded.current.includes(groupKey(repoId)) ? [] : rows)
-				)
-			: outlineRows(zoomedInto(all.items, zoom.current), all.workspaces, options);
-		const order = rows.flatMap(({ workspace: entry }) =>
+			viewed,
+			zoom: zoom.current
+		});
+		const order = [
+			...groups.flatMap(({ repoId, rows }) =>
+				folded.current.includes(groupKey(repoId)) ? [] : rows
+			),
+			...rows
+		].flatMap(({ workspace: entry }) =>
 			entry.workspace && !entry.done && (step === 'unread' || !entry.project) ? [entry] : []
 		);
 		const to =
@@ -181,7 +173,6 @@
 			sidebarOpen: sidebar.current.open,
 			wide: (innerWidth.current ?? 0) >= 768,
 			activeOnly: activeOnly.current,
-			grouped: grouped.current,
 			focus: focus.current,
 			theme: theme.current,
 			sections,
@@ -198,7 +189,6 @@
 				repositoryPickerOpen = true;
 			},
 			toggleActiveOnly: () => (activeOnly.current = !activeOnly.current),
-			toggleGrouped: () => (grouped.current = !grouped.current),
 			setFocus: (repo) => {
 				focus.current = repo;
 				// showing a repository alone is only seen in the sidebar
@@ -297,7 +287,6 @@
 					{zoom}
 					{focus}
 					bind:activeOnly={() => activeOnly.current, (value) => (activeOnly.current = value)}
-					bind:grouped={() => grouped.current, (value) => (grouped.current = value)}
 					bind:repositoryPickerOpen
 				/>
 			</div>

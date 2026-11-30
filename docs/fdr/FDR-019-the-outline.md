@@ -37,16 +37,16 @@ For a while a workspace had todos too: items under its own, which the person and
 - Work in use is never hidden: a workspace in use, and what is above it, shows even with "Show only what is active" and under archived ones.
 - The workspace's repository shows as the item's icon. The repository filter stays.
 
-### Grouped by repository
+### Workspaces in no folder, by repository
 
-- A button beside the sidebar's filters (and the command palette) swaps the outline for the workspaces grouped by repository (decision 12). This browser remembers the choice.
-- Each workspace that reports to no one is listed under its repository's heading, with everything under it, in its order in the outline. A child in another repository stays under its parent. Projects come first, then the repositories by name.
-- Folders don't show, and nothing can be written, dragged or zoomed into. A heading folds its repository away and starts a new workspace in it. Moving a workspace (Cmd-Shift-M) still files it in the outline.
-- The filters, folding, and the previous and next workspace go by what this view shows.
+- At the top of the sidebar, the workspaces filed in no folder are grouped under their repository's heading (decision 12), each with its whole tree, in their order in the outline. A child in another repository stays under its parent. Projects come first, then the repositories by name. The folders follow below.
+- A heading folds its repository away and starts a new workspace in it.
+- Dragging works across all of it. A workspace dropped on another, in any repository's group, goes under it. One dropped in a folder is filed there. One dropped at the top level of its own repository's group, or between folders, is in no folder again.
+- Zoomed into an item, only what is under it shows, without headings.
 
 ### New workspaces
 
-- A workspace the person starts on no item (from New workspace) is put at the top of the outline, first. From there it is filed: dragged, or moved with the keys, to where it belongs. What an agent starts is under that agent.
+- A workspace the person starts on no item (from New workspace) is put at the top of the outline, first, under its repository's heading. From there it is filed: dragged, or moved with the keys, to where it belongs. What an agent starts is under that agent.
 - In a workspace, Cmd-Shift-M (Ctrl-Shift-M) asks where to move it: a list of the outline's items to search, with the way down to each beside it, and the top of the outline. It goes under the one chosen, as its last, and that item unfolds. The same is in the command palette ("Move this workspace under…").
 
 ### Zooming
@@ -102,11 +102,11 @@ For a while a workspace had todos too: items under its own, which the person and
 **Why:** Decided on 2026-11-28, to make room for something else in its place. The checklist had not proven itself: agents kept it only when asked (in tests on 2026-11-27, neither instructions nor a note with the first message made them write a plan unasked), and it cost a window, five tools and a paragraph of instructions with every turn. Folders, and moving workspaces among them, stay as they are.
 **Tradeoff:** Nothing to steer an agent with but a message, and a lead can no longer hand a written step to a child or group its children under a heading. What was written as todos stays in the event log, unseen.
 
-### 12. Grouping by repository, as a view of the outline
+### 12. Unfiled workspaces by repository
 
-**Decision:** The sidebar can show the workspaces grouped by repository instead of the outline. Only workspaces that report to no one are grouped. Each brings its whole tree along, and folders are left out. The view is read-only.
-**Why:** Some people find their work by repository, not by folder. Keeping trees whole keeps FDR-016's rule that a tree is one piece of work. Keeping the view read-only means the outline stays the one place where work is arranged.
-**Tradeoff:** It is a choice in a product that avoids them. Folders are invisible while grouped. A child in another repository is listed under its parent's repository.
+**Decision:** The workspaces in no folder are grouped by repository above the folders, in the one sidebar there is. For a while there was a separate grouped view, behind a toggle, that hid the folders and could not be edited. It is gone.
+**Why:** Some people find their work by repository. What is unfiled is where that matters most, while folders are the person's own order. Two views that work differently were one too many. Keeping trees whole keeps FDR-016's rule that a tree is one piece of work.
+**Tradeoff:** Unfiled workspaces show in an order of repositories, not one the person chose. A child in another repository is listed under its parent's repository.
 
 ## Related
 

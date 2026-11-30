@@ -12,7 +12,6 @@
 		component: Sidebar,
 		beforeEach() {
 			filters.activeOnly = true;
-			filters.grouped = false;
 			focus.current = null;
 			zoom.current = null;
 			folded.current = [];
@@ -30,7 +29,7 @@
 	/** The item zoomed into: in the app, remembered in the browser too. */
 	const zoom = $state({ current: null as string | null });
 
-	const filters = $state({ activeOnly: true, grouped: false });
+	const filters = $state({ activeOnly: true });
 	/** Whether a workspace has come along since the story began. */
 	const arrived = $state({ current: false });
 	/** Whether navigation has arrived, in the story where it comes late. */
@@ -249,7 +248,6 @@
 			{focus}
 			{zoom}
 			bind:activeOnly={filters.activeOnly}
-			bind:grouped={filters.grouped}
 			{lost}
 		/>
 	</div>
@@ -273,33 +271,63 @@
 </Story>
 
 <Story
-	name="Grouped by repository"
+	name="By repository, above the folders"
 	asChild
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const toggle = canvas.getByRole('button', { name: 'Group by repository' });
-		await fireEvent.click(toggle);
-		await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-		const sample = await canvas.findByRole('group', { name: 'sample-project' });
+		const sample = canvas.getByRole('group', { name: 'sample-project' });
 		const geordi = canvas.getByRole('group', { name: 'geordi' });
-		// projects first, then the repositories in their order
-		await expect(canvas.getByRole('group', { name: 'Projects' })).toBeVisible();
-		await expect(within(sample).getByText('Try out the new parser')).toBeVisible();
-		// a child in another repository stays with its parent
+		const projects = canvas.getByRole('group', { name: 'Projects' });
+		// projects first, then the repositories by name, then the folders
+		const release = canvas.getByRole('textbox', { name: 'Release 0.9' });
+		await expect(projects.compareDocumentPosition(geordi)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+		await expect(geordi.compareDocumentPosition(sample)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+		await expect(sample.compareDocumentPosition(release)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+		// a child in another repository stays with its parent; what is in a folder stays there
 		await expect(within(geordi).getByText('Teach the sample parser the new syntax')).toBeVisible();
-		// no folders, and nothing new is written here
-		await expect(canvas.queryByText('Release 0.9')).toBeNull();
-		await expect(canvas.queryByText('New folder')).toBeNull();
+		await expect(within(sample).queryByText('Try out the new parser')).toBeNull();
+		await expect(
+			within(sample).getByText('A title that is far too long', { exact: false })
+		).toBeVisible();
+
+		const row = (title: string) => canvas.getByText(title, { exact: false }).closest('li')!;
+		const middle = (target: Element) => {
+			const rect = target.getBoundingClientRect();
+			return rect.top + rect.height / 2;
+		};
+		// a workspace is nested under another repository's, from one list to the other
+		const dragged = row('A title that is far too long');
+		const target = row('Update the daemon protocol');
+		await fireEvent.dragStart(dragged);
+		await fireEvent.dragOver(target, { clientY: middle(target) });
+		await expect(target.querySelector('.item')).toHaveClass('bg-hover');
+		// and filed in a folder
+		const folder = release.closest('li')!;
+		await fireEvent.dragLeave(target.parentElement!, { relatedTarget: document.body });
+		await fireEvent.dragOver(folder, { clientY: middle(folder) });
+		await expect(folder.querySelector('.item')).toHaveClass('bg-hover');
+		await fireEvent.dragEnd(dragged);
+		// ended without a drop: nothing stays lit
+		await waitFor(() => expect(folder.querySelector('.item')).not.toHaveClass('bg-hover'));
+
 		// a repository folds away
 		await fireEvent.click(within(sample).getByRole('button', { expanded: true }));
-		await waitFor(() => expect(within(sample).queryByText('Try out the new parser')).toBeNull());
+		await waitFor(() =>
+			expect(
+				within(sample).queryByText('A title that is far too long', { exact: false })
+			).toBeNull()
+		);
 	}}
 >
 	{@render frame(
-		withPlainItems({
-			...acrossRepos,
-			workspaces: [...withProjects.workspaces.slice(0, 2), ...acrossRepos.workspaces]
-		}),
+		withItems(
+			{
+				...acrossRepos,
+				workspaces: [...withProjects.workspaces.slice(0, 2), ...acrossRepos.workspaces]
+			},
+			[item('release', 'Release 0.9')],
+			{ plain: 'release' }
+		),
 		'/workspaces/ready'
 	)}
 </Story>
@@ -486,8 +514,7 @@
 		const canvas = within(canvasElement);
 		const row = (title: string) => canvas.getByText(title).closest('li')!;
 		const first = row('Choose a storage engine');
-		// a workspace of another repository
-		const target = row('Try out the new parser');
+		const target = row('Update the daemon protocol');
 		await fireEvent.dragStart(first);
 		// the gap above it, shown below the row before it
 		await fireEvent.dragOver(target, { clientY: target.getBoundingClientRect().top + 1 });
@@ -522,7 +549,7 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const row = (title: string) => canvas.getByText(title).closest('li')!;
-		const dragged = row('Try out the new parser');
+		const dragged = row('Choose a storage engine');
 		const target = row('Update the daemon protocol');
 		const middle = () => {
 			const rect = target.getBoundingClientRect();
@@ -740,7 +767,7 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		// the outline's last line is where something new is written
-		const [list] = canvas.getAllByRole('list');
+		const list = canvas.getAllByRole('list').at(-1)!;
 		const last = [...list.querySelectorAll(':scope > li')].at(-1)!;
 		await expect(
 			within(last as HTMLElement).getByRole('button', { name: 'New folder' })
