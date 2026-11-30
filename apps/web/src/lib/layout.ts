@@ -95,13 +95,15 @@ export function open(layout: Layout, tab: string, groupId?: string): Layout {
 
 /**
  * Adds `tab` to the given (or first) group, unless it is open already, without bringing it
- * to the front.
+ * to the front: after the group's tabs, or before them all (`first`).
  */
-export function add(layout: Layout, tab: string, groupId?: string): Layout {
+export function add(layout: Layout, tab: string, groupId?: string, first = false): Layout {
 	const groups = groupsOf(layout);
 	if (groups.some((g) => g.tabs.includes(tab))) return layout;
 	const target = groups.find((g) => g.id === groupId) ?? groups[0];
-	return mapGroups(layout, (g) => (g === target ? withTab(g, tab, false) : g))!;
+	return mapGroups(layout, (g) =>
+		g === target ? withTab(g, tab, false, first ? (g.tabs[0] ?? null) : undefined) : g
+	)!;
 }
 
 export function close(layout: Layout, tab: string): Layout {

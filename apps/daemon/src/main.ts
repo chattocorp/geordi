@@ -63,6 +63,7 @@ import {
 	writeTerminal
 } from './terminals.ts';
 import { editReleaseNote, releasePlan } from './releases.ts';
+import { readScratchpad, writeScratchpad } from './scratchpad.ts';
 import { archiveWorktree, emptyTrash, hasCheckout } from './remove.ts';
 import { setupNote } from './scripts.ts';
 import {
@@ -512,6 +513,7 @@ function answer(request: DaemonRequest, signal?: AbortSignal) {
 		case 'updateWorktree':
 		case 'removeWorktree':
 		case 'editReleaseNote':
+		case 'writeScratchpad':
 		case 'config':
 			return inWorktree(worktreePath(worktreesDir, request), () => readRequest(request, signal));
 		default:
@@ -675,6 +677,12 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 			sendLive({ type: 'worktree.changed', worktreeId: request.worktreeId });
 			return null;
 		}
+		case 'scratchpad':
+			return readScratchpad(worktree);
+		case 'writeScratchpad':
+			writeScratchpad(worktree, request.text);
+			sendLive({ type: 'worktree.changed', worktreeId: request.worktreeId });
+			return null;
 		case 'config':
 			return (await configFor(worktree, request)).config;
 		case 'diff':

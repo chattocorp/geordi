@@ -1,0 +1,49 @@
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	readdirSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, it } from 'vitest';
+import { readScratchpad, writeScratchpad } from './scratchpad.ts';
+
+const worktree = () => {
+	const path = realpathSync(mkdtempSync(join(tmpdir(), 'geordi-scratchpad-')));
+	return { path, branch: 'main', adminDir: join(path, '.git'), commonDir: join(path, '.git') };
+};
+
+it('reads nothing where there is no scratchpad, and what was written where there is', () => {
+	const tree = worktree();
+	expect(readScratchpad(tree)).toBe('');
+	writeScratchpad(tree, '- [ ] Try it\n');
+	expect(readScratchpad(tree)).toBe('- [ ] Try it\n');
+	// in a folder Git ignores
+	expect(readFileSync(join(tree.path, '.context/.gitignore'), 'utf8')).toBe('*\n');
+	// what the agent writes is read, and a shorter text leaves nothing of the longer one
+	writeFileSync(join(tree.path, '.context/scratchpad.md'), 'From the agent, and long');
+	expect(readScratchpad(tree)).toBe('From the agent, and long');
+	writeScratchpad(tree, 'Short');
+	expect(readScratchpad(tree)).toBe('Short');
+});
+
+it('never writes through a link, of the file or of its folder', () => {
+	const tree = worktree();
+	const outside = worktree().path;
+	writeFileSync(join(outside, 'target.md'), 'Untouched');
+	mkdirSync(join(tree.path, '.context'));
+	symlinkSync(join(outside, 'target.md'), join(tree.path, '.context/scratchpad.md'));
+	expect(() => writeScratchpad(tree, 'Mine')).toThrow();
+	expect(readScratchpad(tree)).toBe('');
+
+	rmSync(join(tree.path, '.context'), { recursive: true });
+	symlinkSync(outside, join(tree.path, '.context'));
+	expect(() => writeScratchpad(tree, 'Mine')).toThrow('not a file Geordi can write to');
+	expect(readFileSync(join(outside, 'target.md'), 'utf8')).toBe('Untouched');
+	expect(readdirSync(outside)).toEqual(['target.md']);
+});

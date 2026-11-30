@@ -8,13 +8,20 @@ export type WatchedState = WorktreeStanding & {
 	release: ReleasePlan | null;
 	/** What the repository's `.geordi.yml` says for this worktree; `null` if the daemon couldn't say. */
 	config: RepoConfig | null;
+	/** What is in the workspace's scratchpad (FDR-021); `null` until a daemon has said. */
+	scratchpad: string | null;
 	/** Keep a saved changeset tab in place until the first release lookup answers. */
 	releasePending: boolean;
 	/** Keep a saved Run tab in place, and say it is loading, until the first configuration lookup answers. */
 	configPending: boolean;
 };
 
-export type Details = { config: Promise<RepoConfig | null>; release: Promise<ReleasePlan | null> };
+export type Details = {
+	config: Promise<RepoConfig | null>;
+	release: Promise<ReleasePlan | null>;
+	/** `null` if the daemon couldn't say: what was known stays. */
+	scratchpad: Promise<string | null>;
+};
 
 const unknown: WorktreeStanding = {
 	changes: null,
@@ -45,6 +52,7 @@ export function createWatchers(
 		viewers: Set<() => void>;
 		config: RepoConfig | null;
 		release: ReleasePlan | null;
+		scratchpad: string | null;
 		releasePending: boolean;
 		configPending: boolean;
 		/** The look at the worktree's files the details were last loaded for. */
@@ -83,8 +91,9 @@ export function createWatchers(
 			Object.assign(entry, patch);
 			for (const viewer of entry.viewers) viewer();
 		};
-		const { config, release } = loadDetails(worktreeId);
+		const { config, release, scratchpad } = loadDetails(worktreeId);
 		void Promise.all([
+			scratchpad.then((scratchpad) => scratchpad !== null && publish({ scratchpad })),
 			config.then((config) => publish({ config, configPending: false })),
 			release.then((release) => publish({ release, releasePending: false }))
 		]).finally(() => {
@@ -113,6 +122,7 @@ export function createWatchers(
 					viewers: new Set(),
 					config: null,
 					release: null,
+					scratchpad: null,
 					releasePending: true,
 					configPending: true,
 					loading: false
@@ -144,11 +154,12 @@ export function createWatchers(
 		state(worktreeId: string): WatchedState | null {
 			const entry = watched.get(worktreeId);
 			if (!entry) return null;
-			const { config, release, releasePending, configPending } = entry;
+			const { config, release, scratchpad, releasePending, configPending } = entry;
 			return {
 				...(standings.state(worktreeId) ?? unknown),
 				config,
 				release,
+				scratchpad,
 				releasePending,
 				configPending
 			};

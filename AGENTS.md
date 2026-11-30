@@ -227,7 +227,7 @@ it, perhaps you.
     `message`, `sheet`, `sheet-quiet`, `pane-bar`, `tools` (icon buttons side by side, always `gap-px` apart), `scroller`, `render-near` (a long page's part painted only near the screen), `scrollbar-none`, `zoomable` (a row a Cmd-click zooms into: its cursor), `page`, `title`, `heading`, `label`, `code`, `code-dense`, `file-link`, `quiet-action`, `item` (every row you can pick; `item-active` for the current one, `item-picked` for one chosen or in hand),
     `menu-item`, `tab-active`, `tab-inactive`, `tab-drop-before`/`-after`, `row-drop-before`/`-after`, `dialog-actions`, `scroll-fade`, `scroll-fade-x`, `empty`, `dot`, `indicator-action`, `picture-raised`/`-gloss`/`-plate`,
     `tone-ok`/`-danger`/`-merged`/`-accent` (a colour that says something, as a soft see-through tint with text in it: never a hand-mixed `bg-…/NN text-…`; one that can be pressed adds `hover:bg-current/20`).
-  - **Components** in `@geordi/ui` (`Badge`, `Button`, `ButtonGroup`, `Composer`, `Disclosure`, `Keys`, `LinkCard`, `Loading`, `PaneTabs`, `Ring`, `RowLabel` (a row's sign and title, and what folds under it: every foldable group of rows), `Segmented`, `Spinner`, `StatusIcon`, `TitleBar`) and `#lib/ui/` (`CommandPalette`, `ContextMenu`, `Dialog`, `ImageAttachments`, `ImageViewer`, `Notice`, `Page`, `Panes`,
+  - **Components** in `@geordi/ui` (`Badge`, `Button`, `ButtonGroup`, `Composer`, `Disclosure`, `Keys`, `LinkCard`, `Loading`, `PaneTabs`, `Ring`, `RowLabel` (a row's sign and title, and what folds under it: every foldable group of rows), `Segmented`, `Spinner`, `StatusIcon`, `TitleBar`) and `#lib/ui/` (`CommandPalette`, `ContextMenu`, `Dialog`, `ImageAttachments`, `ImageViewer`, `MarkdownEditor` (CodeMirror: Markdown source, styled), `Notice`, `Page`, `Panes`,
     `Select`, `SoundPlayer`, `Split`, `Tooltip`): generic, no domain knowledge. Domain components live in
     `#lib/components/` or, when both apps use them, in `@geordi/ui`.
   - Use `StatusIcon` for passive status icons. Show the glyph directly on the surrounding surface. Passive icons have no click interaction or pointer cursor. Use `indicator-action` on a link or button for an available action. It has a filled circle and pointer cursor at rest and expands into a labelled pill on hover or keyboard focus.
@@ -265,7 +265,7 @@ it, perhaps you.
   pure functions); only the main area can be split, the two beside it are one row of tabs
   each (`splits={false}`). Windows are tabs named after what they show: `chat` (pinned to
   the main area), `agent:<id>` (an agent working alongside), `draft` (a conversation not
-  begun yet), `changes`, `changeset`, `diff` (one tab titled with the selected filename) and `terminal:<name>`. All but `chat`
+  begun yet), `changes`, `changeset`, `scratchpad` (first beside the conversation; FDR-021: the worktree's `.context/scratchpad.md`, never an event, read and written by the daemon (`scratchpad.ts`), sent with the view's `git` when the file changes, so that agents can write it too), `diff` (one tab titled with the selected filename) and `terminal:<name>`. All but `chat`
   can be dragged to any area, and into another order (`Panes` props `accepts`/`onreceive`,
   shared drag state in `drag.svelte.ts`). Which windows exist follows from the workspace's
   state; only their arrangement is a per-browser preference (`persisted`), not an event.
