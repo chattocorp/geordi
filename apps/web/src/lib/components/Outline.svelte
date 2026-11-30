@@ -47,7 +47,8 @@
 		trail = [],
 		back,
 		onzoom,
-		zoomable = () => true
+		zoomable = () => true,
+		editable = true
 	}: {
 		rows: Row[];
 		folded: { current: string[] };
@@ -74,6 +75,8 @@
 		onzoom?: (id: string | null) => void;
 		/** Whether an entry can be zoomed into. */
 		zoomable?: (entry: Entry) => boolean;
+		/** Whether its items can be written, added and dragged; else it only shows them (grouped by repository). */
+		editable?: boolean;
 	} = $props();
 
 	/** Zooms into a row's item, and puts the cursor on the first row under it. */
@@ -405,10 +408,10 @@
 {/if}
 <!-- a gutter at the left, where a row's fold sits beside its sign, as in Workflowy -->
 <ul
-	class="space-y-px pb-4 pl-5"
+	class={['space-y-px pl-5', editable && 'pb-4']}
 	bind:this={list}
-	ondragover={overList}
-	ondrop={drop}
+	ondragover={editable ? overList : undefined}
+	ondrop={editable ? drop : undefined}
 	ondragleave={(event) => {
 		if (!event.currentTarget.contains(event.relatedTarget as Node | null)) dropAt = undefined;
 	}}
@@ -448,7 +451,7 @@
 							}) ?? [])
 						: itemMenu(entry, index)
 			)}
-			draggable={canDrag}
+			draggable={editable && canDrag}
 			onkeydown={(event) => rowKeys(event, index)}
 			ondragstart={(event) => {
 				dragged = entry;
@@ -514,16 +517,16 @@
 		</li>
 	{/each}
 	<!-- the outline's last line: where something new is written (FDR-019) -->
-	<li>
-		<button
-			type="button"
-			class="item w-full gap-1 px-1 text-base text-faint"
-			onclick={() => newItem(root, null)}
-		>
-			<span class="grid size-6 shrink-0 place-items-center">
-				<span class="icon-[lucide--plus] size-4"></span>
-			</span>
-			<span class="py-1">New folder</span>
-		</button>
-	</li>
+	{#if editable}<li>
+			<button
+				type="button"
+				class="item w-full gap-1 px-1 text-base text-faint"
+				onclick={() => newItem(root, null)}
+			>
+				<span class="grid size-6 shrink-0 place-items-center">
+					<span class="icon-[lucide--plus] size-4"></span>
+				</span>
+				<span class="py-1">New folder</span>
+			</button>
+		</li>{/if}
 </ul>

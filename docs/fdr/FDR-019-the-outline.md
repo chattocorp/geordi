@@ -35,7 +35,14 @@ For a while a workspace had todos too: items under its own, which the person and
 - A workspace's supervisor is the workspace of the nearest item above its own that has one. Items without a workspace pass authority through (FDR-016). An item at the top, or under items without workspaces only, reports to the person.
 - Within a tree still in use (under an item without a workspace, or under a workspace in use), the item stays, as a record that links to the archived conversation. An archived tree leaves the outline with what is under it, as archived workspaces always have; it is in the Archive. A workspace still in use under an archived one is listed at the top.
 - Work in use is never hidden: a workspace in use, and what is above it, shows even with "Show only what is active" and under archived ones.
-- The workspace's repository shows as the item's icon. The sidebar is no longer grouped by repository; the repository filter stays.
+- The workspace's repository shows as the item's icon. The repository filter stays.
+
+### Grouped by repository
+
+- A button beside the sidebar's filters (and the command palette) swaps the outline for the workspaces grouped by repository (decision 12). This browser remembers the choice.
+- Each workspace that reports to no one is listed under its repository's heading, with everything under it, in its order in the outline. A child in another repository stays under its parent. Projects come first, then the repositories in their order.
+- Folders don't show, and nothing can be written, dragged or zoomed into. A heading folds its repository away and starts a new workspace in it. Moving a workspace (Cmd-Shift-M) still files it in the outline.
+- The filters, folding, and the previous and next workspace go by what this view shows.
 
 ### New workspaces
 
@@ -69,7 +76,7 @@ For a while a workspace had todos too: items under its own, which the person and
 
 **Decision:** The sidebar shows one outline, with each workspace's repository as its icon. Grouping by repository is dropped.
 **Why:** Items need not belong to a repository, and a tree is one piece of work across repositories (FDR-016).
-**Tradeoff:** People who found their work by repository lose the headings; the repository filter remains. A better way to see work by repository may come later.
+**Tradeoff:** People who found their work by repository lose the headings; the repository filter remains. Grouping came back as a second view (decision 12).
 
 ### 5. Saving on leaving a line
 
@@ -95,6 +102,12 @@ For a while a workspace had todos too: items under its own, which the person and
 **Why:** Decided on 2026-11-28, to make room for something else in its place. The checklist had not proven itself: agents kept it only when asked (in tests on 2026-11-27, neither instructions nor a note with the first message made them write a plan unasked), and it cost a window, five tools and a paragraph of instructions with every turn. Folders, and moving workspaces among them, stay as they are.
 **Tradeoff:** Nothing to steer an agent with but a message, and a lead can no longer hand a written step to a child or group its children under a heading. What was written as todos stays in the event log, unseen.
 
+### 12. Grouping by repository, as a view of the outline
+
+**Decision:** The sidebar can show the workspaces grouped by repository instead of the outline. Only workspaces that report to no one are grouped. Each brings its whole tree along, and folders are left out. The view is read-only.
+**Why:** Some people find their work by repository, not by folder. Keeping trees whole keeps FDR-016's rule that a tree is one piece of work. Keeping the view read-only means the outline stays the one place where work is arranged.
+**Tradeoff:** It is a choice in a product that avoids them. Folders are invisible while grouped. A child in another repository is listed under its parent's repository.
+
 ## Related
 
 - **ADRs:** ADR-001, ADR-004, ADR-016
@@ -104,4 +117,3 @@ For a while a workspace had todos too: items under its own, which the person and
 
 - A full-width page for the whole outline, perhaps as the home page instead of New workspace.
 - A quick filter for the outline (planning `93zrh`) and a shortcut for a new item (planning `2n7x9`).
-- A better way to see work by repository than the old grouping.

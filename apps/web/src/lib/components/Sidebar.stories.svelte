@@ -12,6 +12,7 @@
 		component: Sidebar,
 		beforeEach() {
 			filters.activeOnly = true;
+			filters.grouped = false;
 			focus.current = null;
 			zoom.current = null;
 			folded.current = [];
@@ -29,7 +30,7 @@
 	/** The item zoomed into: in the app, remembered in the browser too. */
 	const zoom = $state({ current: null as string | null });
 
-	const filters = $state({ activeOnly: true });
+	const filters = $state({ activeOnly: true, grouped: false });
 	/** Whether a workspace has come along since the story began. */
 	const arrived = $state({ current: false });
 	/** Whether navigation has arrived, in the story where it comes late. */
@@ -248,6 +249,7 @@
 			{focus}
 			{zoom}
 			bind:activeOnly={filters.activeOnly}
+			bind:grouped={filters.grouped}
 			{lost}
 		/>
 	</div>
@@ -268,6 +270,38 @@
 	}}
 >
 	{@render frame(nav, '/workspaces/ready')}
+</Story>
+
+<Story
+	name="Grouped by repository"
+	asChild
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const toggle = canvas.getByRole('button', { name: 'Group by repository' });
+		await fireEvent.click(toggle);
+		await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+		const sample = await canvas.findByRole('group', { name: 'sample-project' });
+		const geordi = canvas.getByRole('group', { name: 'geordi' });
+		// projects first, then the repositories in their order
+		await expect(canvas.getByRole('group', { name: 'Projects' })).toBeVisible();
+		await expect(within(sample).getByText('Try out the new parser')).toBeVisible();
+		// a child in another repository stays with its parent
+		await expect(within(geordi).getByText('Teach the sample parser the new syntax')).toBeVisible();
+		// no folders, and nothing new is written here
+		await expect(canvas.queryByText('Release 0.9')).toBeNull();
+		await expect(canvas.queryByText('New folder')).toBeNull();
+		// a repository folds away
+		await fireEvent.click(within(sample).getByRole('button', { expanded: true }));
+		await waitFor(() => expect(within(sample).queryByText('Try out the new parser')).toBeNull());
+	}}
+>
+	{@render frame(
+		withPlainItems({
+			...acrossRepos,
+			workspaces: [...withProjects.workspaces.slice(0, 2), ...acrossRepos.workspaces]
+		}),
+		'/workspaces/ready'
+	)}
 </Story>
 
 <Story

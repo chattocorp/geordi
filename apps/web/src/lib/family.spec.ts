@@ -5,6 +5,7 @@ import {
 	nested,
 	nextUnread,
 	outlineRows,
+	repositoryGroups,
 	stepThrough,
 	unfolded,
 	isInactive,
@@ -369,5 +370,50 @@ describe('zooming', () => {
 		// gone: nothing to lead down
 		expect(zoomTrail(items, 'gone')).toEqual([]);
 		expect(zoomTrail(items, null)).toEqual([]);
+	});
+});
+
+describe('repositoryGroups', () => {
+	const item = (id: string, parentId: string | null = null, workspace = true) => ({
+		id,
+		parentId,
+		text: id,
+		note: '',
+		done: false,
+		workspace
+	});
+	// a folder holding a lead in geordi, whose child works in sample; a project; and more
+	const items = [
+		item('folder', null, false),
+		item('lead', 'folder'),
+		item('child', 'lead'),
+		item('loose', 'folder'),
+		item('project'),
+		item('archived'),
+		item('other')
+	];
+	const workspaces = [
+		{ id: 'lead', repoId: 'geordi', parentId: null },
+		{ id: 'child', repoId: 'sample', parentId: 'lead' },
+		{ id: 'loose', repoId: 'sample', parentId: null },
+		{ id: 'project', repoId: null, parentId: null },
+		{ id: 'other', repoId: 'geordi', parentId: null }
+	];
+	const groups = (options: Parameters<typeof outlineRows>[2] = {}) =>
+		repositoryGroups(items, workspaces, ['sample', 'geordi'], options).map(({ repoId, rows }) => [
+			repoId,
+			rows.map(({ workspace, depth }) => `${workspace.id}@${depth}`)
+		]);
+
+	it('groups the workspaces that report to no one by repository, with what is under them', () => {
+		expect(groups()).toEqual([
+			[null, ['project@0']],
+			['sample', ['loose@0']],
+			['geordi', ['lead@0', 'child@1', 'other@0']]
+		]);
+	});
+
+	it('folds what is under a workspace', () => {
+		expect(groups({ folded: ['lead'] })[2]).toEqual(['geordi', ['lead@0', 'other@0']]);
 	});
 });

@@ -17,6 +17,8 @@ export type Everywhere = {
 	wide: boolean;
 	/** Whether the sidebar shows only the active workspaces, leaving out the inactive ones. */
 	activeOnly: boolean;
+	/** Whether the sidebar groups workspaces by repository, instead of showing the outline. */
+	grouped: boolean;
 	/** The repository the sidebar shows alone, if any. */
 	focus: string | null;
 	theme: Theme;
@@ -33,6 +35,7 @@ export type Everywhere = {
 	toggleSidebar(): void;
 	filterRepositories(): void;
 	toggleActiveOnly(): void;
+	toggleGrouped(): void;
 	setFocus(repo: string | null): void;
 	setTheme(theme: Theme): void;
 };
@@ -169,6 +172,13 @@ export function globalCommands(at: Everywhere): Command[] {
 			icon: 'icon-[lucide--activity]',
 			shortcut: 'activeOnly',
 			run: at.toggleActiveOnly
+		},
+		{
+			id: 'group-by-repository',
+			label: at.grouped ? 'Show the outline' : 'Group by repository',
+			group: sidebar,
+			icon: at.grouped ? 'icon-[lucide--list-tree]' : 'icon-[lucide--folder-git-2]',
+			run: at.toggleGrouped
 		}
 	);
 	// The focus shortcut shows only the repository of the workspace on screen, or, with that

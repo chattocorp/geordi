@@ -321,3 +321,48 @@ export function zoomTrail<T extends OutlineEntry>(items: T[], zoom: string | nul
 	if (!zoom) return [];
 	return lineOf(new Map(items.map((item) => [item.id, item])), zoom).reverse();
 }
+
+/** What the grouped sidebar needs to know of a workspace in use: also who it reports to. */
+type Grouped = Shown & { parentId: string | null };
+
+/**
+ * The sidebar grouped by repository (FDR-019): no folders, and each workspace that reports to
+ * no one, with what is under it, under its repository's heading. A tree stays whole, so a
+ * child in another repository stays under its parent. Groups come in the order of `repoIds`,
+ * projects (`repoId: null`) first; within one, workspaces keep their order in the outline.
+ * What shows is as `outlineRows` says, but for zooming, which is the outline's.
+ */
+export function repositoryGroups<T extends OutlineEntry>(
+	items: T[],
+	workspaces: Grouped[],
+	repoIds: string[],
+	options: Parameters<typeof outlineRows>[2] = {}
+): { repoId: string | null; rows: ReturnType<typeof outlineRows<T>> }[] {
+	const byId = new Map(workspaces.map((workspace) => [workspace.id, workspace]));
+	const entries = items.flatMap((item) => {
+		const workspace = item.workspace && byId.get(item.id);
+		return workspace ? [{ ...item, parentId: workspace.parentId }] : [];
+	});
+	const groups = new Map<string | null, ReturnType<typeof outlineRows<T>>>();
+	let group: ReturnType<typeof outlineRows<T>> = [];
+	for (const row of outlineRows(entries, workspaces, options)) {
+		if (row.depth === 0) {
+			const repoId = byId.get(row.workspace.id)?.repoId ?? null;
+			group = groups.get(repoId) ?? [];
+			groups.set(repoId, group);
+		}
+		group.push(row);
+	}
+	const rank = (repoId: string | null) =>
+		repoId === null
+			? -1
+			: repoIds.indexOf(repoId) === -1
+				? repoIds.length
+				: repoIds.indexOf(repoId);
+	return [...groups]
+		.map(([repoId, rows]) => ({ repoId, rows }))
+		.sort((a, b) => rank(a.repoId) - rank(b.repoId));
+}
+
+/** What a repository's group is folded away by, in the list of what is folded. */
+export const groupKey = (repoId: string | null) => `repo:${repoId ?? 'projects'}`;
