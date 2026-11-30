@@ -25,9 +25,8 @@
 <script lang="ts">
 	/**
 	 * The outline editor (FDR-019): rows of items, some with workspaces, edited as in any
-	 * outliner, and dragged to other places: the sidebar's folders and workspaces (`root`:
-	 * the item everything here is under, `null` for the whole outline). How a workspace's row
-	 * looks is the caller's (`workspace`).
+	 * outliner, and dragged to other places: the sidebar's folders and workspaces. How a workspace's row looks is the caller's
+	 * (`workspace`).
 	 */
 	import type { Snippet } from 'svelte';
 	import { resolve } from '$app/paths';
@@ -43,45 +42,22 @@
 	let {
 		rows,
 		folded,
-		root = null,
-		truncate = false,
 		live,
 		workspace,
 		workspaceMenu,
 		draggable = () => true,
-		home = 'Outline',
-		trail = [],
-		back,
-		onzoom,
-		zoomable = () => true,
 		group,
 		onremove
 	}: {
 		rows: Row[];
 		folded: { current: string[] };
-		root?: string | null;
-		/** Whether a long line is cut short, as in the sidebar; else it wraps. */
-		truncate?: boolean;
 		/** Whether a workspace's item has its workspace in use; else it is an archived one's record. */
 		live: (id: string) => boolean;
 		workspace: Snippet<[WorkspaceRowProps]>;
-		/** What a workspace's menu offers; `zoom` where it can be zoomed into. */
-		workspaceMenu?: (entry: Entry, actions: { zoom?: () => void }) => MenuItem[];
+		/** What a workspace's menu offers. */
+		workspaceMenu?: (entry: Entry) => MenuItem[];
 		/** Whether a workspace's row can be picked up (not one on its way out, say). */
 		draggable?: (id: string) => boolean;
-		/** What the top of this outline is called: where zooming out of the last level goes. */
-		home?: string;
-		/** The way down to the item zoomed into, itself last; empty while not zoomed. */
-		trail?: { id: string; text: string }[];
-		/**
-		 * What the back arrow of a zoomed outline does: go back to where it was zoomed into
-		 * before (`text` names it); where that isn't known, it goes one level up.
-		 */
-		back?: { text: string; go: () => void };
-		/** Zooms into an item (FDR-019), or out to the top (`null`); no zooming without it. */
-		onzoom?: (id: string | null) => void;
-		/** Whether an entry can be zoomed into. */
-		zoomable?: (entry: Entry) => boolean;
 		/**
 		 * The repository whose group this is, in the sidebar: its rows sit one level in, under the
 		 * heading; a folder written, moved or dropped at its top belongs to that repository; and
@@ -92,27 +68,6 @@
 		/** Removes a folder: at once, or once the person agrees to what it changes. */
 		onremove: (entry: Entry) => void;
 	} = $props();
-
-	/** Zooms into a row's item, and puts the cursor on the first row under it. */
-	function zoomIn(entry: Entry) {
-		if (!onzoom || !zoomable(entry)) return;
-		onzoom(entry.id);
-		void tick().then(() => focusRow(rows[0]?.workspace.id ?? null));
-	}
-	/** Zooms out to `to` (the top, where `null`), and puts the cursor on where it was. */
-	function zoomOut(to: string | null) {
-		const from = trail.at(-1)?.id ?? null;
-		if (!onzoom || !from) return;
-		onzoom(to);
-		void tick().then(() => focusRow(from));
-	}
-	/** Whether Cmd (Ctrl elsewhere) is held: a click on a row then zooms into it, and the cursor says so. */
-	let zoomKey = $state(false);
-	const isZoomKey = (event: KeyboardEvent | MouseEvent) =>
-		/Mac|iPhone|iPad/.test(navigator.platform) ? event.metaKey : event.ctrlKey;
-	/** Zooms one level out. */
-	const zoomUp = () => zoomOut(trail.at(-2)?.id ?? null);
-	const canZoom = (entry: Entry) => !!onzoom && zoomable(entry);
 
 	/** Whether a row is a workspace's: no folder is put under one, where only its child agents are. */
 	const isWorkspace = (id: string | null) =>
@@ -171,7 +126,7 @@
 		}
 		event.preventDefault();
 		// at the top of a repository's group, only a folder or one of its workspaces
-		const topLevel = root !== null || !group || !dragged.workspace || dragged.repoId === group;
+		const topLevel = !group || !dragged.workspace || dragged.repoId === group;
 		const target = dropTarget(rows, dragged, place, topLevel);
 		// a folder stays out from under a workspace's row
 		dropAt =
@@ -185,11 +140,11 @@
 		event.preventDefault();
 		if (drag.entry && dropAt) {
 			const { before, parentId, reparents } = dropAt;
-			const top = (parentId ?? root) === null;
+			const top = parentId === null;
 			void moveItem({
 				itemId: drag.entry.id,
 				before,
-				...(reparents && { parentId: parentId ?? root }),
+				...(reparents && { parentId }),
 				...(top && !drag.entry.workspace && { repoId: group ?? null })
 			});
 		}
@@ -219,7 +174,7 @@
 	}
 	const idAt = (index: number) => (index === -1 ? null : rows[index].workspace.id);
 	/** The item a row is under: the row's above it, or what the whole list is under. */
-	const parentOf = (index: number) => idAt(parentIndex(index)) ?? root;
+	const parentOf = (index: number) => idAt(parentIndex(index)) ?? null;
 
 	let list = $state<HTMLElement>();
 	/** A row to focus once the outline shows it as `ready` says: once a change has come back. */
@@ -321,7 +276,6 @@
 		} else if (
 			event.key === 'Backspace' &&
 			text === '' &&
-			!entry.note &&
 			rows[index + 1]?.depth !== rows[index].depth + 1
 		) {
 			event.preventDefault();
@@ -335,13 +289,6 @@
 
 	/** Up and down go from row to row, workspaces and items alike. */
 	function rowKeys(event: KeyboardEvent, index: number) {
-		// zooming: Cmd-. (Ctrl-. elsewhere) into the row, with Shift out of where it is
-		if ((event.metaKey || event.ctrlKey) && !event.altKey && event.code === 'Period') {
-			event.preventDefault();
-			if (event.shiftKey) zoomUp();
-			else zoomIn(rows[index].workspace);
-			return;
-		}
 		if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
 		const step = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
 		if (!step || !rows[index + step]) return;
@@ -363,9 +310,6 @@
 		return field.clientHeight - padding > parseFloat(style.lineHeight) * 1.5;
 	}
 
-	/** The items' rows, by item: to go into the note of one. */
-	const itemRows: Record<string, OutlineItemRow | undefined> = $state({});
-
 	/** What can be done with an item without a workspace. */
 	function itemMenu(entry: Entry, index: number): MenuItem[] {
 		return [
@@ -374,22 +318,6 @@
 				icon: 'icon-[lucide--list-plus]',
 				onselect: () => addUnder(index)
 			},
-			{
-				label: entry.note ? 'Edit its note' : 'Add a note',
-				icon: 'icon-[lucide--text]',
-				keys: ['shift', 'enter'],
-				onselect: () => void itemRows[entry.id]?.editNote()
-			},
-			...(canZoom(entry)
-				? [
-						{
-							label: 'Zoom in',
-							icon: 'icon-[lucide--zoom-in]',
-							keys: ['cmd', '.'],
-							onselect: () => zoomIn(entry)
-						}
-					]
-				: []),
 			'separator' as const,
 			{
 				label: 'Remove',
@@ -410,36 +338,6 @@
 	const MOTION = 200;
 </script>
 
-<!-- whether Cmd (Ctrl) is held, for the cursor; let go when the window is left, too -->
-<svelte:window
-	onkeydown={(event) => (zoomKey = isZoomKey(event))}
-	onkeyup={(event) => (zoomKey = isZoomKey(event))}
-	onblur={() => (zoomKey = false)}
-/>
-
-{#if trail.length}
-	{@const zoomed = trail.at(-1)!}
-	{@const up = trail.at(-2)}
-	{@const to = back ?? {
-		text: up ? up.text || 'Untitled' : home,
-		go: () => zoomOut(up?.id ?? null)
-	}}
-	{@const path = [home, ...trail.map((crumb) => crumb.text || 'Untitled')].join(' › ')}
-	<!-- zoomed into an item: it is the first row, what is under it is under it, and its sign leads back up -->
-	<!-- its arrow above the rows' signs, its title above their titles -->
-	<div class="item gap-1 px-1 text-base text-ink" title={path}>
-		<button
-			type="button"
-			class="mt-1 grid size-6 shrink-0 place-items-center self-start rounded-control text-muted hover:text-ink"
-			aria-label={`Back to ${to.text}`}
-			title={`Back to ${to.text}`}
-			onclick={to.go}
-		>
-			<span aria-hidden="true" class="icon-[lucide--arrow-left] size-4"></span>
-		</button>
-		<h2 class="min-w-0 flex-1 py-1 font-semibold break-words">{zoomed.text || 'Untitled'}</h2>
-	</div>
-{/if}
 <!-- a row folds what is under it from its sign -->
 <ul
 	class={['space-y-px', !group && 'pb-4']}
@@ -471,19 +369,12 @@
 				: undefined}
 			class={[
 				'group/row relative',
-				zoomKey && !(entry.workspace && !live(entry.id)) && canZoom(entry) && 'zoomable',
 				dropping === 'above' && 'row-drop-before',
 				dropping === 'below' && 'row-drop-after'
 			]}
 			transition:slide={motion()}
 			{@attach contextMenu(() =>
-				!canDrag
-					? []
-					: entry.workspace
-						? (workspaceMenu?.(entry, {
-								zoom: canZoom(entry) ? () => zoomIn(entry) : undefined
-							}) ?? [])
-						: itemMenu(entry, index)
+				!canDrag ? [] : entry.workspace ? (workspaceMenu?.(entry) ?? []) : itemMenu(entry, index)
 			)}
 			draggable={canDrag}
 			onkeydown={(event) => rowKeys(event, index)}
@@ -493,15 +384,6 @@
 				if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
 			}}
 			ondragend={endDrag}
-			onclickcapture={(event) => {
-				// Cmd-click (Ctrl-click elsewhere: on a Mac that is the menu) zooms into it, as in
-				// Workflowy; not on what the row has to click besides (its sign, its fold)
-				if (!isZoomKey(event) || !canZoom(entry) || archived) return;
-				if (event.target instanceof Element && event.target.closest('button')) return;
-				event.preventDefault();
-				event.stopPropagation();
-				zoomIn(entry);
-			}}
 		>
 			{#if entry.workspace && !archived}
 				{@render workspace({
@@ -515,17 +397,13 @@
 				})}
 			{:else}
 				<OutlineItemRow
-					bind:this={itemRows[entry.id]}
 					id={entry.id}
 					text={entry.text}
-					note={archived ? undefined : entry.note}
-					{truncate}
 					href={archived ? resolve('/workspaces/[id]', { id: entry.id }) : undefined}
 					dragging={drag.entry?.id === entry.id}
 					highlighted={dropping === 'onto'}
 					{fold}
 					onsave={(text) => editItem({ itemId: entry.id, text })}
-					onnote={(note) => editItem({ itemId: entry.id, note })}
 					onkeydown={(event) => itemKeys(event, index)}
 				/>
 			{/if}
@@ -536,7 +414,7 @@
 			<button
 				type="button"
 				class="item w-full gap-1 px-1 text-base text-faint"
-				onclick={() => newItem(root, null)}
+				onclick={() => newItem(null, null)}
 			>
 				<span class="grid size-6 shrink-0 place-items-center">
 					<span class="icon-[lucide--plus] size-4"></span>

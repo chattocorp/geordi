@@ -10,8 +10,6 @@ import {
 	stepThrough,
 	unfolded,
 	isInactive,
-	zoomedInto,
-	zoomTrail,
 	withAides
 } from './family.ts';
 
@@ -78,7 +76,6 @@ describe('outlineRows', () => {
 		id,
 		parentId,
 		text: id,
-		note: '',
 		done,
 		workspace,
 		repoId: null as string | null
@@ -334,44 +331,6 @@ describe('nextUnread', () => {
 	});
 });
 
-describe('zooming', () => {
-	const item = (id: string, parentId: string | null, workspace = false) => ({
-		id,
-		parentId,
-		text: id,
-		note: '',
-		done: false,
-		workspace,
-		repoId: null as string | null
-	});
-	const items = [
-		item('release', null),
-		item('lead', 'release', true),
-		item('step', 'lead'),
-		item('detail', 'step'),
-		item('child', 'step', true),
-		item('elsewhere', null)
-	];
-	const ids = (list: { id: string }[]) => list.map(({ id }) => id);
-
-	it('shows everything under the item zoomed into, workspaces and all', () => {
-		expect(ids(zoomedInto(items, 'lead'))).toEqual(['step', 'detail', 'child']);
-		expect(ids(zoomedInto(items, 'detail'))).toEqual([]);
-	});
-
-	it('shows everything when not zoomed, or zoomed into what is gone', () => {
-		expect(zoomedInto(items, null)).toBe(items);
-		expect(zoomedInto(items, 'gone')).toBe(items);
-	});
-
-	it('leads down to it from the top', () => {
-		expect(ids(zoomTrail(items, 'step'))).toEqual(['release', 'lead', 'step']);
-		// gone: nothing to lead down
-		expect(zoomTrail(items, 'gone')).toEqual([]);
-		expect(zoomTrail(items, null)).toEqual([]);
-	});
-});
-
 describe('sidebarRows', () => {
 	/** An item: a workspace's in `repoId`, or a folder (`repoId`: its repository, if any). */
 	const item = (
@@ -379,7 +338,7 @@ describe('sidebarRows', () => {
 		parentId: string | null = null,
 		repoId: string | null = null,
 		workspace = true
-	) => ({ id, parentId, text: id, note: '', done: false, workspace, repoId });
+	) => ({ id, parentId, text: id, done: false, workspace, repoId });
 	const folder = (id: string, parentId: string | null = null, repoId: string | null = null) =>
 		item(id, parentId, repoId, false);
 	// a folder with a workspace in it; a lead filed nowhere, whose child works in sample
@@ -440,10 +399,6 @@ describe('sidebarRows', () => {
 		expect(rowsOf(groups[1].rows)).toEqual(['loose@0', 'plans@0', 'plan@1']);
 		expect(rowsOf(rows)).toEqual(['folder@0', 'filed@1', 'stale@0']);
 	});
-
-	it('shows only what is under the item zoomed into, ungrouped', () => {
-		expect(shown({ zoom: 'folder' })).toEqual({ groups: [], rows: ['filed@0'] });
-	});
 });
 
 describe('removalNotice', () => {
@@ -451,7 +406,6 @@ describe('removalNotice', () => {
 		id,
 		parentId,
 		text: id,
-		note: '',
 		done: false,
 		workspace,
 		repoId: null

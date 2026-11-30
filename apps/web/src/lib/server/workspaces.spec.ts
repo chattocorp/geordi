@@ -1358,12 +1358,11 @@ describe('the outline of items (FDR-019)', () => {
 		const release = workspaces.addItem({ parentId: null, before: null, text: 'Release 0.9' });
 		const notes = workspaces.addItem({ parentId: release, before: null, text: 'Notes\nfor it' });
 		const first = workspaces.addItem({ parentId: release, before: notes, text: 'Bump it' });
-		workspaces.editItem(notes, { text: 'Write the notes', note: 'In German too' });
+		workspaces.editItem(notes, 'Write the notes');
 		const replayed = setup({ database }).workspaces.outline();
 		expect([...replayed.order]).toEqual([release, first, notes]);
 		expect(replayed.items.get(notes)).toMatchObject({
 			text: 'Write the notes',
-			note: 'In German too',
 			parentId: release
 		});
 

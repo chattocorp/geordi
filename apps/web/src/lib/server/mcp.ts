@@ -420,7 +420,7 @@ const tools = {
 	},
 	workspace_status: {
 		description: (kind: CallerKind) =>
-			`Read Git changes, pull request, checks and suggested next steps for a visible repository worktree. ${kind === 'repository' ? 'Omit workspace_id for your own worktree.' : 'Supply the repository workspace ID as workspace_id.'} inactive says whether the person put the workspace aside for later. Projects have no Git standing. Upstream data can be absent or come from the last successful refresh, with no age bound. A step with a prompt can be sent to the workspace agent. Other steps are available to the person.`,
+			`Read Git changes, pull request, checks and suggested next steps for a visible repository worktree. ${kind === 'repository' ? 'Omit workspace_id for your own worktree.' : 'Supply the repository workspace ID as workspace_id.'} inactive says whether the person put the workspace aside for later. Upstream data can be absent or come from the last successful refresh, with no age bound. A step with a prompt can be sent to the workspace agent. Other steps are available to the person.`,
 		input: v.strictObject({
 			workspace_id: v.optional(workspaceId)
 		}),

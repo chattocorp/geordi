@@ -18,7 +18,7 @@
 	import { beingArchived } from '#lib/components/workspace/archive.svelte.ts';
 	import { pendingPullAction, pullActionPending } from '#lib/components/workspace/review.svelte.ts';
 	import RowLabel from '@geordi/ui/RowLabel.svelte';
-	import { groupKey, removalNotice, sidebarRows, zoomTrail } from '#lib/family.ts';
+	import { groupKey, removalNotice, sidebarRows } from '#lib/family.ts';
 	import Outline, { type Row, type WorkspaceRowProps } from './Outline.svelte';
 	import { hint } from '@geordi/ui/keys';
 	import { unread } from '#lib/notifications.svelte.ts';
@@ -36,15 +36,13 @@
 	 * The sidebar is the outline (FDR-019): the workspaces filed in no folder, grouped by
 	 * repository, the folders below them, and the navigation links below that. `nav` is what there is, once known; `path` is the page on
 	 * screen, which is marked. `folded` is what is folded away under items; `focus` the
-	 * repository shown alone, if any; `zoom` the item zoomed into, if any (its branch is all
-	 * that shows); `activeOnly` whether what is done or inactive is left out.
+	 * repository shown alone, if any; `activeOnly` whether what is done or inactive is left out.
 	 */
 	let {
 		nav,
 		path,
 		folded,
 		focus,
-		zoom,
 		activeOnly = $bindable(true),
 		repositoryPickerOpen = $bindable(false),
 		lost = false
@@ -53,7 +51,6 @@
 		path: string;
 		folded: { current: string[] };
 		focus: { current: string | null };
-		zoom: { current: string | null; from?: string | null; back?: () => void };
 		activeOnly?: boolean;
 		repositoryPickerOpen?: boolean;
 		lost?: boolean;
@@ -75,8 +72,7 @@
 					activeOnly,
 					focus: focus.current,
 					folded: folded.current,
-					viewed,
-					zoom: zoom.current
+					viewed
 				})
 			: { groups: [], rows: [] }
 	);
@@ -94,15 +90,6 @@
 		(folded.current = folded.current.includes(key)
 			? folded.current.filter((other) => other !== key)
 			: [...folded.current, key]);
-	/** The way down to the item zoomed into; empty while not zoomed, or when it is gone. */
-	const trail = $derived(zoomTrail(items, zoom.current));
-	/** Back to where it was zoomed into before, where that is known. */
-	const back = $derived.by(() => {
-		const from = zoom.from;
-		if (from === undefined || !zoom.back) return undefined;
-		const text = from === null ? 'Outline' : items.find(({ id }) => id === from)?.text;
-		return { text: text || 'Untitled', go: zoom.back };
-	});
 
 	/** A workspace counts as working, for archiving, while anything its agent started is. */
 	const working = (workspace: Item): boolean =>
@@ -164,7 +151,7 @@
 	}
 
 	/** What can be done with a workspace from the sidebar, without opening it. */
-	function workspaceMenu(workspace: Item, { zoom }: { zoom?: () => void }): MenuItem[] {
+	function workspaceMenu(workspace: Item): MenuItem[] {
 		const href = resolve('/workspaces/[id]', { id: workspace.id });
 		const running = workspace.status === 'running';
 		// archiving takes the workspaces its agent started along: none of them may be working
@@ -197,16 +184,6 @@
 				icon: 'icon-[lucide--hash]',
 				onselect: () => navigator.clipboard.writeText(workspace.id)
 			},
-			...(zoom
-				? [
-						{
-							label: 'Zoom in',
-							icon: 'icon-[lucide--zoom-in]',
-							keys: ['cmd', '.'],
-							onselect: zoom
-						}
-					]
-				: []),
 			{
 				label: 'Copy branch name',
 				icon: 'icon-[lucide--git-branch]',
@@ -422,7 +399,7 @@
 					</div>
 				{/each}
 				{@render outline(rows)}
-				{#if groups.length === 0 && rows.length === 0 && items.length > 0 && !trail.length}
+				{#if groups.length === 0 && rows.length === 0 && items.length > 0}
 					<p class="px-2 py-1 text-sm text-muted">Everything is done or put aside.</p>
 				{/if}
 			{/if}
@@ -503,24 +480,19 @@
 	</div>
 {/snippet}
 
-<!-- a repository's group (`group`), or the folders across repositories: zoomed in, only those show -->
+<!-- a repository's group (`group`), or the folders across repositories -->
 {#snippet outline(rows: Row[], group?: string)}
 	<Outline
 		bind:this={groupOutlines[group ?? '']}
 		{rows}
 		{folded}
-		truncate
 		{group}
-		{trail}
-		{back}
-		root={trail.at(-1)?.id ?? null}
-		onzoom={(id) => (zoom.current = id)}
 		live={(id) => workspaceById.has(id)}
 		draggable={(id) => !beingArchived.has(id)}
 		onremove={removeFolder}
-		workspaceMenu={(entry, actions) => {
+		workspaceMenu={(entry) => {
 			const workspace = workspaceById.get(entry.id);
-			return workspace ? workspaceMenu(workspace, actions) : [];
+			return workspace ? workspaceMenu(workspace) : [];
 		}}
 	>
 		{#snippet workspace(row)}{@render workspaceRow(row)}{/snippet}

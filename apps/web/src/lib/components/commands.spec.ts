@@ -184,7 +184,6 @@ it('offers every place a workspace can be moved to, but where it is and under it
 		id,
 		parentId,
 		text: id,
-		note: '',
 		done: false,
 		workspace
 	});

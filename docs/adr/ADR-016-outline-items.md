@@ -16,7 +16,7 @@ We considered:
 
 ## Decision
 
-- **The outline is a tree of items, with events of its own** (`item.*`, `items.ts`), event-sourced like every other (ADR-001). An item has a line of text, an optional note, a parent item, a place among its siblings, whether it is done, and at most one workspace attached.
+- **The outline is a tree of items, with events of its own** (`item.*`, `items.ts`), event-sourced like every other (ADR-001). An item has a line of text, a parent item, a place among its siblings, whether it is done, and at most one workspace attached.
 - **A workspace is always attached to exactly one item, with the workspace's ID.** Its place in the outline is its item's place. The item's text is the workspace's name: renaming either renames both. The one value stays on the workspace, where agents and people already name it.
 - **The outline is kept by the workspaces' projection**, beside the workspaces, because who supervises whom is derived from it at every event. `items.ts` holds the tree's pure rules; the commands that change it live with the workspaces' (moving an item can hand workspaces to another supervisor, with what that involves).
 - **Authority is derived from the tree of items.** A workspace's parent is the workspace of the nearest item above its own that has one. Items without a workspace in between pass authority through. The workspace's `parentId` is no longer recorded but derived: the projection sets it from the outline whenever an item moves, so everything that asks for a parent (messaging, reports, questions, archiving, inactivity) gets the outline's answer unchanged.

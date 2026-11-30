@@ -13,7 +13,6 @@
 		beforeEach() {
 			filters.activeOnly = true;
 			focus.current = null;
-			zoom.current = null;
 			folded.current = [];
 			arrived.current = false;
 			loaded.current = false;
@@ -26,8 +25,6 @@
 	const folded = $state({ current: [] as string[] });
 	/** The repository shown alone: in the app, remembered in the browser too. */
 	const focus = $state({ current: null as string | null });
-	/** The item zoomed into: in the app, remembered in the browser too. */
-	const zoom = $state({ current: null as string | null });
 
 	const filters = $state({ activeOnly: true });
 	/** Whether a workspace has come along since the story began. */
@@ -171,7 +168,6 @@
 					id: each.id,
 					parentId: under[each.id] ?? each.parentId,
 					text: each.title,
-					note: '',
 					done: false,
 					workspace: true,
 					repoId: each.repoId
@@ -188,7 +184,6 @@
 		id,
 		parentId,
 		text,
-		note: '',
 		done: false,
 		workspace: false,
 		repoId
@@ -251,7 +246,6 @@
 			{path}
 			{folded}
 			{focus}
-			{zoom}
 			bind:activeOnly={filters.activeOnly}
 			{lost}
 		/>
@@ -386,12 +380,8 @@
 		const idle = canvas.getByRole('link', { name: /Check every token/ });
 		idle.focus();
 		const cleanRow = within(idle.closest('li')!);
-		// nothing to do on it but zoom into it
-		await expect(
-			cleanRow
-				.queryAllByRole('button')
-				.filter((button) => !/^Zoom into/.test(button.getAttribute('aria-label') ?? ''))
-		).toEqual([]);
+		// nothing to do on it
+		await expect(cleanRow.queryAllByRole('button')).toEqual([]);
 		await expect(cleanRow.queryByRole('img')).toBeNull();
 		for (const label of ['Merge PR', 'Fix errors', 'Resolve conflicts', 'Archive']) {
 			const pill = canvas.getByText(label, { selector: 'button' });
@@ -697,9 +687,7 @@
 		await expect(
 			canvasElement.querySelector('button[aria-label^="Add a folder under"]')
 		).toBeNull();
-		// what is under it folds from its sign; it is zoomed into with Cmd-click, its menu or its
-		// keys, with no button for it
-		await expect(canvasElement.querySelector('button[aria-label^="Zoom into"]')).toBeNull();
+		// what is under it folds from its sign
 		const rowOf = (label: string) => offered(label)?.closest('li');
 		for (const label of ['Collapse Release 0.9']) {
 			const button = offered(label)!;
@@ -714,48 +702,6 @@
 		await waitFor(() =>
 			expect(canvas.queryByRole('textbox', { name: 'Release notes' })).toBeNull()
 		);
-	}}
->
-	{@render frame(withPlainItems(nav), '/workspaces/ready')}
-</Story>
-
-<Story
-	name="Zoom into an item"
-	asChild
-	play={async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		// Cmd-. on a row zooms into it: its branch is all there is, under it as a heading
-		await fireEvent.keyDown(canvas.getByRole('textbox', { name: 'Release 0.9' }), {
-			key: '.',
-			code: 'Period',
-			metaKey: true
-		});
-		await expect(await canvas.findByRole('heading', { name: 'Release 0.9' })).toBeVisible();
-		await expect(canvas.getByRole('textbox', { name: 'Release notes' })).toBeVisible();
-		await waitFor(() => expect(canvas.queryByText('Choose a storage engine')).toBeNull());
-		// its sign leads back up
-		await fireEvent.click(canvas.getByRole('button', { name: 'Back to Outline' }));
-		await waitFor(() => expect(canvas.getByText('Choose a storage engine')).toBeVisible());
-		await expect(canvas.queryByRole('heading', { name: 'Release 0.9' })).toBeNull();
-		// Cmd-click (Ctrl-click elsewhere) zooms into a row too, a workspace's as well, rather
-		// than opening its link; while Cmd is held, the cursor over a row says so
-		const link = canvas.getByRole('link', { name: /^Guard shared worktrees/ });
-		await fireEvent.keyDown(window, { key: 'Meta', metaKey: true, ctrlKey: true });
-		await waitFor(() => expect(getComputedStyle(link).cursor).toBe('zoom-in'));
-		await fireEvent.keyUp(window, { key: 'Meta' });
-		await waitFor(() => expect(getComputedStyle(link).cursor).not.toBe('zoom-in'));
-		const clicked = new MouseEvent('click', {
-			bubbles: true,
-			cancelable: true,
-			metaKey: true,
-			ctrlKey: true
-		});
-		link.dispatchEvent(clicked);
-		await expect(clicked.defaultPrevented).toBe(true);
-		await expect(
-			await canvas.findByRole('heading', { name: /^Guard shared worktrees/ })
-		).toBeVisible();
-		await fireEvent.click(canvas.getByRole('button', { name: /^Back to/ }));
 	}}
 >
 	{@render frame(withPlainItems(nav), '/workspaces/ready')}

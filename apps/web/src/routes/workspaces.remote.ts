@@ -410,14 +410,10 @@ export const addItem = command(
 	(item) => workspaces().addItem(item)
 );
 
-/** The person changed an item's text (a workspace's: its name) or note. */
+/** The person changed an item's text (a workspace's: its name). */
 export const editItem = command(
-	v.object({
-		itemId: v.string(),
-		text: v.optional(v.pipe(v.string(), v.maxLength(2000))),
-		note: v.optional(v.pipe(v.string(), v.maxLength(20_000)))
-	}),
-	({ itemId, ...changes }) => workspaces().editItem(itemId, changes)
+	v.object({ itemId: v.string(), text: v.pipe(v.string(), v.maxLength(2000)) }),
+	({ itemId, text }) => workspaces().editItem(itemId, text)
 );
 
 export const removeItem = command(v.object({ itemId: v.string() }), ({ itemId }) =>
