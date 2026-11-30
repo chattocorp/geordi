@@ -725,10 +725,28 @@
 		await expect(await canvas.findByRole('heading', { name: 'Release 0.9' })).toBeVisible();
 		await expect(canvas.getByRole('textbox', { name: 'Release notes' })).toBeVisible();
 		await waitFor(() => expect(canvas.queryByText('Choose a storage engine')).toBeNull());
-		// its sign leads back up
-		await fireEvent.click(canvas.getByRole('button', { name: 'Back to Outline' }));
+		// its magnifying glass leads back out
+		await fireEvent.click(canvas.getByRole('button', { name: 'Zoom out to Outline' }));
 		await waitFor(() => expect(canvas.getByText('Choose a storage engine')).toBeVisible());
 		await expect(canvas.queryByRole('heading', { name: 'Release 0.9' })).toBeNull();
+		// a folder's magnifying glass, which shows while the row is pointed at, zooms into it too
+		const glass = (name: string) =>
+			waitFor(() => {
+				const button = canvasElement.querySelector(`button[aria-label="Zoom into ${name}"]`);
+				if (!button) throw new Error(`no magnifying glass on ${name}`);
+				return button;
+			});
+		await fireEvent.click(await glass('Release 0.9'));
+		await expect(await canvas.findByRole('heading', { name: 'Release 0.9' })).toBeVisible();
+		await fireEvent.click(canvas.getByRole('button', { name: 'Zoom out to Outline' }));
+		await waitFor(() => expect(canvas.queryByRole('heading', { name: 'Release 0.9' })).toBeNull());
+		// and so does a repository heading's
+		await fireEvent.click(await glass('sample-project'));
+		await expect(await canvas.findByRole('heading', { name: 'sample-project' })).toBeVisible();
+		await fireEvent.click(canvas.getByRole('button', { name: 'Zoom out to Outline' }));
+		await waitFor(() =>
+			expect(canvas.queryByRole('heading', { name: 'sample-project' })).toBeNull()
+		);
 		// Cmd-click (Ctrl-click elsewhere) zooms into a row too, a workspace's as well, rather
 		// than opening its link; while Cmd is held, the cursor over a row says so
 		const link = canvas.getByRole('link', { name: /^Guard shared worktrees/ });
@@ -748,7 +766,7 @@
 			await canvas.findByRole('heading', { name: /^Guard shared worktrees/ })
 		).toBeVisible();
 		// back out, level by level, to the whole outline
-		for (let back; (back = canvas.queryByRole('button', { name: /^Back to/ }));) {
+		for (let back; (back = canvas.queryByRole('button', { name: /^Zoom out to/ }));) {
 			const label = back.getAttribute('aria-label')!;
 			await fireEvent.click(back);
 			await waitFor(() => expect(canvas.queryByRole('button', { name: label })).toBeNull());
@@ -767,7 +785,7 @@
 		await expect(onHeading.defaultPrevented).toBe(true);
 		await expect(await canvas.findByRole('heading', { name: 'sample-project' })).toBeVisible();
 		await waitFor(() => expect(canvas.queryByRole('group', { name: 'geordi' })).toBeNull());
-		await fireEvent.click(canvas.getByRole('button', { name: /^Back to/ }));
+		await fireEvent.click(canvas.getByRole('button', { name: /^Zoom out to/ }));
 		await waitFor(() => expect(canvas.getByRole('group', { name: 'geordi' })).toBeVisible());
 	}}
 >

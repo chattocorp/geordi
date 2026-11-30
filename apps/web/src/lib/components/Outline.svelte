@@ -44,6 +44,7 @@
 	import { slide } from 'svelte/transition';
 	import { dropTarget, type DropPlace } from '#lib/family.ts';
 	import { contextMenu, type MenuItem } from '#lib/ui/menu.svelte.ts';
+	import Button from '@geordi/ui/Button.svelte';
 	import OutlineItemRow from './OutlineItemRow.svelte';
 	import { addItem, editItem, moveItem } from '../../routes/workspaces.remote';
 
@@ -409,19 +410,18 @@
 		go: () => zoomOut(up?.id ?? null)
 	}}
 	{@const path = [HOME, ...trail.map((crumb) => crumb.text || 'Untitled')].join(' › ')}
-	<!-- zoomed in: what is zoomed into is the first row, what is under it is under it, and its sign leads back up -->
-	<!-- its arrow above the rows' signs, its title above their titles -->
-	<div class="item gap-1 px-1 text-base text-ink" title={path}>
-		<button
-			type="button"
-			class="mt-1 grid size-6 shrink-0 place-items-center self-start rounded-control text-muted hover:text-ink"
-			aria-label={`Back to ${to.text}`}
-			title={`Back to ${to.text}`}
-			onclick={to.go}
-		>
-			<span aria-hidden="true" class="icon-[lucide--arrow-left] size-4"></span>
-		</button>
+	<!-- zoomed in: what is zoomed into is the first row, what is under it is under it -->
+	<!-- its magnifying glass, where the one that zoomed into it was, leads back out -->
+	<div class="item gap-1 py-0.5 pr-1.5 pl-2 text-base text-ink" title={path}>
 		<h2 class="min-w-0 flex-1 py-1 font-semibold break-words">{zoomed.text || 'Untitled'}</h2>
+		<Button
+			variant="ghost"
+			size="sm"
+			icon="icon-[lucide--zoom-out]"
+			class="mt-1 self-start"
+			label={`Zoom out to ${to.text}`}
+			onclick={to.go}
+		/>
 	</div>
 {/if}
 <!-- a row folds what is under it from its sign -->
@@ -505,6 +505,7 @@
 					highlighted={dropping === 'onto'}
 					{fold}
 					onsave={(text) => editItem({ itemId: entry.id, text })}
+					onzoom={onzoom ? () => zoomIn(entry) : undefined}
 					onkeydown={(event) => itemKeys(event, index)}
 				/>
 			{/if}
