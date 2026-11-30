@@ -18,14 +18,19 @@
 	import { beingArchived } from '#lib/components/workspace/archive.svelte.ts';
 	import { pendingPullAction, pullActionPending } from '#lib/components/workspace/review.svelte.ts';
 	import RowLabel from '@geordi/ui/RowLabel.svelte';
-	import { groupKey, sidebarRows, zoomTrail } from '#lib/family.ts';
+	import { groupKey, removalNotice, sidebarRows, zoomTrail } from '#lib/family.ts';
 	import Outline, { type Row, type WorkspaceRowProps } from './Outline.svelte';
 	import { hint } from '@geordi/ui/keys';
 	import { unread } from '#lib/notifications.svelte.ts';
 	import type { Navigation } from '#lib/server/views.ts';
 	import type { MenuItem, MenuTone } from '#lib/ui/menu.svelte.ts';
 	import { foreground } from '#lib/foreground.svelte.ts';
-	import { lockWorkspace, renameWorkspace, stopAgent } from '../../routes/workspaces.remote';
+	import {
+		lockWorkspace,
+		removeItem,
+		renameWorkspace,
+		stopAgent
+	} from '../../routes/workspaces.remote';
 
 	/**
 	 * The sidebar is the outline (FDR-019): the workspaces filed in no folder, grouped by
@@ -118,6 +123,25 @@
 	/** The colour of what to do next, from how the workspace stands: as in its ribbon. */
 	const actionTone = (standing: WorkspaceStanding | null): MenuTone =>
 		standing?.tone === 'ok' || standing?.tone === 'merged' ? standing.tone : 'accent';
+
+	/** A folder to remove once the person agrees to what that changes (`notice`). */
+	let removal = $state<{ id: string; text: string; notice: string; busy: boolean } | null>(null);
+	/** Removes a folder: at once, unless folders or workspaces in use are in it, shown or not. */
+	function removeFolder({ id, text }: { id: string; text: string }) {
+		const notice = removalNotice(items, id, (each) => workspaceById.has(each));
+		if (notice) removal = { id, text, notice, busy: false };
+		else void removeItem({ itemId: id });
+	}
+	async function confirmRemoval() {
+		const draft = removal;
+		if (!draft || draft.busy) return;
+		draft.busy = true;
+		try {
+			await removeItem({ itemId: draft.id });
+		} finally {
+			if (removal === draft) removal = null;
+		}
+	}
 
 	let nameInput = $state<HTMLInputElement>();
 	let renaming = $state<{ id: string; title: string; problem: string; saving: boolean } | null>(
@@ -299,6 +323,30 @@
 	{/if}
 </Dialog>
 
+<Dialog
+	label="Remove folder"
+	class="max-w-md"
+	bind:open={
+		() => !!removal,
+		(open) => {
+			if (!open && !removal?.busy) removal = null;
+		}
+	}
+>
+	{#if removal}
+		<div class="space-y-4 p-6">
+			<h2 class="heading wrap-anywhere">Remove “{removal.text || 'Untitled'}”?</h2>
+			<p class="text-sm">{removal.notice}</p>
+			<div class="dialog-actions">
+				<Button variant="soft" disabled={removal.busy} onclick={() => (removal = null)}>
+					Cancel
+				</Button>
+				<Button variant="primary" busy={removal.busy} onclick={confirmRemoval}>Remove</Button>
+			</div>
+		</div>
+	{/if}
+</Dialog>
+
 <div class="flex min-h-0 min-w-0 flex-1 flex-col sheet-quiet select-none">
 	<nav class="flex min-h-0 flex-1 flex-col p-2" aria-label="Main">
 		<div
@@ -469,6 +517,7 @@
 		onzoom={(id) => (zoom.current = id)}
 		live={(id) => workspaceById.has(id)}
 		draggable={(id) => !beingArchived.has(id)}
+		onremove={removeFolder}
 		workspaceMenu={(entry, actions) => {
 			const workspace = workspaceById.get(entry.id);
 			return workspace ? workspaceMenu(workspace, actions) : [];

@@ -377,3 +377,37 @@ export function sidebarRows<T extends OutlineEntry>(
 
 /** What a repository's group is folded away by, in the list of what is folded. */
 export const groupKey = (repoId: string) => `repo:${repoId}`;
+
+/**
+ * What removing a folder changes that the person agrees to first (FDR-019), shown or not:
+ * the folders in it go with it, and its workspaces in use (`inUse`) move up to where it was.
+ * `null` where there is nothing to ask: nothing is in it, or only archived workspaces, which
+ * stay in the archive.
+ */
+export function removalNotice(
+	items: OutlineEntry[],
+	id: string,
+	inUse: (id: string) => boolean
+): string | null {
+	const byId = new Map(items.map((item) => [item.id, item]));
+	const under = items.filter(
+		(item) => item.id !== id && lineOf(byId, item.id).some((above) => above.id === id)
+	);
+	const folders = under.filter((item) => !item.workspace).length;
+	const working = under.filter((item) => item.workspace && inUse(item.id)).length;
+	if (!folders && !working) return null;
+	const removed =
+		folders === 1
+			? 'the folder in it is removed too'
+			: folders
+				? `the ${folders} folders in it are removed too`
+				: '';
+	const moved =
+		working === 1
+			? 'its workspace in use moves up to where it was'
+			: working
+				? `its ${working} workspaces in use move up to where it was`
+				: '';
+	const sentence = [removed, moved].filter(Boolean).join(', and ');
+	return sentence[0].toUpperCase() + sentence.slice(1) + '.';
+}

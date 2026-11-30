@@ -38,7 +38,7 @@
 	import { dropTarget, type DropPlace } from '#lib/family.ts';
 	import { contextMenu, type MenuItem } from '#lib/ui/menu.svelte.ts';
 	import OutlineItemRow from './OutlineItemRow.svelte';
-	import { addItem, editItem, moveItem, removeItem } from '../../routes/workspaces.remote';
+	import { addItem, editItem, moveItem } from '../../routes/workspaces.remote';
 
 	let {
 		rows,
@@ -54,7 +54,8 @@
 		back,
 		onzoom,
 		zoomable = () => true,
-		group
+		group,
+		onremove
 	}: {
 		rows: Row[];
 		folded: { current: string[] };
@@ -88,6 +89,8 @@
 		 * repositories, whose last line writes a new one.
 		 */
 		group?: string;
+		/** Removes a folder: at once, or once the person agrees to what it changes. */
+		onremove: (entry: Entry) => void;
 	} = $props();
 
 	/** Zooms into a row's item, and puts the cursor on the first row under it. */
@@ -323,7 +326,7 @@
 		) {
 			event.preventDefault();
 			focusRow(idAt(index - 1));
-			await removeItem({ itemId: entry.id });
+			onremove(entry);
 		} else if (event.key === 'Escape') {
 			input.value = entry.text;
 			input.blur();
@@ -392,7 +395,7 @@
 				label: 'Remove',
 				icon: 'icon-[lucide--trash-2]',
 				tone: 'danger' as const,
-				onselect: () => removeItem({ itemId: entry.id })
+				onselect: () => onremove(entry)
 			}
 		];
 	}

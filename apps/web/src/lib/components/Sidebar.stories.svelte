@@ -800,3 +800,27 @@
 	{@render frame(nav, '/workspaces/ready')}
 	<ContextMenu />
 </Story>
+
+<Story
+	name="Remove a folder"
+	asChild
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		// folders in it, and a workspace in use: it asks, and says what happens
+		await fireEvent.contextMenu(canvas.getByRole('textbox', { name: 'Release 0.9' }));
+		await fireEvent.click(await canvas.findByRole('menuitem', { name: 'Remove' }));
+		const dialog = await canvas.findByRole('dialog');
+		await waitFor(() => expect(within(dialog).getByText('Remove “Release 0.9”?')).toBeVisible());
+		await expect(
+			within(dialog).getByText(
+				'The 2 folders in it are removed too, and its workspace in use moves up to where it was.'
+			)
+		).toBeInTheDocument();
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+		await expect(canvas.queryByRole('dialog')).toBeNull();
+		await expect(canvas.getByRole('textbox', { name: 'Release 0.9' })).toBeVisible();
+	}}
+>
+	{@render frame(withPlainItems(nav), '/workspaces/ready')}
+	<ContextMenu />
+</Story>

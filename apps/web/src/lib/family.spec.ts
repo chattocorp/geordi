@@ -5,6 +5,7 @@ import {
 	nested,
 	nextUnread,
 	outlineRows,
+	removalNotice,
 	sidebarRows,
 	stepThrough,
 	unfolded,
@@ -442,5 +443,42 @@ describe('sidebarRows', () => {
 
 	it('shows only what is under the item zoomed into, ungrouped', () => {
 		expect(shown({ zoom: 'folder' })).toEqual({ groups: [], rows: ['filed@0'] });
+	});
+});
+
+describe('removalNotice', () => {
+	const item = (id: string, parentId: string | null, workspace = false) => ({
+		id,
+		parentId,
+		text: id,
+		note: '',
+		done: false,
+		workspace,
+		repoId: null
+	});
+	const items = [
+		item('empty', null),
+		item('records', null),
+		item('archived', 'records', true),
+		item('space', null),
+		item('ideas', 'space'),
+		item('more', 'space'),
+		item('kept', 'ideas', true),
+		item('lone', null),
+		item('only', 'lone', true)
+	];
+	const notice = (id: string) => removalNotice(items, id, (id) => id !== 'archived');
+
+	it('asks nothing for a folder with nothing in it, or only archived workspaces', () => {
+		expect(notice('empty')).toBeNull();
+		expect(notice('records')).toBeNull();
+	});
+
+	it('says which folders go and which workspaces in use move up, nested ones too', () => {
+		expect(notice('space')).toBe(
+			'The 2 folders in it are removed too, and its workspace in use moves up to where it was.'
+		);
+		expect(notice('ideas')).toBe('Its workspace in use moves up to where it was.');
+		expect(notice('lone')).toBe('Its workspace in use moves up to where it was.');
 	});
 });
