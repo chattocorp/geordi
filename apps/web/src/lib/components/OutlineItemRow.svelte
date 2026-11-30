@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Button from '@geordi/ui/Button.svelte';
+
 	/**
 	 * A row of the outline that is an item without a workspace (FDR-019): its text is what is
 	 * read and edited, in place, like a line in any outliner. It is a folder, and its sign
@@ -14,6 +16,7 @@
 		highlighted = false,
 		dragging = false,
 		onsave,
+		onzoom,
 		onkeydown
 	}: {
 		id: string;
@@ -25,6 +28,8 @@
 		dragging?: boolean;
 		/** Called with its text when the line is left, where it changed. */
 		onsave?: (text: string) => void;
+		/** Zooms into it: its magnifying glass, which shows while the row is pointed at. */
+		onzoom?: () => void;
 		onkeydown?: (event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) => void;
 	} = $props();
 </script>
@@ -96,6 +101,17 @@
 				if (event.currentTarget.value !== text) onsave?.(event.currentTarget.value);
 			}}
 			{onkeydown}></textarea>
+	{/if}
+	{#if onzoom && !href}
+		<Button
+			variant="ghost"
+			size="sm"
+			icon="icon-[lucide--zoom-in]"
+			class="invisible mt-1 self-start reveal:visible"
+			label={`Zoom into ${text || 'this folder'}`}
+			draggable="false"
+			onclick={onzoom}
+		/>
 	{/if}
 	{#if fold?.folded}
 		<!-- how many are folded away under it -->

@@ -2,7 +2,7 @@
 	import type { outlineRows } from '#lib/family.ts';
 
 	export type Row = ReturnType<typeof outlineRows>[number];
-	export type Entry = Row['workspace'];
+	export type Entry = Row['item'];
 	/** What a workspace's row is given, to show itself. */
 	export type WorkspaceRowProps = {
 		entry: Entry;
@@ -20,6 +20,14 @@
 	 * screen, so that it can be dropped in another (the sidebar's repositories, its folders).
 	 */
 	const drag = $state<{ entry: Entry | null }>({ entry: null });
+
+	/** What the top of the outline is called: where zooming out of the last level goes. */
+	const HOME = 'Outline';
+	/** Whether a click would zoom, by its keys: with Cmd (Ctrl elsewhere: on a Mac that is the menu). */
+	export const isZoomKey = (event: KeyboardEvent | MouseEvent) =>
+		/Mac|iPhone|iPad/.test(navigator.platform) ? event.metaKey : event.ctrlKey;
+	/** Whether that key is held: what a click would zoom into says so with its cursor. */
+	export const zoomKey = $state({ held: false });
 </script>
 
 <script lang="ts">
@@ -36,31 +44,47 @@
 	import { slide } from 'svelte/transition';
 	import { dropTarget, type DropPlace } from '#lib/family.ts';
 	import { contextMenu, type MenuItem } from '#lib/ui/menu.svelte.ts';
+	import Button from '@geordi/ui/Button.svelte';
 	import OutlineItemRow from './OutlineItemRow.svelte';
 	import { addItem, editItem, moveItem } from '../../routes/workspaces.remote';
 
 	let {
 		rows,
 		folded,
+		root = null,
 		live,
 		workspace,
 		workspaceMenu,
 		draggable = () => true,
+		trail = [],
+		back,
+		onzoom,
 		group,
 		onremove
 	}: {
 		rows: Row[];
 		folded: { current: string[] };
+		/** The item everything here is under: the one zoomed into; `null` for the whole outline. */
+		root?: string | null;
 		/** Whether a workspace's item has its workspace in use; else it is an archived one's record. */
 		live: (id: string) => boolean;
 		workspace: Snippet<[WorkspaceRowProps]>;
-		/** What a workspace's menu offers. */
-		workspaceMenu?: (entry: Entry) => MenuItem[];
+		/** What a workspace's menu offers; `zoom` where it can be zoomed into. */
+		workspaceMenu?: (entry: Entry, actions: { zoom?: () => void }) => MenuItem[];
 		/** Whether a workspace's row can be picked up (not one on its way out, say). */
 		draggable?: (id: string) => boolean;
+		/** The way down to what is zoomed into, itself last; empty while not zoomed. */
+		trail?: { id: string; text: string }[];
+		/**
+		 * What the magnifying glass of a zoomed outline does: go back to where it was zoomed into
+		 * before (`text` names it); where that isn't known, it goes one level up.
+		 */
+		back?: { text: string; go: () => void };
+		/** Zooms into an item (FDR-019), or out to the top (`null`); no zooming without it. */
+		onzoom?: (id: string | null) => void;
 		/**
 		 * The repository whose group this is, in the sidebar: its rows sit one level in, under the
-		 * heading; a folder written, moved or dropped at its top belongs to that repository; and
+		 * heading (not while zoomed into that group, whose heading is the outline's); a folder written, moved or dropped at its top belongs to that repository; and
 		 * no workspace of another one is put at its top. Without one, the folders across
 		 * repositories, whose last line writes a new one.
 		 */
@@ -69,9 +93,25 @@
 		onremove: (entry: Entry) => void;
 	} = $props();
 
+	/** Zooms into a row's item, and puts the cursor on the first row under it. */
+	function zoomIn(entry: Entry) {
+		if (!onzoom) return;
+		onzoom(entry.id);
+		void tick().then(() => focusRow(rows[0]?.item.id ?? null));
+	}
+	/** Zooms out to `to` (the top, where `null`), and puts the cursor on where it was. */
+	function zoomOut(to: string | null) {
+		const from = trail.at(-1)?.id ?? null;
+		if (!onzoom || !from) return;
+		onzoom(to);
+		void tick().then(() => focusRow(from));
+	}
+	/** Zooms one level out. */
+	const zoomUp = () => zoomOut(trail.at(-2)?.id ?? null);
+
 	/** Whether a row is a workspace's: no folder is put under one, where only its child agents are. */
 	const isWorkspace = (id: string | null) =>
-		rows.some(({ workspace }) => workspace.id === id && workspace.workspace);
+		rows.some(({ item }) => item.id === id && item.workspace);
 
 	const motion = () => ({ duration: prefersReducedMotion.current ? 0 : MOTION, easing: cubicOut });
 
@@ -126,7 +166,7 @@
 		}
 		event.preventDefault();
 		// at the top of a repository's group, only a folder or one of its workspaces
-		const topLevel = !group || !dragged.workspace || dragged.repoId === group;
+		const topLevel = root !== null || !group || !dragged.workspace || dragged.repoId === group;
 		const target = dropTarget(rows, dragged, place, topLevel);
 		// a folder stays out from under a workspace's row
 		dropAt =
@@ -140,11 +180,11 @@
 		event.preventDefault();
 		if (drag.entry && dropAt) {
 			const { before, parentId, reparents } = dropAt;
-			const top = parentId === null;
+			const top = (parentId ?? root) === null;
 			void moveItem({
 				itemId: drag.entry.id,
 				before,
-				...(reparents && { parentId }),
+				...(reparents && { parentId: parentId ?? root }),
 				...(top && !drag.entry.workspace && { repoId: group ?? null })
 			});
 		}
@@ -172,9 +212,9 @@
 		}
 		return -1;
 	}
-	const idAt = (index: number) => (index === -1 ? null : rows[index].workspace.id);
+	const idAt = (index: number) => (index === -1 ? null : rows[index].item.id);
 	/** The item a row is under: the row's above it, or what the whole list is under. */
-	const parentOf = (index: number) => idAt(parentIndex(index)) ?? null;
+	const parentOf = (index: number) => idAt(parentIndex(index)) ?? root;
 
 	let list = $state<HTMLElement>();
 	/** A row to focus once the outline shows it as `ready` says: once a change has come back. */
@@ -182,7 +222,7 @@
 	$effect(() => {
 		const pending = focusing;
 		if (!pending) return;
-		const index = rows.findIndex((row) => row.workspace.id === pending.id);
+		const index = rows.findIndex((row) => row.item.id === pending.id);
 		if (index === -1 || !pending.ready(index)) return;
 		focusing = null;
 		void tick().then(() => focusRow(pending.id));
@@ -205,7 +245,7 @@
 			: [...folded.current, id]);
 
 	/** Writes a new folder at the top, last, and puts the cursor in it. */
-	export const addFolder = () => newItem(null, null);
+	export const addFolder = () => newItem(root, null);
 
 	/** Writes a new, empty item and puts the cursor in it. */
 	async function newItem(parentId: string | null, before: string | null) {
@@ -242,20 +282,20 @@
 		event: KeyboardEvent & { currentTarget: HTMLTextAreaElement },
 		index: number
 	) {
-		const entry = rows[index].workspace;
+		const entry = rows[index].item;
 		const input = event.currentTarget;
 		const text = input.value;
 		const save = () => (text !== entry.text ? editItem({ itemId: entry.id, text }) : undefined);
 		const mod = event.metaKey || event.ctrlKey;
 		if (event.key === 'Enter' && !mod && !event.altKey) {
+			// Enter is done with the line: it writes no new one (the last line, and the menu, do)
 			event.preventDefault();
-			await save();
-			await newItem(parentOf(index), idAt(siblingIndex(index, 1)));
+			input.blur();
 		} else if (event.key === 'Tab' && !event.shiftKey) {
 			event.preventDefault();
 			const above = siblingIndex(index, -1);
 			// not under a workspace: only its child agents are there
-			if (above === -1 || rows[above].workspace.workspace) return;
+			if (above === -1 || rows[above].item.workspace) return;
 			await save();
 			unfold(idAt(above)!);
 			await moveKeeping(entry, null, idAt(above));
@@ -273,14 +313,6 @@
 			event.preventDefault();
 			const below = siblingIndex(index, 1);
 			if (below !== -1) await moveKeeping(entry, idAt(siblingIndex(below, 1)));
-		} else if (
-			event.key === 'Backspace' &&
-			text === '' &&
-			rows[index + 1]?.depth !== rows[index].depth + 1
-		) {
-			event.preventDefault();
-			focusRow(idAt(index - 1));
-			onremove(entry);
 		} else if (event.key === 'Escape') {
 			input.value = entry.text;
 			input.blur();
@@ -289,6 +321,13 @@
 
 	/** Up and down go from row to row, workspaces and items alike. */
 	function rowKeys(event: KeyboardEvent, index: number) {
+		// zooming: Cmd-. (Ctrl-. elsewhere) into the row, with Shift out of where it is
+		if ((event.metaKey || event.ctrlKey) && !event.altKey && event.code === 'Period') {
+			event.preventDefault();
+			if (event.shiftKey) zoomUp();
+			else zoomIn(rows[index].item);
+			return;
+		}
 		if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
 		const step = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
 		if (!step || !rows[index + step]) return;
@@ -318,6 +357,16 @@
 				icon: 'icon-[lucide--list-plus]',
 				onselect: () => addUnder(index)
 			},
+			...(onzoom
+				? [
+						{
+							label: 'Zoom in',
+							icon: 'icon-[lucide--zoom-in]',
+							keys: ['cmd', '.'],
+							onselect: () => zoomIn(entry)
+						}
+					]
+				: []),
 			'separator' as const,
 			{
 				label: 'Remove',
@@ -338,9 +387,39 @@
 	const MOTION = 200;
 </script>
 
+<!-- whether Cmd (Ctrl) is held, for the cursor; let go when the window is left, too -->
+<svelte:window
+	onkeydown={(event) => (zoomKey.held = isZoomKey(event))}
+	onkeyup={(event) => (zoomKey.held = isZoomKey(event))}
+	onblur={() => (zoomKey.held = false)}
+/>
+
+{#if trail.length}
+	{@const zoomed = trail.at(-1)!}
+	{@const up = trail.at(-2)}
+	{@const to = back ?? {
+		text: up ? up.text || 'Untitled' : HOME,
+		go: () => zoomOut(up?.id ?? null)
+	}}
+	{@const path = [HOME, ...trail.map((crumb) => crumb.text || 'Untitled')].join(' › ')}
+	<!-- zoomed in: what is zoomed into is the first row, what is under it is under it -->
+	<!-- its magnifying glass, where the one that zoomed into it was, leads back out -->
+	<!-- a heading, not a row to pick: it does not light up when pointed at -->
+	<div class="flex items-center gap-1 py-0.5 pr-1.5 pl-2 text-base text-ink" title={path}>
+		<h2 class="min-w-0 flex-1 py-1 font-semibold break-words">{zoomed.text || 'Untitled'}</h2>
+		<Button
+			variant="ghost"
+			size="sm"
+			icon="icon-[lucide--zoom-out]"
+			class="mt-1 self-start"
+			label={`Zoom out to ${to.text}`}
+			onclick={to.go}
+		/>
+	</div>
+{/if}
 <!-- a row folds what is under it from its sign -->
 <ul
-	class={['space-y-px', !group && 'pb-4']}
+	class={['space-y-px', (!group || trail.length > 0) && 'pb-4']}
 	bind:this={list}
 	ondragover={overList}
 	ondrop={drop}
@@ -348,7 +427,7 @@
 		if (!event.currentTarget.contains(event.relatedTarget as Node | null)) dropAt = undefined;
 	}}
 >
-	{#each rows as { workspace: entry, parent, depth, under }, index (entry.id)}
+	{#each rows as { item: entry, parent, depth, under }, index (entry.id)}
 		{@const isFolded = under > 0 && folded.current.includes(entry.id)}
 		{@const fold =
 			under > 0
@@ -363,18 +442,24 @@
 		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 		<li
 			data-row={entry.id}
-			style:margin-inline-start="calc(var(--spacing) * {INDENT * (depth + (group ? 1 : 0))})"
+			style:margin-inline-start="calc(var(--spacing) * {INDENT *
+				(depth + (group && !trail.length ? 1 : 0))})"
 			style:--drop-indent={dropping && dropAt
 				? `calc(var(--spacing) * ${INDENT * (dropAt.line.depth - depth)})`
 				: undefined}
 			class={[
 				'group/row relative',
+				zoomKey.held && !archived && onzoom && 'zoomable',
 				dropping === 'above' && 'row-drop-before',
 				dropping === 'below' && 'row-drop-after'
 			]}
 			transition:slide={motion()}
 			{@attach contextMenu(() =>
-				!canDrag ? [] : entry.workspace ? (workspaceMenu?.(entry) ?? []) : itemMenu(entry, index)
+				!canDrag
+					? []
+					: entry.workspace
+						? (workspaceMenu?.(entry, { zoom: onzoom ? () => zoomIn(entry) : undefined }) ?? [])
+						: itemMenu(entry, index)
 			)}
 			draggable={canDrag}
 			onkeydown={(event) => rowKeys(event, index)}
@@ -384,6 +469,15 @@
 				if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
 			}}
 			ondragend={endDrag}
+			onclickcapture={(event) => {
+				// Cmd-click (Ctrl-click elsewhere) zooms into it, as in Workflowy; not on what the
+				// row has to click besides (its sign, its fold)
+				if (!isZoomKey(event) || !onzoom || archived) return;
+				if (event.target instanceof Element && event.target.closest('button')) return;
+				event.preventDefault();
+				event.stopPropagation();
+				zoomIn(entry);
+			}}
 		>
 			{#if entry.workspace && !archived}
 				{@render workspace({
@@ -404,17 +498,20 @@
 					highlighted={dropping === 'onto'}
 					{fold}
 					onsave={(text) => editItem({ itemId: entry.id, text })}
+					onzoom={onzoom ? () => zoomIn(entry) : undefined}
 					onkeydown={(event) => itemKeys(event, index)}
 				/>
 			{/if}
 		</li>
 	{/each}
-	<!-- the outline's last line: where something new is written (FDR-019) -->
-	{#if !group}<li class={[!rows.length && dropAt && 'row-drop-before']}>
+	<!-- the outline's last line: where something new is written (FDR-019), under what is zoomed into; not under a workspace, where no folder goes -->
+	{#if (!group || trail.length) && !(root && live(root))}<li
+			class={[!rows.length && dropAt && 'row-drop-before']}
+		>
 			<button
 				type="button"
 				class="item w-full gap-1 px-1 text-base text-faint"
-				onclick={() => newItem(null, null)}
+				onclick={() => newItem(root, null)}
 			>
 				<span class="grid size-6 shrink-0 place-items-center">
 					<span class="icon-[lucide--plus] size-4"></span>

@@ -257,7 +257,7 @@ export function moveTargets(
 		icon: 'icon-[lucide--list-tree]',
 		run: () => move(null)
 	};
-	const under = nested(items).flatMap(({ workspace: item }): Command[] => {
+	const under = nested(items).flatMap(({ item }): Command[] => {
 		const above = lineOf(byId, item.parentId).reverse();
 		const workspace = workspaces.get(item.id);
 		if (item.id === moved.parentId || item.id === id || above.some((each) => each.id === id))

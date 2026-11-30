@@ -8,6 +8,10 @@ declare global {
 		interface PageState {
 			/** The windows a workspace showed at this step of the history (shallow routing). */
 			windows?: { shown: string[]; diffPath?: string };
+			/** Where each outline was zoomed into at this step (FDR-019), by outline. */
+			zoom?: Record<string, string | null>;
+			/** The outline whose zoom this step changed, and where it was zoomed into before: where its back arrow goes. */
+			zoomed?: { key: string; from: string | null };
 		}
 		// interface Platform {}
 	}

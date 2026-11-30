@@ -9,6 +9,8 @@ import {
 	sidebarRows,
 	stepThrough,
 	unfolded,
+	zoomedInto,
+	zoomTrail,
 	isInactive,
 	withAides
 } from './family.ts';
@@ -18,8 +20,7 @@ const workspace = (id: string, repoId: string, parentId: string | null = null) =
 	repoId,
 	parentId
 });
-const ids = (listed: { workspace: { id: string } }[] | undefined) =>
-	listed?.map(({ workspace }) => workspace.id);
+const ids = (listed: { item: { id: string } }[] | undefined) => listed?.map(({ item }) => item.id);
 
 describe('isInactive', () => {
 	const byId = new Map(
@@ -156,6 +157,40 @@ describe('outlineRows', () => {
 		expect(shown({ focus: 'gone' })).toHaveLength(items.length);
 	});
 
+	it('keeps empty folders and the repository’s own while a repository is shown alone', () => {
+		const folder = (id: string, parentId: string | null = null, repoId: string | null = null) => ({
+			...item(id, parentId),
+			repoId
+		});
+		const all = [
+			...items,
+			// new, with nothing in them: at the top, in a folder that shows, and in one that doesn't
+			folder('new'),
+			folder('new-in-release', 'release'),
+			folder('others'),
+			item('other-work', 'others', false, true),
+			folder('new-in-others', 'others'),
+			// folders of repositories, with nothing in them
+			folder('samples', null, 'sample'),
+			folder('sample-plans', 'samples'),
+			folder('geordis', null, 'geordi')
+		];
+		const allWorkspaces = [...workspaces, { id: 'other-work', repoId: 'other' }];
+		const kept = (focus: string) => ids(outlineRows(all, allWorkspaces, { focus }));
+		expect(kept('sample')).toEqual(['elsewhere', 'new', 'samples', 'sample-plans']);
+		expect(kept('geordi')).toEqual([
+			'release',
+			'bump',
+			'detail',
+			'ticked',
+			'quiet',
+			'under-quiet',
+			'new-in-release',
+			'new',
+			'geordis'
+		]);
+	});
+
 	it('folds', () => {
 		expect(shown({ folded: ['bump'] })).not.toContain('detail');
 	});
@@ -211,7 +246,7 @@ describe('dropTarget', () => {
 		workspace('other', 'one')
 	];
 	const rows = nested(all);
-	const at = (index: number) => all.find(({ id }) => id === rows[index].workspace.id)!;
+	const at = (index: number) => all.find(({ id }) => id === rows[index].item.id)!;
 	const gap = (from: number, after: number, depth: number, top = true) => {
 		const target = dropTarget(rows, at(from), { after, depth }, top);
 		return target && [target.parentId, target.before, target.reparents];
@@ -331,6 +366,47 @@ describe('nextUnread', () => {
 	});
 });
 
+describe('zooming', () => {
+	const item = (id: string, parentId: string | null, workspace = false) => ({
+		id,
+		parentId,
+		text: id,
+		done: false,
+		workspace,
+		repoId: null as string | null
+	});
+	const items = [
+		item('release', null),
+		item('lead', 'release', true),
+		item('step', 'lead'),
+		item('detail', 'step'),
+		item('child', 'step', true),
+		item('elsewhere', null)
+	];
+	const repos = [{ id: 'geordi', name: 'Geordi' }];
+	const ids = (list: { id: string }[]) => list.map(({ id }) => id);
+
+	it('shows everything under the item zoomed into, workspaces and all', () => {
+		expect(ids(zoomedInto(items, 'lead'))).toEqual(['step', 'detail', 'child']);
+		expect(ids(zoomedInto(items, 'detail'))).toEqual([]);
+	});
+
+	it('shows everything when not zoomed, or zoomed into what is gone', () => {
+		expect(zoomedInto(items, null)).toBe(items);
+		expect(zoomedInto(items, 'gone')).toBe(items);
+	});
+
+	it('leads down to it from the top', () => {
+		expect(ids(zoomTrail(items, repos, 'step'))).toEqual(['release', 'lead', 'step']);
+		// a repository's group is one step, named after the repository
+		expect(zoomTrail(items, repos, 'repo:geordi')).toEqual([{ id: 'repo:geordi', text: 'Geordi' }]);
+		// gone: nothing to lead down
+		expect(zoomTrail(items, repos, 'gone')).toEqual([]);
+		expect(zoomTrail(items, repos, 'repo:gone')).toEqual([]);
+		expect(zoomTrail(items, repos, null)).toEqual([]);
+	});
+});
+
 describe('sidebarRows', () => {
 	/** An item: a workspace's in `repoId`, or a folder (`repoId`: its repository, if any). */
 	const item = (
@@ -361,8 +437,8 @@ describe('sidebarRows', () => {
 		{ id: 'sample', name: 'sample-project' },
 		{ id: 'geordi', name: 'Geordi' }
 	];
-	const rowsOf = (rows: { workspace: { id: string }; depth: number }[]) =>
-		rows.map(({ workspace, depth }) => `${workspace.id}@${depth}`);
+	const rowsOf = (rows: { item: { id: string }; depth: number }[]) =>
+		rows.map(({ item, depth }) => `${item.id}@${depth}`);
 	const shown = (options: Parameters<typeof sidebarRows>[3] = {}) => {
 		const { groups, rows } = sidebarRows(items, workspaces, repos, options);
 		return {
@@ -398,6 +474,21 @@ describe('sidebarRows', () => {
 		);
 		expect(rowsOf(groups[1].rows)).toEqual(['loose@0', 'plans@0', 'plan@1']);
 		expect(rowsOf(rows)).toEqual(['folder@0', 'filed@1', 'stale@0']);
+	});
+
+	it('shows only what is under the item zoomed into, ungrouped', () => {
+		expect(shown({ zoom: 'folder' })).toEqual({ groups: [], rows: ['filed@0'] });
+		// a workspace's too
+		expect(shown({ zoom: 'lead' })).toEqual({ groups: [], rows: ['child@0'] });
+	});
+
+	it('shows only the repository’s group zoomed into, ungrouped', () => {
+		expect(shown({ zoom: 'repo:geordi' })).toEqual({
+			groups: [],
+			rows: ['lead@0', 'child@1', 'other@0']
+		});
+		// a repository that is gone: everything, as when not zoomed
+		expect(shown({ zoom: 'repo:gone' })).toEqual(shown());
 	});
 });
 

@@ -13,6 +13,7 @@
 		beforeEach() {
 			filters.activeOnly = true;
 			focus.current = null;
+			zoom.current = null;
 			folded.current = [];
 			arrived.current = false;
 			loaded.current = false;
@@ -25,6 +26,8 @@
 	const folded = $state({ current: [] as string[] });
 	/** The repository shown alone: in the app, remembered in the browser too. */
 	const focus = $state({ current: null as string | null });
+	/** What is zoomed into: in the app, remembered in the browser too. */
+	const zoom = $state({ current: null as string | null });
 
 	const filters = $state({ activeOnly: true });
 	/** Whether a workspace has come along since the story began. */
@@ -246,6 +249,7 @@
 			{path}
 			{folded}
 			{focus}
+			{zoom}
 			bind:activeOnly={filters.activeOnly}
 			{lost}
 		/>
@@ -681,7 +685,7 @@
 		// a folder is never ticked off
 		await expect(canvasElement.querySelector('button[aria-label^="Mark "]')).toBeNull();
 		// as in Workflowy, a row is its sign and its text: nothing is added under it, or removed,
-		// from buttons on it (Enter, Tab, its menu and its keys do that)
+		// from buttons on it (Tab, its menu and its keys do that)
 		const offered = (label: string) => canvasElement.querySelector(`button[aria-label="${label}"]`);
 		await expect(offered('Remove Release notes')).toBeNull();
 		await expect(
@@ -708,6 +712,106 @@
 </Story>
 
 <Story
+	name="Zoom into an item"
+	asChild
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		// Cmd-. on a row zooms into it: its branch is all there is, under it as a heading
+		await fireEvent.keyDown(canvas.getByRole('textbox', { name: 'Release 0.9' }), {
+			key: '.',
+			code: 'Period',
+			metaKey: true
+		});
+		await expect(await canvas.findByRole('heading', { name: 'Release 0.9' })).toBeVisible();
+		await expect(canvas.getByRole('textbox', { name: 'Release notes' })).toBeVisible();
+		await waitFor(() => expect(canvas.queryByText('Choose a storage engine')).toBeNull());
+		// zoomed in, the last line writes a new folder under what is zoomed into
+		const fetched = window.fetch;
+		const sent: string[] = [];
+		window.fetch = (input, init) => {
+			sent.push(`${input instanceof Request ? input.url : input} ${init?.body ?? ''}`);
+			// never answered: what is asked is all that is looked at here
+			return new Promise<Response>(() => {});
+		};
+		try {
+			await fireEvent.click(canvas.getByRole('button', { name: 'New folder' }));
+			await waitFor(() => expect(sent.some((request) => request.includes('addItem'))).toBe(true));
+			// the payload names its parent: the folder zoomed into
+			const { payload } = JSON.parse(
+				sent.find((request) => request.includes('addItem'))!.split(' ')[1]
+			);
+			await expect(atob(payload)).toContain('"release"');
+		} finally {
+			window.fetch = fetched;
+		}
+		// its magnifying glass leads back out
+		await fireEvent.click(canvas.getByRole('button', { name: 'Zoom out to Outline' }));
+		await waitFor(() => expect(canvas.getByText('Choose a storage engine')).toBeVisible());
+		await expect(canvas.queryByRole('heading', { name: 'Release 0.9' })).toBeNull();
+		// a folder's magnifying glass, which shows while the row is pointed at, zooms into it too
+		const glass = (name: string) =>
+			waitFor(() => {
+				const button = canvasElement.querySelector(`button[aria-label="Zoom into ${name}"]`);
+				if (!button) throw new Error(`no magnifying glass on ${name}`);
+				return button;
+			});
+		await fireEvent.click(await glass('Release 0.9'));
+		await expect(await canvas.findByRole('heading', { name: 'Release 0.9' })).toBeVisible();
+		await fireEvent.click(canvas.getByRole('button', { name: 'Zoom out to Outline' }));
+		await waitFor(() => expect(canvas.queryByRole('heading', { name: 'Release 0.9' })).toBeNull());
+		// and so does a repository heading's
+		await fireEvent.click(await glass('sample-project'));
+		await expect(await canvas.findByRole('heading', { name: 'sample-project' })).toBeVisible();
+		await fireEvent.click(canvas.getByRole('button', { name: 'Zoom out to Outline' }));
+		await waitFor(() =>
+			expect(canvas.queryByRole('heading', { name: 'sample-project' })).toBeNull()
+		);
+		// Cmd-click (Ctrl-click elsewhere) zooms into a row too, a workspace's as well, rather
+		// than opening its link; while Cmd is held, the cursor over a row says so
+		const link = canvas.getByRole('link', { name: /^Guard shared worktrees/ });
+		await fireEvent.keyDown(window, { key: 'Meta', metaKey: true, ctrlKey: true });
+		await waitFor(() => expect(getComputedStyle(link).cursor).toBe('zoom-in'));
+		await fireEvent.keyUp(window, { key: 'Meta' });
+		await waitFor(() => expect(getComputedStyle(link).cursor).not.toBe('zoom-in'));
+		const clicked = new MouseEvent('click', {
+			bubbles: true,
+			cancelable: true,
+			metaKey: true,
+			ctrlKey: true
+		});
+		link.dispatchEvent(clicked);
+		await expect(clicked.defaultPrevented).toBe(true);
+		await expect(
+			await canvas.findByRole('heading', { name: /^Guard shared worktrees/ })
+		).toBeVisible();
+		// back out, level by level, to the whole outline
+		for (let back; (back = canvas.queryByRole('button', { name: /^Zoom out to/ }));) {
+			const label = back.getAttribute('aria-label')!;
+			await fireEvent.click(back);
+			await waitFor(() => expect(canvas.queryByRole('button', { name: label })).toBeNull());
+		}
+		// a repository's group is zoomed into from its heading, the same way: only it shows
+		const heading = within(
+			await canvas.findByRole('group', { name: 'sample-project' })
+		).getAllByRole('button')[0];
+		const onHeading = new MouseEvent('click', {
+			bubbles: true,
+			cancelable: true,
+			metaKey: true,
+			ctrlKey: true
+		});
+		heading.dispatchEvent(onHeading);
+		await expect(onHeading.defaultPrevented).toBe(true);
+		await expect(await canvas.findByRole('heading', { name: 'sample-project' })).toBeVisible();
+		await waitFor(() => expect(canvas.queryByRole('group', { name: 'geordi' })).toBeNull());
+		await fireEvent.click(canvas.getByRole('button', { name: /^Zoom out to/ }));
+		await waitFor(() => expect(canvas.getByRole('group', { name: 'geordi' })).toBeVisible());
+	}}
+>
+	{@render frame(withPlainItems(nav), '/workspaces/ready')}
+</Story>
+
+<Story
 	name="Adding items"
 	asChild
 	play={async ({ canvasElement }) => {
@@ -718,10 +822,29 @@
 		await expect(
 			within(last as HTMLElement).getByRole('button', { name: 'New folder' })
 		).toBeVisible();
-		// a row offers nothing to add under it: Enter, Tab and its menu do that
+		// a row offers nothing to add under it: Tab and its menu do that
 		await expect(
 			canvasElement.querySelector('button[aria-label^="Add a folder under"]')
 		).toBeNull();
+		// Enter is done with a line and writes no new one; Backspace in an empty line removes nothing
+		const fetched = window.fetch;
+		const sent: string[] = [];
+		window.fetch = (input) => {
+			sent.push(String(input instanceof Request ? input.url : input));
+			return new Promise<Response>(() => {});
+		};
+		try {
+			const line = canvas.getByRole('textbox', { name: 'Release notes' });
+			line.focus();
+			await fireEvent.keyDown(line, { key: 'Enter' });
+			await expect(line).not.toHaveFocus();
+			await fireEvent.input(line, { target: { value: '' } });
+			await fireEvent.keyDown(line, { key: 'Backspace' });
+			await expect(canvas.queryByRole('dialog')).toBeNull();
+			await expect(sent).toEqual([]);
+		} finally {
+			window.fetch = fetched;
+		}
 	}}
 >
 	{@render frame(withPlainItems(nav), '/workspaces/ready')}

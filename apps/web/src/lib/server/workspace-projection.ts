@@ -19,7 +19,7 @@ import type {
 } from '@geordi/protocol';
 import type { TurnEnd } from '../attention.ts';
 import type { EventStore, GeordiEvent } from './events/index.ts';
-import { createUpcaster, type CurrentEvent } from './legacy.ts';
+import { createUpcaster, isItemEvent, type CurrentEvent, type CurrentItemEvent } from './legacy.ts';
 import {
 	applyItem,
 	attach,
@@ -28,8 +28,7 @@ import {
 	move as moveItem,
 	remove as removeItems,
 	descendantsOf,
-	workspaceAbove,
-	type ItemEvent
+	workspaceAbove
 } from './items.ts';
 
 /*
@@ -58,8 +57,6 @@ export type WorkspacesEvent =
 				settings?: AgentSettings;
 				/** The workspace whose agent started this one (FDR-002). */
 				parentId?: string;
-				/** Once: started by the person, on no item, it landed in the Inbox. No longer written, and it is at the top. */
-				inbox?: true;
 				/** The workspace whose worktree this one works in, if not its own. */
 				worktreeId?: string;
 				/** The branch its worktree starts from, if not the repository's checked-out one. */
@@ -432,15 +429,7 @@ function initialWorkspace(
 	at: string,
 	actor: string | null = null
 ): Workspace {
-	const {
-		parentId = null,
-		worktreeId = created.id,
-		base = null,
-		settings = {},
-		// from when there was an Inbox: it says nothing any more
-		inbox: _inbox,
-		...data
-	} = created;
+	const { parentId = null, worktreeId = created.id, base = null, settings = {}, ...data } = created;
 	return {
 		...data,
 		named: false,
@@ -952,7 +941,11 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		}
 	}
 	/** What the outline makes of an event: the items' own, and where workspaces come and move. */
-	function place(workspaces: Map<string, Workspace>, event: CurrentEvent | ItemEvent, seq: number) {
+	function place(
+		workspaces: Map<string, Workspace>,
+		event: CurrentEvent | CurrentItemEvent,
+		seq: number
+	) {
 		if (event.type === 'workspace.created') {
 			attach(outline, event.data.id, event.data.parentId ?? null);
 			derive(workspaces, [event.data.id], seq, false);
@@ -972,14 +965,13 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			// what stays of a tree whose item went is at the top
 			for (const item of outline.items.values())
 				if (item.parentId && !outline.items.has(item.parentId)) item.parentId = null;
-		} else if (event.type.startsWith('item.')) {
-			const itemEvent = event as ItemEvent;
+		} else if (isItemEvent(event)) {
 			// the workspaces moved, or taking a removed folder's place
 			const affected =
-				itemEvent.type === 'item.moved' || itemEvent.type === 'item.deleted'
-					? frontierOf(outline, itemEvent.data.id)
+				event.type === 'item.moved' || event.type === 'item.deleted'
+					? frontierOf(outline, event.data.id)
 					: [];
-			applyItem(outline, itemEvent);
+			applyItem(outline, event);
 			derive(workspaces, affected, seq, true);
 		}
 	}
@@ -999,11 +991,11 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		'workspaces',
 		() => new Map<string, Workspace>(),
 		(workspaces, event) => {
-			if (event.type.startsWith('item.')) {
-				place(workspaces, event as ItemEvent, event.seq);
-				return workspaces;
-			}
 			for (const current of upcast(event)) {
+				if (isItemEvent(current)) {
+					place(workspaces, current, event.seq);
+					continue;
+				}
 				if (current.type === 'workspace.created') {
 					born.set(current.data.id, { seq: event.seq, parentId: current.data.parentId });
 					if (event.type === 'session.created') sessionStreams.set(current.data.id, event.stream);
@@ -1047,7 +1039,8 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			if (event.seq <= createdAtSeq) continue;
 			if (event.type === 'workspace.created' || event.type === 'session.created') continue;
 			for (const current of upcast(event))
-				apply(copy, current, event.at, event.actor, event.seq, steering, true);
+				if (!isItemEvent(current))
+					apply(copy, current, event.at, event.actor, event.seq, steering, true);
 		}
 		return restored.transcript;
 	}

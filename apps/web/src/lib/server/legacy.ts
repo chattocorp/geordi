@@ -1,4 +1,5 @@
 import type { Agent, AgentEvent } from '@geordi/protocol';
+import type { ItemEvent } from './items.ts';
 import type { WorkspacesEvent } from './workspace-projection.ts';
 
 /**
@@ -47,6 +48,17 @@ type LegacyCreated = Omit<Created, 'agent'> & {
 type Current<E> = E extends { type: infer T; data: infer D } ? { type: T; data: D } : never;
 /** What the projection understands: today's events, without the envelope. */
 export type CurrentEvent = Current<WorkspacesEvent>;
+export type CurrentItemEvent = Current<ItemEvent>;
+
+/** Whether an event is one of the outline's items' own. */
+export const isItemEvent = (event: CurrentEvent | CurrentItemEvent): event is CurrentItemEvent =>
+	event.type.startsWith('item.');
+
+/**
+ * What the Inbox was (FDR-019): a place at the top that new workspaces landed in, recorded
+ * as a parent. It is gone, and what was put there is at the top.
+ */
+const INBOX = 'inbox';
 
 /**
  * Translates old events into today's, so the projection only has to know one shape. Feed it
@@ -60,6 +72,9 @@ export type CurrentEvent = Current<WorkspacesEvent>;
  *   in worktrees of their own stays, without a parent.
  * - Projects (FDR-012) were workspaces in no repository, for orchestrating. They are gone
  *   the same way, archived or not; their folders on disk are left alone.
+ * - For a while there was an Inbox (FDR-019), which new workspaces landed in: what was put
+ *   there is at the top.
+ * - Items had notes, and a workspace todos that were ticked off: neither says anything now.
  */
 export function createUpcaster() {
 	/** Which workspace an old session's messages and output belong to now. */
@@ -82,11 +97,20 @@ export function createUpcaster() {
 	};
 	const parentOf = (sessionId?: string) => (sessionId ? workspaceOf.get(sessionId) : undefined);
 
-	return (event: { type: string; data: unknown }): CurrentEvent[] => {
+	return (event: { type: string; data: unknown }): (CurrentEvent | CurrentItemEvent)[] => {
 		switch (event.type) {
 			case 'workspace.created': {
 				// a project (FDR-012, withdrawn) was one in no repository
-				const { home, ...data } = event.data as Omit<LegacyCreated, 'repoId'> & { repoId?: string };
+				const {
+					home,
+					inbox: _inbox,
+					...data
+				} = event.data as Omit<LegacyCreated, 'repoId'> & {
+					repoId?: string;
+					/** Once: started by the person, on no item, it landed in the Inbox. */
+					inbox?: true;
+				};
+				if (data.parentId === INBOX) delete data.parentId;
 				if (home || !data.repoId || (data.worktreeId && gone.has(data.worktreeId))) {
 					gone.add(data.id);
 					return [];
@@ -150,10 +174,32 @@ export function createUpcaster() {
 			case 'workspace.moved': {
 				const moved = event as Extract<CurrentEvent, { type: 'workspace.moved' }>;
 				const { parentId } = moved.data;
-				return parentId && gone.has(parentId)
+				return parentId && (parentId === INBOX || gone.has(parentId))
 					? [{ ...moved, data: { ...moved.data, parentId: null } }]
 					: [moved];
 			}
+
+			case 'item.created':
+			case 'item.moved': {
+				const placed = event as Extract<CurrentItemEvent, { type: 'item.created' | 'item.moved' }>;
+				return placed.data.parentId === INBOX
+					? [{ ...placed, data: { ...placed.data, parentId: null } } as CurrentItemEvent]
+					: [placed];
+			}
+
+			// an item had a note under its text for a while: only its text says anything now
+			case 'item.edited': {
+				const { id, text } = event.data as { id: string; text?: string; note?: string };
+				return text === undefined ? [] : [{ type: 'item.edited', data: { id, text } }];
+			}
+
+			case 'item.deleted':
+				return [event as CurrentItemEvent];
+
+			// a workspace's todos were ticked off, and unticked
+			case 'item.completed':
+			case 'item.reopened':
+				return [];
 
 			case 'workspace.message':
 			case 'workspace.undeliverable':

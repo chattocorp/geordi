@@ -1,11 +1,11 @@
 /**
  * The outline as the sidebar shows it (FDR-016, FDR-019): items, each right after the one it
- * is under, some of them workspaces. `workspace` is a listed row's item (or workspace).
+ * is under, some of them workspaces.
  */
 
 export type Listed<T> = {
-	workspace: T;
-	/** The workspace this one reports to, if it is listed. */
+	item: T;
+	/** The item it is under, if that is listed. */
 	parent: T | null;
 	/** How many listed ancestors it has: 0 for one that stands at the top. */
 	depth: number;
@@ -54,7 +54,7 @@ export function nested<T extends { id: string; parentId: string | null }>(all: T
 	const list = (item: T, depth: number) => {
 		if (visited.has(item.id)) return; // a cycle: list it once
 		visited.add(item.id);
-		listed.push({ workspace: item, parent: byId.get(item.parentId ?? '') ?? null, depth });
+		listed.push({ item, parent: byId.get(item.parentId ?? '') ?? null, depth });
 		for (const child of childrenOf.get(item.id) ?? []) list(child, depth + 1);
 	};
 	for (const item of childrenOf.get(null) ?? []) list(item, 0);
@@ -100,7 +100,7 @@ export function unfolded<T extends { id: string }>(
 		let under = 0;
 		while (rows[index + under + 1]?.depth > row.depth) under++;
 		shown.push({ ...row, under });
-		if (under > 0 && folded.includes(row.workspace.id)) hiddenBelow = row.depth;
+		if (under > 0 && folded.includes(row.item.id)) hiddenBelow = row.depth;
 	});
 	return shown;
 }
@@ -171,7 +171,7 @@ export function dropTarget<T extends { id: string; parentId: string | null }>(
 					line: { id: '', edge: 'above', depth: 0 }
 				}
 			: undefined;
-	const id = (index: number) => rows[index].workspace.id;
+	const id = (index: number) => rows[index].item.id;
 	/** The row's parent in this list: the nearest row above it that is less deep. */
 	const parentAt = (index: number) => {
 		for (let above = index - 1; above >= 0; above--)
@@ -187,7 +187,7 @@ export function dropTarget<T extends { id: string; parentId: string | null }>(
 		return null;
 	};
 
-	const from = rows.findIndex(({ workspace }) => workspace.id === dragged.id);
+	const from = rows.findIndex(({ item }) => item.id === dragged.id);
 	let end = from;
 	while (from !== -1 && rows[end + 1]?.depth > rows[from].depth) end++;
 	/** Whether a row is the dragged one, or under it. */
@@ -196,11 +196,11 @@ export function dropTarget<T extends { id: string; parentId: string | null }>(
 	let target: { parentId: string | null; before: string | null; line: Line };
 	if ('onto' in place) {
 		if (!rows[place.onto] || inside(place.onto)) return undefined;
-		const { workspace, depth } = rows[place.onto];
+		const { item, depth } = rows[place.onto];
 		target = {
-			parentId: workspace.id,
+			parentId: item.id,
 			before: null,
-			line: { id: workspace.id, edge: 'onto', depth }
+			line: { id: item.id, edge: 'onto', depth }
 		};
 	} else {
 		const { after } = place;
@@ -255,8 +255,9 @@ type Shown = { id: string; repoId: string; inactive?: boolean };
  * The rows the outline shows, top to bottom (FDR-019), each with how deep it is and how
  * many rows are under it. Leaves out, with what is under them: with `activeOnly`, what is
  * done and the inactive workspaces; with a `focus`, everything but that repository's
- * workspaces, what is above them and what is under them; and what is `folded` away. The
- * item on screen (`viewed`), the one being edited (`editing`) and every workspace in use that
+ * workspaces, what is above them and what is under them, its folders, and the folders of no
+ * repository with nothing in them; and what is `folded` away. The
+ * item on screen (`viewed`) and every workspace in use that
  * is not inactive stay, with what is above them: work going on is never hidden, also not
  * under an item that is done (a parent archived before archiving took its whole tree).
  */
@@ -303,10 +304,51 @@ export function outlineRows<T extends OutlineEntry>(
 		if (inRepo.size) {
 			const above = new Set([...inRepo].flatMap((id) => lineOfItem(id).map((entry) => entry.id)));
 			const under = (entry: T) => lineOfItem(entry.id).some(({ id }) => inRepo.has(id));
-			shown = shown.filter((entry) => above.has(entry.id) || under(entry) || pinned.has(entry.id));
+			/** The folders with a workspace in them, of any repository, at any depth. */
+			const holding = lineIds(items.filter((entry) => entry.workspace).map(({ id }) => id));
+			// a folder of this repository stays, and so does one in no repository with nothing in
+			// it (a new one, say) where what it is under shows: else writing one shows nothing
+			const folder = (entry: T) => {
+				if (entry.workspace) return false;
+				const line = lineOfItem(entry.id);
+				const repoId = line.at(-1)?.repoId ?? null;
+				if (repoId === focus) return true;
+				return (
+					repoId === null &&
+					line.every(({ id }) => above.has(id) || pinned.has(id) || !holding.has(id))
+				);
+			};
+			shown = shown.filter(
+				(entry) => above.has(entry.id) || under(entry) || pinned.has(entry.id) || folder(entry)
+			);
 		}
 	}
 	return unfolded(nested(shown), folded);
+}
+
+/**
+ * What shows zoomed into an item (FDR-019): everything under it, at any depth. Where the
+ * item is gone (removed, or out of sight), the whole of `items`.
+ */
+export function zoomedInto<T extends OutlineEntry>(items: T[], zoom: string | null): T[] {
+	if (!zoom || !items.some(({ id }) => id === zoom)) return items;
+	const byId = new Map(items.map((item) => [item.id, item]));
+	return items.filter((item) => lineOf(byId, item.parentId).some(({ id }) => id === zoom));
+}
+
+/**
+ * The way down to what is zoomed into, for a breadcrumb: the items from the top of the
+ * outline to it, itself last; a repository's group is the only step. Empty where it is gone.
+ */
+export function zoomTrail<T extends OutlineEntry>(
+	items: T[],
+	repos: { id: string; name: string }[],
+	zoom: string | null
+): { id: string; text: string }[] {
+	if (!zoom) return [];
+	const repo = repos.find(({ id }) => groupKey(id) === zoom);
+	if (repo) return [{ id: zoom, text: repo.name }];
+	return lineOf(new Map(items.map((item) => [item.id, item])), zoom).reverse();
 }
 
 /** A list of the sidebar's rows, top to bottom: as `outlineRows` gives them. */
@@ -318,14 +360,17 @@ type Rows<T extends OutlineEntry> = ReturnType<typeof outlineRows<T>>;
  * heading (`groups`, the repositories by name; within one, in their order in the outline);
  * below them, the folders across repositories, with what is in them (`rows`). A folder of a
  * repository that is gone is across them. A tree stays whole, so a child in another repository stays
- * under its parent.
+ * under its parent. Zoomed in (`zoom`), ungrouped: into an item, only what is under it; into
+ * a repository's group (its `groupKey`), only that group.
  */
 export function sidebarRows<T extends OutlineEntry>(
 	items: T[],
 	workspaces: Shown[],
 	repos: { id: string; name: string }[],
-	options: Parameters<typeof outlineRows>[2] = {}
+	{ zoom = null, ...options }: Parameters<typeof outlineRows>[2] & { zoom?: string | null } = {}
 ): { groups: { repoId: string; rows: Rows<T> }[]; rows: Rows<T> } {
+	if (zoom && items.some(({ id }) => id === zoom))
+		return { groups: [], rows: outlineRows(zoomedInto(items, zoom), workspaces, options) };
 	const byId = new Map(items.map((item) => [item.id, item]));
 	const names = new Map(repos.map((repo) => [repo.id, repo.name]));
 	/** The repository whose group an item is in: that of the item at its top, where it has one. */
@@ -335,9 +380,11 @@ export function sidebarRows<T extends OutlineEntry>(
 	};
 	const groups = new Map<string, Rows<T>>();
 	for (const row of outlineRows(items.filter(groupOf), workspaces, options)) {
-		const repoId = groupOf(row.workspace)!;
+		const repoId = groupOf(row.item)!;
 		groups.set(repoId, [...(groups.get(repoId) ?? []), row]);
 	}
+	const zoomedGroup = repos.find(({ id }) => groupKey(id) === zoom);
+	if (zoomedGroup) return { groups: [], rows: groups.get(zoomedGroup.id) ?? [] };
 	const name = (repoId: string) => names.get(repoId) ?? repoId;
 	return {
 		groups: [...groups]

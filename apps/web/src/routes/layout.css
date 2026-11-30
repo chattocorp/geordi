@@ -569,6 +569,14 @@
 	@apply font-mono text-xs;
 }
 
+/* A row a click would zoom into (Cmd held, in the outline): the cursor says so, over all of it but its own buttons. */
+@utility zoomable {
+	cursor: zoom-in;
+	& :where(*:not(button, button *)) {
+		cursor: zoom-in;
+	}
+}
+
 /* A file named in what an agent said or did that opens it (or its diff) in the workspace. */
 @utility file-link {
 	@apply underline decoration-accent/60 underline-offset-2 hover:decoration-accent;
