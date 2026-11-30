@@ -725,6 +725,24 @@
 		await expect(await canvas.findByRole('heading', { name: 'Release 0.9' })).toBeVisible();
 		await expect(canvas.getByRole('textbox', { name: 'Release notes' })).toBeVisible();
 		await waitFor(() => expect(canvas.queryByText('Choose a storage engine')).toBeNull());
+		// zoomed in, the last line writes a new folder under what is zoomed into
+		const fetched = window.fetch;
+		const sent: string[] = [];
+		window.fetch = async (input, init) => {
+			sent.push(`${input instanceof Request ? input.url : input} ${init?.body ?? ''}`);
+			return new Response('{}', { status: 500 });
+		};
+		try {
+			await fireEvent.click(canvas.getByRole('button', { name: 'New folder' }));
+			await waitFor(() => expect(sent.some((request) => request.includes('addItem'))).toBe(true));
+			// the payload names its parent: the folder zoomed into
+			const { payload } = JSON.parse(
+				sent.find((request) => request.includes('addItem'))!.split(' ')[1]
+			);
+			await expect(atob(payload)).toContain('"release"');
+		} finally {
+			window.fetch = fetched;
+		}
 		// its magnifying glass leads back out
 		await fireEvent.click(canvas.getByRole('button', { name: 'Zoom out to Outline' }));
 		await waitFor(() => expect(canvas.getByText('Choose a storage engine')).toBeVisible());

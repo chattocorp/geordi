@@ -511,12 +511,14 @@
 			{/if}
 		</li>
 	{/each}
-	<!-- the outline's last line: where something new is written (FDR-019) -->
-	{#if !group || trail.length}<li class={[!rows.length && dropAt && 'row-drop-before']}>
+	<!-- the outline's last line: where something new is written (FDR-019), under what is zoomed into; not under a workspace, where no folder goes -->
+	{#if (!group || trail.length) && !(root && live(root))}<li
+			class={[!rows.length && dropAt && 'row-drop-before']}
+		>
 			<button
 				type="button"
 				class="item w-full gap-1 px-1 text-base text-faint"
-				onclick={() => newItem(null, null)}
+				onclick={() => newItem(root, null)}
 			>
 				<span class="grid size-6 shrink-0 place-items-center">
 					<span class="icon-[lucide--plus] size-4"></span>
