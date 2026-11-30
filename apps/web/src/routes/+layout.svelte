@@ -257,7 +257,6 @@
 {/snippet}
 
 <div class="flex min-h-dvh">
-	<SidebarToggle open={sidebar.current.open} onclick={toggleSidebar} />
 	{#if sidebar.current.open || visibleSidebar.current > 0}
 		{@const width = clampWidth(sidebar.current.width)}
 		<aside
@@ -316,6 +315,11 @@
 		{@render children()}
 	</div>
 </div>
+<!--
+	After everything it lies over: the desktop app works out what the window is dragged by
+	(`window-drag`) in document order, so a bar that came later would take the toggle's clicks.
+-->
+<SidebarToggle open={sidebar.current.open} onclick={toggleSidebar} />
 
 <ContextMenu />
 <CommandPalette
