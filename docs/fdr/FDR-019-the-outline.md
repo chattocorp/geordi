@@ -40,7 +40,7 @@ For a while a workspace had todos too: items under its own, which the person and
 ### Grouped by repository
 
 - A button beside the sidebar's filters (and the command palette) swaps the outline for the workspaces grouped by repository (decision 12). This browser remembers the choice.
-- Each workspace that reports to no one is listed under its repository's heading, with everything under it, in its order in the outline. A child in another repository stays under its parent. Projects come first, then the repositories in their order.
+- Each workspace that reports to no one is listed under its repository's heading, with everything under it, in its order in the outline. A child in another repository stays under its parent. Projects come first, then the repositories by name.
 - Folders don't show, and nothing can be written, dragged or zoomed into. A heading folds its repository away and starts a new workspace in it. Moving a workspace (Cmd-Shift-M) still files it in the outline.
 - The filters, folding, and the previous and next workspace go by what this view shows.
 

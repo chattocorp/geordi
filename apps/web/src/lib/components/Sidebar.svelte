@@ -77,14 +77,7 @@
 	);
 	/** Grouped by repository: each repository's rows, under its heading. */
 	const groups = $derived(
-		nav && grouped
-			? repositoryGroups(
-					items,
-					nav.workspaces,
-					nav.repos.map(({ id }) => id),
-					options
-				)
-			: []
+		nav && grouped ? repositoryGroups(items, nav.workspaces, nav.repos, options) : []
 	);
 	const toggleFolded = (key: string) =>
 		(folded.current = folded.current.includes(key)

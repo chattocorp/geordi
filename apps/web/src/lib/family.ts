@@ -328,14 +328,14 @@ type Grouped = Shown & { parentId: string | null };
 /**
  * The sidebar grouped by repository (FDR-019): no folders, and each workspace that reports to
  * no one, with what is under it, under its repository's heading. A tree stays whole, so a
- * child in another repository stays under its parent. Groups come in the order of `repoIds`,
- * projects (`repoId: null`) first; within one, workspaces keep their order in the outline.
+ * child in another repository stays under its parent. Groups come in alphabetical order of their
+ * repositories' names, projects (`repoId: null`) first; within one, workspaces keep their order in the outline.
  * What shows is as `outlineRows` says, but for zooming, which is the outline's.
  */
 export function repositoryGroups<T extends OutlineEntry>(
 	items: T[],
 	workspaces: Grouped[],
-	repoIds: string[],
+	repos: { id: string; name: string }[],
 	options: Parameters<typeof outlineRows>[2] = {}
 ): { repoId: string | null; rows: ReturnType<typeof outlineRows<T>> }[] {
 	const byId = new Map(workspaces.map((workspace) => [workspace.id, workspace]));
@@ -353,15 +353,14 @@ export function repositoryGroups<T extends OutlineEntry>(
 		}
 		group.push(row);
 	}
-	const rank = (repoId: string | null) =>
-		repoId === null
-			? -1
-			: repoIds.indexOf(repoId) === -1
-				? repoIds.length
-				: repoIds.indexOf(repoId);
+	const names = new Map(repos.map((repo) => [repo.id, repo.name]));
+	// projects have no name: they come first
+	const name = (repoId: string | null) => (repoId === null ? '' : (names.get(repoId) ?? repoId));
 	return [...groups]
 		.map(([repoId, rows]) => ({ repoId, rows }))
-		.sort((a, b) => rank(a.repoId) - rank(b.repoId));
+		.sort((a, b) =>
+			name(a.repoId).localeCompare(name(b.repoId), undefined, { sensitivity: 'base' })
+		);
 }
 
 /** What a repository's group is folded away by, in the list of what is folded. */

@@ -126,12 +126,9 @@
 			viewed
 		};
 		const rows = grouped.current
-			? repositoryGroups(
-					all.items,
-					all.workspaces,
-					all.repos.map(({ id }) => id),
-					options
-				).flatMap(({ repoId, rows }) => (folded.current.includes(groupKey(repoId)) ? [] : rows))
+			? repositoryGroups(all.items, all.workspaces, all.repos, options).flatMap(
+					({ repoId, rows }) => (folded.current.includes(groupKey(repoId)) ? [] : rows)
+				)
 			: outlineRows(zoomedInto(all.items, zoom.current), all.workspaces, options);
 		const order = rows.flatMap(({ workspace: entry }) =>
 			entry.workspace && !entry.done && (step === 'unread' || !entry.project) ? [entry] : []

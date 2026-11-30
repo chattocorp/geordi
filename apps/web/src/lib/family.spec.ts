@@ -400,7 +400,15 @@ describe('repositoryGroups', () => {
 		{ id: 'other', repoId: 'geordi', parentId: null }
 	];
 	const groups = (options: Parameters<typeof outlineRows>[2] = {}) =>
-		repositoryGroups(items, workspaces, ['sample', 'geordi'], options).map(({ repoId, rows }) => [
+		repositoryGroups(
+			items,
+			workspaces,
+			[
+				{ id: 'sample', name: 'sample-project' },
+				{ id: 'geordi', name: 'Geordi' }
+			],
+			options
+		).map(({ repoId, rows }) => [
 			repoId,
 			rows.map(({ workspace, depth }) => `${workspace.id}@${depth}`)
 		]);
@@ -408,12 +416,12 @@ describe('repositoryGroups', () => {
 	it('groups the workspaces that report to no one by repository, with what is under them', () => {
 		expect(groups()).toEqual([
 			[null, ['project@0']],
-			['sample', ['loose@0']],
-			['geordi', ['lead@0', 'child@1', 'other@0']]
+			['geordi', ['lead@0', 'child@1', 'other@0']],
+			['sample', ['loose@0']]
 		]);
 	});
 
 	it('folds what is under a workspace', () => {
-		expect(groups({ folded: ['lead'] })[2]).toEqual(['geordi', ['lead@0', 'other@0']]);
+		expect(groups({ folded: ['lead'] })[1]).toEqual(['geordi', ['lead@0', 'other@0']]);
 	});
 });
