@@ -76,7 +76,7 @@
 		/** The way down to what is zoomed into, itself last; empty while not zoomed. */
 		trail?: { id: string; text: string }[];
 		/**
-		 * What the back arrow of a zoomed outline does: go back to where it was zoomed into
+		 * What the magnifying glass of a zoomed outline does: go back to where it was zoomed into
 		 * before (`text` names it); where that isn't known, it goes one level up.
 		 */
 		back?: { text: string; go: () => void };

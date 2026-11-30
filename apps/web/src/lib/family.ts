@@ -256,7 +256,7 @@ type Shown = { id: string; repoId: string; inactive?: boolean };
  * many rows are under it. Leaves out, with what is under them: with `activeOnly`, what is
  * done and the inactive workspaces; with a `focus`, everything but that repository's
  * workspaces, what is above them and what is under them; and what is `folded` away. The
- * item on screen (`viewed`), the one being edited (`editing`) and every workspace in use that
+ * item on screen (`viewed`) and every workspace in use that
  * is not inactive stay, with what is above them: work going on is never hidden, also not
  * under an item that is done (a parent archived before archiving took its whole tree).
  */
