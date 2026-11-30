@@ -118,7 +118,7 @@
 				folded.current.includes(groupKey(repoId)) ? [] : rows
 			),
 			...rows
-		].flatMap(({ workspace: entry }) => (entry.workspace && !entry.done ? [entry] : []));
+		].flatMap(({ item: entry }) => (entry.workspace && !entry.done ? [entry] : []));
 		const to =
 			step === 'unread' ? nextUnread(order, viewed, unread) : stepThrough(order, viewed, step);
 		if (to) void goto(resolve('/workspaces/[id]', { id: to.id }));

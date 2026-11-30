@@ -366,7 +366,7 @@
 								fold={{
 									folded: isFolded,
 									count: rows.length,
-									unread: isFolded && rows.some(({ workspace }) => unread.has(workspace.id)),
+									unread: isFolded && rows.some(({ item }) => unread.has(item.id)),
 									toggle: () => toggleFolded(key)
 								}}
 								class="h-6 rounded-control text-sm font-semibold"

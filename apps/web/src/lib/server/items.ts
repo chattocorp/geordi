@@ -10,13 +10,6 @@
  * derived from it (`workspaceAbove`).
  */
 
-/**
- * What the Inbox was (FDR-019): a place at the top that new workspaces landed in, recorded
- * as a parent. It is gone, and what was put there is at the top.
- */
-const INBOX = 'inbox';
-const atTop = (parentId: string | null) => (parentId === INBOX ? null : parentId);
-
 type ItemStream = `item:${string}`;
 
 export type ItemEvent =
@@ -38,8 +31,7 @@ export type ItemEvent =
 	| {
 			type: 'item.edited';
 			stream: ItemStream;
-			/** `note`: from when an item had one under its text. Read, and nothing follows. */
-			data: { id: string; text?: string; note?: string };
+			data: { id: string; text: string };
 	  }
 	/** Moved: at the top, in a repository's group where it has a `repoId`, else across them. */
 	| {
@@ -47,14 +39,18 @@ export type ItemEvent =
 			stream: ItemStream;
 			data: { id: string; parentId: string | null; before: string | null; repoId?: string };
 	  }
-	/** From when a workspace had todos, which were ticked off: read, and nothing follows. */
-	| { type: 'item.completed'; stream: ItemStream; data: { id: string } }
-	| { type: 'item.reopened'; stream: ItemStream; data: { id: string } }
 	/**
 	 * Removed, with the folders in it. What has a workspace (in use or archived) takes its
 	 * place, with what is under that.
 	 */
 	| { type: 'item.deleted'; stream: ItemStream; data: { id: string } };
+
+/** An item's event, as the outline needs it: without its stream. */
+type ItemChange = ItemEvent extends infer E
+	? E extends unknown
+		? Omit<E, 'stream'>
+		: never
+	: never;
 
 export type Item = {
 	id: string;
@@ -148,7 +144,7 @@ export function attach(outline: Outline, id: string, parentId: string | null) {
 	}
 	outline.items.set(id, {
 		id,
-		parentId: atTop(parentId),
+		parentId,
 		text: '',
 		workspace: true,
 		repoId: null
@@ -165,21 +161,21 @@ export function move(
 ) {
 	const item = outline.items.get(id);
 	if (!item || id === before) return;
-	if (parentId !== undefined) item.parentId = atTop(parentId);
+	if (parentId !== undefined) item.parentId = parentId;
 	place(outline, id, before);
 }
 
 /** Applies an item's own event. */
-export function applyItem(outline: Outline, event: ItemEvent) {
+export function applyItem(outline: Outline, event: ItemChange) {
 	const { data } = event;
 	if (event.type === 'item.created') {
 		const { id, parentId, before, text, repoId } = event.data;
 		outline.items.set(id, {
 			id,
-			parentId: atTop(parentId),
+			parentId,
 			text,
 			workspace: false,
-			repoId: atTop(parentId) === null ? (repoId ?? null) : null
+			repoId: parentId === null ? (repoId ?? null) : null
 		});
 		place(outline, id, before);
 		return;
@@ -188,7 +184,7 @@ export function applyItem(outline: Outline, event: ItemEvent) {
 	if (!item) return;
 	switch (event.type) {
 		case 'item.edited':
-			if (event.data.text !== undefined) item.text = event.data.text;
+			item.text = event.data.text;
 			break;
 		case 'item.moved':
 			move(outline, item.id, event.data.before, event.data.parentId);

@@ -18,8 +18,7 @@ const workspace = (id: string, repoId: string, parentId: string | null = null) =
 	repoId,
 	parentId
 });
-const ids = (listed: { workspace: { id: string } }[] | undefined) =>
-	listed?.map(({ workspace }) => workspace.id);
+const ids = (listed: { item: { id: string } }[] | undefined) => listed?.map(({ item }) => item.id);
 
 describe('isInactive', () => {
 	const byId = new Map(
@@ -211,7 +210,7 @@ describe('dropTarget', () => {
 		workspace('other', 'one')
 	];
 	const rows = nested(all);
-	const at = (index: number) => all.find(({ id }) => id === rows[index].workspace.id)!;
+	const at = (index: number) => all.find(({ id }) => id === rows[index].item.id)!;
 	const gap = (from: number, after: number, depth: number, top = true) => {
 		const target = dropTarget(rows, at(from), { after, depth }, top);
 		return target && [target.parentId, target.before, target.reparents];
@@ -361,8 +360,8 @@ describe('sidebarRows', () => {
 		{ id: 'sample', name: 'sample-project' },
 		{ id: 'geordi', name: 'Geordi' }
 	];
-	const rowsOf = (rows: { workspace: { id: string }; depth: number }[]) =>
-		rows.map(({ workspace, depth }) => `${workspace.id}@${depth}`);
+	const rowsOf = (rows: { item: { id: string }; depth: number }[]) =>
+		rows.map(({ item, depth }) => `${item.id}@${depth}`);
 	const shown = (options: Parameters<typeof sidebarRows>[3] = {}) => {
 		const { groups, rows } = sidebarRows(items, workspaces, repos, options);
 		return {

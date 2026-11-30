@@ -1,11 +1,11 @@
 /**
  * The outline as the sidebar shows it (FDR-016, FDR-019): items, each right after the one it
- * is under, some of them workspaces. `workspace` is a listed row's item (or workspace).
+ * is under, some of them workspaces.
  */
 
 export type Listed<T> = {
-	workspace: T;
-	/** The workspace this one reports to, if it is listed. */
+	item: T;
+	/** The item it is under, if that is listed. */
 	parent: T | null;
 	/** How many listed ancestors it has: 0 for one that stands at the top. */
 	depth: number;
@@ -54,7 +54,7 @@ export function nested<T extends { id: string; parentId: string | null }>(all: T
 	const list = (item: T, depth: number) => {
 		if (visited.has(item.id)) return; // a cycle: list it once
 		visited.add(item.id);
-		listed.push({ workspace: item, parent: byId.get(item.parentId ?? '') ?? null, depth });
+		listed.push({ item, parent: byId.get(item.parentId ?? '') ?? null, depth });
 		for (const child of childrenOf.get(item.id) ?? []) list(child, depth + 1);
 	};
 	for (const item of childrenOf.get(null) ?? []) list(item, 0);
@@ -100,7 +100,7 @@ export function unfolded<T extends { id: string }>(
 		let under = 0;
 		while (rows[index + under + 1]?.depth > row.depth) under++;
 		shown.push({ ...row, under });
-		if (under > 0 && folded.includes(row.workspace.id)) hiddenBelow = row.depth;
+		if (under > 0 && folded.includes(row.item.id)) hiddenBelow = row.depth;
 	});
 	return shown;
 }
@@ -171,7 +171,7 @@ export function dropTarget<T extends { id: string; parentId: string | null }>(
 					line: { id: '', edge: 'above', depth: 0 }
 				}
 			: undefined;
-	const id = (index: number) => rows[index].workspace.id;
+	const id = (index: number) => rows[index].item.id;
 	/** The row's parent in this list: the nearest row above it that is less deep. */
 	const parentAt = (index: number) => {
 		for (let above = index - 1; above >= 0; above--)
@@ -187,7 +187,7 @@ export function dropTarget<T extends { id: string; parentId: string | null }>(
 		return null;
 	};
 
-	const from = rows.findIndex(({ workspace }) => workspace.id === dragged.id);
+	const from = rows.findIndex(({ item }) => item.id === dragged.id);
 	let end = from;
 	while (from !== -1 && rows[end + 1]?.depth > rows[from].depth) end++;
 	/** Whether a row is the dragged one, or under it. */
@@ -196,11 +196,11 @@ export function dropTarget<T extends { id: string; parentId: string | null }>(
 	let target: { parentId: string | null; before: string | null; line: Line };
 	if ('onto' in place) {
 		if (!rows[place.onto] || inside(place.onto)) return undefined;
-		const { workspace, depth } = rows[place.onto];
+		const { item, depth } = rows[place.onto];
 		target = {
-			parentId: workspace.id,
+			parentId: item.id,
 			before: null,
-			line: { id: workspace.id, edge: 'onto', depth }
+			line: { id: item.id, edge: 'onto', depth }
 		};
 	} else {
 		const { after } = place;
@@ -335,7 +335,7 @@ export function sidebarRows<T extends OutlineEntry>(
 	};
 	const groups = new Map<string, Rows<T>>();
 	for (const row of outlineRows(items.filter(groupOf), workspaces, options)) {
-		const repoId = groupOf(row.workspace)!;
+		const repoId = groupOf(row.item)!;
 		groups.set(repoId, [...(groups.get(repoId) ?? []), row]);
 	}
 	const name = (repoId: string) => names.get(repoId) ?? repoId;

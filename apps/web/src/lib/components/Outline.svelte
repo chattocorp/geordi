@@ -2,7 +2,7 @@
 	import type { outlineRows } from '#lib/family.ts';
 
 	export type Row = ReturnType<typeof outlineRows>[number];
-	export type Entry = Row['workspace'];
+	export type Entry = Row['item'];
 	/** What a workspace's row is given, to show itself. */
 	export type WorkspaceRowProps = {
 		entry: Entry;
@@ -71,7 +71,7 @@
 
 	/** Whether a row is a workspace's: no folder is put under one, where only its child agents are. */
 	const isWorkspace = (id: string | null) =>
-		rows.some(({ workspace }) => workspace.id === id && workspace.workspace);
+		rows.some(({ item }) => item.id === id && item.workspace);
 
 	const motion = () => ({ duration: prefersReducedMotion.current ? 0 : MOTION, easing: cubicOut });
 
@@ -172,7 +172,7 @@
 		}
 		return -1;
 	}
-	const idAt = (index: number) => (index === -1 ? null : rows[index].workspace.id);
+	const idAt = (index: number) => (index === -1 ? null : rows[index].item.id);
 	/** The item a row is under: the row's above it, or what the whole list is under. */
 	const parentOf = (index: number) => idAt(parentIndex(index)) ?? null;
 
@@ -182,7 +182,7 @@
 	$effect(() => {
 		const pending = focusing;
 		if (!pending) return;
-		const index = rows.findIndex((row) => row.workspace.id === pending.id);
+		const index = rows.findIndex((row) => row.item.id === pending.id);
 		if (index === -1 || !pending.ready(index)) return;
 		focusing = null;
 		void tick().then(() => focusRow(pending.id));
@@ -242,7 +242,7 @@
 		event: KeyboardEvent & { currentTarget: HTMLTextAreaElement },
 		index: number
 	) {
-		const entry = rows[index].workspace;
+		const entry = rows[index].item;
 		const input = event.currentTarget;
 		const text = input.value;
 		const save = () => (text !== entry.text ? editItem({ itemId: entry.id, text }) : undefined);
@@ -255,7 +255,7 @@
 			event.preventDefault();
 			const above = siblingIndex(index, -1);
 			// not under a workspace: only its child agents are there
-			if (above === -1 || rows[above].workspace.workspace) return;
+			if (above === -1 || rows[above].item.workspace) return;
 			await save();
 			unfold(idAt(above)!);
 			await moveKeeping(entry, null, idAt(above));
@@ -348,7 +348,7 @@
 		if (!event.currentTarget.contains(event.relatedTarget as Node | null)) dropAt = undefined;
 	}}
 >
-	{#each rows as { workspace: entry, parent, depth, under }, index (entry.id)}
+	{#each rows as { item: entry, parent, depth, under }, index (entry.id)}
 		{@const isFolded = under > 0 && folded.current.includes(entry.id)}
 		{@const fold =
 			under > 0

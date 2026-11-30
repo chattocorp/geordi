@@ -1477,6 +1477,39 @@ describe('the outline of items (FDR-019)', () => {
 		);
 	});
 
+	it('reads the outline’s events from when there was an Inbox, notes and ticked-off todos', () => {
+		const database = join(mkdtempSync(join(tmpdir(), 'geordi-old-items-')), 'events.db');
+		const { store, repo } = setup({ database });
+		const old = (type: string, id: string, data: object) =>
+			store.append({ type, stream: `${type.split('.')[0]}:${id}`, data: { id, ...data } } as never);
+		const created = { repoId: repo.id, title: 'Work', agent: 'claude' };
+		old('workspace.created', 'arrived', { ...created, inbox: true, parentId: 'inbox' });
+		old('workspace.created', 'filed', created);
+		old('item.created', 'folder', { parentId: 'inbox', before: null, text: 'Folder' });
+		old('item.created', 'other', { parentId: 'folder', before: null, text: 'Other' });
+		old('item.moved', 'other', { parentId: 'inbox', before: null });
+		old('workspace.moved', 'filed', { parentId: 'inbox', before: null });
+		old('item.edited', 'folder', { note: 'More about it' });
+		old('item.edited', 'other', { text: 'Renamed', note: 'And a note' });
+		old('item.completed', 'folder', {});
+		old('item.reopened', 'folder', {});
+
+		const { workspaces } = setup({ database });
+		const { items, order } = workspaces.outline();
+		expect(order).toEqual(['arrived', 'folder', 'other', 'filed']);
+		expect([...items.values()].map(({ parentId }) => parentId)).toEqual([null, null, null, null]);
+		expect(items.get('folder')).toEqual({
+			id: 'folder',
+			parentId: null,
+			text: 'Folder',
+			workspace: false,
+			repoId: null
+		});
+		expect(items.get('other')?.text).toBe('Renamed');
+		expect(workspaces.get('arrived')).not.toHaveProperty('inbox');
+		expect(workspaces.get('arrived').parentId).toBeNull();
+	});
+
 	it('takes what is left of a workspace’s todos along when it is purged', () => {
 		const { store, workspaces, create } = setup();
 		const id = create('Done soon');
