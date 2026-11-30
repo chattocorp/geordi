@@ -79,7 +79,8 @@ describe('outlineRows', () => {
 		text: id,
 		note: '',
 		done,
-		workspace
+		workspace,
+		repoId: null as string | null
 	});
 	const items = [
 		item('release'),
@@ -343,7 +344,8 @@ describe('zooming', () => {
 		text: id,
 		note: '',
 		done: false,
-		workspace
+		workspace,
+		repoId: null as string | null
 	});
 	const items = [
 		item('release', null),
@@ -380,7 +382,8 @@ describe('sidebarRows', () => {
 		text: id,
 		note: '',
 		done: false,
-		workspace
+		workspace,
+		repoId: null as string | null
 	});
 	// a folder with a workspace in it; a lead filed nowhere, whose child works in sample; a project
 	const items = [
@@ -427,6 +430,21 @@ describe('sidebarRows', () => {
 
 	it('folds what is under a workspace', () => {
 		expect(shown({ folded: ['lead'] }).groups[1]).toEqual(['geordi', ['lead@0', 'other@0']]);
+	});
+
+	it('puts a folder at the top in its repository, and one of a repository that is gone below', () => {
+		const { groups, rows } = sidebarRows(
+			[
+				...items,
+				{ ...item('plans', null, false), repoId: 'sample' },
+				item('plan', 'plans', false),
+				{ ...item('stale', null, false), repoId: 'gone' }
+			],
+			workspaces,
+			repos
+		);
+		expect(rowsOf(groups[2].rows)).toEqual(['loose@0', 'plans@0', 'plan@1']);
+		expect(rowsOf(rows)).toEqual(['folder@0', 'filed@1', 'stale@0']);
 	});
 
 	it('shows only what is under the item zoomed into, ungrouped', () => {

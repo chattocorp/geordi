@@ -173,18 +173,25 @@
 					text: each.title,
 					note: '',
 					done: false,
-					workspace: true
+					workspace: true,
+					repoId: null
 				}))
 			]
 		};
 	}
-	const item = (id: string, text: string, parentId: string | null = null) => ({
+	const item = (
+		id: string,
+		text: string,
+		parentId: string | null = null,
+		repoId: string | null = null
+	) => ({
 		id,
 		parentId,
 		text,
 		note: '',
 		done: false,
-		workspace: false
+		workspace: false,
+		repoId
 	});
 
 	/** Workspaces under folders: a release, with folders in it. */
@@ -310,6 +317,21 @@
 		// ended without a drop: nothing stays lit
 		await waitFor(() => expect(folder.querySelector('.item')).not.toHaveClass('bg-hover'));
 
+		// a folder of a repository is in its group, and one is written there from its heading
+		await expect(within(sample).getByRole('textbox', { name: 'Parser plans' })).toBeVisible();
+		await expect(
+			sample.querySelector('button[aria-label="New folder in sample-project"]')
+		).not.toBeNull();
+		// a folder goes to the top of another repository's group: a line in the gap
+		const plans = within(sample).getByRole('textbox', { name: 'Parser plans' }).closest('li')!;
+		const first = row('Choose a storage engine');
+		await fireEvent.dragStart(plans);
+		await fireEvent.dragOver(first, { clientY: first.getBoundingClientRect().top + 1 });
+		await expect(canvasElement.querySelectorAll('.row-drop-after, .row-drop-before')).toHaveLength(
+			1
+		);
+		await fireEvent.dragEnd(plans);
+
 		// a repository folds away
 		await fireEvent.click(within(sample).getByRole('button', { expanded: true }));
 		await waitFor(() =>
@@ -325,7 +347,7 @@
 				...acrossRepos,
 				workspaces: [...withProjects.workspaces.slice(0, 2), ...acrossRepos.workspaces]
 			},
-			[item('release', 'Release 0.9')],
+			[item('release', 'Release 0.9'), item('plans', 'Parser plans', null, 'sample')],
 			{ plain: 'release' }
 		),
 		'/workspaces/ready'

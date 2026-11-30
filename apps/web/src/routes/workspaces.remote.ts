@@ -394,9 +394,11 @@ export const moveItem = command(
 	v.object({
 		itemId: v.string(),
 		before: v.nullable(v.string()),
-		parentId: v.optional(v.nullable(v.string()))
+		parentId: v.optional(v.nullable(v.string())),
+		/** A folder at the top: the repository it belongs to, `null` for none; else it keeps its own. */
+		repoId: v.optional(v.nullable(v.string()))
 	}),
-	({ itemId, before, parentId }) => workspaces().move(itemId, before, parentId)
+	({ itemId, before, parentId, repoId }) => workspaces().move(itemId, before, parentId, repoId)
 );
 
 /** The person wrote a new item (FDR-019). Returns its ID. */
@@ -404,7 +406,9 @@ export const addItem = command(
 	v.object({
 		parentId: v.nullable(v.string()),
 		before: v.nullable(v.string()),
-		text: v.pipe(v.string(), v.maxLength(2000))
+		text: v.pipe(v.string(), v.maxLength(2000)),
+		/** At the top: the repository it belongs to. */
+		repoId: v.optional(v.nullable(v.string()))
 	}),
 	(item) => workspaces().addItem(item)
 );

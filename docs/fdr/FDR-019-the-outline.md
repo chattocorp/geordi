@@ -40,7 +40,8 @@ For a while a workspace had todos too: items under its own, which the person and
 ### Workspaces in no folder, by repository
 
 - At the top of the sidebar, the workspaces filed in no folder are grouped under their repository's heading (decision 12), each with its whole tree, in their order in the outline. A child in another repository stays under its parent. Projects come first, then the repositories by name. The folders follow below.
-- A heading folds its repository away and starts a new workspace in it.
+- A heading folds its repository away, starts a new workspace in it, and writes a new folder in it (decision 13). A repository's folder holds anything, also another repository's workspaces, and shows in that repository's group wherever it is at the top. A folder across repositories is written with the outline's last line, "New folder".
+- A folder dropped at the top of a repository's group belongs to that repository, and one dropped among the folders below belongs to none. A folder under another item belongs to none: it goes where its top item goes. A folder of a repository that was removed is one across repositories.
 - Dragging works across all of it. A workspace dropped on another, in any repository's group, goes under it. One dropped in a folder is filed there. One dropped at the top level of its own repository's group, or between folders, is in no folder again.
 - Zoomed into an item, only what is under it shows, without headings.
 
@@ -107,6 +108,12 @@ For a while a workspace had todos too: items under its own, which the person and
 **Decision:** The workspaces in no folder are grouped by repository above the folders, in the one sidebar there is. For a while there was a separate grouped view, behind a toggle, that hid the folders and could not be edited. It is gone.
 **Why:** Some people find their work by repository. What is unfiled is where that matters most, while folders are the person's own order. Two views that work differently were one too many. Keeping trees whole keeps FDR-016's rule that a tree is one piece of work.
 **Tradeoff:** Unfiled workspaces show in an order of repositories, not one the person chose. A child in another repository is listed under its parent's repository.
+
+### 13. Folders of a repository
+
+**Decision:** A folder at the top can belong to a repository (`repoId` on `item.created` and `item.moved`). It then shows in that repository's group. Dragging it changes which repository it belongs to, or makes it one across repositories. Only a top folder has a repository.
+**Why:** Work that belongs to one repository can be grouped where that repository's work already is, while folders across repositories stay below. Dragging is how everything else in the outline is arranged, so it is also how a folder changes repository.
+**Tradeoff:** A repository's heading shows only while something is in its group, so a new folder is written in a repository that already has unfiled work. Otherwise it is made below and dragged up.
 
 ## Related
 

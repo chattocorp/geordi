@@ -1378,6 +1378,39 @@ describe('the outline of items (FDR-019)', () => {
 		expect(workspaces.outline().items.size).toBe(0);
 	});
 
+	it('keeps the repository of a folder at the top, and only there', () => {
+		const database = join(mkdtempSync(join(tmpdir(), 'geordi-items-')), 'events.db');
+		const { workspaces, repo } = setup({ database });
+		const repoOf = (id: string) => workspaces.outline().items.get(id)?.repoId;
+		const plans = workspaces.addItem({
+			parentId: null,
+			before: null,
+			text: 'Plans',
+			repoId: repo.id
+		});
+		const shared = workspaces.addItem({ parentId: null, before: null, text: 'Shared' });
+		expect(repoOf(plans)).toBe(repo.id);
+		expect(repoOf(shared)).toBeNull();
+		// reordered at the top, it stays in its repository
+		workspaces.move(plans, null);
+		expect(repoOf(plans)).toBe(repo.id);
+		// in another folder, it belongs to none; back at the top, to the one it is put in
+		workspaces.move(plans, null, shared);
+		expect(repoOf(plans)).toBeNull();
+		workspaces.move(plans, null, null, repo.id);
+		expect(repoOf(plans)).toBe(repo.id);
+		expect(setup({ database }).workspaces.outline().items.get(plans)?.repoId).toBe(repo.id);
+		// dragged out to the folders across repositories
+		workspaces.move(plans, null, null, null);
+		expect(repoOf(plans)).toBeNull();
+		expect(() =>
+			workspaces.addItem({ parentId: shared, before: null, text: 'In', repoId: repo.id })
+		).toThrow();
+		expect(() =>
+			workspaces.addItem({ parentId: null, before: null, text: 'Lost', repoId: 'missing' })
+		).toThrow();
+	});
+
 	it('gives every workspace an item, under its parent’s', () => {
 		const { workspaces, create } = setup();
 		const lead = create('Lead');

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { tick } from 'svelte';
 	import type { WorkspaceStanding } from '@geordi/ui/actions';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import RepoPicker from '#lib/components/workspace/RepoPicker.svelte';
@@ -76,6 +77,15 @@
 	);
 	const groups = $derived(shown.groups);
 	const rows = $derived(shown.rows);
+	/** Each repository's list, by its group: to write a new folder in it. */
+	const groupOutlines: Record<string, Outline | undefined> = $state({});
+	/** Writes a new folder in a repository's group, unfolded, and puts the cursor in it. */
+	async function addFolderIn(repoId: string) {
+		const key = groupKey(repoId);
+		folded.current = folded.current.filter((other) => other !== key);
+		await tick();
+		await groupOutlines[key]?.addFolder();
+	}
 	const toggleFolded = (key: string) =>
 		(folded.current = folded.current.includes(key)
 			? folded.current.filter((other) => other !== key)
@@ -362,6 +372,14 @@
 								<Button
 									variant="ghost"
 									size="sm"
+									icon="icon-[lucide--folder-plus]"
+									class="invisible reveal:visible"
+									label={`New folder in ${name}`}
+									onclick={() => addFolderIn(repoId)}
+								/>
+								<Button
+									variant="ghost"
+									size="sm"
 									href={`${resolve('/')}?repo=${repoId}`}
 									icon="icon-[lucide--plus]"
 									class="invisible reveal:visible"
@@ -371,16 +389,18 @@
 						</div>
 						{#if !isFolded}
 							<Outline
+								bind:this={groupOutlines[key]}
 								{rows}
 								{folded}
 								truncate
 								newFolder={false}
+								{repoId}
 								indented
 								onzoom={(id) => (zoom.current = id)}
 								live={(id) => workspaceById.has(id)}
 								draggable={(id) => !beingArchived.has(id)}
 								topLevel={(dragged) =>
-									dragged.workspace && workspaceById.get(dragged.id)?.repoId === repoId}
+									!dragged.workspace || workspaceById.get(dragged.id)?.repoId === repoId}
 								workspaceMenu={(entry, actions) => {
 									const workspace = workspaceById.get(entry.id);
 									return workspace ? workspaceMenu(workspace, actions) : [];

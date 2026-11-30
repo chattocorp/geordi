@@ -234,6 +234,8 @@ export type OutlineEntry = {
 	done: boolean;
 	/** Whether a workspace is attached: the one with this item's ID. */
 	workspace: boolean;
+	/** A folder at the top: the repository it belongs to, shown in that one's group. */
+	repoId: string | null;
 };
 
 /** What the outline needs to know of a workspace in use, to show it or leave it out. */
@@ -326,10 +328,11 @@ export function zoomTrail<T extends OutlineEntry>(items: T[], zoom: string | nul
 type Rows<T extends OutlineEntry> = ReturnType<typeof outlineRows<T>>;
 
 /**
- * What the sidebar shows (FDR-019): at the top, the workspaces filed in no folder, each with
- * what is under it, under their repository's heading (`groups`, projects first, then the
- * repositories by name; within one, in their order in the outline); below them, the folders
- * with what is in them (`rows`). A tree stays whole, so a child in another repository stays
+ * What the sidebar shows (FDR-019): at the top, the workspaces filed in no folder and the
+ * folders that belong to a repository, each with what is under it, under their repository's
+ * heading (`groups`, projects first, then the repositories by name; within one, in their
+ * order in the outline); below them, the folders across repositories, with what is in them
+ * (`rows`). A folder of a repository that is gone is across them. A tree stays whole, so a child in another repository stays
  * under its parent. Zoomed into an item (`zoom`), only what is under it, ungrouped.
  */
 export function sidebarRows<T extends OutlineEntry>(
@@ -341,19 +344,29 @@ export function sidebarRows<T extends OutlineEntry>(
 	if (zoom && items.some(({ id }) => id === zoom))
 		return { groups: [], rows: outlineRows(zoomedInto(items, zoom), workspaces, options) };
 	const byId = new Map(items.map((item) => [item.id, item]));
-	const loose = (item: T) => !!lineOf(byId, item.id).at(-1)?.workspace;
+	const names = new Map(repos.map((repo) => [repo.id, repo.name]));
 	const repoOf = new Map(workspaces.map((workspace) => [workspace.id, workspace.repoId]));
+	/** The group a top item is in: its workspace's repository, or its folder's; else none. */
+	const groupOf = (top: T): string | null | undefined =>
+		top.workspace
+			? (repoOf.get(top.id) ?? null)
+			: top.repoId && names.has(top.repoId)
+				? top.repoId
+				: undefined;
+	const loose = (item: T) => {
+		const top = lineOf(byId, item.id).at(-1);
+		return !!top && groupOf(top) !== undefined;
+	};
 	const groups = new Map<string | null, Rows<T>>();
 	let group: Rows<T> = [];
 	for (const row of outlineRows(items.filter(loose), workspaces, options)) {
 		if (row.depth === 0) {
-			const repoId = repoOf.get(row.workspace.id) ?? null;
+			const repoId = groupOf(row.workspace) ?? null;
 			group = groups.get(repoId) ?? [];
 			groups.set(repoId, group);
 		}
 		group.push(row);
 	}
-	const names = new Map(repos.map((repo) => [repo.id, repo.name]));
 	// projects have no name: they come first
 	const name = (repoId: string | null) => (repoId === null ? '' : (names.get(repoId) ?? repoId));
 	return {

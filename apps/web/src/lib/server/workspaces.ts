@@ -704,20 +704,30 @@ export function createWorkspaces(
 	/**
 	 * Writes a new item, without a workspace (a folder): under `parentId` (or at the top),
 	 * right above `before` (or last among its siblings). Never under a workspace: what is
-	 * under one is its child agents. Returns its ID.
+	 * under one is its child agents. At the top, it belongs to the repository `repoId`, where
+	 * given: it is shown in that repository's group. Returns its ID.
 	 */
 	function addItem(
-		{ parentId, before, text }: { parentId: string | null; before: string | null; text: string },
+		{
+			parentId,
+			before,
+			text,
+			repoId = null
+		}: { parentId: string | null; before: string | null; text: string; repoId?: string | null },
 		actor: string | null = null
 	): string {
 		if (parentId !== null && refuseParent(parentId)) error(409, UNDER_WORKSPACE);
 		if (before !== null) itemOf(before);
+		if (repoId !== null) {
+			if (parentId !== null) error(400, 'Only a folder at the top belongs to a repository');
+			repos.get(repoId);
+		}
 		const id = randomUUID();
 		store.append(
 			{
 				type: 'item.created',
 				stream: `item:${id}`,
-				data: { id, parentId, before, text: cleanItemText(text) }
+				data: { id, parentId, before, text: cleanItemText(text), ...(repoId && { repoId }) }
 			},
 			{ actor }
 		);
@@ -763,12 +773,15 @@ export function createWorkspaces(
 	 * or to the top level where that is `null`. The workspaces that move with it report to
 	 * the workspace of the nearest item above them from now on: an old supervisor that waits
 	 * for one learns it was moved away, and what one had asked it goes to the person.
-	 * Nobody is told otherwise. A folder is never put under a workspace.
+	 * Nobody is told otherwise. A folder is never put under a workspace. A folder that ends
+	 * up at the top belongs to the repository `repoId` (`null`: to none), or where that is not
+	 * given, to the one it belonged to; one under another item belongs to none.
 	 */
 	function moveItem(
 		id: string,
 		before: string | null,
 		parentId?: string | null,
+		repoId?: string | null,
 		actor: string | null = null
 	) {
 		const outline = projection.outline();
@@ -779,6 +792,7 @@ export function createWorkspaces(
 			if (other.workspace && find(before).archivedAt) error(400, 'That workspace is archived');
 		}
 		if (before === id) return;
+		if (repoId) repos.get(repoId);
 		const reparents = parentId !== undefined && parentId !== item.parentId;
 		const moving = frontierOf(outline, id).map(find);
 		let above = moving[0]?.parentId ?? null;
@@ -825,6 +839,9 @@ export function createWorkspaces(
 					stream: `item:${id}`,
 					data: { id, before, parentId: reparents ? parentId! : item.parentId }
 				};
+		const atTop = (reparents ? parentId : item.parentId) === null;
+		const belongs = atTop ? (repoId !== undefined ? repoId : item.repoId) : null;
+		if (moved.type === 'item.moved' && belongs) moved.data.repoId = belongs;
 		store.append([...forwarded, moved], { actor });
 		for (const { workspace, from } of handed)
 			for (const wait of waiting.get(workspace.id) ?? [])

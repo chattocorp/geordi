@@ -55,6 +55,7 @@
 		onzoom,
 		zoomable = () => true,
 		newFolder = true,
+		repoId = null,
 		topLevel = () => true,
 		indented = false
 	}: {
@@ -85,6 +86,8 @@
 		zoomable?: (entry: Entry) => boolean;
 		/** Whether its last line starts a new folder (FDR-019). */
 		newFolder?: boolean;
+		/** The repository a folder at its top belongs to: one written, moved or dropped there. */
+		repoId?: string | null;
 		/** Whether the item being dragged may be dropped here at the top, under nothing. */
 		topLevel?: (dragged: Entry) => boolean;
 		/** Whether its rows sit one level in from where it starts: under a heading, as a repository's. */
@@ -153,7 +156,21 @@
 		const dragged = drag.entry;
 		if (!dragged) return;
 		const shown = [...event.currentTarget.querySelectorAll<HTMLElement>(':scope > li[data-row]')];
-		if (!shown.length) return;
+		if (!shown.length) {
+			// nothing here yet: it goes in, at the top (or under what is zoomed into)
+			event.preventDefault();
+			dropAt =
+				root !== null || topLevel(dragged)
+					? {
+							parentId: null,
+							before: null,
+							reparents: true,
+							line: { id: '', edge: 'above', depth: 0 }
+						}
+					: undefined;
+			if (event.dataTransfer) event.dataTransfer.dropEffect = dropAt ? 'move' : 'none';
+			return;
+		}
 		const y = event.clientY;
 		const index = shown.findIndex((li) => y < li.getBoundingClientRect().bottom);
 		let place: DropPlace;
@@ -182,10 +199,12 @@
 		event.preventDefault();
 		if (drag.entry && dropAt) {
 			const { before, parentId, reparents } = dropAt;
+			const top = (parentId ?? root) === null;
 			void moveItem({
 				itemId: drag.entry.id,
 				before,
-				...(reparents && { parentId: parentId ?? root })
+				...(reparents && { parentId: parentId ?? root }),
+				...(top && !drag.entry.workspace && { repoId })
 			});
 		}
 		endDrag();
@@ -244,10 +263,13 @@
 			? folded.current.filter((other) => other !== id)
 			: [...folded.current, id]);
 
+	/** Writes a new folder at the top, last, and puts the cursor in it. */
+	export const addFolder = () => newItem(null, null);
+
 	/** Writes a new, empty item and puts the cursor in it. */
 	async function newItem(parentId: string | null, before: string | null) {
 		if (parentId) unfold(parentId);
-		const id = await addItem({ parentId, before, text: '' });
+		const id = await addItem({ parentId, before, text: '', ...(parentId === null && { repoId }) });
 		focusing = { id, ready: () => true };
 	}
 	/** Adds an item under a row, as its first. */
@@ -256,7 +278,12 @@
 
 	/** Moves the item, and keeps the cursor in it once it is where it was moved. */
 	async function moveKeeping(entry: Entry, before: string | null, parentId?: string | null) {
-		await moveItem({ itemId: entry.id, before, ...(parentId !== undefined && { parentId }) });
+		await moveItem({
+			itemId: entry.id,
+			before,
+			...(parentId !== undefined && { parentId }),
+			...(parentId === null && { repoId })
+		});
 		const under = parentId === undefined ? entry.parentId : parentId;
 		focusing = {
 			id: entry.id,
@@ -514,7 +541,7 @@
 		</li>
 	{/each}
 	<!-- the outline's last line: where something new is written (FDR-019) -->
-	{#if newFolder}<li>
+	{#if newFolder}<li class={[!rows.length && dropAt && 'row-drop-before']}>
 			<button
 				type="button"
 				class="item w-full gap-1 px-1 text-base text-faint"
