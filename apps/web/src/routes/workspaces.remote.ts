@@ -67,7 +67,6 @@ export const configureWorkspace = command(
 
 export const createWorkspace = form(
 	v.object({
-		/** New projects (FDR-012) can no longer be started: every workspace is in a repository. */
 		repoId: v.pipe(v.string(), v.minLength(1, 'Pick a repository to work in')),
 		images: imageIds,
 		agent: v.picklist(AGENTS),
@@ -143,8 +142,6 @@ export const restoreWorkspace = command(v.string(), async (id) => {
 	const domain = workspaces();
 	const workspace = domain.summary(id);
 	if (!workspace.archivedAt) return;
-	// a project has no worktree to bring back: its folder is made again, empty, when it next works
-	if (workspace.repoId === null) return domain.restore(id);
 	if (
 		!repos()
 			.list()
@@ -394,9 +391,11 @@ export const moveItem = command(
 	v.object({
 		itemId: v.string(),
 		before: v.nullable(v.string()),
-		parentId: v.optional(v.nullable(v.string()))
+		parentId: v.optional(v.nullable(v.string())),
+		/** A folder at the top: the repository it belongs to, `null` for none; else it keeps its own. */
+		repoId: v.optional(v.nullable(v.string()))
 	}),
-	({ itemId, before, parentId }) => workspaces().move(itemId, before, parentId)
+	({ itemId, before, parentId, repoId }) => workspaces().move(itemId, before, parentId, repoId)
 );
 
 /** The person wrote a new item (FDR-019). Returns its ID. */
@@ -404,7 +403,9 @@ export const addItem = command(
 	v.object({
 		parentId: v.nullable(v.string()),
 		before: v.nullable(v.string()),
-		text: v.pipe(v.string(), v.maxLength(2000))
+		text: v.pipe(v.string(), v.maxLength(2000)),
+		/** At the top: the repository it belongs to. */
+		repoId: v.optional(v.nullable(v.string()))
 	}),
 	(item) => workspaces().addItem(item)
 );

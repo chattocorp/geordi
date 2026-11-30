@@ -2,8 +2,7 @@
 	/**
 	 * A row of the outline that is an item without a workspace (FDR-019): its text is what is
 	 * read and edited, in place, like a line in any outliner. It is a folder, and its sign
-	 * says so. What is under it folds, and it is zoomed into, from beside that (the outline's
-	 * gutter, as in Workflowy). An archived workspace's item (`href`) is a done line that
+	 * says so. What is under it folds from that sign, which turns into a chevron on hover. An archived workspace's item (`href`) is a done line that
 	 * leads to its conversation, and is not edited here.
 	 *
 	 * Under its text, its note, where it has one: more about it than fits a line, smaller and
@@ -83,13 +82,40 @@
 	]}
 >
 	<!-- a long line wraps: what is beside it stays level with its first line -->
-	<span class="mt-1 grid size-6 shrink-0 place-items-center self-start text-muted">
-		{#if href}
-			<span class="icon-[lucide--circle-check] size-4 text-faint"></span>
-		{:else}
-			<span aria-hidden="true" class="icon-[lucide--folder] size-4 text-faint"></span>
-		{/if}
-	</span>
+	<!-- with what is under it, the sign folds it: a chevron while the row is hovered -->
+	{#snippet sign()}
+		<span
+			aria-hidden="true"
+			class={[
+				'col-start-1 row-start-1 size-4 text-faint',
+				href ? 'icon-[lucide--circle-check]' : 'icon-[lucide--folder]',
+				fold && 'reveal:opacity-0'
+			]}
+		></span>
+	{/snippet}
+	{#if fold}
+		{@const label = `${fold.folded ? 'Expand' : 'Collapse'} ${text || 'item'}`}
+		<button
+			type="button"
+			class="mt-1 grid size-6 shrink-0 place-items-center self-start rounded-control text-muted hover:text-ink"
+			aria-label={label}
+			aria-expanded={!fold.folded}
+			title={label}
+			draggable="false"
+			onclick={fold.toggle}
+		>
+			{@render sign()}
+			<span
+				aria-hidden="true"
+				class={[
+					'col-start-1 row-start-1 icon-[lucide--chevron-right] size-4 opacity-0 transition-transform motion-reduce:transition-none reveal:opacity-100',
+					!fold.folded && 'rotate-90'
+				]}
+			></span>
+		</button>
+	{:else}
+		<span class="mt-1 grid size-6 shrink-0 place-items-center self-start">{@render sign()}</span>
+	{/if}
 	{#if href}
 		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- callers pass a resolved URL -->
 		<a {href} class={['min-w-0 flex-1 py-1 line-through', cut]} draggable="false">{text}</a>

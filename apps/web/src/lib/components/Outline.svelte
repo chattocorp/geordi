@@ -14,6 +14,12 @@
 		/** Lit up: a drop would put the dragged item under it. */
 		target: boolean;
 	};
+
+	/**
+	 * The item being dragged to another place (FDR-016, FDR-019): one for every outline on
+	 * screen, so that it can be dropped in another (the sidebar's repositories, its folders).
+	 */
+	const drag = $state<{ entry: Entry | null }>({ entry: null });
 </script>
 
 <script lang="ts">
@@ -32,7 +38,7 @@
 	import { dropTarget, type DropPlace } from '#lib/family.ts';
 	import { contextMenu, type MenuItem } from '#lib/ui/menu.svelte.ts';
 	import OutlineItemRow from './OutlineItemRow.svelte';
-	import { addItem, editItem, moveItem, removeItem } from '../../routes/workspaces.remote';
+	import { addItem, editItem, moveItem } from '../../routes/workspaces.remote';
 
 	let {
 		rows,
@@ -47,7 +53,9 @@
 		trail = [],
 		back,
 		onzoom,
-		zoomable = () => true
+		zoomable = () => true,
+		group,
+		onremove
 	}: {
 		rows: Row[];
 		folded: { current: string[] };
@@ -74,6 +82,15 @@
 		onzoom?: (id: string | null) => void;
 		/** Whether an entry can be zoomed into. */
 		zoomable?: (entry: Entry) => boolean;
+		/**
+		 * The repository whose group this is, in the sidebar: its rows sit one level in, under the
+		 * heading; a folder written, moved or dropped at its top belongs to that repository; and
+		 * no workspace of another one is put at its top. Without one, the folders across
+		 * repositories, whose last line writes a new one.
+		 */
+		group?: string;
+		/** Removes a folder: at once, or once the person agrees to what it changes. */
+		onremove: (entry: Entry) => void;
 	} = $props();
 
 	/** Zooms into a row's item, and puts the cursor on the first row under it. */
@@ -104,19 +121,22 @@
 	const motion = () => ({ duration: prefersReducedMotion.current ? 0 : MOTION, easing: cubicOut });
 
 	/**
-	 * The item being dragged to another place (FDR-016, FDR-019), and where it would go: above
-	 * a row, onto it (under that item) or below it, or below the last row. What is under it goes
-	 * along; the workspaces among that report to the workspace of the nearest item above them.
+	 * Where the item being dragged (`drag`) would go: above a row, onto it (under that item) or
+	 * below it, or below the last row. What is under it goes along; the workspaces among that
+	 * report to the workspace of the nearest item above them.
 	 */
-	let dragged = $state<Entry | null>(null);
 	let dropAt = $state<ReturnType<typeof dropTarget<Entry>>>(undefined);
+	// a drag that ended anywhere, in this list or another, drops nothing here
+	$effect(() => {
+		if (!drag.entry) dropAt = undefined;
+	});
 
 	/**
 	 * How deep the pointer is in the list: one level for each indent from its left edge.
 	 * Where a gap between rows allows more than one depth, this picks it.
 	 */
 	function depthAt(event: DragEvent) {
-		// from where rows begin: after the gutter their folds sit in
+		// from where rows begin
 		const left =
 			(list?.getBoundingClientRect().left ?? 0) +
 			parseFloat(list ? getComputedStyle(list).paddingLeft : '0');
@@ -132,9 +152,9 @@
 	 * one place, from either side.
 	 */
 	function overList(event: DragEvent & { currentTarget: HTMLElement }) {
+		const dragged = drag.entry;
 		if (!dragged) return;
 		const shown = [...event.currentTarget.querySelectorAll<HTMLElement>(':scope > li[data-row]')];
-		if (!shown.length) return;
 		const y = event.clientY;
 		const index = shown.findIndex((li) => y < li.getBoundingClientRect().bottom);
 		let place: DropPlace;
@@ -150,7 +170,9 @@
 						: { onto: index };
 		}
 		event.preventDefault();
-		const target = dropTarget(rows, dragged, place, true);
+		// at the top of a repository's group, only a folder or one of its workspaces
+		const topLevel = root !== null || !group || !dragged.workspace || dragged.repoId === group;
+		const target = dropTarget(rows, dragged, place, topLevel);
 		// a folder stays out from under a workspace's row
 		dropAt =
 			target && !dragged.workspace && target.reparents && isWorkspace(target.parentId)
@@ -161,19 +183,21 @@
 
 	function drop(event: DragEvent) {
 		event.preventDefault();
-		if (dragged && dropAt) {
+		if (drag.entry && dropAt) {
 			const { before, parentId, reparents } = dropAt;
+			const top = (parentId ?? root) === null;
 			void moveItem({
-				itemId: dragged.id,
+				itemId: drag.entry.id,
 				before,
-				...(reparents && { parentId: parentId ?? root })
+				...(reparents && { parentId: parentId ?? root }),
+				...(top && !drag.entry.workspace && { repoId: group ?? null })
 			});
 		}
 		endDrag();
 	}
 
 	function endDrag() {
-		dragged = null;
+		drag.entry = null;
 		dropAt = undefined;
 	}
 
@@ -225,10 +249,18 @@
 			? folded.current.filter((other) => other !== id)
 			: [...folded.current, id]);
 
+	/** Writes a new folder at the top, last, and puts the cursor in it. */
+	export const addFolder = () => newItem(null, null);
+
 	/** Writes a new, empty item and puts the cursor in it. */
 	async function newItem(parentId: string | null, before: string | null) {
 		if (parentId) unfold(parentId);
-		const id = await addItem({ parentId, before, text: '' });
+		const id = await addItem({
+			parentId,
+			before,
+			text: '',
+			...(parentId === null && { repoId: group ?? null })
+		});
 		focusing = { id, ready: () => true };
 	}
 	/** Adds an item under a row, as its first. */
@@ -237,7 +269,12 @@
 
 	/** Moves the item, and keeps the cursor in it once it is where it was moved. */
 	async function moveKeeping(entry: Entry, before: string | null, parentId?: string | null) {
-		await moveItem({ itemId: entry.id, before, ...(parentId !== undefined && { parentId }) });
+		await moveItem({
+			itemId: entry.id,
+			before,
+			...(parentId !== undefined && { parentId }),
+			...(parentId === null && { repoId: group ?? null })
+		});
 		const under = parentId === undefined ? entry.parentId : parentId;
 		focusing = {
 			id: entry.id,
@@ -289,7 +326,7 @@
 		) {
 			event.preventDefault();
 			focusRow(idAt(index - 1));
-			await removeItem({ itemId: entry.id });
+			onremove(entry);
 		} else if (event.key === 'Escape') {
 			input.value = entry.text;
 			input.blur();
@@ -358,7 +395,7 @@
 				label: 'Remove',
 				icon: 'icon-[lucide--trash-2]',
 				tone: 'danger' as const,
-				onselect: () => removeItem({ itemId: entry.id })
+				onselect: () => onremove(entry)
 			}
 		];
 	}
@@ -389,11 +426,11 @@
 	}}
 	{@const path = [home, ...trail.map((crumb) => crumb.text || 'Untitled')].join(' › ')}
 	<!-- zoomed into an item: it is the first row, what is under it is under it, and its sign leads back up -->
-	<!-- its arrow sits in the gutter, where the rows' folds are; its title above their signs -->
-	<div class="item gap-1.5 pr-1 text-base text-ink" title={path}>
+	<!-- its arrow above the rows' signs, its title above their titles -->
+	<div class="item gap-1 px-1 text-base text-ink" title={path}>
 		<button
 			type="button"
-			class="mt-1 grid h-6 w-5 shrink-0 place-items-center self-start rounded-control text-muted hover:text-ink"
+			class="mt-1 grid size-6 shrink-0 place-items-center self-start rounded-control text-muted hover:text-ink"
 			aria-label={`Back to ${to.text}`}
 			title={`Back to ${to.text}`}
 			onclick={to.go}
@@ -403,9 +440,9 @@
 		<h2 class="min-w-0 flex-1 py-1 font-semibold break-words">{zoomed.text || 'Untitled'}</h2>
 	</div>
 {/if}
-<!-- a gutter at the left, where a row's fold sits beside its sign, as in Workflowy -->
+<!-- a row folds what is under it from its sign -->
 <ul
-	class="space-y-px pb-4 pl-5"
+	class={['space-y-px', !group && 'pb-4']}
 	bind:this={list}
 	ondragover={overList}
 	ondrop={drop}
@@ -428,7 +465,7 @@
 		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 		<li
 			data-row={entry.id}
-			style:margin-inline-start="calc(var(--spacing) * {INDENT * depth})"
+			style:margin-inline-start="calc(var(--spacing) * {INDENT * (depth + (group ? 1 : 0))})"
 			style:--drop-indent={dropping && dropAt
 				? `calc(var(--spacing) * ${INDENT * (dropAt.line.depth - depth)})`
 				: undefined}
@@ -451,7 +488,7 @@
 			draggable={canDrag}
 			onkeydown={(event) => rowKeys(event, index)}
 			ondragstart={(event) => {
-				dragged = entry;
+				drag.entry = entry;
 				event.dataTransfer?.setData('text/plain', entry.text);
 				if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
 			}}
@@ -466,25 +503,6 @@
 				zoomIn(entry);
 			}}
 		>
-			<!-- in the gutter beside its sign, as in Workflowy: what folds what is under it -->
-			{#if fold}
-				<button
-					type="button"
-					class="absolute top-1 right-full grid h-6 w-5 place-items-center rounded-control text-faint hover:text-ink"
-					aria-label={`${fold.folded ? 'Expand' : 'Collapse'} ${entry.text || 'item'}`}
-					aria-expanded={!fold.folded}
-					title={`${fold.folded ? 'Expand' : 'Collapse'} ${entry.text || 'item'}`}
-					onclick={fold.toggle}
-				>
-					<span
-						aria-hidden="true"
-						class={[
-							'icon-[lucide--chevron-right] size-4 transition-transform motion-reduce:transition-none',
-							!fold.folded && 'rotate-90'
-						]}
-					></span>
-				</button>
-			{/if}
 			{#if entry.workspace && !archived}
 				{@render workspace({
 					entry,
@@ -492,7 +510,7 @@
 					under,
 					fold,
 					isFolded,
-					dragging: dragged?.id === entry.id,
+					dragging: drag.entry?.id === entry.id,
 					target: dropping === 'onto'
 				})}
 			{:else}
@@ -503,7 +521,7 @@
 					note={archived ? undefined : entry.note}
 					{truncate}
 					href={archived ? resolve('/workspaces/[id]', { id: entry.id }) : undefined}
-					dragging={dragged?.id === entry.id}
+					dragging={drag.entry?.id === entry.id}
 					highlighted={dropping === 'onto'}
 					{fold}
 					onsave={(text) => editItem({ itemId: entry.id, text })}
@@ -514,16 +532,16 @@
 		</li>
 	{/each}
 	<!-- the outline's last line: where something new is written (FDR-019) -->
-	<li>
-		<button
-			type="button"
-			class="item w-full gap-1 px-1 text-base text-faint"
-			onclick={() => newItem(root, null)}
-		>
-			<span class="grid size-6 shrink-0 place-items-center">
-				<span class="icon-[lucide--plus] size-4"></span>
-			</span>
-			<span class="py-1">New folder</span>
-		</button>
-	</li>
+	{#if !group}<li class={[!rows.length && dropAt && 'row-drop-before']}>
+			<button
+				type="button"
+				class="item w-full gap-1 px-1 text-base text-faint"
+				onclick={() => newItem(root, null)}
+			>
+				<span class="grid size-6 shrink-0 place-items-center">
+					<span class="icon-[lucide--plus] size-4"></span>
+				</span>
+				<span class="py-1">New folder</span>
+			</button>
+		</li>{/if}
 </ul>

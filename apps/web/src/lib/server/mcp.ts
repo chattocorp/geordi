@@ -78,13 +78,11 @@ export const configurationReference = () =>
 		`After changing the file, call \`check_configuration\`: it reads the file the way Geordi does, and reports the effective settings. A parse error in the fallback file is treated as no applicable file.`
 	].join('\n\n');
 
-type CallerKind = 'repository' | 'project' | 'external';
+type CallerKind = 'repository' | 'external';
 
 const introduction = {
 	repository:
 		'You are running in a Geordi repository workspace. Use list_workspaces to discover workspaces you can read. If an external client started you or an ancestor, you inherit its repository access.',
-	project:
-		'You are running in a Geordi project. You can supervise agents in every repository and in your own project. Use list_workspaces to find them.',
 	external:
 		'You are connected to Geordi with a grant for selected repositories. Use list_repositories to find them. Agents you start inherit this access.'
 };
@@ -92,10 +90,7 @@ const introduction = {
 const reportGuide =
 	'An agent report gives the workspace id, parentId, agent kind, title, branch and sharesWorktree flag. Read status (running or idle), reply (its latest message in the current or last turn: its answer once the turn is over), and error (the latest reported error, or null). For its pull request and checks, call workspace_status.';
 
-const controlledTarget = (kind: CallerKind) =>
-	kind === 'project'
-		? 'any agent in a repository or in your project'
-		: 'an agent that reports to you, directly or through another agent';
+const controlledTarget = 'an agent that reports to you, directly or through another agent';
 
 const MAX_WAIT_SECONDS = 45;
 
@@ -154,8 +149,6 @@ function startCatalogInput(kind: CallerKind) {
 const startLocation = {
 	repository:
 		'The default, worktree "own", creates a new branch from the repository’s base, or from base if you pass one (your own branch, to build on what you committed; then merge its branch to bring the work back). Use "shared" to work in your directory, including uncommitted files. To work in another repository, pass its ID from list_repositories and use "own". Pass workspace instead to start a reviewer in your own worktree or in that of an agent you started directly or indirectly. This shares its files and branch regardless of worktree mode.',
-	project:
-		'Pass repository to start on a new branch from the repository base, or from base if you pass one. Pass workspace to share that workspace’s directory and branch, regardless of worktree mode. With worktree "shared" and no workspace, the agent joins your project folder. The shared forms ignore repository.',
 	external:
 		'Supply repository from list_repositories. The agent gets a new worktree and branch from the repository base, or from base if you pass one.'
 };
@@ -257,7 +250,7 @@ const tools = {
 	},
 	list_workspaces: {
 		description:
-			'List visible workspaces with id, repoId, title, url, branch, status, asking and inactive. A null repoId identifies a project workspace. inactive means the person put the workspace aside for later; only the person changes it. Set include_archived to include archived entries.',
+			'List visible workspaces with id, repoId, title, url, branch, status, asking and inactive. inactive means the person put the workspace aside for later; only the person changes it. Set include_archived to include archived entries.',
 		input: v.strictObject({ include_archived: v.optional(v.boolean(), false) }),
 		run: (agents: Agents, caller: string, input: { include_archived: boolean }) =>
 			agents.listWorkspaces(caller, input.include_archived)
@@ -302,11 +295,9 @@ const tools = {
 		description: (kind: CallerKind) =>
 			[
 				`Send a follow-up to ${
-					kind === 'project'
-						? controlledTarget(kind)
-						: kind === 'external'
-							? 'another unarchived agent in a repository you can access'
-							: 'an unarchived agent that reports to you (directly or through another agent), or to the agent you report to'
+					kind === 'external'
+						? 'another unarchived agent in a repository you can access'
+						: 'an unarchived agent that reports to you (directly or through another agent), or to the agent you report to'
 				}. An idle agent starts a turn, processing any previously queued messages first. Within a delegation, a running agent receives the message during its current turn. Set interrupt to false to queue it for the next turn. Providers without live steering queue it automatically.`,
 				kind === 'external'
 					? 'You may steer only your own direct or indirect descendants. Messages to other running agents are queued.'
@@ -338,17 +329,11 @@ const tools = {
 		}
 	},
 	archive_agent: {
-		description: (kind: CallerKind) =>
-			[
-				`Archive ${controlledTarget(kind)}. Geordi also archives agents working in its directory and follows child workspaces within the same repository. Children in other repositories keep working.`,
-				kind === 'project'
-					? 'Archiving a project closes the agents in its folder and preserves the folder. Agents it started in repositories continue working.'
-					: '',
-				'If any affected workspace is locked or its agent is running, the whole request fails before archiving starts. Only the person can lock or unlock a workspace. Geordi processes children first, closes the terminals of each archived workspace, and removes it from the active list. When removing a worktree, Geordi ends agent sessions there and releases its ports. A worktree still in use stays in place. Conversations and branches with unmerged work are kept. MCP archiving skips the repository teardown script.',
-				'Staged changes, unstaged changes and non-ignored untracked files block removal. Git-ignored untracked files go with the directory. If removal fails partway, earlier workspaces stay archived. Resolve the problem and retry the target. On success, archived contains the target ID.'
-			]
-				.filter(Boolean)
-				.join(' '),
+		description: [
+			`Archive ${controlledTarget}. Geordi also archives agents working in its directory and the agents it started, in every repository.`,
+			'If any affected workspace is locked or its agent is running, the whole request fails before archiving starts. Only the person can lock or unlock a workspace. Geordi processes children first, closes the terminals of each archived workspace, and removes it from the active list. When removing a worktree, Geordi ends agent sessions there and releases its ports. A worktree still in use stays in place. Conversations and branches with unmerged work are kept. MCP archiving skips the repository teardown script.',
+			'Staged changes, unstaged changes and non-ignored untracked files block removal. Git-ignored untracked files go with the directory. If removal fails partway, earlier workspaces stay archived. Resolve the problem and retry the target. On success, archived contains the target ID.'
+		].join(' '),
 		input: v.strictObject({ workspace_id: workspaceId }),
 		run: async (agents: Agents, caller: string, input: { workspace_id: string }) => {
 			const agent = agents.get(caller, input.workspace_id);
@@ -496,8 +481,7 @@ const tools = {
 		}
 	},
 	stop_agent: {
-		description: (kind: CallerKind) =>
-			`Request a stop of the current turn of ${controlledTarget(kind)}. An idle agent stays idle. Returns its agent report immediately, which can still say running. Use wait_for_agent to confirm the turn ended.`,
+		description: `Request a stop of the current turn of ${controlledTarget}. An idle agent stays idle. Returns its agent report immediately, which can still say running. Use wait_for_agent to confirm the turn ended.`,
 		input: v.strictObject({ workspace_id: workspaceId }),
 		run: (agents: Agents, caller: string, input: { workspace_id: string }) => {
 			agents.stop(caller, input.workspace_id);
@@ -518,26 +502,20 @@ const failure = (id: Request['id'], code: number, message: string) => ({
 /** A tool's outcome, as text for the model. Failures are results the agent can act on. */
 const content = (text: string, isError = false) => ({ content: [{ type: 'text', text }], isError });
 
-/** What is about a workspace's repository, which a project has none of (FDR-012). */
-const repositoryTools = new Set([
+/** What only an agent in a workspace can use: it is about that workspace. */
+const workspaceTools = new Set([
 	'set_base',
 	'configuration_reference',
 	'check_configuration',
 	'list_tasks',
 	'run_task',
-	'stop_task'
-]);
-/** What only an agent in a workspace can use: it is about that workspace. */
-const workspaceTools = new Set([
-	...repositoryTools,
+	'stop_task',
 	'answer_question',
 	'forward_question',
 	'name_workspace'
 ]);
 const available = (kind: CallerKind, name: string) =>
-	kind === 'external'
-		? !workspaceTools.has(name)
-		: kind !== 'project' || !repositoryTools.has(name);
+	kind === 'repository' || !workspaceTools.has(name);
 
 /**
  * What is wrong with a tool call, by parameter name. An unknown parameter is a mistake (a
@@ -582,11 +560,7 @@ export async function handleMcp(agents: Agents, caller: string, message: Request
 	const { id, method, params } = message;
 	if (id === undefined) return null;
 
-	const kind: CallerKind = isExternal(caller)
-		? 'external'
-		: agents.isProject(caller)
-			? 'project'
-			: 'repository';
+	const kind: CallerKind = isExternal(caller) ? 'external' : 'repository';
 	switch (method) {
 		case 'initialize': {
 			const requested = (params as { protocolVersion?: string } | undefined)?.protocolVersion;

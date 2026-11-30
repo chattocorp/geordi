@@ -21,7 +21,6 @@
 		hint,
 		fold,
 		children,
-		chevron = true,
 		wrap = false,
 		class: extraClass
 	}: {
@@ -36,8 +35,6 @@
 		fold?: { folded: boolean; count: number; unread?: boolean; toggle(): void };
 		/** What follows the title (and the count): what it still says when folded. */
 		children?: Snippet;
-		/** Whether it folds from its sign; else the caller folds it from elsewhere (the outline, from beside it), and it only says how many are folded away. */
-		chevron?: boolean;
 		/** Whether a long title wraps, as a line of the outline does; else it is cut short. */
 		wrap?: boolean;
 		class?: string;
@@ -78,10 +75,7 @@
 		<span class={['grid size-6 shrink-0 place-items-center', !heading && 'text-muted']}>
 			{#if icon || (picture && !pictureFailed)}
 				<span
-					class={[
-						'col-start-1 row-start-1 grid place-items-center',
-						fold && chevron && 'reveal:opacity-0'
-					]}
+					class={['col-start-1 row-start-1 grid place-items-center', fold && 'reveal:opacity-0']}
 				>
 					{#if icon}{@render icon()}{:else if picture}<PictureIcon
 							src={picture}
@@ -89,7 +83,7 @@
 						/>{/if}
 				</span>
 			{/if}
-			{#if fold && chevron}{@render chevronSign(!signed)}{/if}
+			{#if fold}{@render chevronSign(!signed)}{/if}
 		</span>
 	{/if}
 	<span class={['min-w-0', wrap ? 'break-words' : 'truncate']}>{title}</span>
@@ -118,7 +112,7 @@
 	>
 		{@render label()}
 	</a>
-	{#if fold && chevron}
+	{#if fold}
 		<!-- the link goes to it; its sign, become a chevron, folds what is under it -->
 		<button
 			type="button"

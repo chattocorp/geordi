@@ -109,7 +109,6 @@
 			href="#long"
 			wrap
 			fold={{ count: 4, folded: true, toggle: () => {} }}
-			foldAside
 			standing={standingOf(checking)}
 		/>
 		<WorkspaceRow
@@ -136,9 +135,9 @@
 	</div>
 </Story>
 
-<Story name="A project" asChild>
+<Story name="Nested" asChild>
 	<div class="w-64 space-y-px sheet-quiet p-2">
-		<WorkspaceRow title="Plan the 0.7 release" icon="icon-[lucide--folder-kanban]" />
+		<WorkspaceRow title="Plan the 0.7 release" href="#parent" />
 		<WorkspaceRow
 			title="Bump the protocol"
 			href="#child"

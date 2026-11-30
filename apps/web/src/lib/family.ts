@@ -5,7 +5,7 @@
 
 export type Listed<T> = {
 	workspace: T;
-	/** The workspace this one reports to, if it is listed: above it, or elsewhere (a project). */
+	/** The workspace this one reports to, if it is listed. */
 	parent: T | null;
 	/** How many listed ancestors it has: 0 for one that stands at the top. */
 	depth: number;
@@ -152,15 +152,25 @@ export function gapDepths(rows: { depth: number }[], after: number): [number, nu
  * right above `before` (`null`: after the last of its new siblings); `line` is what shows it.
  * `reparents` whether that changes its parent. Every gap between two rows is one place,
  * reached from the row above it or the row below it alike, so the line doesn't jump. Nothing
- * where it would stay where it is, or may not go: under itself, under or over a `project`,
- * or at the top unless `topLevel`.
+ * where it would stay where it is, or may not go: under itself, or at the top unless
+ * `topLevel`.
  */
-export function dropTarget<T extends { id: string; parentId: string | null; project?: boolean }>(
+export function dropTarget<T extends { id: string; parentId: string | null }>(
 	rows: Listed<T>[],
 	dragged: T,
 	place: DropPlace,
 	topLevel: boolean
 ): { parentId: string | null; before: string | null; reparents: boolean; line: Line } | undefined {
+	// nothing here yet: it goes in, at the top
+	if (!rows.length)
+		return topLevel
+			? {
+					parentId: null,
+					before: null,
+					reparents: true,
+					line: { id: '', edge: 'above', depth: 0 }
+				}
+			: undefined;
 	const id = (index: number) => rows[index].workspace.id;
 	/** The row's parent in this list: the nearest row above it that is less deep. */
 	const parentAt = (index: number) => {
@@ -194,7 +204,7 @@ export function dropTarget<T extends { id: string; parentId: string | null; proj
 		};
 	} else {
 		const { after } = place;
-		if (after >= rows.length || !rows.length) return undefined;
+		if (after >= rows.length) return undefined;
 		// within what it moves, but not at its end: it can't be put between its own rows
 		if (inside(after) && after !== end) return undefined;
 		const [low, high] = gapDepths(rows, after);
@@ -217,8 +227,6 @@ export function dropTarget<T extends { id: string; parentId: string | null; proj
 	}
 
 	if (target.parentId === null && !topLevel) return undefined;
-	const parent = rows.find(({ workspace }) => workspace.id === target.parentId)?.workspace;
-	if (parent && (parent.project || dragged.project)) return undefined;
 	const reparents = from === -1 || target.parentId !== parentAt(from);
 	if (!reparents && (target.before === dragged.id || target.before === nextSibling(from)))
 		return undefined;
@@ -234,10 +242,15 @@ export type OutlineEntry = {
 	done: boolean;
 	/** Whether a workspace is attached: the one with this item's ID. */
 	workspace: boolean;
+	/**
+	 * The repository it belongs to: a workspace's own; a folder's at the top, where it has one
+	 * (it is then shown in that repository's group).
+	 */
+	repoId: string | null;
 };
 
 /** What the outline needs to know of a workspace in use, to show it or leave it out. */
-type Shown = { id: string; repoId: string | null; inactive?: boolean };
+type Shown = { id: string; repoId: string; inactive?: boolean };
 
 /**
  * The rows the outline shows, top to bottom (FDR-019), each with how deep it is and how
@@ -246,8 +259,7 @@ type Shown = { id: string; repoId: string | null; inactive?: boolean };
  * workspaces, what is above them and what is under them; and what is `folded` away. The
  * item on screen (`viewed`), the one being edited (`editing`) and every workspace in use that
  * is not inactive stay, with what is above them: work going on is never hidden, also not
- * under an item that is done (a parent archived before archiving took its whole tree). `project` marks a project's item
- * (FDR-012), which nothing is put under or above.
+ * under an item that is done (a parent archived before archiving took its whole tree).
  */
 export function outlineRows<T extends OutlineEntry>(
 	items: T[],
@@ -263,40 +275,35 @@ export function outlineRows<T extends OutlineEntry>(
 		folded?: readonly string[];
 		viewed?: string | null;
 	} = {}
-): (Listed<T & { project: boolean }> & { under: number })[] {
+): (Listed<T> & { under: number })[] {
 	const byId = new Map(workspaces.map((workspace) => [workspace.id, workspace]));
-	const entries = items.map((item) => ({
-		...item,
-		project: item.workspace && byId.get(item.id)?.repoId === null
-	}));
-	type Entry = (typeof entries)[number];
-	const entryById = new Map(entries.map((entry) => [entry.id, entry]));
-	const lineOfEntry = (id: string | null) => lineOf(entryById, id);
+	const itemById = new Map(items.map((entry) => [entry.id, entry]));
+	const lineOfItem = (id: string | null) => lineOf(itemById, id);
 	// items ticked off stay, crossed out; workspaces archived or put aside go
-	const hidden = (entry: Entry) =>
+	const hidden = (entry: T) =>
 		activeOnly && entry.workspace && (entry.done || !!byId.get(entry.id)?.inactive);
 	const lineIds = (ids: (string | null)[]) =>
-		new Set(ids.flatMap((id) => lineOfEntry(id).map((entry) => entry.id)));
+		new Set(ids.flatMap((id) => lineOfItem(id).map((entry) => entry.id)));
 	/** What is on screen: it stays, whatever else is left out. */
 	const pinned = lineIds([viewed]);
 	/** The workspaces in use and not put aside: never hidden, by anything above them either. */
 	const live = lineIds(
-		entries.filter((entry) => entry.workspace && !entry.done && !hidden(entry)).map(({ id }) => id)
+		items.filter((entry) => entry.workspace && !entry.done && !hidden(entry)).map(({ id }) => id)
 	);
 
-	let shown = entries.filter(
-		(entry) => pinned.has(entry.id) || live.has(entry.id) || !lineOfEntry(entry.id).some(hidden)
+	let shown = items.filter(
+		(entry) => pinned.has(entry.id) || live.has(entry.id) || !lineOfItem(entry.id).some(hidden)
 	);
 	if (focus) {
 		// a repository with nothing to show shows nothing; one that is gone, everything
 		const inRepo = new Set(
-			entries
+			items
 				.filter((entry) => entry.workspace && byId.get(entry.id)?.repoId === focus)
 				.map(({ id }) => id)
 		);
 		if (inRepo.size) {
-			const above = new Set([...inRepo].flatMap((id) => lineOfEntry(id).map((entry) => entry.id)));
-			const under = (entry: Entry) => lineOfEntry(entry.id).some(({ id }) => inRepo.has(id));
+			const above = new Set([...inRepo].flatMap((id) => lineOfItem(id).map((entry) => entry.id)));
+			const under = (entry: T) => lineOfItem(entry.id).some(({ id }) => inRepo.has(id));
 			shown = shown.filter((entry) => above.has(entry.id) || under(entry) || pinned.has(entry.id));
 		}
 	}
@@ -320,4 +327,87 @@ export function zoomedInto<T extends OutlineEntry>(items: T[], zoom: string | nu
 export function zoomTrail<T extends OutlineEntry>(items: T[], zoom: string | null): T[] {
 	if (!zoom) return [];
 	return lineOf(new Map(items.map((item) => [item.id, item])), zoom).reverse();
+}
+
+/** A list of the sidebar's rows, top to bottom: as `outlineRows` gives them. */
+type Rows<T extends OutlineEntry> = ReturnType<typeof outlineRows<T>>;
+
+/**
+ * What the sidebar shows (FDR-019): at the top, the workspaces filed in no folder and the
+ * folders that belong to a repository, each with what is under it, under their repository's
+ * heading (`groups`, the repositories by name; within one, in their order in the outline);
+ * below them, the folders across repositories, with what is in them (`rows`). A folder of a
+ * repository that is gone is across them. A tree stays whole, so a child in another repository stays
+ * under its parent. Zoomed into an item (`zoom`), only what is under it, ungrouped.
+ */
+export function sidebarRows<T extends OutlineEntry>(
+	items: T[],
+	workspaces: Shown[],
+	repos: { id: string; name: string }[],
+	{ zoom = null, ...options }: Parameters<typeof outlineRows>[2] & { zoom?: string | null } = {}
+): { groups: { repoId: string; rows: Rows<T> }[]; rows: Rows<T> } {
+	if (zoom && items.some(({ id }) => id === zoom))
+		return { groups: [], rows: outlineRows(zoomedInto(items, zoom), workspaces, options) };
+	const byId = new Map(items.map((item) => [item.id, item]));
+	const names = new Map(repos.map((repo) => [repo.id, repo.name]));
+	/** The repository whose group an item is in: that of the item at its top, where it has one. */
+	const groupOf = (item: T) => {
+		const repoId = lineOf(byId, item.id).at(-1)?.repoId;
+		return repoId && names.has(repoId) ? repoId : undefined;
+	};
+	const groups = new Map<string, Rows<T>>();
+	for (const row of outlineRows(items.filter(groupOf), workspaces, options)) {
+		const repoId = groupOf(row.workspace)!;
+		groups.set(repoId, [...(groups.get(repoId) ?? []), row]);
+	}
+	const name = (repoId: string) => names.get(repoId) ?? repoId;
+	return {
+		groups: [...groups]
+			.map(([repoId, rows]) => ({ repoId, rows }))
+			.sort((a, b) =>
+				name(a.repoId).localeCompare(name(b.repoId), undefined, { sensitivity: 'base' })
+			),
+		rows: outlineRows(
+			items.filter((item) => !groupOf(item)),
+			workspaces,
+			options
+		)
+	};
+}
+
+/** What a repository's group is folded away by, in the list of what is folded. */
+export const groupKey = (repoId: string) => `repo:${repoId}`;
+
+/**
+ * What removing a folder changes that the person agrees to first (FDR-019), shown or not:
+ * the folders in it go with it, and its workspaces in use (`inUse`) move up to where it was.
+ * `null` where there is nothing to ask: nothing is in it, or only archived workspaces, which
+ * stay in the archive.
+ */
+export function removalNotice(
+	items: OutlineEntry[],
+	id: string,
+	inUse: (id: string) => boolean
+): string | null {
+	const byId = new Map(items.map((item) => [item.id, item]));
+	const under = items.filter(
+		(item) => item.id !== id && lineOf(byId, item.id).some((above) => above.id === id)
+	);
+	const folders = under.filter((item) => !item.workspace).length;
+	const working = under.filter((item) => item.workspace && inUse(item.id)).length;
+	if (!folders && !working) return null;
+	const removed =
+		folders === 1
+			? 'the folder in it is removed too'
+			: folders
+				? `the ${folders} folders in it are removed too`
+				: '';
+	const moved =
+		working === 1
+			? 'its workspace in use moves up to where it was'
+			: working
+				? `its ${working} workspaces in use move up to where it was`
+				: '';
+	const sentence = [removed, moved].filter(Boolean).join(', and ');
+	return sentence[0].toUpperCase() + sentence.slice(1) + '.';
 }

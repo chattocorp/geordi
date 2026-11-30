@@ -21,7 +21,7 @@ any other signal leaves the agents working for the next start. `PORT`, `GEORDI_D
 `GEORDI_LIVE_PORT` and `ORIGIN` (default `http://localhost:7717`) change where it runs, and
 the settings below apply to it too. To run a second CLI instance, give it a separate
 `GEORDI_DATA_DIR` and three distinct, unused ports. Its local daemon uses that directory
-for its token, worktrees, projects, sessions, run approvals and port assignments. Explicit
+for its token, worktrees, sessions, run approvals and port assignments. Explicit
 daemon settings take precedence.
 
 If you already used a custom `GEORDI_DATA_DIR` with an earlier CLI, check where its daemon
@@ -93,7 +93,6 @@ The desktop app uses ports 7717 to 7719, keeps its data in `~/.geordi`, and logs
 - `GEORDI_DAEMON_TOKEN_FILE` (default `~/.geordi/daemon-token`), `GEORDI_DAEMON_TOKEN`: The forge's shared secret: the file the forge created, or the secret itself.
 - `GEORDI_WORKTREES_DIR` (default `~/.geordi/worktrees`): Where workspace worktrees are created.
 - `GEORDI_SESSIONS_DIR` (default `~/.geordi/sessions`): Where agent sessions are kept, so that they survive a daemon restart.
-- `GEORDI_PROJECTS_DIR` (default `~/.geordi/projects`): Where projects, workspaces that belong to no repository, keep their folders.
 - `GEORDI_RUN_APPROVALS_FILE` (default `~/.geordi/run-approvals.json`): The commands you have agreed to run, by repository.
 - `GEORDI_PORTS_FILE` (default `~/.geordi/ports.json`): The ports each workspace has been given.
 - `FORGES_GITHUB_TOKEN` and other [`FORGES_*`](https://forges.link/reference/environment-variables): Credentials for the forges your repositories are hosted on. For github.com, the GitHub CLI's login is used if this is unset.

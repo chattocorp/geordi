@@ -15,7 +15,7 @@ export type WorkspaceLinks = {
 
 type Listed = {
 	id: string;
-	repoId: string | null;
+	repoId: string;
 	branch: string | null;
 	pull: { number: string; url: string | null } | null;
 };

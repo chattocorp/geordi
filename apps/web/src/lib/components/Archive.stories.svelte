@@ -29,10 +29,10 @@
 		entries: [
 			...entries,
 			{
-				id: 'project',
-				repoId: null,
+				id: 'plan',
+				repoId: 'planning',
 				title: 'Plan the next release',
-				repository: 'Project',
+				repository: 'Planning',
 				archivedAt: new Date(2026, 10, 16, 9).toISOString()
 			}
 		],
@@ -48,7 +48,7 @@
 		await expect(
 			within(lists[1]).getAllByRole('button', { name: /Plan|Simplify|Publish/ })
 		).toHaveLength(2);
-		await userEvent.type(canvas.getByRole('searchbox'), 'Project');
+		await userEvent.type(canvas.getByRole('searchbox'), 'Planning');
 		await expect(canvas.getAllByRole('heading', { level: 2 })).toHaveLength(1);
 		await expect(canvas.getByRole('button', { name: /Plan the next release/ })).toBeVisible();
 		await userEvent.clear(canvas.getByRole('searchbox'));

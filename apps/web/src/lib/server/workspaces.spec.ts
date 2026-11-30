@@ -1341,13 +1341,6 @@ describe('moving in the outline (FDR-016)', () => {
 		}).id;
 		expect(workspaces.descendants(lead)).toContain(away);
 	});
-
-	it('keeps projects out of the tree', () => {
-		const { workspaces, lead } = family();
-		const project = workspaces.create({ repoId: null, agent: 'claude', prompt: 'Plan' });
-		expect(() => workspaces.move(project, null, lead)).toThrow(refusal(/Projects/));
-		expect(() => workspaces.move(lead, null, project)).toThrow(refusal(/Projects/));
-	});
 });
 
 describe('the outline of items (FDR-019)', () => {
@@ -1376,6 +1369,67 @@ describe('the outline of items (FDR-019)', () => {
 
 		workspaces.removeItem(release);
 		expect(workspaces.outline().items.size).toBe(0);
+	});
+
+	it('puts the workspaces of a removed folder in its place, archived ones too', () => {
+		const database = join(mkdtempSync(join(tmpdir(), 'geordi-items-')), 'events.db');
+		const { workspaces, create } = setup({ database });
+		const release = workspaces.addItem({ parentId: null, before: null, text: 'Release' });
+		const folder = workspaces.addItem({ parentId: release, before: null, text: 'Space Rage' });
+		const inner = workspaces.addItem({ parentId: folder, before: null, text: 'Ideas' });
+		const kept = create('Still at work');
+		const done = create('Done');
+		const child = workspaces.agents.start(done, { worktree: 'own', prompt: 'Help' }).id;
+		workspaces.move(kept, null, inner);
+		workspaces.move(done, null, folder);
+		// the child first: its report would wake its lead
+		for (const id of [child, done]) workspaces.record(id, { kind: 'turn.completed' });
+		workspaces.archive(done);
+		expect(() => workspaces.removeItem(kept)).toThrow(refusal(/archived, not removed/));
+
+		workspaces.removeItem(folder);
+		const check = (outline: ReturnType<typeof workspaces.outline>) => {
+			expect(outline.items.has(folder) || outline.items.has(inner)).toBe(false);
+			expect(outline.items.get(kept)?.parentId).toBe(release);
+			expect(outline.items.get(done)?.parentId).toBe(release);
+			// an archived tree stays whole, to be restored as it was
+			expect(outline.items.get(child)?.parentId).toBe(done);
+		};
+		check(workspaces.outline());
+		check(setup({ database }).workspaces.outline());
+	});
+
+	it('keeps the repository of a folder at the top, and only there', () => {
+		const database = join(mkdtempSync(join(tmpdir(), 'geordi-items-')), 'events.db');
+		const { workspaces, repo } = setup({ database });
+		const repoOf = (id: string) => workspaces.outline().items.get(id)?.repoId;
+		const plans = workspaces.addItem({
+			parentId: null,
+			before: null,
+			text: 'Plans',
+			repoId: repo.id
+		});
+		const shared = workspaces.addItem({ parentId: null, before: null, text: 'Shared' });
+		expect(repoOf(plans)).toBe(repo.id);
+		expect(repoOf(shared)).toBeNull();
+		// reordered at the top, it stays in its repository
+		workspaces.move(plans, null);
+		expect(repoOf(plans)).toBe(repo.id);
+		// in another folder, it belongs to none; back at the top, to the one it is put in
+		workspaces.move(plans, null, shared);
+		expect(repoOf(plans)).toBeNull();
+		workspaces.move(plans, null, null, repo.id);
+		expect(repoOf(plans)).toBe(repo.id);
+		expect(setup({ database }).workspaces.outline().items.get(plans)?.repoId).toBe(repo.id);
+		// dragged out to the folders across repositories
+		workspaces.move(plans, null, null, null);
+		expect(repoOf(plans)).toBeNull();
+		expect(() =>
+			workspaces.addItem({ parentId: shared, before: null, text: 'In', repoId: repo.id })
+		).toThrow();
+		expect(() =>
+			workspaces.addItem({ parentId: null, before: null, text: 'Lost', repoId: 'missing' })
+		).toThrow();
 	});
 
 	it('gives every workspace an item, under its parent’s', () => {
@@ -1417,7 +1471,6 @@ describe('the outline of items (FDR-019)', () => {
 		expect(workspaces.get(child).parentId).toBeNull();
 		expect(await waiting).toMatchObject({ movedAway: true });
 		expect(() => agents.send(lead, child, 'Mine?')).toThrow();
-		expect(() => workspaces.removeItem(folder)).toThrow(refusal(/archived, not removed/));
 		// under a workspace are its child agents, and nothing else
 		expect(() => workspaces.move(folder, null, lead)).toThrow(refusal(/under a workspace/));
 		expect(() => workspaces.addItem({ parentId: lead, before: null, text: 'A step' })).toThrow(
@@ -1676,6 +1729,42 @@ describe('event logs from before a workspace had one conversation', () => {
 
 		expect(workspaces.list(repo.id).map((workspace) => workspace.id)).toEqual(['task']);
 		expect(workspaces.get('task').parentId).toBeNull();
+	});
+
+	it('leaves out projects (FDR-012, withdrawn) and the agents in their folders, but keeps what they started in a repository', () => {
+		const { store, workspaces, repo } = setup();
+		const created = (id: string, data: Record<string, unknown>) =>
+			store.append({
+				type: 'workspace.created',
+				stream: `workspace:${id}`,
+				data: { id, agent: 'claude', title: id, ...data } as never
+			});
+		created('project', {});
+		created('archived', {});
+		store.append({
+			type: 'workspace.archived',
+			stream: 'workspace:archived',
+			data: { id: 'archived' }
+		});
+		created('aide', { parentId: 'project', worktreeId: 'project' });
+		created('task', { repoId: repo.id, parentId: 'project' });
+		created('moved', { repoId: repo.id });
+		store.append({
+			type: 'workspace.moved',
+			stream: 'workspace:moved',
+			data: { id: 'moved', before: null, parentId: 'project' }
+		});
+
+		for (const id of ['project', 'archived', 'aide']) expect(() => workspaces.get(id)).toThrow();
+		expect(workspaces.archived()).toEqual([]);
+		expect(
+			workspaces
+				.list(repo.id)
+				.map((workspace) => workspace.id)
+				.sort()
+		).toEqual(['moved', 'task']);
+		expect(workspaces.get('task').parentId).toBeNull();
+		expect(workspaces.get('moved').parentId).toBeNull();
 	});
 });
 
@@ -2257,123 +2346,6 @@ describe('messages with images', () => {
 	});
 });
 
-describe('projects (FDR-012)', () => {
-	const setupProject = () => {
-		const context = setup();
-		const project = context.workspaces.create({ repoId: null, agent: 'claude', prompt: 'Lead' });
-		return { ...context, project };
-	};
-	const messageTo = (sent: ForgeMessage[], id: string) =>
-		sent.findLast(
-			(message): message is Extract<ForgeMessage, { type: 'agent.message' }> =>
-				message.type === 'agent.message' && message.workspaceId === id
-		);
-
-	it('belong to no repository, and are told to work in a folder of their own', () => {
-		const { workspaces, sent, project } = setupProject();
-		expect(workspaces.get(project).repoId).toBeNull();
-		const message = messageTo(sent, project)!;
-		expect(message).toMatchObject({ worktreeId: project, project: true });
-		expect(message).not.toHaveProperty('repoPath');
-		expect(message.instructions).toContain('Geordi project');
-		expect(() => workspaces.ref(project)).toThrow();
-		expect(workspaces.locate(project)).toEqual({ worktreeId: project, project: true });
-	});
-
-	it('start agents in any repository they name, as their parent', () => {
-		const { workspaces, repo, project } = setupProject();
-		const refusal = (start: () => unknown) => {
-			try {
-				start();
-			} catch (error) {
-				return (error as { body: { message: string } }).body.message;
-			}
-		};
-		expect(
-			refusal(() => workspaces.agents.start(project, { worktree: 'own', prompt: 'Build' }))
-		).toMatch(/Say which repository/);
-		const { id } = workspaces.agents.start(project, {
-			repository: repo.id,
-			worktree: 'own',
-			prompt: 'Build'
-		});
-		expect(workspaces.get(id)).toMatchObject({ repoId: repo.id, parentId: project, base: null });
-	});
-
-	it('is out of reach of a token for chosen repositories, as it is in none', () => {
-		const { workspaces, repo, project } = setupProject();
-		const token = workspaces.access.issue('Scoped', [repo.id]);
-		const client = workspaces.agents.authenticate(token)!;
-		expect(workspaces.agents.listWorkspaces(client, false).map((w) => w.id)).not.toContain(project);
-		expect(workspaces.agents.listWorkspaces(project, false).map((w) => w.id)).toContain(project);
-	});
-
-	it('start agents alongside the agent of a workspace in a repository, or in themselves', () => {
-		const { workspaces, sent, create, repo, project } = setupProject();
-		const target = create('Someone else’s work');
-		const { id: reviewer } = workspaces.agents.start(project, {
-			worktree: 'own',
-			workspace: target,
-			prompt: 'Review'
-		});
-		expect(workspaces.get(reviewer)).toMatchObject({
-			repoId: repo.id,
-			worktreeId: target,
-			parentId: project
-		});
-		const { id: helper } = workspaces.agents.start(project, { worktree: 'shared', prompt: 'Help' });
-		expect(workspaces.get(helper)).toMatchObject({ repoId: null, worktreeId: project });
-		expect(messageTo(sent, helper)).toMatchObject({ worktreeId: project, project: true });
-		// a person can add a conversation to a project too
-		expect(workspaces.get(workspaces.join(project)).worktreeId).toBe(project);
-		// what works in it goes with it; what it started in a repository stays
-		expect(workspaces.descendants(project).sort()).toEqual(
-			workspaces
-				.sharing(project)
-				.map((w) => w.id)
-				.filter((id) => id !== project)
-				.sort()
-		);
-		// a repository agent can only place a reviewer with a descendant
-		const lead = create('Lead in a repository');
-		expect(() =>
-			workspaces.agents.start(lead, { worktree: 'own', workspace: target, prompt: 'No' })
-		).toThrow();
-		// or with itself, as with a shared worktree
-		const { id: own } = workspaces.agents.start(lead, {
-			worktree: 'own',
-			workspace: lead,
-			prompt: 'Review mine'
-		});
-		expect(workspaces.get(own)).toMatchObject({ worktreeId: lead, parentId: lead });
-	});
-
-	it('leave other projects alone, and are left alone by them', () => {
-		const { workspaces, project } = setupProject();
-		const other = workspaces.create({ repoId: null, agent: 'claude', prompt: 'Other' });
-		expect(() => workspaces.agents.get(project, other)).toThrow();
-		expect(() => workspaces.agents.stop(project, other)).toThrow();
-		expect(() => workspaces.agents.send(project, other, 'Hi')).toThrow();
-		expect(() => workspaces.agents.readWorkspace(project, other)).toThrow();
-		expect(() =>
-			workspaces.agents.start(project, { worktree: 'own', workspace: other, prompt: 'No' })
-		).toThrow();
-		const seen = workspaces.agents.listWorkspaces(project, false).map((w) => w.id);
-		expect(seen).toContain(project);
-		expect(seen).not.toContain(other);
-	});
-
-	it('supervise any agent, whoever started it', () => {
-		const { workspaces, sent, create, project } = setupProject();
-		const other = create('Someone else’s work');
-		expect(workspaces.agents.get(project, other).id).toBe(other);
-		workspaces.agents.send(project, other, 'Change of plan', true);
-		expect(messageTo(sent, other)?.prompt).toBe('Change of plan');
-		workspaces.agents.stop(project, other);
-		expect(sent.at(-1)).toEqual({ type: 'agent.stop', workspaceId: other });
-	});
-});
-
 describe('purging archived workspaces', () => {
 	const png = Buffer.from(
 		'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
@@ -2426,24 +2398,23 @@ describe('purging archived workspaces', () => {
 
 	it('keeps what a purged agent said elsewhere as its own, and where a worktree is', () => {
 		const { store, repos, workspaces, create, dispatch } = setup();
-		const project = workspaces.create({ repoId: null, agent: 'claude', prompt: 'Plan' });
 		const owner = create('Owner');
-		done(workspaces, owner);
-		workspaces.agents.send(project, owner, 'Change of plan');
+		const helper = workspaces.agents.start(owner, { worktree: 'own', prompt: 'Help' }).id;
+		done(workspaces, owner, helper);
+		workspaces.agents.send(helper, owner, 'Change of plan');
 		// an agent alongside said where the owner's worktree is
 		const aide = workspaces.join(owner);
 		workspaces.record(aide, { kind: 'worktree', path: '/owner', branch: 'geordi/owner' });
-		done(workspaces, project, owner);
-		workspaces.archive(project);
+		done(workspaces, helper, owner);
+		workspaces.archive(helper);
 		workspaces.archive(aide);
 
-		workspaces.purge([project]);
+		workspaces.purge([helper]);
 		workspaces.purge([aide]);
 		const kept = workspaces.get(owner);
-		expect(kept.transcript.find((item) => item.kind === 'user' && item.from)).toMatchObject({
-			text: 'Change of plan',
-			from: project
-		});
+		expect(
+			kept.transcript.find((item) => item.kind === 'user' && item.text === 'Change of plan')
+		).toMatchObject({ from: helper });
 		expect(kept.worktree).toEqual({ path: '/owner', branch: 'geordi/owner' });
 		expect(createWorkspaces(store, repos, dispatch).get(owner)).toEqual(kept);
 	});

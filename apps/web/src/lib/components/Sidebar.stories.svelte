@@ -173,18 +173,25 @@
 					text: each.title,
 					note: '',
 					done: false,
-					workspace: true
+					workspace: true,
+					repoId: each.repoId
 				}))
 			]
 		};
 	}
-	const item = (id: string, text: string, parentId: string | null = null) => ({
+	const item = (
+		id: string,
+		text: string,
+		parentId: string | null = null,
+		repoId: string | null = null
+	) => ({
 		id,
 		parentId,
 		text,
 		note: '',
 		done: false,
-		workspace: false
+		workspace: false,
+		repoId
 	});
 
 	/** Workspaces under folders: a release, with folders in it. */
@@ -195,7 +202,7 @@
 				item('release', 'Release 0.9'),
 				item('notes', 'Release notes', 'release'),
 				item(
-					'long',
+					'announce',
 					'Announce it everywhere: the website, the newsletter, and every channel that people read',
 					'release'
 				)
@@ -215,20 +222,18 @@
 		]
 	};
 
-	/** Projects (FDR-012) above the repositories; what one started is listed with its repository. */
-	const withProjects: Navigation = {
+	/** More than fits: a few more workspaces at the top. */
+	const crowded: Navigation = {
 		...nav,
 		workspaces: [
-			workspace('project', 'Ship the protocol bump everywhere', {
-				repoId: null,
-				branch: null,
+			workspace('everywhere', 'Ship the protocol bump everywhere', {
 				status: 'running',
 				working: true,
 				outcome: null
 			}),
-			workspace('project-quiet', 'Triage this week’s issues', { repoId: null, branch: null }),
+			workspace('triage', 'Triage this week’s issues'),
 			workspace('bump', 'Bump the protocol in the daemon', {
-				parentId: 'project',
+				parentId: 'everywhere',
 				status: 'running',
 				working: true,
 				outcome: null
@@ -268,6 +273,78 @@
 	}}
 >
 	{@render frame(nav, '/workspaces/ready')}
+</Story>
+
+<Story
+	name="By repository, above the folders"
+	asChild
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const sample = canvas.getByRole('group', { name: 'sample-project' });
+		const geordi = canvas.getByRole('group', { name: 'geordi' });
+		// the repositories by name, then the folders
+		const release = canvas.getByRole('textbox', { name: 'Release 0.9' });
+		await expect(geordi.compareDocumentPosition(sample)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+		await expect(sample.compareDocumentPosition(release)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+		// a child in another repository stays with its parent; what is in a folder stays there
+		await expect(within(geordi).getByText('Teach the sample parser the new syntax')).toBeVisible();
+		await expect(within(sample).queryByText('Try out the new parser')).toBeNull();
+		await expect(
+			within(sample).getByText('A title that is far too long', { exact: false })
+		).toBeVisible();
+
+		const row = (title: string) => canvas.getByText(title, { exact: false }).closest('li')!;
+		const middle = (target: Element) => {
+			const rect = target.getBoundingClientRect();
+			return rect.top + rect.height / 2;
+		};
+		// a workspace is nested under another repository's, from one list to the other
+		const dragged = row('A title that is far too long');
+		const target = row('Update the daemon protocol');
+		await fireEvent.dragStart(dragged);
+		await fireEvent.dragOver(target, { clientY: middle(target) });
+		await expect(target.querySelector('.item')).toHaveClass('bg-hover');
+		// and filed in a folder
+		const folder = release.closest('li')!;
+		await fireEvent.dragLeave(target.parentElement!, { relatedTarget: document.body });
+		await fireEvent.dragOver(folder, { clientY: middle(folder) });
+		await expect(folder.querySelector('.item')).toHaveClass('bg-hover');
+		await fireEvent.dragEnd(dragged);
+		// ended without a drop: nothing stays lit
+		await waitFor(() => expect(folder.querySelector('.item')).not.toHaveClass('bg-hover'));
+
+		// a folder of a repository is in its group, and one is written there from its heading
+		await expect(within(sample).getByRole('textbox', { name: 'Parser plans' })).toBeVisible();
+		await expect(
+			sample.querySelector('button[aria-label="New folder in sample-project"]')
+		).not.toBeNull();
+		// a folder goes to the top of another repository's group: a line in the gap
+		const plans = within(sample).getByRole('textbox', { name: 'Parser plans' }).closest('li')!;
+		const first = row('Choose a storage engine');
+		await fireEvent.dragStart(plans);
+		await fireEvent.dragOver(first, { clientY: first.getBoundingClientRect().top + 1 });
+		await expect(canvasElement.querySelectorAll('.row-drop-after, .row-drop-before')).toHaveLength(
+			1
+		);
+		await fireEvent.dragEnd(plans);
+
+		// a repository folds away
+		await fireEvent.click(within(sample).getByRole('button', { expanded: true }));
+		await waitFor(() =>
+			expect(
+				within(sample).queryByText('A title that is far too long', { exact: false })
+			).toBeNull()
+		);
+	}}
+>
+	{@render frame(
+		withItems(
+			acrossRepos,
+			[item('release', 'Release 0.9'), item('plans', 'Parser plans', null, 'sample')],
+			{ plain: 'release' }
+		),
+		'/workspaces/ready'
+	)}
 </Story>
 
 <Story
@@ -414,7 +491,7 @@
 	}}
 >
 	<div class="h-96">
-		{@render frame(withProjects, '/workspaces/ready')}
+		{@render frame(crowded, '/workspaces/ready')}
 	</div>
 </Story>
 
@@ -452,8 +529,7 @@
 		const canvas = within(canvasElement);
 		const row = (title: string) => canvas.getByText(title).closest('li')!;
 		const first = row('Choose a storage engine');
-		// a workspace of another repository
-		const target = row('Try out the new parser');
+		const target = row('Update the daemon protocol');
 		await fireEvent.dragStart(first);
 		// the gap above it, shown below the row before it
 		await fireEvent.dragOver(target, { clientY: target.getBoundingClientRect().top + 1 });
@@ -488,7 +564,7 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const row = (title: string) => canvas.getByText(title).closest('li')!;
-		const dragged = row('Try out the new parser');
+		const dragged = row('Choose a storage engine');
 		const target = row('Update the daemon protocol');
 		const middle = () => {
 			const rect = target.getBoundingClientRect();
@@ -595,21 +671,6 @@
 </Story>
 
 <Story
-	name="With projects"
-	asChild
-	play={async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.queryByRole('link', { name: 'New project' })).toBeNull();
-		await expect(canvas.getByRole('link', { name: /Bump the protocol/ })).toHaveAttribute(
-			'title',
-			'Reports to "Ship the protocol bump everywhere"'
-		);
-	}}
->
-	{@render frame(withProjects, '/workspaces/project')}
-</Story>
-
-<Story
 	name="Items without workspaces"
 	asChild
 	play={async ({ canvasElement }) => {
@@ -636,16 +697,14 @@
 		await expect(
 			canvasElement.querySelector('button[aria-label^="Add a folder under"]')
 		).toBeNull();
-		// what is under it folds from the gutter beside its sign, not from inside the row; it is
-		// zoomed into with Cmd-click, its menu or its keys, with no button for it
+		// what is under it folds from its sign; it is zoomed into with Cmd-click, its menu or its
+		// keys, with no button for it
 		await expect(canvasElement.querySelector('button[aria-label^="Zoom into"]')).toBeNull();
 		const rowOf = (label: string) => offered(label)?.closest('li');
 		for (const label of ['Collapse Release 0.9']) {
 			const button = offered(label)!;
 			await expect(button).not.toBeNull();
-			await expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(
-				rowOf(label)!.querySelector('.item')!.getBoundingClientRect().left + 1
-			);
+			await expect(rowOf(label)!.querySelector('.item')!.contains(button)).toBe(true);
 		}
 		// a long line is cut short here, to one line: the sidebar is read at a glance
 		const long = canvas.getByRole('textbox', { name: /^Announce it everywhere/ });
@@ -708,7 +767,7 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		// the outline's last line is where something new is written
-		const [list] = canvas.getAllByRole('list');
+		const list = canvas.getAllByRole('list').at(-1)!;
 		const last = [...list.querySelectorAll(':scope > li')].at(-1)!;
 		await expect(
 			within(last as HTMLElement).getByRole('button', { name: 'New folder' })
@@ -739,5 +798,29 @@
 	}}
 >
 	{@render frame(nav, '/workspaces/ready')}
+	<ContextMenu />
+</Story>
+
+<Story
+	name="Remove a folder"
+	asChild
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		// folders in it, and a workspace in use: it asks, and says what happens
+		await fireEvent.contextMenu(canvas.getByRole('textbox', { name: 'Release 0.9' }));
+		await fireEvent.click(await canvas.findByRole('menuitem', { name: 'Remove' }));
+		const dialog = await canvas.findByRole('dialog');
+		await waitFor(() => expect(within(dialog).getByText('Remove “Release 0.9”?')).toBeVisible());
+		await expect(
+			within(dialog).getByText(
+				'The 2 folders in it are removed too, and its workspace in use moves up to where it was.'
+			)
+		).toBeInTheDocument();
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+		await expect(canvas.queryByRole('dialog')).toBeNull();
+		await expect(canvas.getByRole('textbox', { name: 'Release 0.9' })).toBeVisible();
+	}}
+>
+	{@render frame(withPlainItems(nav), '/workspaces/ready')}
 	<ContextMenu />
 </Story>

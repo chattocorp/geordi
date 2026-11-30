@@ -20,26 +20,39 @@ const atTop = (parentId: string | null) => (parentId === INBOX ? null : parentId
 type ItemStream = `item:${string}`;
 
 export type ItemEvent =
-	/** A person (or, later, an agent) wrote a new item: under `parentId`, right above `before`, or last. */
+	/**
+	 * A person (or, later, an agent) wrote a new item: under `parentId`, right above `before`,
+	 * or last; at the top, in a repository's group where it has a `repoId`.
+	 */
 	| {
 			type: 'item.created';
 			stream: ItemStream;
-			data: { id: string; parentId: string | null; before: string | null; text: string };
+			data: {
+				id: string;
+				parentId: string | null;
+				before: string | null;
+				text: string;
+				repoId?: string;
+			};
 	  }
 	| {
 			type: 'item.edited';
 			stream: ItemStream;
 			data: { id: string; text?: string; note?: string };
 	  }
+	/** Moved: at the top, in a repository's group where it has a `repoId`, else across them. */
 	| {
 			type: 'item.moved';
 			stream: ItemStream;
-			data: { id: string; parentId: string | null; before: string | null };
+			data: { id: string; parentId: string | null; before: string | null; repoId?: string };
 	  }
 	/** From when a workspace had todos, which were ticked off: read, and nothing follows. */
 	| { type: 'item.completed'; stream: ItemStream; data: { id: string } }
 	| { type: 'item.reopened'; stream: ItemStream; data: { id: string } }
-	/** Removed, with everything under it: none of it has a workspace. */
+	/**
+	 * Removed, with the folders in it. What has a workspace (in use or archived) takes its
+	 * place, with what is under that.
+	 */
 	| { type: 'item.deleted'; stream: ItemStream; data: { id: string } };
 
 export type Item = {
@@ -51,6 +64,11 @@ export type Item = {
 	note: string;
 	/** Whether a workspace is attached: the one with this item's ID. */
 	workspace: boolean;
+	/**
+	 * The repository a folder at the top belongs to: it is shown in that repository's group.
+	 * `null` for one across repositories, and for every item not at the top.
+	 */
+	repoId: string | null;
 };
 
 /** The items, by ID, and their order top to bottom: siblings are in the order they have here. */
@@ -133,7 +151,8 @@ export function attach(outline: Outline, id: string, parentId: string | null) {
 		parentId: atTop(parentId),
 		text: '',
 		note: '',
-		workspace: true
+		workspace: true,
+		repoId: null
 	});
 	outline.order = [id, ...outline.order];
 }
@@ -155,13 +174,14 @@ export function move(
 export function applyItem(outline: Outline, event: ItemEvent) {
 	const { data } = event;
 	if (event.type === 'item.created') {
-		const { id, parentId, before, text } = event.data;
+		const { id, parentId, before, text, repoId } = event.data;
 		outline.items.set(id, {
 			id,
 			parentId: atTop(parentId),
 			text,
 			note: '',
-			workspace: false
+			workspace: false,
+			repoId: atTop(parentId) === null ? (repoId ?? null) : null
 		});
 		place(outline, id, before);
 		return;
@@ -175,11 +195,27 @@ export function applyItem(outline: Outline, event: ItemEvent) {
 			break;
 		case 'item.moved':
 			move(outline, item.id, event.data.before, event.data.parentId);
+			item.repoId = item.parentId === null ? (event.data.repoId ?? null) : null;
 			break;
-		case 'item.deleted':
-			remove(outline, [item.id, ...descendantsOf(outline, item.id).map(({ id }) => id)]);
+		case 'item.deleted': {
+			const gone = foldersIn(outline, item.id);
+			for (const each of outline.items.values())
+				if (each.parentId && gone.includes(each.parentId) && !gone.includes(each.id))
+					each.parentId = item.parentId;
+			remove(outline, gone);
 			break;
+		}
 	}
+}
+
+/** The item and the items without a workspace under it, but not under a workspace's. */
+function foldersIn(outline: Outline, id: string): string[] {
+	return [
+		id,
+		...[...outline.items.values()]
+			.filter((child) => child.parentId === id && !child.workspace)
+			.flatMap((child) => foldersIn(outline, child.id))
+	];
 }
 
 /** Takes items out of the outline. */
@@ -190,7 +226,12 @@ export function remove(outline: Outline, ids: string[]) {
 }
 
 /** What the outline needs to know of the workspace attached to an item. */
-export type Attached = { title: string; worktreeId: string; archivedAt: string | null };
+export type Attached = {
+	title: string;
+	worktreeId: string;
+	archivedAt: string | null;
+	repoId: string;
+};
 
 /**
  * The outline as people see it (FDR-019), top to bottom: each item with the item it is
@@ -252,7 +293,8 @@ export function outlineView(
 				text: workspace?.title ?? item.text,
 				note: item.note,
 				done: !!workspace?.archivedAt,
-				workspace: !!workspace
+				workspace: !!workspace,
+				repoId: workspace?.repoId ?? (parentId ? null : item.repoId)
 			}
 		];
 	});

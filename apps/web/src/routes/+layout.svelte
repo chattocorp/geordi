@@ -19,7 +19,7 @@
 	import AddRepository from '#lib/components/AddRepository.svelte';
 	import { theme } from '#lib/theme.svelte.ts';
 	import { daemon } from '#lib/daemon.svelte.ts';
-	import { nextUnread, outlineRows, stepThrough, zoomedInto } from '#lib/family.ts';
+	import { groupKey, nextUnread, sidebarRows, stepThrough } from '#lib/family.ts';
 	import { zoomInHistory } from '#lib/zoom.svelte.ts';
 	import { pressed } from '@geordi/ui/keys';
 	import { ask, badge, isLooking, seen, unread, watch } from '#lib/notifications.svelte.ts';
@@ -109,15 +109,20 @@
 	function stepWorkspace(step: 1 | -1 | 'unread') {
 		const all = nav.current;
 		if (!all) return;
-		// the workspaces, as the outline shows them (FDR-019)
-		const order = outlineRows(zoomedInto(all.items, zoom.current), all.workspaces, {
+		// the workspaces, as the sidebar shows them (FDR-019)
+		const { groups, rows } = sidebarRows(all.items, all.workspaces, all.repos, {
 			activeOnly: activeOnly.current,
 			focus: focus.current,
 			folded: folded.current,
-			viewed
-		}).flatMap(({ workspace: entry }) =>
-			entry.workspace && !entry.done && (step === 'unread' || !entry.project) ? [entry] : []
-		);
+			viewed,
+			zoom: zoom.current
+		});
+		const order = [
+			...groups.flatMap(({ repoId, rows }) =>
+				folded.current.includes(groupKey(repoId)) ? [] : rows
+			),
+			...rows
+		].flatMap(({ workspace: entry }) => (entry.workspace && !entry.done ? [entry] : []));
 		const to =
 			step === 'unread' ? nextUnread(order, viewed, unread) : stepThrough(order, viewed, step);
 		if (to) void goto(resolve('/workspaces/[id]', { id: to.id }));

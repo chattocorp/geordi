@@ -12,19 +12,16 @@ import {
 	verifyLinks,
 	worktreePath
 } from './worktree.ts';
-import { projectPath, ensureProject } from './projects.ts';
 import type { Meta } from './host.ts';
 import { canSandbox, NO_SANDBOX } from './sandbox.ts';
 import { restrictedByDaemon } from './agents/adapter.ts';
 import type { Session, Said } from './session.ts';
 
 type Message = Extract<ForgeMessage, { type: 'agent.message' }>;
-type WorktreeMessage = Exclude<Message, { project: true }>;
 type Worktree = Awaited<ReturnType<typeof ensureWorktree>>;
 
 export function turnStarts({
 	worktreesDir,
-	projectsDir,
 	sessions,
 	setups,
 	apiUrl,
@@ -34,13 +31,11 @@ export function turnStarts({
 	emitFor
 }: {
 	worktreesDir: string;
-	/** Where projects' folders are (FDR-012). */
-	projectsDir: string;
 	sessions: ReadonlyMap<string, Session>;
 	setups: Map<string, Promise<string | null>>;
 	apiUrl: string;
-	prepared(worktree: Worktree, message: WorktreeMessage): void;
-	configFor(worktree: Worktree, message: WorktreeMessage): Promise<{ env: Record<string, string> }>;
+	prepared(worktree: Worktree, message: Message): void;
+	configFor(worktree: Worktree, message: Message): Promise<{ env: Record<string, string> }>;
 	begin(id: string, meta: Meta, heard: Said[]): void;
 	emitFor(id: string): (event: AgentEvent) => void;
 }) {
@@ -68,10 +63,7 @@ export function turnStarts({
 		}
 		const heard = [said];
 		const stopped = Promise.withResolvers<never>();
-		const cwd =
-			'project' in message
-				? projectPath(projectsDir, worktreeId)
-				: worktreePath(worktreesDir, message);
+		const cwd = worktreePath(worktreesDir, message);
 		let canceled = false;
 		function checkStop() {
 			if (canceled) throw new Error('Stopped');
@@ -118,10 +110,6 @@ export function turnStarts({
 					return null;
 				}
 
-				// A project works in a folder of its own, which is all there is to make for it.
-				if ('project' in message)
-					return { path: ensureProject(projectsDir, worktreeId), project: true as const };
-
 				// A workspace of its own starts from where its upstream stands now, whichever
 				// branch it starts from.
 				const { repoPath } = message;
@@ -142,7 +130,6 @@ export function turnStarts({
 			});
 			const worktree = await Promise.race([stopped.promise, prepare]);
 			if (!worktree) return;
-			const project = 'project' in worktree;
 
 			// The agent starts once the directory is set up, and hears how that went. Stopped
 			// meanwhile, the turn ends; the setup goes on, for the next one to wait for.
@@ -160,21 +147,17 @@ export function turnStarts({
 					dir: '', // `begin` knows where
 					resumeId: message.resumeId,
 					settings,
-					// a project has no repository, and so no ports or jobs of one
-					env:
-						'project' in worktree || 'project' in message
-							? {}
-							: (await configFor(worktree, message)).env,
+					env: (await configFor(worktree, message)).env,
 					instructions: message.instructions,
 					identify: message.identify,
 					cwd: worktree.path,
-					...(!project && { worktree }),
-					...('repoPath' in message && { repoPath: message.repoPath }),
-					writableRoots: project ? [] : worktree.writableRoots,
+					worktree,
+					repoPath: message.repoPath,
+					writableRoots: worktree.writableRoots,
 					api: { url: apiUrl }
 				};
 				checkStop();
-				if (!project) verifyLinks(worktree);
+				verifyLinks(worktree);
 				begin(workspaceId, { agent, options, apiToken: message.apiToken }, heard);
 			});
 			await Promise.race([stopped.promise, launch]);

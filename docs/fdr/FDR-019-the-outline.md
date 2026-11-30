@@ -21,8 +21,8 @@ For a while a workspace had todos too: items under its own, which the person and
 ### Editing
 
 - The outline is edited like any outliner: Enter starts a new item below, Tab and Shift-Tab indent and outdent (never under a workspace's row, by Tab or by dragging), Alt with the arrows moves an item, Shift-Enter goes to its note, Backspace on an empty item removes it, Escape takes back what was typed. Up and down go from row to row. Rows can also be dragged (FDR-016).
-- The outline's last line starts a new item at the end of it: "New folder". As in Workflowy, a row is its sign and its text, with nothing on it to click besides: to the left of its sign, in the outline's gutter, a row with something under it shows the arrow that folds it, while it is pointed at or folded. Nothing appears on the row itself, so pointing at it moves nothing. Adding under a row, removing it and zooming into it are in its menu and its keys.
-- The menu of an item offers adding a folder under it, and removing it (with what is under it, where none of it has a workspace).
+- The outline's last line starts a new item at the end of it: "New folder". A row is its sign and its text, with nothing else on it to click. A row with something under it folds from its sign, which turns into an arrow while it is pointed at, as a repository heading does. There is no gutter beside the rows, so the sidebar's width goes to their titles. Adding under a row, removing it and zooming into it are in its menu and its keys.
+- The menu of an item offers adding a folder under it, and removing it, with the folders in it. The workspaces in it, in use or archived, take its place with what is under them: removing a folder never loses work, and an archived tree is restored as it was. Where folders or workspaces in use are in it, shown or not, the person is asked first and told what happens; a folder with nothing in it, or only archived workspaces, goes at once. This also holds for Backspace on an empty line.
 - An item's note is written under its text, smaller and quieter: Shift-Enter in the line goes to it (a new one, where it has none), and so does a click on it. In a note, Enter is a new line; Escape, Shift-Enter, or Up from its start go back to the line. It is saved when it is left; emptied, it is gone. Until it is edited, two lines of it show. An item with a note isn't removed by Backspace.
 - An item's menu shows the keys that do the same beside its entries.
 - An item's text is saved when you leave the line or press Enter.
@@ -35,11 +35,19 @@ For a while a workspace had todos too: items under its own, which the person and
 - A workspace's supervisor is the workspace of the nearest item above its own that has one. Items without a workspace pass authority through (FDR-016). An item at the top, or under items without workspaces only, reports to the person.
 - Within a tree still in use (under an item without a workspace, or under a workspace in use), the item stays, as a record that links to the archived conversation. An archived tree leaves the outline with what is under it, as archived workspaces always have; it is in the Archive. A workspace still in use under an archived one is listed at the top.
 - Work in use is never hidden: a workspace in use, and what is above it, shows even with "Show only what is active" and under archived ones.
-- The workspace's repository shows as the item's icon. The sidebar is no longer grouped by repository; the repository filter stays.
+- The workspace's repository shows as the item's icon. The repository filter stays.
+
+### Workspaces in no folder, by repository
+
+- At the top of the sidebar, the workspaces filed in no folder are grouped under their repository's heading (decision 12), each with its whole tree, in their order in the outline. A child in another repository stays under its parent. The repositories come by name. The folders follow below.
+- A heading folds its repository away, starts a new workspace in it, and writes a new folder in it (decision 13). A repository's folder holds anything, also another repository's workspaces, and shows in that repository's group wherever it is at the top. A folder across repositories is written with the outline's last line, "New folder".
+- A folder dropped at the top of a repository's group belongs to that repository, and one dropped among the folders below belongs to none. A folder under another item belongs to none: it goes where its top item goes. A folder of a repository that was removed is one across repositories.
+- Dragging works across all of it. A workspace dropped on another, in any repository's group, goes under it. One dropped in a folder is filed there. One dropped at the top level of its own repository's group, or between folders, is in no folder again.
+- Zoomed into an item, only what is under it shows, without headings.
 
 ### New workspaces
 
-- A workspace the person starts on no item (from New workspace) is put at the top of the outline, first. From there it is filed: dragged, or moved with the keys, to where it belongs. What an agent starts is under that agent.
+- A workspace the person starts on no item (from New workspace) is put at the top of the outline, first, under its repository's heading. From there it is filed: dragged, or moved with the keys, to where it belongs. What an agent starts is under that agent.
 - In a workspace, Cmd-Shift-M (Ctrl-Shift-M) asks where to move it: a list of the outline's items to search, with the way down to each beside it, and the top of the outline. It goes under the one chosen, as its last, and that item unfolds. The same is in the command palette ("Move this workspace under…").
 
 ### Zooming
@@ -69,7 +77,7 @@ For a while a workspace had todos too: items under its own, which the person and
 
 **Decision:** The sidebar shows one outline, with each workspace's repository as its icon. Grouping by repository is dropped.
 **Why:** Items need not belong to a repository, and a tree is one piece of work across repositories (FDR-016).
-**Tradeoff:** People who found their work by repository lose the headings; the repository filter remains. A better way to see work by repository may come later.
+**Tradeoff:** People who found their work by repository lose the headings; the repository filter remains. Grouping came back as a second view (decision 12).
 
 ### 5. Saving on leaving a line
 
@@ -95,6 +103,18 @@ For a while a workspace had todos too: items under its own, which the person and
 **Why:** Decided on 2026-11-28, to make room for something else in its place. The checklist had not proven itself: agents kept it only when asked (in tests on 2026-11-27, neither instructions nor a note with the first message made them write a plan unasked), and it cost a window, five tools and a paragraph of instructions with every turn. Folders, and moving workspaces among them, stay as they are.
 **Tradeoff:** Nothing to steer an agent with but a message, and a lead can no longer hand a written step to a child or group its children under a heading. What was written as todos stays in the event log, unseen.
 
+### 12. Unfiled workspaces by repository
+
+**Decision:** The workspaces in no folder are grouped by repository above the folders, in the one sidebar there is. For a while there was a separate grouped view, behind a toggle, that hid the folders and could not be edited. It is gone.
+**Why:** Some people find their work by repository. What is unfiled is where that matters most, while folders are the person's own order. Two views that work differently were one too many. Keeping trees whole keeps FDR-016's rule that a tree is one piece of work.
+**Tradeoff:** Unfiled workspaces show in an order of repositories, not one the person chose. A child in another repository is listed under its parent's repository.
+
+### 13. Folders of a repository
+
+**Decision:** A folder at the top can belong to a repository (`repoId` on `item.created` and `item.moved`). It then shows in that repository's group. Dragging it changes which repository it belongs to, or makes it one across repositories. Only a top folder has a repository.
+**Why:** Work that belongs to one repository can be grouped where that repository's work already is, while folders across repositories stay below. Dragging is how everything else in the outline is arranged, so it is also how a folder changes repository.
+**Tradeoff:** A repository's heading shows only while something is in its group, so a new folder is written in a repository that already has unfiled work. Otherwise it is made below and dragged up.
+
 ## Related
 
 - **ADRs:** ADR-001, ADR-004, ADR-016
@@ -104,4 +124,3 @@ For a while a workspace had todos too: items under its own, which the person and
 
 - A full-width page for the whole outline, perhaps as the home page instead of New workspace.
 - A quick filter for the outline (planning `93zrh`) and a shortcut for a new item (planning `2n7x9`).
-- A better way to see work by repository than the old grouping.

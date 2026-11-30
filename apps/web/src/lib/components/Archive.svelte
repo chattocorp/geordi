@@ -149,11 +149,7 @@
 										class="grid size-9 shrink-0 place-items-center rounded-control bg-sunken text-muted"
 										aria-hidden="true"
 									>
-										{#if entry.repoId !== null}
-											<RepoIcon id={entry.repoId} name={entry.repository} />
-										{:else}
-											<span class="icon-[lucide--folders] size-5"></span>
-										{/if}
+										<RepoIcon id={entry.repoId} name={entry.repository} />
 									</span>
 									<span class="min-w-0 flex-1">
 										<span
@@ -210,9 +206,7 @@
 	<div class="flex flex-col gap-4 p-6">
 		<p class="heading wrap-anywhere">Restore “{restoring?.title}”?</p>
 		<p class="text-sm">
-			Restoring returns it to the sidebar{restoring?.repoId !== null
-				? ', with its worktree checked out again from its branch'
-				: ''}.
+			Restoring returns it to the sidebar, with its worktree checked out again from its branch.
 		</p>
 		{#if restoring}
 			<a class="quiet-action self-start" href={resolve('/workspaces/[id]', { id: restoring.id })}>

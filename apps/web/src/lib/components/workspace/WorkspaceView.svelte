@@ -129,14 +129,12 @@
 	// svelte-ignore state_referenced_locally
 	const id = workspace.id;
 
-	/** A project (FDR-012) is conversations and nothing else: no repository, no changes, no terminals. */
-	const project = $derived(workspace.repoId === null);
 	// its repository, as everyone knows it; by its ID until that has come
 	const everything = follow<Navigation>('navigation');
 	const repo = $derived(
 		everything.current?.repos.find((repo) => repo.id === workspace.repoId) ?? {
-			id: workspace.repoId ?? '',
-			name: workspace.repoId ?? 'Project'
+			id: workspace.repoId,
+			name: workspace.repoId
 		}
 	);
 	let columnWidth = $state<number>();
@@ -254,7 +252,7 @@
 	const exists = (tab: string) => {
 		const terminal = terminalOf(tab);
 		if (terminal) return workspace.terminals.includes(terminal) || starting.has(terminal);
-		if (tab === COMBINED) return !project;
+		if (tab === COMBINED) return true;
 		if (tab === TURN) return !!selectedTurn;
 		if (tab === PR) return !!pull;
 		if (tab === CHANGESET) return !!workspace.git?.release;
@@ -333,7 +331,7 @@
 	const runnable = $derived(tasks.length > 0 || !!config?.problem);
 	/** Whether the configuration is still to come: a saved Run tab stays, and says so. */
 	const configPending = $derived(
-		!project && !workspace.archivedAt && (!workspace.git || workspace.git.configPending)
+		!workspace.archivedAt && (!workspace.git || workspace.git.configPending)
 	);
 	const jobOf = (terminal?: string) =>
 		terminal?.startsWith(JOB_TERMINAL) ? terminal.slice(JOB_TERMINAL.length) : undefined;
@@ -865,9 +863,7 @@
 		!!workspace.worktree && !!checked?.missing && !running && !workspace.archivedAt
 	);
 	/** Terminals are for a workspace with a worktree to work in. */
-	const terminalsOpen = $derived(
-		!project && !workspace.archivedAt && !!workspace.worktree && !worktreeGone
-	);
+	const terminalsOpen = $derived(!workspace.archivedAt && !!workspace.worktree && !worktreeGone);
 	const standingState = $derived(
 		workspace.archivedAt
 			? { archived: true, changes: null, upstream: null }
@@ -1059,20 +1055,18 @@
 				.filter(isRunTerminal)
 				.map((terminal) => jobOf(terminal)!)
 				.map((name) => ({ name, label: labelOf(name) })),
-			windows: project
-				? null
-				: (
-						[
-							[CHANGES, 'Changes', 'icon-[lucide--file-diff]'],
-							[COMBINED, 'Combined diff', 'icon-[lucide--files]'],
-							[PR, `Pull request #${pull?.number}`, 'icon-[lucide--git-pull-request]'],
-							[CHANGESET, 'Changeset', 'icon-[lucide--package]'],
-							[RUN, 'Run', 'icon-[lucide--play]']
-						] as const
-					)
-						.filter(([tab]) => exists(tab))
-						.map(([tab, label, icon]) => ({ tab, label, icon })),
-			sideOpen: project || workspace.archivedAt ? null : frame.current.open,
+			windows: (
+				[
+					[CHANGES, 'Changes', 'icon-[lucide--file-diff]'],
+					[COMBINED, 'Combined diff', 'icon-[lucide--files]'],
+					[PR, `Pull request #${pull?.number}`, 'icon-[lucide--git-pull-request]'],
+					[CHANGESET, 'Changeset', 'icon-[lucide--package]'],
+					[RUN, 'Run', 'icon-[lucide--play]']
+				] as const
+			)
+				.filter(([tab]) => exists(tab))
+				.map(([tab, label, icon]) => ({ tab, label, icon })),
+			sideOpen: workspace.archivedAt ? null : frame.current.open,
 			changedFiles: git?.changes?.files.map((file) => file.path) ?? [],
 			actions: offered.filter((action) => !pending.includes(action.id) && !action.unavailable),
 			locked: workspace.archivedAt ? null : workspace.locked,
@@ -1282,12 +1276,12 @@
 			sections={config?.sections}
 			picture={(path) =>
 				`${resolve('/workspaces/[id]/picture', { id })}?file&v=${git?.version ?? 0}&path=${encodeURIComponent(path)}`}
-			target={!pull && workspace.repoId ? compareWith : undefined}
+			target={!pull ? compareWith : undefined}
 		/>
 		<!-- a pull request's target is chosen where the pull request is: then it is just a name -->
 		{#snippet compareWith(name: string)}
 			<BranchPicker
-				repoId={workspace.repoId ?? ''}
+				repoId={workspace.repoId}
 				main={workspace.base ? undefined : name}
 				label="Compared with"
 				icon="icon-[lucide--git-compare]"
@@ -1391,9 +1385,7 @@
 
 <main class="flex h-below-bar min-w-0 flex-col overflow-hidden md:h-dvh">
 	<TitleBar
-		contentWidth={ribbonPosition.current === 'pane' && frame.current.open && !project
-			? columnWidth
-			: undefined}
+		contentWidth={ribbonPosition.current === 'pane' && frame.current.open ? columnWidth : undefined}
 	>
 		<div class="min-w-0 flex-1">
 			<WorkspaceHeading
@@ -1406,12 +1398,7 @@
 					class={['flex min-w-0 items-center gap-1', workspace.worktree && 'max-w-1/2']}
 					title={repo.name}
 				>
-					<span
-						class={[
-							project ? 'icon-[lucide--folder-kanban]' : 'icon-[lucide--folder-git-2]',
-							'size-3.5 shrink-0'
-						]}
-					></span>
+					<span class="icon-[lucide--folder-git-2] size-3.5 shrink-0"></span>
 					<span class="truncate">{repo.name}</span>
 				</span>
 				{#if workspace.worktree}
@@ -1440,7 +1427,7 @@
 			/>
 		{/snippet}
 		{#snippet trailing()}
-			{#if !workspace.archivedAt && !project}
+			{#if !workspace.archivedAt}
 				<Button
 					variant="ghost"
 					icon={frame.current.open
@@ -1492,7 +1479,7 @@
 		bare
 		min={[320, 260]}
 		minRatio={0.5}
-		collapsed={!frame.current.open || project}
+		collapsed={!frame.current.open}
 		bind:ratio={
 			() => 1 - frame.current.side,
 			(ratio) => (frame.current = { ...frame.current, side: 1 - ratio })
@@ -1505,7 +1492,7 @@
 				bind:clientWidth={columnWidth}
 				class={[
 					'mb-2 ml-2 flex min-h-0 flex-1 flex-col sheet',
-					frame.current.open && !project ? 'mr-1' : 'mr-2'
+					frame.current.open ? 'mr-1' : 'mr-2'
 				]}
 			>
 				<Panes

@@ -5,6 +5,8 @@ import {
 	nested,
 	nextUnread,
 	outlineRows,
+	removalNotice,
+	sidebarRows,
 	stepThrough,
 	unfolded,
 	isInactive,
@@ -13,7 +15,7 @@ import {
 	withAides
 } from './family.ts';
 
-const workspace = (id: string, repoId: string | null, parentId: string | null = null) => ({
+const workspace = (id: string, repoId: string, parentId: string | null = null) => ({
 	id,
 	repoId,
 	parentId
@@ -78,7 +80,8 @@ describe('outlineRows', () => {
 		text: id,
 		note: '',
 		done,
-		workspace
+		workspace,
+		repoId: null as string | null
 	});
 	const items = [
 		item('release'),
@@ -156,10 +159,8 @@ describe('outlineRows', () => {
 		expect(shown({ focus: 'gone' })).toHaveLength(items.length);
 	});
 
-	it('folds, and marks projects', () => {
+	it('folds', () => {
 		expect(shown({ folded: ['bump'] })).not.toContain('detail');
-		const rows = outlineRows([item('p', null, false, true)], [{ id: 'p', repoId: null }]);
-		expect(rows[0].workspace.project).toBe(true);
 	});
 });
 
@@ -222,6 +223,12 @@ describe('dropTarget', () => {
 		const target = dropTarget(rows, at(from), { onto: row }, true);
 		return target && [target.parentId, target.before, target.reparents];
 	};
+
+	it('takes anything into an empty list, at the top, where the top is allowed', () => {
+		const empty = (top: boolean) => dropTarget([], at(0), { after: -1, depth: 0 }, top)?.parentId;
+		expect(empty(true)).toBeNull();
+		expect(empty(false)).toBeUndefined();
+	});
 
 	it('knows the depths each gap allows', () => {
 		expect(gapDepths(rows, -1)).toEqual([0, 0]);
@@ -286,14 +293,6 @@ describe('dropTarget', () => {
 		expect(gap(5, 5, 0)).toBeUndefined();
 	});
 
-	it('keeps projects out of the tree', () => {
-		const project = { ...workspace('p', null), project: true };
-		const list = nested([project, workspace('a', 'one')]);
-		expect(dropTarget(list, all[0], { onto: 0 }, true)).toBeUndefined();
-		expect(dropTarget(list, project, { onto: 1 }, true)).toBeUndefined();
-		expect(dropTarget(list, project, { after: 1, depth: 0 }, true)?.parentId).toBeNull();
-	});
-
 	it('takes a workspace from elsewhere', () => {
 		const stranger = workspace('stranger', 'two');
 		expect(dropTarget(rows, stranger, { onto: 5 }, false)).toMatchObject({
@@ -342,7 +341,8 @@ describe('zooming', () => {
 		text: id,
 		note: '',
 		done: false,
-		workspace
+		workspace,
+		repoId: null as string | null
 	});
 	const items = [
 		item('release', null),
@@ -369,5 +369,116 @@ describe('zooming', () => {
 		// gone: nothing to lead down
 		expect(zoomTrail(items, 'gone')).toEqual([]);
 		expect(zoomTrail(items, null)).toEqual([]);
+	});
+});
+
+describe('sidebarRows', () => {
+	/** An item: a workspace's in `repoId`, or a folder (`repoId`: its repository, if any). */
+	const item = (
+		id: string,
+		parentId: string | null = null,
+		repoId: string | null = null,
+		workspace = true
+	) => ({ id, parentId, text: id, note: '', done: false, workspace, repoId });
+	const folder = (id: string, parentId: string | null = null, repoId: string | null = null) =>
+		item(id, parentId, repoId, false);
+	// a folder with a workspace in it; a lead filed nowhere, whose child works in sample
+	const items = [
+		folder('folder'),
+		item('filed', 'folder', 'geordi'),
+		item('lead', null, 'geordi'),
+		item('child', 'lead', 'sample'),
+		item('loose', null, 'sample'),
+		item('other', null, 'geordi')
+	];
+	const workspaces = [
+		{ id: 'filed', repoId: 'geordi' },
+		{ id: 'lead', repoId: 'geordi' },
+		{ id: 'child', repoId: 'sample' },
+		{ id: 'loose', repoId: 'sample' },
+		{ id: 'other', repoId: 'geordi' }
+	];
+	const repos = [
+		{ id: 'sample', name: 'sample-project' },
+		{ id: 'geordi', name: 'Geordi' }
+	];
+	const rowsOf = (rows: { workspace: { id: string }; depth: number }[]) =>
+		rows.map(({ workspace, depth }) => `${workspace.id}@${depth}`);
+	const shown = (options: Parameters<typeof sidebarRows>[3] = {}) => {
+		const { groups, rows } = sidebarRows(items, workspaces, repos, options);
+		return {
+			groups: groups.map(({ repoId, rows }) => [repoId, rowsOf(rows)]),
+			rows: rowsOf(rows)
+		};
+	};
+
+	it('groups what is in no folder by repository, by name, above the folders', () => {
+		expect(shown()).toEqual({
+			groups: [
+				['geordi', ['lead@0', 'child@1', 'other@0']],
+				['sample', ['loose@0']]
+			],
+			rows: ['folder@0', 'filed@1']
+		});
+	});
+
+	it('folds what is under a workspace', () => {
+		expect(shown({ folded: ['lead'] }).groups[0]).toEqual(['geordi', ['lead@0', 'other@0']]);
+	});
+
+	it('puts a folder at the top in its repository, and one of a repository that is gone below', () => {
+		const { groups, rows } = sidebarRows(
+			[
+				...items,
+				folder('plans', null, 'sample'),
+				folder('plan', 'plans'),
+				folder('stale', null, 'gone')
+			],
+			workspaces,
+			repos
+		);
+		expect(rowsOf(groups[1].rows)).toEqual(['loose@0', 'plans@0', 'plan@1']);
+		expect(rowsOf(rows)).toEqual(['folder@0', 'filed@1', 'stale@0']);
+	});
+
+	it('shows only what is under the item zoomed into, ungrouped', () => {
+		expect(shown({ zoom: 'folder' })).toEqual({ groups: [], rows: ['filed@0'] });
+	});
+});
+
+describe('removalNotice', () => {
+	const item = (id: string, parentId: string | null, workspace = false) => ({
+		id,
+		parentId,
+		text: id,
+		note: '',
+		done: false,
+		workspace,
+		repoId: null
+	});
+	const items = [
+		item('empty', null),
+		item('records', null),
+		item('archived', 'records', true),
+		item('space', null),
+		item('ideas', 'space'),
+		item('more', 'space'),
+		item('kept', 'ideas', true),
+		item('lone', null),
+		item('only', 'lone', true)
+	];
+	const notice = (id: string) => removalNotice(items, id, (id) => id !== 'archived');
+
+	it('asks nothing for a folder with nothing in it, or only archived workspaces', () => {
+		expect(notice('empty')).toBeNull();
+		expect(notice('records')).toBeNull();
+	});
+
+	it('says which folders go and which workspaces in use move up, nested ones too', () => {
+		expect(notice('space')).toBe(
+			'The 2 folders in it are removed too, and its workspace in use moves up to where it was.'
+		);
+		expect(notice('ideas')).toBe('Its workspace in use moves up to where it was.');
+		expect(notice('lone')).toBe('Its workspace in use moves up to where it was.');
 	});
 });
