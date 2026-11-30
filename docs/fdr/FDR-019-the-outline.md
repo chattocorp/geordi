@@ -13,17 +13,16 @@ For a while a workspace had todos too: items under its own, which the person and
 
 ### Items
 
-- Every entry in the outline is an item: a line of text, with an optional note under it.
+- Every entry in the outline is an item: a line of text.
 - An item can have a workspace attached. Its text is then the workspace's name: renaming the workspace, by the person or by its agent, changes the item, and the other way round.
 - Folders nest freely, among each other and at the top. Under a workspace are its child agents only: no folder is written or moved there.
 - What is left of workspaces' todos is not shown. A workspace that was filed under one shows right under the workspace that supervises it.
 
 ### Editing
 
-- The outline is edited like any outliner: Enter starts a new item below, Tab and Shift-Tab indent and outdent (never under a workspace's row, by Tab or by dragging), Alt with the arrows moves an item, Shift-Enter goes to its note, Backspace on an empty item removes it, Escape takes back what was typed. Up and down go from row to row. Rows can also be dragged (FDR-016).
-- The outline's last line starts a new item at the end of it: "New folder". A row is its sign and its text, with nothing else on it to click. A row with something under it folds from its sign, which turns into an arrow while it is pointed at, as a repository heading does. There is no gutter beside the rows, so the sidebar's width goes to their titles. Adding under a row, removing it and zooming into it are in its menu and its keys.
+- The outline is edited like any outliner: Enter starts a new item below, Tab and Shift-Tab indent and outdent (never under a workspace's row, by Tab or by dragging), Alt with the arrows moves an item, Backspace on an empty item removes it, Escape takes back what was typed. Up and down go from row to row. Rows can also be dragged (FDR-016).
+- The outline's last line starts a new item at the end of it: "New folder". A row is its sign and its text, with nothing else on it to click. A row with something under it folds from its sign, which turns into an arrow while it is pointed at, as a repository heading does. There is no gutter beside the rows, so the sidebar's width goes to their titles. Adding under a row and removing it are in its menu and its keys.
 - The menu of an item offers adding a folder under it, and removing it, with the folders in it. The workspaces in it, in use or archived, take its place with what is under them: removing a folder never loses work, and an archived tree is restored as it was. Where folders or workspaces in use are in it, shown or not, the person is asked first and told what happens; a folder with nothing in it, or only archived workspaces, goes at once. This also holds for Backspace on an empty line.
-- An item's note is written under its text, smaller and quieter: Shift-Enter in the line goes to it (a new one, where it has none), and so does a click on it. In a note, Enter is a new line; Escape, Shift-Enter, or Up from its start go back to the line. It is saved when it is left; emptied, it is gone. Until it is edited, two lines of it show. An item with a note isn't removed by Backspace.
 - An item's menu shows the keys that do the same beside its entries.
 - An item's text is saved when you leave the line or press Enter.
 - An item's text is one line, however long: in the sidebar a long one is cut short, as it is a map to find things in, read at a glance. A folder's sign is a folder; a workspace's, its repository's picture.
@@ -43,21 +42,11 @@ For a while a workspace had todos too: items under its own, which the person and
 - A heading folds its repository away, starts a new workspace in it, and writes a new folder in it (decision 13). A repository's folder holds anything, also another repository's workspaces, and shows in that repository's group wherever it is at the top. A folder across repositories is written with the outline's last line, "New folder".
 - A folder dropped at the top of a repository's group belongs to that repository, and one dropped among the folders below belongs to none. A folder under another item belongs to none: it goes where its top item goes. A folder of a repository that was removed is one across repositories.
 - Dragging works across all of it. A workspace dropped on another, in any repository's group, goes under it. One dropped in a folder is filed there. One dropped at the top level of its own repository's group, or between folders, is in no folder again.
-- Zoomed into an item, only what is under it shows, without headings.
 
 ### New workspaces
 
 - A workspace the person starts on no item (from New workspace) is put at the top of the outline, first, under its repository's heading. From there it is filed: dragged, or moved with the keys, to where it belongs. What an agent starts is under that agent.
 - In a workspace, Cmd-Shift-M (Ctrl-Shift-M) asks where to move it: a list of the outline's items to search, with the way down to each beside it, and the top of the outline. It goes under the one chosen, as its last, and that item unfolds. The same is in the command palette ("Move this workspace under…").
-
-### Zooming
-
-- Any item can be zoomed into: with Cmd-click on its row (Ctrl-click elsewhere; a workspace's too, rather than opening it), from its menu ("Zoom in"), or with Cmd-. (Ctrl-.) on its row. Its branch is then all the outline shows, under the item itself as the first row, with a back arrow in place of its sign that goes back to where it was zoomed into before, as Back does (one level up, where that isn't known, as after a reload); the whole way down is in the row's tooltip. Cmd-Shift-. zooms out one level.
-- Zoomed in, the outline is edited as ever: "New item" and Enter write under the item zoomed into.
-- Any row can be zoomed into, a workspace's too: then the workspaces under it show.
-- The previous and next workspace keys go through what the sidebar shows, zoomed in or not.
-- Zooming in or out is a step in the page's history: Back zooms out again, Forward back in. Going to another page keeps the zoom.
-- Where it is zoomed into is a preference of this browser, as what is folded. Where that item is gone, the whole outline shows again.
 
 ## Design Decisions
 
@@ -85,11 +74,11 @@ For a while a workspace had todos too: items under its own, which the person and
 **Why:** Every edit is an event (ADR-001); typing must not flood the log or other viewers.
 **Tradeoff:** Text being typed is not live for other viewers or agents until the line is left.
 
-### 9. Zooming is a view, not a page
+### 9. No zooming, no notes
 
-**Decision:** Zooming narrows the outline where it is, and is remembered in the browser. It is a step in the history (shallow routing, as showing a window is), with no URL and no page of its own.
-**Why:** An outline is worked on in one place; zooming is how one keeps a long one manageable there, as in any outliner. A page would be a second outline to keep in step with the first.
-**Tradeoff:** A zoomed view can't be linked to or opened in another tab; Back steps through zooms before it leaves the page; and the sidebar stays narrow while zoomed. A full-width page may still come (see Open Questions).
+**Decision:** The outline cannot be zoomed into, and an item has no note. Both were there for a short while, and never released. A `note` on `item.edited` from then is read, and nothing follows.
+**Why:** Decided on 2026-11-30. With todos gone (11), the outline holds folders and workspaces only: folding, the repository groups and showing one repository alone already narrow it, and zooming was a third way, with a history, a trail and keys of its own. A folder's name says what a note on it would.
+**Tradeoff:** A long branch can only be seen alone by folding what is around it.
 
 ### 10. No Inbox
 

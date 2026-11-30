@@ -574,14 +574,6 @@
 	@apply underline decoration-accent/60 underline-offset-2 hover:decoration-accent;
 }
 
-/* A row a click would zoom into (Cmd held, in the outline): the cursor says so, over all of it but its own buttons. */
-@utility zoomable {
-	cursor: zoom-in;
-	& :where(*:not(button, button *)) {
-		cursor: zoom-in;
-	}
-}
-
 /* An aside you can act on, in running text: muted, ink on hover, no background. */
 @utility quiet-action {
 	@apply inline-flex items-center gap-1.5 rounded-control text-muted hover:text-ink;

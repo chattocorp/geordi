@@ -721,24 +721,14 @@ export function createWorkspaces(
 		return id;
 	}
 
-	/** Changes an item's text or note. A workspace's item is renamed with its workspace. */
-	function editItem(
-		id: string,
-		{ text, note }: { text?: string; note?: string },
-		actor: string | null = null
-	) {
+	/** Changes an item's text. A workspace's item is renamed with its workspace. */
+	function editItem(id: string, text: string, actor: string | null = null) {
 		const item = itemOf(id);
-		if (item.workspace) {
-			if (text !== undefined) rename(id, text);
-			return;
-		}
-		const changes = {
-			...(text !== undefined && cleanItemText(text) !== item.text && { text: cleanItemText(text) }),
-			...(note !== undefined && note !== item.note && { note })
-		};
-		if (!Object.keys(changes).length) return;
+		if (item.workspace) return rename(id, text);
+		const clean = cleanItemText(text);
+		if (clean === item.text) return;
 		store.append(
-			{ type: 'item.edited', stream: `item:${id}`, data: { id, ...changes } },
+			{ type: 'item.edited', stream: `item:${id}`, data: { id, text: clean } },
 			{ actor }
 		);
 	}

@@ -13,7 +13,8 @@ export type RepoEvent =
 	| { type: 'repo.removed'; stream: `repo:${string}`; data: { id: string } }
 	/**
 	 * A person moved the repository in the sidebar: right above `before`, or to the end of
-	 * the list where that is `null`. Repositories are otherwise listed as they were registered.
+	 * the list where that is `null`. No longer written (the sidebar lists repositories by
+	 * name); read, so that lists elsewhere keep the order they had.
 	 */
 	| {
 			type: 'repo.moved';
@@ -105,14 +106,6 @@ export function createRepos(store: EventStore<GeordiEvent>) {
 				{ actor }
 			);
 			return get(id);
-		},
-
-		/** Moves a repository in the list: right above `before`, or to the end where that is `null`. */
-		move(id: string, before: string | null, actor: string | null = null) {
-			get(id);
-			if (before !== null) get(before);
-			if (before === id) return;
-			store.append({ type: 'repo.moved', stream: `repo:${id}`, data: { id, before } }, { actor });
 		},
 
 		/**

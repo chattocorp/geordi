@@ -238,7 +238,6 @@ export type OutlineEntry = {
 	id: string;
 	parentId: string | null;
 	text: string;
-	note: string;
 	done: boolean;
 	/** Whether a workspace is attached: the one with this item's ID. */
 	workspace: boolean;
@@ -310,25 +309,6 @@ export function outlineRows<T extends OutlineEntry>(
 	return unfolded(nested(shown), folded);
 }
 
-/**
- * What shows zoomed into an item (FDR-019): everything under it, at any depth. Where the
- * item is gone (removed, or out of sight), the whole of `items`.
- */
-export function zoomedInto<T extends OutlineEntry>(items: T[], zoom: string | null): T[] {
-	if (!zoom || !items.some(({ id }) => id === zoom)) return items;
-	const byId = new Map(items.map((item) => [item.id, item]));
-	return items.filter((item) => lineOf(byId, item.parentId).some(({ id }) => id === zoom));
-}
-
-/**
- * The way down to the item zoomed into, for a breadcrumb: the items from the top of the
- * outline to it, itself last. Empty where it is gone.
- */
-export function zoomTrail<T extends OutlineEntry>(items: T[], zoom: string | null): T[] {
-	if (!zoom) return [];
-	return lineOf(new Map(items.map((item) => [item.id, item])), zoom).reverse();
-}
-
 /** A list of the sidebar's rows, top to bottom: as `outlineRows` gives them. */
 type Rows<T extends OutlineEntry> = ReturnType<typeof outlineRows<T>>;
 
@@ -338,16 +318,14 @@ type Rows<T extends OutlineEntry> = ReturnType<typeof outlineRows<T>>;
  * heading (`groups`, the repositories by name; within one, in their order in the outline);
  * below them, the folders across repositories, with what is in them (`rows`). A folder of a
  * repository that is gone is across them. A tree stays whole, so a child in another repository stays
- * under its parent. Zoomed into an item (`zoom`), only what is under it, ungrouped.
+ * under its parent.
  */
 export function sidebarRows<T extends OutlineEntry>(
 	items: T[],
 	workspaces: Shown[],
 	repos: { id: string; name: string }[],
-	{ zoom = null, ...options }: Parameters<typeof outlineRows>[2] & { zoom?: string | null } = {}
+	options: Parameters<typeof outlineRows>[2] = {}
 ): { groups: { repoId: string; rows: Rows<T> }[]; rows: Rows<T> } {
-	if (zoom && items.some(({ id }) => id === zoom))
-		return { groups: [], rows: outlineRows(zoomedInto(items, zoom), workspaces, options) };
 	const byId = new Map(items.map((item) => [item.id, item]));
 	const names = new Map(repos.map((repo) => [repo.id, repo.name]));
 	/** The repository whose group an item is in: that of the item at its top, where it has one. */

@@ -117,9 +117,6 @@ importers:
       forges:
         specifier: ^0.3.2
         version: 0.3.2(patch_hash=7e8333916e967f1736f1ad82f2bc8e43adc7e328265274fe364949451e5ea1d4)
-      smol-toml:
-        specifier: 1.9.1
-        version: 1.9.1
       yaml:
         specifier: 'catalog:'
         version: 2.9.1

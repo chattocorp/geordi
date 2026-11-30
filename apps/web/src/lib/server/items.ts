@@ -38,6 +38,7 @@ export type ItemEvent =
 	| {
 			type: 'item.edited';
 			stream: ItemStream;
+			/** `note`: from when an item had one under its text. Read, and nothing follows. */
 			data: { id: string; text?: string; note?: string };
 	  }
 	/** Moved: at the top, in a repository's group where it has a `repoId`, else across them. */
@@ -61,7 +62,6 @@ export type Item = {
 	parentId: string | null;
 	/** Its text; `''` for a workspace's item, whose text is the workspace's name. */
 	text: string;
-	note: string;
 	/** Whether a workspace is attached: the one with this item's ID. */
 	workspace: boolean;
 	/**
@@ -118,7 +118,7 @@ export function workspaceAbove(outline: Outline, id: string): string | null {
  * that has one. Those were its todos, which are gone: none is written any more, and the
  * outline leaves out what is left of them.
  */
-export function underWorkspace(outline: Outline, id: string): boolean {
+function underWorkspace(outline: Outline, id: string): boolean {
 	return !outline.items.get(id)?.workspace && workspaceAbove(outline, id) !== null;
 }
 
@@ -150,7 +150,6 @@ export function attach(outline: Outline, id: string, parentId: string | null) {
 		id,
 		parentId: atTop(parentId),
 		text: '',
-		note: '',
 		workspace: true,
 		repoId: null
 	});
@@ -179,7 +178,6 @@ export function applyItem(outline: Outline, event: ItemEvent) {
 			id,
 			parentId: atTop(parentId),
 			text,
-			note: '',
 			workspace: false,
 			repoId: atTop(parentId) === null ? (repoId ?? null) : null
 		});
@@ -191,7 +189,6 @@ export function applyItem(outline: Outline, event: ItemEvent) {
 	switch (event.type) {
 		case 'item.edited':
 			if (event.data.text !== undefined) item.text = event.data.text;
-			if (event.data.note !== undefined) item.note = event.data.note;
 			break;
 		case 'item.moved':
 			move(outline, item.id, event.data.before, event.data.parentId);
@@ -291,7 +288,6 @@ export function outlineView(
 				id,
 				parentId: parentId || null,
 				text: workspace?.title ?? item.text,
-				note: item.note,
 				done: !!workspace?.archivedAt,
 				workspace: !!workspace,
 				repoId: workspace?.repoId ?? (parentId ? null : item.repoId)
