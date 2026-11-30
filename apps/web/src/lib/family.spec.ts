@@ -157,6 +157,40 @@ describe('outlineRows', () => {
 		expect(shown({ focus: 'gone' })).toHaveLength(items.length);
 	});
 
+	it('keeps empty folders and the repository’s own while a repository is shown alone', () => {
+		const folder = (id: string, parentId: string | null = null, repoId: string | null = null) => ({
+			...item(id, parentId),
+			repoId
+		});
+		const all = [
+			...items,
+			// new, with nothing in them: at the top, in a folder that shows, and in one that doesn't
+			folder('new'),
+			folder('new-in-release', 'release'),
+			folder('others'),
+			item('other-work', 'others', false, true),
+			folder('new-in-others', 'others'),
+			// folders of repositories, with nothing in them
+			folder('samples', null, 'sample'),
+			folder('sample-plans', 'samples'),
+			folder('geordis', null, 'geordi')
+		];
+		const allWorkspaces = [...workspaces, { id: 'other-work', repoId: 'other' }];
+		const kept = (focus: string) => ids(outlineRows(all, allWorkspaces, { focus }));
+		expect(kept('sample')).toEqual(['elsewhere', 'new', 'samples', 'sample-plans']);
+		expect(kept('geordi')).toEqual([
+			'release',
+			'bump',
+			'detail',
+			'ticked',
+			'quiet',
+			'under-quiet',
+			'new-in-release',
+			'new',
+			'geordis'
+		]);
+	});
+
 	it('folds', () => {
 		expect(shown({ folded: ['bump'] })).not.toContain('detail');
 	});

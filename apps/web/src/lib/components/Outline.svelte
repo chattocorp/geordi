@@ -404,7 +404,8 @@
 	{@const path = [HOME, ...trail.map((crumb) => crumb.text || 'Untitled')].join(' › ')}
 	<!-- zoomed in: what is zoomed into is the first row, what is under it is under it -->
 	<!-- its magnifying glass, where the one that zoomed into it was, leads back out -->
-	<div class="item gap-1 py-0.5 pr-1.5 pl-2 text-base text-ink" title={path}>
+	<!-- a heading, not a row to pick: it does not light up when pointed at -->
+	<div class="flex items-center gap-1 py-0.5 pr-1.5 pl-2 text-base text-ink" title={path}>
 		<h2 class="min-w-0 flex-1 py-1 font-semibold break-words">{zoomed.text || 'Untitled'}</h2>
 		<Button
 			variant="ghost"

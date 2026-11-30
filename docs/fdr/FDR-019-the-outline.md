@@ -34,7 +34,7 @@ For a while a workspace had todos too: items under its own, which the person and
 - A workspace's supervisor is the workspace of the nearest item above its own that has one. Items without a workspace pass authority through (FDR-016). An item at the top, or under items without workspaces only, reports to the person.
 - Within a tree still in use (under an item without a workspace, or under a workspace in use), the item stays, as a record that links to the archived conversation. An archived tree leaves the outline with what is under it, as archived workspaces always have; it is in the Archive. A workspace still in use under an archived one is listed at the top.
 - Work in use is never hidden: a workspace in use, and what is above it, shows even with "Show only what is active" and under archived ones.
-- The workspace's repository shows as the item's icon. The repository filter stays.
+- The workspace's repository shows as the item's icon. The repository filter stays: it shows that repository's workspaces with what is above and under them, the repository's own folders, and the folders of no repository that have nothing in them, so that a folder written while it is on shows.
 
 ### Workspaces in no folder, by repository
 

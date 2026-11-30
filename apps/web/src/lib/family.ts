@@ -255,7 +255,8 @@ type Shown = { id: string; repoId: string; inactive?: boolean };
  * The rows the outline shows, top to bottom (FDR-019), each with how deep it is and how
  * many rows are under it. Leaves out, with what is under them: with `activeOnly`, what is
  * done and the inactive workspaces; with a `focus`, everything but that repository's
- * workspaces, what is above them and what is under them; and what is `folded` away. The
+ * workspaces, what is above them and what is under them, its folders, and the folders of no
+ * repository with nothing in them; and what is `folded` away. The
  * item on screen (`viewed`) and every workspace in use that
  * is not inactive stay, with what is above them: work going on is never hidden, also not
  * under an item that is done (a parent archived before archiving took its whole tree).
@@ -303,7 +304,23 @@ export function outlineRows<T extends OutlineEntry>(
 		if (inRepo.size) {
 			const above = new Set([...inRepo].flatMap((id) => lineOfItem(id).map((entry) => entry.id)));
 			const under = (entry: T) => lineOfItem(entry.id).some(({ id }) => inRepo.has(id));
-			shown = shown.filter((entry) => above.has(entry.id) || under(entry) || pinned.has(entry.id));
+			/** The folders with a workspace in them, of any repository, at any depth. */
+			const holding = lineIds(items.filter((entry) => entry.workspace).map(({ id }) => id));
+			// a folder of this repository stays, and so does one in no repository with nothing in
+			// it (a new one, say) where what it is under shows: else writing one shows nothing
+			const folder = (entry: T) => {
+				if (entry.workspace) return false;
+				const line = lineOfItem(entry.id);
+				const repoId = line.at(-1)?.repoId ?? null;
+				if (repoId === focus) return true;
+				return (
+					repoId === null &&
+					line.every(({ id }) => above.has(id) || pinned.has(id) || !holding.has(id))
+				);
+			};
+			shown = shown.filter(
+				(entry) => above.has(entry.id) || under(entry) || pinned.has(entry.id) || folder(entry)
+			);
 		}
 	}
 	return unfolded(nested(shown), folded);
