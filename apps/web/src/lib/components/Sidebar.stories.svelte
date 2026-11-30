@@ -728,9 +728,10 @@
 		// zoomed in, the last line writes a new folder under what is zoomed into
 		const fetched = window.fetch;
 		const sent: string[] = [];
-		window.fetch = async (input, init) => {
+		window.fetch = (input, init) => {
 			sent.push(`${input instanceof Request ? input.url : input} ${init?.body ?? ''}`);
-			return new Response('{}', { status: 500 });
+			// never answered: what is asked is all that is looked at here
+			return new Promise<Response>(() => {});
 		};
 		try {
 			await fireEvent.click(canvas.getByRole('button', { name: 'New folder' }));
