@@ -79,12 +79,12 @@
 	{/if}
 	{#if href}
 		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- callers pass a resolved URL -->
-		<a {href} class={['min-w-0 flex-1 truncate py-1 line-through']} draggable="false">{text}</a>
+		<a {href} class="min-w-0 truncate py-1 line-through" draggable="false">{text}</a>
 	{:else}
 		<!-- one line of text, cut short where it is too long -->
 		<textarea
 			rows="1"
-			class="field-sizing-content min-w-0 flex-1 resize-none truncate bg-transparent py-1 outline-none placeholder:text-faint"
+			class="field-sizing-content min-w-0 resize-none truncate bg-transparent py-1 outline-none placeholder:text-faint"
 			value={text}
 			placeholder="Write something"
 			aria-label={text || 'New folder'}
@@ -102,21 +102,21 @@
 			}}
 			{onkeydown}></textarea>
 	{/if}
+	{#if fold?.folded}
+		<!-- how many are folded away under it, right after its text -->
+		<span aria-hidden="true" class="shrink-0 self-start py-1 pl-1 text-faint tabular-nums">
+			{fold.count}
+		</span>
+	{/if}
 	{#if onzoom && !href}
 		<Button
 			variant="ghost"
 			size="sm"
 			icon="icon-[lucide--zoom-in]"
-			class="invisible mt-1 self-start reveal:visible"
+			class="invisible mt-1 ml-auto self-start reveal:visible"
 			label={`Zoom into ${text || 'this folder'}`}
 			draggable="false"
 			onclick={onzoom}
 		/>
-	{/if}
-	{#if fold?.folded}
-		<!-- how many are folded away under it -->
-		<span aria-hidden="true" class="shrink-0 self-start py-1 pl-1 text-faint tabular-nums">
-			{fold.count}
-		</span>
 	{/if}
 </div>
