@@ -431,6 +431,14 @@
 								<Button
 									variant="ghost"
 									size="sm"
+									icon="icon-[lucide--zoom-in]"
+									class="invisible reveal:visible"
+									label={`Zoom into ${name}`}
+									onclick={() => (zoom.current = key)}
+								/>
+								<Button
+									variant="ghost"
+									size="sm"
 									icon="icon-[lucide--folder-plus]"
 									class="invisible reveal:visible"
 									label={`New folder in ${name}`}
@@ -443,14 +451,6 @@
 									icon="icon-[lucide--plus]"
 									class="invisible reveal:visible"
 									label={`New workspace in ${name}`}
-								/>
-								<Button
-									variant="ghost"
-									size="sm"
-									icon="icon-[lucide--zoom-in]"
-									class="invisible reveal:visible"
-									label={`Zoom into ${name}`}
-									onclick={() => (zoom.current = key)}
 								/>
 							</span>
 						</div>

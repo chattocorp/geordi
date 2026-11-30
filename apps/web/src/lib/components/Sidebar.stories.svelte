@@ -685,7 +685,7 @@
 		// a folder is never ticked off
 		await expect(canvasElement.querySelector('button[aria-label^="Mark "]')).toBeNull();
 		// as in Workflowy, a row is its sign and its text: nothing is added under it, or removed,
-		// from buttons on it (Enter, Tab, its menu and its keys do that)
+		// from buttons on it (Tab, its menu and its keys do that)
 		const offered = (label: string) => canvasElement.querySelector(`button[aria-label="${label}"]`);
 		await expect(offered('Remove Release notes')).toBeNull();
 		await expect(
@@ -822,10 +822,29 @@
 		await expect(
 			within(last as HTMLElement).getByRole('button', { name: 'New folder' })
 		).toBeVisible();
-		// a row offers nothing to add under it: Enter, Tab and its menu do that
+		// a row offers nothing to add under it: Tab and its menu do that
 		await expect(
 			canvasElement.querySelector('button[aria-label^="Add a folder under"]')
 		).toBeNull();
+		// Enter is done with a line and writes no new one; Backspace in an empty line removes nothing
+		const fetched = window.fetch;
+		const sent: string[] = [];
+		window.fetch = (input) => {
+			sent.push(String(input instanceof Request ? input.url : input));
+			return new Promise<Response>(() => {});
+		};
+		try {
+			const line = canvas.getByRole('textbox', { name: 'Release notes' });
+			line.focus();
+			await fireEvent.keyDown(line, { key: 'Enter' });
+			await expect(line).not.toHaveFocus();
+			await fireEvent.input(line, { target: { value: '' } });
+			await fireEvent.keyDown(line, { key: 'Backspace' });
+			await expect(canvas.queryByRole('dialog')).toBeNull();
+			await expect(sent).toEqual([]);
+		} finally {
+			window.fetch = fetched;
+		}
 	}}
 >
 	{@render frame(withPlainItems(nav), '/workspaces/ready')}

@@ -288,9 +288,9 @@
 		const save = () => (text !== entry.text ? editItem({ itemId: entry.id, text }) : undefined);
 		const mod = event.metaKey || event.ctrlKey;
 		if (event.key === 'Enter' && !mod && !event.altKey) {
+			// Enter is done with the line: it writes no new one (the last line, and the menu, do)
 			event.preventDefault();
-			await save();
-			await newItem(parentOf(index), idAt(siblingIndex(index, 1)));
+			input.blur();
 		} else if (event.key === 'Tab' && !event.shiftKey) {
 			event.preventDefault();
 			const above = siblingIndex(index, -1);
@@ -313,14 +313,6 @@
 			event.preventDefault();
 			const below = siblingIndex(index, 1);
 			if (below !== -1) await moveKeeping(entry, idAt(siblingIndex(below, 1)));
-		} else if (
-			event.key === 'Backspace' &&
-			text === '' &&
-			rows[index + 1]?.depth !== rows[index].depth + 1
-		) {
-			event.preventDefault();
-			focusRow(idAt(index - 1));
-			onremove(entry);
 		} else if (event.key === 'Escape') {
 			input.value = entry.text;
 			input.blur();
