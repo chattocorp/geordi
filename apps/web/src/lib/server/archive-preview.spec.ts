@@ -29,8 +29,15 @@ vi.mock('./events/index.ts', async (original) => {
 	return { ...events, store: () => store };
 });
 
+/** A repository registered from a fresh checkout. */
+function repository() {
+	const checkout = mkdtempSync(join(tmpdir(), 'geordi-archive-preview-'));
+	execFileSync('git', ['init', '-q', checkout]);
+	return repos().register(checkout);
+}
+
 it('archives an idle workspace and closes its shell and task without confirmation', async () => {
-	const id = workspaces().create({ repoId: null, agent: 'codex', prompt: '' });
+	const id = workspaces().create({ repoId: repository().id, agent: 'codex', prompt: '' });
 	const shell = id + ':shell';
 	const task = id + ':' + JOB_TERMINAL + 'web';
 	terminals().opened(shell);
@@ -46,7 +53,7 @@ it('archives an idle workspace and closes its shell and task without confirmatio
 });
 
 it('mentions running processes when a busy agent needs confirmation', async () => {
-	const id = workspaces().create({ repoId: null, agent: 'codex', prompt: 'Build' });
+	const id = workspaces().create({ repoId: repository().id, agent: 'codex', prompt: 'Build' });
 	terminals().opened(id + ':shell');
 	expect(await concernsAboutArchiving(id)).toEqual({
 		concerns: ['Busy agents will be stopped.', 'Running processes will be stopped.'],
@@ -56,10 +63,8 @@ it('mentions running processes when a busy agent needs confirmation', async () =
 });
 
 it('removes a repository with a shared worktree, preserving its conversations', async () => {
-	const checkout = mkdtempSync(join(tmpdir(), 'geordi-archive-preview-'));
-	execFileSync('git', ['init', '-q', checkout]);
-	const repo = repos().register(checkout);
-	rmSync(checkout, { recursive: true });
+	const repo = repository();
+	rmSync(repo.path, { recursive: true });
 	const domain = workspaces();
 	const id = domain.create({ repoId: repo.id, agent: 'codex', prompt: 'Review' });
 	const helper = domain.agents.start(id, { worktree: 'shared', prompt: 'Read' }).id;

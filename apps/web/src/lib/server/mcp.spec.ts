@@ -385,7 +385,6 @@ describe('the agent API as an MCP server', () => {
 
 	it('advertises the start locations and supervision scope available to each caller', async () => {
 		const { caller, rpcAs, workspaces } = setup();
-		const project = workspaces.create({ repoId: null, agent: 'claude', prompt: 'Coordinate' });
 		const token = workspaces.access.issue('Client', [workspaces.get(caller).repoId!]);
 		const external = workspaces.agents.authenticate(token)!;
 		const catalog = async (actor: string) => {
@@ -399,16 +398,12 @@ describe('the agent API as an MCP server', () => {
 			return Object.fromEntries(tools.map((tool) => [tool.name, tool]));
 		};
 		const repoTools = await catalog(caller);
-		const projectTools = await catalog(project);
 		const clientTools = await catalog(external);
 		for (const name of ['list_tasks', 'run_task', 'stop_task']) {
-			expect(projectTools).not.toHaveProperty(name);
 			expect(clientTools).not.toHaveProperty(name);
 		}
 		expect(repoTools.start_agent.inputSchema.properties).toHaveProperty('repository');
 		expect(repoTools.start_agent.inputSchema.properties).toHaveProperty('workspace');
-		expect(projectTools.start_agent.inputSchema.properties).toHaveProperty('workspace');
-		expect(projectTools.start_agent.description).toContain('regardless of worktree mode');
 		expect(clientTools.start_agent.inputSchema.required).toContain('repository');
 		expect(clientTools.start_agent.inputSchema.properties.worktree).toMatchObject({ const: 'own' });
 		expect(clientTools.start_agent.inputSchema.properties).not.toHaveProperty('workspace');
@@ -416,14 +411,8 @@ describe('the agent API as an MCP server', () => {
 			'only your own direct or indirect descendants'
 		);
 		expect(repoTools.send_message.description).toContain('or to the agent you report to');
-		for (const name of ['send_message', 'stop_agent', 'archive_agent'])
-			expect(projectTools[name].description).toContain(
-				'any agent in a repository or in your project'
-			);
 		expect(repoTools.archive_agent.description).toContain('earlier workspaces stay archived');
-		expect(projectTools.archive_agent.description).toContain('preserves the folder');
 		expect(clientTools.workspace_status.inputSchema.required).toContain('workspace_id');
-		expect(projectTools.workspace_status.inputSchema.required).toContain('workspace_id');
 		expect(repoTools.workspace_status.inputSchema.required ?? []).not.toContain('workspace_id');
 	});
 

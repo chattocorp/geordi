@@ -38,7 +38,6 @@ test('keeps daemon state and credentials with the CLI instance', () => {
 		GEORDI_DAEMON_TOKEN_FILE: join(root, 'daemon-token'),
 		GEORDI_WORKTREES_DIR: join(root, 'worktrees'),
 		GEORDI_SESSIONS_DIR: join(root, 'sessions'),
-		GEORDI_PROJECTS_DIR: join(root, 'projects'),
 		GEORDI_RUN_APPROVALS_FILE: join(root, 'run-approvals.json'),
 		GEORDI_PORTS_FILE: join(root, 'ports.json')
 	});

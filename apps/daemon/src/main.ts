@@ -1,5 +1,4 @@
 import { releaseTurnRefs, turnFile } from './turn-blobs.ts';
-import { projectPath } from './projects.ts';
 import { claimDaemon } from './daemon-owner.ts';
 import { prepareSessionsDirectory } from './session-process.ts';
 import { inWorktree } from './worktree-queue.ts';
@@ -106,8 +105,6 @@ const forgeUrl = new URL(process.env.GEORDI_FORGE_URL || 'ws://127.0.0.1:7700');
 const apiUrl = new URL('/mcp', process.env.GEORDI_FORGE_HTTP_URL || 'http://127.0.0.1:3000').href;
 const worktreesDir = process.env.GEORDI_WORKTREES_DIR || join(homedir(), '.geordi', 'worktrees');
 /** Where agents' sessions keep what they are told and what they do, so that they outlive this process (ADR-007). */
-/** Where projects' folders are (FDR-012). */
-const projectsDir = process.env.GEORDI_PROJECTS_DIR || join(homedir(), '.geordi', 'projects');
 const sessionsDir = process.env.GEORDI_SESSIONS_DIR || join(homedir(), '.geordi', 'sessions');
 const tokenFile =
 	process.env.GEORDI_DAEMON_TOKEN_FILE || join(homedir(), '.geordi', 'daemon-token');
@@ -399,7 +396,6 @@ function attend(workspaceId: string, session: Session) {
  */
 const { beginning, startMessage } = turnStarts({
 	worktreesDir,
-	projectsDir,
 	sessions,
 	setups,
 	apiUrl,
@@ -566,12 +562,6 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 	}
 	if (request.kind === 'repoIcon') return repoIcon(request.repoPath);
 	if (request.kind === 'branches') return branchesOf(request.repoPath);
-	if (request.kind === 'projectPicture')
-		return readPicture(projectPath(projectsDir, request.worktreeId), request.path);
-	if (request.kind === 'closeProject') {
-		await stopSessions(projectPath(projectsDir, request.worktreeId));
-		return null;
-	}
 	if (request.kind === 'removeWorktree') {
 		const { worktreeId } = request;
 		const branch = await archiveWorktree(

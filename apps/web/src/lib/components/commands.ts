@@ -59,8 +59,8 @@ export function globalCommands(at: Everywhere): Command[] {
 			shortcut: 'newWorkspaceIn',
 			run: () => at.newWorkspace(true)
 		},
-		// a workspace in the outline: not a project, which nothing is put under or above
-		...(at.nav?.workspaces.some(({ id, repoId }) => id === at.viewed && repoId !== null)
+		// a workspace in the outline
+		...(at.nav?.workspaces.some(({ id }) => id === at.viewed)
 			? [
 					{
 						id: 'move-workspace',
@@ -125,16 +125,14 @@ export function globalCommands(at: Everywhere): Command[] {
 	];
 	for (const workspace of workspaces) {
 		const current = workspace.id === at.viewed;
-		const where = workspace.repoId ? repoName.get(workspace.repoId) : 'Project';
+		const where = repoName.get(workspace.repoId);
 		commands.push({
 			id: `workspace:${workspace.id}`,
 			label: workspace.title,
 			group: 'Workspaces',
-			icon: workspace.repoId ? 'icon-[lucide--git-branch]' : 'icon-[lucide--folder-kanban]',
+			icon: 'icon-[lucide--git-branch]',
 			// its repository's picture, as in the outline
-			...(workspace.repoId && {
-				repo: { id: workspace.repoId, name: repoName.get(workspace.repoId) ?? '' }
-			}),
+			repo: { id: workspace.repoId, name: repoName.get(workspace.repoId) ?? '' },
 			detail: current ? [where, 'current'].filter(Boolean).join(' · ') : where,
 			keywords: workspace.branch ?? undefined,
 			run: () => (current ? undefined : at.open(workspace.id))
@@ -238,7 +236,7 @@ export function globalCommands(at: Everywhere): Command[] {
 /**
  * Where an item of the outline (a workspace's, say) can be moved (FDR-019): under any other
  * item, as its last, in the order the outline has them; and to the top. Not where it is
- * already, under itself, under a project, or under the record of an archived workspace.
+ * already, under itself, or under the record of an archived workspace.
  */
 export function moveTargets(
 	nav: Navigation | undefined,
@@ -264,7 +262,7 @@ export function moveTargets(
 		const workspace = workspaces.get(item.id);
 		if (item.id === moved.parentId || item.id === id || above.some((each) => each.id === id))
 			return [];
-		if (item.workspace && (!workspace || workspace.repoId === null)) return [];
+		if (item.workspace && !workspace) return [];
 		return [
 			{
 				id: `move:${item.id}`,

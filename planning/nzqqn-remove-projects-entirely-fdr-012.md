@@ -1,9 +1,8 @@
 ---
 data:
   priority: normal
-  status: todo
-  tags:
-    - deferred
+  status: done
+  tags: []
   type: task
 id: nzqqn
 title: Remove projects entirely (FDR-012)
@@ -22,4 +21,14 @@ Projects (FDR-012, feature qae71) are deprecated: as of 2026-11-21 new ones can 
 ## Acceptance criteria
 
 - No code path handles a workspace without a repository.
+- `pnpm check && pnpm lint && pnpm test && sweet doctor` pass.
+
+## Outcome (2026-11-30)
+
+Done on `geordi/remove-projects`.
+
+- **Replay:** `legacy.ts` drops every `workspace.created` without a `repoId` (projects, active or archived) and the agents that shared their folder; children they started in a repository lose their parent, and `workspace.moved` under a dropped project lands at the top. Events stay in the log, unread. Project folders on disk are left alone.
+- **Forge:** `repoId` is `string`; `locate()` is gone (`ref()` everywhere); `isProject`, the project rule in `sees`, the `project` MCP caller kind and texts, the project instructions, and the project branches in restore, archive, views, standings, the picture route, sidebar (no "Projects" group in `sidebarRows`), outline (`project` flags in `outlineRows`/`dropTarget`), command palette, WorkspaceView and Archive are removed.
+- **Protocol / daemon:** `ProjectRef`, `closeProject`, `projectPicture`, `projects.ts` and `GEORDI_PROJECTS_DIR` removed.
+- **Docs:** FDR-012 Withdrawn; AGENTS.md, FDR-002, FDR-014/016/019, ADR-004/012 and self-hosting updated; breaking release note.
 - `pnpm check && pnpm lint && pnpm test && sweet doctor` pass.

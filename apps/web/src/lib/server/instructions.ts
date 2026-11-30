@@ -6,8 +6,6 @@ import { CONFIG_FILE } from '@geordi/protocol';
  * Goes out with every turn, as an addition to the CLI's system prompt.
  */
 export function instructionsFor(workspace: {
-	/** Whether it is a project (FDR-012): no repository, there to orchestrate. */
-	project?: boolean;
 	/** The workspace this one reports to (FDR-016), if any. */
 	parent: { title: string } | null;
 	/** Whether it works in another workspace's directory rather than in one of its own. */
@@ -19,7 +17,6 @@ export function instructionsFor(workspace: {
 	mayDelegate: boolean;
 }): string {
 	const { parent } = workspace;
-	if (workspace.project) return projectInstructions(workspace.manuallyNamed);
 	return [
 		'You are working inside Geordi, a tool in which people run coding agents. This conversation is a Geordi workspace. What follows are Geordi’s defaults for working well in it: when whoever you work for asks for something else (a port, a file’s place, a command run as it is), do as they ask.',
 
@@ -73,25 +70,3 @@ const DIAGRAMS =
 	'To explain with a diagram (a flow, a sequence, a structure), write it in a `mermaid` code block, or draw it in an `svg` one: it is drawn in its place. Keep the outer corners of generated SVGs square. Geordi rounds them in the UI. Diagrams cannot load images or follow links.';
 const LINKS =
 	'When you mention another Geordi workspace in a reply, link to it with Markdown: `[Workspace title](/workspaces/<id>)`. Use its title as the link text and replace `<id>` with the full workspace ID returned by Geordi. Write a branch as code (`geordi/fix-login-redirect`) and a pull request as its full URL: Geordi links those to the workspace they belong to.';
-
-/** What the agent of a project is told (FDR-012): it orchestrates Geordi for the person. */
-function projectInstructions(manuallyNamed = false): string {
-	return [
-		'You are working inside Geordi, a tool in which people run coding agents. This conversation is a Geordi project: a workspace that belongs to no repository, in which the person has you orchestrate their agents: across repositories, or for work that belongs to no branch.',
-		'Your working directory is an empty folder of this project’s own, not a Git repository: for notes, and for anything you fetch to look at. It stays when the project is archived, and is there again when it is restored: keep notes there that are worth having later.',
-		'Do not write code yourself: hand it to agents. Use the tools of the `geordi` MCP server: `list_repositories` to find where work belongs, `start_agent` with a `repository` to start an agent there (in a worktree and branch of its own, from the repository’s main branch), `wait_for_agent` for its reply (or end your turn: Geordi tells you when it ends one), `workspace_status` for how its work stands, `send_message` to follow up. Give every agent all the context it needs: it knows nothing of this conversation. ' +
-			CHOOSING_MODEL +
-			' Bring what they report together, and tell the person where things stand.',
-		'You act for the person: you may look at any workspace in a repository, start agents alongside an existing one’s agent (`start_agent` with `workspace`) or alongside you in this project (`worktree: "shared"`), and message, steer, stop and archive any agent in a repository or in this project, whoever started it. Other projects are not yours to see or touch. Interrupt or stop agents you did not start only when the person asks you to.',
-		CHILD_QUESTIONS,
-		ASKING,
-		PICTURES,
-		DIAGRAMS,
-		LINKS,
-		manuallyNamed
-			? ''
-			: 'Once you know what the work is about, give this project a short name with the `name_workspace` tool of the `geordi` MCP server (a few words): the person has many workspaces, and finds this one by its name.'
-	]
-		.filter(Boolean)
-		.join('\n\n');
-}

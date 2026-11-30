@@ -49,8 +49,7 @@ export type WorkspacesEvent =
 			stream: WorkspaceStream;
 			data: {
 				id: string;
-				/** Absent for a project, which belongs to no repository (FDR-012). */
-				repoId?: string;
+				repoId: string;
 				/** Parent directory for this worktree. Older workspaces use the checkout's basename. */
 				worktreeParent?: string;
 				title: string;
@@ -367,8 +366,7 @@ export type Workspace = {
 	/** When the turn that is running began, for the `turn` item that ends it. */
 	turnStartedAt?: string;
 	id: string;
-	/** `null` for a project: a workspace that belongs to no repository, for orchestrating (FDR-012). */
-	repoId: string | null;
+	repoId: string;
 	worktreeParent?: string;
 	title: string;
 	/** Whether someone gave it its title on purpose (its agent, or the agent that started it). */
@@ -435,7 +433,6 @@ function initialWorkspace(
 	actor: string | null = null
 ): Workspace {
 	const {
-		repoId = null,
 		parentId = null,
 		worktreeId = created.id,
 		base = null,
@@ -446,7 +443,6 @@ function initialWorkspace(
 	} = created;
 	return {
 		...data,
-		repoId,
 		named: false,
 		settings,
 		status: 'idle',
@@ -1033,10 +1029,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 	function transcriptOf(workspace: Workspace, before = Infinity): TranscriptItem[] {
 		if (!workspace.archivedAt) return workspace.transcript;
 		const { id, repoId, agent, title } = workspace;
-		const restored = initialWorkspace(
-			{ id, ...(repoId && { repoId }), agent, title },
-			workspace.createdAt
-		);
+		const restored = initialWorkspace({ id, repoId, agent, title }, workspace.createdAt);
 		const copy = new Map([[id, restored]]);
 		const steering = new Map<string, string | null>();
 		const createdAtSeq = born.get(id)!.seq;
