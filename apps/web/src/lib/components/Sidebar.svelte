@@ -358,7 +358,7 @@
 					{@const name = repoId === null ? 'Projects' : (repoNames.get(repoId) ?? '')}
 					<div role="group" aria-label={name} class="relative pb-row-group">
 						<!-- its picture above the rows' signs, its name above their titles -->
-						<div class="group flex h-7 items-center pr-1.5 pl-5">
+						<div class="group flex h-7 items-center pr-1.5">
 							<RowLabel
 								title={name}
 								fold={{
@@ -504,7 +504,6 @@
 			standing={workspace.standing}
 			actions={workspace.actions}
 			{fold}
-			foldAside
 			onaction={busy || leaving ? undefined : (action) => actFromAfar(workspace, action)}
 		/>
 	</div>

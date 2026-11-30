@@ -109,7 +109,6 @@
 			href="#long"
 			wrap
 			fold={{ count: 4, folded: true, toggle: () => {} }}
-			foldAside
 			standing={standingOf(checking)}
 		/>
 		<WorkspaceRow

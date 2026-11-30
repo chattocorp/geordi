@@ -119,7 +119,7 @@
 	 * Where a gap between rows allows more than one depth, this picks it.
 	 */
 	function depthAt(event: DragEvent) {
-		// from where rows begin: after the gutter their folds sit in
+		// from where rows begin
 		const left =
 			(list?.getBoundingClientRect().left ?? 0) +
 			parseFloat(list ? getComputedStyle(list).paddingLeft : '0');
@@ -392,11 +392,11 @@
 	}}
 	{@const path = [home, ...trail.map((crumb) => crumb.text || 'Untitled')].join(' › ')}
 	<!-- zoomed into an item: it is the first row, what is under it is under it, and its sign leads back up -->
-	<!-- its arrow sits in the gutter, where the rows' folds are; its title above their signs -->
-	<div class="item gap-1.5 pr-1 text-base text-ink" title={path}>
+	<!-- its arrow above the rows' signs, its title above their titles -->
+	<div class="item gap-1 px-1 text-base text-ink" title={path}>
 		<button
 			type="button"
-			class="mt-1 grid h-6 w-5 shrink-0 place-items-center self-start rounded-control text-muted hover:text-ink"
+			class="mt-1 grid size-6 shrink-0 place-items-center self-start rounded-control text-muted hover:text-ink"
 			aria-label={`Back to ${to.text}`}
 			title={`Back to ${to.text}`}
 			onclick={to.go}
@@ -406,9 +406,9 @@
 		<h2 class="min-w-0 flex-1 py-1 font-semibold break-words">{zoomed.text || 'Untitled'}</h2>
 	</div>
 {/if}
-<!-- a gutter at the left, where a row's fold sits beside its sign, as in Workflowy -->
+<!-- a row folds what is under it from its sign -->
 <ul
-	class={['space-y-px pl-5', editable && 'pb-4']}
+	class={['space-y-px', editable && 'pb-4']}
 	bind:this={list}
 	ondragover={editable ? overList : undefined}
 	ondrop={editable ? drop : undefined}
@@ -469,25 +469,6 @@
 				zoomIn(entry);
 			}}
 		>
-			<!-- in the gutter beside its sign, as in Workflowy: what folds what is under it -->
-			{#if fold}
-				<button
-					type="button"
-					class="absolute top-1 right-full grid h-6 w-5 place-items-center rounded-control text-faint hover:text-ink"
-					aria-label={`${fold.folded ? 'Expand' : 'Collapse'} ${entry.text || 'item'}`}
-					aria-expanded={!fold.folded}
-					title={`${fold.folded ? 'Expand' : 'Collapse'} ${entry.text || 'item'}`}
-					onclick={fold.toggle}
-				>
-					<span
-						aria-hidden="true"
-						class={[
-							'icon-[lucide--chevron-right] size-4 transition-transform motion-reduce:transition-none',
-							!fold.folded && 'rotate-90'
-						]}
-					></span>
-				</button>
-			{/if}
 			{#if entry.workspace && !archived}
 				{@render workspace({
 					entry,

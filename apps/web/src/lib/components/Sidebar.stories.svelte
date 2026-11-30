@@ -670,16 +670,14 @@
 		await expect(
 			canvasElement.querySelector('button[aria-label^="Add a folder under"]')
 		).toBeNull();
-		// what is under it folds from the gutter beside its sign, not from inside the row; it is
-		// zoomed into with Cmd-click, its menu or its keys, with no button for it
+		// what is under it folds from its sign; it is zoomed into with Cmd-click, its menu or its
+		// keys, with no button for it
 		await expect(canvasElement.querySelector('button[aria-label^="Zoom into"]')).toBeNull();
 		const rowOf = (label: string) => offered(label)?.closest('li');
 		for (const label of ['Collapse Release 0.9']) {
 			const button = offered(label)!;
 			await expect(button).not.toBeNull();
-			await expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(
-				rowOf(label)!.querySelector('.item')!.getBoundingClientRect().left + 1
-			);
+			await expect(rowOf(label)!.querySelector('.item')!.contains(button)).toBe(true);
 		}
 		// a long line is cut short here, to one line: the sidebar is read at a glance
 		const long = canvas.getByRole('textbox', { name: /^Announce it everywhere/ });

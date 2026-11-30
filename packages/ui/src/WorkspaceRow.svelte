@@ -29,7 +29,6 @@
 		actions = [],
 		fold,
 		onaction,
-		foldAside = false,
 		wrap = false
 	}: {
 		title: string;
@@ -56,8 +55,6 @@
 		actions?: WorkspaceAction[];
 		fold?: { count: number; folded: boolean; toggle(): void };
 		onaction?: (action: WorkspaceAction) => void;
-		/** Whether what is under it folds from beside it (the outline's fold, FDR-019), not from its sign. */
-		foldAside?: boolean;
 		/** Whether a long title wraps; else it is cut short (the sidebar). */
 		wrap?: boolean;
 	} = $props();
@@ -128,7 +125,6 @@
 			icon={parentHref && !fold && !waiting ? undefined : statusIcon}
 			hint={parentTitle ? `Reports to "${parentTitle}"` : undefined}
 			fold={leaving ? undefined : fold}
-			chevron={!foldAside}
 			{wrap}
 			class={parentHref && !fold && !waiting ? 'py-1 pl-0' : 'py-1'}
 		/>
