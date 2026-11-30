@@ -18,7 +18,7 @@ Archiving a workspace keeps its conversation, so the event log only ever grows, 
 - Everything else is as it was:
   - **Messages:** a message one of their agents sent to another workspace still shows as that agent's, under the name it had.
   - **Shared worktrees:** a workspace one of them worked alongside still knows where its worktree is.
-  - **Branches and folders:** Git branches and a project's folder stay on disk.
+  - **Branches and folders:** Git branches stay on disk.
 - A page of a deleted workspace that is still open says that the workspace can't be found.
 - Before each deletion, Geordi keeps a copy of its data as it was, in a folder named after the time in `purge-copies` in its data directory (`~/.geordi`), together with the image files the deletion took. Once a deletion has gone through, the copies before it are removed; a deletion that fails leaves them as they were.
 - The last deletion can be undone by hand. **This brings back the data as it was just before that deletion: whatever happened in Geordi since then (new messages, new workspaces) is lost.** To keep it, set the current data aside first, and take only what you need from the copy.

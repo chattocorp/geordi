@@ -202,7 +202,7 @@
 				item('release', 'Release 0.9'),
 				item('notes', 'Release notes', 'release'),
 				item(
-					'long',
+					'announce',
 					'Announce it everywhere: the website, the newsletter, and every channel that people read',
 					'release'
 				)
@@ -222,20 +222,18 @@
 		]
 	};
 
-	/** Projects (FDR-012) above the repositories; what one started is listed with its repository. */
-	const withProjects: Navigation = {
+	/** More than fits: a few more workspaces at the top. */
+	const crowded: Navigation = {
 		...nav,
 		workspaces: [
-			workspace('project', 'Ship the protocol bump everywhere', {
-				repoId: null,
-				branch: null,
+			workspace('everywhere', 'Ship the protocol bump everywhere', {
 				status: 'running',
 				working: true,
 				outcome: null
 			}),
-			workspace('project-quiet', 'Triage this week’s issues', { repoId: null, branch: null }),
+			workspace('triage', 'Triage this week’s issues'),
 			workspace('bump', 'Bump the protocol in the daemon', {
-				parentId: 'project',
+				parentId: 'everywhere',
 				status: 'running',
 				working: true,
 				outcome: null
@@ -284,10 +282,8 @@
 		const canvas = within(canvasElement);
 		const sample = canvas.getByRole('group', { name: 'sample-project' });
 		const geordi = canvas.getByRole('group', { name: 'geordi' });
-		const projects = canvas.getByRole('group', { name: 'Projects' });
-		// projects first, then the repositories by name, then the folders
+		// the repositories by name, then the folders
 		const release = canvas.getByRole('textbox', { name: 'Release 0.9' });
-		await expect(projects.compareDocumentPosition(geordi)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 		await expect(geordi.compareDocumentPosition(sample)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 		await expect(sample.compareDocumentPosition(release)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 		// a child in another repository stays with its parent; what is in a folder stays there
@@ -343,10 +339,7 @@
 >
 	{@render frame(
 		withItems(
-			{
-				...acrossRepos,
-				workspaces: [...withProjects.workspaces.slice(0, 2), ...acrossRepos.workspaces]
-			},
+			acrossRepos,
 			[item('release', 'Release 0.9'), item('plans', 'Parser plans', null, 'sample')],
 			{ plain: 'release' }
 		),
@@ -498,7 +491,7 @@
 	}}
 >
 	<div class="h-96">
-		{@render frame(withProjects, '/workspaces/ready')}
+		{@render frame(crowded, '/workspaces/ready')}
 	</div>
 </Story>
 
@@ -675,21 +668,6 @@
 	}}
 >
 	{@render frame(nav, '/workspaces/plain')}
-</Story>
-
-<Story
-	name="With projects"
-	asChild
-	play={async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.queryByRole('link', { name: 'New project' })).toBeNull();
-		await expect(canvas.getByRole('link', { name: /Bump the protocol/ })).toHaveAttribute(
-			'title',
-			'Reports to "Ship the protocol bump everywhere"'
-		);
-	}}
->
-	{@render frame(withProjects, '/workspaces/project')}
 </Story>
 
 <Story

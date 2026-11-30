@@ -17,8 +17,8 @@ export type WorkspaceSource = {
 	tasks: (Named & { live: boolean; opens: boolean })[];
 	/** Jobs whose output there is to read. */
 	outputs: Named[];
-	/** Its windows beside the conversation, those there are; none in a project. */
-	windows: { tab: string; label: string; icon: string }[] | null;
+	/** Its windows beside the conversation, those there are. */
+	windows: { tab: string; label: string; icon: string }[];
 	/** Whether the changes and terminals show, if they can be hidden. */
 	sideOpen: boolean | null;
 	changedFiles: string[];
@@ -132,7 +132,7 @@ export function workspaceCommands(at: WorkspaceSource): Command[] {
 
 	add(
 		'Windows',
-		...(at.windows ?? []).map(({ tab, label, icon }) => ({
+		...at.windows.map(({ tab, label, icon }) => ({
 			id: tab,
 			label,
 			icon,

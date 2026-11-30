@@ -39,7 +39,7 @@ For a while a workspace had todos too: items under its own, which the person and
 
 ### Workspaces in no folder, by repository
 
-- At the top of the sidebar, the workspaces filed in no folder are grouped under their repository's heading (decision 12), each with its whole tree, in their order in the outline. A child in another repository stays under its parent. Projects come first, then the repositories by name. The folders follow below.
+- At the top of the sidebar, the workspaces filed in no folder are grouped under their repository's heading (decision 12), each with its whole tree, in their order in the outline. A child in another repository stays under its parent. The repositories come by name. The folders follow below.
 - A heading folds its repository away, starts a new workspace in it, and writes a new folder in it (decision 13). A repository's folder holds anything, also another repository's workspaces, and shows in that repository's group wherever it is at the top. A folder across repositories is written with the outline's last line, "New folder".
 - A folder dropped at the top of a repository's group belongs to that repository, and one dropped among the folders below belongs to none. A folder under another item belongs to none: it goes where its top item goes. A folder of a repository that was removed is one across repositories.
 - Dragging works across all of it. A workspace dropped on another, in any repository's group, goes under it. One dropped in a folder is filed there. One dropped at the top level of its own repository's group, or between folders, is in no folder again.

@@ -58,6 +58,8 @@ export type CurrentEvent = Current<WorkspacesEvent>;
  * - For a while, each repository had a workspace of its own that worked in its checkout
  *   ("Home"). They are gone, with the agents that worked alongside them; what they started
  *   in worktrees of their own stays, without a parent.
+ * - Projects (FDR-012) were workspaces in no repository, for orchestrating. They are gone
+ *   the same way, archived or not; their folders on disk are left alone.
  */
 export function createUpcaster() {
 	/** Which workspace an old session's messages and output belong to now. */
@@ -65,9 +67,9 @@ export function createUpcaster() {
 	/** Old workspaces still waiting for their first session, to learn their agent. */
 	const waiting = new Map<string, LegacyCreated>();
 	/** What later sessions of an old workspace need to know about it. */
-	const known = new Map<string, { repoId?: string; base?: string }>();
+	const known = new Map<string, { repoId: string; base?: string }>();
 	/**
-	 * Workspaces that are no more: Home workspaces, and the agents in their checkout. Their
+	 * Workspaces that are no more: Home workspaces, projects, and the agents working in them. Their
 	 * other events need no filtering: the projection ignores events of unknown workspaces.
 	 */
 	const gone = new Set<string>();
@@ -83,14 +85,16 @@ export function createUpcaster() {
 	return (event: { type: string; data: unknown }): CurrentEvent[] => {
 		switch (event.type) {
 			case 'workspace.created': {
-				const { home, ...data } = event.data as LegacyCreated;
-				if (home || (data.worktreeId && gone.has(data.worktreeId))) {
+				// a project (FDR-012, withdrawn) was one in no repository
+				const { home, ...data } = event.data as Omit<LegacyCreated, 'repoId'> & { repoId?: string };
+				if (home || !data.repoId || (data.worktreeId && gone.has(data.worktreeId))) {
 					gone.add(data.id);
 					return [];
 				}
 				if (data.parentId && gone.has(data.parentId)) delete data.parentId;
-				if (data.agent) return created(data as Created);
-				waiting.set(data.id, data);
+				const workspace = { ...data, repoId: data.repoId };
+				if (workspace.agent) return created(workspace as Created);
+				waiting.set(workspace.id, workspace);
 				return [];
 			}
 
@@ -142,6 +146,15 @@ export function createUpcaster() {
 			case 'workspace.output':
 				return isSkillText(event) ? [] : [event as CurrentEvent];
 
+			// what was put under a workspace that is gone is at the top
+			case 'workspace.moved': {
+				const moved = event as Extract<CurrentEvent, { type: 'workspace.moved' }>;
+				const { parentId } = moved.data;
+				return parentId && gone.has(parentId)
+					? [{ ...moved, data: { ...moved.data, parentId: null } }]
+					: [moved];
+			}
+
 			case 'workspace.message':
 			case 'workspace.undeliverable':
 			case 'workspace.queued':
@@ -157,7 +170,6 @@ export function createUpcaster() {
 			case 'workspace.answered':
 			case 'workspace.restored':
 			case 'workspace.archived':
-			case 'workspace.moved':
 			case 'workspace.deactivated':
 			case 'workspace.activated':
 			case 'workspace.locked':

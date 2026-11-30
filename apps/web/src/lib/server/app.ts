@@ -106,8 +106,7 @@ export const standings = lazy(() => {
 			...new Set([
 				...workspaces()
 					.all()
-					// a project has no worktree (FDR-012)
-					.filter((workspace) => workspace.worktree && workspace.repoId !== null)
+					.filter((workspace) => workspace.worktree)
 					.map((workspace) => workspace.worktreeId),
 				...watchers().ids()
 			])
@@ -415,9 +414,6 @@ export const archiveWorkspace = (
 				REMOVE_TIMEOUT_MS
 			);
 			workspaces().onBranch(ref.worktreeId, branch);
-		},
-		closeProject: async (projectId) => {
-			await hub().request({ kind: 'closeProject', worktreeId: projectId, project: true });
 		}
 	})(id, discard, actor, stopAgents);
 

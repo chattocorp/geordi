@@ -22,7 +22,7 @@ Alternatives considered:
   - the worktree of any owner that stays, where a purged agent working alongside it was the one that last said where its worktree is.
 - A workspace is purged with its **family**: every workspace in its worktree and every agent it started, all of which must be archived. Otherwise nothing is deleted.
 - Images sent to purged workspaces go with them. A blob goes once no remaining image uses it.
-- Git branches and project folders are not touched.
+- Git branches are not touched.
 
 ## Consequences
 

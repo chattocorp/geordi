@@ -27,8 +27,7 @@ import {
 	type ForgeMessage,
 	type Harness,
 	type WorktreeMode,
-	type WorktreeRef,
-	type ProjectRef
+	type WorktreeRef
 } from '@geordi/protocol';
 import type { EventStore, GeordiEvent } from './events/index.ts';
 import {
@@ -102,8 +101,7 @@ export const MAX_NAMES = 3;
 const MAX_NOTICE = 4000;
 
 type NewWorkspace = {
-	/** `null` for a project (FDR-012). */
-	repoId: string | null;
+	repoId: string;
 	agent: Agent;
 	settings?: AgentSettings;
 	prompt: string;
@@ -190,16 +188,9 @@ export function createWorkspaces(
 		};
 	}
 
-	/** Where a workspace's agent works: its worktree, or a project's folder (FDR-012). */
-	function locate(id: string): WorktreeRef | ProjectRef {
-		const { repoId, worktreeId } = find(id);
-		return repoId === null ? { worktreeId, project: true } : ref(id);
-	}
-
-	/** What a daemon needs to find the worktree a workspace works in. A project has none. */
+	/** What a daemon needs to find the worktree a workspace works in. */
 	function ref(id: string): WorktreeRef {
 		const { repoId, worktreeId } = find(id);
-		if (repoId === null) error(409, 'A project has no worktree');
 		// the worktree's base is its owner's: a workspace may work in another's worktree
 		const owner = find(worktreeId);
 		const branch = owner.worktree?.branch;
@@ -379,10 +370,10 @@ export function createWorkspaces(
 	/** Send the recorded prompt. An unacknowledged delivery is retried on reconnect. */
 	function deliver(workspace: Workspace, message: PendingMessage, working: boolean) {
 		const { text, images, deliveryId } = message;
-		let target: WorktreeRef | ProjectRef;
+		let target: WorktreeRef;
 		let attachments;
 		try {
-			target = locate(workspace.id);
+			target = ref(workspace.id);
 			attachments = images.map(imageStore.get);
 		} catch (error) {
 			const reason =
@@ -410,7 +401,6 @@ export function createWorkspaces(
 			...(workspace.agent === 'claude' && preferences.get().identifyClaude && { identify: true }),
 			instructions: instructionsFor({
 				parent: (workspace.parentId && projection.get().get(workspace.parentId)) || null,
-				project: workspace.repoId === null,
 				sharesWorktree: workspace.worktreeId !== workspace.id,
 				named: workspace.named,
 				manuallyNamed: workspace.manuallyNamed,
@@ -608,10 +598,8 @@ export function createWorkspaces(
 		// an agent must not start in a worktree on its way out, or on the move
 		if (workspace.worktreeId) refuseHeld(workspace.worktreeId);
 		const { repoId, ...rest } = workspace;
-		if (repoId !== null) {
-			repos.get(repoId);
-			refuseHeld(`repo:${repoId}`);
-		}
+		repos.get(repoId);
+		refuseHeld(`repo:${repoId}`);
 		const chosen = chosenOf(settings);
 		const id = randomUUID();
 		const title = promptTitle(prompt) || UNTITLED;
@@ -622,8 +610,8 @@ export function createWorkspaces(
 				data: {
 					id,
 					title,
-					...(repoId !== null && { repoId }),
-					...(repoId !== null && !rest.worktreeId && { worktreeParent: repoId }),
+					repoId,
+					...(!rest.worktreeId && { worktreeParent: repoId }),
 					...rest,
 					...(Object.keys(chosen).length > 0 && { settings: chosen })
 				}
@@ -686,8 +674,8 @@ export function createWorkspaces(
 	}
 
 	/**
-	 * Refuses an item to put something under, where it may not have anything: a project, an
-	 * agent working in another workspace, one archived. Returns the workspace what is put
+	 * Refuses an item to put something under, where it may not have anything: an agent
+	 * working in another workspace, one archived. Returns the workspace what is put
 	 * there reports to.
 	 */
 	function refuseParent(parentId: string): string | null {
@@ -695,7 +683,6 @@ export function createWorkspaces(
 		if (!parent.workspace) return workspaceAbove(projection.outline(), parentId);
 		const workspace = find(parentId);
 		if (workspace.archivedAt) error(400, 'That workspace is archived');
-		if (workspace.repoId === null) error(400, 'Projects can’t be nested');
 		if (workspace.worktreeId !== parentId)
 			error(400, 'Nothing can be put under an agent working in another workspace');
 		return parentId;
@@ -802,8 +789,6 @@ export function createWorkspaces(
 			if (parentId !== null) {
 				if (parentId === id || descendantsOfItem(outline, id).some((each) => each.id === parentId))
 					error(400, 'Nothing can be moved under itself');
-				if (moving.some((workspace) => workspace.repoId === null))
-					error(400, 'Projects can’t be nested');
 			}
 			if (item.workspace && find(id).worktreeId !== id)
 				error(400, 'An agent working in another workspace moves with that workspace');
@@ -869,27 +854,15 @@ export function createWorkspaces(
 	 * granted, and so may the agents it started (directly or not), or they would be its way
 	 * around that.
 	 */
-	function reaches(callerId: string, repoId: string | null): boolean {
+	function reaches(callerId: string, repoId: string): boolean {
 		const workspace = projection.get().get(callerId);
 		const starter = workspace && starterOf(workspace);
 		if (starter) return reaches(starter, repoId);
-		// a token for chosen repositories doesn't reach a project, which is in none (FDR-012)
-		return !isExternal(callerId) || (repoId !== null && access.reaches(callerId, repoId));
+		return !isExternal(callerId) || access.reaches(callerId, repoId);
 	}
 
-	/**
-	 * Whether the caller may see a workspace: one in a repository it reaches. A project's agents
-	 * see no other project (FDR-012): only their own, and the agents working in it.
-	 */
-	function sees(callerId: string, workspace: Workspace): boolean {
-		if (!reaches(callerId, workspace.repoId)) return false;
-		const caller = projection.get().get(callerId);
-		return (
-			workspace.repoId !== null ||
-			caller?.repoId !== null ||
-			workspace.worktreeId === caller.worktreeId
-		);
-	}
+	/** Whether the caller may see a workspace: one in a repository it reaches. */
+	const sees = (callerId: string, workspace: Workspace) => reaches(callerId, workspace.repoId);
 
 	/** A workspace the caller may see. Any other doesn't exist for it. */
 	function findFor(callerId: string, id: string): Workspace {
@@ -914,20 +887,8 @@ export function createWorkspaces(
 	const descendantsOf = (id: string): Workspace[] =>
 		childrenOf(id).flatMap((child) => [child, ...descendantsOf(child.id)]);
 
-	/**
-	 * Whether the caller is a project's agent (FDR-012): it acts for the person, and
-	 * may do whatever they may.
-	 */
-	const isProject = (callerId: string) =>
-		!isExternal(callerId) && projection.get().get(callerId)?.repoId === null;
-
-	/**
-	 * A workspace the caller started (directly or not). Anything else doesn't exist for it,
-	 * unless the caller is a project, which may supervise any it sees: in a repository, or in
-	 * the project itself. Never another project (FDR-012).
-	 */
+	/** A workspace the caller started (directly or not). Anything else doesn't exist for it. */
 	function findControlled(callerId: string, id: string): Workspace {
-		if (isProject(callerId)) return findFor(callerId, id);
 		const workspace = descendantsOf(callerId).find((candidate) => candidate.id === id);
 		if (!workspace) error(404, `Agent ${id} is not one of yours to supervise`);
 		return workspace;
@@ -1069,7 +1030,6 @@ export function createWorkspaces(
 	const agents = {
 		limits,
 		authenticate,
-		isProject,
 		reportWorkspace: (callerId: string, id: string) => report(findFor(callerId, id)),
 		listRepositories: (callerId: string) =>
 			repos
@@ -1178,12 +1138,11 @@ export function createWorkspaces(
 				worktreeId?: string;
 				base?: string;
 			};
-			const project = caller?.repoId === null;
 			if (alongside !== undefined && external)
 				error(400, 'Only workspace agents can start a reviewer in a workspace');
 			if (base !== undefined && (alongside !== undefined || worktree === 'shared'))
 				error(400, 'A base is for a new worktree; a shared one keeps its own');
-			if (caller && (alongside !== undefined || (project && worktree === 'shared'))) {
+			if (caller && alongside !== undefined) {
 				// the caller's own workspace is where a reviewer may join it too, as with `shared`
 				const target =
 					alongside === undefined || alongside === callerId
@@ -1197,7 +1156,7 @@ export function createWorkspaces(
 					worktreeId: owner.id,
 					...(owner.base && { base: owner.base })
 				};
-			} else if (!caller || project || (repository !== undefined && repository !== caller.repoId)) {
+			} else if (!caller || (repository !== undefined && repository !== caller.repoId)) {
 				if (!repository) error(400, 'Say which repository to start in (see list_repositories)');
 				if (worktree === 'shared')
 					error(400, 'A shared worktree must be in the calling workspace’s repository');
@@ -1255,19 +1214,18 @@ export function createWorkspaces(
 		/** Delegated messages steer by default. Other authorized messages wait for the next turn. */
 		send(callerId: string, id: string, text: string, interrupt?: boolean) {
 			const workspace = findFor(callerId, id);
-			const project = isProject(callerId);
 			const external = isExternal(callerId);
 			const delegated =
 				descendantsOf(callerId).some((other) => other.id === id) ||
 				(!external && find(callerId).parentId === id);
-			if (!project && !external && !delegated)
+			if (!external && !delegated)
 				error(
 					403,
 					'You can message only the agents that report to you and the agent you report to'
 				);
 			if (workspace.archivedAt) error(409, 'Workspace is archived');
 			refuseHeld(id);
-			if (!project && interrupt && workspace.status === 'running' && !delegated)
+			if (interrupt && workspace.status === 'running' && !delegated)
 				error(
 					403,
 					'You can only interrupt agents you started; without interrupt, it gets the message when its turn ends'
@@ -1436,17 +1394,16 @@ export function createWorkspaces(
 
 		/**
 		 * Workspaces to archive with this one, with each owner before its dependents: its
-		 * whole subtree, in every repository (FDR-016). What a project started in a repository
-		 * carries on without it (FDR-012).
+		 * whole subtree, in every repository (FDR-016).
 		 */
 		descendants(id: string): string[] {
-			const { repoId } = find(id);
+			find(id);
 			const dependents = new Map<string, string[]>();
 			for (const workspace of projection.get().values()) {
-				if (workspace.archivedAt || (workspace.repoId === null) !== (repoId === null)) continue;
+				if (workspace.archivedAt) continue;
 				// A reviewer sent to a different worktree stays with that worktree's owner.
 				const owners = [workspace.worktreeId];
-				if (repoId !== null && workspace.parentId) {
+				if (workspace.parentId) {
 					const parent = projection.get().get(workspace.parentId);
 					if (workspace.worktreeId === workspace.id || workspace.worktreeId === parent?.worktreeId)
 						owners.push(workspace.parentId);
@@ -1508,7 +1465,6 @@ export function createWorkspaces(
 		summary: (id: string): WorkspaceSummary => summarise(find(id)),
 		ref,
 		refuseHeld,
-		locate,
 
 		/**
 		 * Starts a workspace with a first message to its agent, in a new worktree off `base`
@@ -1677,7 +1633,6 @@ export function createWorkspaces(
 		 */
 		setBase(id: string, base: string | null, actor: string | null = null) {
 			const workspace = find(id);
-			if (workspace.repoId === null) error(409, 'A project has no worktree');
 			if (workspace.archivedAt) error(409, 'This workspace is archived');
 			if (base !== null) refuseBranch(base);
 			const owner = find(workspace.worktreeId);
@@ -1793,7 +1748,6 @@ export function createWorkspaces(
 			if (workspace.archivedAt) return;
 			if (workspace.locked) error(409, `“${workspace.title}” is locked. Unlock it to archive it.`);
 			if (workspace.status === 'running') error(409, 'Stop the agent before archiving');
-			// What a project started in a repository keeps running after it is archived (FDR-012).
 			const requests = childrenOf(id).flatMap((child) =>
 				routedQuestions(child, 'parent').map(({ id: question }): GeordiEvent => ({
 					type: 'workspace.questionForwarded',
@@ -1810,7 +1764,7 @@ export function createWorkspaces(
 		/**
 		 * Deletes archived workspaces from the log for good (ADR-012, FDR-014), with everyone
 		 * who worked in their worktrees and every agent they started, who must be archived too;
-		 * and the images sent to them. Their branches and project folders stay. Returns how many
+		 * and the images sent to them. Their branches stay. Returns how many
 		 * workspaces went, and how many bytes smaller the log got.
 		 */
 		purge(ids: string[], actor: string | null = null): { purged: number; freed: number } {
@@ -1858,7 +1812,7 @@ export function createWorkspaces(
 					stream: 'purges',
 					data: {
 						workspaces: [...family.values()].map(({ id, title, parentId, repoId }) => ({
-							...(repoId && { repoId }),
+							repoId,
 							...(parentId && { parentId }),
 							id,
 							title,
@@ -1884,7 +1838,6 @@ export function createWorkspaces(
 				.filter(
 					(workspace) =>
 						!workspace.archivedAt &&
-						workspace.repoId !== null &&
 						workspace.worktreeId === workspace.id &&
 						!workspace.worktree &&
 						workspace.resumeId !== null &&

@@ -100,14 +100,10 @@
 		return { text: text || 'Untitled', go: zoom.back };
 	});
 
-	/**
-	 * A workspace counts as working, for archiving, while anything its agent started is. Not
-	 * a project's: what it started in a repository carries on without it.
-	 */
+	/** A workspace counts as working, for archiving, while anything its agent started is. */
 	const working = (workspace: Item): boolean =>
 		workspace.working ||
-		(workspace.repoId !== null &&
-			(nav?.workspaces ?? []).some((other) => other.parentId === workspace.id && working(other)));
+		(nav?.workspaces ?? []).some((other) => other.parentId === workspace.id && working(other));
 	/**
 	 * The workspace, of this one and what its agents started, whose agent waits for the
 	 * person's answer: a folded row stands for all of them, and must not hide a question.
@@ -148,7 +144,6 @@
 	function workspaceMenu(workspace: Item, { zoom }: { zoom?: () => void }): MenuItem[] {
 		const href = resolve('/workspaces/[id]', { id: workspace.id });
 		const running = workspace.status === 'running';
-		const project = workspace.repoId === null;
 		// archiving takes the workspaces its agent started along: none of them may be working
 		const busy = working(workspace);
 		// the menu has these already, below
@@ -179,7 +174,7 @@
 				icon: 'icon-[lucide--hash]',
 				onselect: () => navigator.clipboard.writeText(workspace.id)
 			},
-			...(!project && zoom
+			...(zoom
 				? [
 						{
 							label: 'Zoom in',
@@ -189,28 +184,19 @@
 						}
 					]
 				: []),
-			// a project has no branch to copy or carry on from
-			...(project
-				? []
-				: [
-						{
-							label: 'Copy branch name',
-							icon: 'icon-[lucide--git-branch]',
-							disabled: !workspace.branch,
-							onselect: () => navigator.clipboard.writeText(workspace.branch ?? '')
-						}
-					]),
+			{
+				label: 'Copy branch name',
+				icon: 'icon-[lucide--git-branch]',
+				disabled: !workspace.branch,
+				onselect: () => navigator.clipboard.writeText(workspace.branch ?? '')
+			},
 			'separator',
-			...(project
-				? []
-				: [
-						{
-							label: 'Continue on a new branch',
-							icon: 'icon-[lucide--git-branch-plus]',
-							disabled: busy,
-							onselect: () => continueFromAfar(workspace)
-						}
-					]),
+			{
+				label: 'Continue on a new branch',
+				icon: 'icon-[lucide--git-branch-plus]',
+				disabled: busy,
+				onselect: () => continueFromAfar(workspace)
+			},
 			{
 				label: 'Stop agent',
 				icon: 'icon-[lucide--square]',
@@ -347,7 +333,7 @@
 				{#each groups as { repoId, rows } (repoId)}
 					{@const key = groupKey(repoId)}
 					{@const isFolded = folded.current.includes(key)}
-					{@const name = repoId === null ? 'Projects' : (repoNames.get(repoId) ?? '')}
+					{@const name = repoNames.get(repoId) ?? ''}
 					<div role="group" aria-label={name} class="relative pb-row-group">
 						<!-- its picture above the rows' signs, its name above their titles -->
 						<div class="group flex h-7 items-center pr-1.5">
@@ -362,30 +348,25 @@
 								class="h-6 rounded-control text-sm font-semibold"
 							>
 								{#snippet icon()}
-									{#if repoId !== null}<RepoIcon id={repoId} {name} />{:else}<span
-											class="icon-[lucide--folders] size-5"
-										></span>{/if}
+									<RepoIcon id={repoId} {name} />
 								{/snippet}
 							</RowLabel>
-							<!-- no new projects (FDR-012): only repositories start something new -->
-							{#if repoId !== null}
-								<Button
-									variant="ghost"
-									size="sm"
-									icon="icon-[lucide--folder-plus]"
-									class="invisible reveal:visible"
-									label={`New folder in ${name}`}
-									onclick={() => addFolderIn(repoId)}
-								/>
-								<Button
-									variant="ghost"
-									size="sm"
-									href={`${resolve('/')}?repo=${repoId}`}
-									icon="icon-[lucide--plus]"
-									class="invisible reveal:visible"
-									label={`New workspace in ${name}`}
-								/>
-							{/if}
+							<Button
+								variant="ghost"
+								size="sm"
+								icon="icon-[lucide--folder-plus]"
+								class="invisible reveal:visible"
+								label={`New folder in ${name}`}
+								onclick={() => addFolderIn(repoId)}
+							/>
+							<Button
+								variant="ghost"
+								size="sm"
+								href={`${resolve('/')}?repo=${repoId}`}
+								icon="icon-[lucide--plus]"
+								class="invisible reveal:visible"
+								label={`New workspace in ${name}`}
+							/>
 						</div>
 						{#if !isFolded}
 							<Outline
@@ -487,7 +468,7 @@
 			title={workspace.title}
 			href={resolve('/workspaces/[id]', { id: workspace.id })}
 			parentTitle={parent?.text}
-			icon={workspace.repoId === null ? 'icon-[lucide--folder-kanban]' : repoIcon}
+			icon={repoIcon}
 			{current}
 			{leaving}
 			{dragging}

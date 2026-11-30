@@ -35,7 +35,7 @@
 		href?: string;
 		parentTitle?: string;
 		parentHref?: string;
-		/** What it is, where it is not a branch: an Iconify class (a project's, say), or a picture (its repository's). */
+		/** What it is, where it is not a branch: an Iconify class, or a picture (its repository's). */
 		icon?: string | Snippet;
 		current?: boolean;
 		leaving?: boolean;

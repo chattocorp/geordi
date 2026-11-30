@@ -32,7 +32,6 @@ export function daemonDataPaths(env) {
 		GEORDI_DAEMON_TOKEN_FILE: env.GEORDI_DAEMON_TOKEN_FILE || join(directory, 'daemon-token'),
 		GEORDI_WORKTREES_DIR: env.GEORDI_WORKTREES_DIR || join(directory, 'worktrees'),
 		GEORDI_SESSIONS_DIR: env.GEORDI_SESSIONS_DIR || join(directory, 'sessions'),
-		GEORDI_PROJECTS_DIR: env.GEORDI_PROJECTS_DIR || join(directory, 'projects'),
 		GEORDI_RUN_APPROVALS_FILE:
 			env.GEORDI_RUN_APPROVALS_FILE || join(directory, 'run-approvals.json'),
 		GEORDI_PORTS_FILE: env.GEORDI_PORTS_FILE || join(directory, 'ports.json')

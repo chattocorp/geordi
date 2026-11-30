@@ -67,7 +67,6 @@ export const configureWorkspace = command(
 
 export const createWorkspace = form(
 	v.object({
-		/** New projects (FDR-012) can no longer be started: every workspace is in a repository. */
 		repoId: v.pipe(v.string(), v.minLength(1, 'Pick a repository to work in')),
 		images: imageIds,
 		agent: v.picklist(AGENTS),
@@ -143,8 +142,6 @@ export const restoreWorkspace = command(v.string(), async (id) => {
 	const domain = workspaces();
 	const workspace = domain.summary(id);
 	if (!workspace.archivedAt) return;
-	// a project has no worktree to bring back: its folder is made again, empty, when it next works
-	if (workspace.repoId === null) return domain.restore(id);
 	if (
 		!repos()
 			.list()

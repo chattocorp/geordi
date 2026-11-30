@@ -14,7 +14,7 @@ import {
 	withAides
 } from './family.ts';
 
-const workspace = (id: string, repoId: string | null, parentId: string | null = null) => ({
+const workspace = (id: string, repoId: string, parentId: string | null = null) => ({
 	id,
 	repoId,
 	parentId
@@ -158,10 +158,8 @@ describe('outlineRows', () => {
 		expect(shown({ focus: 'gone' })).toHaveLength(items.length);
 	});
 
-	it('folds, and marks projects', () => {
+	it('folds', () => {
 		expect(shown({ folded: ['bump'] })).not.toContain('detail');
-		const rows = outlineRows([item('p', null, false, true)], [{ id: 'p', repoId: null }]);
-		expect(rows[0].workspace.project).toBe(true);
 	});
 });
 
@@ -288,14 +286,6 @@ describe('dropTarget', () => {
 		expect(gap(5, 5, 0)).toBeUndefined();
 	});
 
-	it('keeps projects out of the tree', () => {
-		const project = { ...workspace('p', null), project: true };
-		const list = nested([project, workspace('a', 'one')]);
-		expect(dropTarget(list, all[0], { onto: 0 }, true)).toBeUndefined();
-		expect(dropTarget(list, project, { onto: 1 }, true)).toBeUndefined();
-		expect(dropTarget(list, project, { after: 1, depth: 0 }, true)?.parentId).toBeNull();
-	});
-
 	it('takes a workspace from elsewhere', () => {
 		const stranger = workspace('stranger', 'two');
 		expect(dropTarget(rows, stranger, { onto: 5 }, false)).toMatchObject({
@@ -385,14 +375,13 @@ describe('sidebarRows', () => {
 		workspace,
 		repoId: null as string | null
 	});
-	// a folder with a workspace in it; a lead filed nowhere, whose child works in sample; a project
+	// a folder with a workspace in it; a lead filed nowhere, whose child works in sample
 	const items = [
 		item('folder', null, false),
 		item('filed', 'folder'),
 		item('lead'),
 		item('child', 'lead'),
 		item('loose'),
-		item('project'),
 		item('other')
 	];
 	const workspaces = [
@@ -400,7 +389,6 @@ describe('sidebarRows', () => {
 		{ id: 'lead', repoId: 'geordi' },
 		{ id: 'child', repoId: 'sample' },
 		{ id: 'loose', repoId: 'sample' },
-		{ id: 'project', repoId: null },
 		{ id: 'other', repoId: 'geordi' }
 	];
 	const repos = [
@@ -420,7 +408,6 @@ describe('sidebarRows', () => {
 	it('groups what is in no folder by repository, by name, above the folders', () => {
 		expect(shown()).toEqual({
 			groups: [
-				[null, ['project@0']],
 				['geordi', ['lead@0', 'child@1', 'other@0']],
 				['sample', ['loose@0']]
 			],
@@ -429,7 +416,7 @@ describe('sidebarRows', () => {
 	});
 
 	it('folds what is under a workspace', () => {
-		expect(shown({ folded: ['lead'] }).groups[1]).toEqual(['geordi', ['lead@0', 'other@0']]);
+		expect(shown({ folded: ['lead'] }).groups[0]).toEqual(['geordi', ['lead@0', 'other@0']]);
 	});
 
 	it('puts a folder at the top in its repository, and one of a repository that is gone below', () => {
@@ -443,7 +430,7 @@ describe('sidebarRows', () => {
 			workspaces,
 			repos
 		);
-		expect(rowsOf(groups[2].rows)).toEqual(['loose@0', 'plans@0', 'plan@1']);
+		expect(rowsOf(groups[1].rows)).toEqual(['loose@0', 'plans@0', 'plan@1']);
 		expect(rowsOf(rows)).toEqual(['folder@0', 'filed@1', 'stale@0']);
 	});
 
