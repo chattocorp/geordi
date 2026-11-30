@@ -974,8 +974,11 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				if (item.parentId && !outline.items.has(item.parentId)) item.parentId = null;
 		} else if (event.type.startsWith('item.')) {
 			const itemEvent = event as ItemEvent;
+			// the workspaces moved, or taking a removed folder's place
 			const affected =
-				itemEvent.type === 'item.moved' ? frontierOf(outline, itemEvent.data.id) : [];
+				itemEvent.type === 'item.moved' || itemEvent.type === 'item.deleted'
+					? frontierOf(outline, itemEvent.data.id)
+					: [];
 			applyItem(outline, itemEvent);
 			derive(workspaces, affected, seq, true);
 		}

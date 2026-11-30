@@ -49,7 +49,10 @@ export type ItemEvent =
 	/** From when a workspace had todos, which were ticked off: read, and nothing follows. */
 	| { type: 'item.completed'; stream: ItemStream; data: { id: string } }
 	| { type: 'item.reopened'; stream: ItemStream; data: { id: string } }
-	/** Removed, with everything under it: none of it has a workspace. */
+	/**
+	 * Removed, with the folders in it. What has a workspace (in use or archived) takes its
+	 * place, with what is under that.
+	 */
 	| { type: 'item.deleted'; stream: ItemStream; data: { id: string } };
 
 export type Item = {
@@ -194,10 +197,25 @@ export function applyItem(outline: Outline, event: ItemEvent) {
 			move(outline, item.id, event.data.before, event.data.parentId);
 			item.repoId = item.parentId === null ? (event.data.repoId ?? null) : null;
 			break;
-		case 'item.deleted':
-			remove(outline, [item.id, ...descendantsOf(outline, item.id).map(({ id }) => id)]);
+		case 'item.deleted': {
+			const gone = foldersIn(outline, item.id);
+			for (const each of outline.items.values())
+				if (each.parentId && gone.includes(each.parentId) && !gone.includes(each.id))
+					each.parentId = item.parentId;
+			remove(outline, gone);
 			break;
+		}
 	}
+}
+
+/** The item and the items without a workspace under it, but not under a workspace's. */
+function foldersIn(outline: Outline, id: string): string[] {
+	return [
+		id,
+		...[...outline.items.values()]
+			.filter((child) => child.parentId === id && !child.workspace)
+			.flatMap((child) => foldersIn(outline, child.id))
+	];
 }
 
 /** Takes items out of the outline. */

@@ -1371,6 +1371,34 @@ describe('the outline of items (FDR-019)', () => {
 		expect(workspaces.outline().items.size).toBe(0);
 	});
 
+	it('puts the workspaces of a removed folder in its place, archived ones too', () => {
+		const database = join(mkdtempSync(join(tmpdir(), 'geordi-items-')), 'events.db');
+		const { workspaces, create } = setup({ database });
+		const release = workspaces.addItem({ parentId: null, before: null, text: 'Release' });
+		const folder = workspaces.addItem({ parentId: release, before: null, text: 'Space Rage' });
+		const inner = workspaces.addItem({ parentId: folder, before: null, text: 'Ideas' });
+		const kept = create('Still at work');
+		const done = create('Done');
+		const child = workspaces.agents.start(done, { worktree: 'own', prompt: 'Help' }).id;
+		workspaces.move(kept, null, inner);
+		workspaces.move(done, null, folder);
+		// the child first: its report would wake its lead
+		for (const id of [child, done]) workspaces.record(id, { kind: 'turn.completed' });
+		workspaces.archive(done);
+		expect(() => workspaces.removeItem(kept)).toThrow(refusal(/archived, not removed/));
+
+		workspaces.removeItem(folder);
+		const check = (outline: ReturnType<typeof workspaces.outline>) => {
+			expect(outline.items.has(folder) || outline.items.has(inner)).toBe(false);
+			expect(outline.items.get(kept)?.parentId).toBe(release);
+			expect(outline.items.get(done)?.parentId).toBe(release);
+			// an archived tree stays whole, to be restored as it was
+			expect(outline.items.get(child)?.parentId).toBe(done);
+		};
+		check(workspaces.outline());
+		check(setup({ database }).workspaces.outline());
+	});
+
 	it('keeps the repository of a folder at the top, and only there', () => {
 		const database = join(mkdtempSync(join(tmpdir(), 'geordi-items-')), 'events.db');
 		const { workspaces, repo } = setup({ database });
@@ -1443,7 +1471,6 @@ describe('the outline of items (FDR-019)', () => {
 		expect(workspaces.get(child).parentId).toBeNull();
 		expect(await waiting).toMatchObject({ movedAway: true });
 		expect(() => agents.send(lead, child, 'Mine?')).toThrow();
-		expect(() => workspaces.removeItem(folder)).toThrow(refusal(/archived, not removed/));
 		// under a workspace are its child agents, and nothing else
 		expect(() => workspaces.move(folder, null, lead)).toThrow(refusal(/under a workspace/));
 		expect(() => workspaces.addItem({ parentId: lead, before: null, text: 'A step' })).toThrow(

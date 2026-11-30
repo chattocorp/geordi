@@ -743,14 +743,13 @@ export function createWorkspaces(
 		);
 	}
 
-	/** Removes an item, with everything under it, where none of it has a workspace. */
+	/**
+	 * Removes a folder, with the folders in it. The workspaces in it, in use or archived,
+	 * take its place: nothing is lost.
+	 */
 	function removeItem(id: string, actor: string | null = null) {
 		const item = itemOf(id);
-		if (
-			item.workspace ||
-			descendantsOfItem(projection.outline(), id).some((each) => each.workspace)
-		)
-			error(409, 'Workspaces are archived, not removed');
+		if (item.workspace) error(409, 'Workspaces are archived, not removed');
 		store.append({ type: 'item.deleted', stream: `item:${id}`, data: { id } }, { actor });
 	}
 
