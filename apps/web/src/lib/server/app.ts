@@ -285,7 +285,10 @@ export const watchers = lazy(() =>
 			const ref = Promise.resolve().then(() => workspaces().ref(id));
 			return {
 				config: ref.then((ref) => hub().request({ kind: 'config', ...ref })).catch(() => null),
-				release: ref.then((ref) => hub().request({ kind: 'release', ...ref })).catch(() => null)
+				release: ref.then((ref) => hub().request({ kind: 'release', ...ref })).catch(() => null),
+				scratchpad: ref
+					.then((ref) => hub().request({ kind: 'scratchpad', ...ref }))
+					.catch(() => null)
 			};
 		}
 	)

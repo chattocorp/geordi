@@ -45,6 +45,7 @@ function setup() {
 		uncommitted: 0,
 		upstream: null as Upstream | null,
 		release: null as ReleasePlan | null,
+		scratchpad: '' as string | null,
 		asked: [] as string[],
 		/** Release plans held back until released. */
 		held: [] as (() => void)[],
@@ -75,6 +76,7 @@ function setup() {
 			const release = daemon.release;
 			return {
 				config: Promise.resolve(null),
+				scratchpad: Promise.resolve(daemon.scratchpad),
 				release: daemon.hold
 					? new Promise((resolve) => daemon.held.push(() => resolve(release)))
 					: Promise.resolve(release)

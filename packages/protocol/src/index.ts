@@ -573,6 +573,10 @@ export type DaemonRequest =
 	/** What the worktree holds for the repository's next releases; `null` if it uses no release tool we know. */
 	| ({ kind: 'release' } & WorktreeRef)
 	| ({ kind: 'editReleaseNote'; path: string; original: string; body: string } & WorktreeRef)
+	/** What is in the workspace's scratchpad, `.context/scratchpad.md` (FDR-021): `''` where there is none. */
+	| ({ kind: 'scratchpad' } & WorktreeRef)
+	/** Writes the scratchpad: all of it. */
+	| ({ kind: 'writeScratchpad'; text: string } & WorktreeRef)
 	/** What the repository's configuration says for this workspace. */
 	| ({ kind: 'config' } & WorktreeRef)
 	/** Current contents of a worktree-relative file, including files with no changes. */
@@ -643,6 +647,8 @@ export type DaemonResults = {
 	release: ReleasePlan | null;
 	findFiles: FileMatch[];
 	editReleaseNote: null;
+	scratchpad: string;
+	writeScratchpad: null;
 	checkForge: ForgeDiagnostic;
 	repoIcon: RepoIcon | null;
 	/** `start`: the branch work starts from unless another is named. */

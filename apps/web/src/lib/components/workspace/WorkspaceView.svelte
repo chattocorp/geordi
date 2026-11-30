@@ -81,6 +81,7 @@
 		continueWorkspace,
 		approveRun,
 		editReleaseNote,
+		editScratchpad,
 		findPaths,
 		lockWorkspace,
 		openFolder,
@@ -108,6 +109,7 @@
 
 	import DiffStat from '@geordi/ui/DiffStat.svelte';
 	import Changeset from './Changeset.svelte';
+	import Scratchpad from './Scratchpad.svelte';
 	import Conversation from './Conversation.svelte';
 	import { foreground } from '#lib/foreground.svelte.ts';
 	import SourceWindow from './SourceWindow.svelte';
@@ -155,7 +157,7 @@
 
 	// A workspace has a fixed frame of three areas: the main one, and beside it one above
 	// the other (the side, and the dock). Windows are tabs named after what they show: the
-	// conversation, the workspace's `changes` and its `changeset`, `diff` and
+	// conversation, the workspace's `changes`, its `changeset` and `scratchpad`, `diff` and
 	// `terminal:<name>`. The conversation lives in the main area; everything else can be
 	// dragged from any area to any other.
 	const CHAT = 'chat';
@@ -167,6 +169,8 @@
 	/** The repository's links and jobs, and how they are: in the dock, where their output is. */
 	const RUN = 'run';
 	const CHANGESET = 'changeset';
+	/** The workspace's notes, `.context/scratchpad.md`: the person's and the agent's (FDR-021). */
+	const SCRATCHPAD = 'scratchpad';
 	/** A conversation that has not begun: there is one at most. */
 	const DRAFT = 'draft';
 	const sourceOf = (tab: string) => (tab.startsWith('source:') ? tab.slice(7) : undefined);
@@ -261,7 +265,12 @@
 		if (tab.startsWith('subagent:')) return reviewers.has(tab);
 		if (tab.startsWith('agent:')) return !!aideOf(tab);
 		return (
-			tab === CHAT || tab === CHANGES || (tab === 'diff' && !!saved.diffPath) || !!sourceOf(tab)
+			tab === CHAT ||
+			tab === CHANGES ||
+			// a file in the worktree, which an archived workspace has none of
+			(tab === SCRATCHPAD && !workspace.archivedAt) ||
+			(tab === 'diff' && !!saved.diffPath) ||
+			!!sourceOf(tab)
 		);
 	};
 	/** The three areas' windows: as they were arranged, and what is new where it belongs. */
@@ -294,6 +303,9 @@
 		const beside = groupsOf(main).find((group) => group.tabs.includes(CHAT))?.id;
 		for (const aide of workspace.aides)
 			if (!placed.includes(`agent:${aide.id}`)) main = add(main, `agent:${aide.id}`, beside);
+		// the scratchpad first: it is the person's own, and there before any work is
+		if (exists(SCRATCHPAD) && !placed.includes(SCRATCHPAD))
+			side = add(side, SCRATCHPAD, undefined, true);
 		for (const tab of [CHANGES, PR, CHANGESET])
 			if (exists(tab) && !placed.includes(tab)) side = add(side, tab);
 		if (exists(RUN) && !placed.includes(RUN)) dock = add(dock, RUN);
@@ -683,7 +695,7 @@
 	}
 	/** Where a window belongs beside the main area, if it does. */
 	const homeOf = (tab: string): Area | undefined =>
-		tab === CHANGES || tab === PR || tab === CHANGESET
+		tab === CHANGES || tab === PR || tab === CHANGESET || tab === SCRATCHPAD
 			? 'side'
 			: tab === RUN || terminalOf(tab)
 				? 'dock'
@@ -704,6 +716,7 @@
 		tab !== CHANGES &&
 		tab !== PR &&
 		tab !== CHANGESET &&
+		tab !== SCRATCHPAD &&
 		tab !== RUN &&
 		// not from under an agent at work
 		aideOf(tab)?.status !== 'running';
@@ -1057,6 +1070,7 @@
 				.map((name) => ({ name, label: labelOf(name) })),
 			windows: (
 				[
+					[SCRATCHPAD, 'Scratchpad', 'icon-[lucide--notebook-pen]'],
 					[CHANGES, 'Changes', 'icon-[lucide--file-diff]'],
 					[COMBINED, 'Combined diff', 'icon-[lucide--files]'],
 					[PR, `Pull request #${pull?.number}`, 'icon-[lucide--git-pull-request]'],
@@ -1137,6 +1151,9 @@
 		<span class="icon-[lucide--package] size-3.5 shrink-0"></span>
 		<span class="truncate">Changeset</span>
 		{#if added > 0}{@render count(added)}{/if}
+	{:else if tab === SCRATCHPAD}
+		<span class="icon-[lucide--notebook-pen] size-3.5 shrink-0"></span>
+		<span class="truncate">Scratchpad</span>
 	{:else if path}
 		<span
 			class={[
@@ -1314,6 +1331,15 @@
 			/>
 		{:else}
 			<Loading label="Loading the changeset…" />
+		{/if}
+	{:else if tab === SCRATCHPAD}
+		{#if typeof git?.scratchpad === 'string'}
+			<Scratchpad
+				text={git.scratchpad}
+				onsave={(text) => editScratchpad({ workspaceId: id, text })}
+			/>
+		{:else}
+			<Loading label="Loading the scratchpad…" />
 		{/if}
 	{:else if path}
 		<!-- loaded again whenever the worktree's files may have changed -->

@@ -420,6 +420,18 @@ export const removeItem = command(v.object({ itemId: v.string() }), ({ itemId })
 	workspaces().removeItem(itemId)
 );
 
+/** The person wrote in the workspace's scratchpad (FDR-021): all of its text, saved now and then. */
+export const editScratchpad = command(
+	v.object({ workspaceId: v.string(), text: v.pipe(v.string(), v.maxLength(200_000)) }),
+	async ({ workspaceId, text }) => {
+		try {
+			await hub().request({ kind: 'writeScratchpad', ...workspaces().ref(workspaceId), text });
+		} catch (cause) {
+			error(409, message(cause));
+		}
+	}
+);
+
 export const lockWorkspace = command(
 	v.object({ workspaceId: v.string(), locked: v.boolean() }),
 	({ workspaceId, locked }) => workspaces().lock(workspaceId, locked)

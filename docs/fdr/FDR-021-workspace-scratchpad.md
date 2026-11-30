@@ -1,0 +1,31 @@
+# FDR-021: The workspace scratchpad
+
+**Status:** Active
+
+**Last reviewed:** 2026-11-30
+
+## Overview
+
+Every workspace has a scratchpad: a page of Markdown beside the conversation, for notes and todos on the work. It is a file in the worktree, `.context/scratchpad.md`, which the person writes in the app and the agent on disk.
+
+## Behavior
+
+- The Scratchpad is the first tab beside the conversation, before Changes, and the one that shows in a new workspace. It cannot be closed; like the others it can be dragged to another area, and is found in the command palette.
+- It is a Markdown editor. The text shows as it is typed, styled by what it means: headings and bold in a heavier weight, the marks Markdown is written with (`#`, `-`, `*`, backticks) faint, code in the code typeface, links in the accent's ink. Sizes do not change.
+- Enter carries a list on, and Backspace takes its mark away again. A task's `[ ]` shows as a checkbox, and a click ticks it.
+- What is typed is written to the file shortly after the last key, when the editor is left, and when the page is. The file is made with the first thing written.
+- When the file changes on disk, the editor shows it within a moment, in every window that has the workspace open. Agents are told of the file and what it is for (`instructions.ts`).
+- Git ignores the file, as everything in `.context`: it is never committed, and it goes with the worktree when the workspace is archived. An archived workspace has no scratchpad.
+
+## Design decisions
+
+1. **Markdown source, styled.** The editor (CodeMirror 6) shows the text itself, not a rendering of it. What is stored is exactly what was written, which keeps the way open for agents to read and write it. The cost is that marks stay visible.
+2. **A file, not events.** The scratchpad is `.context/scratchpad.md` in the worktree, read and written by the daemon, and never in the event log. An agent changes it with the tools it has for any file, and nothing has to be built for that. The forge learns of changes from the daemon's watch on the worktree (ADR-003) and sends the text with the workspace's view. The cost: the notes are gone once the workspace is archived, and there is no history of them.
+3. **The last write wins.** What was written to the file elsewhere shows in an open scratchpad, but never over what is being typed there and is not written yet; that is then written over the other's change. The editor also leaves out its own older texts when they come back from the file late.
+4. **Hierarchy without size.** Headings are heavier, not bigger: the design system's four sizes hold here too (ADR-005).
+
+## Related
+
+- ADR-003, live daemon channels
+- ADR-005, design system
+- FDR-001, workspaces
