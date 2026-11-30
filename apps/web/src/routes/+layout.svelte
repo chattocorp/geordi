@@ -23,6 +23,7 @@
 	import { pressed } from '@geordi/ui/keys';
 	import { ask, badge, isLooking, seen, unread, watch } from '#lib/notifications.svelte.ts';
 	import { persisted } from '@geordi/ui/persisted';
+	import { zoomInHistory } from '#lib/zoom.svelte.ts';
 	import { archiving } from '#lib/components/workspace/archive.svelte.ts';
 	import { releaseReview } from '#lib/components/workspace/release-review.svelte.ts';
 	import ReleaseConfirm from '#lib/components/workspace/ReleaseConfirm.svelte';
@@ -98,6 +99,8 @@
 	const folded = persisted<string[]>('geordi:folded', []);
 	/** The repository the sidebar shows alone, if any: also all the previous and next workspace go to. */
 	const focus = persisted<string | null>('geordi:focus', null);
+	/** What the sidebar is zoomed into, if anything: also all the previous and next workspace go to. */
+	const zoom = zoomInHistory('sidebar', persisted<string | null>('geordi:zoom', null));
 
 	/** Whether the sidebar shows only the active workspaces, leaving out the inactive ones. */
 	const activeOnly = persisted('geordi:active-only', true);
@@ -111,7 +114,8 @@
 			activeOnly: activeOnly.current,
 			focus: focus.current,
 			folded: folded.current,
-			viewed
+			viewed,
+			zoom: zoom.current
 		});
 		const order = [
 			...groups.flatMap(({ repoId, rows }) =>
@@ -278,6 +282,7 @@
 					path={page.url.pathname}
 					{folded}
 					{focus}
+					{zoom}
 					bind:activeOnly={() => activeOnly.current, (value) => (activeOnly.current = value)}
 					bind:repositoryPickerOpen
 				/>

@@ -18,12 +18,12 @@
 	import { beingArchived } from '#lib/components/workspace/archive.svelte.ts';
 	import { pendingPullAction, pullActionPending } from '#lib/components/workspace/review.svelte.ts';
 	import RowLabel from '@geordi/ui/RowLabel.svelte';
-	import { groupKey, removalNotice, sidebarRows } from '#lib/family.ts';
-	import Outline, { type Row, type WorkspaceRowProps } from './Outline.svelte';
+	import { groupKey, removalNotice, sidebarRows, zoomTrail } from '#lib/family.ts';
+	import Outline, { isZoomKey, zoomKey, type Row, type WorkspaceRowProps } from './Outline.svelte';
 	import { hint } from '@geordi/ui/keys';
 	import { unread } from '#lib/notifications.svelte.ts';
 	import type { Navigation } from '#lib/server/views.ts';
-	import type { MenuItem, MenuTone } from '#lib/ui/menu.svelte.ts';
+	import { contextMenu, type MenuItem, type MenuTone } from '#lib/ui/menu.svelte.ts';
 	import { foreground } from '#lib/foreground.svelte.ts';
 	import {
 		lockWorkspace,
@@ -36,13 +36,15 @@
 	 * The sidebar is the outline (FDR-019): the workspaces filed in no folder, grouped by
 	 * repository, the folders below them, and the navigation links below that. `nav` is what there is, once known; `path` is the page on
 	 * screen, which is marked. `folded` is what is folded away under items; `focus` the
-	 * repository shown alone, if any; `activeOnly` whether what is done or inactive is left out.
+	 * repository shown alone, if any; `zoom` what is zoomed into, if anything (an item, or a
+	 * repository's group by its `groupKey`: that is all that shows); `activeOnly` whether what is done or inactive is left out.
 	 */
 	let {
 		nav,
 		path,
 		folded,
 		focus,
+		zoom,
 		activeOnly = $bindable(true),
 		repositoryPickerOpen = $bindable(false),
 		lost = false
@@ -51,6 +53,7 @@
 		path: string;
 		folded: { current: string[] };
 		focus: { current: string | null };
+		zoom: { current: string | null; from?: string | null; back?: () => void };
 		activeOnly?: boolean;
 		repositoryPickerOpen?: boolean;
 		lost?: boolean;
@@ -72,7 +75,8 @@
 					activeOnly,
 					focus: focus.current,
 					folded: folded.current,
-					viewed
+					viewed,
+					zoom: zoom.current
 				})
 			: { groups: [], rows: [] }
 	);
@@ -90,6 +94,18 @@
 		(folded.current = folded.current.includes(key)
 			? folded.current.filter((other) => other !== key)
 			: [...folded.current, key]);
+
+	/** The way down to what is zoomed into; empty while not zoomed, or when it is gone. */
+	const trail = $derived(zoomTrail(items, nav?.repos ?? [], zoom.current));
+	/** The repository whose group is zoomed into, if one is. */
+	const zoomedGroup = $derived(nav?.repos.find(({ id }) => groupKey(id) === zoom.current)?.id);
+	/** Back to where it was zoomed into before, where that is known. */
+	const back = $derived.by(() => {
+		const from = zoom.from;
+		if (from === undefined || !zoom.back) return undefined;
+		const text = from === null ? 'Outline' : zoomTrail(items, nav?.repos ?? [], from).at(-1)?.text;
+		return { text: text || 'Untitled', go: zoom.back };
+	});
 
 	/** A workspace counts as working, for archiving, while anything its agent started is. */
 	const working = (workspace: Item): boolean =>
@@ -151,7 +167,7 @@
 	}
 
 	/** What can be done with a workspace from the sidebar, without opening it. */
-	function workspaceMenu(workspace: Item): MenuItem[] {
+	function workspaceMenu(workspace: Item, { zoom }: { zoom?: () => void }): MenuItem[] {
 		const href = resolve('/workspaces/[id]', { id: workspace.id });
 		const running = workspace.status === 'running';
 		// archiving takes the workspaces its agent started along: none of them may be working
@@ -184,6 +200,16 @@
 				icon: 'icon-[lucide--hash]',
 				onselect: () => navigator.clipboard.writeText(workspace.id)
 			},
+			...(zoom
+				? [
+						{
+							label: 'Zoom in',
+							icon: 'icon-[lucide--zoom-in]',
+							keys: ['cmd', '.'],
+							onselect: zoom
+						}
+					]
+				: []),
 			{
 				label: 'Copy branch name',
 				icon: 'icon-[lucide--git-branch]',
@@ -360,7 +386,33 @@
 					{@const name = repoNames.get(repoId) ?? ''}
 					<div role="group" aria-label={name} class="relative pb-row-group">
 						<!-- its picture above the rows' signs, its name above their titles -->
-						<div class="group flex h-7 items-center pr-1.5">
+						<!-- Cmd-click (Ctrl-click elsewhere), its menu or Cmd-. zoom into it: not on its own buttons -->
+						<!-- svelte-ignore a11y_no_static_element_interactions -->
+						<div
+							class="group flex h-7 items-center pr-1.5"
+							{@attach contextMenu(() => [
+								{
+									label: 'Zoom in',
+									icon: 'icon-[lucide--zoom-in]',
+									keys: ['cmd', '.'],
+									onselect: () => (zoom.current = key)
+								}
+							])}
+							onclickcapture={(event) => {
+								if (!isZoomKey(event)) return;
+								if (event.target instanceof Element && event.target.closest('[data-group-actions]'))
+									return;
+								event.preventDefault();
+								event.stopPropagation();
+								zoom.current = key;
+							}}
+							onkeydown={(event) => {
+								if (!(event.metaKey || event.ctrlKey) || event.altKey || event.code !== 'Period')
+									return;
+								event.preventDefault();
+								zoom.current = key;
+							}}
+						>
 							<RowLabel
 								title={name}
 								fold={{
@@ -369,28 +421,30 @@
 									unread: isFolded && rows.some(({ item }) => unread.has(item.id)),
 									toggle: () => toggleFolded(key)
 								}}
-								class="h-6 rounded-control text-sm font-semibold"
+								class={`h-6 rounded-control text-sm font-semibold ${zoomKey.held ? 'cursor-zoom-in' : ''}`}
 							>
 								{#snippet icon()}
 									<RepoIcon id={repoId} {name} />
 								{/snippet}
 							</RowLabel>
-							<Button
-								variant="ghost"
-								size="sm"
-								icon="icon-[lucide--folder-plus]"
-								class="invisible reveal:visible"
-								label={`New folder in ${name}`}
-								onclick={() => addFolderIn(repoId)}
-							/>
-							<Button
-								variant="ghost"
-								size="sm"
-								href={`${resolve('/')}?repo=${repoId}`}
-								icon="icon-[lucide--plus]"
-								class="invisible reveal:visible"
-								label={`New workspace in ${name}`}
-							/>
+							<span class="contents" data-group-actions>
+								<Button
+									variant="ghost"
+									size="sm"
+									icon="icon-[lucide--folder-plus]"
+									class="invisible reveal:visible"
+									label={`New folder in ${name}`}
+									onclick={() => addFolderIn(repoId)}
+								/>
+								<Button
+									variant="ghost"
+									size="sm"
+									href={`${resolve('/')}?repo=${repoId}`}
+									icon="icon-[lucide--plus]"
+									class="invisible reveal:visible"
+									label={`New workspace in ${name}`}
+								/>
+							</span>
 						</div>
 						{#if !isFolded}
 							{@render outline(rows, repoId)}
@@ -398,8 +452,8 @@
 						<span aria-hidden="true" class="group-separator bottom-2"></span>
 					</div>
 				{/each}
-				{@render outline(rows)}
-				{#if groups.length === 0 && rows.length === 0 && items.length > 0}
+				{@render outline(rows, zoomedGroup)}
+				{#if groups.length === 0 && rows.length === 0 && items.length > 0 && !trail.length}
 					<p class="px-2 py-1 text-sm text-muted">Everything is done or put aside.</p>
 				{/if}
 			{/if}
@@ -480,19 +534,23 @@
 	</div>
 {/snippet}
 
-<!-- a repository's group (`group`), or the folders across repositories -->
+<!-- a repository's group (`group`), or the folders across repositories: zoomed in, only those show -->
 {#snippet outline(rows: Row[], group?: string)}
 	<Outline
 		bind:this={groupOutlines[group ?? '']}
 		{rows}
 		{folded}
 		{group}
+		{trail}
+		{back}
+		root={zoomedGroup ? null : (trail.at(-1)?.id ?? null)}
+		onzoom={(id) => (zoom.current = id)}
 		live={(id) => workspaceById.has(id)}
 		draggable={(id) => !beingArchived.has(id)}
 		onremove={removeFolder}
-		workspaceMenu={(entry) => {
+		workspaceMenu={(entry, actions) => {
 			const workspace = workspaceById.get(entry.id);
-			return workspace ? workspaceMenu(workspace) : [];
+			return workspace ? workspaceMenu(workspace, actions) : [];
 		}}
 	>
 		{#snippet workspace(row)}{@render workspaceRow(row)}{/snippet}
