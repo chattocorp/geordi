@@ -393,6 +393,7 @@
 								{folded}
 								truncate
 								editable={false}
+								indented
 								live={(id) => workspaceById.has(id)}
 								workspaceMenu={(entry, actions) => {
 									const workspace = workspaceById.get(entry.id);

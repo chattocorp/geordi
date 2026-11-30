@@ -48,7 +48,8 @@
 		back,
 		onzoom,
 		zoomable = () => true,
-		editable = true
+		editable = true,
+		indented = false
 	}: {
 		rows: Row[];
 		folded: { current: string[] };
@@ -77,6 +78,8 @@
 		zoomable?: (entry: Entry) => boolean;
 		/** Whether its items can be written, added and dragged; else it only shows them (grouped by repository). */
 		editable?: boolean;
+		/** Whether its rows sit one level in from where it starts: under a heading, as a repository's. */
+		indented?: boolean;
 	} = $props();
 
 	/** Zooms into a row's item, and puts the cursor on the first row under it. */
@@ -431,7 +434,7 @@
 		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 		<li
 			data-row={entry.id}
-			style:margin-inline-start="calc(var(--spacing) * {INDENT * depth})"
+			style:margin-inline-start="calc(var(--spacing) * {INDENT * (depth + (indented ? 1 : 0))})"
 			style:--drop-indent={dropping && dropAt
 				? `calc(var(--spacing) * ${INDENT * (dropAt.line.depth - depth)})`
 				: undefined}
