@@ -19,7 +19,7 @@
 	import { pendingPullAction, pullActionPending } from '#lib/components/workspace/review.svelte.ts';
 	import RowLabel from '@geordi/ui/RowLabel.svelte';
 	import { groupKey, sidebarRows, zoomTrail } from '#lib/family.ts';
-	import Outline, { type WorkspaceRowProps } from './Outline.svelte';
+	import Outline, { type Row, type WorkspaceRowProps } from './Outline.svelte';
 	import { hint } from '@geordi/ui/keys';
 	import { unread } from '#lib/notifications.svelte.ts';
 	import type { Navigation } from '#lib/server/views.ts';
@@ -77,14 +77,13 @@
 	);
 	const groups = $derived(shown.groups);
 	const rows = $derived(shown.rows);
-	/** Each repository's list, by its group: to write a new folder in it. */
+	/** Each repository's list, by repository: to write a new folder in it. */
 	const groupOutlines: Record<string, Outline | undefined> = $state({});
 	/** Writes a new folder in a repository's group, unfolded, and puts the cursor in it. */
 	async function addFolderIn(repoId: string) {
-		const key = groupKey(repoId);
-		folded.current = folded.current.filter((other) => other !== key);
+		folded.current = folded.current.filter((other) => other !== groupKey(repoId));
 		await tick();
-		await groupOutlines[key]?.addFolder();
+		await groupOutlines[repoId]?.addFolder();
 	}
 	const toggleFolded = (key: string) =>
 		(folded.current = folded.current.includes(key)
@@ -369,47 +368,12 @@
 							/>
 						</div>
 						{#if !isFolded}
-							<Outline
-								bind:this={groupOutlines[key]}
-								{rows}
-								{folded}
-								truncate
-								newFolder={false}
-								{repoId}
-								indented
-								onzoom={(id) => (zoom.current = id)}
-								live={(id) => workspaceById.has(id)}
-								draggable={(id) => !beingArchived.has(id)}
-								topLevel={(dragged) =>
-									!dragged.workspace || workspaceById.get(dragged.id)?.repoId === repoId}
-								workspaceMenu={(entry, actions) => {
-									const workspace = workspaceById.get(entry.id);
-									return workspace ? workspaceMenu(workspace, actions) : [];
-								}}
-							>
-								{#snippet workspace(row)}{@render workspaceRow(row)}{/snippet}
-							</Outline>
+							{@render outline(rows, repoId)}
 						{/if}
 						<span aria-hidden="true" class="group-separator bottom-2"></span>
 					</div>
 				{/each}
-				<Outline
-					{rows}
-					{folded}
-					truncate
-					{trail}
-					{back}
-					root={trail.at(-1)?.id ?? null}
-					onzoom={(id) => (zoom.current = id)}
-					live={(id) => workspaceById.has(id)}
-					draggable={(id) => !beingArchived.has(id)}
-					workspaceMenu={(entry, actions) => {
-						const workspace = workspaceById.get(entry.id);
-						return workspace ? workspaceMenu(workspace, actions) : [];
-					}}
-				>
-					{#snippet workspace(row)}{@render workspaceRow(row)}{/snippet}
-				</Outline>
+				{@render outline(rows)}
 				{#if groups.length === 0 && rows.length === 0 && items.length > 0 && !trail.length}
 					<p class="px-2 py-1 text-sm text-muted">Everything is done or put aside.</p>
 				{/if}
@@ -489,6 +453,29 @@
 			onaction={busy || leaving ? undefined : (action) => actFromAfar(workspace, action)}
 		/>
 	</div>
+{/snippet}
+
+<!-- a repository's group (`group`), or the folders across repositories: zoomed in, only those show -->
+{#snippet outline(rows: Row[], group?: string)}
+	<Outline
+		bind:this={groupOutlines[group ?? '']}
+		{rows}
+		{folded}
+		truncate
+		{group}
+		{trail}
+		{back}
+		root={trail.at(-1)?.id ?? null}
+		onzoom={(id) => (zoom.current = id)}
+		live={(id) => workspaceById.has(id)}
+		draggable={(id) => !beingArchived.has(id)}
+		workspaceMenu={(entry, actions) => {
+			const workspace = workspaceById.get(entry.id);
+			return workspace ? workspaceMenu(workspace, actions) : [];
+		}}
+	>
+		{#snippet workspace(row)}{@render workspaceRow(row)}{/snippet}
+	</Outline>
 {/snippet}
 
 {#snippet link(href: string, icon: string, label: string, current: boolean)}

@@ -161,6 +161,16 @@ export function dropTarget<T extends { id: string; parentId: string | null }>(
 	place: DropPlace,
 	topLevel: boolean
 ): { parentId: string | null; before: string | null; reparents: boolean; line: Line } | undefined {
+	// nothing here yet: it goes in, at the top
+	if (!rows.length)
+		return topLevel
+			? {
+					parentId: null,
+					before: null,
+					reparents: true,
+					line: { id: '', edge: 'above', depth: 0 }
+				}
+			: undefined;
 	const id = (index: number) => rows[index].workspace.id;
 	/** The row's parent in this list: the nearest row above it that is less deep. */
 	const parentAt = (index: number) => {
@@ -194,7 +204,7 @@ export function dropTarget<T extends { id: string; parentId: string | null }>(
 		};
 	} else {
 		const { after } = place;
-		if (after >= rows.length || !rows.length) return undefined;
+		if (after >= rows.length) return undefined;
 		// within what it moves, but not at its end: it can't be put between its own rows
 		if (inside(after) && after !== end) return undefined;
 		const [low, high] = gapDepths(rows, after);
@@ -232,7 +242,10 @@ export type OutlineEntry = {
 	done: boolean;
 	/** Whether a workspace is attached: the one with this item's ID. */
 	workspace: boolean;
-	/** A folder at the top: the repository it belongs to, shown in that one's group. */
+	/**
+	 * The repository it belongs to: a workspace's own; a folder's at the top, where it has one
+	 * (it is then shown in that repository's group).
+	 */
 	repoId: string | null;
 };
 
@@ -337,23 +350,15 @@ export function sidebarRows<T extends OutlineEntry>(
 		return { groups: [], rows: outlineRows(zoomedInto(items, zoom), workspaces, options) };
 	const byId = new Map(items.map((item) => [item.id, item]));
 	const names = new Map(repos.map((repo) => [repo.id, repo.name]));
-	const repoOf = new Map(workspaces.map((workspace) => [workspace.id, workspace.repoId]));
-	/** The group a top item is in: its workspace's repository, or its folder's; else none. */
-	const groupOf = (top: T | undefined): string | undefined =>
-		!top ? undefined : top.workspace ? repoOf.get(top.id) : (top.repoId ?? undefined);
-	const loose = (item: T) => {
-		const repoId = groupOf(lineOf(byId, item.id).at(-1));
-		return !!repoId && names.has(repoId);
+	/** The repository whose group an item is in: that of the item at its top, where it has one. */
+	const groupOf = (item: T) => {
+		const repoId = lineOf(byId, item.id).at(-1)?.repoId;
+		return repoId && names.has(repoId) ? repoId : undefined;
 	};
 	const groups = new Map<string, Rows<T>>();
-	let group: Rows<T> = [];
-	for (const row of outlineRows(items.filter(loose), workspaces, options)) {
-		if (row.depth === 0) {
-			const repoId = groupOf(row.workspace)!;
-			group = groups.get(repoId) ?? [];
-			groups.set(repoId, group);
-		}
-		group.push(row);
+	for (const row of outlineRows(items.filter(groupOf), workspaces, options)) {
+		const repoId = groupOf(row.workspace)!;
+		groups.set(repoId, [...(groups.get(repoId) ?? []), row]);
 	}
 	const name = (repoId: string) => names.get(repoId) ?? repoId;
 	return {
@@ -363,7 +368,7 @@ export function sidebarRows<T extends OutlineEntry>(
 				name(a.repoId).localeCompare(name(b.repoId), undefined, { sensitivity: 'base' })
 			),
 		rows: outlineRows(
-			items.filter((item) => !loose(item)),
+			items.filter((item) => !groupOf(item)),
 			workspaces,
 			options
 		)

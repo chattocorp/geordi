@@ -1695,7 +1695,8 @@ export function createWorkspaces(
 				workspace && {
 					title: workspace.title,
 					worktreeId: workspace.worktreeId,
-					archivedAt: workspace.archivedAt
+					archivedAt: workspace.archivedAt,
+					repoId: workspace.repoId
 				}
 			);
 		},

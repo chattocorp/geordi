@@ -223,6 +223,12 @@ describe('dropTarget', () => {
 		return target && [target.parentId, target.before, target.reparents];
 	};
 
+	it('takes anything into an empty list, at the top, where the top is allowed', () => {
+		const empty = (top: boolean) => dropTarget([], at(0), { after: -1, depth: 0 }, top)?.parentId;
+		expect(empty(true)).toBeNull();
+		expect(empty(false)).toBeUndefined();
+	});
+
 	it('knows the depths each gap allows', () => {
 		expect(gapDepths(rows, -1)).toEqual([0, 0]);
 		expect(gapDepths(rows, 0)).toEqual([1, 1]); // above the first child: only under it
@@ -366,23 +372,23 @@ describe('zooming', () => {
 });
 
 describe('sidebarRows', () => {
-	const item = (id: string, parentId: string | null = null, workspace = true) => ({
-		id,
-		parentId,
-		text: id,
-		note: '',
-		done: false,
-		workspace,
-		repoId: null as string | null
-	});
+	/** An item: a workspace's in `repoId`, or a folder (`repoId`: its repository, if any). */
+	const item = (
+		id: string,
+		parentId: string | null = null,
+		repoId: string | null = null,
+		workspace = true
+	) => ({ id, parentId, text: id, note: '', done: false, workspace, repoId });
+	const folder = (id: string, parentId: string | null = null, repoId: string | null = null) =>
+		item(id, parentId, repoId, false);
 	// a folder with a workspace in it; a lead filed nowhere, whose child works in sample
 	const items = [
-		item('folder', null, false),
-		item('filed', 'folder'),
-		item('lead'),
-		item('child', 'lead'),
-		item('loose'),
-		item('other')
+		folder('folder'),
+		item('filed', 'folder', 'geordi'),
+		item('lead', null, 'geordi'),
+		item('child', 'lead', 'sample'),
+		item('loose', null, 'sample'),
+		item('other', null, 'geordi')
 	];
 	const workspaces = [
 		{ id: 'filed', repoId: 'geordi' },
@@ -423,9 +429,9 @@ describe('sidebarRows', () => {
 		const { groups, rows } = sidebarRows(
 			[
 				...items,
-				{ ...item('plans', null, false), repoId: 'sample' },
-				item('plan', 'plans', false),
-				{ ...item('stale', null, false), repoId: 'gone' }
+				folder('plans', null, 'sample'),
+				folder('plan', 'plans'),
+				folder('stale', null, 'gone')
 			],
 			workspaces,
 			repos

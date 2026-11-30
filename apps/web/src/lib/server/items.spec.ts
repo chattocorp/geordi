@@ -33,7 +33,12 @@ describe('the outline as people see it', () => {
 		const archived = new Set(['old', 'old-child', 'done-child']);
 		const view = outlineView(
 			outline,
-			(id) => ({ title: id, worktreeId: id, archivedAt: archived.has(id) ? 'yesterday' : null }),
+			(id) => ({
+				title: id,
+				worktreeId: id,
+				archivedAt: archived.has(id) ? 'yesterday' : null,
+				repoId: 'geordi'
+			}),
 			() => undefined
 		);
 		expect(view.map(({ id, parentId, done }) => [id, parentId, done])).toEqual([
@@ -51,7 +56,12 @@ describe('the outline as people see it', () => {
 		attach(outline, 'carries-on', 'archived');
 		const view = outlineView(
 			outline,
-			(id) => ({ title: id, worktreeId: id, archivedAt: id === 'archived' ? 'yesterday' : null }),
+			(id) => ({
+				title: id,
+				worktreeId: id,
+				archivedAt: id === 'archived' ? 'yesterday' : null,
+				repoId: 'geordi'
+			}),
 			() => undefined
 		);
 		expect(view.map(({ id, parentId }) => [id, parentId])).toEqual([
@@ -79,7 +89,7 @@ describe('the outline as people see it', () => {
 			applyItem(outline, { type: 'item.completed', stream: `item:${id}`, data: { id } });
 		const view = outlineView(
 			outline,
-			(id) => ({ title: id, worktreeId: id, archivedAt: null }),
+			(id) => ({ title: id, worktreeId: id, archivedAt: null, repoId: 'geordi' }),
 			() => undefined
 		);
 		expect(view.map(({ id, parentId, done }) => [id, parentId, done])).toEqual([

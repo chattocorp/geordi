@@ -174,7 +174,7 @@
 					note: '',
 					done: false,
 					workspace: true,
-					repoId: null
+					repoId: each.repoId
 				}))
 			]
 		};

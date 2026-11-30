@@ -54,10 +54,7 @@
 		back,
 		onzoom,
 		zoomable = () => true,
-		newFolder = true,
-		repoId = null,
-		topLevel = () => true,
-		indented = false
+		group
 	}: {
 		rows: Row[];
 		folded: { current: string[] };
@@ -84,14 +81,13 @@
 		onzoom?: (id: string | null) => void;
 		/** Whether an entry can be zoomed into. */
 		zoomable?: (entry: Entry) => boolean;
-		/** Whether its last line starts a new folder (FDR-019). */
-		newFolder?: boolean;
-		/** The repository a folder at its top belongs to: one written, moved or dropped there. */
-		repoId?: string | null;
-		/** Whether the item being dragged may be dropped here at the top, under nothing. */
-		topLevel?: (dragged: Entry) => boolean;
-		/** Whether its rows sit one level in from where it starts: under a heading, as a repository's. */
-		indented?: boolean;
+		/**
+		 * The repository whose group this is, in the sidebar: its rows sit one level in, under the
+		 * heading; a folder written, moved or dropped at its top belongs to that repository; and
+		 * no workspace of another one is put at its top. Without one, the folders across
+		 * repositories, whose last line writes a new one.
+		 */
+		group?: string;
 	} = $props();
 
 	/** Zooms into a row's item, and puts the cursor on the first row under it. */
@@ -156,21 +152,6 @@
 		const dragged = drag.entry;
 		if (!dragged) return;
 		const shown = [...event.currentTarget.querySelectorAll<HTMLElement>(':scope > li[data-row]')];
-		if (!shown.length) {
-			// nothing here yet: it goes in, at the top (or under what is zoomed into)
-			event.preventDefault();
-			dropAt =
-				root !== null || topLevel(dragged)
-					? {
-							parentId: null,
-							before: null,
-							reparents: true,
-							line: { id: '', edge: 'above', depth: 0 }
-						}
-					: undefined;
-			if (event.dataTransfer) event.dataTransfer.dropEffect = dropAt ? 'move' : 'none';
-			return;
-		}
 		const y = event.clientY;
 		const index = shown.findIndex((li) => y < li.getBoundingClientRect().bottom);
 		let place: DropPlace;
@@ -186,7 +167,9 @@
 						: { onto: index };
 		}
 		event.preventDefault();
-		const target = dropTarget(rows, dragged, place, topLevel(dragged));
+		// at the top of a repository's group, only a folder or one of its workspaces
+		const topLevel = root !== null || !group || !dragged.workspace || dragged.repoId === group;
+		const target = dropTarget(rows, dragged, place, topLevel);
 		// a folder stays out from under a workspace's row
 		dropAt =
 			target && !dragged.workspace && target.reparents && isWorkspace(target.parentId)
@@ -204,7 +187,7 @@
 				itemId: drag.entry.id,
 				before,
 				...(reparents && { parentId: parentId ?? root }),
-				...(top && !drag.entry.workspace && { repoId })
+				...(top && !drag.entry.workspace && { repoId: group ?? null })
 			});
 		}
 		endDrag();
@@ -269,7 +252,12 @@
 	/** Writes a new, empty item and puts the cursor in it. */
 	async function newItem(parentId: string | null, before: string | null) {
 		if (parentId) unfold(parentId);
-		const id = await addItem({ parentId, before, text: '', ...(parentId === null && { repoId }) });
+		const id = await addItem({
+			parentId,
+			before,
+			text: '',
+			...(parentId === null && { repoId: group ?? null })
+		});
 		focusing = { id, ready: () => true };
 	}
 	/** Adds an item under a row, as its first. */
@@ -282,7 +270,7 @@
 			itemId: entry.id,
 			before,
 			...(parentId !== undefined && { parentId }),
-			...(parentId === null && { repoId })
+			...(parentId === null && { repoId: group ?? null })
 		});
 		const under = parentId === undefined ? entry.parentId : parentId;
 		focusing = {
@@ -451,7 +439,7 @@
 {/if}
 <!-- a row folds what is under it from its sign -->
 <ul
-	class={['space-y-px', newFolder && 'pb-4']}
+	class={['space-y-px', !group && 'pb-4']}
 	bind:this={list}
 	ondragover={overList}
 	ondrop={drop}
@@ -474,7 +462,7 @@
 		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 		<li
 			data-row={entry.id}
-			style:margin-inline-start="calc(var(--spacing) * {INDENT * (depth + (indented ? 1 : 0))})"
+			style:margin-inline-start="calc(var(--spacing) * {INDENT * (depth + (group ? 1 : 0))})"
 			style:--drop-indent={dropping && dropAt
 				? `calc(var(--spacing) * ${INDENT * (dropAt.line.depth - depth)})`
 				: undefined}
@@ -541,7 +529,7 @@
 		</li>
 	{/each}
 	<!-- the outline's last line: where something new is written (FDR-019) -->
-	{#if newFolder}<li class={[!rows.length && dropAt && 'row-drop-before']}>
+	{#if !group}<li class={[!rows.length && dropAt && 'row-drop-before']}>
 			<button
 				type="button"
 				class="item w-full gap-1 px-1 text-base text-faint"

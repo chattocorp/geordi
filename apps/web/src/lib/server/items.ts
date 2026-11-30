@@ -208,7 +208,12 @@ export function remove(outline: Outline, ids: string[]) {
 }
 
 /** What the outline needs to know of the workspace attached to an item. */
-export type Attached = { title: string; worktreeId: string; archivedAt: string | null };
+export type Attached = {
+	title: string;
+	worktreeId: string;
+	archivedAt: string | null;
+	repoId: string;
+};
 
 /**
  * The outline as people see it (FDR-019), top to bottom: each item with the item it is
@@ -271,7 +276,7 @@ export function outlineView(
 				note: item.note,
 				done: !!workspace?.archivedAt,
 				workspace: !!workspace,
-				repoId: parentId ? null : item.repoId
+				repoId: workspace?.repoId ?? (parentId ? null : item.repoId)
 			}
 		];
 	});
