@@ -61,6 +61,8 @@
 				props: {
 					src: place.dataset.sound!,
 					label: place.dataset.label!,
+					download: place.dataset.soundPath!.split('/').pop(),
+					onreveal: files?.reveal && (() => files.reveal!(place.dataset.soundPath!)),
 					onfail: () => {
 						const path = document.createElement('code');
 						path.textContent = place.dataset.soundPath!;

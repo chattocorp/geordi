@@ -9,6 +9,10 @@ import {
 	type Sound
 } from '@geordi/protocol';
 
+/** Where a path an agent wrote leads: from `cwd`, from the home directory (`~/`), or absolute. */
+export const pictureFile = (cwd: string, path: string) =>
+	path.startsWith('~/') ? join(homedir(), path.slice(2)) : resolve(cwd, path);
+
 /**
  * A picture an agent referred to in what it wrote (a screenshot it took, a chart it drew),
  * for showing it right there. The path is the agent's: from its working directory, from
@@ -18,7 +22,7 @@ import {
  * (WAV, MP3, Ogg, FLAC, M4A) is shown the same way, as a player.
  */
 export function readPicture(cwd: string, path: string): Picture | Sound | null {
-	const file = path.startsWith('~/') ? join(homedir(), path.slice(2)) : resolve(cwd, path);
+	const file = pictureFile(cwd, path);
 	let fd: number;
 	try {
 		// never waiting: a named pipe would block the whole daemon otherwise

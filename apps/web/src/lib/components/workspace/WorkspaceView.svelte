@@ -87,6 +87,7 @@
 		findPaths,
 		lockWorkspace,
 		openFolder,
+		revealFile,
 		restoreWorktree,
 		restoreWorkspace,
 		runSetup,
@@ -868,6 +869,10 @@
 		openFolder: (path) =>
 			void openFolder({ workspaceId: id, path }).catch((error) =>
 				console.warn(`Could not open ${path}:`, error)
+			),
+		reveal: (path) =>
+			void revealFile({ workspaceId: id, path }).catch((error) =>
+				console.warn(`Could not show ${path}:`, error)
 			)
 	});
 

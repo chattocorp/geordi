@@ -585,6 +585,13 @@ export const openFolder = command(
 		hub().request({ kind: 'openFolder', path, ...workspaces().ref(workspaceId) })
 );
 
+/** Shows a picture or sound the workspace's agent referred to in the file manager (Finder). */
+export const revealFile = command(
+	v.object({ workspaceId: v.string(), path: v.string() }),
+	({ workspaceId, path }) =>
+		hub().request({ kind: 'reveal', path, ...workspaces().ref(workspaceId) })
+);
+
 const dimension = v.pipe(v.number(), v.integer(), v.minValue(2), v.maxValue(500));
 const size = { cols: dimension, rows: dimension };
 /** One of a workspace's terminals; the browser that opens a terminal names it. */

@@ -52,8 +52,21 @@
 		span?: number;
 		/** Called instead of saying so when the sound cannot be played. */
 		onfail?: () => void;
+		/** The name to save it under: given one, the sound can be downloaded. */
+		download?: string;
+		/** Shows the sound's file in the file manager (Finder). */
+		onreveal?: () => void;
 	};
-	let { src, label, caption, duration = $bindable(0), span, onfail }: Props = $props();
+	let {
+		src,
+		label,
+		caption,
+		duration = $bindable(0),
+		span,
+		onfail,
+		download,
+		onreveal
+	}: Props = $props();
 
 	let audio = $state<HTMLAudioElement>();
 	let paused = $state(true);
@@ -226,5 +239,28 @@
 		<span class="w-14 shrink-0 text-right text-xs whitespace-nowrap text-muted tabular-nums">
 			{time(paused && !currentTime ? duration : currentTime, duration)}
 		</span>
+		{#if download !== undefined || onreveal}
+			<div class="tools">
+				{#if download !== undefined}
+					<Button
+						variant="ghost"
+						size="sm"
+						icon="icon-[lucide--download]"
+						label={`Download ${caption ?? label}`}
+						href={loaded ?? src}
+						{download}
+					/>
+				{/if}
+				{#if onreveal}
+					<Button
+						variant="ghost"
+						size="sm"
+						icon="icon-[lucide--folder-search]"
+						label="Show in Finder"
+						onclick={onreveal}
+					/>
+				{/if}
+			</div>
+		{/if}
 	{/if}
 </div>

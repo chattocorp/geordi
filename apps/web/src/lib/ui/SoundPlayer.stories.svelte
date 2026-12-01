@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
-	import { expect, waitFor } from 'storybook/test';
+	import { expect, fn, waitFor } from 'storybook/test';
 	import SoundPlayer from './SoundPlayer.svelte';
 	import { tone } from './tone.ts';
 
@@ -39,6 +39,17 @@
 	<div class="h-screen"></div>
 	<SoundPlayer src={wav(440, 1)} label="far.wav" />
 </Story>
+
+<Story
+	name="Download and show in Finder"
+	args={{ src: wav(440, 2), label: 'assets/jump.wav', download: 'jump.wav', onreveal: fn() }}
+	play={async ({ args, canvas, userEvent }) => {
+		const download = canvas.getByRole('link', { name: 'Download assets/jump.wav' });
+		await expect(download).toHaveAttribute('download', 'jump.wav');
+		await userEvent.click(canvas.getByRole('button', { name: 'Show in Finder' }));
+		await expect(args.onreveal).toHaveBeenCalled();
+	}}
+/>
 
 <Story name="Before and after" asChild>
 	<div class="flex max-w-prose flex-col gap-2 card p-3">
