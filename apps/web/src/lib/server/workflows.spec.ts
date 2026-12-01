@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Changes, Upstream, WorkflowStep } from '@geordi/protocol';
-import { checkStates } from '#lib/workflow.ts';
+import { checkStates, flowOf } from '#lib/workflow.ts';
 import { EventStore, type GeordiEvent } from './events/index.ts';
 import { createWorkflows, outputTail } from './workflows.ts';
 
@@ -282,9 +282,11 @@ describe('auto mode', () => {
 		await workflows.start('ws', null, true);
 		turnEnds();
 		expect(workflows.view('ws')?.states).toEqual(['waiting']);
+		expect(flowOf(workflows.of('ws'))).toEqual({ going: false, gate: true, finishedAt: null });
 		expect(said).toEqual(['Summarise it.']);
 		workflows.approve('ws', 0);
 		expect(said).toEqual(['Summarise it.', 'Ship it.']);
+		expect(flowOf(workflows.of('ws'))).toMatchObject({ going: true, gate: false });
 		expect(workflows.of('ws')?.outcomes).toEqual({ 0: ['passed'] });
 		// a step without a gate has nothing to approve
 		let refused: unknown;
@@ -294,6 +296,8 @@ describe('auto mode', () => {
 			refused = cause;
 		}
 		expect(refused).toMatchObject({ status: 409 });
+		turnEnds(); // the last step has no checks: auto mode finishes it
+		expect(flowOf(workflows.of('ws'))?.finishedAt).toEqual(expect.any(String));
 	});
 
 	it('tells the person a step’s message once the agent has done its part, never the agent', async () => {

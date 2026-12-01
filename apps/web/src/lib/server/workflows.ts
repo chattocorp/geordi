@@ -167,6 +167,7 @@ export function createWorkflows(
 				if (event.data.overruled) workflow.overruled.push(workflow.step);
 				if (event.data.states) workflow.outcomes[workflow.step] = event.data.states;
 				workflow.step = event.data.step;
+				if (workflow.step >= workflow.steps.length) workflow.finishedAt = event.at;
 				workflow.retries = 0;
 			} else if (event.type === 'workflow.auto') {
 				workflow.auto = event.data.on;

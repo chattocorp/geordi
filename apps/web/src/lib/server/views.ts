@@ -1,5 +1,6 @@
 import { actionsFor, PUBLISHING, standingOf } from '@geordi/ui/actions';
 import { outcome } from '#lib/attention.ts';
+import { flowOf } from '#lib/workflow.ts';
 import { isInactive, withAides } from '#lib/family.ts';
 import { outlineView } from './items.ts';
 import {
@@ -74,7 +75,7 @@ export const navigation = () =>
 					working,
 					...(activeAction && { activeAction }),
 					...(waiting && { waiting: true }),
-					outcome: outcome([workspace, ...aides]),
+					outcome: outcome([workspace, ...aides], flowOf(workflows().of(workspace.id))),
 					standing: standingOf(state),
 					// what could happen next (FDR-003): offered in its context menu
 					actions: actionsFor(state).filter(

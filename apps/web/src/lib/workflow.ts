@@ -1,3 +1,4 @@
+import type { Flow } from './attention.ts';
 import {
 	builtinState,
 	checkJob,
@@ -37,7 +38,30 @@ export type Workflow = {
 	retries: number;
 	/** Why auto mode turned itself off, until it is turned on again. */
 	autoStopped?: string;
+	/** When the workflow was done (moved on past its last step). */
+	finishedAt?: string;
 };
+
+/**
+ * Where a workflow stands, as far as telling the person goes (FDR-008): `going` while auto
+ * mode carries it on by itself, `gate` while its step waits for the person's approval,
+ * `finishedAt` once it is done.
+ */
+export function flowOf(workflow: Workflow | null): Flow | undefined {
+	if (!workflow) return undefined;
+	const done = workflow.step >= workflow.steps.length;
+	const gate =
+		!done &&
+		workflow.steps[workflow.step].checks.some(
+			(check) => 'builtin' in check && check.builtin === 'approved'
+		) &&
+		!workflow.approved.includes(workflow.step);
+	return {
+		going: workflow.auto && !done && !gate,
+		gate,
+		finishedAt: done ? (workflow.finishedAt ?? null) : null
+	};
+}
 
 /** A workflow as pages show it: with how each of the current step's checks stands. */
 export type WorkflowView = Workflow & { states: CheckState[] };

@@ -9,7 +9,7 @@
 | [FDR-005](FDR-005-settings.md)                            | Settings                                                         | Active       | 2026-11-25    |
 | [FDR-006](FDR-006-repository-configuration-and-run.md)    | Repository configuration: tasks, ports, setup and teardown       | Active       | 2026-11-25    |
 | [FDR-007](FDR-007-changesets.md)                          | Changesets: what a workspace means for the next releases         | Active       | 2026-11-25    |
-| [FDR-008](FDR-008-notifications.md)                       | Notifications: telling the person when a workspace needs them    | Active       | 2026-11-17    |
+| [FDR-008](FDR-008-notifications.md)                       | Notifications: telling the person when a workspace needs them    | Active       | 2026-12-01    |
 | [FDR-009](FDR-009-repository-workspace.md)                | The repository's own workspace                                   | Withdrawn    | 2026-11-17    |
 | [FDR-010](FDR-010-native-subagents.md)                    | Native subagents in a conversation                               | Active       | 2026-11-18    |
 | [FDR-011](FDR-011-diagrams-and-svg.md)                    | Diagrams and SVG in agent output                                 | Active       | 2026-11-18    |
