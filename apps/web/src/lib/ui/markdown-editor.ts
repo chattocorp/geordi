@@ -26,7 +26,7 @@ const styles = HighlightStyle.define([
 	{ tag: tags.emphasis, fontStyle: 'italic' },
 	{ tag: tags.strikethrough, textDecoration: 'line-through', color: 'var(--color-muted)' },
 	{ tag: tags.quote, color: 'var(--color-muted)' },
-	{ tag: tags.monospace, fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)' },
+	{ tag: tags.monospace, fontFamily: 'var(--font-mono)', fontSize: 'var(--text-sm)' },
 	{ tag: [tags.link, tags.url], color: 'var(--color-accent-ink)' },
 	// the marks Markdown is written with (`#`, `-`, `*`, `>`, backticks): there, but quiet
 	{
@@ -37,11 +37,11 @@ const styles = HighlightStyle.define([
 ]);
 
 const theme = EditorView.theme({
-	'&': { height: '100%', fontSize: 'var(--text-sm)', color: 'var(--color-prose)' },
+	'&': { height: '100%', fontSize: 'var(--text-base)', color: 'var(--color-prose)' },
 	'&.cm-focused': { outline: 'none' },
 	'.cm-scroller': {
 		fontFamily: 'var(--font-sans)',
-		lineHeight: 'var(--text-sm--line-height)'
+		lineHeight: 'var(--text-base--line-height)'
 	},
 	'.cm-content': { padding: '0.75rem 0.875rem', caretColor: 'var(--color-ink)' },
 	'.cm-line': { padding: '0' },
