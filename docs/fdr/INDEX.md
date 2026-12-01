@@ -23,3 +23,4 @@
 | [FDR-019](FDR-019-the-outline.md)                         | The outline                                                      | Active    | 2026-11-28    |
 | [FDR-020](FDR-020-runnable-shell-blocks.md)               | Run shell blocks from agent replies                              | Active    | 2026-11-28    |
 | [FDR-021](FDR-021-workspace-scratchpad.md)                | The workspace scratchpad                                         | Active    | 2026-11-30    |
+| [FDR-022](FDR-022-workflows.md)                           | Workflows: steps with prompts and checks                         | Planned   | 2026-12-01    |
