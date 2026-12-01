@@ -22,13 +22,17 @@
 	/** What was written from here and has not come back from the file yet. */
 	let sent: string[] = [];
 
+	// What is in the file, as a value of its own: the workspace's view comes anew with every
+	// look at the worktree, and with the same text more often than not.
+	const written = $derived(text);
+
 	// What someone else wrote in the file (the agent, say) shows here at once, but never
 	// over what is being typed, and never as an older text of ours that comes back late.
 	$effect(() => {
-		const written = text;
-		if (dirty || (sent.includes(written) && written !== sent.at(-1))) return;
+		const file = written;
+		if (dirty || (sent.includes(file) && file !== sent.at(-1))) return;
 		sent = [];
-		draft = written;
+		draft = file;
 	});
 
 	function edited(value: string) {
