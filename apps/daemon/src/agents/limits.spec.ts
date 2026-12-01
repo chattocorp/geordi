@@ -12,6 +12,7 @@ it("reads Claude's windows from its rate limit event", () => {
 					five_hour: { utilization: 0.15, resetsAt: 1795106400, status: 'allowed' },
 					seven_day: { utilization: 0.77, resetsAt: 1795363200, status: 'allowed_warning' },
 					seven_day_opus: { utilization: 1, status: 'rejected' },
+					seven_day_overage_included: { utilization: 0.03, status: 'allowed' },
 					nonsense: 'yes'
 				}
 			}
@@ -19,7 +20,8 @@ it("reads Claude's windows from its rate limit event", () => {
 	).toEqual([
 		{ name: '5h', minutes: 300, usedPercent: 15, resetsAt: 1795106400000, status: 'ok' },
 		{ name: 'Week', minutes: 10080, usedPercent: 77, resetsAt: 1795363200000, status: 'warning' },
-		{ name: 'Week (Opus)', minutes: 10080, usedPercent: 100, status: 'limited' }
+		{ name: 'Week (Opus)', minutes: 10080, usedPercent: 100, status: 'limited' },
+		{ name: 'Week (Fable)', minutes: 10080, usedPercent: 3, status: 'ok' }
 	]);
 });
 

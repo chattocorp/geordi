@@ -32,6 +32,8 @@ const CLAUDE_WINDOWS: Record<string, { name: string; minutes: number }> = {
 	five_hour: { name: '5h', minutes: 5 * 60 },
 	seven_day: { name: 'Week', minutes: WEEK },
 	seven_day_fable: { name: 'Week (Fable)', minutes: WEEK },
+	// Fable's weekly window, as Claude Code names it
+	seven_day_overage_included: { name: 'Week (Fable)', minutes: WEEK },
 	seven_day_opus: { name: 'Week (Opus)', minutes: WEEK },
 	seven_day_sonnet: { name: 'Week (Sonnet)', minutes: WEEK },
 	seven_day_haiku: { name: 'Week (Haiku)', minutes: WEEK }
