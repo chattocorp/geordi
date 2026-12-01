@@ -323,6 +323,28 @@ describe('configuring the repository', () => {
 		expect(await call('check_configuration')).not.toHaveProperty('sections');
 		config.current = { ...config.current, sections: [{ path: 'docs', title: 'Docs' }] };
 		expect((await call('check_configuration')).sections).toEqual([{ path: 'docs', title: 'Docs' }]);
+
+		// the workflow, its checks as written, and its commands among those to agree to
+		expect(await call('check_configuration')).not.toHaveProperty('workflow');
+		config.current = {
+			...config.current,
+			workflow: [
+				{
+					title: 'Implement',
+					prompt: 'Do it.',
+					checks: [{ run: 'pnpm test', name: 'Tests pass', approved: false }, { builtin: 'pushed' }]
+				}
+			]
+		};
+		const checked = await call('check_configuration');
+		expect(checked.workflow).toEqual([
+			{
+				title: 'Implement',
+				prompt: 'Do it.',
+				checks: [{ run: 'pnpm test', name: 'Tests pass' }, 'pushed']
+			}
+		]);
+		expect(checked.note).toMatch(/cannot agree/);
 	});
 });
 
