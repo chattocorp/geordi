@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { realpathSync, statSync } from 'node:fs';
-import { basename, isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import type { Worktree } from './worktree.ts';
 
 /** How many paths one `paths` request may ask about. */
@@ -56,13 +56,22 @@ export function sortPaths(worktree: Worktree, paths: string[]) {
  */
 export function openFolder(folder: string) {
 	const bundle = /.\.[^.]+$/.test(basename(folder));
-	const [command, ...args] =
-		process.platform === 'darwin'
-			? ['open', ...(bundle ? ['-R'] : []), folder]
-			: process.platform === 'win32'
-				? ['explorer', folder]
-				: ['xdg-open', folder];
+	if (bundle) return revealFile(folder);
+	launch(
+		process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open',
+		[folder]
+	);
+}
+
+/** Shows a file in its folder, in the file manager of the daemon's machine, selected where it can be. */
+export function revealFile(file: string) {
+	if (process.platform === 'darwin') launch('open', ['-R', file]);
+	else if (process.platform === 'win32') launch('explorer', [`/select,${file}`]);
+	else launch('xdg-open', [dirname(file)]);
+}
+
+function launch(command: string, args: string[]) {
 	spawn(command, args, { detached: true, stdio: 'ignore' })
-		.on('error', (error) => console.warn(`could not open ${folder}: ${error.message}`))
+		.on('error', (error) => console.warn(`could not open ${args.at(-1)}: ${error.message}`))
 		.unref();
 }

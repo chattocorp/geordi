@@ -8,8 +8,8 @@ import { pruneFileCheckpoints } from './file-index-cache.ts';
 import { createFileSearch } from './file-search.ts';
 import { git } from './git.ts';
 import { repoIcon, withIcons } from './icon.ts';
-import { folderIn, openFolder, sortPaths } from './folders.ts';
-import { readPicture } from './picture.ts';
+import { folderIn, openFolder, revealFile, sortPaths } from './folders.ts';
+import { pictureFile, readPicture } from './picture.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -699,6 +699,13 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 			const folder = folderIn(worktree, request.path);
 			if (!folder) throw new Error('There is no such folder in the worktree');
 			openFolder(folder);
+			return null;
+		}
+		case 'reveal': {
+			// only what would be shown: a picture or a sound
+			if (!readPicture(worktree.path, request.path))
+				throw new Error('There is no such picture or sound');
+			revealFile(pictureFile(worktree.path, request.path));
 			return null;
 		}
 		case 'picture':

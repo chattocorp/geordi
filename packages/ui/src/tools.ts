@@ -195,6 +195,8 @@ export type ChangedFiles = {
 	kindOf?: (path: string) => Promise<'file' | 'folder' | null>;
 	/** Opens a directory in the worktree in the file manager (Finder). */
 	openFolder?: (path: string) => void;
+	/** Shows a picture or sound the agent referred to (as it wrote the path) in the file manager. */
+	reveal?: (path: string) => void;
 };
 
 export type ToolEntry = ToolInfo & {

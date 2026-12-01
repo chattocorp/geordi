@@ -36,7 +36,7 @@
 		href?: string;
 		children?: Snippet;
 	} & HTMLButtonAttributes &
-		Pick<HTMLAnchorAttributes, 'target' | 'rel'>;
+		Pick<HTMLAnchorAttributes, 'target' | 'rel' | 'download'>;
 
 	let {
 		variant = 'secondary',

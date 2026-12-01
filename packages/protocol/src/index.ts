@@ -685,6 +685,11 @@ export type DaemonRequest =
 	/** Opens a directory in the worktree in the file manager of the daemon's machine (Finder). */
 	| ({ kind: 'openFolder'; path: string } & WorktreeRef)
 	/**
+	 * Shows a picture or sound the workspace's agent referred to (`path` as for `picture`) in
+	 * its folder, in the file manager of the daemon's machine (Finder).
+	 */
+	| ({ kind: 'reveal'; path: string } & WorktreeRef)
+	/**
 	 * A picture on the daemon's machine that the workspace's agent referred to, to be shown
 	 * where it did. `path` is as the agent wrote it: from the worktree, or absolute. `null`
 	 * if there is no such file, or it is neither a picture nor a sound (shown as a player). Set worktreeOnly for pictures in repository documents.
@@ -754,6 +759,7 @@ export type DaemonResults = {
 	source: FileContent | null;
 	paths: { files: string[]; folders: string[] };
 	openFolder: null;
+	reveal: null;
 	picture: Picture | Sound | null;
 	/** `null` if the repository has no remote on a forge we know. */
 	upstream: Upstream | null;
