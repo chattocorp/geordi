@@ -2,7 +2,7 @@
 	import Button from '@geordi/ui/Button.svelte';
 	import Disclosure from '@geordi/ui/Disclosure.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
-	import Ring from '@geordi/ui/Ring.svelte';
+	import Spinner from '@geordi/ui/Spinner.svelte';
 	import StatusIcon from '@geordi/ui/StatusIcon.svelte';
 	import {
 		BUILTIN_CHECKS,
@@ -29,7 +29,8 @@
 		onauto,
 		onapprove,
 		onopen,
-		problem = null
+		problem = null,
+		working = false
 	}: {
 		/** The workflow's steps: the workspace's copy once started, otherwise the repository's. */
 		steps: WorkflowStep[];
@@ -52,6 +53,8 @@
 		onopen: (step: number, check: number) => void;
 		/** What went wrong with the last thing asked. */
 		problem?: string | null;
+		/** Whether the agent is at work: the current step's row says so with the spinner. */
+		working?: boolean;
 	} = $props();
 
 	const current = $derived(workflow?.step ?? -1);
@@ -109,11 +112,12 @@
 			: [...opened, index]);
 </script>
 
+<!-- how a check stands: one that runs turns, as running checks do in the ribbon -->
 {#snippet mark(state: CheckState)}
 	{#if state === 'running'}
-		<span class="grid size-6 shrink-0 place-items-center" title="Running">
-			<Ring label="Running" parts={[{ size: 1, tone: 'accent' }]} />
-		</span>
+		<StatusIcon tone="accent" label="Running">
+			<span class="icon-[lucide--circle-dashed] size-4 motion-safe:animate-checks-spin"></span>
+		</StatusIcon>
 	{:else}
 		<StatusIcon tone={marks[state].tone} label={marks[state].label}>
 			<span class={['size-4', marks[state].icon]}></span>
@@ -304,7 +308,12 @@
 						>
 							{step.title}
 						</span>
-						{#if summary && !gate}{@render mark(summary)}{/if}
+						<!-- the agent at work on the step: the Braille spinner, as everywhere an agent works -->
+						{#if isCurrent && working}
+							<span class="grid size-6 shrink-0 place-items-center text-muted">
+								<Spinner label="The agent is at work on this step" />
+							</span>
+						{:else if summary && !gate}{@render mark(summary)}{/if}
 						<span
 							aria-hidden="true"
 							class={[

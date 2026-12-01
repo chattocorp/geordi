@@ -1408,6 +1408,7 @@
 				steps={workspace.workflow?.steps ?? config?.workflow ?? []}
 				workflow={workspace.workflow}
 				states={workspace.workflow?.states ?? []}
+				working={running}
 				hasOutput={(step, check) =>
 					workspace.terminals.includes(JOB_TERMINAL + checkJob(step, check))}
 				onstart={startTheWorkflow}

@@ -78,13 +78,19 @@
 	</div>
 {/snippet}
 
-{#snippet pane(workflow: Workflow | null, states: CheckState[] = [], outputs = false)}
+{#snippet pane(
+	workflow: Workflow | null,
+	states: CheckState[] = [],
+	outputs = false,
+	working = false
+)}
 	<div class="flex h-120 w-96 flex-col sheet-quiet">
 		<WorkflowPane
 			{steps}
 			{workflow}
 			{states}
 			hasOutput={() => outputs}
+			{working}
 			onstart={fn(done)}
 			onnext={fn(done)}
 			oncheck={fn(done)}
@@ -132,6 +138,17 @@
 	}}
 >
 	{@render pane(failing, ['passed', 'failed'], true)}
+</Story>
+
+<Story
+	name="Agent at work"
+	asChild
+	play={async ({ canvas }) => {
+		// the agent at work on the step: the Braille spinner in its row
+		await expect(canvas.getByRole('img', { name: /at work on this step/ })).toBeVisible();
+	}}
+>
+	{@render pane(at(0), ['unknown', 'unknown'], false, true)}
 </Story>
 
 <Story name="Checks running" asChild>
