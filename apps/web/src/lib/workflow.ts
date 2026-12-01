@@ -22,7 +22,25 @@ export type Workflow = {
 	results: Record<string, CheckResult>;
 	/** The steps passed over checks that did not pass. */
 	overruled: number[];
+	/** The steps whose `message` the person was shown, in the conversation. */
+	noted: number[];
+	/** The steps a person approved (their `approved` checks: human gates). */
+	approved: number[];
+	/** How each check of the steps left behind stood when the workflow moved on, by step. */
+	outcomes: Record<number, CheckState[]>;
+	/**
+	 * Auto mode: Geordi moves on once the current step's checks pass, and sends the agent
+	 * what failed when they don't.
+	 */
+	auto: boolean;
+	/** How often auto mode sent this step's failures back to the agent. */
+	retries: number;
+	/** Why auto mode turned itself off, until it is turned on again. */
+	autoStopped?: string;
 };
+
+/** A workflow as pages show it: with how each of the current step's checks stands. */
+export type WorkflowView = Workflow & { states: CheckState[] };
 
 export const resultKey = (step: number, check: number) => `${step}.${check}`;
 
@@ -37,6 +55,8 @@ export function checkStates(
 	standing: { changes: Changes | null; upstream?: Pick<Upstream, 'pull'> | null } | null
 ): CheckState[] {
 	return (workflow.steps[step]?.checks ?? []).map((check, index) => {
+		if ('builtin' in check && check.builtin === 'approved')
+			return workflow.approved.includes(step) ? 'passed' : 'waiting';
 		if ('builtin' in check)
 			return builtinState(check.builtin, standing?.changes ?? null, standing?.upstream);
 		if (running(checkJob(step, index))) return 'running';

@@ -156,7 +156,10 @@ tasks:
 			{ title: 'A', prompt: 'Do a', checks: [] }
 		]);
 		expect(() => parseConfig('workflow:\n  - prompt: Do a')).toThrow(/workflow\[0\]\.title/);
-		expect(() => parseConfig('workflow:\n  - title: A')).toThrow(/workflow\[0\]\.prompt/);
+		expect(() => parseConfig('workflow:\n  - title: A')).toThrow(/needs a prompt .*, a message/);
+		expect(parseConfig('workflow:\n  - title: A\n    message: Look.').workflow).toEqual([
+			{ title: 'A', message: 'Look.', checks: [] }
+		]);
 		expect(() =>
 			parseConfig('workflow:\n  - title: A\n    prompt: a\n    checks: [green]')
 		).toThrow(/"green" is no built-in check/);
@@ -210,6 +213,11 @@ tasks:
 				title: 'Get it green',
 				prompt: 'Make the pull request’s checks pass.',
 				checks: [{ builtin: 'mergeable' }]
+			},
+			{
+				title: 'Review',
+				message: 'Look at the pull request, and approve this step when it is good to go.',
+				checks: [{ builtin: 'approved' }]
 			}
 		]);
 		expect(parseConfig([setup.example, teardown.example].join('\n'))).toMatchObject({

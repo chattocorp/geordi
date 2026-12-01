@@ -30,6 +30,11 @@
 		run: 1,
 		results: {},
 		overruled: [],
+		outcomes: {},
+		approved: [],
+		noted: [],
+		auto: false,
+		retries: 0,
 		...fields
 	});
 	const failing = at(0, {
@@ -47,6 +52,32 @@
 	const done = async () => {};
 </script>
 
+{#snippet reviewPane()}
+	<div class="flex h-120 w-96 flex-col sheet-quiet">
+		<WorkflowPane
+			steps={[
+				steps[0],
+				{
+					title: 'Review',
+					prompt: 'Summarise what you changed, for review.',
+					checks: [{ builtin: 'approved' }]
+				},
+				steps[1]
+			]}
+			workflow={at(1, { auto: true, outcomes: { 0: ['passed', 'passed'] } })}
+			states={['waiting']}
+			hasOutput={() => false}
+			onstart={fn(done)}
+			onnext={fn(done)}
+			oncheck={fn(done)}
+			onstop={fn(done)}
+			onauto={fn(done)}
+			onapprove={fn(done)}
+			onopen={fn()}
+		/>
+	</div>
+{/snippet}
+
 {#snippet pane(workflow: Workflow | null, states: CheckState[] = [], outputs = false)}
 	<div class="flex h-120 w-96 flex-col sheet-quiet">
 		<WorkflowPane
@@ -58,6 +89,8 @@
 			onnext={fn(done)}
 			oncheck={fn(done)}
 			onstop={fn(done)}
+			onauto={fn(done)}
+			onapprove={fn(done)}
 			onopen={fn()}
 		/>
 	</div>
@@ -66,9 +99,14 @@
 <Story
 	name="Not started"
 	asChild
-	play={async ({ canvas }) => {
+	play={async ({ canvas, userEvent }) => {
 		await expect(canvas.getByRole('button', { name: 'Start the workflow' })).toBeVisible();
 		await expect(canvas.queryByRole('button', { name: /^Next step/ })).toBeNull();
+		// auto mode can be chosen before it starts
+		const auto = canvas.getByRole('button', { name: /^Auto mode/ });
+		await expect(auto).toHaveAttribute('aria-pressed', 'false');
+		await userEvent.click(auto);
+		await expect(auto).toHaveAttribute('aria-pressed', 'true');
 	}}
 >
 	{@render pane(null)}
@@ -101,7 +139,13 @@
 </Story>
 
 <Story name="Waiting for CI" asChild>
-	{@render pane(at(2, { overruled: [0] }), ['waiting'])}
+	{@render pane(
+		at(2, {
+			overruled: [0],
+			outcomes: { 0: ['passed', 'failed'], 1: ['passed', 'passed'] }
+		}),
+		['waiting']
+	)}
 </Story>
 
 <Story
@@ -113,6 +157,48 @@
 	}}
 >
 	{@render pane(at(2), ['passed'])}
+</Story>
+
+<Story
+	name="Auto mode"
+	asChild
+	play={async ({ canvas }) => {
+		await expect(canvas.getByRole('button', { name: /^Auto mode: moves on/ })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+	}}
+>
+	{@render pane(at(1, { auto: true }), ['passed', 'waiting'])}
+</Story>
+
+<Story
+	name="Auto mode gave up"
+	asChild
+	play={async ({ canvas }) => {
+		await expect(canvas.getByText(/still failed after 3 tries/)).toBeVisible();
+	}}
+>
+	{@render pane(
+		at(0, {
+			...failing,
+			retries: 3,
+			autoStopped: 'The checks of “Implement” still failed after 3 tries.'
+		}),
+		['passed', 'failed'],
+		true
+	)}
+</Story>
+
+<Story
+	name="Waiting for approval"
+	asChild
+	play={async ({ canvas }) => {
+		// a human gate: the step waits for the person, who approves it right in its row
+		await expect(canvas.getByRole('button', { name: 'Approve' })).toBeVisible();
+	}}
+>
+	{@render reviewPane()}
 </Story>
 
 <Story name="Done" asChild>

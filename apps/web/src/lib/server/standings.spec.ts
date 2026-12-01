@@ -107,6 +107,7 @@ describe('standings', () => {
 		await standings.tick();
 		const known = standings.get('a')?.upstream;
 		expect(known).toMatchObject({ pushed: true });
+		expect(standings.state('a')?.upstreamKnown).toBe(true);
 
 		state.offline = 'GitHub is down';
 		state.local = { ...state.local, changes: changes({ uncommitted: 2 }) };
@@ -139,7 +140,12 @@ describe('standings', () => {
 		const { standings, state } = setup(['a']);
 		state.offline = 'offline';
 		await standings.tick();
-		expect(standings.state('a')).toMatchObject({ checking: false, upstream: null });
+		// nothing known of a pull request: not that there is none
+		expect(standings.state('a')).toMatchObject({
+			checking: false,
+			upstream: null,
+			upstreamKnown: false
+		});
 		state.now = 19_999;
 		await standings.tick();
 		expect(state.asked).toHaveLength(2);

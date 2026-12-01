@@ -2,6 +2,8 @@
 	import Button from '@geordi/ui/Button.svelte';
 	import Disclosure from '@geordi/ui/Disclosure.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
+	import Ring from '@geordi/ui/Ring.svelte';
+	import StatusIcon from '@geordi/ui/StatusIcon.svelte';
 	import {
 		BUILTIN_CHECKS,
 		type CheckState,
@@ -24,6 +26,8 @@
 		onnext,
 		oncheck,
 		onstop,
+		onauto,
+		onapprove,
 		onopen,
 		problem = null
 	}: {
@@ -35,10 +39,15 @@
 		states: CheckState[];
 		/** Whether a command's terminal is there to be looked at. */
 		hasOutput: (step: number, check: number) => boolean;
-		onstart: () => Promise<unknown>;
+		/** Starts the workflow (over); `auto`: in auto mode from the start. */
+		onstart: (auto: boolean) => Promise<unknown>;
 		onnext: (overruled: boolean) => Promise<unknown>;
 		oncheck: () => Promise<unknown>;
 		onstop: () => Promise<unknown>;
+		/** Turns auto mode on or off: moving on, and sending failures back, by itself. */
+		onauto: (on: boolean) => Promise<unknown>;
+		/** A person approves the current step: its human gate (an `approved` check). */
+		onapprove: () => Promise<unknown>;
 		/** Brings a command's terminal to the front. */
 		onopen: (step: number, check: number) => void;
 		/** What went wrong with the last thing asked. */
@@ -63,15 +72,15 @@
 		}
 	}
 
-	const marks: Record<CheckState, { icon: string; label: string }> = {
-		passed: { icon: 'icon-[lucide--circle-check] text-ok', label: 'Passed' },
-		failed: { icon: 'icon-[lucide--circle-x] text-danger', label: 'Failed' },
-		running: {
-			icon: 'icon-[lucide--circle-dot] text-accent-ink motion-safe:animate-pulse',
-			label: 'Running'
-		},
-		waiting: { icon: 'icon-[lucide--hourglass] text-muted', label: 'Waiting' },
-		unknown: { icon: 'icon-[lucide--circle-dashed] text-muted', label: 'Not checked yet' }
+	/** How a check stands, as a passive icon; one that runs is a `Ring`, with its light. */
+	const marks: Record<
+		Exclude<CheckState, 'running'>,
+		{ icon: string; tone: 'ok' | 'danger' | 'neutral'; label: string }
+	> = {
+		passed: { icon: 'icon-[lucide--circle-check]', tone: 'ok', label: 'Passed' },
+		failed: { icon: 'icon-[lucide--circle-x]', tone: 'danger', label: 'Failed' },
+		waiting: { icon: 'icon-[lucide--hourglass]', tone: 'neutral', label: 'Waiting' },
+		unknown: { icon: 'icon-[lucide--circle-dashed]', tone: 'neutral', label: 'Not checked yet' }
 	};
 
 	const checkName = (check: WorkflowCheck) =>
@@ -87,6 +96,11 @@
 		return 'passed';
 	}
 
+	/** Whether the workflow is to start in auto mode, while it isn't running. */
+	let startAuto = $state(false);
+	const running = $derived(!!workflow && !done);
+	const auto = $derived(running ? !!workflow?.auto : startAuto);
+
 	/** The steps opened to show their prompt and checks. */
 	let opened = $state<number[]>([]);
 	const toggle = (index: number) =>
@@ -96,21 +110,27 @@
 </script>
 
 {#snippet mark(state: CheckState)}
-	<span
-		role="img"
-		aria-label={marks[state].label}
-		title={marks[state].label}
-		class={['size-4 shrink-0', marks[state].icon]}
-	></span>
+	{#if state === 'running'}
+		<span class="grid size-6 shrink-0 place-items-center" title="Running">
+			<Ring label="Running" parts={[{ size: 1, tone: 'accent' }]} />
+		</span>
+	{:else}
+		<StatusIcon tone={marks[state].tone} label={marks[state].label}>
+			<span class={['size-4', marks[state].icon]}></span>
+		</StatusIcon>
+	{/if}
 {/snippet}
 
 {#snippet checkRow(check: WorkflowCheck, step: number, index: number)}
-	{@const state = step === current ? states[index] : null}
+	<!-- the current step's checks as they stand; those of a step left behind as they stood then -->
+	{@const state = step === current ? states[index] : (workflow?.outcomes[step]?.[index] ?? null)}
 	{@const output = state === 'failed' ? workflow?.results[resultKey(step, index)]?.output : null}
 	{@const terminal = 'run' in check && hasOutput(step, index)}
 	{#snippet name()}
 		{#if state}{@render mark(state)}{:else}
-			<span aria-hidden="true" class="icon-[lucide--circle] size-4 shrink-0 text-muted"></span>
+			<span aria-hidden="true" class="grid size-6 shrink-0 place-items-center text-muted">
+				<span class="icon-[lucide--circle] size-4"></span>
+			</span>
 		{/if}
 		<span
 			title={'run' in check ? check.run : undefined}
@@ -129,7 +149,7 @@
 				<Disclosure summaryClass="cursor-pointer py-1 pr-1 hover:bg-hover">
 					{#snippet heading()}{@render name()}{/snippet}
 					<pre
-						class="scroller mt-1 mb-2 ml-6 max-h-60 rounded-control bg-sunken px-3 py-2 code-dense whitespace-pre-wrap text-prose">{output}</pre>
+						class="scroller mt-1 mb-2 ml-8 max-h-60 rounded-control bg-sunken px-3 py-2 code-dense whitespace-pre-wrap text-prose">{output}</pre>
 				</Disclosure>
 			{:else}
 				<div class="flex items-center gap-2 py-1 pr-1">{@render name()}</div>
@@ -153,8 +173,7 @@
 		<span class="icon-[lucide--list-checks] size-4 shrink-0"></span>
 		<span class="min-w-0 flex-1 truncate">
 			{#if !workflow}
-				The repository’s workflow, {steps.length}
-				{steps.length === 1 ? 'step' : 'steps'}
+				{steps.length} {steps.length === 1 ? 'step' : 'steps'}
 			{:else if done}
 				Done
 			{:else}
@@ -162,6 +181,18 @@
 			{/if}
 		</span>
 		<div class="tools">
+			<!-- auto mode: of the running workflow, or (before it starts) the one about to start -->
+			<Button
+				variant="ghost"
+				size="sm"
+				icon="icon-[lucide--fast-forward]"
+				label={auto
+					? 'Auto mode: moves on once the checks pass (click to turn off)'
+					: 'Auto mode: move on once the checks pass, and send failures back'}
+				aria-pressed={auto}
+				busy={pending === 'auto'}
+				onclick={() => (running ? act('auto', () => onauto(!auto)) : (startAuto = !startAuto))}
+			/>
 			{#if !workflow}
 				<Button
 					variant="primary"
@@ -169,7 +200,7 @@
 					icon="icon-[lucide--play]"
 					label="Start the workflow"
 					busy={pending === 'start'}
-					onclick={() => act('start', onstart)}
+					onclick={() => act('start', () => onstart(startAuto))}
 				/>
 			{:else if done}
 				<Button
@@ -178,7 +209,7 @@
 					icon="icon-[lucide--rotate-ccw]"
 					label="Start over"
 					busy={pending === 'start'}
-					onclick={() => act('start', onstart)}
+					onclick={() => act('start', () => onstart(startAuto))}
 				/>
 			{:else}
 				<Button
@@ -218,6 +249,9 @@
 
 	<div class="scroller px-2 pb-2">
 		{#if problem}<div class="px-1.5 pb-2"><Notice>{problem}</Notice></div>{/if}
+		{#if workflow?.autoStopped && !workflow.auto && !done}
+			<div class="px-1.5 pb-2"><Notice>Auto mode is off: {workflow.autoStopped}</Notice></div>
+		{/if}
 		<ol class="space-y-px">
 			{#each steps as step, index (index)}
 				{@const isDone = !!workflow && index < current}
@@ -225,7 +259,12 @@
 				{@const overruled = workflow?.overruled.includes(index)}
 				{@const open = opened.includes(index)}
 				{@const summary = isCurrent ? overall(states) : null}
-				<li>
+				<!-- a human gate waiting for the person: approving it is right there, in its row -->
+				{@const gate =
+					isCurrent &&
+					step.checks.some((check) => 'builtin' in check && check.builtin === 'approved') &&
+					!workflow?.approved.includes(index)}
+				<li class="relative">
 					<button
 						type="button"
 						aria-expanded={open}
@@ -233,22 +272,22 @@
 						class={['item h-8 w-full px-2 text-left', isCurrent && 'item-active']}
 					>
 						{#if isDone}
-							<span
-								role="img"
-								aria-label={overruled ? 'Passed over failing checks' : 'Done'}
-								title={overruled ? 'Passed over failing checks' : 'Done'}
-								class={[
-									'size-4 shrink-0',
-									overruled
-										? 'icon-[lucide--circle-alert] text-warning'
-										: 'icon-[lucide--circle-check] text-ok'
-								]}
-							></span>
+							<StatusIcon
+								tone={overruled ? 'neutral' : 'ok'}
+								label={overruled ? 'Passed over failing checks' : 'Done'}
+							>
+								<span
+									class={[
+										'size-4',
+										overruled ? 'icon-[lucide--circle-alert]' : 'icon-[lucide--circle-check]'
+									]}
+								></span>
+							</StatusIcon>
 						{:else}
 							<span
 								aria-hidden="true"
 								class={[
-									'w-4 shrink-0 text-center text-xs font-semibold tabular-nums',
+									'w-6 shrink-0 text-center text-xs font-semibold tabular-nums',
 									isCurrent ? 'text-accent-ink' : 'text-muted'
 								]}
 							>
@@ -258,12 +297,14 @@
 						<span
 							class={[
 								'min-w-0 flex-1 truncate',
+								// room for the Approve dot that lies over the row's end
+								gate && 'pr-8',
 								isCurrent ? 'font-semibold text-ink' : isDone ? 'text-muted' : 'text-ink'
 							]}
 						>
 							{step.title}
 						</span>
-						{#if summary}{@render mark(summary)}{/if}
+						{#if summary && !gate}{@render mark(summary)}{/if}
 						<span
 							aria-hidden="true"
 							class={[
@@ -272,9 +313,33 @@
 							]}
 						></span>
 					</button>
+					{#if gate}
+						<!-- an action waiting for the person: a gold dot, worded on hover or focus (as Answer is) -->
+						<button
+							type="button"
+							title="Let the workflow go on past this step"
+							disabled={pending === 'approve'}
+							onclick={() => act('approve', onapprove)}
+							class="absolute top-1 right-8 indicator-action tone-accent hover:bg-current/20"
+						>
+							<span class="icon-[lucide--check] size-4 shrink-0"></span>Approve
+						</button>
+					{/if}
 					{#if open}
-						<div class="space-y-2 pt-1 pr-1 pb-3 pl-8">
-							<p class="text-xs whitespace-pre-wrap text-muted">{step.prompt}</p>
+						<div class="space-y-2 pt-1 pr-1 pb-3 pl-10">
+							<!-- what the agent is asked, and what the person is told (never sent to the agent) -->
+							{#if step.prompt}
+								<p class="text-xs whitespace-pre-wrap text-muted">{step.prompt}</p>
+							{/if}
+							{#if step.message}
+								<p class="flex gap-1.5 text-xs whitespace-pre-wrap text-muted">
+									<span
+										class="mt-0.5 icon-[lucide--user] size-3.5 shrink-0"
+										title="For you, not the agent"
+									></span>
+									<span class="min-w-0">{step.message}</span>
+								</p>
+							{/if}
 							{#if step.checks.length}
 								<ul>
 									{#each step.checks as check, at (at)}{@render checkRow(check, index, at)}{/each}

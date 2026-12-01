@@ -245,6 +245,19 @@
 		previousOffset = offset;
 	}
 
+	// Something new said in the conversation, by anyone (the workflow in auto mode, an agent
+	// above): it comes into view, as the person's own words do (`toLatest` on sending).
+	let said = -1;
+	$effect(() => {
+		const count = blocks.filter(
+			(block) => block.kind === 'user' || block.kind === 'workflow'
+		).length;
+		untrack(() => {
+			if (said >= 0 && count > said) void tick().then(toLatest);
+			said = count;
+		});
+	});
+
 	$effect(() => {
 		void rows;
 		// Wait for Virtua to receive the new rows before asking for the last one.
@@ -535,6 +548,20 @@
 								</span>
 								<span class="h-px flex-1 bg-line"></span>
 							</p>
+						{:else if block.kind === 'workflow'}
+							<!-- what the workflow's step tells the person (FDR-022): theirs, not the agent's -->
+							<section
+								aria-label="From the workflow: {block.title}"
+								class="space-y-1.5 rounded-card tone-accent px-4 py-3"
+							>
+								<p class="flex items-center gap-1.5 text-xs font-semibold">
+									<span aria-hidden="true" class="icon-[lucide--list-checks] size-3.5"></span>
+									{block.title}
+								</p>
+								<div class="text-ink">
+									<Markdown preserveLineBreaks text={block.text} {pictures} />
+								</div>
+							</section>
 						{:else}
 							{@const lastText = block.parts.findLastIndex((part) => part.kind === 'text')}
 							{@const live = running && !block.changes && row.index === transcriptBlocks.length - 1}

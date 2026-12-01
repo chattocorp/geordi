@@ -49,6 +49,7 @@
 		JOB_TERMINAL,
 		SCRIPTS,
 		checkJob,
+		checkOfJob,
 		dependentsOf,
 		startOrder,
 		type PortConflict,
@@ -98,7 +99,9 @@
 		startWorkflow,
 		advanceWorkflow,
 		checkWorkflow,
-		stopWorkflow
+		stopWorkflow,
+		setWorkflowAuto,
+		approveWorkflowStep
 	} from '../../../routes/workspaces.remote';
 	import { addedNoteCount } from '#lib/release-notes.ts';
 	import { pullActionPending, runPullAction, reviewProblems } from './review.svelte.ts';
@@ -116,7 +119,6 @@
 	import Changeset from './Changeset.svelte';
 	import Scratchpad from './Scratchpad.svelte';
 	import WorkflowPane from './WorkflowPane.svelte';
-	import { checkStates } from '#lib/workflow.ts';
 	import Conversation from './Conversation.svelte';
 	import { foreground } from '#lib/foreground.svelte.ts';
 	import SourceWindow from './SourceWindow.svelte';
@@ -362,18 +364,6 @@
 	const hasWorkflow = $derived(
 		!workspace.archivedAt && (!!workspace.workflow || !!config?.workflow?.length)
 	);
-	const workflowStates = $derived(
-		workspace.workflow
-			? checkStates(
-					workspace.workflow,
-					workspace.workflow.step,
-					(job) =>
-						workspace.terminals.includes(JOB_TERMINAL + job) &&
-						!(JOB_TERMINAL + job in workspace.finished),
-					checked ?? null
-				)
-			: []
-	);
 	let workflowProblem = $state<string | null>(null);
 	async function workflowAction(action: () => Promise<unknown>) {
 		workflowProblem = null;
@@ -384,13 +374,14 @@
 		}
 	}
 	/** Starts the repository's workflow, once the person has agreed to its commands. */
-	function startTheWorkflow() {
-		const commands = (config?.workflow ?? []).flatMap((step) =>
+	function startTheWorkflow(auto: boolean) {
+		const commands = (config?.workflow ?? []).flatMap((step, at) =>
 			step.checks.flatMap((check, index) =>
 				'run' in check
 					? [
 							{
-								name: `check-${index}`,
+								// one name per check in the whole workflow: the dialog lists them by it
+								name: checkJob(at, index),
 								label: check.name ?? `Check: ${step.title}`,
 								command: check.run,
 								approved: !!check.approved
@@ -405,7 +396,10 @@
 		// what is agreed to already starts at once, and the button waits for it; otherwise
 		// the person is asked first, and the workflow starts once they agree
 		let started: Promise<unknown> = Promise.resolve();
-		agreedTo(unique, () => (started = workflowAction(() => startWorkflow(id))));
+		agreedTo(
+			unique,
+			() => (started = workflowAction(() => startWorkflow({ workspaceId: id, auto })))
+		);
 		return started;
 	}
 	const jobOf = (terminal?: string) =>
@@ -434,7 +428,13 @@
 		if (workspace.startingJobs.includes(job) || openingLinks.has(job)) return 'starting';
 		return isUp(job) ? 'running' : 'stopped';
 	}
-	const labelOf = (task: string) => tasks.find((other) => other.name === task)?.label ?? task;
+	/** What a job is called: its task's label, or for a workflow's check, the check's name. */
+	function labelOf(job: string) {
+		const at = checkOfJob(job);
+		const check = at && workspace.workflow?.steps[at.step]?.checks[at.check];
+		if (check && 'run' in check) return check.name ?? check.run;
+		return tasks.find((other) => other.name === job)?.label ?? job;
+	}
 
 	// The commands are in a file the agent can write, and run as the user, outside any
 	// sandbox the agent is in. So they are shown, and agreed to, before they first run: once
@@ -1131,6 +1131,8 @@
 			outputs: workspace.terminals
 				.filter(isRunTerminal)
 				.map((terminal) => jobOf(terminal)!)
+				// a workflow's checks are the workflow's to show, not tasks
+				.filter((job) => !checkOfJob(job))
 				.map((name) => ({ name, label: labelOf(name) })),
 			windows: (
 				[
@@ -1405,7 +1407,7 @@
 			<WorkflowPane
 				steps={workspace.workflow?.steps ?? config?.workflow ?? []}
 				workflow={workspace.workflow}
-				states={workflowStates}
+				states={workspace.workflow?.states ?? []}
 				hasOutput={(step, check) =>
 					workspace.terminals.includes(JOB_TERMINAL + checkJob(step, check))}
 				onstart={startTheWorkflow}
@@ -1415,6 +1417,11 @@
 					)}
 				oncheck={() => workflowAction(() => checkWorkflow(id))}
 				onstop={() => workflowAction(() => stopWorkflow(id))}
+				onauto={(on) => workflowAction(() => setWorkflowAuto({ workspaceId: id, on }))}
+				onapprove={() =>
+					workflowAction(() =>
+						approveWorkflowStep({ workspaceId: id, from: workspace.workflow!.step })
+					)}
 				onopen={(step, check) => show(checkJob(step, check))}
 				problem={workflowProblem}
 			/>

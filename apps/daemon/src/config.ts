@@ -134,14 +134,23 @@ function parseWorkflow(value: unknown): WorkflowStep[] {
 	return (value as unknown[]).map((step, index) => {
 		const where = `workflow[${index}]`;
 		if (!isTable(step)) fail(`${where} must have a title, a prompt and checks`);
-		const { title, prompt, checks = [] } = step as Record<string, unknown>;
-		if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > MAX_PROMPT)
-			fail(`${where}.prompt must be what the agent is told, as a string`);
+		const { title, prompt, message, checks = [] } = step as Record<string, unknown>;
+		const text = (value: unknown, key: string, what: string) => {
+			if (value === undefined) return undefined;
+			if (typeof value !== 'string' || !value.trim() || value.length > MAX_PROMPT)
+				fail(`${where}.${key} must be ${what}, as a string`);
+			return (value as string).trim();
+		};
+		const said = text(prompt, 'prompt', 'what the agent is told');
+		const shown = text(message, 'message', 'what the person is shown');
+		if (said === undefined && shown === undefined)
+			fail(`${where} needs a prompt (for the agent), a message (for the person), or both`);
 		if (!Array.isArray(checks) || checks.length > MAX_CHECKS)
 			fail(`${where}.checks must be a list of at most ${MAX_CHECKS} checks`);
 		return {
 			title: displayText(title, `${where}.title`),
-			prompt: (prompt as string).trim(),
+			...(said !== undefined && { prompt: said }),
+			...(shown !== undefined && { message: shown }),
 			checks: (checks as unknown[]).map((check, at): WorkflowCheck => {
 				const place = `${where}.checks[${at}]`;
 				if (typeof check === 'string') {

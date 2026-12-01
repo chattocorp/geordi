@@ -236,7 +236,7 @@ export const workspace = (id: string) => {
 				})),
 				git: watchers().state(workspace.worktreeId),
 				// the workflow it follows, as far as it has got (FDR-022)
-				workflow: workflows().of(id),
+				workflow: workflows().view(id),
 				startingJobs: jobs().starting(id),
 				terminals: terminals().running(id),
 				// the jobs among them that are over: their terminals are still there to be read

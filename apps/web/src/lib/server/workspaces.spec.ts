@@ -95,6 +95,26 @@ describe('workspaces', () => {
 		await expect(workspaces.turnBlobs(id, 1, 'a')).rejects.toThrow();
 	});
 
+	it('shows what a workflow tells the person in the conversation, and nothing else of it', () => {
+		const { store, repos, dispatch, create } = setup();
+		const id = create('Fix it');
+		store.append([
+			{ type: 'workflow.started', stream: `workspace:${id}`, data: { id, steps: [] } },
+			{
+				type: 'workflow.noted',
+				stream: `workspace:${id}`,
+				data: { id, step: 0, title: 'Review', text: 'Look at the diff.' }
+			}
+		]);
+		const replay = createWorkspaces(store, repos, dispatch);
+		expect(replay.get(id).transcript.at(-1)).toMatchObject({
+			kind: 'workflow',
+			title: 'Review',
+			text: 'Look at the diff.'
+		});
+		expect(replay.get(id).transcript.filter((item) => item.kind === 'workflow')).toHaveLength(1);
+	});
+
 	it('replays an older worktree without assigning it a new parent directory', () => {
 		const { repo, store, repos, dispatch } = setup();
 		store.append({

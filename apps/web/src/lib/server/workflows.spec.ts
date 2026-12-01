@@ -16,7 +16,17 @@ function setup(steps = STEPS) {
 	const running = new Set<string>();
 	const closed: string[] = [];
 	const scrollback = new Map<string, string>();
-	const workflows = createWorkflows(store, {
+	/** What the agent was told of its workflow as each prompt went out. */
+	const briefs: unknown[] = [];
+	let held = false;
+	/** How the work stands, and whether the agent is done: as the forge knows it. */
+	const work = {
+		changes: { uncommitted: 0, unpushed: 0, landed: false, branch: 'b', files: [] } as Changes,
+		upstream: { pull: null } as Pick<Upstream, 'pull'> | undefined,
+		settled: true,
+		idle: true
+	};
+	const workflows: ReturnType<typeof createWorkflows> = createWorkflows(store, {
 		terminals: {
 			start: (at) => {
 				started.push(at.terminal);
@@ -26,7 +36,16 @@ function setup(steps = STEPS) {
 			close: (at) => closed.push(at.terminal)
 		},
 		scrollback: async (id) => ({ data: scrollback.get(id) ?? '' }),
-		send: (_id, text) => said.push(text),
+		send: (id, text) => {
+			said.push(text);
+			briefs.push(workflows.brief(id));
+			work.idle = false; // the agent is at work on it
+		},
+		standing: () => work,
+		idle: () => work.idle,
+		ready: () => {
+			if (held) throw Object.assign(new Error('This workspace is being archived'), { status: 409 });
+		},
 		config: async () => steps
 	});
 	/** A command ended in its terminal, as the daemon says. */
@@ -34,7 +53,23 @@ function setup(steps = STEPS) {
 		running.delete(`ws:${terminal}`);
 		return workflows.ended(`ws:${terminal}`, status);
 	};
-	return { store, workflows, said, started, closed, scrollback, end };
+	return {
+		store,
+		workflows,
+		said,
+		briefs,
+		started,
+		closed,
+		scrollback,
+		end,
+		work,
+		/** The agent's turn ended, as the forge heard it. */
+		turnEnds: () => {
+			work.idle = true;
+			workflows.turnEnded('ws');
+		},
+		hold: () => (held = true)
+	};
 }
 
 describe('workflows', () => {
@@ -43,7 +78,13 @@ describe('workflows', () => {
 		await workflows.start('ws');
 		expect(said).toEqual(['Build it.']);
 		expect(workflows.of('ws')).toMatchObject({ step: 0, steps: STEPS });
-		expect(workflows.brief('ws')).toEqual({ step: 1, steps: 2, title: 'Build', checked: true });
+		expect(workflows.brief('ws')).toEqual({
+			step: 1,
+			steps: 2,
+			title: 'Build',
+			checked: true,
+			auto: false
+		});
 
 		workflows.advance('ws', 0, true);
 		expect(said).toEqual(['Build it.', 'Ship it.']);
@@ -63,8 +104,6 @@ describe('workflows', () => {
 		await workflows.start('ws');
 		workflows.turnEnded('ws');
 		expect(started).toEqual(['run-workflow.0.0']);
-		// not again while it is still at it
-		workflows.turnEnded('ws');
 		expect(started).toHaveLength(1);
 
 		scrollback.set('ws:run-workflow.0.0', '\x1b[31mFAIL\x1b[0m one test\r\n');
@@ -80,6 +119,39 @@ describe('workflows', () => {
 		await end('run-workflow.0.0', 0);
 		expect(workflows.of('ws')?.results['0.0']).toMatchObject({ run: 2, status: 0 });
 		expect(workflows.of('ws')?.results['0.0'].output).toBeUndefined();
+	});
+
+	it('tells the agent the step its prompt is for, also when starting over', async () => {
+		const { workflows, briefs } = setup();
+		await workflows.start('ws');
+		workflows.advance('ws', 0, false);
+		await workflows.start('ws');
+		expect(briefs.map((brief) => (brief as { step: number }).step)).toEqual([1, 2, 1]);
+	});
+
+	it('moves on only where the agent can be given the next step', async () => {
+		const { workflows, said, hold } = setup();
+		await workflows.start('ws');
+		hold();
+		expect(() => workflows.advance('ws', 0, false)).toThrow(/archived/);
+		expect(workflows.of('ws')?.step).toBe(0);
+		expect(said).toHaveLength(1);
+		await expect(workflows.start('ws')).rejects.toThrow(/archived/);
+	});
+
+	it('runs the checks again once a run that was still going when the turn ended is over', async () => {
+		const { workflows, started, end } = setup();
+		await workflows.start('ws');
+		workflows.check('ws'); // asked for in the middle of a turn
+		workflows.turnEnded('ws'); // the turn ends while it still runs
+		expect(started).toHaveLength(1);
+		await end('run-workflow.0.0', 1);
+		// what it said was of the code from before: it runs again, for the turn's end
+		expect(started).toHaveLength(2);
+		expect(workflows.of('ws')?.run).toBe(2);
+		await end('run-workflow.0.0', 0);
+		expect(started).toHaveLength(2);
+		expect(workflows.of('ws')?.results['0.0']).toMatchObject({ run: 2, status: 0 });
 	});
 
 	it('ignores what ended for a step it has left, and what is no check', async () => {
@@ -125,9 +197,158 @@ describe('workflows', () => {
 			terminals: { start() {}, isRunning: () => false, close() {} },
 			scrollback: async () => null,
 			send() {},
+			ready() {},
+			standing: () => null,
+			idle: () => false,
 			config: async () => []
 		});
 		expect(again.of('ws')).toEqual(workflows.of('ws'));
+	});
+});
+
+describe('auto mode', () => {
+	it('moves on once the step’s checks pass, and finishes once the work is merged', async () => {
+		const { workflows, said, turnEnds, end, work } = setup();
+		await workflows.start('ws');
+		workflows.setAuto('ws', true); // while the agent works: nothing yet
+		expect(said).toEqual(['Build it.']);
+		turnEnds();
+		await end('run-workflow.0.0', 0);
+		expect(said).toEqual(['Build it.', 'Ship it.']);
+		expect(workflows.of('ws')).toMatchObject({ step: 1, overruled: [] });
+		// how the step it left stood: shown with it from now on
+		expect(workflows.of('ws')?.outcomes).toEqual({ 0: ['passed', 'passed'] });
+		expect(workflows.brief('ws')).toMatchObject({ step: 2, auto: true });
+
+		// merged is for CI and a review to bring about: it waits for them
+		work.upstream = { pull: { state: 'open' } as NonNullable<Upstream['pull']> };
+		turnEnds();
+		expect(workflows.of('ws')?.step).toBe(1);
+		work.upstream = { pull: { state: 'merged' } as NonNullable<Upstream['pull']> };
+		workflows.standingsChanged();
+		expect(workflows.of('ws')?.step).toBe(2);
+		expect(said).toHaveLength(2);
+	});
+
+	it('sends the agent what failed, and gives up after a few tries', async () => {
+		const { workflows, said, turnEnds, end, scrollback, work } = setup();
+		await workflows.start('ws');
+		workflows.setAuto('ws', true);
+		work.changes = { ...work.changes, uncommitted: 1 };
+		scrollback.set('ws:run-workflow.0.0', 'FAIL one test\r\n');
+		for (let attempt = 1; attempt <= 3; attempt++) {
+			turnEnds();
+			await end('run-workflow.0.0', 1);
+			expect(said).toHaveLength(1 + attempt);
+		}
+		expect(said[1]).toContain('`pnpm test` failed.');
+		expect(said[1]).toContain('FAIL one test');
+		expect(said[1]).toContain('- Nothing uncommitted: not yet.');
+		turnEnds();
+		await end('run-workflow.0.0', 1);
+		expect(said).toHaveLength(4);
+		expect(workflows.of('ws')).toMatchObject({ auto: false, step: 0 });
+		expect(workflows.of('ws')?.autoStopped).toMatch(/still failed after 3 tries/);
+		// turned on again, it tries afresh
+		workflows.setAuto('ws', true);
+		expect(workflows.of('ws')).toMatchObject({ auto: true, retries: 0 });
+		expect(workflows.of('ws')?.autoStopped).toBeUndefined();
+	});
+
+	it('waits for a look at how the work stands that is under way, and for the agent', async () => {
+		const { workflows, said, turnEnds, work } = setup([
+			{ title: 'Push', prompt: 'Push it.', checks: [{ builtin: 'pushed' }] },
+			{ title: 'Done', prompt: 'Rest.', checks: [] }
+		]);
+		await workflows.start('ws');
+		workflows.setAuto('ws', true);
+		work.settled = false;
+		turnEnds();
+		expect(said).toEqual(['Push it.']);
+		work.settled = true;
+		work.idle = false; // someone said something meanwhile
+		workflows.standingsChanged();
+		expect(said).toEqual(['Push it.']);
+		work.idle = true;
+		workflows.standingsChanged();
+		expect(said).toEqual(['Push it.', 'Rest.']);
+	});
+
+	it('waits at a human gate until a person approves it', async () => {
+		const { workflows, said, turnEnds } = setup([
+			{ title: 'Review', prompt: 'Summarise it.', checks: [{ builtin: 'approved' }] },
+			{ title: 'Ship', prompt: 'Ship it.', checks: [] }
+		]);
+		await workflows.start('ws', null, true);
+		turnEnds();
+		expect(workflows.view('ws')?.states).toEqual(['waiting']);
+		expect(said).toEqual(['Summarise it.']);
+		workflows.approve('ws', 0);
+		expect(said).toEqual(['Summarise it.', 'Ship it.']);
+		expect(workflows.of('ws')?.outcomes).toEqual({ 0: ['passed'] });
+		// a step without a gate has nothing to approve
+		let refused: unknown;
+		try {
+			workflows.approve('ws', 1);
+		} catch (cause) {
+			refused = cause;
+		}
+		expect(refused).toMatchObject({ status: 409 });
+	});
+
+	it('tells the person a step’s message once the agent has done its part, never the agent', async () => {
+		const { workflows, said, turnEnds, store } = setup([
+			{
+				title: 'Review',
+				prompt: 'Summarise it.',
+				message: 'Look at the diff.',
+				checks: [{ builtin: 'approved' }]
+			},
+			{ title: 'Ship', prompt: 'Ship it.', checks: [] }
+		]);
+		const notes = () => store.readStream('workspace:ws').filter((e) => e.type === 'workflow.noted');
+		await workflows.start('ws', null, true);
+		expect(notes()).toHaveLength(0);
+		turnEnds();
+		turnEnds(); // once only
+		expect(notes().map((e) => e.data)).toEqual([
+			{ id: 'ws', step: 0, title: 'Review', text: 'Look at the diff.' }
+		]);
+		expect(said).toEqual(['Summarise it.']);
+	});
+
+	it('shows a step without a prompt its message at once, and sends the agent nothing', async () => {
+		const { workflows, said, turnEnds, store } = setup([
+			{ title: 'Build', prompt: 'Build it.', checks: [] },
+			{ title: 'Review', message: 'Look at it.', checks: [{ builtin: 'approved' }] },
+			{ title: 'Ship', prompt: 'Ship it.', checks: [] }
+		]);
+		await workflows.start('ws', null, true);
+		turnEnds();
+		expect(workflows.of('ws')?.step).toBe(1);
+		expect(said).toEqual(['Build it.']);
+		expect(store.readStream('workspace:ws').some((e) => e.type === 'workflow.noted')).toBe(true);
+		workflows.approve('ws', 1);
+		expect(said).toEqual(['Build it.', 'Ship it.']);
+	});
+
+	it('can be on from the start: the agent is told so with its first prompt', async () => {
+		const { workflows, briefs } = setup();
+		await workflows.start('ws', null, true);
+		expect(workflows.of('ws')?.auto).toBe(true);
+		expect(briefs[0]).toMatchObject({ step: 1, auto: true });
+	});
+
+	it('runs the step’s commands afresh when turned on while the agent is done', async () => {
+		const { workflows, started, turnEnds, end, said } = setup();
+		await workflows.start('ws');
+		turnEnds();
+		await end('run-workflow.0.0', 1);
+		expect(started).toHaveLength(1);
+		workflows.setAuto('ws', true);
+		expect(started).toHaveLength(2);
+		await end('run-workflow.0.0', 0);
+		expect(said).toEqual(['Build it.', 'Ship it.']);
 	});
 });
 
@@ -158,7 +379,12 @@ describe('how checks stand', () => {
 				step: 0,
 				run: 0,
 				results: {},
-				overruled: []
+				overruled: [],
+				outcomes: {},
+				approved: [],
+				noted: [],
+				auto: false,
+				retries: 0
 			},
 			0,
 			() => false,
@@ -194,7 +420,18 @@ describe('how checks stand', () => {
 	});
 
 	it('shows a command running while its terminal is', () => {
-		const workflow = { steps: STEPS, step: 0, run: 1, results: {}, overruled: [] };
+		const workflow = {
+			steps: STEPS,
+			step: 0,
+			run: 1,
+			results: {},
+			overruled: [],
+			outcomes: {},
+			approved: [],
+			noted: [],
+			auto: false,
+			retries: 0
+		};
 		expect(checkStates(workflow, 0, (job) => job === 'workflow.0.0', null)).toEqual([
 			'running',
 			'unknown'

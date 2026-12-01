@@ -379,7 +379,9 @@ export const BUILTIN_CHECKS = {
 	'pr-open': 'A pull request is open',
 	'checks-green': 'The pull request’s checks pass',
 	mergeable: 'The pull request can be merged',
-	merged: 'Merged'
+	merged: 'Merged',
+	/** A human gate: the step waits for a person to approve it in the Workflow tab. */
+	approved: 'A person approved it'
 } as const;
 export type BuiltinCheck = keyof typeof BUILTIN_CHECKS;
 
@@ -390,8 +392,17 @@ export type BuiltinCheck = keyof typeof BUILTIN_CHECKS;
  */
 export type WorkflowCheck = { builtin: BuiltinCheck } | { run: string; name?: string };
 
-/** A step of a workflow (FDR-022): what the agent is asked, and how to tell it is done. */
-export type WorkflowStep<C = WorkflowCheck> = { title: string; prompt: string; checks: C[] };
+/**
+ * A step of a workflow (FDR-022): what the agent is asked (`prompt`), what the person is told
+ * in the conversation and the agent is not (`message`: for a review, say), and how to tell
+ * the step is done. It has a prompt, a message, or both.
+ */
+export type WorkflowStep<C = WorkflowCheck> = {
+	title: string;
+	prompt?: string;
+	message?: string;
+	checks: C[];
+};
 
 /** How a check stands: `waiting` for something that isn't the agent's to do (CI, a review). */
 export type CheckState = 'passed' | 'failed' | 'waiting' | 'running' | 'unknown';
@@ -405,6 +416,8 @@ export function builtinState(
 	changes: Pick<Changes, 'uncommitted' | 'unpushed' | 'landed'> | null,
 	upstream: Pick<Upstream, 'pull'> | null | undefined
 ): CheckState {
+	// a person's approval is the workflow's to know (see `checkStates` in the forge)
+	if (check === 'approved') return 'waiting';
 	if (!changes) return 'unknown';
 	const pull = upstream?.pull ?? null;
 	const merged = pull?.state === 'merged' || changes.landed;
@@ -466,15 +479,15 @@ export const CONFIG_SETTINGS = {
 			'sections:\n  - path: apps/web\n    title: Web app\n    icon: apps/web/static/logo.svg\n  - path: apps/api\n    title: API\n  - path: docs\n    title: Documentation'
 	},
 	workflow: {
-		does: `How work in the repository is done, as a list of steps (at most 30) that a person can start a workspace on and lead its agent through. Each step has a \`title\` (1–100 characters), a \`prompt\` (what the agent is told when the step begins) and \`checks\`, which say when it is complete. A check is a command (\`run: pnpm test\`), which passes when it exits with 0 and may have a \`name\` to be shown by instead (1–100 characters), or one of the built-ins, by name: ${Object.entries(
+		does: `How work in the repository is done, as a list of steps (at most 30) that a person can start a workspace on and lead its agent through. Each step has a \`title\` (1–100 characters), a \`prompt\` (what the agent is told when the step begins), a \`message\` (Markdown shown to the person in the conversation, never sent to the agent: what to look at in a review, say; it shows once the agent's first turn on the step has ended, or at once in a step without a prompt), at least one of the two, and \`checks\`, which say when it is complete. A check is a command (\`run: pnpm test\`), which passes when it exits with 0 and may have a \`name\` to be shown by instead (1–100 characters), or one of the built-ins, by name: ${Object.entries(
 			BUILTIN_CHECKS
 		)
 			.map(([name, does]) => `\`${name}\` (${does.toLowerCase()})`)
 			.join(
 				', '
-			)}. A step's commands run in the workspace's directory whenever the agent's turn ends; a person has to agree to each command once per repository. Starting the workflow copies it into the workspace: changes to this file reach a workspace's workflow only when it starts over.`,
+			)}. A step's commands run in the workspace's directory whenever the agent's turn ends; a person has to agree to each command once per repository. \`approved\` makes a step a human gate: it waits, also in auto mode, until a person approves it; put it where a person should look (a review before pushing, say), since agents in auto mode are told not to ask questions. Starting the workflow copies it into the workspace: changes to this file reach a workspace's workflow only when it starts over.`,
 		example:
-			'workflow:\n  - title: Implement\n    prompt: Implement what was asked, with tests.\n    checks:\n      - run: pnpm test\n        name: Tests pass\n  - title: Open a pull request\n    prompt: Commit, push and open a pull request.\n    checks:\n      - pushed\n      - pr-open\n  - title: Get it green\n    prompt: Make the pull request’s checks pass.\n    checks:\n      - mergeable'
+			'workflow:\n  - title: Implement\n    prompt: Implement what was asked, with tests.\n    checks:\n      - run: pnpm test\n        name: Tests pass\n  - title: Open a pull request\n    prompt: Commit, push and open a pull request.\n    checks:\n      - pushed\n      - pr-open\n  - title: Get it green\n    prompt: Make the pull request’s checks pass.\n    checks:\n      - mergeable\n  - title: Review\n    message: Look at the pull request, and approve this step when it is good to go.\n    checks:\n      - approved'
 	}
 } as const;
 

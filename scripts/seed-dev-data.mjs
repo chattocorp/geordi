@@ -65,6 +65,11 @@ workflow:
     prompt: Commit your changes, with a message that says what you fixed.
     checks:
       - clean
+  - title: Review
+    prompt: Summarise what you changed, and why, for the person to review before it is pushed.
+    message: Look at the agent's summary and at the **Changes** tab, then approve this step in the Workflow tab to have it pushed.
+    checks:
+      - approved
   - title: Push
     prompt: Push the branch.
     checks:

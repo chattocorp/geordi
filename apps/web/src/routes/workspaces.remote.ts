@@ -306,7 +306,11 @@ export const approveRun = command(
 );
 
 /** Starts the repository's workflow in the workspace (FDR-022), over if it had one. */
-export const startWorkflow = command(v.string(), (workspaceId) => workflows().start(workspaceId));
+/** `auto`: in auto mode from the start. */
+export const startWorkflow = command(
+	v.object({ workspaceId: v.string(), auto: v.boolean() }),
+	({ workspaceId, auto }) => workflows().start(workspaceId, null, auto)
+);
 
 /**
  * Moves the workspace's workflow on from step `from`, as the person saw it; `overruled`:
@@ -323,6 +327,18 @@ export const advanceWorkflow = command(
 
 /** Runs the commands of the workflow's current step again. */
 export const checkWorkflow = command(v.string(), (workspaceId) => workflows().check(workspaceId));
+
+/** A person approves the workflow's current step `from`: its human gate (FDR-022). */
+export const approveWorkflowStep = command(
+	v.object({ workspaceId: v.string(), from: v.pipe(v.number(), v.integer(), v.minValue(0)) }),
+	({ workspaceId, from }) => workflows().approve(workspaceId, from)
+);
+
+/** Turns the workflow's auto mode on or off (FDR-022). */
+export const setWorkflowAuto = command(
+	v.object({ workspaceId: v.string(), on: v.boolean() }),
+	({ workspaceId, on }) => workflows().setAuto(workspaceId, on)
+);
 
 export const stopWorkflow = command(v.string(), (workspaceId) => workflows().stop(workspaceId));
 

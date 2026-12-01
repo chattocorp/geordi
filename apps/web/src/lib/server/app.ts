@@ -278,6 +278,34 @@ export const workflows = lazy(() => {
 		terminals: terminals(),
 		scrollback: (terminalId) => hub().request({ kind: 'scrollback', terminalId }),
 		send: (id, text, actor) => workspaces().send(id, text, actor),
+		standing: (id) => {
+			const known = standings().state(workspaces().summary(id).worktreeId);
+			return (
+				known && {
+					changes: known.changes,
+					// what the forge has not answered yet says nothing of a pull request
+					upstream: known.upstreamKnown ? known.upstream : undefined,
+					settled: !known.checking
+				}
+			);
+		},
+		idle: (id) => {
+			try {
+				const workspace = workspaces().summary(id);
+				return (
+					!workspace.archivedAt &&
+					workspace.status === 'idle' &&
+					workspace.lastTurn === 'completed' &&
+					workspace.queue.length === 0
+				);
+			} catch {
+				return false;
+			}
+		},
+		ready: (id) => {
+			if (workspaces().summary(id).archivedAt) error(409, 'This workspace is archived');
+			workspaces().refuseHeld(id);
+		},
 		config: async (id) => {
 			const { workflow = [], problem } = await hub().request({
 				kind: 'config',
@@ -296,6 +324,8 @@ export const workflows = lazy(() => {
 		}
 	});
 	terminals().followEnds((terminalId, status) => void domain.ended(terminalId, status));
+	// auto mode looks again when the work's standing changes: CI passing, a merge
+	standings().subscribe(() => domain.standingsChanged());
 	return domain;
 });
 
@@ -346,10 +376,14 @@ export const hub: () => ReturnType<typeof createHub> = lazy(() =>
 			limits().note(workspaces().summary(workspaceId).agent, known, at),
 		onMessage: (message) => {
 			if (message.type === 'workspace.event') {
+				const working = isWorking(message.workspaceId);
 				workspaces().record(message.workspaceId, message.event, message.cursor);
 				if (message.event.kind === 'turn.completed' || message.event.kind === 'turn.failed')
 					upstreamMayHaveChanged(message.workspaceId);
-				if (message.event.kind === 'turn.completed') workflows().turnEnded(message.workspaceId);
+				// A turn that ended here, with no other begun after it (a message that was waiting):
+				// not one reported twice, or late, nor one in a workspace that is archived.
+				if (message.event.kind === 'turn.completed' && working && !isWorking(message.workspaceId))
+					workflows().turnEnded(message.workspaceId);
 			} else if (message.type === 'terminal.output')
 				terminals().output(message.terminalId, message.data, message.offset);
 			else if (message.type === 'terminal.exit') terminals().exit(message.terminalId);
@@ -362,6 +396,16 @@ export const hub: () => ReturnType<typeof createHub> = lazy(() =>
 		}
 	})
 );
+
+/** Whether a workspace's agent is at work, as far as the forge knows. */
+function isWorking(id: string) {
+	try {
+		const workspace = workspaces().summary(id);
+		return !workspace.archivedAt && workspace.status === 'running';
+	} catch {
+		return false; // a late report of a workspace that is gone
+	}
+}
 
 /** Replay purge tombstones on reconnect, including purges made while the daemon was offline. */
 export async function releasePurgedTurnRefs() {
