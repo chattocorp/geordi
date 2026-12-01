@@ -38,8 +38,10 @@
 	let found = $state<{ repoId: string; start: string | null; branches: string[] } | null>(null);
 	let open = $state(false);
 
+	// (a value of its own: whoever passes it may pass the same one again, and often)
+	const repo = $derived(repoId);
 	function load() {
-		const id = repoId;
+		const id = repo;
 		// (a command counts what is pending: read here, that would have this run again, and again)
 		untrack(() => listBranches(id)).then(
 			(branches) => {
