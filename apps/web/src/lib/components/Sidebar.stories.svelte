@@ -804,8 +804,10 @@
 		await expect(onHeading.defaultPrevented).toBe(true);
 		await expect(await canvas.findByRole('heading', { name: 'sample-project' })).toBeVisible();
 		await waitFor(() => expect(canvas.queryByRole('group', { name: 'geordi' })).toBeNull());
-		await fireEvent.click(canvas.getByRole('button', { name: /^Zoom out to/ }));
+		// zoomed in, a lit magnifying glass beside the filters leads all the way out
+		await fireEvent.click(canvas.getByRole('button', { name: 'Show the whole outline' }));
 		await waitFor(() => expect(canvas.getByRole('group', { name: 'geordi' })).toBeVisible());
+		await expect(canvas.queryByRole('button', { name: 'Show the whole outline' })).toBeNull();
 	}}
 >
 	{@render frame(withPlainItems(nav), '/workspaces/ready')}

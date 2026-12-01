@@ -366,6 +366,17 @@
 				bind:value={() => focus.current ?? '', (value) => (focus.current = value || null)}
 			/>
 			<div class="tools">
+				<!-- zoomed in, however deep: a lit magnifying glass, which leads all the way out -->
+				{#if trail.length}
+					<Button
+						variant="ghost"
+						icon="icon-[lucide--zoom-in]"
+						label="Show the whole outline"
+						title="Zoomed in: show the whole outline again"
+						aria-pressed={true}
+						onclick={() => (zoom.current = null)}
+					/>
+				{/if}
 				<Button
 					variant="ghost"
 					icon="icon-[lucide--activity]"
