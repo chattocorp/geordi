@@ -46,6 +46,8 @@ const theme = EditorView.theme({
 	'.cm-content': { padding: '0.75rem 0.875rem', caretColor: 'var(--color-ink)' },
 	'.cm-line': { padding: '0' },
 	'.cm-placeholder': { color: 'var(--color-faint)' },
+	// what a list item starts with, as wide as its line is indented: its text wraps beside it
+	'.cm-list-prefix': { display: 'inline-block', textIndent: '0', whiteSpace: 'pre' },
 	'.cm-task': {
 		margin: '0 0.125rem 0 0',
 		verticalAlign: '-0.1em',
@@ -127,6 +129,68 @@ const tasks = ViewPlugin.fromClass(
 	}
 );
 
+/**
+ * A list item's line hangs: what wraps is indented as far as its text, not back under its
+ * mark. Letters have no common width here, so the item's start (its indentation, mark and
+ * checkbox) gets a width of its own, and the line is indented by the same.
+ */
+function hangingLists(view: EditorView): DecorationSet {
+	const found: Range<Decoration>[] = [];
+	const { state } = view;
+	for (const { from, to } of view.visibleRanges)
+		syntaxTree(state).iterate({
+			from,
+			to,
+			enter(node) {
+				if (node.name !== 'ListItem') return;
+				const mark = node.node.getChild('ListMark');
+				if (!mark) return;
+				const line = state.doc.lineAt(mark.from);
+				const indent = state.sliceDoc(line.from, mark.from);
+				// only a list at the line's start: not one in a quote, say
+				if (indent.trim()) return;
+				const task = node.node.getChild('Task')?.getChild('TaskMarker');
+				let end = task && task.from < line.to ? task.to : mark.to;
+				if (state.sliceDoc(end, end + 1) === ' ') end++;
+				const signs = mark.to - mark.from;
+				// in em: half for each column of indentation, a bullet or a number with its
+				// full stop, and the checkbox
+				const width =
+					indent.replaceAll('\t', '    ').length * 0.5 +
+					(signs === 1 ? 0.65 : signs * 0.55 + 0.2) +
+					(task ? 1.2 : 0);
+				found.push(
+					Decoration.line({
+						attributes: { style: `padding-left: ${width}em; text-indent: -${width}em` }
+					}).range(line.from),
+					Decoration.mark({
+						class: 'cm-list-prefix',
+						attributes: { style: `width: ${width}em` }
+					}).range(line.from, end)
+				);
+			}
+		});
+	return Decoration.set(found, true);
+}
+
+const hanging = ViewPlugin.fromClass(
+	class {
+		decorations: DecorationSet;
+		constructor(view: EditorView) {
+			this.decorations = hangingLists(view);
+		}
+		update(update: ViewUpdate) {
+			if (
+				update.docChanged ||
+				update.viewportChanged ||
+				syntaxTree(update.startState) !== syntaxTree(update.state)
+			)
+				this.decorations = hangingLists(update.view);
+		}
+	},
+	{ decorations: (plugin) => plugin.decorations }
+);
+
 export type MarkdownEditorOptions = {
 	value: string;
 	/** What it is, for those who cannot see it. */
@@ -158,6 +222,7 @@ export function createMarkdownEditor(parent: HTMLElement, options: MarkdownEdito
 				keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
 				syntaxHighlighting(styles),
 				tasks,
+				hanging,
 				theme,
 				EditorView.lineWrapping,
 				EditorView.contentAttributes.of({ 'aria-label': options.label }),

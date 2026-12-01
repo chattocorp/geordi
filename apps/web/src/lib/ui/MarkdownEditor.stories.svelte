@@ -10,13 +10,14 @@
 Things to **check** once the branch is green, and what I *still* want to ask.
 
 - [x] Read the diff
-- [ ] Try it in the dev app
+- [ ] Try it in the dev app, in both colour modes, and with a line long enough to wrap
+  - A nested one, which also has rather a lot to say for itself, more than fits
 - [ ] Write the release note
 
 ## Ideas
 
 1. Let agents read this
-2. A shortcut to jump here
+2. A shortcut to jump here, and to come back from, wherever the caret was before
 
 > Nothing here is sent anywhere.
 

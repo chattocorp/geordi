@@ -12,6 +12,7 @@ Every workspace has a scratchpad: a page of Markdown beside the conversation, fo
 
 - The Scratchpad is the first tab beside the conversation, before Changes, and the one that shows in a new workspace. It cannot be closed; like the others it can be dragged to another area, and is found in the command palette.
 - It is a Markdown editor. The text shows as it is typed, styled by what it means: headings and bold in a heavier weight, the marks Markdown is written with (`#`, `-`, `*`, backticks) faint, code in the code typeface, links in the accent's ink. Sizes do not change.
+- A list item that is longer than a line wraps beside its mark, not back under it, at every depth.
 - Enter carries a list on, and Backspace takes its mark away again. A task's `[ ]` shows as a checkbox, and a click ticks it.
 - What is typed is written to the file shortly after the last key, when the editor is left, and when the page is. The file is made with the first thing written.
 - When the file changes on disk, the editor shows it within a moment, in every window that has the workspace open. Agents are told of the file and what it is for (`instructions.ts`).
