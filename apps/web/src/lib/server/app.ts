@@ -31,6 +31,7 @@ import { createRepos } from './repos.ts';
 import { createTerminals } from './terminals.ts';
 import { webUrl } from '../url.ts';
 import { createWatchers } from './watchers.ts';
+import { createWorkflows } from './workflows.ts';
 import { createWorkspaces } from './workspaces.ts';
 
 /** The forge's services, wired together. Everything is created on first use. */
@@ -40,7 +41,8 @@ export const repos = lazy(() => createRepos(store()));
 export const workspaces = lazy(() =>
 	createWorkspaces(store(), repos(), (message) => hub().send(message), {
 		limits: { depth: GEORDI_AGENT_MAX_DEPTH, children: GEORDI_AGENT_MAX_CHILDREN },
-		secret: loadSecret(join(GEORDI_DATA_DIR, 'agent-api-secret'))
+		secret: loadSecret(join(GEORDI_DATA_DIR, 'agent-api-secret')),
+		workflow: (id) => workflows().brief(id)
 	})
 );
 export const terminals = lazy(() =>
@@ -267,6 +269,36 @@ export function upstreamMayHaveChanged(workspaceId: string) {
 	return standings().look(ref.worktreeId, { fresh: true, announce: true });
 }
 
+/**
+ * Workspaces' workflows (FDR-022). Created before anything a daemon says of terminals is
+ * heard (see `hub`), so that no check's ending goes unrecorded.
+ */
+export const workflows = lazy(() => {
+	const domain = createWorkflows(store(), {
+		terminals: terminals(),
+		scrollback: (terminalId) => hub().request({ kind: 'scrollback', terminalId }),
+		send: (id, text, actor) => workspaces().send(id, text, actor),
+		config: async (id) => {
+			const { workflow = [], problem } = await hub().request({
+				kind: 'config',
+				...workspaces().ref(id)
+			});
+			if (problem) throw new Error(problem);
+			// whether a person agreed to a command is the daemon's to know, when it runs
+			return workflow.map((step) => ({
+				...step,
+				checks: step.checks.map((check) =>
+					'run' in check
+						? { run: check.run, ...(check.name && { name: check.name }) }
+						: { builtin: check.builtin }
+				)
+			}));
+		}
+	});
+	terminals().followEnds((terminalId, status) => void domain.ended(terminalId, status));
+	return domain;
+});
+
 /** The jobs repositories have run for their workspaces (FDR-006). */
 export const jobs = lazy(() =>
 	createJobs(
@@ -302,6 +334,7 @@ export const hub: () => ReturnType<typeof createHub> = lazy(() =>
 			void releasePurgedTurnRefs();
 			for (const id of workspaces().unplaced())
 				prepareWorktree(id).catch((cause) => console.warn(`[worktree] ${cause?.message ?? cause}`));
+			workflows();
 			terminals().reconcile(runningTerminals, ended);
 			watchers().resync();
 			// a daemon is there to ask: how the workspaces stand is wanted right away
@@ -316,12 +349,14 @@ export const hub: () => ReturnType<typeof createHub> = lazy(() =>
 				workspaces().record(message.workspaceId, message.event, message.cursor);
 				if (message.event.kind === 'turn.completed' || message.event.kind === 'turn.failed')
 					upstreamMayHaveChanged(message.workspaceId);
+				if (message.event.kind === 'turn.completed') workflows().turnEnded(message.workspaceId);
 			} else if (message.type === 'terminal.output')
 				terminals().output(message.terminalId, message.data, message.offset);
 			else if (message.type === 'terminal.exit') terminals().exit(message.terminalId);
-			else if (message.type === 'terminal.ended')
+			else if (message.type === 'terminal.ended') {
+				workflows();
 				terminals().ended(message.terminalId, message.status);
-			else if (message.type === 'terminal.opened')
+			} else if (message.type === 'terminal.opened')
 				terminals().opened(message.terminalId, message.run);
 			else if (message.type === 'worktree.changed') standings().changed(message.worktreeId);
 		}

@@ -15,6 +15,8 @@ export function instructionsFor(workspace: {
 	manuallyNamed?: boolean;
 	/** Whether it may start agents itself: not when it is nested as deep as agents may go. */
 	mayDelegate: boolean;
+	/** Where it is in its workflow (FDR-022), if it follows one. */
+	workflow?: WorkflowBrief | null;
 }): string {
 	const { parent } = workspace;
 	return [
@@ -31,6 +33,8 @@ export function instructionsFor(workspace: {
 			: 'The person you work for sees your replies, your changes as a diff against where the branch started (if you move it onto another branch, say so with `set_base`), and the state of the branch’s pull request.',
 
 		parent ? ASKING_PARENT : ASKING,
+
+		workspace.workflow ? workflowNote(workspace.workflow) : '',
 
 		PICTURES,
 
@@ -53,6 +57,16 @@ export function instructionsFor(workspace: {
 		.filter(Boolean)
 		.join('\n\n');
 }
+
+/** Where a workspace is in its workflow: what its agent is told of it. */
+export type WorkflowBrief = { step: number; steps: number; title: string; checked: boolean };
+
+const workflowNote = ({ step, steps, title, checked }: WorkflowBrief) =>
+	`This workspace follows the repository’s workflow, which the person leads you through step by step: each step’s prompt reaches you as a message. You are on step ${step} of ${steps}, “${title}”.` +
+	(checked
+		? ' When your turn ends, Geordi runs the step’s checks (commands from the repository’s configuration) and shows the person how they went. Finish the step so that they pass.'
+		: '') +
+	' Do only what the current step asks: the person moves the workflow on to the next one.';
 
 const ASKING =
 	'When you need a decision from the person before you can continue, use your blocking question tool and wait for their answer.';

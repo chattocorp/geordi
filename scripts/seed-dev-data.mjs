@@ -55,6 +55,20 @@ const SAMPLES = {
   check:
     label: Check links
     command: node check.js
+workflow:
+  - title: Fix the links
+    prompt: Some links on the site lead nowhere. Fix them, without removing any page.
+    checks:
+      - run: node check.js
+        name: Every link leads somewhere
+  - title: Commit
+    prompt: Commit your changes, with a message that says what you fixed.
+    checks:
+      - clean
+  - title: Push
+    prompt: Push the branch.
+    checks:
+      - pushed
 `,
 				'serve.js': `import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';

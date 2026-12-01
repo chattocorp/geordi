@@ -10,6 +10,7 @@ import { lazy } from '../lazy.ts';
 import type { ItemEvent } from '../items.ts';
 import type { RepoEvent } from '../repos.ts';
 import type { WorkspacesEvent } from '../workspace-projection.ts';
+import type { WorkflowEvent } from '../workflows.ts';
 import { lockDataDirectory } from './lock.ts';
 import { EventStore } from './store.ts';
 
@@ -24,7 +25,8 @@ export type GeordiEvent =
 	| LegacyEvent
 	| ImageEvent
 	| AccessEvent
-	| PreferenceEvent;
+	| PreferenceEvent
+	| WorkflowEvent;
 
 /** The application's event store. Created lazily so builds don't touch the data directory. */
 export const store = lazy(() => {

@@ -2,10 +2,14 @@ import { git } from './git.ts';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+	BUILTIN_CHECKS,
 	CONFIG_FILE,
 	CONFIG_NAME,
 	SCRIPTS,
+	type BuiltinCheck,
 	type RepoConfig,
+	type WorkflowCheck,
+	type WorkflowStep,
 	type RepoSection,
 	type Task
 } from '@geordi/protocol';
@@ -18,6 +22,10 @@ import { startOf, type Worktree } from './worktree.ts';
 const MAX_COMMAND = 2000;
 const MAX_URL = 500;
 const MAX_SECTIONS = 100;
+/** A workflow is a handful of steps, each with a few checks: not a program. */
+const MAX_STEPS = 30;
+const MAX_CHECKS = 20;
+const MAX_PROMPT = 20_000;
 /** What a section's `icon` may be: a picture the worktree's are shown as. */
 const PICTURE = /\.(png|jpe?g|webp|gif|svg)$/i;
 /** A port in a URL, by its name: `{http}`. */
@@ -48,6 +56,8 @@ export type Settings = {
 	setup: string | null;
 	teardown: string | null;
 	sections: RepoSection[];
+	/** The repository's workflow (FDR-022); empty for none. */
+	workflow: WorkflowStep[];
 };
 
 const fail = (message: string): never => {
@@ -111,6 +121,49 @@ function parseSections(value: unknown): RepoSection[] {
 					fail(
 						`${where}.icon must be a picture in the repository, such as apps/web/static/logo.svg`
 					)
+			})
+		};
+	});
+}
+
+/** The repository's workflow (FDR-022): steps, each with a title, a prompt and checks. */
+function parseWorkflow(value: unknown): WorkflowStep[] {
+	if (value === undefined) return [];
+	if (!Array.isArray(value) || value.length > MAX_STEPS)
+		fail(`\`workflow\` must be a list of at most ${MAX_STEPS} steps`);
+	return (value as unknown[]).map((step, index) => {
+		const where = `workflow[${index}]`;
+		if (!isTable(step)) fail(`${where} must have a title, a prompt and checks`);
+		const { title, prompt, checks = [] } = step as Record<string, unknown>;
+		if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > MAX_PROMPT)
+			fail(`${where}.prompt must be what the agent is told, as a string`);
+		if (!Array.isArray(checks) || checks.length > MAX_CHECKS)
+			fail(`${where}.checks must be a list of at most ${MAX_CHECKS} checks`);
+		return {
+			title: displayText(title, `${where}.title`),
+			prompt: (prompt as string).trim(),
+			checks: (checks as unknown[]).map((check, at): WorkflowCheck => {
+				const place = `${where}.checks[${at}]`;
+				if (typeof check === 'string') {
+					if (!Object.hasOwn(BUILTIN_CHECKS, check))
+						fail(
+							`${place}: "${check}" is no built-in check (${Object.keys(BUILTIN_CHECKS).join(', ')}); run a command with \`run:\``
+						);
+					return { builtin: check as BuiltinCheck };
+				}
+				if (
+					!isTable(check) ||
+					!('run' in check) ||
+					Object.keys(check).some((key) => key !== 'run' && key !== 'name')
+				)
+					fail(
+						`${place} must be a built-in check's name, or a command as \`run: …\` (with a \`name\`, if you like)`
+					);
+				const { run, name } = check as { run: unknown; name?: unknown };
+				return {
+					run: command(run, `${place}.run`),
+					...(name !== undefined && { name: displayText(name, `${place}.name`) })
+				};
 			})
 		};
 	});
@@ -230,7 +283,13 @@ export function parseConfig(text: string): Settings {
 	const [setup, teardown] = SCRIPTS.map((script) =>
 		settings[script] === undefined ? null : command(settings[script], `\`${script}\``)
 	);
-	return { tasks, setup, teardown, sections: parseSections(settings.sections) };
+	return {
+		tasks,
+		setup,
+		teardown,
+		sections: parseSections(settings.sections),
+		workflow: parseWorkflow(settings.workflow)
+	};
 }
 
 /**
@@ -326,6 +385,12 @@ export function resolve(
 		setup: script(settings?.setup, approved),
 		teardown: script(settings?.teardown, approved),
 		sections: settings?.sections ?? [],
+		workflow: (settings?.workflow ?? []).map((step) => ({
+			...step,
+			checks: step.checks.map((check) =>
+				'run' in check ? { ...check, approved: approved(check.run) } : check
+			)
+		})),
 		ports: spareOf(assigned),
 		problem,
 		source,

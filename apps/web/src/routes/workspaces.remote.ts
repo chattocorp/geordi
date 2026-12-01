@@ -27,6 +27,7 @@ import {
 	terminals,
 	updateWorkspace as update,
 	upstreamMayHaveChanged,
+	workflows,
 	workspaces
 } from '#lib/server/app.ts';
 
@@ -303,6 +304,27 @@ export const approveRun = command(
 		}
 	}
 );
+
+/** Starts the repository's workflow in the workspace (FDR-022), over if it had one. */
+export const startWorkflow = command(v.string(), (workspaceId) => workflows().start(workspaceId));
+
+/**
+ * Moves the workspace's workflow on from step `from`, as the person saw it; `overruled`:
+ * though its checks did not all pass.
+ */
+export const advanceWorkflow = command(
+	v.object({
+		workspaceId: v.string(),
+		from: v.pipe(v.number(), v.integer(), v.minValue(0)),
+		overruled: v.boolean()
+	}),
+	({ workspaceId, from, overruled }) => workflows().advance(workspaceId, from, overruled)
+);
+
+/** Runs the commands of the workflow's current step again. */
+export const checkWorkflow = command(v.string(), (workspaceId) => workflows().check(workspaceId));
+
+export const stopWorkflow = command(v.string(), (workspaceId) => workflows().stop(workspaceId));
 
 export const editReleaseNote = command(
 	v.object({ workspaceId: v.string(), path: v.string(), original: v.string(), body: v.string() }),

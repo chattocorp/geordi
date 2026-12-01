@@ -2,7 +2,17 @@ import { actionsFor, PUBLISHING, standingOf } from '@geordi/ui/actions';
 import { outcome } from '#lib/attention.ts';
 import { isInactive, withAides } from '#lib/family.ts';
 import { outlineView } from './items.ts';
-import { hub, jobs, limits, repos, standings, terminals, watchers, workspaces } from './app.ts';
+import {
+	hub,
+	jobs,
+	limits,
+	repos,
+	standings,
+	terminals,
+	watchers,
+	workflows,
+	workspaces
+} from './app.ts';
 import type { GeordiEvent } from './events/index.ts';
 import { UNTITLED, type TranscriptFollower, type Workspace } from './workspaces.ts';
 
@@ -225,6 +235,8 @@ export const workspace = (id: string) => {
 					title: aide.title === UNTITLED ? 'New conversation' : aide.title
 				})),
 				git: watchers().state(workspace.worktreeId),
+				// the workflow it follows, as far as it has got (FDR-022)
+				workflow: workflows().of(id),
 				startingJobs: jobs().starting(id),
 				terminals: terminals().running(id),
 				// the jobs among them that are over: their terminals are still there to be read
