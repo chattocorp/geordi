@@ -21,6 +21,11 @@ export type WorktreeStanding = Local & {
 	 * then what was last known. `null` while asking works.
 	 */
 	upstreamProblem: string | null;
+	/**
+	 * Whether the forge has answered about this branch: until then, `upstream` being `null`
+	 * says nothing of a pull request (there may well be one).
+	 */
+	upstreamKnown: boolean;
 	/** Zero until local Git answers, then incremented with each look at it. */
 	version: number;
 	/**
@@ -327,6 +332,8 @@ export function createStandings(options: {
 				version: local?.version ?? 0,
 				upstream: upstreamOf(worktreeId),
 				upstreamProblem: remote?.problem ?? null,
+				// what it said of another branch than the worktree is on says nothing of this one
+				upstreamKnown: !!remote?.answered && (!remote.upstream || !!upstreamOf(worktreeId)),
 				// a worktree that is not there has no branch to ask the forge about
 				checking: !local || (!remote && !local.missing) || announced.has(worktreeId)
 			};

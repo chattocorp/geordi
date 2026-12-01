@@ -18,7 +18,7 @@ const task = (fields: object) => ({
 
 describe('parseConfig', () => {
 	it('takes a file that says nothing, and ignores what it does not know', () => {
-		const nothing = { tasks: [], setup: null, teardown: null, sections: [] };
+		const nothing = { tasks: [], setup: null, teardown: null, sections: [], workflow: [] };
 		expect(parseConfig('')).toEqual(nothing);
 		expect(parseConfig('something: else')).toEqual(nothing);
 		expect(() => parseConfig('- a list')).toThrow(/settings/);
@@ -151,8 +151,33 @@ tasks:
 		).toEqual([{ path: 'a', title: 'A', icon: 'a/logo.svg' }]);
 	});
 
+	it('reads a workflow: steps with a title, a prompt and checks', () => {
+		expect(parseConfig('workflow:\n  - title: A\n    prompt: Do a').workflow).toEqual([
+			{ title: 'A', prompt: 'Do a', checks: [] }
+		]);
+		expect(() => parseConfig('workflow:\n  - prompt: Do a')).toThrow(/workflow\[0\]\.title/);
+		expect(() => parseConfig('workflow:\n  - title: A')).toThrow(/needs a prompt .*, a message/);
+		expect(parseConfig('workflow:\n  - title: A\n    message: Look.').workflow).toEqual([
+			{ title: 'A', message: 'Look.', checks: [] }
+		]);
+		expect(() =>
+			parseConfig('workflow:\n  - title: A\n    prompt: a\n    checks: [green]')
+		).toThrow(/"green" is no built-in check/);
+		expect(() =>
+			parseConfig(
+				'workflow:\n  - title: A\n    prompt: a\n    checks:\n      - run: x\n        also: y'
+			)
+		).toThrow(/checks\[0\]/);
+		expect(() => parseConfig('workflow: nope')).toThrow(/list of at most/);
+		expect(
+			parseConfig(
+				'workflow:\n  - title: A\n    prompt: a\n    checks:\n      - run: x\n        name: Ex'
+			).workflow[0].checks
+		).toEqual([{ run: 'x', name: 'Ex' }]);
+	});
+
 	it('understands every setting agents are told about', () => {
-		const { tasks, setup, teardown, sections, ...others } = CONFIG_SETTINGS;
+		const { tasks, setup, teardown, sections, workflow, ...others } = CONFIG_SETTINGS;
 		expect(others).toEqual({}); // a new setting wants parsing, and a place in this test
 		expect(parseConfig(sections.example).sections).toEqual([
 			{ path: 'apps/web', title: 'Web app', icon: 'apps/web/static/logo.svg' },
@@ -172,6 +197,28 @@ tasks:
 			{ name: 'seed', label: 'Data / Seed the database', command: 'pnpm db:seed' },
 			{ name: 'reset', label: 'Data / Reset the database', command: 'pnpm db:reset' },
 			{ name: 'docs', command: null, needs: [] }
+		]);
+		expect(parseConfig(workflow.example).workflow).toEqual([
+			{
+				title: 'Implement',
+				prompt: 'Implement what was asked, with tests.',
+				checks: [{ run: 'pnpm test', name: 'Tests pass' }]
+			},
+			{
+				title: 'Open a pull request',
+				prompt: 'Commit, push and open a pull request.',
+				checks: [{ builtin: 'pushed' }, { builtin: 'pr-open' }]
+			},
+			{
+				title: 'Get it green',
+				prompt: 'Make the pull request’s checks pass.',
+				checks: [{ builtin: 'mergeable' }]
+			},
+			{
+				title: 'Review',
+				message: 'Look at the pull request, and approve this step when it is good to go.',
+				checks: [{ builtin: 'approved' }]
+			}
 		]);
 		expect(parseConfig([setup.example, teardown.example].join('\n'))).toMatchObject({
 			setup: 'pnpm install && cp ../.env .env',
@@ -342,6 +389,29 @@ tasks:
 		expect(wantedPorts(null)).toEqual([]);
 	});
 
+	it('says of each workflow command whether a person agreed to it', () => {
+		const found = {
+			settings: parseConfig(
+				'workflow:\n  - title: A\n    prompt: a\n    checks:\n      - run: pnpm test\n      - run: pnpm lint\n      - pushed'
+			),
+			problem: null,
+			source: 'workspace' as const,
+			file: '.geordi.yml'
+		};
+		const assigned = { blocks: [{ first: 20000, count: 10 }], jobs: {}, spare: 0 };
+		expect(resolve(found, assigned, (command) => command === 'pnpm test').workflow).toEqual([
+			{
+				title: 'A',
+				prompt: 'a',
+				checks: [
+					{ run: 'pnpm test', approved: true },
+					{ run: 'pnpm lint', approved: false },
+					{ builtin: 'pushed' }
+				]
+			}
+		]);
+	});
+
 	it('has ports to tell of even where the file says nothing', () => {
 		const nothing = { settings: null, problem: null, source: null, file: null };
 		expect(
@@ -351,6 +421,7 @@ tasks:
 			setup: null,
 			teardown: null,
 			sections: [],
+			workflow: [],
 			ports: { first: 20000, count: 10 },
 			problem: null,
 			source: null,

@@ -537,6 +537,42 @@
 	</div>
 </Story>
 
+<Story
+	name="Workflow message"
+	asChild
+	play={async ({ canvas }) => {
+		// what the workflow tells the person: in the conversation, plainly from the workflow
+		await expect(
+			await canvas.findByRole('region', { name: 'From the workflow: Review' })
+		).toBeVisible();
+	}}
+>
+	<div class="flex h-96 max-w-3xl flex-col sheet overflow-hidden">
+		<MessageView
+			agent="claude"
+			onremove={() => {}}
+			onanswer={() => {}}
+			blocks={[
+				{ kind: 'user', text: 'Summarise what you changed, and why, for review.' },
+				{
+					kind: 'agent',
+					parts: [
+						{
+							kind: 'text',
+							text: 'I added `contact.html`, linked from the home page, and committed the colour change separately.'
+						}
+					]
+				},
+				{
+					kind: 'workflow',
+					title: 'Review',
+					text: 'Look at the **Changes** tab, and approve the step in the Workflow tab when it is good to go.'
+				}
+			]}
+		/>
+	</div>
+</Story>
+
 <Story name="Live plan" asChild>
 	<div class="flex h-80 max-w-3xl flex-col sheet overflow-hidden">
 		<MessageView

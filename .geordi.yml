@@ -62,3 +62,31 @@ sections:
     title: Backlog
   - path: .sweet
     title: Release notes
+
+workflow:
+  - title: Implement
+    prompt: Do what was asked, the way CLAUDE.md says. Add or update tests and stories, and a release note for anything people will notice.
+    checks:
+      - run: pnpm check
+        name: Types check
+      - run: pnpm lint
+        name: Lint passes
+      - run: pnpm test
+        name: Tests pass
+      - run: sweet doctor
+        name: Release notes are in order
+  - title: Review
+    prompt: Summarise what you changed and why, in a few lines, with a screenshot of anything visual.
+    message: Read the summary and look at the Changes tab, then approve to have it committed, pushed and opened as a pull request.
+    checks:
+      - approved
+  - title: Pull request
+    prompt: Commit with conventional commit messages, push the branch and open a pull request.
+    checks:
+      - clean
+      - pushed
+      - pr-open
+  - title: Get it green
+    prompt: Make the pull request's checks pass.
+    checks:
+      - checks-green

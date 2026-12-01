@@ -223,7 +223,19 @@ export function createUpcaster() {
 			case 'workspace.usage':
 			case 'workspace.suggested':
 			case 'workspace.purged':
+			case 'workflow.noted':
 				return [event as CurrentEvent];
+
+			// the rest of a workflow's events are the workflow's own (`workflows.ts`)
+			case 'workflow.started':
+			case 'workflow.advanced':
+			case 'workflow.checking':
+			case 'workflow.checked':
+			case 'workflow.auto':
+			case 'workflow.retried':
+			case 'workflow.approved':
+			case 'workflow.stopped':
+				return [];
 
 			// "Remove from Today", before the Today list became the inactive workspaces
 			case 'workspace.setAside':

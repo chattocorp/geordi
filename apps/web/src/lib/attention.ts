@@ -7,8 +7,15 @@
 /** How a turn ended: stopped is a failure someone asked for. */
 export type TurnEnd = 'completed' | 'failed' | 'stopped';
 
-/** How work came to rest: as a turn ended, or `asking`, where an agent waits for the person's answer. */
-export type Rest = TurnEnd | 'asking';
+/**
+ * How work came to rest: as a turn ended, or `asking`, where an agent waits for the person's
+ * answer; in a workflow (FDR-022), at a `gate` that waits for the person's approval, or
+ * `finished`.
+ */
+export type Rest = TurnEnd | 'asking' | 'gate' | 'finished';
+
+/** Where the workspace's workflow stands, as far as this goes (`flowOf` in `#lib/workflow.ts`). */
+export type Flow = { going: boolean; gate: boolean; finishedAt: string | null };
 
 /** What there is to know of one agent's conversation. */
 export type Member = {
@@ -33,12 +40,18 @@ export const busy = (member: Member): boolean =>
  * that ended last did, or with a question for the person, which goes before everything
  * else. `null` while any of them is still busy, or before any turn ended.
  */
-export function outcome(members: Member[]): Rest | null {
+export function outcome(members: Member[], flow?: Flow): Rest | null {
 	if (members.some((member) => member.asking)) return 'asking';
 	if (members.some(busy)) return null;
 	const last = members
 		.filter((member) => member.lastTurn)
 		.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+	// a workflow's step that waits for the person: that is what they are needed for
+	if (flow?.gate) return 'gate';
+	// done since the last turn ended (by auto mode, or the person's own Finish)
+	if (flow?.finishedAt && (!last || flow.finishedAt >= last.updatedAt)) return 'finished';
+	// auto mode goes on by itself after a turn that completed: nobody is needed yet
+	if (flow?.going && last?.lastTurn === 'completed') return null;
 	return last?.lastTurn ?? null;
 }
 

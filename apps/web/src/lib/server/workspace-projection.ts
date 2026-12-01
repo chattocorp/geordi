@@ -128,6 +128,16 @@ export type WorkspacesEvent =
 	 */
 	| { type: 'workspace.based'; stream: WorkspaceStream; data: { id: string; base?: string } }
 	/**
+	 * The workflow (FDR-022) shows the person its step's `message`, in the conversation: never
+	 * sent to the agent. Also the workflow's own (`workflows.ts`): it says the step's message
+	 * was shown.
+	 */
+	| {
+			type: 'workflow.noted';
+			stream: WorkspaceStream;
+			data: { id: string; step: number; title: string; text: string };
+	  }
+	/**
 	 * A person moved the workspace in the sidebar: right above `before`, or to the end of
 	 * the list where that is `null`. Workspaces are otherwise listed newest first. With
 	 * `parentId`, it was moved under that workspace, or to the top level where that is `null`
@@ -317,7 +327,9 @@ export type TranscriptItem =
 	/** The agent compacted its context here (or tried to): a note, said in passing. */
 	| ({ kind: 'compaction'; id: string; at: string } & Compaction)
 	/** Something that happened to the workspace, said in passing: neither side's words. */
-	| { kind: 'note'; text: string; at: string };
+	| { kind: 'note'; text: string; at: string }
+	/** What the workflow's step tells the person (`message`): never the agent's to read. */
+	| { kind: 'workflow'; title: string; text: string; at: string };
 
 export type TranscriptEdit = [index: number, remove: number, ...items: TranscriptItem[]];
 export type TranscriptUpdate = TranscriptItem[] | { edits: TranscriptEdit[] };
@@ -638,6 +650,10 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			const owner = workspaces.get(workspace.worktreeId);
 			if (owner?.worktree) owner.worktree = { ...owner.worktree, branch };
 			append({ kind: 'note', text: `Continued on a new branch, ${branch}`, at });
+			return;
+		}
+		if (event.type === 'workflow.noted') {
+			append({ kind: 'workflow', title: event.data.title, text: event.data.text, at });
 			return;
 		}
 		if (event.type === 'workspace.based') {
@@ -1016,7 +1032,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			}
 			return workspaces;
 		},
-		['workspace', 'session', 'item']
+		['workspace', 'session', 'item', 'workflow']
 	);
 
 	// Reuse the normal reducer for a private reconstruction. Session mappings were learned

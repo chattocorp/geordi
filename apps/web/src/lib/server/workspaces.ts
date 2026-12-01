@@ -42,7 +42,7 @@ import {
 	type TranscriptUpdate,
 	type Workspace
 } from './workspace-projection.ts';
-import { instructionsFor } from './instructions.ts';
+import { instructionsFor, type WorkflowBrief } from './instructions.ts';
 import type { createRepos } from './repos.ts';
 import { pageOf, turnBlobIndex, turnsOf } from './turns.ts';
 
@@ -114,11 +114,14 @@ export function createWorkspaces(
 	dispatch: Dispatch,
 	{
 		limits = { depth: 3, children: 5 },
-		secret = randomBytes(32).toString('base64url')
+		secret = randomBytes(32).toString('base64url'),
+		workflow = () => null
 	}: {
 		limits?: Limits;
 		/** Signs agent API tokens. Must be the same after a restart, or running agents lose access. */
 		secret?: string;
+		/** Where the workspace is in its workflow (FDR-022), for its agent to be told. */
+		workflow?: (id: string) => WorkflowBrief | null;
 	} = {}
 ) {
 	const access = createAgentAccess(store, repos.get);
@@ -404,7 +407,8 @@ export function createWorkspaces(
 				sharesWorktree: workspace.worktreeId !== workspace.id,
 				named: workspace.named,
 				manuallyNamed: workspace.manuallyNamed,
-				mayDelegate: depthOf(workspace) < limits.depth
+				mayDelegate: depthOf(workspace) < limits.depth,
+				workflow: workflow(workspace.id)
 			}),
 			...(attachments.length && { images: attachments }),
 			deliveryId,
