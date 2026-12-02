@@ -54,8 +54,8 @@
 </script>
 
 {#if replies.length}
-	<!-- in line with the agent's messages above it -->
-	<li class="mt-1 ml-18 card p-2">
+	<!-- in line with the summary it answers -->
+	<li class="mt-1 ml-13 card p-2">
 		<div class="space-y-0.5">
 			{#each replies as reply (reply)}
 				<button

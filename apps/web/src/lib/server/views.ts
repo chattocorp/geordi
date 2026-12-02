@@ -25,6 +25,7 @@ import type { Turn } from './turns.ts';
 import type { TranscriptItem } from './workspace-projection.ts';
 import type { Question } from '@geordi/protocol';
 import { iconOf, titleOf, type TitlePart } from '@geordi/ui/tools';
+import { agentName } from '@geordi/ui/agents';
 
 /**
  * What pages show that is live, each as something to read now and again whenever it may
@@ -353,7 +354,21 @@ export type OutlineTurn = Omit<Turn, 'items'> & {
 	/** Put away: a person said they are done with it, or wrote something after it. */
 	acknowledged?: true;
 	steps: OutlineStep[];
-	children: OutlineNode[];
+	/** The workspaces its agent started in it, each in a worktree of its own. */
+	children: OutlineWorkspace[];
+};
+
+/**
+ * A workspace in the outline: its worktree's work, by the agents working in it (its own
+ * first, then those started beside it), each with its turns.
+ */
+export type OutlineWorkspace = {
+	id: string;
+	title: string;
+	/** Its repository, for its picture. */
+	repoId: string;
+	repository: string;
+	agents: OutlineNode[];
 };
 
 function stepsOf(items: TranscriptItem[], running: boolean, cwd?: string): OutlineStep[] {
@@ -410,6 +425,8 @@ export type OutlineNode = Pick<
 	WorkspaceSummary,
 	'id' | 'title' | 'agent' | 'status' | 'asking' | 'createdAt'
 > & {
+	/** What its row says: the workspace's own agent by its kind, one beside it by its name. */
+	name: string;
 	turns: OutlineTurn[];
 	/** Messages waiting for the agent to finish its turn, in the order they will be sent. */
 	queued: string[];
@@ -446,7 +463,23 @@ export const outline = (id: string) => {
 		},
 		read: () => {
 			const seen = new Set<string>();
-			const node = (workspace: WorkspaceSummary): OutlineNode => {
+			/** A worktree's workspace, with the agents in it. */
+			const space = (owner: WorkspaceSummary): OutlineWorkspace => {
+				const beside = workspaces()
+					.sharing(owner.id)
+					.filter((other) => other.id !== owner.id && !seen.has(other.id));
+				return {
+					id: owner.id,
+					title: owner.title,
+					repoId: owner.repoId,
+					repository:
+						repos()
+							.list()
+							.find((repo) => repo.id === owner.repoId)?.name ?? owner.repoId,
+					agents: [node(owner, agentName[owner.agent]), ...beside.map((aide) => node(aide))]
+				};
+			};
+			const node = (workspace: WorkspaceSummary, name = workspace.title): OutlineNode => {
 				seen.add(workspace.id);
 				const { id, title, agent, status, asking, createdAt, queue, worktree } = workspace;
 				const all = workspaces().turns(id);
@@ -467,18 +500,21 @@ export const outline = (id: string) => {
 					};
 				});
 				for (const child of workspaces().children(id)) {
-					if (seen.has(child.id)) continue;
+					// one working in a worktree it shares is that worktree's: an agent there
+					if (seen.has(child.id) || child.worktreeId !== child.id) continue;
 					// under the turn it was started in: the last one begun before it was
 					const turn = turns.findLast((turn) => turn.at <= child.createdAt) ?? turns[0];
-					if (turn) turn.children.push(node(child));
+					if (turn) turn.children.push(space(child));
 				}
-				return { id, title, agent, status, asking, createdAt, turns, queued: queue };
+				return { id, title, name, agent, status, asking, createdAt, turns, queued: queue };
 			};
-			const root = node(workspaces().summary(id));
+			// the page's workspace, or the one whose worktree it works in
+			const { worktreeId } = workspaces().summary(id);
+			const root = space(workspaces().summary(worktreeId));
 			members = seen;
 			return root;
 		}
-	} satisfies View<OutlineNode>;
+	} satisfies View<OutlineWorkspace>;
 };
 
 /** The views by the names browsers ask for them by. Each takes a key (an ID), or none. */

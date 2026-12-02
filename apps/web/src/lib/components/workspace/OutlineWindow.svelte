@@ -2,7 +2,7 @@
 	import { resolve } from '$app/paths';
 	import Loading from '@geordi/ui/Loading.svelte';
 	import { follow } from '#lib/live.svelte.ts';
-	import type { OutlineNode } from '#lib/server/views.ts';
+	import type { OutlineWorkspace } from '#lib/server/views.ts';
 	import TurnOutline from './TurnOutline.svelte';
 	import {
 		acknowledgeTurn,
@@ -14,7 +14,7 @@
 	/** The workspace's work as an outline of its turns, followed while the tab is shown. */
 	let { workspaceId }: { workspaceId: string } = $props();
 
-	const outline = follow<OutlineNode>('outline', () => workspaceId);
+	const outline = follow<OutlineWorkspace>('outline', () => workspaceId);
 </script>
 
 {#if outline.current}

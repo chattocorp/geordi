@@ -7,11 +7,17 @@
 	import StatusIcon from '@geordi/ui/StatusIcon.svelte';
 	import Markdown from '#lib/components/Markdown.svelte';
 	import QuestionCard from '#lib/components/QuestionCard.svelte';
+	import RepoIcon from '#lib/components/RepoIcon.svelte';
 	import OutlineNext from './OutlineNext.svelte';
 	import ToolTitle from '@geordi/ui/ToolTitle.svelte';
 	import Button from '@geordi/ui/Button.svelte';
 	import MessageCopy from '@geordi/ui/MessageCopy.svelte';
-	import type { OutlineNode, OutlineStep, OutlineTurn } from '#lib/server/views.ts';
+	import type {
+		OutlineNode,
+		OutlineStep,
+		OutlineTurn,
+		OutlineWorkspace
+	} from '#lib/server/views.ts';
 
 	/**
 	 * A workspace's work as an outline: every message to its agent is a row, and under it what
@@ -29,7 +35,8 @@
 		onacknowledge,
 		onanswer
 	}: {
-		node: OutlineNode;
+		/** The workspace, with its agents, and what they did and started. */
+		node: OutlineWorkspace;
 		/** Where the pictures of a workspace are served, for its replies. */
 		pictures?: (id: string) => string;
 		/** Where another workspace of the tree is. */
@@ -104,20 +111,20 @@
 	const pressing = (a: Mark, b: Mark) => (ORDER.indexOf(a) <= ORDER.indexOf(b) ? a : b);
 	/** What a folded turn says: its own state, or what is more pressing in what it started. */
 	const foldedMarkOf = (node: OutlineNode, turn: OutlineTurn): Mark =>
-		turn.children.reduce((mark, child) => pressing(mark, branchMarkOf(child)), markOf(node, turn));
+		turn.children.reduce((mark, child) => pressing(mark, spaceMarkOf(child)), markOf(node, turn));
 	/** What folded earlier turns say: only what still goes on in what they started. */
 	const previousMarkOf = (turns: OutlineTurn[]): Mark =>
 		turns
 			.flatMap((turn) => turn.children)
-			.reduce((mark, child) => pressing(mark, branchMarkOf(child)), marks.done as Mark);
-	/** What a folded workspace says: how its latest turn stands, or what its children say. */
+			.reduce((mark, child) => pressing(mark, spaceMarkOf(child)), marks.done as Mark);
+	/** What a folded agent says: how its latest turn stands, or what it started says. */
 	const branchMarkOf = (node: OutlineNode): Mark =>
 		node.turns
 			.flatMap((turn) => turn.children)
-			.reduce(
-				(mark, child) => pressing(mark, branchMarkOf(child)),
-				markOf(node, node.turns.at(-1))
-			);
+			.reduce((mark, child) => pressing(mark, spaceMarkOf(child)), markOf(node, node.turns.at(-1)));
+	/** What a folded workspace says: the most pressing of what its agents say. */
+	const spaceMarkOf = (space: OutlineWorkspace): Mark =>
+		space.agents.map(branchMarkOf).reduce(pressing, marks.done as Mark);
 </script>
 
 <!-- at the end of a message's row, shown while it is hovered or in focus: the whole of it, as written -->
@@ -245,9 +252,10 @@
 	{@const key = `summary:${node.id}:${turn.at}`}
 	{@const line = lineOf(turn, node.asking)}
 	{@const inside = turn.steps.length + turn.children.length}
-	<!-- open where it is read: the latest turn once it is over, or one asking something now -->
+	<!-- the line is what is read: what is under it stays folded until opened, unless the
+	     agent is asking something there now -->
 	{@const asking = turn.steps.some((step) => step.kind === 'question' && step.open)}
-	{@const closed = !latest || (!!turn.running && !asking)}
+	{@const closed = !asking}
 	{@const shut = folded(key, closed)}
 	{@const finalText = turn.steps.findLastIndex((step) => step.kind === 'text')}
 	<div class="group item min-h-8 pr-1">
@@ -281,7 +289,7 @@
 				<li>{@render stepRow(node, turn, step, index, latest && index === finalText)}</li>
 			{/each}
 			{#each turn.children as child (child.id)}
-				<li>{@render branch(child)}</li>
+				<li>{@render space(child)}</li>
 			{/each}
 		</ol>
 	{/if}
@@ -408,12 +416,38 @@
 {/snippet}
 
 <!-- a workspace, and its work under it: the root, or a branch -->
-{#snippet branch(node: OutlineNode)}
-	{@const key = `workspace:${node.id}`}
+<!-- a workspace: its row, and under it the agents working in its worktree -->
+{#snippet space(space: OutlineWorkspace)}
+	{@const key = `workspace:${space.id}`}
 	<div class="group relative item min-h-8 pr-1 font-medium text-ink">
 		<RowLabel
-			title={node.title}
-			href={href?.(node.id)}
+			title={space.title}
+			href={href?.(space.id)}
+			fold={{ folded: folded(key), count: space.agents.length, toggle: () => fold(key) }}
+			wrap="clamp"
+			class="py-1 pr-1 text-left leading-6"
+		>
+			{#snippet icon()}<RepoIcon id={space.repoId} name={space.repository} small />{/snippet}
+			{#if folded(key)}
+				<span class="ml-auto">{@render sign(spaceMarkOf(space))}</span>
+			{/if}
+		</RowLabel>
+	</div>
+	{#if !folded(key)}
+		<ol class="tree-indent mt-px flex flex-col gap-px">
+			{#each space.agents as agent (agent.id)}
+				<li>{@render branch(agent)}</li>
+			{/each}
+		</ol>
+	{/if}
+{/snippet}
+
+<!-- an agent: its row, and under it its turns -->
+{#snippet branch(node: OutlineNode)}
+	{@const key = `agent:${node.id}`}
+	<div class="group item min-h-8 pr-1">
+		<RowLabel
+			title={node.name}
 			fold={{ folded: folded(key), count: node.turns.length, toggle: () => fold(key) }}
 			wrap="clamp"
 			class="py-1 pr-1 text-left leading-6"
@@ -431,6 +465,6 @@
 
 <div class="scroller min-h-0 flex-1 overflow-y-auto">
 	<div class="mx-auto w-full max-w-3xl px-5 py-4">
-		{@render branch(node)}
+		{@render space(node)}
 	</div>
 </div>
