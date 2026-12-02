@@ -454,8 +454,12 @@ export const outline = (id: string) => {
 	let members = new Set([id]);
 	return {
 		affects(event) {
-			if (event.type === 'workspace.created')
-				return !!event.data.parentId && members.has(event.data.parentId);
+			// one started by an agent of the tree, or by anyone into a worktree of it: an agent
+			// working beside another, which a person starts with no parent
+			if (event.type === 'workspace.created') {
+				const { parentId, worktreeId } = event.data;
+				return (!!parentId && members.has(parentId)) || (!!worktreeId && members.has(worktreeId));
+			}
 			if (event.type === 'workspace.moved') return true;
 			if (!event.stream.startsWith('workspace:') || !('id' in event.data)) return false;
 			if (!members.has(event.data.id)) return false;

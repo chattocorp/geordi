@@ -44,6 +44,7 @@
 		"./TitleBar.svelte": "./src/TitleBar.svelte",
 		"./ToolCall.svelte": "./src/ToolCall.svelte",
 		"./ToolGroup.svelte": "./src/ToolGroup.svelte",
+		"./ToolTiles.svelte": "./src/ToolTiles.svelte",
 		"./ToolTitle.svelte": "./src/ToolTitle.svelte",
 		"./TurnActivity.svelte": "./src/TurnActivity.svelte",
 		"./UserMessage.svelte": "./src/UserMessage.svelte",

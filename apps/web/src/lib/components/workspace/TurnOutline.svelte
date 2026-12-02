@@ -12,6 +12,7 @@
 	import RepoIcon from '#lib/components/RepoIcon.svelte';
 	import OutlineNext from './OutlineNext.svelte';
 	import ToolTitle from '@geordi/ui/ToolTitle.svelte';
+	import ToolTiles from '@geordi/ui/ToolTiles.svelte';
 	import Button from '@geordi/ui/Button.svelte';
 	import MessageCopy from '@geordi/ui/MessageCopy.svelte';
 	import type {
@@ -86,6 +87,15 @@
 			.replace(/[*`]/g, '');
 	}
 
+	/**
+	 * Whether an agent's message shows more unfolded than folded: it has lines, Markdown, or
+	 * is long enough to be cut short. A short plain line is the same either way.
+	 */
+	const foldable = (text: string) => {
+		const trimmed = text.trim();
+		return trimmed.includes('\n') || plain(trimmed) !== trimmed || trimmed.length > 200;
+	};
+
 	/** What a turn's line says, and whether its agent said it (else it is the reply's start). */
 	function lineOf(turn: OutlineTurn, asking: boolean) {
 		if (turn.summary) return { text: turn.summary, said: true };
@@ -130,6 +140,25 @@
 				}))
 			: [];
 
+	type ToolStep = Extract<OutlineStep, { kind: 'tool' }>;
+	/**
+	 * A turn's steps in runs: tool calls one after another together (two or more: one is a
+	 * row of its own), everything else on its own; each by where it starts.
+	 */
+	function runsOf(steps: OutlineStep[]) {
+		const runs: (
+			{ start: number; tools: ToolStep[] } | { start: number; step: OutlineStep; tools?: never }
+		)[] = [];
+		steps.forEach((step, index) => {
+			const last = runs.at(-1);
+			if (step.kind === 'tool' && last && steps[index - 1]?.kind === 'tool') {
+				if (last.tools) last.tools.push(step);
+				else runs[runs.length - 1] = { start: last.start, tools: [last.step as ToolStep, step] };
+			} else runs.push({ start: index, step });
+		});
+		return runs;
+	}
+
 	type Mark = ReturnType<typeof markOf>;
 	/** Which of two marks says more: a decision, a review, work going on, a failure, done. */
 	const ORDER = [marks.decision, marks.review, null, marks.failed, marks.done];
@@ -154,7 +183,7 @@
 
 <!-- at the end of a message's row, shown while it is hovered or in focus: the whole of it, as written -->
 {#snippet copy(text: string)}
-	<span class="shrink-0 self-start pt-0.5 opacity-0 reveal:opacity-100">
+	<span class="shrink-0 self-start pt-1 opacity-0 reveal:opacity-100">
 		<MessageCopy {text} />
 	</span>
 {/snippet}
@@ -218,7 +247,7 @@
 				</span>
 				<span class="line-clamp-3 min-w-0 flex-1 leading-6 break-words">{plain(message)}</span>
 				{#if onunqueue}
-					<span class="-my-0.5 shrink-0 opacity-0 reveal:opacity-100">
+					<span class="shrink-0 opacity-0 reveal:opacity-100">
 						<Button
 							variant="ghost"
 							size="sm"
@@ -277,47 +306,142 @@
 {#snippet response(node: OutlineNode, turn: OutlineTurn, latest: boolean)}
 	{@const key = `summary:${node.id}:${turn.at}`}
 	{@const line = lineOf(turn, node.asking)}
-	{@const inside = turn.steps.length + turn.children.length}
+	{@const finalText = turn.steps.findLastIndex((step) => step.kind === 'text')}
+	<!-- where the agent summed up nothing, its last words stand for the turn: whole, as
+	     written, and not again under it -->
+	{@const ending =
+		!turn.summary && !turn.running && finalText >= 0
+			? (turn.steps[finalText] as { kind: 'text'; text: string }).text
+			: null}
+	{@const steps = ending === null ? turn.steps : turn.steps.filter((_, i) => i !== finalText)}
+	{@const inside = steps.length + turn.children.length}
 	<!-- the line is what is read: what is under it stays folded until opened, unless the
 	     agent is asking something there now -->
 	{@const asking = turn.steps.some((step) => step.kind === 'question' && step.open)}
 	{@const closed = !asking}
 	{@const shut = folded(key, closed)}
-	{@const finalText = turn.steps.findLastIndex((step) => step.kind === 'text')}
-	<div class="group item min-h-8 pr-1">
-		<RowLabel
-			title={line.text}
-			fold={inside ? { folded: shut, count: inside, toggle: () => fold(key, closed) } : undefined}
-			wrap="clamp"
-			class={`py-1 pr-1 text-left leading-6 ${line.said ? 'text-ink!' : ''}`}
-		>
-			<!-- folded, it says what is most pressing in there too -->
-			{#snippet icon()}{@render sign(
-					shut ? foldedMarkOf(node, turn) : markOf(node, turn)
-				)}{/snippet}
-		</RowLabel>
-		<!-- what it showed, at the end of its line: seen without unfolding anything -->
-		<TurnMedia media={mediaOf(node, turn)} />
-		{#if onacknowledge && !turn.acknowledged && !turn.running}
-			<!-- done with it: it goes to the turns before, and so do those before it -->
-			<span class="shrink-0 self-start pt-0.5 text-faint hover:text-ink">
-				<Button
-					variant="ghost"
-					size="sm"
-					icon="icon-[lucide--check]"
-					label="Done with this turn"
-					onclick={() => onacknowledge(node.id, turn.at)}
-				/>
-			</span>
-		{/if}
-	</div>
+	{@const mark = shut ? foldedMarkOf(node, turn) : markOf(node, turn)}
+	{#if ending !== null}
+		<div class="group flex items-start gap-1 rounded-control px-1 pr-1">
+			{#if inside}
+				<button
+					type="button"
+					class="grid h-8 w-6 shrink-0 place-items-center rounded-control text-muted hover:bg-hover"
+					aria-expanded={!shut}
+					aria-label={shut ? 'Show what the agent did' : 'Hide what the agent did'}
+					onclick={() => fold(key, closed)}
+				>
+					<span class="col-start-1 row-start-1 reveal:opacity-0">{@render sign(mark)}</span>
+					<span
+						class={[
+							'col-start-1 row-start-1 icon-[lucide--chevron-right] size-4 opacity-0 transition-transform motion-reduce:transition-none reveal:opacity-100',
+							!shut && 'rotate-90'
+						]}
+					></span>
+				</button>
+			{:else}
+				<span class="grid h-8 w-6 shrink-0 place-items-center">{@render sign(mark)}</span>
+			{/if}
+			<div class="min-w-0 flex-1 py-1 pr-1 leading-6">
+				<Markdown text={ending} pictures={pictures?.(node.id)} />
+			</div>
+			{@render copy(ending)}
+			{@render acknowledge(node, turn)}
+		</div>
+	{:else}
+		<div class="group item min-h-8 pr-1">
+			<RowLabel
+				title={line.text}
+				fold={inside ? { folded: shut, count: inside, toggle: () => fold(key, closed) } : undefined}
+				wrap="clamp"
+				class={`py-1 pr-1 text-left leading-6 ${line.said ? 'text-ink!' : ''}`}
+			>
+				<!-- folded, it says what is most pressing in there too -->
+				{#snippet icon()}{@render sign(
+						shut ? foldedMarkOf(node, turn) : markOf(node, turn)
+					)}{/snippet}
+			</RowLabel>
+			<!-- what it showed, at the end of its line: seen without unfolding anything -->
+			<TurnMedia media={mediaOf(node, turn)} />
+			{@render acknowledge(node, turn)}
+		</div>
+	{/if}
 	{#if inside && !shut}
 		<ol class="tree-indent mt-px flex flex-col gap-px">
-			{#each turn.steps as step, index (index)}
-				<li>{@render stepRow(node, turn, step, index, latest && index === finalText)}</li>
+			{#each runsOf(steps) as run (run.start)}
+				{#if run.tools}
+					<li>{@render toolRun(node, turn, run.start, run.tools)}</li>
+				{:else}
+					<li>
+						{@render stepRow(node, turn, run.step, run.start, latest && run.start === finalText)}
+					</li>
+				{/if}
 			{/each}
 			{#each turn.children as child (child.id)}
 				<li>{@render space(child)}</li>
+			{/each}
+		</ol>
+	{/if}
+{/snippet}
+
+<!-- done with a turn: it goes to the turns before, and so do those before it -->
+{#snippet acknowledge(node: OutlineNode, turn: OutlineTurn)}
+	{#if onacknowledge && !turn.acknowledged && !turn.running}
+		<span class="shrink-0 self-start pt-1 text-faint hover:text-ink">
+			<Button
+				variant="ghost"
+				size="sm"
+				icon="icon-[lucide--check]"
+				label="Done with this turn"
+				onclick={() => onacknowledge(node.id, turn.at)}
+			/>
+		</span>
+	{/if}
+{/snippet}
+
+<!-- tool calls one after another: one row of their icons, stacked, which unfolds to them -->
+{#snippet toolRun(node: OutlineNode, turn: OutlineTurn, start: number, tools: ToolStep[])}
+	{@const key = `tools:${node.id}:${turn.at}:${start}`}
+	{@const shut = folded(key, true)}
+	<button
+		type="button"
+		class="group item min-h-8 w-full px-1 text-left text-muted"
+		aria-expanded={!shut}
+		aria-label={`${tools.length} tool calls`}
+		onclick={() => fold(key, true)}
+	>
+		<!-- its sign, which gives way to the chevron that folds it, as every row's does; then
+		     the tiles, where the text of the rows beside it starts -->
+		<span class="flex min-w-0 flex-1 items-start gap-1">
+			<span class="grid h-8 w-6 shrink-0 place-items-center">
+				<span class="col-start-1 row-start-1 icon-[lucide--wrench] size-3.5 reveal:opacity-0"
+				></span>
+				<span
+					class={[
+						'col-start-1 row-start-1 icon-[lucide--chevron-right] size-4 opacity-0 transition-transform motion-reduce:transition-none reveal:opacity-100',
+						!shut && 'rotate-90'
+					]}
+				></span>
+			</span>
+			<span class="flex min-w-0 flex-1 flex-wrap items-center gap-y-1 py-1 pe-1.5">
+				<ToolTiles
+					tiles={tools.map((tool, index) => ({
+						key: `${start + index}`,
+						icon: tool.icon,
+						label:
+							tool.title.map((part) => part.text).join('') +
+							(tool.failed ? ', failed' : tool.running ? ', running' : ''),
+						failed: tool.failed,
+						live: tool.running
+					}))}
+				/>
+			</span>
+		</span>
+	</button>
+	{#if !shut}
+		<ol class="tree-indent mt-px flex flex-col gap-px">
+			{#each tools as tool, index (start + index)}
+				<li>{@render stepRow(node, turn, tool, start + index, false)}</li>
 			{/each}
 		</ol>
 	{/if}
@@ -335,7 +459,16 @@
 	{#if step.kind === 'text'}
 		{@const key = `text:${node.id}:${turn.at}:${index}`}
 		{@const shut = folded(key, !open)}
-		{#if shut}
+		{#if !foldable(step.text)}
+			<!-- a short line, as plain as it is written: whole as it is, nothing to unfold -->
+			<div class="group flex min-h-8 items-start gap-1 px-1 text-sm leading-6">
+				<span class="grid h-8 w-6 shrink-0 place-items-center">
+					<AgentAvatar agent={node.agent} size="sm" bare="muted" />
+				</span>
+				<span class="min-w-0 flex-1 py-1 pr-1 break-words text-prose">{step.text.trim()}</span>
+				{@render copy(step.text)}
+			</div>
+		{:else if shut}
 			<div class="group item min-h-8 pr-1">
 				<RowLabel
 					title={plain(step.text)}
@@ -461,7 +594,7 @@
 			{/if}
 		</RowLabel>
 		{#if !root && href}
-			<span class="shrink-0 self-start pt-0.5 opacity-0 reveal:opacity-100">
+			<span class="shrink-0 self-start pt-1 opacity-0 reveal:opacity-100">
 				<Button
 					variant="ghost"
 					size="sm"

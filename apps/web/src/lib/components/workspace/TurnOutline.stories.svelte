@@ -206,11 +206,12 @@
 	const onsay = fn(async () => {});
 	const onacknowledge = fn(async () => {});
 	const onanswer = fn(async () => {});
+	const onunqueue = fn(async () => {});
 </script>
 
 <Story
 	name="Tree"
-	args={{ node, onsay, onacknowledge, onanswer, href: (id: string) => `#${id}` }}
+	args={{ node, onsay, onacknowledge, onanswer, onunqueue, href: (id: string) => `#${id}` }}
 />
 
 <Story name="Empty" args={{ node: workspace('new', 'New workspace', []) }} />
