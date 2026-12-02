@@ -16,7 +16,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { changes, readText, status, uncommittedFiles, versions } from './changes.ts';
+import { baseEnv, changes, readText, status, uncommittedFiles, versions } from './changes.ts';
 import { turnFile, releaseTurnRefs } from './turn-blobs.ts';
 import { startTurnDiff } from './turn-diff.ts';
 import { archiveWorktree, hasCheckout, removeWorktree } from './remove.ts';
@@ -545,6 +545,31 @@ describe('changes', () => {
 		expect(await status(child, { repoPath, base: 'geordi/gone' })).toMatchObject({
 			comparisonTarget: 'main',
 			files: [{ path: 'child.txt' }]
+		});
+	});
+
+	it('tells what runs in a worktree the base its work is measured against', async () => {
+		const repoPath = repo();
+		const root = realpathSync(mkdtempSync(join(tmpdir(), 'geordi-base-')));
+		const git = (cwd: string, ...args: string[]) =>
+			execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args])
+				.toString()
+				.trim();
+		git(repoPath, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+		git(repoPath, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
+		const started = git(repoPath, 'rev-parse', 'HEAD');
+		const child = await ensureWorktree(root, { repoPath, worktreeId: 'based000-1' });
+		writeFileSync(join(child.path, 'work.txt'), 'work\n');
+		git(child.path, 'add', '.');
+		git(child.path, 'commit', '-qm', 'work');
+		// the base moves on: the work still started where it did
+		writeFileSync(join(repoPath, 'later.txt'), 'later\n');
+		git(repoPath, 'add', '.');
+		git(repoPath, 'commit', '-qm', 'later');
+		git(repoPath, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+		expect(await baseEnv(child, { repoPath })).toEqual({
+			GEORDI_BASE_REF: 'origin/main',
+			GEORDI_BASE_SHA: started
 		});
 	});
 

@@ -289,6 +289,19 @@ export const workflows = lazy(() => {
 				}
 			);
 		},
+		failedAt: (id) => {
+			try {
+				const workspace = workspaces().summary(id);
+				const failed =
+					!workspace.archivedAt &&
+					workspace.status === 'idle' &&
+					workspace.lastTurn === 'failed' &&
+					workspace.queue.length === 0;
+				return failed ? (workspaces().lastTurn(id)?.at ?? workspace.updatedAt) : null;
+			} catch {
+				return null;
+			}
+		},
 		idle: (id) => {
 			try {
 				const workspace = workspaces().summary(id);
@@ -360,7 +373,15 @@ export const hub: () => ReturnType<typeof createHub> = lazy(() =>
 	createHub(GEORDI_DAEMON_PORT, loadSecret(join(GEORDI_DATA_DIR, 'daemon-token')), {
 		admit: daemonAdmission(store(), () => workspaces().hasRunningTurn()),
 		onHello: (_daemonId, running, runningTerminals, ended) => {
+			// turns the daemon lost are recorded as failed there: a workflow hears of them too
+			const working = workspaces()
+				.all()
+				.filter((workspace) => isWorking(workspace.id))
+				.map((workspace) => workspace.id);
 			workspaces().reconcile(running);
+			for (const id of working)
+				if (!isWorking(id) && workspaces().summary(id).lastTurn === 'failed')
+					workflows().turnFailed(id, 'The daemon lost this turn (it may have restarted)');
 			void releasePurgedTurnRefs();
 			for (const id of workspaces().unplaced())
 				prepareWorktree(id).catch((cause) => console.warn(`[worktree] ${cause?.message ?? cause}`));
@@ -382,8 +403,15 @@ export const hub: () => ReturnType<typeof createHub> = lazy(() =>
 					upstreamMayHaveChanged(message.workspaceId);
 				// A turn that ended here, with no other begun after it (a message that was waiting):
 				// not one reported twice, or late, nor one in a workspace that is archived.
-				if (message.event.kind === 'turn.completed' && working && !isWorking(message.workspaceId))
-					workflows().turnEnded(message.workspaceId);
+				const ended = working && !isWorking(message.workspaceId);
+				if (message.event.kind === 'turn.completed' && ended)
+					workflows().turnEnded(
+						message.workspaceId,
+						workspaces().lastTurn(message.workspaceId)?.fromPerson ?? false
+					);
+				// one that failed by itself, not stopped by a person: auto mode carries on later
+				if (message.event.kind === 'turn.failed' && message.event.error !== 'Stopped' && ended)
+					workflows().turnFailed(message.workspaceId, message.event.error);
 			} else if (message.type === 'terminal.output')
 				terminals().output(message.terminalId, message.data, message.offset);
 			else if (message.type === 'terminal.exit') terminals().exit(message.terminalId);

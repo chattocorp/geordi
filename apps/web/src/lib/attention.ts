@@ -12,10 +12,15 @@ export type TurnEnd = 'completed' | 'failed' | 'stopped';
  * answer; in a workflow (FDR-022), at a `gate` that waits for the person's approval, or
  * `finished`.
  */
-export type Rest = TurnEnd | 'asking' | 'gate' | 'finished';
+export type Rest = TurnEnd | 'asking' | 'gate' | 'stuck' | 'finished';
 
 /** Where the workspace's workflow stands, as far as this goes (`flowOf` in `#lib/workflow.ts`). */
-export type Flow = { going: boolean; gate: boolean; finishedAt: string | null };
+export type Flow = {
+	going: boolean;
+	gate: boolean;
+	stuck?: boolean;
+	finishedAt: string | null;
+};
 
 /** What there is to know of one agent's conversation. */
 export type Member = {
@@ -46,7 +51,9 @@ export function outcome(members: Member[], flow?: Flow): Rest | null {
 	const last = members
 		.filter((member) => member.lastTurn)
 		.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-	// a workflow's step that waits for the person: that is what they are needed for
+	// a workflow auto mode could not get on with by itself, or a step that waits for the
+	// person: that is what they are needed for
+	if (flow?.stuck) return 'stuck';
 	if (flow?.gate) return 'gate';
 	// done since the last turn ended (by auto mode, or the person's own Finish)
 	if (flow?.finishedAt && (!last || flow.finishedAt >= last.updatedAt)) return 'finished';
@@ -74,7 +81,11 @@ export function cameToRest<T extends Watched>(before: Map<string, Rest | null>, 
 	const resting = new Map(now.map((workspace) => [workspace.id, workspace.outcome !== null]));
 	return now.filter(
 		(workspace) =>
-			before.get(workspace.id) === null &&
+			// at rest from at work; or stuck, from anything else (waiting at an approval, say)
+			(before.get(workspace.id) === null ||
+				(workspace.outcome === 'stuck' &&
+					before.has(workspace.id) &&
+					before.get(workspace.id) !== 'stuck')) &&
 			workspace.outcome !== null &&
 			workspace.outcome !== 'stopped' &&
 			// a question is the person's to answer, whoever else waits for the agent

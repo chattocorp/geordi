@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Changes, Upstream, WorkflowStep } from '@geordi/protocol';
 import { checkStates, flowOf } from '#lib/workflow.ts';
 import { EventStore, type GeordiEvent } from './events/index.ts';
@@ -8,6 +8,10 @@ const STEPS: WorkflowStep[] = [
 	{ title: 'Build', prompt: 'Build it.', checks: [{ run: 'pnpm test' }, { builtin: 'clean' }] },
 	{ title: 'Ship', prompt: 'Ship it.', checks: [{ builtin: 'merged' }] }
 ];
+
+// one clock for the events' times and auto mode's, which a test lets pass
+beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }));
+afterEach(() => vi.useRealTimers());
 
 function setup(steps = STEPS) {
 	const store = new EventStore<GeordiEvent>(':memory:');
@@ -24,7 +28,15 @@ function setup(steps = STEPS) {
 		changes: { uncommitted: 0, unpushed: 0, landed: false, branch: 'b', files: [] } as Changes,
 		upstream: { pull: null } as Pick<Upstream, 'pull'> | undefined,
 		settled: true,
-		idle: true
+		idle: true,
+		/** When the agent's last turn failed by itself, while it is not at work; `null` if not. */
+		failedAt: null as string | null
+	};
+	/** `clock.pass(ms)` lets time pass, for what happened when to be told apart. */
+	const clock = {
+		pass(ms: number) {
+			vi.setSystemTime(Date.now() + ms);
+		}
 	};
 	const workflows: ReturnType<typeof createWorkflows> = createWorkflows(store, {
 		terminals: {
@@ -40,9 +52,11 @@ function setup(steps = STEPS) {
 			said.push(text);
 			briefs.push(workflows.brief(id));
 			work.idle = false; // the agent is at work on it
+			work.failedAt = null;
 		},
 		standing: () => work,
 		idle: () => work.idle,
+		failedAt: () => work.failedAt,
 		ready: () => {
 			if (held) throw Object.assign(new Error('This workspace is being archived'), { status: 409 });
 		},
@@ -68,6 +82,13 @@ function setup(steps = STEPS) {
 			work.idle = true;
 			workflows.turnEnded('ws');
 		},
+		/** The agent's turn failed by itself, as the forge heard it. */
+		turnFails: (error = 'Overloaded') => {
+			work.idle = false;
+			work.failedAt = new Date().toISOString();
+			workflows.turnFailed('ws', error);
+		},
+		clock,
 		hold: () => (held = true)
 	};
 }
@@ -82,7 +103,7 @@ describe('workflows', () => {
 			step: 1,
 			steps: 2,
 			title: 'Build',
-			checked: true,
+			checks: ['`pnpm test` passes', 'Nothing uncommitted'],
 			auto: false
 		});
 
@@ -200,6 +221,7 @@ describe('workflows', () => {
 			ready() {},
 			standing: () => null,
 			idle: () => false,
+			failedAt: () => null,
 			config: async () => []
 		});
 		expect(again.of('ws')).toEqual(workflows.of('ws'));
@@ -230,7 +252,7 @@ describe('auto mode', () => {
 		expect(said).toHaveLength(2);
 	});
 
-	it('sends the agent what failed, and gives up after a few tries', async () => {
+	it('sends the agent what failed, and hands the step to the person after a few tries', async () => {
 		const { workflows, said, turnEnds, end, scrollback, work } = setup();
 		await workflows.start('ws');
 		workflows.setAuto('ws', true);
@@ -247,12 +269,85 @@ describe('auto mode', () => {
 		turnEnds();
 		await end('run-workflow.0.0', 1);
 		expect(said).toHaveLength(4);
-		expect(workflows.of('ws')).toMatchObject({ auto: false, step: 0 });
-		expect(workflows.of('ws')?.autoStopped).toMatch(/still failed after 3 tries/);
-		// turned on again, it tries afresh
-		workflows.setAuto('ws', true);
-		expect(workflows.of('ws')).toMatchObject({ auto: true, retries: 0 });
-		expect(workflows.of('ws')?.autoStopped).toBeUndefined();
+		// stuck: auto mode stays on, and waits for the person
+		expect(workflows.of('ws')).toMatchObject({ auto: true, step: 0 });
+		expect(workflows.of('ws')?.stuck?.reason).toMatch(
+			/still failed after 3 tries: pnpm test, Nothing uncommitted/
+		);
+		expect(flowOf(workflows.of('ws'))).toMatchObject({ stuck: true, going: false });
+		// the person has the agent try again: once its turn is through, auto mode goes on
+		workflows.turnEnded('ws', true);
+		expect(workflows.of('ws')?.stuck).toBeUndefined();
+		expect(workflows.of('ws')?.retries).toBe(0);
+	});
+
+	it('goes on past a stuck step that the person approves', async () => {
+		const { workflows, said, turnEnds, end } = setup();
+		await workflows.start('ws', null, true);
+		for (let attempt = 0; attempt <= 3; attempt++) {
+			turnEnds();
+			await end('run-workflow.0.0', 1);
+		}
+		expect(workflows.of('ws')?.stuck).toBeDefined();
+		workflows.approve('ws', 0);
+		expect(workflows.of('ws')).toMatchObject({ step: 1, overruled: [0] });
+		expect(said.at(-1)).toBe('Ship it.');
+	});
+
+	it('hands the step to the person when the agent’s turn fails, and goes on once they write', async () => {
+		const { workflows, said, turnFails, end, work } = setup();
+		await workflows.start('ws', null, true);
+		turnFails('Overloaded');
+		expect(workflows.of('ws')?.stuck?.reason).toBe("the agent's turn failed: Overloaded");
+		expect(flowOf(workflows.of('ws'))).toMatchObject({ stuck: true });
+		expect(said).toHaveLength(1); // nothing is sent while it is the person's
+		// they wrote, and the agent's turn went through
+		work.idle = true;
+		work.failedAt = null;
+		workflows.turnEnded('ws', true);
+		expect(workflows.of('ws')?.stuck).toBeUndefined();
+		await end('run-workflow.0.0', 0);
+		expect(said.at(-1)).toBe('Ship it.');
+	});
+
+	it('leaves a failed turn alone where auto mode is paused', async () => {
+		const { workflows, turnFails } = setup();
+		await workflows.start('ws');
+		turnFails();
+		expect(workflows.of('ws')?.stuck).toBeUndefined();
+	});
+
+	it('is not unstuck by a turn the agent began by itself, only by one the person asked for', async () => {
+		const { workflows, turnEnds, end } = setup();
+		await workflows.start('ws', null, true);
+		for (let attempt = 0; attempt <= 3; attempt++) {
+			turnEnds();
+			await end('run-workflow.0.0', 1);
+		}
+		expect(workflows.of('ws')?.stuck).toBeDefined();
+		workflows.turnEnded('ws', false); // something it ran in the background finished
+		expect(workflows.of('ws')?.stuck).toBeDefined();
+		workflows.turnEnded('ws', true);
+		expect(workflows.of('ws')?.stuck).toBeUndefined();
+	});
+
+	it('goes on at an approval after a stuck step the person approved, though the last turn failed', async () => {
+		const { workflows, said, turnFails, clock, work } = setup([
+			{ title: 'Build', prompt: 'Build it.', checks: [] },
+			{ title: 'Review', message: 'Look at it.', checks: [{ builtin: 'approved' }] },
+			{ title: 'Ship', prompt: 'Ship it.', checks: [] }
+		]);
+		await workflows.start('ws', null, true);
+		turnFails();
+		expect(workflows.of('ws')?.stuck?.reason).toBe("the agent's turn failed: Overloaded");
+		clock.pass(1_000);
+		workflows.approve('ws', 0);
+		// a step without checks was passed over nothing that failed
+		expect(workflows.of('ws')).toMatchObject({ step: 1, overruled: [] });
+		expect(work.failedAt).not.toBeNull();
+		clock.pass(1_000);
+		workflows.approve('ws', 1);
+		expect(said.at(-1)).toBe('Ship it.');
 	});
 
 	it('waits for a look at how the work stands that is under way, and for the agent', async () => {
@@ -282,7 +377,12 @@ describe('auto mode', () => {
 		await workflows.start('ws', null, true);
 		turnEnds();
 		expect(workflows.view('ws')?.states).toEqual(['waiting']);
-		expect(flowOf(workflows.of('ws'))).toEqual({ going: false, gate: true, finishedAt: null });
+		expect(flowOf(workflows.of('ws'))).toEqual({
+			going: false,
+			gate: true,
+			stuck: false,
+			finishedAt: null
+		});
 		expect(said).toEqual(['Summarise it.']);
 		workflows.approve('ws', 0);
 		expect(said).toEqual(['Summarise it.', 'Ship it.']);

@@ -32,6 +32,7 @@
 	import Tooltip from '#lib/ui/Tooltip.svelte';
 
 	let {
+		approval,
 		blocks,
 		background = [],
 		onstoptask,
@@ -56,6 +57,11 @@
 		onanswer,
 		following = $bindable(true)
 	}: {
+		/**
+		 * The workflow's step that waits for the person's approval (FDR-022), and how to give
+		 * it: its message in the conversation offers it, right where they read what to look at.
+		 */
+		approval?: { step: number; approve: () => Promise<unknown> } | null;
 		blocks: Block[];
 		onstoptask?: (stopId: string) => Promise<void>;
 		background?: BackgroundTask[];
@@ -244,6 +250,9 @@
 		else if (atBottom) following = true;
 		previousOffset = offset;
 	}
+
+	/** The workflow's approval is on its way. */
+	let approving = $state(false);
 
 	// Something new said in the conversation, by anyone (the workflow in auto mode, an agent
 	// above): it comes into view, as the person's own words do (`toLatest` on sending).
@@ -473,7 +482,9 @@
 			<div
 				class={[
 					'mx-auto w-full max-w-5xl pl-5',
-					incoming ? 'pr-5' : 'pr-16.5',
+					// what comes from elsewhere (another agent, the workflow) spans the width, as the
+					// reply box does
+					incoming || (row.kind === 'block' && row.block.kind === 'workflow') ? 'pr-5' : 'pr-16.5',
 					{
 						'pt-6': i === 0,
 						'pt-2': incoming && previousIncoming,
@@ -561,6 +572,27 @@
 								<div class="text-ink">
 									<Markdown preserveLineBreaks text={block.text} {pictures} />
 								</div>
+								{#if approval?.step === block.step}
+									{@const { approve } = approval}
+									<div class="flex justify-end pt-1">
+										<Button
+											variant="primary"
+											size="sm"
+											icon="icon-[lucide--check]"
+											busy={approving}
+											onclick={async () => {
+												approving = true;
+												try {
+													await approve();
+												} finally {
+													approving = false;
+												}
+											}}
+										>
+											Approve and continue
+										</Button>
+									</div>
+								{/if}
 							</section>
 						{:else}
 							{@const lastText = block.parts.findLastIndex((part) => part.kind === 'text')}

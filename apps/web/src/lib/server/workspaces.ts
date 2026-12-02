@@ -1370,6 +1370,23 @@ export function createWorkspaces(
 
 		get: (id: string): Workspace => view(find(id)),
 
+		/**
+		 * When the workspace's last turn ended, and whether a person's message began it (not
+		 * an agent's, nor the agent itself, finishing something it ran in the background).
+		 */
+		lastTurn(id: string): { at: string; fromPerson: boolean } | null {
+			const transcript = transcriptOf(find(id));
+			const end = transcript.findLastIndex((item) => item.kind === 'turn');
+			if (end < 0) return null;
+			const start = transcript.findLastIndex((item, index) => index < end && item.kind === 'turn');
+			return {
+				at: transcript[end].at,
+				fromPerson: transcript
+					.slice(start + 1, end)
+					.some((item) => item.kind === 'user' && !item.from)
+			};
+		},
+
 		/** The workspaces whose agents started this one, directly or not: the nearest first. */
 		ancestors(id: string): WorkspaceSummary[] {
 			const found: WorkspaceSummary[] = [];

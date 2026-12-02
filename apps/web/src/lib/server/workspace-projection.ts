@@ -329,7 +329,7 @@ export type TranscriptItem =
 	/** Something that happened to the workspace, said in passing: neither side's words. */
 	| { kind: 'note'; text: string; at: string }
 	/** What the workflow's step tells the person (`message`): never the agent's to read. */
-	| { kind: 'workflow'; title: string; text: string; at: string };
+	| { kind: 'workflow'; step: number; title: string; text: string; at: string };
 
 export type TranscriptEdit = [index: number, remove: number, ...items: TranscriptItem[]];
 export type TranscriptUpdate = TranscriptItem[] | { edits: TranscriptEdit[] };
@@ -653,7 +653,8 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			return;
 		}
 		if (event.type === 'workflow.noted') {
-			append({ kind: 'workflow', title: event.data.title, text: event.data.text, at });
+			const { step, title, text } = event.data;
+			append({ kind: 'workflow', step, title, text, at });
 			return;
 		}
 		if (event.type === 'workspace.based') {

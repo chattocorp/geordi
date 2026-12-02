@@ -120,6 +120,7 @@
 	import Changeset from './Changeset.svelte';
 	import Scratchpad from './Scratchpad.svelte';
 	import WorkflowPane from './WorkflowPane.svelte';
+	import { flowOf } from '#lib/workflow.ts';
 	import Conversation from './Conversation.svelte';
 	import { foreground } from '#lib/foreground.svelte.ts';
 	import SourceWindow from './SourceWindow.svelte';
@@ -365,6 +366,11 @@
 	const hasWorkflow = $derived(
 		!workspace.archivedAt && (!!workspace.workflow || !!config?.workflow?.length)
 	);
+	/** The workflow's step that waits for the person: an approval, or one auto mode is stuck on. */
+	const awaitingApproval = $derived.by(() => {
+		const flow = flowOf(workspace.workflow ?? null);
+		return flow && (flow.gate || flow.stuck) ? workspace.workflow!.step : null;
+	});
 	let workflowProblem = $state<string | null>(null);
 	async function workflowAction(action: () => Promise<unknown>) {
 		workflowProblem = null;
@@ -375,7 +381,7 @@
 		}
 	}
 	/** Starts the repository's workflow, once the person has agreed to its commands. */
-	function startTheWorkflow(auto: boolean) {
+	function startTheWorkflow() {
 		const commands = (config?.workflow ?? []).flatMap((step, at) =>
 			step.checks.flatMap((check, index) =>
 				'run' in check
@@ -399,7 +405,7 @@
 		let started: Promise<unknown> = Promise.resolve();
 		agreedTo(
 			unique,
-			() => (started = workflowAction(() => startWorkflow({ workspaceId: id, auto })))
+			() => (started = workflowAction(() => startWorkflow({ workspaceId: id, auto: true })))
 		);
 		return started;
 	}
@@ -1507,6 +1513,15 @@
 			waiting={waiting(workspace)}
 			onopensubagent={(child) => showTab(reviewerTab(id, child))}
 			senders={workspace.senders}
+			approval={awaitingApproval === null
+				? null
+				: {
+						step: awaitingApproval,
+						approve: () =>
+							workflowAction(() =>
+								approveWorkflowStep({ workspaceId: id, from: awaitingApproval! })
+							)
+					}}
 		/>
 	{/if}
 {/snippet}

@@ -88,6 +88,17 @@ describe('outcome in a workflow', () => {
 		).toBe('completed');
 	});
 
+	it('needs the person once auto mode is stuck', () => {
+		expect(outcome([member({ lastTurn: 'failed' })], flow({ stuck: true }))).toBe('stuck');
+	});
+
+	it('tells of a workflow getting stuck, also from waiting at an approval', () => {
+		const before = new Map<string, Rest | null>([['a', 'gate']]);
+		expect(cameToRest(before, [{ id: 'a', parentId: null, outcome: 'stuck' }])).toHaveLength(1);
+		const stuck = new Map<string, Rest | null>([['a', 'stuck']]);
+		expect(cameToRest(stuck, [{ id: 'a', parentId: null, outcome: 'stuck' }])).toEqual([]);
+	});
+
 	it('tells of a gate and of the end after auto mode went on by itself, not of each step', () => {
 		const before = new Map<string, Rest | null>([['a', null]]);
 		const at = (outcome: Rest | null) => [{ id: 'a', parentId: null, outcome }];

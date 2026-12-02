@@ -537,6 +537,8 @@
 			highlighted={target}
 			unread={unread.has(workspace.id)}
 			asking={asking ? resolve('/workspaces/[id]', { id: asking.id }) : false}
+			review={workspace.outcome === 'gate' || workspace.outcome === 'stuck'}
+			auto={workspace.auto}
 			waiting={workspace.waiting}
 			working={workspace.working || (isFolded && busy)}
 			locked={workspace.locked}

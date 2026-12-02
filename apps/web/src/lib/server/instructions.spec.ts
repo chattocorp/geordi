@@ -4,6 +4,30 @@ import { instructionsFor } from './instructions.ts';
 const own = { parent: null, sharesWorktree: false, mayDelegate: true, named: false };
 
 describe('instructionsFor', () => {
+	it('gives an agent in a workflow its step’s definition of done, and not to weaken it', () => {
+		const text = instructionsFor({
+			...own,
+			workflow: {
+				step: 1,
+				steps: 3,
+				title: 'Implement',
+				checks: ['Tests pass (`pnpm test`)', 'Nothing uncommitted'],
+				auto: true
+			}
+		});
+		expect(text).toContain('step 1 of 3, “Implement”');
+		expect(text).toContain('The step is done when: Tests pass (`pnpm test`); Nothing uncommitted.');
+		expect(text).toContain('run the commands yourself before you end your turn');
+		expect(text).toContain('Never weaken a check to make it pass');
+		expect(text).toContain('don’t ask questions');
+		// a step without checks says nothing of them
+		const bare = instructionsFor({
+			...own,
+			workflow: { step: 2, steps: 3, title: 'Review', checks: [], auto: false }
+		});
+		expect(bare).not.toContain('The step is done when');
+	});
+
 	it('tells an agent where it is, and how to hand work on', () => {
 		const text = instructionsFor(own);
 		expect(text).toContain('inside Geordi');
@@ -11,6 +35,7 @@ describe('instructionsFor', () => {
 		expect(text).toContain('new terminal in their workspace');
 		expect(text).toContain('[Workspace title](/workspaces/<id>)');
 		expect(text).toContain('a branch of its own');
+		expect(text).toContain('`$GEORDI_BASE_REF`');
 		expect(text).toContain('`start_agent`');
 		expect(text).toContain('model and reasoning effort');
 		expect(text).toContain('`configuration_reference`');

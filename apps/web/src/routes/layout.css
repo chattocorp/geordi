@@ -315,6 +315,8 @@
 @theme inline {
 	--spacing-row-group: calc(var(--spacing) * 4);
 	--animate-checks-spin: spin 2s linear infinite;
+	/* something going on by itself, quietly: a workflow in auto mode */
+	--animate-pulse-slow: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 	/*
 	 * Type. One family for text and one for code, and four sizes. Hierarchy comes from
 	 * weight and colour, not from more sizes:

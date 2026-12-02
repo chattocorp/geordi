@@ -52,6 +52,14 @@ export type WorkflowEvent =
 	| { type: 'workflow.approved'; stream: Stream; data: { id: string; step: number } }
 	/** Auto mode sent the agent what failed in `step`'s checks. */
 	| { type: 'workflow.retried'; stream: Stream; data: { id: string; step: number } }
+	/** Auto mode could not get `step` done by itself: it waits for the person. */
+	| {
+			type: 'workflow.stuck';
+			stream: Stream;
+			data: { id: string; step: number; reason: string };
+	  }
+	/** The person had a stuck step tried again: they wrote to the agent, or turned auto mode on. */
+	| { type: 'workflow.resumed'; stream: Stream; data: { id: string } }
 	/** The current step's commands were started, for the `run`th time in this workflow. */
 	| { type: 'workflow.checking'; stream: Stream; data: { id: string; step: number; run: number } }
 	/**
@@ -75,7 +83,7 @@ export type WorkflowEvent =
 const OUTPUT = 4000;
 /** How much of it the agent is sent, per check. */
 const TOLD = 2000;
-/** How often auto mode sends a step's failures back before it gives up on it. */
+/** How often auto mode sends a step's failures back before it asks the person. */
 export const MAX_RETRIES = 3;
 /** A check's terminal: a job's (FDR-006), so that its output can be opened like a task's. */
 const SIZE = { cols: 120, rows: 30 };
@@ -108,7 +116,8 @@ export function createWorkflows(
 		ready,
 		config,
 		standing,
-		idle
+		idle,
+		failedAt
 	}: {
 		terminals: Terminals;
 		/** A terminal's recent output, from the daemon. */
@@ -134,6 +143,11 @@ export function createWorkflows(
 		 * nothing waits to be sent, it is not archived. Auto mode acts only then.
 		 */
 		idle: (workspaceId: string) => boolean;
+		/**
+		 * When the agent's last turn failed by itself (not stopped by a person), while it is not
+		 * at work and nothing waits to be sent; `null` otherwise.
+		 */
+		failedAt: (workspaceId: string) => string | null;
 	}
 ) {
 	const projection = store.project(
@@ -144,6 +158,7 @@ export function createWorkflows(
 			const { id } = event.data as { id: string };
 			if (event.type === 'workflow.started') {
 				all.set(id, {
+					actedAt: event.at,
 					steps: event.data.steps,
 					step: 0,
 					run: 0,
@@ -168,17 +183,27 @@ export function createWorkflows(
 				if (event.data.states) workflow.outcomes[workflow.step] = event.data.states;
 				workflow.step = event.data.step;
 				if (workflow.step >= workflow.steps.length) workflow.finishedAt = event.at;
+				if (!event.data.auto) workflow.actedAt = event.at;
 				workflow.retries = 0;
+				delete workflow.stuck;
 			} else if (event.type === 'workflow.auto') {
+				// (going on by itself again is not moving on past what failed: it carries on)
 				workflow.auto = event.data.on;
 				workflow.retries = 0;
 				if (event.data.reason) workflow.autoStopped = event.data.reason;
 				else delete workflow.autoStopped;
 			} else if (event.type === 'workflow.retried') workflow.retries++;
-			else if (event.type === 'workflow.noted') {
+			else if (event.type === 'workflow.stuck')
+				workflow.stuck = { step: event.data.step, reason: event.data.reason };
+			else if (event.type === 'workflow.resumed') {
+				delete workflow.stuck;
+				workflow.retries = 0;
+				workflow.actedAt = event.at;
+			} else if (event.type === 'workflow.noted') {
 				if (!workflow.noted.includes(event.data.step)) workflow.noted.push(event.data.step);
 			} else if (event.type === 'workflow.approved') {
 				if (!workflow.approved.includes(event.data.step)) workflow.approved.push(event.data.step);
+				workflow.actedAt = event.at;
 			} else if (event.type === 'workflow.checking') workflow.run = event.data.run;
 			else if (event.type === 'workflow.checked') {
 				const { step, check, run, status, output } = event.data;
@@ -261,21 +286,18 @@ export function createWorkflows(
 	 */
 	function evaluate(id: string) {
 		const workflow = of(id);
-		if (!workflow?.auto || workflow.step >= workflow.steps.length || !idle(id)) return;
+		if (!workflow?.auto || workflow.step >= workflow.steps.length || !done(id, workflow)) return;
+		if (workflow.stuck) return; // the person's, until they say how to go on
 		if (!standing(id)?.settled) return;
 		const states = statesOf(id, workflow);
 		if (states.includes('running') || states.includes('unknown')) return;
 		if (states.includes('failed')) {
 			if (workflow.retries >= MAX_RETRIES)
-				return void store.append({
-					type: 'workflow.auto',
-					stream: `workspace:${id}`,
-					data: {
-						id,
-						on: false,
-						reason: `The checks of “${workflow.steps[workflow.step].title}” still failed after ${MAX_RETRIES} tries.`
-					}
-				});
+				return stuck(
+					id,
+					workflow,
+					`its checks still failed after ${MAX_RETRIES} tries: ${failedNames(workflow, states)}.`
+				);
 			ready(id);
 			store.append({
 				type: 'workflow.retried',
@@ -286,6 +308,35 @@ export function createWorkflows(
 		}
 		if (states.includes('waiting')) return;
 		moveOn(id, workflow, workflow.step, false, null, true);
+	}
+
+	/** The checks that failed, by name, for saying why a step is stuck. */
+	function failedNames(workflow: Workflow, states: CheckState[]) {
+		return workflow.steps[workflow.step].checks
+			.filter((_, index) => states[index] === 'failed')
+			.map((check) =>
+				'builtin' in check ? BUILTIN_CHECKS[check.builtin] : (check.name ?? check.run)
+			)
+			.join(', ');
+	}
+
+	/** Auto mode gives the step to the person: it waits for them to approve it, or to write. */
+	function stuck(id: string, workflow: Workflow, reason: string) {
+		store.append({
+			type: 'workflow.stuck',
+			stream: `workspace:${id}`,
+			data: { id, step: workflow.step, reason }
+		});
+	}
+
+	/**
+	 * Whether the agent is done with what it was given, for auto mode to act: its last turn
+	 * completed; or it failed, and the person moved the workflow on (or had it go on) since.
+	 */
+	function done(id: string, workflow: Workflow) {
+		if (idle(id)) return true;
+		const failed = failedAt(id);
+		return !!failed && !!workflow.actedAt && workflow.actedAt > failed;
 	}
 
 	/** Safely: what auto mode does must never break what asked it to look. */
@@ -397,7 +448,13 @@ export function createWorkflows(
 				step: workflow.step + 1,
 				steps: workflow.steps.length,
 				title: workflow.steps[workflow.step].title,
-				checked: commandsOf(workflow, workflow.step).length > 0,
+				checks: workflow.steps[workflow.step].checks.map((check) =>
+					'builtin' in check
+						? BUILTIN_CHECKS[check.builtin]
+						: check.name
+							? `${check.name} (\`${check.run}\`)`
+							: `\`${check.run}\` passes`
+				),
 				auto: workflow.auto
 			};
 		},
@@ -454,7 +511,13 @@ export function createWorkflows(
 				{ type: 'workflow.auto', stream: `workspace:${id}`, data: { id, on } },
 				{ actor }
 			);
-			if (!on || !idle(id)) return;
+			// turned on again at a stuck step: the person has it tried again
+			if (on && workflow.stuck)
+				store.append(
+					{ type: 'workflow.resumed', stream: `workspace:${id}`, data: { id } },
+					{ actor }
+				);
+			if (!on || !done(id, of(id)!)) return;
 			if (commandsOf(workflow, workflow.step).length) check(id, actor);
 			else evaluateSafely(id);
 		},
@@ -477,6 +540,9 @@ export function createWorkflows(
 		approve(id: string, from: number, actor: string | null = null) {
 			const workflow = of(id);
 			if (!workflow) error(409, 'This workspace follows no workflow');
+			// a stuck step, approved: the person says to go on past it
+			if (workflow.step === from && workflow.stuck?.step === from)
+				return moveOn(id, workflow, from, statesOf(id, workflow).includes('failed'), actor);
 			if (workflow.step !== from || workflow.approved.includes(from)) return;
 			const gated = workflow.steps[from]?.checks.some(
 				(check) => 'builtin' in check && check.builtin === 'approved'
@@ -505,15 +571,31 @@ export function createWorkflows(
 
 		/**
 		 * The agent's turn ended, and no other began: the current step's commands say whether
-		 * it is done. The caller makes sure it did (a daemon may report an end twice, or late).
+		 * it is done. The caller makes sure it did (a daemon may report an end twice, or late),
+		 * and says whether the person's own message began it (`fromPerson`).
 		 */
-		turnEnded(id: string) {
+		turnEnded(id: string, fromPerson = false) {
 			// the agent has done the step's part: now the person is told theirs, if it has one
 			const workflow = of(id);
 			if (workflow) note(id, workflow.step);
+			// a stuck step is tried again when the person had the agent go on (not when it began
+			// a turn of its own accord)
+			if (workflow?.stuck && fromPerson)
+				store.append({ type: 'workflow.resumed', stream: `workspace:${id}`, data: { id } });
 			check(id);
 			// a step with nothing to run is settled by how the work stands, once that is known
 			evaluateSafely(id);
+		},
+
+		/**
+		 * The agent's turn failed, and nobody stopped it (a provider error, a crash; the turn
+		 * lost while a daemon was away): in auto mode, the step is the person's. Agent CLIs
+		 * retry what is worth retrying themselves; what still fails needs someone to look.
+		 */
+		turnFailed(id: string, error: string) {
+			const workflow = of(id);
+			if (!workflow?.auto || workflow.step >= workflow.steps.length || workflow.stuck) return;
+			stuck(id, workflow, `the agent's turn failed: ${error}`);
 		},
 
 		/**

@@ -40,8 +40,8 @@
 		states: CheckState[];
 		/** Whether a command's terminal is there to be looked at. */
 		hasOutput: (step: number, check: number) => boolean;
-		/** Starts the workflow (over); `auto`: in auto mode from the start. */
-		onstart: (auto: boolean) => Promise<unknown>;
+		/** Starts the workflow (over), in auto mode. */
+		onstart: () => Promise<unknown>;
 		onnext: (overruled: boolean) => Promise<unknown>;
 		oncheck: () => Promise<unknown>;
 		onstop: () => Promise<unknown>;
@@ -98,11 +98,6 @@
 			if (states.includes(state)) return state;
 		return 'passed';
 	}
-
-	/** Whether the workflow is to start in auto mode, while it isn't running. */
-	let startAuto = $state(false);
-	const running = $derived(!!workflow && !done);
-	const auto = $derived(running ? !!workflow?.auto : startAuto);
 
 	/** The steps opened to show their prompt and checks. */
 	let opened = $state<number[]>([]);
@@ -185,26 +180,15 @@
 			{/if}
 		</span>
 		<div class="tools">
-			<!-- auto mode: of the running workflow, or (before it starts) the one about to start -->
-			<Button
-				variant="ghost"
-				size="sm"
-				icon="icon-[lucide--fast-forward]"
-				label={auto
-					? 'Auto mode: moves on once the checks pass (click to turn off)'
-					: 'Auto mode: move on once the checks pass, and send failures back'}
-				aria-pressed={auto}
-				busy={pending === 'auto'}
-				onclick={() => (running ? act('auto', () => onauto(!auto)) : (startAuto = !startAuto))}
-			/>
 			{#if !workflow}
+				<!-- a workflow runs by itself: it is started in auto mode -->
 				<Button
 					variant="primary"
 					size="sm"
-					icon="icon-[lucide--play]"
-					label="Start the workflow"
+					icon="icon-[lucide--fast-forward]"
+					label="Start the workflow: it goes on by itself once each step's checks pass"
 					busy={pending === 'start'}
-					onclick={() => act('start', () => onstart(startAuto))}
+					onclick={() => act('start', onstart)}
 				/>
 			{:else if done}
 				<Button
@@ -213,9 +197,20 @@
 					icon="icon-[lucide--rotate-ccw]"
 					label="Start over"
 					busy={pending === 'start'}
-					onclick={() => act('start', () => onstart(startAuto))}
+					onclick={() => act('start', onstart)}
 				/>
 			{:else}
+				<!-- auto mode, paused (to hold the agent at a step) and resumed: also after it gave up -->
+				<Button
+					variant="ghost"
+					size="sm"
+					icon={workflow.auto ? 'icon-[lucide--pause]' : 'icon-[lucide--fast-forward]'}
+					label={workflow.auto
+						? 'Pause: stay at this step instead of going on by itself'
+						: 'Go on by itself once the checks pass'}
+					busy={pending === 'auto'}
+					onclick={() => act('auto', () => onauto(!workflow.auto))}
+				/>
 				<Button
 					variant="ghost"
 					size="sm"
@@ -253,7 +248,14 @@
 
 	<div class="scroller px-2 pb-2">
 		{#if problem}<div class="px-1.5 pb-2"><Notice>{problem}</Notice></div>{/if}
-		{#if workflow?.autoStopped && !workflow.auto && !done}
+		{#if workflow?.stuck && workflow.stuck.step === current}
+			<div class="px-1.5 pb-2">
+				<Notice>
+					“{steps[current].title}” needs you: {workflow.stuck.reason} Write to the agent to have it try
+					again, or approve the step to go on.
+				</Notice>
+			</div>
+		{:else if workflow?.autoStopped && !workflow.auto && !done}
 			<div class="px-1.5 pb-2"><Notice>Auto mode is off: {workflow.autoStopped}</Notice></div>
 		{/if}
 		<ol class="space-y-px">
@@ -264,10 +266,12 @@
 				{@const open = opened.includes(index)}
 				{@const summary = isCurrent ? overall(states) : null}
 				<!-- a human gate waiting for the person: approving it is right there, in its row -->
+				<!-- a step that waits for the person: an approval, or one auto mode got stuck on -->
 				{@const gate =
 					isCurrent &&
-					step.checks.some((check) => 'builtin' in check && check.builtin === 'approved') &&
-					!workflow?.approved.includes(index)}
+					((step.checks.some((check) => 'builtin' in check && check.builtin === 'approved') &&
+						!workflow?.approved.includes(index)) ||
+						workflow?.stuck?.step === index)}
 				<li class="relative">
 					<button
 						type="button"
