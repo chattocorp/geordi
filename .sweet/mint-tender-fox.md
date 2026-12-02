@@ -2,4 +2,4 @@
 type: polish
 ---
 
-In the Workflow tab, step numbers, prompts and the messages of human gates now read at the same size as the checks, and the messages line up with them.
+The Workflow tab reads at a larger size: step titles, prompts, checks and the messages of human gates are all the same size, and the messages line up with the checks.
