@@ -1192,7 +1192,9 @@
 		const box = option.getBoundingClientRect();
 		await expect(box.top).toBeGreaterThanOrEqual(body.getBoundingClientRect().top);
 		await expect(box.bottom).toBeLessThanOrEqual(body.getBoundingClientRect().bottom + 1);
-		await expect(canvas.getAllByRole('listitem')).toHaveLength(2);
+		// The virtualizer can show only one row. Its set size still includes every transcript row.
+		const [row] = await within(canvas.getByRole('list')).findAllByRole('listitem');
+		await expect(row).toHaveAttribute('aria-setsize', '2');
 	}}
 >
 	<div class="mx-auto flex h-176 max-w-sm flex-col sheet overflow-hidden">
