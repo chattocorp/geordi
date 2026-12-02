@@ -57,7 +57,7 @@ describe('turnsOf with summaries', () => {
 });
 
 describe('turnsOf, whole', () => {
-	it('keeps all the agent said in a turn, not just its last words', () => {
+	it('keeps all the agent said in a turn with it, and its last words as its reply', () => {
 		const transcript: TranscriptItem[] = [
 			{ kind: 'user', text: 'Fix it', at },
 			{ kind: 'text', text: 'The fix', at },
@@ -65,7 +65,12 @@ describe('turnsOf, whole', () => {
 			{ kind: 'text', text: 'Saved.', at },
 			{ kind: 'turn', at }
 		];
-		expect(turnsOf(transcript, { whole: true })[0].reply).toBe('The fix\n\nSaved.');
+		const [whole] = turnsOf(transcript, { whole: true });
+		expect(whole.reply).toBe('Saved.');
+		expect(whole.items?.flatMap((item) => (item.kind === 'text' ? [item.text] : []))).toEqual([
+			'The fix',
+			'Saved.'
+		]);
 		expect(turnsOf(transcript)[0].reply).toBe('Saved.');
 	});
 });
@@ -107,6 +112,14 @@ describe('turnsOf, steering', () => {
 		// one not yet answered at all is a turn of its own, and not over
 		expect(push).toMatchObject({ message: 'Push it' });
 		expect(push.ended).toBeUndefined();
+		// also when it comes before the agent said or did anything in the turn
+		const early: TranscriptItem[] = [
+			{ kind: 'user', text: 'Fix it', at: '1' },
+			{ kind: 'user', text: 'Mind the tests', at: '2' },
+			{ kind: 'text', text: 'Fixed', at: '3' },
+			{ kind: 'turn', at: '4' }
+		];
+		expect(turnsOf(early, { whole: true }).map((turn) => turn.message)).toEqual(['Fix it']);
 		// for agents reading a workspace, every message still begins a turn
 		expect(turnsOf(transcript).map((turn) => turn.message)).toEqual([
 			'Fix it',

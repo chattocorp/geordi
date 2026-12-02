@@ -42,18 +42,16 @@ export const MAX_TEXT = 16_000;
 /** A transcript as turns: each person's or agent's message begins one, and so does an agent's own. */
 export function turnsOf(
 	transcript: TranscriptItem[],
-	/**
-	 * Whether a reply is all the agent said in the turn, not just its last words, and a turn
-	 * keeps its items too: the outline's.
-	 */
+	/** Whether a turn keeps its items too, and what was said while it ran: the outline's. */
 	{ whole = false }: { whole?: boolean } = {}
 ): Turn[] {
 	const turns: Turn[] = [];
 	let current: Turn | null = null;
 	for (const item of transcript) {
-		if (item.kind === 'user' && whole && current?.items?.length) {
-			// said to the agent while it was at work in a turn: it steers that turn, and is part of it
-			current.items.push(item);
+		if (item.kind === 'user' && whole && current) {
+			// said to the agent before its turn was over (also before it said anything): it
+			// steers that turn, and is part of it
+			(current.items ??= []).push(item);
 		} else if (item.kind === 'user') {
 			const { text, at, from, senderName, images } = item;
 			current = {
@@ -85,8 +83,7 @@ export function turnsOf(
 		) {
 			if (!current) turns.push((current = { at: item.at, message: null, reply: '', error: null }));
 			if (whole) (current.items ??= []).push(item);
-			if (item.kind === 'text')
-				current.reply = whole && current.reply ? `${current.reply}\n\n${item.text}` : item.text;
+			if (item.kind === 'text') current.reply = item.text;
 			else if (item.kind === 'error') current.error = item.error;
 			else if (item.kind === 'question') (current.questions ??= []).push(item);
 		}
