@@ -1,5 +1,6 @@
 import type { WorkspaceAction } from '@geordi/ui/actions';
 import { lineOf } from '#lib/family.ts';
+import { addUsage } from '#lib/tokens.ts';
 import { promptTitle } from '#lib/prompt-title.ts';
 import { isExternal } from './agent-access.ts';
 import type {
@@ -391,6 +392,8 @@ export type Workspace = {
 	lastTurn: TurnEnd | null;
 	/** How full its agent's context is, as it last said; `null` before it has. */
 	usage: ContextUsage | null;
+	/** Token counts reported at the end of turns in this conversation. */
+	tokenUsage?: TurnUsage;
 	/** What its agent suggests the person say next; `null` if nothing. */
 	suggestion: string | null;
 	/**
@@ -892,6 +895,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				break;
 			case 'turn.completed':
 			case 'turn.failed':
+				if (output.usage) workspace.tokenUsage = addUsage(workspace.tokenUsage, output.usage);
 				delete workspace.activeAction;
 				workspace.status = 'idle';
 				// a turn that is over waits for no answer

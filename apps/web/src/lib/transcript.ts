@@ -1,3 +1,4 @@
+import { addUsage } from './tokens.ts';
 import type { TurnDiff, TurnUsage } from '@geordi/protocol';
 import type { SubagentItem, TranscriptItem } from '#lib/server/workspaces.ts';
 
@@ -153,14 +154,6 @@ export function toBlocks(transcript: TranscriptItem[] | SubagentItem['items']): 
 	}
 
 	return blocks;
-}
-
-/** Two turns' usage together: a reply can span turns the agent began by itself. */
-function addUsage(a: TurnUsage | undefined, b: TurnUsage): TurnUsage {
-	if (!a) return b;
-	const sum: TurnUsage = { ...a };
-	for (const key of Object.keys(b) as (keyof TurnUsage)[]) sum[key] = (a[key] ?? 0) + (b[key] ?? 0);
-	return sum;
 }
 
 export function subagentBlocks(child: SubagentItem): Block[] {

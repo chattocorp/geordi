@@ -5,6 +5,7 @@
 	import Page from '#lib/ui/Page.svelte';
 	import { contextMenu, type MenuItem } from '#lib/ui/menu.svelte.ts';
 	import { problemOf } from '#lib/problem.ts';
+	import TokenUsage from './TokenUsage.svelte';
 	import RepoIcon from './RepoIcon.svelte';
 	import WaitingForView from './WaitingForView.svelte';
 	import type { ArchiveEntry } from '#lib/server/views.ts';
@@ -159,6 +160,7 @@
 										</span>
 										<span class="block truncate text-xs text-muted">{entry.repository}</span>
 									</span>
+									{#if entry.tokenUsage}<TokenUsage usage={entry.tokenUsage} />{/if}
 									<time
 										class="shrink-0 text-xs text-muted tabular-nums"
 										datetime={entry.archivedAt}

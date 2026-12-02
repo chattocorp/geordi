@@ -1,5 +1,6 @@
 import { questionLabel } from '#lib/question-label.ts';
 import { promptTitle } from '#lib/prompt-title.ts';
+import { addUsage } from '#lib/tokens.ts';
 import { problemOf } from '#lib/problem.ts';
 import { isInactive } from '#lib/family.ts';
 import {
@@ -23,6 +24,7 @@ import {
 	type AgentEvent,
 	type AgentSettings,
 	type Question,
+	type TurnUsage,
 	type ContextUsage,
 	type ForgeMessage,
 	type Harness,
@@ -189,6 +191,13 @@ export function createWorkspaces(
 			},
 			close: stop
 		};
+	}
+
+	/** Reported usage across conversations in a worktree, including archived ones. */
+	function sumTokenUsage(members: Iterable<Workspace>) {
+		let usage: TurnUsage | undefined;
+		for (const member of members) if (member.tokenUsage) usage = addUsage(usage, member.tokenUsage);
+		return usage;
 	}
 
 	/** What a daemon needs to find the worktree a workspace works in. */
@@ -1347,12 +1356,25 @@ export function createWorkspaces(
 				.reverse()
 				.map(summarise),
 
-		archived: () =>
-			[...projection.get().values()]
-				.flatMap(({ id, title, repoId, archivedAt }) =>
-					archivedAt ? [{ id, title, repoId, archivedAt }] : []
-				)
-				.sort((a, b) => b.archivedAt.localeCompare(a.archivedAt)),
+		workspaceTokenUsage(id: string) {
+			const workspace = find(id);
+			if (workspace.id !== workspace.worktreeId) return workspace.tokenUsage;
+			return sumTokenUsage(
+				[...projection.get().values()].filter((member) => member.worktreeId === id)
+			);
+		},
+
+		archived: () => {
+			const all = [...projection.get().values()];
+			const members = Map.groupBy(all, (workspace) => workspace.worktreeId);
+			return all
+				.flatMap(({ id, title, repoId, worktreeId, archivedAt, tokenUsage }) => {
+					if (!archivedAt) return [];
+					const usage = id === worktreeId ? sumTokenUsage(members.get(id)!) : tokenUsage;
+					return [{ id, title, repoId, archivedAt, ...(usage && { tokenUsage: usage }) }];
+				})
+				.sort((a, b) => b.archivedAt.localeCompare(a.archivedAt));
+		},
 
 		restore(id: string) {
 			if (find(id).archivedAt)
