@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { ToolDiff, TurnText } from '@geordi/protocol';
+	import type { ToolDiff, TurnDiff, TurnText } from '@geordi/protocol';
 	import { onMount } from 'svelte';
 	import { describeChange, diffInput, patchFiles } from '#lib/patch.ts';
 	import TurnFile from './workspace/TurnFile.svelte';
@@ -7,8 +7,8 @@
 	import DiffView from '@geordi/ui/DiffView.svelte';
 
 	type Props = {
-		/** What a tool call changed, as the agent said. */
-		diff: ToolDiff;
+		/** What a tool call changed, as the agent said, or a turn, as the daemon saw it. */
+		diff: ToolDiff | TurnDiff;
 		/** The session's worktree, so paths inside it are shown relative to it. */
 		cwd?: string;
 		collapsible?: boolean;
@@ -37,7 +37,7 @@
 			load &&
 			!diff.fullContext &&
 			(file.blobs
-				? (file.added || file.removed) && file.blobs.old !== file.blobs.new
+				? (file.binary || file.added || file.removed) && file.blobs.old !== file.blobs.new
 				: file.diff?.prevObjectId && file.diff.newObjectId)}
 		{#if file.diff || historical}
 			{@const patch = file.diff}

@@ -1,14 +1,14 @@
 import { execFile } from 'node:child_process';
 import { devNull } from 'node:os';
 import { promisify } from 'node:util';
-import type { TurnBlobs } from '@geordi/protocol';
+import { MAX_IMAGE_BYTES, type TurnBlobs, type TurnText } from '@geordi/protocol';
 import { git } from './git.ts';
 import { archivedBranches } from './worktree.ts';
-import { MAX_FILE } from './changes.ts';
+import { fileContent } from './changes.ts';
 
 const run = promisify(execFile);
 
-/** Read only the recorded object. Old patches contain abbreviated IDs, which can become ambiguous. */
+/** Read only the recorded object, as text, a picture or a sound. Old patches contain abbreviated IDs, which can become ambiguous. */
 async function contents(repoPath: string, id: string | null) {
 	if (id === null) return null;
 	if (!/^[a-f0-9]{4,64}$/.test(id)) throw new Error('Invalid Git blob ID');
@@ -20,14 +20,15 @@ async function contents(repoPath: string, id: string | null) {
 	const { stdout } = await run('git', [...flags, 'cat-file', 'blob', oid], {
 		cwd: repoPath,
 		encoding: 'buffer',
-		maxBuffer: MAX_FILE,
+		maxBuffer: MAX_IMAGE_BYTES,
 		timeout: 10_000
 	});
-	if (stdout.includes(0)) throw new Error('Binary file');
-	return stdout.toString('utf8');
+	const content = fileContent(stdout);
+	if (content === null) throw new Error('Nothing to show');
+	return content;
 }
 
-export async function turnFile(repoPath: string, blobs: TurnBlobs) {
+export async function turnFile(repoPath: string, blobs: TurnBlobs): Promise<TurnText | null> {
 	try {
 		const [old, current] = await Promise.all([
 			contents(repoPath, blobs.old),

@@ -1114,6 +1114,28 @@ it('captures net changes across a commit without staging files or including earl
 	}
 });
 
+it('keeps a changed picture for the turn and reads it back as one', async () => {
+	const repoPath = repo();
+	const base = mkdtempSync(join(tmpdir(), 'geordi-turn-'));
+	try {
+		const wt = await ensureWorktree(base, { repoPath, worktreeId: '12345678' });
+		const png = (byte: number) =>
+			Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, byte]);
+		writeFileSync(join(wt.path, 'logo.png'), png(1));
+		const finish = startTurnDiff(wt, base, '12345678');
+		writeFileSync(join(wt.path, 'logo.png'), png(2));
+		const [file] = finish()!.files;
+		expect(file).toMatchObject({ path: 'logo.png', fileType: 'binary' });
+		expect(await turnFile(repoPath, file.blobs!)).toEqual({
+			old: { mediaType: 'image/png', data: png(1).toString('base64') },
+			new: { mediaType: 'image/png', data: png(2).toString('base64') }
+		});
+	} finally {
+		rmSync(base, { recursive: true, force: true });
+		rmSync(repoPath, { recursive: true, force: true });
+	}
+});
+
 it('keeps historical text in Git through worktree removal and garbage collection until purge', async () => {
 	const repoPath = repo();
 	const base = mkdtempSync(join(tmpdir(), 'geordi-turn-'));

@@ -113,7 +113,8 @@ export function readText(worktree: Worktree, path: string) {
 	return asText(readBytes(worktree, path, MAX_FILE));
 }
 
-function fileContent(bytes: Buffer | null): FileContent | null {
+/** A file's bytes as the viewer shows them: a sound, a picture, or text; `null` if none. */
+export function fileContent(bytes: Buffer | null): FileContent | null {
 	if (!bytes || bytes.length > MAX_IMAGE_BYTES) return null;
 	const sound = soundTypeOf(bytes);
 	if (sound) return { mediaType: sound, data: bytes.toString('base64') };
