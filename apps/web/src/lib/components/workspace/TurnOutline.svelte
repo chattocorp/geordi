@@ -52,7 +52,7 @@
 		/** Says something to a workspace's agent: a reply, or one it offered. */
 		onsay?: (id: string, text: string, images: string[]) => Promise<unknown>;
 		/** Takes a waiting message out of a workspace's queue: its place, and what it says. */
-		onunqueue?: (id: string, index: number, text: string) => Promise<unknown>;
+		onunqueue?: (id: string, index: number, text: string, images: string[]) => Promise<unknown>;
 		/** A person is done with a workspace's turn that began `at`, and those before it. */
 		onacknowledge?: (id: string, at: string) => Promise<unknown>;
 		/** Answers what a workspace's agent asked (`question`, its ID). */
@@ -80,15 +80,19 @@
 	 */
 	function plain(text: string) {
 		let code = false;
-		return text
-			.split('\n')
-			.filter((line) => {
-				if (line.trim().startsWith('```')) return void (code = !code);
-				return !code && line.trim();
-			})
-			.map((line) => line.trim().replace(/^(#+|[-*>]|\d+\.)\s+/, ''))
-			.join(' ')
-			.replace(/[*`]/g, '');
+		return (
+			text
+				.split('\n')
+				.filter((line) => {
+					if (line.trim().startsWith('```')) return void (code = !code);
+					return !code && line.trim();
+				})
+				.map((line) => line.trim().replace(/^(#+|[-*>]|\d+\.)\s+/, ''))
+				.join(' ')
+				// a link, or a picture, reads as its words
+				.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+				.replace(/[*`]/g, '')
+		);
 	}
 
 	/**
@@ -158,18 +162,46 @@
 	 * A turn's steps in runs: tool calls one after another together (two or more: one is a
 	 * row of its own), everything else on its own; each by where it starts.
 	 */
-	function runsOf(steps: OutlineStep[]) {
+	function runsOf(entries: Entry[]) {
 		const runs: (
 			{ start: number; tools: ToolStep[] } | { start: number; step: OutlineStep; tools?: never }
 		)[] = [];
-		steps.forEach((step, index) => {
+		entries.forEach(({ step, index }, at) => {
 			const last = runs.at(-1);
-			if (step.kind === 'tool' && last && steps[index - 1]?.kind === 'tool') {
+			if (step.kind === 'tool' && last && entries[at - 1]?.step.kind === 'tool') {
 				if (last.tools) last.tools.push(step);
 				else runs[runs.length - 1] = { start: last.start, tools: [last.step as ToolStep, step] };
 			} else runs.push({ start: index, step });
 		});
 		return runs;
+	}
+	/** What a turn did on the way, counted: its messages, its tool calls, those that failed. */
+	function countsOf(said: number, tools: number, failed: number) {
+		const counts = [
+			said && { text: `${said} ${said === 1 ? 'message' : 'messages'}`, danger: false },
+			tools && { text: `${tools} ${tools === 1 ? 'tool call' : 'tool calls'}`, danger: false },
+			failed && { text: `${failed} failed`, danger: true }
+		].filter((count) => !!count);
+		return counts.length ? counts : [{ text: 'What it did', danger: false }];
+	}
+
+	/** A step of a turn, with its place in the turn (what it is folded by is kept under). */
+	type Entry = { step: OutlineStep; index: number };
+
+	/**
+	 * What a turn holds under its line: what the agent did on the way (`work`, one group),
+	 * its last words (`final`, where its line is a summary of them), and what waits for the
+	 * person in it (`asked`: an open question, never folded away into the group).
+	 */
+	function partsOf(turn: OutlineTurn, ending: boolean) {
+		const finalText = turn.steps.findLastIndex((step) => step.kind === 'text');
+		const final = !turn.running && finalText >= 0 ? finalText : -1;
+		const entries = turn.steps.map((step, index) => ({ step, index }));
+		const asked = entries.filter(({ step }) => step.kind === 'question' && step.open);
+		const work = entries.filter(
+			({ step, index }) => index !== final && !(step.kind === 'question' && step.open)
+		);
+		return { work, asked, final: ending ? -1 : final };
 	}
 
 	type Mark = ReturnType<typeof markOf>;
@@ -255,18 +287,19 @@
 			{/if}
 		{/snippet}
 		{#snippet nested()}
-			{#each space.agents as agent (agent.id)}
-				<div>{@render branch(agent)}</div>
+			<!-- its own agent open; those started beside it folded, until opened -->
+			{#each space.agents as agent, index (agent.id)}
+				<div>{@render branch(agent, index > 0)}</div>
 			{/each}
 		{/snippet}
 	</OutlineRow>
 {/snippet}
 
 <!-- an agent: its row, and under it its turns -->
-{#snippet branch(node: OutlineNode)}
+{#snippet branch(node: OutlineNode, beside = false)}
 	{@const key = `agent:${node.id}`}
-	{@const shut = folded(key)}
-	<OutlineRow open={!shut} ontoggle={() => fold(key)} class="text-muted">
+	{@const shut = folded(key, beside)}
+	<OutlineRow open={!shut} ontoggle={() => fold(key, beside)} class="text-muted">
 		{#snippet sign()}<AgentAvatar agent={node.agent} size="sm" bare />{/snippet}
 		<span class="line-clamp-3">{node.name}</span>
 		{#snippet end()}{@render foldedSign(shut, branchMarkOf(node))}{/snippet}
@@ -304,6 +337,7 @@
 				{#snippet sign()}<span class="icon-[lucide--clock] size-3.5 text-faint"></span>{/snippet}
 				<span class="line-clamp-3">{plain(message)}</span>
 				{#snippet trailing()}
+					<TurnMedia media={imagesOf(node.queuedImages[index])} />
 					{#if onunqueue}
 						<span class="opacity-0 reveal:opacity-100">
 							<Button
@@ -311,7 +345,7 @@
 								size="sm"
 								icon="icon-[lucide--trash-2]"
 								label="Take it back"
-								onclick={() => onunqueue(node.id, index, message)}
+								onclick={() => onunqueue(node.id, index, message, node.queuedImages[index] ?? [])}
 							/>
 						</span>
 					{/if}
@@ -342,13 +376,13 @@
 				{/snippet}
 			</OutlineRow>
 		{/if}
-		{@render response(node, turn, latest)}
+		{@render response(node, turn)}
 	</div>
 {/snippet}
 
 <!-- what the agent did in a turn: a line it summed it up in, and under it all it did on
      the way (its messages, its tools) and the workspaces it started -->
-{#snippet response(node: OutlineNode, turn: OutlineTurn, latest: boolean)}
+{#snippet response(node: OutlineNode, turn: OutlineTurn)}
 	{@const key = `summary:${node.id}:${turn.at}`}
 	{@const line = lineOf(turn, node.asking)}
 	{@const finalText = turn.steps.findLastIndex((step) => step.kind === 'text')}
@@ -358,12 +392,15 @@
 		!turn.summary && !turn.running && finalText >= 0
 			? (turn.steps[finalText] as { kind: 'text'; text: string }).text
 			: null}
-	{@const steps = ending === null ? turn.steps : turn.steps.filter((_, i) => i !== finalText)}
-	{@const inside = steps.length + turn.children.length}
+	{@const parts = partsOf(turn, ending !== null)}
+	{@const inside =
+		(parts.work.length ? 1 : 0) +
+		parts.asked.length +
+		(parts.final >= 0 ? 1 : 0) +
+		turn.children.length}
 	<!-- the line is what is read: what is under it stays folded until opened, unless the
 	     agent is asking something there now -->
-	{@const asking = turn.steps.some((step) => step.kind === 'question' && step.open)}
-	{@const closed = !asking}
+	{@const closed = !parts.asked.length}
 	{@const shut = folded(key, closed)}
 	{@const mark = shut ? foldedMarkOf(node, turn) : markOf(node, turn)}
 	<OutlineRow
@@ -390,19 +427,47 @@
 				)}{/if}
 			{@render acknowledge(node, turn)}
 		{/snippet}
+		<!-- under it: what it did on the way, as one group; then its last words, whole; then
+		     what it asks, and the workspaces it started -->
 		{#snippet nested()}
-			{#each runsOf(steps) as run (run.start)}
-				{#if run.tools}
-					<div>{@render toolRun(node, turn, run.start, run.tools)}</div>
-				{:else}
-					<div>
-						{@render stepRow(node, turn, run.step, run.start, latest && run.start === finalText)}
-					</div>
-				{/if}
+			{#if parts.work.length}<div>{@render onTheWay(node, turn, parts.work)}</div>{/if}
+			{#if parts.final >= 0}
+				<div>{@render stepRow(node, turn, turn.steps[parts.final], parts.final, true)}</div>
+			{/if}
+			{#each parts.asked as { step, index } (index)}
+				<div>{@render stepRow(node, turn, step, index, false)}</div>
 			{/each}
 			{#each turn.children as child (child.id)}
 				<!-- another worktree: what the page's workspace changed is not this one's -->
-				<div><ForeignFiles>{@render space(child)}</ForeignFiles></div>
+				<div><ForeignFiles workspaceId={child.id}>{@render space(child)}</ForeignFiles></div>
+			{/each}
+		{/snippet}
+	</OutlineRow>
+{/snippet}
+
+<!-- what the agent did on the way through a turn, as one row that unfolds to it: its
+     messages, its tools (one after another, grouped again), whatever else happened -->
+{#snippet onTheWay(node: OutlineNode, turn: OutlineTurn, entries: Entry[])}
+	{@const key = `work:${node.id}:${turn.at}`}
+	{@const shut = folded(key, true)}
+	{@const said = entries.filter(({ step }) => step.kind === 'text').length}
+	{@const tools = entries.filter(({ step }) => step.kind === 'tool')}
+	{@const failed = tools.filter(({ step }) => step.kind === 'tool' && step.failed).length}
+	<OutlineRow open={!shut} ontoggle={() => fold(key, true)} class="text-muted">
+		{#snippet sign()}
+			{#if turn.running}<Spinner />{:else}<span class="icon-[lucide--list] size-3.5 text-muted"
+				></span>{/if}
+		{/snippet}
+		{#each countsOf(said, tools.length, failed) as count, index (count.text)}{index
+				? ', '
+				: ''}<span class={count.danger ? 'text-danger' : ''}>{count.text}</span>{/each}
+		{#snippet nested()}
+			{#each runsOf(entries) as run (run.start)}
+				{#if run.tools}
+					<div>{@render toolRun(node, turn, run.start, run.tools)}</div>
+				{:else}
+					<div>{@render stepRow(node, turn, run.step, run.start, false)}</div>
+				{/if}
 			{/each}
 		{/snippet}
 	</OutlineRow>
@@ -512,6 +577,7 @@
 							questions={step.questions}
 							answers={step.answers}
 							open={false}
+							delivery={step.delivery}
 							onanswer={() => {}}
 						/>
 					</div>

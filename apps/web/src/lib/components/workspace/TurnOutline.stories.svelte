@@ -49,6 +49,7 @@
 		createdAt: turns[0]?.at ?? '2026-12-02T10:00:00.000Z',
 		turns,
 		queued: [],
+		queuedImages: [],
 		...fields
 	});
 	/** A workspace with its own agent, and any working beside it. */

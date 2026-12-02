@@ -441,6 +441,8 @@ export type OutlineNode = Pick<
 	turns: OutlineTurn[];
 	/** Messages waiting for the agent to finish its turn, in the order they will be sent. */
 	queued: string[];
+	/** The images each of them goes with, in step with `queued`. */
+	queuedImages: string[][];
 };
 
 /** What wakes the outline: a turn begun, or ended, or a question. */
@@ -555,7 +557,8 @@ export const outline = (id: string) => {
 					createdAt,
 					suggestion,
 					turns,
-					queued: queue
+					queued: queue,
+					queuedImages: workspace.attachments.queue
 				};
 			};
 			// the page's workspace, or the one whose worktree it works in

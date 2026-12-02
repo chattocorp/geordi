@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import Spinner from '@geordi/ui/Spinner.svelte';
 	import { problemOf } from '#lib/problem.ts';
 	import WithMessageImages from '#lib/components/WithMessageImages.svelte';
@@ -6,11 +7,11 @@
 	import type { OutlineNode } from '#lib/server/views.ts';
 
 	/**
-	 * What comes next for a workspace in the outline. Where its agent ended by offering
-	 * answers, a card like a question's to pick one from, each sent as it is. Then, always,
-	 * an empty row in line with the messages above it, as an outliner has: typed into, it
-	 * becomes the next message, with any images pasted or dropped onto it. One to an agent
-	 * at work waits until its turn is over.
+	 * What comes next for a workspace in the outline: an empty row in line with the messages
+	 * above it, as an outliner has. Typed into, it becomes the next message, with any images
+	 * pasted or dropped onto it; one to an agent at work waits until its turn is over. Empty,
+	 * it offers what the person may well say next, as the conversation's reply box does: the
+	 * answers the agent offered with its last turn, else what its CLI suggests.
 	 */
 	let {
 		node,
@@ -18,35 +19,26 @@
 	}: { node: OutlineNode; onsay: (text: string, images: string[]) => Promise<unknown> } = $props();
 
 	const last = $derived(node.turns.at(-1));
-	/**
-	 * Offered only while they still answer something: the agent is done, asks nothing else,
-	 * and the person has not put its turn away.
-	 */
-	const replies = $derived(
-		node.status !== 'running' && !node.asking && !last?.running && !last?.acknowledged
-			? (last?.replies ?? [])
-			: []
-	);
 
 	let text = $state('');
 	/** Images pasted or dropped onto the row, uploaded already: their IDs. */
 	let images = $state<string[]>([]);
-	/** What is being sent: one of the answers offered, or what was typed (`true`). */
-	let sending = $state<string | true | null>(null);
+	/** Whether what was in the row is on its way. */
+	let sending = $state(false);
 	let problem = $state<string | null>(null);
 
-	/** Sends a message; one typed that could not be sent comes back into the row, if it is empty. */
-	async function send(message: string, attached: string[] = [], typed = false) {
+	/** Sends a message; one that could not be sent comes back into the row, if it is empty. */
+	async function send(message: string, attached: string[]) {
 		if ((!message.trim() && !attached.length) || sending) return;
-		sending = typed || message;
+		sending = true;
 		problem = null;
 		try {
 			await onsay(message.trim(), attached);
 		} catch (error) {
 			problem = problemOf(error, 'Could not send that');
-			if (typed && !text && !images.length) [text, images] = [message, attached];
+			if (!text && !images.length) [text, images] = [message, attached];
 		} finally {
-			sending = null;
+			sending = false;
 		}
 	}
 
@@ -59,40 +51,39 @@
 		event.preventDefault();
 		const [message, attached] = [text, images];
 		[text, images] = ['', []];
-		void send(message, attached, true);
+		void send(message, attached);
 	}
 
 	let box = $state<HTMLTextAreaElement>();
 	/** The suggestion taken (sent, or put in the row): not offered again. */
 	let taken = $state<string | null>(null);
 	/**
-	 * What the agent suggests saying next, while there is nothing in the row and the agent is
-	 * done, as the conversation's reply box offers it.
+	 * What the person may well say next, offered while there is nothing in the row and the
+	 * agent is done, asks nothing, and its last turn is not put away: the answers it offered
+	 * with that turn, on purpose; else its CLI's guess. Never both: the agent's own choices
+	 * say it better.
 	 */
-	const offered = $derived(
-		node.suggestion &&
-			node.suggestion !== taken &&
-			node.status === 'idle' &&
-			!node.asking &&
-			!text &&
-			!images.length &&
-			!sending
-			? node.suggestion
-			: null
-	);
+	const offered = $derived.by(() => {
+		if (node.status !== 'idle' || node.asking || last?.acknowledged) return [];
+		if (text || images.length || sending) return [];
+		const options = last?.replies?.length ? last.replies : node.suggestion ? [node.suggestion] : [];
+		return options.filter((option) => option !== taken);
+	});
 	/** Takes the suggestion: sends it as it is, or puts it in the row to be edited. */
-	function take(words: string, send: boolean) {
+	async function take(words: string, send: boolean) {
 		taken = words;
 		text = words;
+		// in the box before it is sent: the form checks what the box holds, and lets an empty one be
+		await tick();
 		if (send) box?.form?.requestSubmit();
 		else box?.focus();
 	}
 
-	/** Enter sends; Tab takes the suggestion; Shift-Enter starts a new line; Escape leaves the row. */
+	/** Enter sends; Tab takes the first suggestion; Shift-Enter a new line; Escape leaves the row. */
 	function keys(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) {
-		if (offered && event.key === 'Tab' && !event.shiftKey && !event.isComposing) {
+		if (offered.length && event.key === 'Tab' && !event.shiftKey && !event.isComposing) {
 			event.preventDefault();
-			take(offered, false);
+			take(offered[0], false);
 		} else if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
 			event.preventDefault();
 			if (!sending) event.currentTarget.form?.requestSubmit();
@@ -102,30 +93,6 @@
 	}
 </script>
 
-{#if replies.length}
-	<!-- in line with the summary it answers -->
-	<div class="mt-1 ml-8 card p-2">
-		<div class="space-y-0.5">
-			{#each replies as reply (reply)}
-				<button
-					type="button"
-					class="item w-full items-start gap-3 px-2 py-1.5 text-left leading-6 text-ink"
-					disabled={!!sending}
-					onclick={() => send(reply)}
-				>
-					<span class="grid size-6 shrink-0 place-items-center text-muted">
-						{#if sending === reply}
-							<Spinner />
-						{:else}
-							<span class="icon-[lucide--corner-down-right] size-4"></span>
-						{/if}
-					</span>
-					<span class="min-w-0 flex-1 break-words">{reply}</span>
-				</button>
-			{/each}
-		</div>
-	</div>
-{/if}
 <!-- the next message: a row like the messages above it, empty until typed into; images
      pasted or dropped onto it go with it, shown under it until it is sent -->
 <div>
@@ -134,28 +101,36 @@
 			<form {...form} class="rounded-control focus-within:bg-hover hover:bg-hover">
 				<label class="flex min-h-8 cursor-text items-start gap-1 px-1 py-1 text-sm leading-6">
 					<span class="grid size-6 shrink-0 place-items-center text-faint">
-						{#if sending === true}
+						{#if sending}
 							<Spinner />
 						{:else}
 							<span class="icon-[lucide--message-square] size-3.5"></span>
 						{/if}
 					</span>
-					<!-- what the agent suggests saying next sits where the placeholder would, as in
-					     the reply box of the conversation -->
+					<!-- what the person may well say next sits where the placeholder would, as in
+					     the reply box of the conversation: each on a line of its own -->
 					<span class="grid min-w-0 flex-1">
-						{#if offered}
-							<SuggestedReply
-								text={offered}
-								onsend={() => take(offered, true)}
-								onedit={() => take(offered, false)}
-							/>
+						{#if offered.length}
+							<span class="pointer-events-none col-start-1 row-start-1 flex flex-col">
+								{#each offered as option (option)}
+									<SuggestedReply
+										text={option}
+										onsend={() => take(option, true)}
+										onedit={() => take(option, false)}
+									/>
+								{/each}
+							</span>
 						{/if}
 						<textarea
 							bind:this={box}
 							bind:value={text}
 							rows="1"
 							class="col-start-1 row-start-1 field-sizing-content max-h-60 min-w-0 resize-none bg-transparent pr-1 text-ink outline-none placeholder:text-faint"
-							placeholder={offered ? '' : node.status === 'running' ? 'Queue a reply…' : 'Reply…'}
+							placeholder={offered.length
+								? ''
+								: node.status === 'running'
+									? 'Queue a reply…'
+									: 'Reply…'}
 							aria-label={`Reply to ${node.title}`}
 							{onpaste}
 							onkeydown={keys}></textarea>

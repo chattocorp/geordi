@@ -39,7 +39,8 @@
 		{onrun}
 		href={(id) => resolve('/workspaces/[id]', { id })}
 		onsay={(workspaceId, text, images) => reply({ workspaceId, text, images })}
-		onunqueue={(workspaceId, index, text) => removeQueued({ workspaceId, index, text })}
+		onunqueue={(workspaceId, index, text, images) =>
+			removeQueued({ workspaceId, index, text, images })}
 		onacknowledge={(workspaceId, at) => acknowledgeTurn({ workspaceId, at })}
 		onanswer={(workspaceId, question, answers) =>
 			answerQuestion({ workspaceId, question, answers })}
