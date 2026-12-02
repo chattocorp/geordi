@@ -12,14 +12,16 @@
 
 	const { Story } = defineMeta({ title: 'Geordi/Turn outline', component: TurnOutline });
 
-	const turn = (at: string, fields: Partial<OutlineTurn>): OutlineTurn => ({
+	/** A turn; `reply`, where its steps are not given, is all the agent said in it. */
+	const turn = (
+		at: string,
+		{ reply, ...fields }: Partial<OutlineTurn> & { reply?: string }
+	): OutlineTurn => ({
 		at: `2026-12-02T10:${at}:00.000Z`,
 		message: null,
-		reply: '',
 		error: null,
 		children: [],
-		// what the agent said, where nothing else is told of what it did
-		steps: fields.reply ? [{ kind: 'text', text: fields.reply }] : [],
+		steps: reply ? [{ kind: 'text', text: reply }] : [],
 		...fields
 	});
 	const tool = (
@@ -41,6 +43,7 @@
 		title,
 		name: agentName[fields.agent ?? 'claude'],
 		agent: 'claude',
+		suggestion: null,
 		status: 'idle',
 		asking: false,
 		createdAt: turns[0]?.at ?? '2026-12-02T10:00:00.000Z',
@@ -107,6 +110,7 @@
 								running: true,
 								steps: [
 									{ kind: 'text', text: 'Looking at how deep the rows go.' },
+									{ kind: 'message', text: 'Keep the guides, though' },
 									tool('icon-[lucide--file-text]', ['Read ', false], ['TurnOutline.svelte', true]),
 									{ ...tool('icon-[lucide--square-terminal]', ['pnpm check', true]), running: true }
 								]
@@ -199,7 +203,12 @@
 						reply: 'Two rows were cut short too early; fixed both.'
 					})
 				],
-				{ agent: 'codex', name: 'Review the outline', createdAt: '2026-12-02T10:15:00.000Z' }
+				{
+					agent: 'codex',
+					name: 'Review the outline',
+					createdAt: '2026-12-02T10:15:00.000Z',
+					suggestion: 'Now check the dark mode too'
+				}
 			)
 		]
 	);

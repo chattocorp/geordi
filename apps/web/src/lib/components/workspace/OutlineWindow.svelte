@@ -13,7 +13,14 @@
 	} from '../../../routes/workspaces.remote';
 
 	/** The workspace's work as an outline of its turns, followed while the tab is shown. */
-	let { workspaceId }: { workspaceId: string } = $props();
+	let {
+		workspaceId,
+		onrun
+	}: {
+		workspaceId: string;
+		/** Runs a command from an agent's message in a new terminal of this workspace. */
+		onrun?: (command: string) => void;
+	} = $props();
 
 	const outline = follow<OutlineWorkspace>('outline', () => workspaceId);
 </script>
@@ -29,6 +36,7 @@
 		node={outline.current}
 		pictures={(id) => resolve('/workspaces/[id]/picture', { id })}
 		image={(id) => resolve('/images/[id]', { id })}
+		{onrun}
 		href={(id) => resolve('/workspaces/[id]', { id })}
 		onsay={(workspaceId, text, images) => reply({ workspaceId, text, images })}
 		onunqueue={(workspaceId, index, text) => removeQueued({ workspaceId, index, text })}

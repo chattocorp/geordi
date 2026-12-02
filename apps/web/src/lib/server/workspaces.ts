@@ -1764,6 +1764,9 @@ export function createWorkspaces(
 		/** A person is done with the turn that began `at`, and the turns before it. */
 		acknowledge(id: string, at: string, actor: string | null = null) {
 			const workspace = find(id);
+			// only where a turn began: a time of its own choosing could put away turns to come
+			if (!turnsOf(transcriptOf(workspace), { whole: true }).some((turn) => turn.at === at))
+				error(400, 'No turn began then');
 			if (workspace.acknowledgedAt && workspace.acknowledgedAt >= at) return;
 			store.append(
 				{ type: 'workspace.acknowledged', stream: `workspace:${id}`, data: { id, at } },

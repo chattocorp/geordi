@@ -23,8 +23,13 @@ export type Turn = {
 	attention?: Attention;
 	/** Quick replies the agent offered the person, each a message to send as it is. */
 	replies?: string[];
-	/** What the agent did in the turn, in order (`whole` only): its messages, tools, errors. */
+	/**
+	 * What happened in the turn, in order (`whole` only): the agent's messages, tools and
+	 * errors, and what was said to it while it worked (steering it).
+	 */
 	items?: TranscriptItem[];
+	/** It is over (`whole` only): its end was recorded. */
+	ended?: true;
 };
 
 /** At most this many turns on a page… */
@@ -46,7 +51,10 @@ export function turnsOf(
 	const turns: Turn[] = [];
 	let current: Turn | null = null;
 	for (const item of transcript) {
-		if (item.kind === 'user') {
+		if (item.kind === 'user' && whole && current?.items?.length) {
+			// said to the agent while it was at work in a turn: it steers that turn, and is part of it
+			current.items.push(item);
+		} else if (item.kind === 'user') {
 			const { text, at, from, senderName, images } = item;
 			current = {
 				at,
@@ -58,8 +66,10 @@ export function turnsOf(
 				error: null
 			};
 			turns.push(current);
-		} else if (item.kind === 'turn') current = null;
-		else if (item.kind === 'summary') {
+		} else if (item.kind === 'turn') {
+			if (whole && current) current.ended = true;
+			current = null;
+		} else if (item.kind === 'summary') {
 			// said as the turn ended, perhaps just after: it is that turn's
 			const turn = current ?? turns.at(-1);
 			if (turn) {

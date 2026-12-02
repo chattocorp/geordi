@@ -35,11 +35,8 @@
 		fold?: { folded: boolean; count: number; unread?: boolean; toggle(): void };
 		/** What follows the title (and the count): what it still says when folded. */
 		children?: Snippet;
-		/**
-		 * Whether a long title wraps, as a line of the outline does; else it is cut short.
-		 * `clamp`: it wraps, but is cut short after three lines.
-		 */
-		wrap?: boolean | 'clamp';
+		/** Whether a long title wraps, as a line of the outline does; else it is cut short. */
+		wrap?: boolean;
 		class?: string;
 	} = $props();
 
@@ -89,10 +86,8 @@
 			{#if fold}{@render chevronSign(!signed)}{/if}
 		</span>
 	{/if}
-	<span class={['min-w-0', wrap ? 'break-words' : 'truncate', wrap === 'clamp' && 'line-clamp-3']}>
-		{title}
-	</span>
-	{#if fold?.folded && fold.count > 0}
+	<span class={['min-w-0', wrap ? 'break-words' : 'truncate']}>{title}</span>
+	{#if fold?.folded}
 		<span
 			aria-hidden="true"
 			class={[

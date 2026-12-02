@@ -91,6 +91,31 @@ describe('turnsOf, with items', () => {
 	});
 });
 
+describe('turnsOf, steering', () => {
+	it('keeps what was said to the agent at work in its turn, and says when a turn ended', () => {
+		const transcript: TranscriptItem[] = [
+			{ kind: 'user', text: 'Fix it', at: '1' },
+			{ kind: 'text', text: 'Looking', at: '2' },
+			{ kind: 'user', text: 'Mind the tests', at: '3' },
+			{ kind: 'summary', summary: 'Fixed it', attention: 'none', at: '4' },
+			{ kind: 'turn', at: '5' },
+			{ kind: 'user', text: 'Push it', at: '6' }
+		];
+		const [fixed, push] = turnsOf(transcript, { whole: true });
+		expect(fixed).toMatchObject({ message: 'Fix it', summary: 'Fixed it', ended: true });
+		expect(fixed.items?.map((item) => item.kind)).toEqual(['text', 'user']);
+		// one not yet answered at all is a turn of its own, and not over
+		expect(push).toMatchObject({ message: 'Push it' });
+		expect(push.ended).toBeUndefined();
+		// for agents reading a workspace, every message still begins a turn
+		expect(turnsOf(transcript).map((turn) => turn.message)).toEqual([
+			'Fix it',
+			'Mind the tests',
+			'Push it'
+		]);
+	});
+});
+
 describe('pageOf', () => {
 	const turn = (reply: string): Turn => ({ at, message: 'Go', reply, error: null });
 

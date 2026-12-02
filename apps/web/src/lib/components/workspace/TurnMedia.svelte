@@ -42,7 +42,7 @@
 </script>
 
 {#if shown.length}
-	<span class="flex shrink-0 items-center gap-1 self-start pt-1">
+	<span class="flex shrink-0 items-center gap-1">
 		{#each shown.slice(0, SHOWN) as item (item.key)}
 			{@const src = item.src}
 			{#if item.sound}

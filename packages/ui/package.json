@@ -39,6 +39,7 @@
 		"./RunTools.svelte": "./src/RunTools.svelte",
 		"./WorkspaceActivity.svelte": "./src/WorkspaceActivity.svelte",
 		"./Spinner.svelte": "./src/Spinner.svelte",
+		"./SuggestedReply.svelte": "./src/SuggestedReply.svelte",
 		"./StandingIcon.svelte": "./src/StandingIcon.svelte",
 		"./StatusIcon.svelte": "./src/StatusIcon.svelte",
 		"./TitleBar.svelte": "./src/TitleBar.svelte",

@@ -9,7 +9,8 @@ export type { ChangedFiles } from '@geordi/ui/tools';
  */
 const KEY = Symbol('changed files');
 
-export const setChangedFiles = (files: ChangedFiles) => setContext(KEY, files);
+/** `undefined` for what is shown of another workspace: none of these are its. */
+export const setChangedFiles = (files: ChangedFiles | undefined) => setContext(KEY, files);
 
 /** The workspace's changed files; none outside a workspace. */
 export const changedFiles = () => getContext<ChangedFiles | undefined>(KEY);

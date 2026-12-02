@@ -1455,7 +1455,7 @@
 			<Loading label="Loading the workflow…" />
 		{/if}
 	{:else if tab === OUTLINE}
-		<OutlineWindow workspaceId={id} />
+		<OutlineWindow workspaceId={id} onrun={terminalsOpen ? openNewTerminal : undefined} />
 	{:else if tab === SCRATCHPAD}
 		{#if typeof git?.scratchpad === 'string'}
 			<Scratchpad

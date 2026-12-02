@@ -346,10 +346,12 @@ export type OutlineStep =
 			blocking?: boolean;
 			delivery?: 'pending' | 'unconfirmed';
 	  }
-	| { kind: 'error'; error: string };
+	| { kind: 'error'; error: string }
+	/** Said to the agent while it worked in the turn, steering it: a person's, or an agent's. */
+	| { kind: 'message'; text: string; images?: string[]; senderName?: string };
 
 /** A turn in the outline, with what its agent did and the workspaces it started in it. */
-export type OutlineTurn = Omit<Turn, 'items'> & {
+export type OutlineTurn = Omit<Turn, 'items' | 'reply' | 'ended'> & {
 	running?: true;
 	/** Put away: a person said they are done with it, or wrote something after it. */
 	acknowledged?: true;
@@ -383,6 +385,15 @@ function stepsOf(items: TranscriptItem[], running: boolean, cwd?: string): Outli
 	return items.flatMap((item): OutlineStep[] => {
 		if (item.kind === 'text') return [{ kind: 'text', text: item.text }];
 		if (item.kind === 'error') return [{ kind: 'error', error: item.error }];
+		if (item.kind === 'user')
+			return [
+				{
+					kind: 'message',
+					text: item.text,
+					...(item.images?.length && { images: item.images }),
+					...(item.senderName && { senderName: item.senderName })
+				}
+			];
 		if (item.kind === 'question') {
 			const { id, questions, answers, open, blocking, delivery } = item;
 			return [
@@ -423,7 +434,7 @@ function stepsOf(items: TranscriptItem[], running: boolean, cwd?: string): Outli
 /** A workspace in the outline: its turns, each with what it started (branches of the tree). */
 export type OutlineNode = Pick<
 	WorkspaceSummary,
-	'id' | 'title' | 'agent' | 'status' | 'asking' | 'createdAt'
+	'id' | 'title' | 'agent' | 'status' | 'asking' | 'createdAt' | 'suggestion'
 > & {
 	/** What its row says: the workspace's own agent by its kind, one beside it by its name. */
 	name: string;
@@ -442,8 +453,11 @@ const TURN_EVENTS = [
 	// what the agent does on the way: whole messages and calls, never pieces of them
 	'text',
 	'tool',
+	'tool.update',
 	'tool.result',
-	'subagent'
+	'subagent',
+	// an answer that has reached the agent: no longer waiting to
+	'answer.received'
 ];
 
 /**
@@ -461,6 +475,14 @@ export const outline = (id: string) => {
 				return (!!parentId && members.has(parentId)) || (!!worktreeId && members.has(worktreeId));
 			}
 			if (event.type === 'workspace.moved') return true;
+			// one brought back from the archive: it may be of the tree, which forgot it
+			if (event.type === 'workspace.restored') {
+				const { id } = event.data;
+				return (
+					members.has(workspaces().parentOf(id) ?? '') ||
+					members.has(workspaces().worktreeOf(id) ?? '')
+				);
+			}
 			if (!event.stream.startsWith('workspace:') || !('id' in event.data)) return false;
 			if (!members.has(event.data.id)) return false;
 			return event.type !== 'workspace.output' || TURN_EVENTS.includes(event.data.event.kind);
@@ -485,7 +507,8 @@ export const outline = (id: string) => {
 			};
 			const node = (workspace: WorkspaceSummary, name = workspace.title): OutlineNode => {
 				seen.add(workspace.id);
-				const { id, title, agent, status, asking, createdAt, queue, worktree } = workspace;
+				const { id, title, agent, status, asking, createdAt, queue, worktree, suggestion } =
+					workspace;
 				const all = workspaces().turns(id);
 				// what a person has seen: what they acknowledged, and what came before the
 				// latest thing they said
@@ -493,8 +516,10 @@ export const outline = (id: string) => {
 				const done = (at: string) =>
 					(!!workspace.acknowledgedAt && at <= workspace.acknowledgedAt) ||
 					(!!lastSaid && at < lastSaid);
-				const turns: OutlineTurn[] = all.map(({ items = [], ...turn }, index) => {
-					const running = status === 'running' && index === all.length - 1;
+				// (what the agent said is in its steps: its reply is not sent twice)
+				const turns: OutlineTurn[] = all.map(({ items = [], reply, ended, ...turn }, index) => {
+					void reply;
+					const running = status === 'running' && index === all.length - 1 && !ended;
 					return {
 						...turn,
 						...(running && { running: true as const }),
@@ -503,6 +528,16 @@ export const outline = (id: string) => {
 						children: []
 					};
 				});
+				// a turn the agent began by itself, which has nothing in it yet
+				if (status === 'running' && !turns.at(-1)?.running)
+					turns.push({
+						at: workspace.turnStartedAt ?? workspace.updatedAt,
+						message: null,
+						error: null,
+						running: true,
+						steps: [],
+						children: []
+					});
 				for (const child of workspaces().children(id)) {
 					// one working in a worktree it shares is that worktree's: an agent there
 					if (seen.has(child.id) || child.worktreeId !== child.id) continue;
@@ -510,7 +545,18 @@ export const outline = (id: string) => {
 					const turn = turns.findLast((turn) => turn.at <= child.createdAt) ?? turns[0];
 					if (turn) turn.children.push(space(child));
 				}
-				return { id, title, name, agent, status, asking, createdAt, turns, queued: queue };
+				return {
+					id,
+					title,
+					name,
+					agent,
+					status,
+					asking,
+					createdAt,
+					suggestion,
+					turns,
+					queued: queue
+				};
 			};
 			// the page's workspace, or the one whose worktree it works in
 			const { worktreeId } = workspaces().summary(id);
