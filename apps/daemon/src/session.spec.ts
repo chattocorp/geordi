@@ -34,6 +34,14 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line=
  case 'session/resume': if(req.params.sessionId==='unsaved')return out({id:req.id,error:{code:-32002,message:'Resource not found'}});
  case 'session/new': return result({sessionId:id,configOptions});
  case 'session/set_config_option': if(!process.env.REFUSE_MODE)configOptions[0].currentValue=req.params.value;return result({configOptions});
+ case '_session/async_task/stop': {
+  const stopped=req.params.sessionId===id && req.params.asyncTaskId==='exec-preview';
+  if(stopped){
+   update({sessionUpdate:'_async_task_state_update',asyncTaskId:'exec-preview',state:'stopped'});
+   state('idle',{stopReason:'end_turn',background:[]});
+  }
+  return result({stopped});
+ }
  case 'tool_call/cancel':
   if(req.params.sessionId===id && req.params.toolCallId==='first'){
    state('idle',{stopReason:'end_turn',background:[{type:'tool_call',toolCallId:'second'}]});
@@ -134,6 +142,11 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line=
     {type:'command',name:'plan',description:'Plan mode',_meta:{jetbrains:{air:{commandAction:{kind:'setConfigOption'}}}}}
    ]});
    commands(update);commands(update);text('listed');return done();
+  }
+  if(said==='preview'){
+   update({sessionUpdate:'_async_task_spawned',asyncTaskId:'exec-preview',toolCallId:'exec-preview',name:'storybook'});
+   state('idle',{stopReason:'end_turn',background:[{type:'terminal',terminalId:'exec-preview'}]});
+   return;
   }
   if(said==='two tasks'){state('idle',{stopReason:'end_turn',background:['first','second'].map(toolCallId=>({type:'tool_call',toolCallId}))});return;}
   if(said==='background'){text('started');state('idle',{stopReason:'end_turn',background:[{type:'tool_call',toolCallId:'task'}]});setTimeout(()=>{state('running');text('it finished');done();},700);return;}
@@ -675,6 +688,25 @@ describe('a session', () => {
 			{ kind: 'text', text: 'Heard: this instead' },
 			{ kind: 'turn.completed' }
 		]);
+	});
+
+	it('keeps the original Stop action when Codex also reports the execution as a terminal', async () => {
+		const { session, events, ended } = begin('preview', { launch: { ...meta(), agent: 'codex' } });
+		await ended(1);
+		const spawned = events.find((event) => event.kind === 'background' && event.tasks.length);
+		if (spawned?.kind !== 'background') throw new Error('Expected the async task to be announced');
+		const stopId = spawned.tasks[0].stopId!;
+		expect(session.live().background).toEqual([
+			{
+				type: 'terminal',
+				id: 'exec-preview',
+				label: 'storybook',
+				toolCallId: 'exec-preview',
+				stopId
+			}
+		]);
+		session.stopTask(stopId);
+		await until(() => session.live().background?.length === 0);
 	});
 
 	it('stops one selected background task after reconnect and leaves other tasks available', async () => {

@@ -3,7 +3,14 @@ import {
 	SessionUpdate,
 	ToolCallContent
 } from '@agentclientprotocol/sdk/experimental/v2/unstable';
-import type { BackgroundTask } from '@geordi/protocol';
+import type { Agent, BackgroundTask } from '@geordi/protocol';
+
+/** Codex stops terminals and async tool calls through the same execution ID.
+ * Other ACP task kinds and sessions have their own ID namespaces. */
+export function backgroundKey(provider: Agent, task: BackgroundTask) {
+	const kind = provider === 'codex' && task.type !== 'subagent' ? 'execution' : task.type;
+	return JSON.stringify([task.session, kind, task.id]);
+}
 
 /** Each ACP session owns its snapshot and its terminal IDs. Codex reports its
  * background shells through the asyncTasks extension of its pinned wrapper. */
@@ -17,10 +24,12 @@ export class BackgroundTasks {
 			terminals: Map<string, { label?: string; toolCallId?: string }>;
 		}
 	>();
+	private provider: Agent;
 	private published = '[]';
 	private emit: (tasks: BackgroundTask[]) => void;
 
-	constructor(emit: (tasks: BackgroundTask[]) => void) {
+	constructor(provider: Agent, emit: (tasks: BackgroundTask[]) => void) {
+		this.provider = provider;
 		this.emit = emit;
 	}
 
@@ -85,13 +94,20 @@ export class BackgroundTasks {
 		) {
 			state.async.delete(u.asyncTaskId);
 		} else return;
-		const tasks: BackgroundTask[] = [];
+		const reported = new Map<string, BackgroundTask>();
 		for (const [owner, entries] of this.sessions) {
 			for (const task of entries.tasks.concat([...entries.async.values()])) {
 				const detail = task.type === 'terminal' ? entries.terminals.get(task.id) : undefined;
-				tasks.push({ ...task, ...detail, ...(owner && { session: owner }) });
+				const entry = { ...task, ...detail, ...(owner && { session: owner }) };
+				const key = backgroundKey(this.provider, entry);
+				const existing = reported.get(key);
+				if (existing) {
+					existing.label ??= entry.label;
+					existing.toolCallId ??= entry.toolCallId;
+				} else reported.set(key, entry);
 			}
 		}
+		const tasks = [...reported.values()];
 		const snapshot = JSON.stringify(tasks);
 		if (snapshot !== this.published) {
 			this.published = snapshot;

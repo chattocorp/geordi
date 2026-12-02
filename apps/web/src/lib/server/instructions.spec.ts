@@ -39,6 +39,9 @@ describe('instructionsFor', () => {
 		expect(text).toContain('`start_agent`');
 		expect(text).toContain('model and reasoning effort');
 		expect(text).toContain('`configuration_reference`');
+		expect(text).toContain('`list_tasks`');
+		expect(text).toContain('`run_task`');
+		expect(text).toContain('`stop_task`');
 		expect(text).toContain('`$GEORDI_PORT`');
 		expect(text).toContain('do as they ask');
 		expect(text).not.toContain('never a default');

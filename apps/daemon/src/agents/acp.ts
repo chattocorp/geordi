@@ -23,7 +23,7 @@ import type {
 	TurnUsage
 } from '@geordi/protocol';
 import type { HostEvent } from '../host.ts';
-import { BackgroundTasks } from './background-tasks.ts';
+import { backgroundKey, BackgroundTasks } from './background-tasks.ts';
 import { TerminalOutput } from './terminal-output.ts';
 import { nativeSubagents } from './subagents.ts';
 import { ToolInfos } from './tool-info.ts';
@@ -113,11 +113,10 @@ export function connectAgent(
 	let running = false;
 	let tasks: BackgroundTask[] = [];
 	const publishTasks = () => emit({ kind: 'background', tasks });
-	const background = new BackgroundTasks((snapshot) => {
+	const background = new BackgroundTasks(provider, (snapshot) => {
+		const previousTasks = new Map(tasks.map((task) => [backgroundKey(provider, task), task]));
 		tasks = snapshot.map((task) => {
-			const previous = tasks.find(
-				(t) => t.session === task.session && t.type === task.type && t.id === task.id
-			);
+			const previous = previousTasks.get(backgroundKey(provider, task));
 			if (previous)
 				return {
 					...task,
