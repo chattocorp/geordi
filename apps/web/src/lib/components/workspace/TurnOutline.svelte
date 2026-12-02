@@ -7,6 +7,8 @@
 	import StatusIcon from '@geordi/ui/StatusIcon.svelte';
 	import Markdown from '#lib/components/Markdown.svelte';
 	import QuestionCard from '#lib/components/QuestionCard.svelte';
+	import TurnMedia, { type Shown } from './TurnMedia.svelte';
+	import { mediaIn, pictureUrl } from '#lib/markdown.ts';
 	import RepoIcon from '#lib/components/RepoIcon.svelte';
 	import OutlineNext from './OutlineNext.svelte';
 	import ToolTitle from '@geordi/ui/ToolTitle.svelte';
@@ -29,6 +31,7 @@
 	let {
 		node,
 		pictures,
+		image,
 		href,
 		onsay,
 		onunqueue,
@@ -39,10 +42,12 @@
 		node: OutlineWorkspace;
 		/** Where the pictures of a workspace are served, for its replies. */
 		pictures?: (id: string) => string;
+		/** Where an image a person sent with a message is served, by its ID. */
+		image?: (id: string) => string;
 		/** Where another workspace of the tree is. */
 		href?: (id: string) => string;
 		/** Says something to a workspace's agent: a reply, or one it offered. */
-		onsay?: (id: string, text: string) => Promise<unknown>;
+		onsay?: (id: string, text: string, images: string[]) => Promise<unknown>;
 		/** Takes a waiting message out of a workspace's queue: its place, and what it says. */
 		onunqueue?: (id: string, index: number, text: string) => Promise<unknown>;
 		/** A person is done with a workspace's turn that began `at`, and those before it. */
@@ -104,6 +109,26 @@
 		if (turn.attention === 'review' || turn.attention === 'decision') return marks[turn.attention];
 		return turn.error ? marks.failed : marks.done;
 	}
+
+	/** The pictures and sounds the agent showed in a turn, in order, each once. */
+	function mediaOf(node: OutlineNode, turn: OutlineTurn): Shown[] {
+		const served = pictures?.(node.id);
+		if (!served) return [];
+		const all = turn.steps.flatMap((step) => (step.kind === 'text' ? mediaIn(step.text) : []));
+		return all
+			.filter((item, index) => all.findIndex((other) => other.path === item.path) === index)
+			.map(({ path, alt, sound }) => ({ key: path, src: pictureUrl(served, path), alt, sound }));
+	}
+	/** The images a person sent with a message. */
+	const sentWith = (turn: OutlineTurn): Shown[] =>
+		image
+			? (turn.images ?? []).map((id, index) => ({
+					key: id,
+					src: image(id),
+					alt: `Image ${index + 1}`,
+					sound: false
+				}))
+			: [];
 
 	type Mark = ReturnType<typeof markOf>;
 	/** Which of two marks says more: a decision, a review, work going on, a failure, done. */
@@ -206,7 +231,7 @@
 			</li>
 		{/each}
 		{#if onsay}
-			<OutlineNext {node} onsay={(text) => onsay(node.id, text)} />
+			<OutlineNext {node} onsay={(text, images) => onsay(node.id, text, images)} />
 		{/if}
 	</ol>
 {/snippet}
@@ -237,6 +262,7 @@
 						<span class="ml-auto">{@render sign(foldedMarkOf(node, turn))}</span>
 					{/if}
 				</RowLabel>
+				<TurnMedia media={sentWith(turn)} />
 				{@render copy(turn.message)}
 			</div>
 			{#if !shut}
@@ -270,6 +296,8 @@
 					shut ? foldedMarkOf(node, turn) : markOf(node, turn)
 				)}{/snippet}
 		</RowLabel>
+		<!-- what it showed, at the end of its line: seen without unfolding anything -->
+		<TurnMedia media={mediaOf(node, turn)} />
 		{#if onacknowledge && !turn.acknowledged && !turn.running}
 			<!-- done with it: it goes to the turns before, and so do those before it -->
 			<span class="shrink-0 self-start pt-0.5 text-faint hover:text-ink">
@@ -417,21 +445,32 @@
 
 <!-- a workspace, and its work under it: the root, or a branch -->
 <!-- a workspace: its row, and under it the agents working in its worktree -->
-{#snippet space(space: OutlineWorkspace)}
+{#snippet space(space: OutlineWorkspace, root = false)}
 	{@const key = `workspace:${space.id}`}
-	<div class="group relative item min-h-8 pr-1 font-medium text-ink">
+	<!-- a click folds it, as every row; one started from here can be gone to, from its end -->
+	<div class="group item min-h-8 pr-1 font-medium">
 		<RowLabel
 			title={space.title}
-			href={href?.(space.id)}
 			fold={{ folded: folded(key), count: space.agents.length, toggle: () => fold(key) }}
 			wrap="clamp"
-			class="py-1 pr-1 text-left leading-6"
+			class="py-1 pr-1 text-left leading-6 text-ink!"
 		>
 			{#snippet icon()}<RepoIcon id={space.repoId} name={space.repository} small />{/snippet}
 			{#if folded(key)}
 				<span class="ml-auto">{@render sign(spaceMarkOf(space))}</span>
 			{/if}
 		</RowLabel>
+		{#if !root && href}
+			<span class="shrink-0 self-start pt-0.5 opacity-0 reveal:opacity-100">
+				<Button
+					variant="ghost"
+					size="sm"
+					icon="icon-[lucide--arrow-up-right]"
+					label="Open {space.title}"
+					href={href(space.id)}
+				/>
+			</span>
+		{/if}
 	</div>
 	{#if !folded(key)}
 		<ol class="tree-indent mt-px flex flex-col gap-px">
@@ -465,6 +504,6 @@
 
 <div class="scroller min-h-0 flex-1 overflow-y-auto">
 	<div class="mx-auto w-full max-w-3xl px-5 py-4">
-		{@render space(node)}
+		{@render space(node, true)}
 	</div>
 </div>

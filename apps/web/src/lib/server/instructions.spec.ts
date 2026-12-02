@@ -55,6 +55,13 @@ describe('instructionsFor', () => {
 		expect(named).not.toContain('`name_workspace`');
 	});
 
+	it('asks for short replies where a person reads them, not where a parent agent does', () => {
+		expect(instructionsFor(own)).toContain('Don’t repeat the summary');
+		expect(instructionsFor({ ...own, parent: { title: 'x' } })).not.toContain(
+			'Don’t repeat the summary'
+		);
+	});
+
 	it('has an agent that an agent started ask that one, not the person', () => {
 		const child = instructionsFor({ ...own, parent: { title: 'x' } });
 		expect(child).toContain('Use your blocking question tool to ask the agent');

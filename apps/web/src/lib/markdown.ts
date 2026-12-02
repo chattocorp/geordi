@@ -97,15 +97,42 @@ md.renderer.rules.image = (tokens, index, _options, env) => {
 		if (!resolved) return alt;
 		path = resolved;
 	}
-	const url = escapeHtml(
-		`${pictures}${pictures.includes('?') ? '&' : '?'}path=${encodeURIComponent(path)}`
-	);
+	const url = escapeHtml(pictureUrl(pictures, path));
 	// A sound gets a player (`Markdown.svelte` puts it here). Its name only says so: the forge
 	// serves what the bytes are.
 	if (SOUND.test(path))
 		return `<span class="not-prose my-3 block max-w-md card px-3 py-2" data-sound="${url}" data-label="${alt || escapeHtml(path)}" data-sound-path="${escapeHtml(path)}"></span>`;
 	return `<a href="${url}" target="_blank" rel="noreferrer"><img src="${url}" alt="${alt}" data-picture="${escapeHtml(path)}" loading="lazy"></a>`;
 };
+
+/** Where the forge serves a file of the workspace whose pictures are served at `pictures`. */
+export const pictureUrl = (pictures: string, path: string) =>
+	`${pictures}${pictures.includes('?') ? '&' : '?'}path=${encodeURIComponent(path)}`;
+
+/** A picture or a sound an agent showed in what it wrote: a file where it works. */
+export type Media = { path: string; alt: string; sound: boolean };
+
+/**
+ * The pictures and sounds a text shows, in order, as its rendering would: Markdown images
+ * of files where the agent works (never anything on the net), none twice, and none in code.
+ */
+export function mediaIn(text: string): Media[] {
+	const found = new Map<string, Media>();
+	for (const token of md.parse(text, {}))
+		for (const child of token.children ?? []) {
+			if (child.type !== 'image') continue;
+			const src = String(child.attrGet('src') ?? '');
+			if (!local(src)) continue;
+			let path = src;
+			try {
+				path = decodeURIComponent(src);
+			} catch {
+				// as written, then
+			}
+			if (!found.has(path)) found.set(path, { path, alt: child.content, sound: SOUND.test(path) });
+		}
+	return [...found.values()];
+}
 
 function sourceLink(href: string, root?: string) {
 	if (!root || !href.startsWith('/') || href.startsWith('//') || /[?#]/.test(href)) return;

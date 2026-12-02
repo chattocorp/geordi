@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import Loading from '@geordi/ui/Loading.svelte';
+	import Notice from '#lib/ui/Notice.svelte';
 	import { follow } from '#lib/live.svelte.ts';
 	import type { OutlineWorkspace } from '#lib/server/views.ts';
 	import TurnOutline from './TurnOutline.svelte';
@@ -8,7 +9,7 @@
 		acknowledgeTurn,
 		answerQuestion,
 		removeQueued,
-		say
+		reply
 	} from '../../../routes/workspaces.remote';
 
 	/** The workspace's work as an outline of its turns, followed while the tab is shown. */
@@ -17,12 +18,19 @@
 	const outline = follow<OutlineWorkspace>('outline', () => workspaceId);
 </script>
 
+<!-- the forge could not say how the work stands: what it shows may be behind, so it says so -->
+{#if outline.error}
+	<div class="mx-auto w-full max-w-3xl px-5 pt-4">
+		<Notice>The outline stopped updating: {outline.error.message}</Notice>
+	</div>
+{/if}
 {#if outline.current}
 	<TurnOutline
 		node={outline.current}
 		pictures={(id) => resolve('/workspaces/[id]/picture', { id })}
+		image={(id) => resolve('/images/[id]', { id })}
 		href={(id) => resolve('/workspaces/[id]', { id })}
-		onsay={(workspaceId, text) => say({ workspaceId, text })}
+		onsay={(workspaceId, text, images) => reply({ workspaceId, text, images })}
 		onunqueue={(workspaceId, index, text) => removeQueued({ workspaceId, index, text })}
 		onacknowledge={(workspaceId, at) => acknowledgeTurn({ workspaceId, at })}
 		onanswer={(workspaceId, question, answers) =>
