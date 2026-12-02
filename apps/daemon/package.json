@@ -15,6 +15,7 @@
 		"@agentclientprotocol/sdk": "2.8.0",
 		"@changesets/get-release-plan": "^5.0.2",
 		"@geordi/protocol": "workspace:*",
+		"@geordi/upstream": "workspace:*",
 		"@lydell/node-pty": "1.2.0-beta.18",
 		"@manypkg/get-packages": "^3.1.0",
 		"@parcel/watcher": "2.6.0",

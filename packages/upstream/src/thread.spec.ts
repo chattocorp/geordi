@@ -1,0 +1,81 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+/** The module with a forge that answers with this thread, its comments and its reviews. */
+async function withForge(thread: object, comments: object[] = [], reviews: object[] = []) {
+	vi.resetModules();
+	const provider = {
+		authKind: 'token',
+		forge: 'github',
+		can: () => true,
+		urlFor: () => null,
+		threads: {
+			getMany: async () => [{ ok: true, thread }],
+			get: async () => thread,
+			comments: () => ({ page: async () => ({ items: comments }) }),
+			reviews: () => ({ page: async () => ({ items: reviews }) })
+		}
+	};
+	vi.doMock('./registry.ts', () => ({
+		forges: async () => ({
+			parseUrl: () => ({ provider, repo: { owner: 'acme', name: 'widgets' } })
+		})
+	}));
+	return import('./thread.ts');
+}
+
+const at = (day: number) => new Date(Date.UTC(2026, 11, day));
+const pull = {
+	ref: { kind: 'pull_request', number: '7' },
+	title: 'Add the thing',
+	url: 'https://github.com/acme/widgets/pull/7',
+	state: 'open',
+	isDraft: false,
+	reviewers: [],
+	labels: [{ name: 'bug' }],
+	assignees: [{ login: 'alice' }],
+	author: { login: 'bob' },
+	body: 'Adds it.',
+	branches: { head: { ref: 'feature' }, base: { ref: 'main' } },
+	raw: { reviewDecision: 'APPROVED' }
+};
+
+describe('repositoryThread', () => {
+	afterEach(() => {
+		vi.doUnmock('./registry.ts');
+		vi.resetModules();
+	});
+
+	it('reads a pull request with its conversation in order, leaving out reviews that say nothing', async () => {
+		const { repositoryThread } = await withForge(
+			pull,
+			[{ body: 'Nice', author: { login: 'carol' }, createdAt: at(3) }],
+			[
+				{ state: 'approved', body: '', author: { login: 'dave' }, submittedAt: at(4) },
+				{ state: 'commented', body: '  ', author: { login: 'erin' }, submittedAt: at(2) },
+				{
+					state: 'changes_requested',
+					body: 'Fix it',
+					author: { login: 'erin' },
+					submittedAt: at(1)
+				}
+			]
+		);
+		const thread = await repositoryThread('git@github.com:acme/widgets.git', 'pull', '7');
+		expect(
+			thread.conversation.map((entry) => `${entry.author}:${entry.state ?? 'comment'}`)
+		).toEqual(['erin:changes_requested', 'carol:comment', 'dave:approved']);
+		expect(thread).toMatchObject({
+			body: 'Adds it.',
+			labels: ['bug'],
+			assignees: ['alice'],
+			pull: { head: 'feature', base: 'main', summary: { review: 'approved' } }
+		});
+	});
+
+	it('says so when the number is of the other kind', async () => {
+		const { repositoryThread } = await withForge(pull);
+		await expect(repositoryThread('git@github.com:acme/widgets.git', 'issue', '7')).rejects.toThrow(
+			'This is a pull request.'
+		);
+	});
+});

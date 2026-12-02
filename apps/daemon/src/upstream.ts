@@ -1,31 +1,24 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { reviewRelease } from './release-review.ts';
 import { quietGit } from './git.ts';
+import { CI_REFRESH_MS, type CheckCounts, type Upstream } from '@geordi/protocol';
 import {
-	CI_REFRESH_MS,
-	type CheckCounts,
-	type ForgeDiagnostic,
-	type PullCheck,
-	type PullRequest,
-	type Upstream
-} from '@geordi/protocol';
-import {
-	createForges,
-	ForgeApiError,
-	RateLimitedError,
-	github,
 	MergeMethodRequiredError,
 	type Check,
 	type ResolvedThreadRef,
 	type ForgeProvider,
-	type Forges,
 	type MergeMethod,
 	type Thread
 } from 'forges';
-import { providersFromEnv } from 'forges/env';
 import { findBranchPulls, graphqlOf, readPull, rollupCounts } from './pull-batch.ts';
-import { createRateLimits } from './rate-limit.ts';
+import {
+	forges,
+	hostOf,
+	limits,
+	mergeUnknown,
+	summarise,
+	withKnownMergeability,
+	type GitHubPull
+} from '@geordi/upstream';
 import { createRecentPulls } from './recent-pulls.ts';
 import { upstreamBranchOf, gitIn, headOf, type Worktree } from './worktree.ts';
 
@@ -63,58 +56,7 @@ const UNSETTLED_READS = 3;
 /** How many of a repository's most recently updated pull requests are gone through for the branch. */
 const SEARCH_LIMIT = 100;
 
-/** The token the GitHub CLI is signed in with, if it is installed and signed in. */
-async function ghToken(): Promise<string | null> {
-	try {
-		const { stdout } = await promisify(execFile)('gh', ['auth', 'token'], {
-			timeout: 5000,
-			killSignal: 'SIGKILL'
-		});
-		const token = stdout.trim();
-		return token || null;
-	} catch {
-		return null;
-	}
-}
-
-/** Every request to a forge goes through this, so that its rate limits pause our reads. */
-const limits = createRateLimits();
 const recentPulls = createRecentPulls();
-
-let registry: { value: Promise<Forges>; at: number } | undefined;
-/** How long credentials are trusted: signing in to the GitHub CLI should not take a restart to notice. */
-const CREDENTIALS_MS = 10 * 60_000;
-
-/**
- * The forges we can talk to: every one configured through `FORGES_*` environment variables
- * (see https://forges.link/reference/environment-variables), plus github.com, signed in as
- * the GitHub CLI is, or anonymously (public repositories only).
- */
-function forges() {
-	if (registry && Date.now() - registry.at < CREDENTIALS_MS) return registry.value;
-	const value = loadForges();
-	registry = { value, at: Date.now() };
-	void value.catch(() => {
-		if (registry?.value === value) registry = undefined;
-	});
-	return value;
-}
-
-async function loadForges() {
-	const providers = providersFromEnv(process.env, { fetch: limits.fetch }).flatMap(
-		(set) => set.provider ?? []
-	);
-
-	if (!providers.some((p) => p.forge === 'github' && p.instance === 'github.com')) {
-		const token = await ghToken();
-		const provider = github({
-			fetch: limits.fetch,
-			...(token && { auth: { type: 'token', token } as const })
-		});
-		providers.push(provider);
-	}
-	return createForges(providers);
-}
 
 /** How many checks stand how. */
 export function count(states: Check['state'][]): CheckCounts {
@@ -168,124 +110,6 @@ async function checksFor(
 		// The pull request summary is still available.
 	}
 	return { counts };
-}
-
-/**
- * Whether an open pull request conflicts with its base. `forges` does not say, so we read
- * the forge's own answer, which comes with the full pull request: GitHub's `mergeable_state`
- * (`mergeable` is false for other reasons too), GitLab's `has_conflicts`, and Gitea's and
- * Forgejo's `mergeable`. `undefined` where there is no telling (GitHub works it out lazily,
- * and says on a later ask).
- */
-export function conflictsOf(thread: Thread): boolean | undefined {
-	if (thread.state !== 'open' || !thread.raw || typeof thread.raw !== 'object') return;
-	const raw = thread.raw as Record<string, unknown>;
-	if (typeof raw.mergeable_state === 'string')
-		return raw.mergeable_state === 'unknown' ? undefined : raw.mergeable_state === 'dirty';
-	if (typeof raw.has_conflicts === 'boolean') return raw.has_conflicts;
-	if (raw.mergeable === 'CONFLICTING') return true;
-	if (raw.mergeable === 'MERGEABLE') return false;
-	if (typeof raw.mergeable === 'boolean') return !raw.mergeable;
-}
-
-/**
- * What else keeps an open pull request from being merged, as GitHub says: its GraphQL
- * `mergeStateStatus`, or the REST API's `mergeable_state`. Other forges don't say.
- */
-function mergeStateOf(thread: Thread): string | undefined {
-	if (thread.state !== 'open' || !thread.raw || typeof thread.raw !== 'object') return;
-	const raw = thread.raw as { mergeStateStatus?: unknown; mergeable_state?: unknown };
-	return String(raw.mergeStateStatus ?? raw.mergeable_state ?? '').toLowerCase();
-}
-
-/**
- * Whether the forge is still working out if an open pull request can be merged: GitHub's
- * `mergeable` (GraphQL) or `mergeable_state` (REST) is `unknown`, and so is the
- * `mergeStateStatus` that `mergeStateOf` reads. It says on a later ask.
- */
-export function mergeUnknown(thread: Thread): boolean {
-	if (thread.state !== 'open' || !thread.raw || typeof thread.raw !== 'object') return false;
-	const raw = thread.raw as Record<string, unknown>;
-	return [raw.mergeable, raw.mergeable_state, raw.mergeStateStatus].some(
-		(value) => typeof value === 'string' && value.toLowerCase() === 'unknown'
-	);
-}
-
-/**
- * A pull request read while its forge was still working out whether it can be merged
- * (`mergeUnknown`), with what was known of that before: not knowing for a moment does not
- * make it mergeable.
- */
-export function withKnownMergeability(read: PullRequest, known: PullRequest | null): PullRequest {
-	if (known?.number !== read.number) return read;
-	const { conflicts, blocked } = known;
-	return { ...(conflicts !== undefined && { conflicts }), ...(blocked && { blocked }), ...read };
-}
-
-type GitHubPull = {
-	autoMergeRequest?: { enabledAt: string } | null;
-	viewerCanEnableAutoMerge?: boolean;
-	viewerCanDisableAutoMerge?: boolean;
-	repository?: {
-		squashMergeAllowed: boolean;
-		mergeCommitAllowed: boolean;
-		rebaseMergeAllowed: boolean;
-	};
-};
-
-/** Boils a pull request down to what the workspace shows. */
-export function summarise(thread: Thread, counts?: CheckCounts, items?: PullCheck[]): PullRequest {
-	const reviews = thread.reviewers.map((reviewer) => reviewer.state);
-	const decision = (thread.raw as { reviewDecision?: string } | null)?.reviewDecision;
-	if (decision === 'APPROVED') reviews.push('approved');
-	if (decision === 'CHANGES_REQUESTED') reviews.push('changes_requested');
-	if (decision === 'REVIEW_REQUIRED') reviews.push('pending');
-	const { checks } = thread;
-	const conflicts = conflictsOf(thread);
-	const mergeState = mergeStateOf(thread);
-	const blocked =
-		mergeState === 'blocked' ? 'rules' : mergeState === 'behind' ? 'behind' : undefined;
-	const optionalChecksRunning =
-		checks?.state === 'pending' &&
-		(mergeState === 'clean' || mergeState === 'unstable' || mergeState === 'has_hooks');
-	const raw = thread.raw as GitHubPull | null;
-	return {
-		number: thread.ref.number,
-		title: thread.title,
-		body: thread.body,
-		url: thread.url ?? null,
-		state: thread.state,
-		draft: thread.isDraft,
-		...(raw?.viewerCanEnableAutoMerge !== undefined && {
-			autoMerge: {
-				enabled: !!raw.autoMergeRequest,
-				canEnable: raw.viewerCanEnableAutoMerge,
-				canDisable: !!raw.viewerCanDisableAutoMerge
-			}
-		}),
-		base: thread.branches?.base.ref ?? null,
-		...(thread.state === 'merged' &&
-			thread.branches?.head.sha && { mergedHead: thread.branches.head.sha }),
-		// "no checks" and "nothing known" both mean there is nothing to show
-		checks:
-			checks && (checks.total !== 0 || checks.state !== 'unknown')
-				? {
-						state: checks.state,
-						...(optionalChecksRunning && { optionalChecksRunning }),
-						total: checks.total ?? null,
-						failed: checks.failed ?? null,
-						...(counts && { counts }),
-						...(items?.length && { items }),
-						url: checks.url ?? null
-					}
-				: null,
-		review:
-			(['changes_requested', 'approved', 'pending'] as const).find((state) =>
-				reviews.includes(state)
-			) ?? null,
-		...(conflicts !== undefined && { conflicts }),
-		...(blocked && { blocked })
-	};
 }
 
 type Repo = Parameters<ForgeProvider['threads']['list']>[0];
@@ -384,25 +208,6 @@ async function findPull(
 }
 
 /**
- * The host a remote URL points to: `https://host/…`, `ssh://user@host:22/…` or scp-like
- * `user@host:path`. `null` for a local path or `file://` URL, which no forge is behind.
- */
-export function hostOf(url: string): string | null {
-	const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(url);
-	if (scheme) {
-		if (scheme[1].toLowerCase() === 'file') return null;
-		try {
-			return new URL(url).hostname || null;
-		} catch {
-			return null;
-		}
-	}
-	// scp-like: a colon before any slash
-	const scp = /^(?:[^@/:]+@)?([^/:]+):/.exec(url);
-	return scp ? scp[1] : null;
-}
-
-/**
  * The host of the repository's `origin` remote, if it is one we have no provider for:
  * then there is no pull request to be had until one is configured (`FORGES_*`).
  */
@@ -411,75 +216,6 @@ export async function unknownForge(repoPath: string): Promise<string | null> {
 	const host = remote && hostOf(remote);
 	if (!host) return null;
 	return (await forges()).parseUrl(remote) ? null : host;
-}
-
-/**
- * Whether the daemon can read a repository on its upstream forge, through the same registry
- * workspaces use. Says only what it found: never credentials, nor the forge's error text.
- */
-export async function checkForge(repoPath: string): Promise<ForgeDiagnostic> {
-	const remote = await quietGit(repoPath, 'remote', 'get-url', 'origin').catch(() => null);
-	if (!remote) {
-		const remotes = await quietGit(repoPath, 'remote').catch(() => null);
-		return remotes !== null && !remotes.split('\n').includes('origin')
-			? { status: 'none', summary: 'No origin remote' }
-			: { status: 'problem', summary: 'Could not read the origin remote' };
-	}
-	const origin = withoutCredentials(remote);
-	const host = hostOf(remote);
-	if (!host) return { status: 'none', summary: 'Origin is not on a forge', origin };
-
-	let found;
-	try {
-		found = (await forges()).parseUrl(remote);
-	} catch {
-		return {
-			status: 'problem',
-			summary: 'Could not load the forge configuration',
-			setup: true,
-			origin
-		};
-	}
-	if (!found)
-		return { status: 'problem', summary: `No forge set up for ${host}`, setup: true, origin };
-
-	const { provider, repo } = found;
-	const known = {
-		origin,
-		forge: provider.forge,
-		access: provider.authKind === 'anonymous' ? 'anonymous' : 'credentials'
-	} as const;
-	try {
-		await provider.repos.get(repo, { signal: AbortSignal.timeout(8000) });
-		const access = known.access === 'anonymous' ? 'anonymous' : 'signed in';
-		return { status: 'ok', summary: `${host} · ${access}`, ...known };
-	} catch (error) {
-		const problem = (summary: string, setup = true): ForgeDiagnostic => ({
-			status: 'problem',
-			summary,
-			setup,
-			...known
-		});
-		if (error instanceof RateLimitedError)
-			return problem(`${host} is rate limiting; try again later`, false);
-		if (!(error instanceof ForgeApiError)) return problem(`Could not reach ${host}`);
-		if (error.status === 401 || error.status === 403) return problem(`${host} denied access`);
-		if (error.status === 404) return problem(`${host} does not show this repository to the daemon`);
-		return problem(`${host} answered HTTP ${error.status}`, false);
-	}
-}
-
-/** A remote URL fit to show: without the user name and password a URL may carry. */
-export function withoutCredentials(remote: string): string {
-	if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(remote)) return remote;
-	try {
-		const url = new URL(remote);
-		url.username = '';
-		url.password = '';
-		return url.toString();
-	} catch {
-		return remote.replace(/\/\/[^/@]*@/, '//');
-	}
 }
 
 /**

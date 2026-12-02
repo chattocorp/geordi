@@ -105,6 +105,9 @@ importers:
       '@geordi/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
+      '@geordi/upstream':
+        specifier: workspace:*
+        version: link:../../packages/upstream
       '@lydell/node-pty':
         specifier: 1.2.0-beta.18
         version: 1.2.0-beta.18
@@ -187,6 +190,9 @@ importers:
       '@geordi/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@geordi/upstream':
+        specifier: workspace:*
+        version: link:../../packages/upstream
       '@iconify-json/heroicons':
         specifier: ^1.2.3
         version: 1.2.3
@@ -383,6 +389,25 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
+
+  packages/upstream:
+    dependencies:
+      '@geordi/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      forges:
+        specifier: ^0.3.2
+        version: 0.3.2(patch_hash=7e8333916e967f1736f1ad82f2bc8e43adc7e328265274fe364949451e5ea1d4)
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(@vitest/browser-playwright@4.1.12)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
 packages:
 
@@ -7767,7 +7792,7 @@ snapshots:
 
   '@types/node-fetch@2.6.13':
     dependencies:
-      '@types/node': 18.19.130
+      '@types/node': 24.19.2
       form-data: 4.0.6
 
   '@types/node@18.19.130':

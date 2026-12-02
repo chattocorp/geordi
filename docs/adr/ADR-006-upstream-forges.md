@@ -2,6 +2,8 @@
 
 **Date:** 2026-11-14
 
+**Partly superseded by ADR-018:** the forge, not the daemon, talks to upstream forges.
+
 ## Context
 
 Until Geordi is a forge of its own, the repositories it works on are hosted elsewhere: GitHub today, others tomorrow. A workspace's work ends up as a pull request there, and people want to see how it stands (pushed? open? checks? reviews?) without leaving the workspace. Later, Geordi will also need to act there: open pull requests, comment, merge.
