@@ -120,6 +120,18 @@ describe('turnsOf, steering', () => {
 			{ kind: 'turn', at: '4' }
 		];
 		expect(turnsOf(early, { whole: true }).map((turn) => turn.message)).toEqual(['Fix it']);
+		// in a turn the agent began itself (its start is before the message), the message steered it
+		const woken: TranscriptItem[] = [
+			{ kind: 'user', text: 'Run it in the background', at: '1' },
+			{ kind: 'turn', at: '2', startedAt: '1' },
+			{ kind: 'user', text: 'Also check the logs', at: '4' },
+			{ kind: 'text', text: 'It finished', at: '5' },
+			{ kind: 'turn', at: '6', startedAt: '3' }
+		];
+		const [asked, began] = turnsOf(woken, { whole: true });
+		expect(asked).toMatchObject({ message: 'Run it in the background', at: '1' });
+		expect(began).toMatchObject({ message: null, at: '3' });
+		expect(began.items?.map((item) => item.kind)).toEqual(['user', 'text']);
 		// for agents reading a workspace, every message still begins a turn
 		expect(turnsOf(transcript).map((turn) => turn.message)).toEqual([
 			'Fix it',

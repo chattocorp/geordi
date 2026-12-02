@@ -65,7 +65,10 @@ export function turnsOf(
 			};
 			turns.push(current);
 		} else if (item.kind === 'turn') {
-			if (whole && current) current.ended = true;
+			if (whole && current) {
+				if (item.startedAt) steered(current, item.startedAt);
+				current.ended = true;
+			}
 			current = null;
 		} else if (item.kind === 'summary') {
 			// said as the turn ended, perhaps just after: it is that turn's
@@ -89,6 +92,28 @@ export function turnsOf(
 		}
 	}
 	return turns;
+}
+
+/**
+ * A turn whose message came after it began (`startedAt`) was begun by the agent itself:
+ * the message steered it, and is part of it, not what began it. Made so, in place; a turn
+ * begun by its message is left as it is.
+ */
+export function steered(turn: Turn, startedAt: string) {
+	if (turn.message === null || turn.at <= startedAt) return;
+	const { message: text, at, from, senderName, images } = turn;
+	const said: TranscriptItem = {
+		kind: 'user',
+		text,
+		at,
+		...(from && { from }),
+		...(senderName && { senderName }),
+		...(images?.length && { images })
+	};
+	Object.assign(turn, { at: startedAt, message: null, items: [said, ...(turn.items ?? [])] });
+	delete turn.from;
+	delete turn.senderName;
+	delete turn.images;
 }
 
 function clip(turn: Turn): Turn {

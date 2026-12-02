@@ -22,7 +22,7 @@ import {
 	type Workspace,
 	type WorkspaceSummary
 } from './workspaces.ts';
-import type { Turn } from './turns.ts';
+import { steered, type Turn } from './turns.ts';
 import type { TranscriptItem } from './workspace-projection.ts';
 import type { Question } from '@geordi/protocol';
 import { iconOf, titleOf, type TitlePart } from '@geordi/ui/tools';
@@ -513,6 +513,10 @@ export const outline = (id: string) => {
 				const { id, title, agent, status, asking, createdAt, queue, worktree, suggestion } =
 					workspace;
 				const all = workspaces().turns(id);
+				// one under way that the agent began itself, steered before it showed anything
+				const open = all.at(-1);
+				if (status === 'running' && workspace.turnStartedAt && open && !open.ended)
+					steered(open, workspace.turnStartedAt);
 				// what a person has seen: what they acknowledged, and what came before the
 				// latest thing they said
 				const lastSaid = all.findLast((turn) => turn.message !== null && !turn.from)?.at;
@@ -563,8 +567,10 @@ export const outline = (id: string) => {
 				};
 			};
 			// the page's workspace, or the one whose worktree it works in
-			const { worktreeId } = workspaces().summary(id);
-			const root = space(workspaces().summary(worktreeId));
+			const page = workspaces().summary(id);
+			const root = space(workspaces().summary(page.worktreeId));
+			// an agent beside it that was archived is shown as it is, on its own page
+			if (!seen.has(id)) root.agents.push(node(page));
 			members = seen;
 			return root;
 		}
