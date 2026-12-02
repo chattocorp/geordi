@@ -58,7 +58,25 @@ async function comparison(worktree: Worktree, origin: Origin) {
 			(await baseOf({ repoPath: origin.repoPath })) ??
 			(await git(origin.repoPath, ['rev-parse', 'HEAD'])).trim());
 	const fork = (await gitIn(worktree, 'merge-base', headOf(worktree), target)).trim();
-	return { fork, name: target.replace(/^refs\/(?:heads\/|remotes\/origin\/)/, '') };
+	return { fork, target, name: target.replace(/^refs\/(?:heads\/|remotes\/origin\/)/, '') };
+}
+
+/**
+ * The base the work is measured against, for what runs in the worktree (its agent, the
+ * repository's commands), so that all of it compares with the same thing the person sees:
+ * `GEORDI_BASE_REF`, the branch as Git names it (`origin/main`), and `GEORDI_BASE_SHA`, the
+ * commit on it the work started from (their merge base). None where there is no telling.
+ */
+export async function baseEnv(worktree: Worktree, origin: Origin): Promise<Record<string, string>> {
+	try {
+		const { fork, target } = await comparison(worktree, origin);
+		return {
+			GEORDI_BASE_REF: target.replace(/^refs\/(?:heads\/|remotes\/)/, ''),
+			GEORDI_BASE_SHA: fork
+		};
+	} catch {
+		return {};
+	}
 }
 
 const untracked = async (worktree: Worktree, ...paths: string[]) =>

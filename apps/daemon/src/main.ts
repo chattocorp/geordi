@@ -35,6 +35,7 @@ import { adapterFor } from './agents/adapter.ts';
 import { createApprovals } from './approvals.ts';
 import { canSandbox } from './sandbox.ts';
 import {
+	baseEnv,
 	changes,
 	readSource,
 	readWorktreePicture,
@@ -161,12 +162,19 @@ const ports = createPorts(
  * What the repository's configuration says for a workspace, with its ports. Asking is what
  * gives a workspace its ports, and each task's port its own among them, the first time around.
  */
-async function configFor(worktree: Worktree, { repoPath, worktreeId }: WorktreeRef) {
+async function configFor(
+	worktree: Worktree,
+	{ repoPath, worktreeId, base }: WorktreeRef,
+	/** For something about to run there: with the base its work is measured against, too. */
+	{ running = false }: { running?: boolean } = {}
+) {
 	const found = await settingsOf(worktree, repoPath);
 	const assigned = await ports.ensure(worktreeId, wantedPorts(found.settings));
 	const config = resolve(found, assigned, (command) => approvals.has(repoPath, command));
 	if (config.sections?.length) config.sections = await withIcons(worktree, config.sections);
-	return { config, env: portEnv(config.tasks, config.ports) };
+	const env = portEnv(config.tasks, config.ports);
+	if (running) Object.assign(env, await baseEnv(worktree, { repoPath, base }));
+	return { config, env };
 }
 
 /** What a job's terminal runs when its command is not one that was seen and agreed to. */
@@ -258,7 +266,7 @@ function setUp(worktree: Worktree & { created: boolean }, ref: WorktreeRef) {
 	const terminalId = `${ref.worktreeId}:${JOB_TERMINAL}setup`;
 	const done: Promise<string | null> = inWorktree(worktree.path, async () => {
 		if (setups.get(ref.worktreeId) !== done) return { note: null };
-		const { config, env } = await configFor(worktree, ref);
+		const { config, env } = await configFor(worktree, ref, { running: true });
 		const { setup } = config;
 		if (!setup) return { note: null };
 		// one that may not run by itself doesn't; its terminal says why, and where to run it
@@ -287,7 +295,7 @@ function setUp(worktree: Worktree & { created: boolean }, ref: WorktreeRef) {
 async function tearDown(worktree: Worktree, ref: WorktreeRef) {
 	try {
 		verifyLinks(worktree); // it runs as the person, in a directory the agent could have rewired
-		const { config, env } = await configFor(worktree, ref);
+		const { config, env } = await configFor(worktree, ref, { running: true });
 		const { teardown } = config;
 		if (!teardown?.approved) return;
 		const terminalId = `${ref.worktreeId}:${JOB_TERMINAL}teardown`;
@@ -404,7 +412,7 @@ const { beginning, startMessage } = turnStarts({
 	sessions,
 	setups,
 	apiUrl,
-	configFor,
+	configFor: (worktree, message) => configFor(worktree, message, { running: true }),
 	begin,
 	emitFor,
 	prepared(worktree, message) {
@@ -787,7 +795,7 @@ async function handle(message: ForgeMessage, removals: Map<string, AbortControll
 				try {
 					const worktree = await locateWorktree(worktreesDir, message);
 					const guard = () => verifyLinks(worktree);
-					const { config, env } = await configFor(worktree, message);
+					const { config, env } = await configFor(worktree, message, { running: true });
 					// A job runs only as the person asking saw it, and has agreed to run it (FDR-006):
 					// the file is the agent's to change, also in the moment between their looking at
 					// the command and their asking for it. Otherwise the terminal says so, in words
