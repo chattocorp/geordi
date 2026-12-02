@@ -193,15 +193,21 @@
 	 * its last words (`final`, where its line is a summary of them), and what waits for the
 	 * person in it (`asked`: an open question, never folded away into the group).
 	 */
-	function partsOf(turn: OutlineTurn, ending: boolean) {
+	function partsOf(turn: OutlineTurn) {
 		const finalText = turn.steps.findLastIndex((step) => step.kind === 'text');
 		const final = !turn.running && finalText >= 0 ? finalText : -1;
+		// where the agent summed up nothing, its last words stand for the turn: whole, as
+		// written, and not again under it
+		const ending =
+			!turn.summary && final >= 0
+				? (turn.steps[final] as Extract<OutlineStep, { kind: 'text' }>).text
+				: null;
 		const entries = turn.steps.map((step, index) => ({ step, index }));
 		const asked = entries.filter(({ step }) => step.kind === 'question' && step.open);
 		const work = entries.filter(
 			({ step, index }) => index !== final && !(step.kind === 'question' && step.open)
 		);
-		return { work, asked, final: ending ? -1 : final };
+		return { work, asked, ending, final: ending === null ? final : -1 };
 	}
 
 	type Mark = ReturnType<typeof markOf>;
@@ -385,14 +391,8 @@
 {#snippet response(node: OutlineNode, turn: OutlineTurn)}
 	{@const key = `summary:${node.id}:${turn.at}`}
 	{@const line = lineOf(turn, node.asking)}
-	{@const finalText = turn.steps.findLastIndex((step) => step.kind === 'text')}
-	<!-- where the agent summed up nothing, its last words stand for the turn: whole, as
-	     written, and not again under it -->
-	{@const ending =
-		!turn.summary && !turn.running && finalText >= 0
-			? (turn.steps[finalText] as { kind: 'text'; text: string }).text
-			: null}
-	{@const parts = partsOf(turn, ending !== null)}
+	{@const parts = partsOf(turn)}
+	{@const ending = parts.ending}
 	{@const inside =
 		(parts.work.length ? 1 : 0) +
 		parts.asked.length +
@@ -522,7 +522,7 @@
 			open={!shut}
 			ontoggle={whole ? () => fold(key, !open) : undefined}
 			toggles={shut ? 'row' : 'sign'}
-			label={shut ? undefined : 'Fold this message'}
+			label={!shut ? 'Fold this message' : plain(step.text) ? undefined : 'Agent message'}
 			class="text-prose"
 		>
 			{#snippet sign()}<AgentAvatar agent={node.agent} size="sm" bare="muted" />{/snippet}
