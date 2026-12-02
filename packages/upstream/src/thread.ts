@@ -1,0 +1,246 @@
+import type { ForgeProvider, ResolvedThreadRef, Thread } from 'forges';
+import type { PullRequest } from '@geordi/protocol';
+import { createReadAhead } from './ahead.ts';
+import { forges } from './registry.ts';
+import { summarise } from './pulls.ts';
+import type { RepositoryItem } from './items.ts';
+
+/** What is said on an issue or pull request: a comment, or a review that says something. */
+export type ThreadEntry = {
+	kind: 'comment' | 'review';
+	author?: string;
+	at?: string;
+	body: string;
+	/** A review's verdict. */
+	state?: 'approved' | 'changes_requested' | 'commented';
+	url?: string;
+};
+
+/** A reviewer of a pull request, and what they said. */
+export type ThreadReviewer = {
+	login: string;
+	state: 'approved' | 'changes_requested' | 'commented' | 'pending' | 'dismissed' | 'unknown';
+	team?: boolean;
+};
+
+/** One check on a pull request's latest commit. */
+export type ThreadCheck = {
+	name: string;
+	state: 'success' | 'failure' | 'pending' | 'neutral' | 'unknown';
+	url?: string;
+};
+
+/** An issue or pull request in full, as its page in Geordi shows it. */
+export type RepositoryThread = {
+	item: RepositoryItem;
+	body: string;
+	labels: string[];
+	assignees: string[];
+	/** Who took part in the conversation. */
+	participants: string[];
+	milestone?: { id: string; title: string; url?: string };
+	/** The issue's type, where the forge has types (`Bug`, `Feature`). */
+	type?: string;
+	/** When it was closed, and why (an issue's `completed`, `not_planned`, …). */
+	closed?: { at?: string; reason?: string };
+	/** The issues a pull request closes, or the pull requests that close an issue. */
+	linked: Pick<RepositoryItem, 'kind' | 'number' | 'title' | 'state'>[];
+	/** A pull request's branches, and how it stands (checks, reviews, conflicts). */
+	pull?: {
+		head: string | null;
+		base: string | null;
+		summary: PullRequest;
+		reviewers: ThreadReviewer[];
+		checks: ThreadCheck[];
+		stats?: { additions?: number; deletions?: number; files?: number; commits?: number };
+		merged?: { by?: string; at?: string };
+	};
+	/** The conversation, oldest first; `more` where there was more than is shown. */
+	conversation: ThreadEntry[];
+	more: boolean;
+};
+
+/** How much of a conversation is read: what most never get past. */
+const ENTRIES = 100;
+/** How many linked issues or pull requests are read. */
+const LINKED = 20;
+const web = (url: string | undefined) => (url && /^https?:\/\//i.test(url) ? url : undefined);
+const threads = createReadAhead<RepositoryThread>();
+
+/**
+ * An issue or pull request with its conversation, read from the forge `remote` is on. One
+ * read not long ago is answered at once, and read again for the next time.
+ */
+export function repositoryThread(
+	remote: string,
+	kind: 'pull' | 'issue',
+	number: string
+): Promise<RepositoryThread> {
+	return threads(JSON.stringify([remote, kind, number]), () => readThread(remote, kind, number));
+}
+
+/** A pull request in full: with its reviews and checks where the forge reads them in a batch. */
+async function fullPull(provider: ForgeProvider, ref: ResolvedThreadRef): Promise<Thread> {
+	if (provider.can('threads.getMany') && provider.authKind !== 'anonymous') {
+		const [result] = await provider.threads.getMany([ref]);
+		if (result?.ok) return result.thread;
+	}
+	return provider.threads.get(ref);
+}
+
+async function readThread(
+	remote: string,
+	kind: 'pull' | 'issue',
+	number: string
+): Promise<RepositoryThread> {
+	const found = (await forges()).parseUrl(remote);
+	if (!found) throw new Error('This repository has no origin on a forge Geordi knows.');
+	const { provider, repo } = found;
+	const ref: ResolvedThreadRef = {
+		forge: repo.forge,
+		instance: repo.instance,
+		repo,
+		kind: kind === 'pull' ? 'pull_request' : 'issue',
+		number
+	};
+	const thread = await (kind === 'pull' ? fullPull(provider, ref) : provider.threads.get(ref));
+	if ((thread.ref.kind === 'pull_request') !== (kind === 'pull'))
+		throw new Error(kind === 'pull' ? 'This is an issue.' : 'This is a pull request.');
+
+	// What is beside the conversation is worth a look, not a failed page: each may fail alone.
+	const quietly = async <T>(read: () => Promise<T>) => {
+		try {
+			return await read();
+		} catch {
+			return null;
+		}
+	};
+	const [comments, reviews, checks, linked] = await Promise.all([
+		provider.can('threads.comments')
+			? provider.threads.comments(ref, { perPage: ENTRIES }).page()
+			: null,
+		kind === 'pull' && provider.can('threads.reviews')
+			? quietly(() => provider.threads.reviews(ref, { perPage: ENTRIES }).page())
+			: null,
+		kind === 'pull' && thread.state === 'open' && provider.can('threads.checks')
+			? quietly(() => provider.threads.checks(ref))
+			: null,
+		kind === 'pull'
+			? provider.can('threads.closingIssues')
+				? quietly(() => provider.threads.closingIssues(ref, { perPage: LINKED }).page())
+				: null
+			: provider.can('threads.closingPullRequests')
+				? quietly(() => provider.threads.closingPullRequests(ref, { perPage: LINKED }).page())
+				: null
+	]);
+	const conversation: ThreadEntry[] = [
+		...(comments?.items ?? []).map((comment): ThreadEntry => ({
+			kind: 'comment',
+			author: comment.author?.login,
+			at: comment.createdAt?.toISOString(),
+			body: comment.body,
+			url: comment.url
+		})),
+		...(reviews?.items ?? []).flatMap((review): ThreadEntry[] => {
+			const state =
+				review.state === 'approved' || review.state === 'changes_requested'
+					? review.state
+					: review.state === 'commented'
+						? 'commented'
+						: undefined;
+			// a review that neither decides nor says anything is not part of the conversation
+			if (!state || (state === 'commented' && !review.body?.trim())) return [];
+			return [
+				{
+					kind: 'review',
+					author: review.author?.login,
+					at: review.submittedAt?.toISOString(),
+					body: review.body ?? '',
+					state,
+					url: review.url
+				}
+			];
+		})
+	].sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''));
+
+	const url = thread.url || provider.urlFor({ thread: thread.ref }) || '';
+	const item: RepositoryItem = {
+		kind,
+		number: thread.ref.number,
+		title: thread.title,
+		url: /^https?:\/\//i.test(url) ? url : '',
+		state: thread.state === 'merged' ? 'merged' : thread.state === 'closed' ? 'closed' : 'open',
+		draft: thread.isDraft,
+		author: thread.author?.login,
+		createdAt: thread.createdAt?.toISOString(),
+		updatedAt: thread.updatedAt?.toISOString()
+	};
+	const logins = (actors: { login?: string }[] | undefined) =>
+		(actors ?? []).flatMap((actor) => actor.login ?? []);
+	const { stats } = thread;
+	return {
+		item,
+		body: thread.body ?? '',
+		labels: thread.labels.map((label) => label.name),
+		assignees: logins(thread.assignees),
+		participants: logins(thread.participants),
+		...(thread.milestone && {
+			milestone: {
+				id: thread.milestone.id,
+				title: thread.milestone.title,
+				url: web(thread.milestone.url)
+			}
+		}),
+		...(thread.issueType && { type: thread.issueType.name }),
+		...(thread.state === 'closed' && {
+			closed: { at: thread.closedAt?.toISOString(), reason: thread.stateReason }
+		}),
+		linked: (linked?.items ?? []).map((other) => ({
+			kind: other.ref.kind === 'pull_request' ? ('pull' as const) : ('issue' as const),
+			number: other.ref.number,
+			title: other.title,
+			state: other.state === 'merged' ? 'merged' : other.state === 'closed' ? 'closed' : 'open'
+		})),
+		...(kind === 'pull' && {
+			pull: {
+				head: thread.branches?.head.ref ?? null,
+				base: thread.branches?.base.ref ?? null,
+				summary: summarise(thread),
+				reviewers: thread.reviewers.flatMap((reviewer): ThreadReviewer[] =>
+					reviewer.actor.login
+						? [
+								{
+									login: reviewer.actor.login,
+									state: reviewer.state,
+									...(reviewer.isTeam && { team: true })
+								}
+							]
+						: []
+				),
+				checks: (checks?.items ?? []).map((check) => ({
+					name: check.name,
+					state: check.state,
+					...(web(check.url) && { url: web(check.url) })
+				})),
+				...(stats && {
+					stats: {
+						additions: stats.additions,
+						deletions: stats.deletions,
+						files: stats.changedFileCount,
+						commits: stats.commitCount
+					}
+				}),
+				...(thread.state === 'merged' && {
+					merged: { by: thread.mergedBy?.login, at: thread.mergedAt?.toISOString() }
+				})
+			}
+		}),
+		conversation,
+		more: !!comments?.cursor || !!reviews?.cursor
+	};
+}
+
+/** Reads these issues and pull requests ahead of anyone opening them. */
+export function warmThreads(remote: string, items: Pick<RepositoryItem, 'kind' | 'number'>[]) {
+	for (const { kind, number } of items) void repositoryThread(remote, kind, number).catch(() => {});
+}

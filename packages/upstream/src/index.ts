@@ -1,0 +1,41 @@
+/**
+ * How Geordi reaches upstream forges (GitHub and the like) through the `forges` library
+ * (ADR-006). The forge does the talking (ADR-018); until the move is complete, the daemon
+ * uses this too, for what it still does upstream.
+ */
+export { forges, limits } from './registry.ts';
+export { createRateLimits, pauseUntil } from './rate-limit.ts';
+export { hostOf, withoutCredentials } from './urls.ts';
+export {
+	checkForge,
+	repositoryList,
+	repositoryOverview,
+	warmLists,
+	type ListFilter,
+	type RepositoryItem,
+	type RepositoryList,
+	type RepositoryOverview,
+	type Why
+} from './repository.ts';
+export {
+	conflictsOf,
+	mergeUnknown,
+	summarise,
+	withKnownMergeability,
+	type GitHubPull
+} from './pulls.ts';
+export {
+	repositoryThread,
+	warmThreads,
+	type RepositoryThread,
+	type ThreadCheck,
+	type ThreadEntry,
+	type ThreadReviewer
+} from './thread.ts';
+export {
+	milestoneItems,
+	repositoryMilestones,
+	warmMilestones,
+	type MilestoneItems,
+	type RepositoryMilestone
+} from './milestones.ts';

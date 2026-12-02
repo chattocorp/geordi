@@ -6,7 +6,7 @@ import { turnStarts } from './turn-starts.ts';
 import { eventDelivery } from './event-delivery.ts';
 import { pruneFileCheckpoints } from './file-index-cache.ts';
 import { createFileSearch } from './file-search.ts';
-import { git } from './git.ts';
+import { git, originOf } from './git.ts';
 import { repoIcon, withIcons } from './icon.ts';
 import { folderIn, openFolder, revealFile, sortPaths } from './folders.ts';
 import { pictureFile, readPicture } from './picture.ts';
@@ -80,7 +80,6 @@ import { worktreeSessions } from './worktree-sessions.ts';
 import { update } from './update.ts';
 import {
 	cachedPull,
-	checkForge,
 	markReady,
 	mergePull,
 	setAutoMerge,
@@ -569,10 +568,10 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 		).trim();
 		return fileSearch.search(JSON.stringify([repoPath, revision]), { repoPath, revision }, query);
 	}
-	if (request.kind === 'checkForge') {
+	if (request.kind === 'origin') {
 		if (!hasCheckout(request.repoPath))
-			return { status: 'problem', summary: 'The repository checkout is missing' } as const;
-		return checkForge(request.repoPath);
+			return { url: null, problem: 'The repository checkout is missing' };
+		return originOf(request.repoPath);
 	}
 	if (request.kind === 'repoIcon') return repoIcon(request.repoPath);
 	if (request.kind === 'branches') return branchesOf(request.repoPath);

@@ -4,12 +4,14 @@
 
 	type Props = {
 		title: string;
-		wide?: boolean;
+		/** Wider than text: `wide` for lists and grids, `wider` for text with a column beside it. */
+		width?: 'wide' | 'wider';
 		/** A line under the title. */
 		description?: Snippet;
 		children: Snippet;
 	};
-	let { title, wide = false, description, children }: Props = $props();
+	let { title, width, description, children }: Props = $props();
+	const widths = { wide: 'max-w-5xl', wider: 'max-w-6xl' };
 </script>
 
 <svelte:head><title>{title} · Geordi</title></svelte:head>
@@ -25,7 +27,7 @@
 	</div>
 </TitleBar>
 <div class="mx-2 mb-2 flex flex-1 flex-col sheet">
-	<main class={['page flex flex-1 flex-col', wide && 'max-w-5xl']}>
+	<main class={['page flex flex-1 flex-col', width && widths[width]]}>
 		<header class="space-y-1 md:hidden">
 			<h1 class="title">{title}</h1>
 			{#if description}<div class="text-muted">{@render description()}</div>{/if}

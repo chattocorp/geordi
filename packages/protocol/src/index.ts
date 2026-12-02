@@ -721,8 +721,8 @@ export type DaemonRequest =
 	| ({ kind: 'updateWorktree' } & WorktreeRef)
 	/** Up to forty ranked paths with highlight positions for the composer. */
 	| ({ kind: 'findFiles'; query: string } & (WorktreeRef | { repoPath: string }))
-	/** Whether the daemon can read a repository on its upstream forge. */
-	| { kind: 'checkForge'; repoPath: string }
+	/** Where a repository's `origin` remote points, for the forge to ask upstream (ADR-018). */
+	| { kind: 'origin'; repoPath: string }
 	/** The picture a repository has of itself (a favicon, a logo); `null` if it has none. */
 	| { kind: 'repoIcon'; repoPath: string }
 	/** The branches a new worktree may start from, the most recently committed to first. */
@@ -730,6 +730,12 @@ export type DaemonRequest =
 	/** A running terminal's recent output, to catch a new viewer up. */
 	| { kind: 'terminalActivity'; workspaceId: string }
 	| { kind: 'scrollback'; terminalId: string };
+
+/**
+ * A repository's `origin` remote: its URL, or `null` where it has none. `problem`: why
+ * the daemon could not say (the checkout is missing, Git failed).
+ */
+export type RepoOrigin = { url: string | null; problem?: string };
 
 /** Highlight positions are UTF-16 offsets into the repository-relative path. */
 export type FileMatch = { path: string; indices: number[] };
@@ -749,7 +755,7 @@ export type DaemonResults = {
 	editReleaseNote: null;
 	scratchpad: string;
 	writeScratchpad: null;
-	checkForge: ForgeDiagnostic;
+	origin: RepoOrigin;
 	repoIcon: RepoIcon | null;
 	/** `start`: the branch work starts from unless another is named. */
 	branches: { start: string | null; branches: string[] };

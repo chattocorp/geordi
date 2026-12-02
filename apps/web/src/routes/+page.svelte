@@ -24,7 +24,7 @@
 	const preferred = $derived(asked ?? remembered.current ?? undefined);
 </script>
 
-<Page title="New workspace" wide>
+<Page title="New workspace" width="wide">
 	{#snippet description()}
 		Tell an agent what to do. It gets its own branch to do it on.
 	{/snippet}

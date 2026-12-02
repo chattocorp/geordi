@@ -64,7 +64,7 @@ The top bar of a workspace shows what could or should happen next: publish the w
 
 ## Related
 
-- **ADRs:** ADR-003, ADR-006, ADR-011
+- **ADRs:** ADR-003, ADR-006, ADR-011, ADR-018
 - **FDRs:** FDR-001, FDR-002
 
 ## Open Questions

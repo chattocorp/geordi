@@ -131,11 +131,14 @@ it, perhaps you.
   - Model and effort choices come from the provider offers (FDR-004). The host applies
     the selected values with ACP session configuration. Add providers to `AGENTS`, the
     daemon offers, the packaged wrapper dependencies, and the live session tests.
-- **Upstream forges (ADR-006).** The daemon talks to the forge a repository is hosted on
-  through the `forges` library (`apps/daemon/src/upstream.ts`): never a forge-specific
-  client. Credentials come from `FORGES_*` variables in the daemon's environment, or the
-  GitHub CLI's login. Upstream state is live data: asked on demand, cached briefly, never
-  stored.
+- **Upstream forges (ADR-006, ADR-018).** Geordi talks to the forge a repository is hosted on
+  through the `forges` library (`@geordi/upstream`: the registry, rate limits, repository
+  reads): never a forge-specific client. The forge does the talking; the daemon does what
+  needs a machine and answers local facts (`origin`). Being moved over in steps: a
+  workspace's pull request and acting on it are still in the daemon
+  (`apps/daemon/src/upstream.ts`). Credentials come from `FORGES_*` variables in the
+  environment, or the GitHub CLI's login. Upstream state is live data: asked on demand,
+  cached briefly, never stored.
 - **Agent API (ADR-004, FDR-002).** Agents start and supervise other agents through an MCP
   server on the forge (`mcp.ts`, served at `/mcp`). The forge derives a token per workspace; the
   daemon hands URL and token to the CLI. Repository agents can read peers in accessible repositories, but message only their descendants and their parent. Messages within a delegation steer by default, including child turn-end reports. Set `interrupt: false` to queue a follow-up. Stopping and archiving are supervisor actions. External clients get a named token from Settings (`agent-access.ts`) for chosen repositories (`repoIds`; never later ones), see only those, start agents in a `repository` and supervise those (`startedBy`), and may message any agent without interrupting it. A child's own worktree starts from the repository’s base, or from the branch the caller names (`base`), and its changes are compared with that one branch until it has a pull request (FDR-001). A person picks it in the composer and may change it in the Changes pane; an agent that moved its branch says so with `set_base` (the `workspace.based` event). A named branch is the upstream’s copy (`origin/…`) where there is one. Repository agents can start a child in another accessible repository with `repository`. It can also send a reviewer into a descendant’s worktree with `workspace`. Archiving follows the whole subtree, in every repository, and agents sharing those worktrees. The sidebar is an outline of items (FDR-019, ADR-016), which is the chain of command (FDR-016): an item is a line of text, some have a workspace attached (the item has the workspace's ID; its text is the workspace's name). One without is a folder, which groups workspaces and is never under one (what is left of workspaces' todos, from when they had them, is read but not shown: `underWorkspace` in `items.ts`). The outline is kept by the workspaces' projection (`items.ts` for its rules; `item.*` events, and `workspace.created`/`workspace.moved` for workspaces' items). A workspace's `parentId` is derived: the workspace of the nearest item above it that has one, not who started it. A person moves items (`move` in `workspaces.ts`), and so hands workspaces to another supervisor. A workspace the person starts on no item is put at the top of the outline, first, until they file it (Cmd-Shift-M: `moveTargets` in `#lib/components/commands.ts`); events from when there was an Inbox are read as the top (`INBOX` in `legacy.ts`, which translates the outline's old events too). Agents have no tools for the outline. The sidebar shows the workspaces in no folder grouped by repository above the folders (`sidebarRows` in `#lib/family.ts`), each tree under its root's repository, with folders of a repository (an item's `repoId`, kept only at the top); dragging works across both. The calling workspace is the parent of what it starts
@@ -192,6 +195,16 @@ it, perhaps you.
   may show there: a push, another branch, the end of a turn, a merge (`look`). A lookup
   that fails keeps what was known and says so (`upstreamProblem`). In memory only;
   `standingOf` puts it into an icon and words.
+- **Repository home page (FDR-013).** `/repos/[id]`: the overview is the `repository` view,
+  kept by `repository-home.ts` (every repository looked at in the background, the last
+  answer shown at once, looked at again while followed);
+  what needs the person is worked out by `repositoryOverview` in `@geordi/upstream`. The
+  lists are paged remote queries (`getRepositoryList`), and each issue or pull request has
+  a page (`[kind=thread]`, matchers in `src/params.ts`; `repositoryThread`), and so has
+  each milestone (`repositoryMilestones`, `milestoneItems`). Links between them come from
+  `repositoryLinks` (`#lib/repository-links.svelte.ts`); answers are kept with `createReadAhead`. Forge Markdown
+  goes through `fromForge` (its HTML as Markdown: never a picture from the web). Ask the
+  forge; don't sync.
 - **Repository icons.** The sidebar shows the picture a repository has of itself (a tracked
   favicon or logo): the daemon finds it (`icon.ts`), the forge keeps it a while and serves
   it at `/repos/[id]/icon`. Live data, like everything derived: never stored.
