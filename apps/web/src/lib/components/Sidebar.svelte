@@ -395,12 +395,13 @@
 					{@const key = groupKey(repoId)}
 					{@const isFolded = folded.current.includes(key)}
 					{@const name = repoNames.get(repoId) ?? ''}
+					{@const home = resolve('/repos/[id]', { id: repoId })}
 					<div role="group" aria-label={name} class="relative pb-row-group">
 						<!-- its picture above the rows' signs, its name above their titles -->
 						<!-- Cmd-click (Ctrl-click elsewhere), its menu or Cmd-. zoom into it: not on its own buttons -->
 						<!-- svelte-ignore a11y_no_static_element_interactions -->
 						<div
-							class="group flex h-7 items-center pr-1.5"
+							class="group relative flex h-7 items-center pr-1.5"
 							{@attach contextMenu(() => [
 								{
 									label: 'Zoom in',
@@ -426,13 +427,15 @@
 						>
 							<RowLabel
 								title={name}
+								href={home}
+								current={path === home}
 								fold={{
 									folded: isFolded,
 									count: rows.length,
 									unread: isFolded && rows.some(({ item }) => unread.has(item.id)),
 									toggle: () => toggleFolded(key)
 								}}
-								class={`h-6 rounded-control text-sm font-semibold ${zoomKey.held ? 'cursor-zoom-in' : ''}`}
+								class={`h-6 rounded-control text-sm font-semibold text-muted hover:text-ink aria-[current=page]:text-ink ${zoomKey.held ? 'cursor-zoom-in' : ''}`}
 							>
 								{#snippet icon()}
 									<RepoIcon id={repoId} {name} />

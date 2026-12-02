@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import type { RepoOrigin } from '@geordi/protocol';
 
 const run = promisify(execFile);
 export const CHECKOUT_TIMEOUT = 120_000;
@@ -47,5 +48,22 @@ export async function quietGit(cwd: string, ...args: string[]) {
 	} catch (error) {
 		if (error instanceof Error && 'code' in error && typeof error.code === 'number') return null;
 		throw error;
+	}
+}
+
+/**
+ * Where a repository's `origin` remote points, for the forge to ask upstream (ADR-018):
+ * `null` where it has none, and a problem where Git could not say.
+ */
+export async function originOf(repoPath: string): Promise<RepoOrigin> {
+	try {
+		const url = await quietGit(repoPath, 'remote', 'get-url', 'origin');
+		if (url) return { url };
+		const remotes = await quietGit(repoPath, 'remote');
+		return remotes !== null && !remotes.split('\n').includes('origin')
+			? { url: null }
+			: { url: null, problem: 'Could not read the origin remote' };
+	} catch {
+		return { url: null, problem: 'Could not read the origin remote' };
 	}
 }

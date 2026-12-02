@@ -28,6 +28,8 @@ import { createJobs } from './jobs.ts';
 import { createLimits } from './limits.ts';
 import { lazy } from './lazy.ts';
 import { createRepos } from './repos.ts';
+import { createRepositoryHomes } from './repository-home.ts';
+import { repositoryOverview, warmLists, warmMilestones, warmThreads } from '@geordi/upstream';
 import { createTerminals } from './terminals.ts';
 import { webUrl } from '../url.ts';
 import { createWatchers } from './watchers.ts';
@@ -390,6 +392,8 @@ export const hub: () => ReturnType<typeof createHub> = lazy(() =>
 			watchers().resync();
 			// a daemon is there to ask: how the workspaces stand is wanted right away
 			void standings().tick(true);
+			// and the repositories' home pages, before anyone opens one
+			void repositoryHomes().warm();
 		},
 		onUsage: (workspaceId, usage) => workspaces().measure(workspaceId, usage),
 		onSuggestion: (workspaceId, text) => workspaces().suggest(workspaceId, text),
@@ -458,6 +462,27 @@ export async function releasePurgedTurnRefs() {
 
 /** The usage limits of the agents' subscriptions, as their sessions last said (`createLimits`). */
 export const limits = lazy(() => createLimits());
+
+/** Each repository's home page, from its upstream forge and its README (`createRepositoryHomes`). */
+export const repositoryHomes = lazy(() =>
+	createRepositoryHomes({
+		repositories: () =>
+			repos()
+				.list()
+				.map((repo) => repo.id),
+		origin: (repoId) => hub().request({ kind: 'origin', repoPath: repos().get(repoId).path }),
+		overview: async (remote) => {
+			// the first page of each list too, so that the tabs open at once
+			warmLists(remote);
+			const overview = await repositoryOverview(remote);
+			// and what the overview shows, so that each opens at once
+			warmThreads(remote, [...overview.needsYou, ...overview.openPulls, ...overview.newIssues]);
+			// and the open milestones' contents, where there are milestones
+			if (overview.milestones) void warmMilestones(remote);
+			return overview;
+		}
+	})
+);
 
 /** Check every workspace affected by the archive, including agents sharing a worktree. */
 export async function concernsAboutArchiving(id: string) {

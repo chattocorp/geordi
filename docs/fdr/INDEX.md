@@ -14,7 +14,7 @@
 | [FDR-010](FDR-010-native-subagents.md)                    | Native subagents in a conversation                               | Active       | 2026-11-18    |
 | [FDR-011](FDR-011-diagrams-and-svg.md)                    | Diagrams and SVG in agent output                                 | Active       | 2026-11-18    |
 | [FDR-012](FDR-012-projects.md)                            | Projects: workspaces for orchestrating, not tied to a repository | Withdrawn    | 2026-11-30    |
-| [FDR-013](FDR-013-repository-issues-and-pull-requests.md) | Repository issues and pull requests                              | Withdrawn    | 2026-11-20    |
+| [FDR-013](FDR-013-repository-issues-and-pull-requests.md) | Repository home page                                             | Accepted     | 2026-12-02    |
 | [FDR-014](FDR-014-purging-archived-workspaces.md)         | Deleting archived workspaces for good                            | Active       | 2026-11-22    |
 | [FDR-015](FDR-015-locked-workspaces.md)                   | Locked workspaces                                                | Active       | 2026-11-25    |
 | [FDR-016](FDR-016-workspace-outline.md)                   | The workspace outline                                            | Active       | 2026-11-26    |

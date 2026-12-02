@@ -1,0 +1,120 @@
+import type { Thread } from 'forges';
+import type { CheckCounts, PullCheck, PullRequest } from '@geordi/protocol';
+
+/**
+ * Whether an open pull request conflicts with its base. `forges` does not say, so we read
+ * the forge's own answer, which comes with the full pull request: GitHub's `mergeable_state`
+ * (`mergeable` is false for other reasons too), GitLab's `has_conflicts`, and Gitea's and
+ * Forgejo's `mergeable`. `undefined` where there is no telling (GitHub works it out lazily,
+ * and says on a later ask).
+ */
+export function conflictsOf(thread: Thread): boolean | undefined {
+	if (thread.state !== 'open' || !thread.raw || typeof thread.raw !== 'object') return;
+	const raw = thread.raw as Record<string, unknown>;
+	if (typeof raw.mergeable_state === 'string')
+		return raw.mergeable_state === 'unknown' ? undefined : raw.mergeable_state === 'dirty';
+	if (typeof raw.has_conflicts === 'boolean') return raw.has_conflicts;
+	if (raw.mergeable === 'CONFLICTING') return true;
+	if (raw.mergeable === 'MERGEABLE') return false;
+	if (typeof raw.mergeable === 'boolean') return !raw.mergeable;
+}
+
+/**
+ * What else keeps an open pull request from being merged, as GitHub says: its GraphQL
+ * `mergeStateStatus`, or the REST API's `mergeable_state`. Other forges don't say.
+ */
+function mergeStateOf(thread: Thread): string | undefined {
+	if (thread.state !== 'open' || !thread.raw || typeof thread.raw !== 'object') return;
+	const raw = thread.raw as { mergeStateStatus?: unknown; mergeable_state?: unknown };
+	return String(raw.mergeStateStatus ?? raw.mergeable_state ?? '').toLowerCase();
+}
+
+/**
+ * Whether the forge is still working out if an open pull request can be merged: GitHub's
+ * `mergeable` (GraphQL) or `mergeable_state` (REST) is `unknown`, and so is the
+ * `mergeStateStatus` that `mergeStateOf` reads. It says on a later ask.
+ */
+export function mergeUnknown(thread: Thread): boolean {
+	if (thread.state !== 'open' || !thread.raw || typeof thread.raw !== 'object') return false;
+	const raw = thread.raw as Record<string, unknown>;
+	return [raw.mergeable, raw.mergeable_state, raw.mergeStateStatus].some(
+		(value) => typeof value === 'string' && value.toLowerCase() === 'unknown'
+	);
+}
+
+/**
+ * A pull request read while its forge was still working out whether it can be merged
+ * (`mergeUnknown`), with what was known of that before: not knowing for a moment does not
+ * make it mergeable.
+ */
+export function withKnownMergeability(read: PullRequest, known: PullRequest | null): PullRequest {
+	if (known?.number !== read.number) return read;
+	const { conflicts, blocked } = known;
+	return { ...(conflicts !== undefined && { conflicts }), ...(blocked && { blocked }), ...read };
+}
+
+export type GitHubPull = {
+	autoMergeRequest?: { enabledAt: string } | null;
+	viewerCanEnableAutoMerge?: boolean;
+	viewerCanDisableAutoMerge?: boolean;
+	repository?: {
+		squashMergeAllowed: boolean;
+		mergeCommitAllowed: boolean;
+		rebaseMergeAllowed: boolean;
+	};
+};
+
+/** Boils a pull request down to what the workspace shows. */
+export function summarise(thread: Thread, counts?: CheckCounts, items?: PullCheck[]): PullRequest {
+	const reviews = thread.reviewers.map((reviewer) => reviewer.state);
+	const decision = (thread.raw as { reviewDecision?: string } | null)?.reviewDecision;
+	if (decision === 'APPROVED') reviews.push('approved');
+	if (decision === 'CHANGES_REQUESTED') reviews.push('changes_requested');
+	if (decision === 'REVIEW_REQUIRED') reviews.push('pending');
+	const { checks } = thread;
+	const conflicts = conflictsOf(thread);
+	const mergeState = mergeStateOf(thread);
+	const blocked =
+		mergeState === 'blocked' ? 'rules' : mergeState === 'behind' ? 'behind' : undefined;
+	const optionalChecksRunning =
+		checks?.state === 'pending' &&
+		(mergeState === 'clean' || mergeState === 'unstable' || mergeState === 'has_hooks');
+	const raw = thread.raw as GitHubPull | null;
+	return {
+		number: thread.ref.number,
+		title: thread.title,
+		body: thread.body,
+		url: thread.url ?? null,
+		state: thread.state,
+		draft: thread.isDraft,
+		...(raw?.viewerCanEnableAutoMerge !== undefined && {
+			autoMerge: {
+				enabled: !!raw.autoMergeRequest,
+				canEnable: raw.viewerCanEnableAutoMerge,
+				canDisable: !!raw.viewerCanDisableAutoMerge
+			}
+		}),
+		base: thread.branches?.base.ref ?? null,
+		...(thread.state === 'merged' &&
+			thread.branches?.head.sha && { mergedHead: thread.branches.head.sha }),
+		// "no checks" and "nothing known" both mean there is nothing to show
+		checks:
+			checks && (checks.total !== 0 || checks.state !== 'unknown')
+				? {
+						state: checks.state,
+						...(optionalChecksRunning && { optionalChecksRunning }),
+						total: checks.total ?? null,
+						failed: checks.failed ?? null,
+						...(counts && { counts }),
+						...(items?.length && { items }),
+						url: checks.url ?? null
+					}
+				: null,
+		review:
+			(['changes_requested', 'approved', 'pending'] as const).find((state) =>
+				reviews.includes(state)
+			) ?? null,
+		...(conflicts !== undefined && { conflicts }),
+		...(blocked && { blocked })
+	};
+}

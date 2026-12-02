@@ -8,6 +8,7 @@ import {
 	jobs,
 	limits,
 	repos,
+	repositoryHomes,
 	standings,
 	terminals,
 	watchers,
@@ -570,6 +571,19 @@ export const outline = (id: string) => {
 	} satisfies View<OutlineWorkspace>;
 };
 
+/** A repository's home page (FDR-013): looked at upstream while anyone follows it. */
+export const repository = (id: string) =>
+	({
+		read: () => {
+			const { name } = repos().get(id);
+			return { name, ...repositoryHomes().read(id) };
+		},
+		also: (changed) => repositoryHomes().follow(id, changed),
+		affects: (event: GeordiEvent) =>
+			event.type === 'repo.registered' || event.type === 'repo.removed'
+	}) satisfies View<unknown>;
+export type RepositoryView = ReturnType<ReturnType<typeof repository>['read']>;
+
 /** The views by the names browsers ask for them by. Each takes a key (an ID), or none. */
 export const views = {
 	navigation,
@@ -577,7 +591,8 @@ export const views = {
 	outline,
 	commands,
 	archive,
-	limits: usageLimits
+	limits: usageLimits,
+	repository
 };
 
 export type Navigation = ReturnType<ReturnType<typeof navigation>['read']>;
