@@ -51,6 +51,7 @@ export function instructionsFor(workspace: {
 		workspace.manuallyNamed || (parent && workspace.named)
 			? ''
 			: 'Once you know what the work is about, give this workspace a short name with the `name_workspace` tool of the `geordi` MCP server (a few words): the person has many workspaces, and finds this one by its name. Do that early, alongside your first steps, and again only if the work turns out to be about something else.',
+		'Your work is measured against a base, the same one the person sees your changes against: `$GEORDI_BASE_REF` names it as Git does (`origin/main`), and `$GEORDI_BASE_SHA` is the commit on it your work started from. Diff and review against those, never against a local branch that may have fallen behind.',
 		"This workspace has network ports of its own, which stay the same for as long as it lives: each port the repository's tasks name is in `$GEORDI_PORT_<NAME>`, and `$GEORDI_PORT` is the first of the spare ones, `$GEORDI_PORTS` says how many there are. When you start anything that listens on a port (a dev server, a database), prefer a spare one to a default like 3000 or 5173: other workspaces run the same project next to you. If a command can't be pointed at another port, say so and run it as it is.",
 		`The repository can tell Geordi how it wants to be treated (how the project is run, for one) in a \`${CONFIG_FILE}\` at its top level. Before creating or changing that file, call the \`geordi\` MCP server's \`configuration_reference\` tool; afterwards, \`check_configuration\`.`
 	]
@@ -63,15 +64,16 @@ export type WorkflowBrief = {
 	step: number;
 	steps: number;
 	title: string;
-	checked: boolean;
+	/** What says the step is done, in words: `Tests pass (\`pnpm test\`)`, `Everything pushed`. */
+	checks: string[];
 	/** Auto mode: Geordi moves the workflow on itself, and sends back what failed. */
 	auto: boolean;
 };
 
-const workflowNote = ({ step, steps, title, checked, auto }: WorkflowBrief) =>
+const workflowNote = ({ step, steps, title, checks, auto }: WorkflowBrief) =>
 	`This workspace follows the repository’s workflow, step by step: each step’s prompt reaches you as a message. You are on step ${step} of ${steps}, “${title}”.` +
-	(checked
-		? ' When your turn ends, Geordi runs the step’s checks (commands from the repository’s configuration) and shows the person how they went. Finish the step so that they pass.'
+	(checks.length
+		? ` The step is done when: ${checks.join('; ')}. Geordi checks that itself when your turn ends (it runs the commands, and shows the person how they went), and that is what counts: run the commands yourself before you end your turn, and make sure they pass. Never weaken a check to make it pass: don’t change what it runs, skip or delete tests, or loosen what they test. Fix the work instead; if a check itself is wrong, say so in your reply.`
 		: '') +
 	(auto
 		? ' Geordi moves the workflow on by itself once the step’s checks pass, and sends you what failed when they don’t. Nobody is watching between the steps a person approves (the workflow’s human gates), so don’t ask questions: decide for yourself, take the sensible option, and say in your reply what you decided and why. Do only what the current step asks, and end your turn when it is done.'

@@ -189,9 +189,11 @@ function show(workspace: Listed, open: (id: string) => void) {
 			? 'Agent has a question'
 			: workspace.outcome === 'gate'
 				? 'Waiting for your approval'
-				: workspace.outcome === 'finished'
-					? 'Workflow finished'
-					: 'Agent finished';
+				: workspace.outcome === 'stuck'
+					? 'Workflow needs you'
+					: workspace.outcome === 'finished'
+						? 'Workflow finished'
+						: 'Agent finished';
 	const body = workspace.title;
 	if (desktop) {
 		opens = open;

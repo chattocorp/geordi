@@ -174,7 +174,9 @@ it, perhaps you.
   step's prompt is sent as their message. A step's commands run at turn end in hidden job
   terminals (`checkJob`), which the daemon runs only if the command was agreed to; their
   results are events, recorded when the terminal says it ended (also on reconnect). Built-in
-  checks are never stored: `builtinState` reads them from standings. The forge decides how
+  checks are never stored: `builtinState` reads them from standings. What runs in a worktree
+  (the agent, check commands, tasks, scripts) gets the base it is measured against,
+  `GEORDI_BASE_REF` and `GEORDI_BASE_SHA` (`baseEnv` in the daemon's `changes.ts`). The forge decides how
   each check stands (`view`), and auto mode acts on it (`evaluate`): once the agent is done,
   on a check's end, a turn's end and every change in standings.
 - **Changesets (FDR-007).** In a repository that uses a release tool, a workspace shows the

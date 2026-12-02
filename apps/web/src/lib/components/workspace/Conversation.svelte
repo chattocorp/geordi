@@ -29,6 +29,7 @@
 	 */
 	let {
 		workspace,
+		approval,
 		waiting = false,
 		questionTarget,
 		senders,
@@ -38,6 +39,8 @@
 		onopenturn,
 		onopensubagent
 	}: {
+		/** The workflow's step that waits for the person's approval, and how to give it. */
+		approval?: { step: number; approve: () => Promise<unknown> } | null;
 		workspace: Workspace &
 			Pick<WorkspaceUpdate, 'background' | 'suggestion' | 'sessionModel' | 'forwardedQuestions'>;
 		questionTarget?: { id: string; done(): void };
@@ -124,6 +127,7 @@
 			{questionTarget}
 			showJump
 			{blocks}
+			{approval}
 			withComposer={!workspace.archivedAt}
 			onstoptask={(stopId) => stopTask({ workspaceId: workspace.id, stopId })}
 			background={workspace.background?.filter((task) => !task.session)}

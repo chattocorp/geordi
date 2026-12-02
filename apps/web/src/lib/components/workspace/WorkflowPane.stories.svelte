@@ -105,14 +105,11 @@
 <Story
 	name="Not started"
 	asChild
-	play={async ({ canvas, userEvent }) => {
-		await expect(canvas.getByRole('button', { name: 'Start the workflow' })).toBeVisible();
+	play={async ({ canvas }) => {
+		// one way to start: it goes on by itself, step after step
+		await expect(canvas.getByRole('button', { name: /^Start the workflow/ })).toBeVisible();
 		await expect(canvas.queryByRole('button', { name: /^Next step/ })).toBeNull();
-		// auto mode can be chosen before it starts
-		const auto = canvas.getByRole('button', { name: /^Auto mode/ });
-		await expect(auto).toHaveAttribute('aria-pressed', 'false');
-		await userEvent.click(auto);
-		await expect(auto).toHaveAttribute('aria-pressed', 'true');
+		await expect(canvas.queryByRole('button', { name: /^Pause|^Go on by itself/ })).toBeNull();
 	}}
 >
 	{@render pane(null)}
@@ -180,27 +177,30 @@
 	name="Auto mode"
 	asChild
 	play={async ({ canvas }) => {
-		await expect(canvas.getByRole('button', { name: /^Auto mode: moves on/ })).toHaveAttribute(
-			'aria-pressed',
-			'true'
-		);
+		// running by itself, it can be paused at a step
+		await expect(canvas.getByRole('button', { name: /^Pause/ })).toBeVisible();
 	}}
 >
 	{@render pane(at(1, { auto: true }), ['passed', 'waiting'])}
 </Story>
 
 <Story
-	name="Auto mode gave up"
+	name="Stuck"
 	asChild
 	play={async ({ canvas }) => {
-		await expect(canvas.getByText(/still failed after 3 tries/)).toBeVisible();
+		// what auto mode could not do by itself is the person's: why, and how to go on
+		await expect(
+			canvas.getByText(/needs you: its checks still failed after 3 tries/)
+		).toBeVisible();
+		await expect(canvas.getByRole('button', { name: 'Approve' })).toBeVisible();
 	}}
 >
 	{@render pane(
 		at(0, {
 			...failing,
+			auto: true,
 			retries: 3,
-			autoStopped: 'The checks of “Implement” still failed after 3 tries.'
+			stuck: { step: 0, reason: 'its checks still failed after 3 tries: pnpm test.' }
 		}),
 		['passed', 'failed'],
 		true

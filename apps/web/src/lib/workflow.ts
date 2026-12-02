@@ -36,8 +36,15 @@ export type Workflow = {
 	auto: boolean;
 	/** How often auto mode sent this step's failures back to the agent. */
 	retries: number;
-	/** Why auto mode turned itself off, until it is turned on again. */
+	/** Why auto mode turned itself off (in workflows from before it got stuck instead). */
 	autoStopped?: string;
+	/**
+	 * Auto mode could not get the step done by itself: it waits for the person, who approves
+	 * it (to go on) or writes to the agent (to have it try again).
+	 */
+	stuck?: { step: number; reason: string };
+	/** When the person last moved the workflow on (started, moved on, approved, had a stuck step tried again). */
+	actedAt?: string;
 	/** When the workflow was done (moved on past its last step). */
 	finishedAt?: string;
 };
@@ -56,9 +63,11 @@ export function flowOf(workflow: Workflow | null): Flow | undefined {
 			(check) => 'builtin' in check && check.builtin === 'approved'
 		) &&
 		!workflow.approved.includes(workflow.step);
+	const stuck = !done && workflow.stuck?.step === workflow.step;
 	return {
-		going: workflow.auto && !done && !gate,
+		going: workflow.auto && !done && !gate && !stuck,
 		gate,
+		stuck,
 		finishedAt: done ? (workflow.finishedAt ?? null) : null
 	};
 }

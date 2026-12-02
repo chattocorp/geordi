@@ -95,6 +95,19 @@ describe('workspaces', () => {
 		await expect(workspaces.turnBlobs(id, 1, 'a')).rejects.toThrow();
 	});
 
+	it('says when the last turn ended, and whether the person’s message began it', () => {
+		const { workspaces, sent, create } = setup();
+		const id = create('Fix it');
+		expect(workspaces.lastTurn(id)).toBeNull();
+		acknowledgePrompt(workspaces, sent.at(-1));
+		workspaces.record(id, { kind: 'turn.completed' });
+		expect(workspaces.lastTurn(id)).toMatchObject({ fromPerson: true, at: expect.any(String) });
+		// one the agent began by itself, when something it ran in the background ended
+		workspaces.record(id, { kind: 'turn.started' });
+		workspaces.record(id, { kind: 'turn.completed' });
+		expect(workspaces.lastTurn(id)?.fromPerson).toBe(false);
+	});
+
 	it('shows what a workflow tells the person in the conversation, and nothing else of it', () => {
 		const { store, repos, dispatch, create } = setup();
 		const id = create('Fix it');

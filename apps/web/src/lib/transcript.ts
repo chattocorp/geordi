@@ -40,7 +40,7 @@ export type Block =
 	/** `working`: what it says is still going on. */
 	| { kind: 'note'; text: string; working?: boolean }
 	/** What the workflow's step tells the person (FDR-022): not the agent's. */
-	| { kind: 'workflow'; title: string; text: string };
+	| { kind: 'workflow'; step: number; title: string; text: string };
 
 /** What a compaction says in passing. */
 export function compactionNote(item: Extract<TranscriptItem, { kind: 'compaction' }>) {
@@ -93,7 +93,7 @@ export function toBlocks(transcript: TranscriptItem[] | SubagentItem['items']): 
 			continue;
 		}
 		if (item.kind === 'workflow') {
-			blocks.push({ kind: 'workflow', title: item.title, text: item.text });
+			blocks.push({ kind: 'workflow', step: item.step, title: item.title, text: item.text });
 			continue;
 		}
 		if (item.kind === 'compaction') {

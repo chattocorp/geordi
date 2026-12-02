@@ -59,6 +59,7 @@ export const navigation = () =>
 						(member) =>
 							!member.asking && !(member.pendingDelivery && !harnesses) && member.activeAction
 					)?.activeAction;
+				const flow = flowOf(workflows().of(workspace.id));
 				const state = {
 					...known,
 					failed: workspace.lastTurn === 'failed',
@@ -75,7 +76,9 @@ export const navigation = () =>
 					working,
 					...(activeAction && { activeAction }),
 					...(waiting && { waiting: true }),
-					outcome: outcome([workspace, ...aides], flowOf(workflows().of(workspace.id))),
+					outcome: outcome([workspace, ...aides], flow),
+					// its workflow goes on by itself (FDR-022): shown beside its status
+					...(flow && workflows().of(workspace.id)?.auto && !flow.finishedAt && { auto: true }),
 					standing: standingOf(state),
 					// what could happen next (FDR-003): offered in its context menu
 					actions: actionsFor(state).filter(
