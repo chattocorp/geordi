@@ -1,7 +1,13 @@
 import * as v from 'valibot';
 import { error } from '@sveltejs/kit';
 import { command, query } from '$app/server';
-import { checkForge, repositoryList, repositoryThread } from '@geordi/upstream';
+import {
+	checkForge,
+	milestoneItems,
+	repositoryList,
+	repositoryMilestones,
+	repositoryThread
+} from '@geordi/upstream';
 import { problemOf } from '#lib/problem.ts';
 import { hub, removeRepository, repos, repositoryHomes } from '#lib/server/app.ts';
 
@@ -32,14 +38,16 @@ export const getRepositoryList = query(
 		id: v.string(),
 		kind: v.picklist(['pull', 'issue']),
 		filter: v.picklist(['open', 'yours', 'closed']),
-		after: v.optional(v.string())
+		after: v.optional(v.string()),
+		/** Words to look for among the closed ones, through the forge's search. */
+		search: v.optional(v.pipe(v.string(), v.maxLength(200)))
 	}),
-	async ({ id, kind, filter, after }) => {
+	async ({ id, kind, filter, after, search }) => {
 		try {
 			const { url, problem } = await originOf(id);
 			if (problem) return { problem };
 			if (!url) return { problem: 'This repository has no origin remote.' };
-			return await repositoryList(url, kind, filter, after);
+			return await repositoryList(url, kind, filter, after, search);
 		} catch (cause) {
 			return { problem: problemOf(cause, 'Could not read this repository upstream.') };
 		}
@@ -61,6 +69,38 @@ export const getRepositoryThread = query(
 			return await repositoryThread(url, kind, number);
 		} catch (cause) {
 			return { problem: problemOf(cause, 'Could not read this upstream.') };
+		}
+	}
+);
+
+/** Where a repository's `origin` points, or why there is nothing to read upstream. */
+async function remoteOf(id: string) {
+	const { url, problem } = await originOf(id);
+	if (problem) throw new Error(problem);
+	if (!url) throw new Error('This repository has no origin remote.');
+	return url;
+}
+
+/** A repository's milestones, open ones first, read from its upstream forge. */
+export const getRepositoryMilestones = query(v.string(), async (id) => {
+	try {
+		return { milestones: await repositoryMilestones(await remoteOf(id)) };
+	} catch (cause) {
+		return { problem: problemOf(cause, 'Could not read the milestones upstream.') };
+	}
+});
+
+/** One milestone of a repository, with all its issues and pull requests. */
+export const getMilestone = query(
+	v.object({ id: v.string(), milestone: v.pipe(v.string(), v.maxLength(100)) }),
+	async ({ id, milestone }) => {
+		try {
+			const remote = await remoteOf(id);
+			const found = (await repositoryMilestones(remote)).find((each) => each.id === milestone);
+			if (!found) return { problem: 'There is no such milestone.' };
+			return { milestone: found, ...(await milestoneItems(remote, found.title)) };
+		} catch (cause) {
+			return { problem: problemOf(cause, 'Could not read this milestone upstream.') };
 		}
 	}
 );

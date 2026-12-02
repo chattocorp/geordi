@@ -12,7 +12,15 @@ async function withForge(thread: object, comments: object[] = [], reviews: objec
 			getMany: async () => [{ ok: true, thread }],
 			get: async () => thread,
 			comments: () => ({ page: async () => ({ items: comments }) }),
-			reviews: () => ({ page: async () => ({ items: reviews }) })
+			reviews: () => ({ page: async () => ({ items: reviews }) }),
+			checks: async () => ({
+				items: [{ name: 'test', state: 'failure', url: 'https://ci.test/1' }]
+			}),
+			closingIssues: () => ({
+				page: async () => ({
+					items: [{ ref: { kind: 'issue', number: '3' }, title: 'It breaks', state: 'open' }]
+				})
+			})
 		}
 	};
 	vi.doMock('./registry.ts', () => ({
@@ -30,12 +38,15 @@ const pull = {
 	url: 'https://github.com/acme/widgets/pull/7',
 	state: 'open',
 	isDraft: false,
-	reviewers: [],
 	labels: [{ name: 'bug' }],
 	assignees: [{ login: 'alice' }],
 	author: { login: 'bob' },
 	body: 'Adds it.',
 	branches: { head: { ref: 'feature' }, base: { ref: 'main' } },
+	reviewers: [{ actor: { login: 'dave' }, state: 'approved' }],
+	participants: [{ login: 'bob' }, { login: 'carol' }],
+	milestone: { title: '1.0', url: 'https://github.com/acme/widgets/milestone/1' },
+	stats: { additions: 12, deletions: 3, changedFileCount: 2, commitCount: 1 },
 	raw: { reviewDecision: 'APPROVED' }
 };
 
@@ -68,7 +79,17 @@ describe('repositoryThread', () => {
 			body: 'Adds it.',
 			labels: ['bug'],
 			assignees: ['alice'],
-			pull: { head: 'feature', base: 'main', summary: { review: 'approved' } }
+			participants: ['bob', 'carol'],
+			milestone: { title: '1.0' },
+			linked: [{ kind: 'issue', number: '3', title: 'It breaks', state: 'open' }],
+			pull: {
+				head: 'feature',
+				base: 'main',
+				summary: { review: 'approved' },
+				reviewers: [{ login: 'dave', state: 'approved' }],
+				checks: [{ name: 'test', state: 'failure', url: 'https://ci.test/1' }],
+				stats: { additions: 12, deletions: 3, files: 2, commits: 1 }
+			}
 		});
 	});
 

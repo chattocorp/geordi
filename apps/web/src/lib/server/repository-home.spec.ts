@@ -6,6 +6,7 @@ const overview = (viewer: string): RepositoryOverview => ({
 	viewer,
 	webUrl: 'https://github.com/acme/widgets',
 	forge: 'github',
+	milestones: 0,
 	needsYou: [],
 	waiting: [],
 	drafts: [],

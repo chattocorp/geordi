@@ -102,12 +102,25 @@ describe('repositoryOverview', () => {
 	) {
 		vi.resetModules();
 		const listed: ThreadQuery[] = [];
+		const searched: string[] = [];
 		const provider = {
 			authKind: anonymous ? 'anonymous' : 'token',
 			can: () => true,
 			forge: 'github',
 			urlFor: () => null,
 			users: { me: async () => ({ login: 'Me' }) },
+			search: {
+				threads: (query: { text: string; kind: string }) => {
+					searched.push(query.text);
+					return {
+						page: async () => ({
+							items: threads.filter(
+								(t) => t.ref.kind === query.kind && t.title.includes(query.text)
+							)
+						})
+					};
+				}
+			},
 			threads: {
 				list: (_repo: unknown, query: ThreadQuery) => {
 					listed.push(query);
@@ -135,7 +148,7 @@ describe('repositoryOverview', () => {
 			})
 		}));
 		const module = await import('./repository.ts');
-		return { ...module, listed };
+		return { ...module, listed, searched };
 	}
 
 	const numbers = (items: { number: string; why?: string }[]) =>
@@ -203,12 +216,41 @@ describe('repositoryOverview', () => {
 		expect(listed).toHaveLength(3);
 	});
 
+	it('reads what is open whole, every page of it', async () => {
+		const page = (from: number) =>
+			Array.from({ length: 3 }, (_, i) => thread({ number: String(from + i) }));
+		const { repositoryList, listed } = await withForge([], {
+			pages: [{ items: page(1), cursor: '1' }, { items: page(4), cursor: '2' }, { items: page(7) }]
+		});
+		const list = await repositoryList('git@github.com:acme/widgets.git', 'pull', 'open');
+		expect(list.items).toHaveLength(9);
+		expect(list.next).toBeUndefined();
+		expect(list.truncated).toBeUndefined();
+		expect(listed.every((query) => query.perPage === 100 && query.state === 'open')).toBe(true);
+	});
+
+	it("looks among what is closed through the forge's search", async () => {
+		const { repositoryList, searched } = await withForge([
+			thread({ number: '1', title: 'Fix the dock', state: 'closed' }),
+			thread({ number: '2', title: 'Tidy settings', state: 'closed' })
+		]);
+		const found = await repositoryList(
+			'git@github.com:acme/widgets.git',
+			'pull',
+			'closed',
+			undefined,
+			' dock '
+		);
+		expect(numbers(found.items)).toEqual(['1']);
+		expect(searched).toEqual(['dock']);
+	});
+
 	it('pages through a list only with tokens it gave out', async () => {
 		const { repositoryList } = await withForge([thread({ number: '1' })]);
-		const page = await repositoryList('git@github.com:acme/widgets.git', 'pull', 'open');
+		const page = await repositoryList('git@github.com:acme/widgets.git', 'pull', 'closed');
 		expect(numbers(page.items)).toEqual(['1']);
 		await expect(
-			repositoryList('git@github.com:acme/widgets.git', 'pull', 'open', 'made-up')
+			repositoryList('git@github.com:acme/widgets.git', 'pull', 'closed', 'made-up')
 		).rejects.toThrow(/Open it again/);
 	});
 });

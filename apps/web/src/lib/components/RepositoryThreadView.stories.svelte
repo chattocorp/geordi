@@ -10,6 +10,8 @@
 
 	const now = Date.parse('2026-12-02T12:00:00Z');
 	const ago = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
+	const hrefOf = (item: { kind: string; number: string }) => `#${item.kind}-${item.number}`;
+	const milestoneHref = (milestone: { id: string }) => `#milestone-${milestone.id}`;
 	const pull: RepositoryThread = {
 		item: {
 			kind: 'pull',
@@ -24,6 +26,11 @@
 		body: 'The prompt scrolled under the dock when a terminal **resized**.\n\n- Measure after layout\n- Keep the row in view',
 		labels: ['bug', 'terminals'],
 		assignees: ['alice'],
+		participants: ['alice', 'bob', 'carol'],
+		milestone: { id: '1', title: '1.0' },
+		linked: [
+			{ kind: 'issue', number: '598', title: 'The prompt hides under the dock', state: 'open' }
+		],
 		pull: {
 			head: 'fix/terminal-last-row',
 			base: 'main',
@@ -36,7 +43,17 @@
 				base: 'main',
 				checks: { state: 'failure', total: 3, failed: 1, url: null },
 				review: 'changes_requested'
-			}
+			},
+			reviewers: [
+				{ login: 'carol', state: 'changes_requested' },
+				{ login: 'dave', state: 'pending' }
+			],
+			checks: [
+				{ name: 'lint', state: 'success' },
+				{ name: 'test (chromium)', state: 'failure', url: 'https://ci.example/1' },
+				{ name: 'check', state: 'success' }
+			],
+			stats: { additions: 48, deletions: 12, files: 3, commits: 2 }
 		},
 		conversation: [
 			{ kind: 'comment', author: 'bob', at: ago(20), body: 'Does this also happen in the dock?' },
@@ -54,7 +71,7 @@
 
 <Story
 	name="A pull request"
-	args={{ thread: pull, forge: 'GitHub', workspace: '#w1', now }}
+	args={{ thread: pull, forge: 'GitHub', workspace: '#w1', hrefOf, milestoneHref, now }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText(/requested changes/)).toBeTruthy();
@@ -72,10 +89,15 @@
 			pull: undefined,
 			labels: [],
 			assignees: [],
+			participants: ['alice'],
+			linked: [],
+			closed: { at: ago(2), reason: 'completed' },
 			conversation: []
 		},
+		hrefOf,
+		milestoneHref,
 		forge: 'GitHub',
 		now
 	}}
 />
-<Story name="Loading" args={{ thread: undefined, forge: 'GitHub' }} />
+<Story name="Loading" args={{ thread: undefined, forge: 'GitHub', hrefOf, milestoneHref }} />

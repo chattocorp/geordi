@@ -200,7 +200,9 @@ it, perhaps you.
   answer shown at once, looked at again while followed);
   what needs the person is worked out by `repositoryOverview` in `@geordi/upstream`. The
   lists are paged remote queries (`getRepositoryList`), and each issue or pull request has
-  a page (`[kind=thread]`, matchers in `src/params.ts`; `repositoryThread`). Forge Markdown
+  a page (`[kind=thread]`, matchers in `src/params.ts`; `repositoryThread`), and so has
+  each milestone (`repositoryMilestones`, `milestoneItems`). Links between them come from
+  `repositoryLinks` (`#lib/repository-links.svelte.ts`); answers are kept with `createReadAhead`. Forge Markdown
   goes through `fromForge` (its HTML as Markdown: never a picture from the web). Ask the
   forge; don't sync.
 - **Repository icons.** The sidebar shows the picture a repository has of itself (a tracked

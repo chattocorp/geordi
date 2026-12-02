@@ -28,5 +28,14 @@ export {
 	repositoryThread,
 	warmThreads,
 	type RepositoryThread,
-	type ThreadEntry
+	type ThreadCheck,
+	type ThreadEntry,
+	type ThreadReviewer
 } from './thread.ts';
+export {
+	milestoneItems,
+	repositoryMilestones,
+	warmMilestones,
+	type MilestoneItems,
+	type RepositoryMilestone
+} from './milestones.ts';

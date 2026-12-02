@@ -52,6 +52,7 @@
 <script lang="ts">
 	import StatusIcon from '@geordi/ui/StatusIcon.svelte';
 	import { relativeAge } from '#lib/format.ts';
+	import { fuzzySegments } from '#lib/fuzzy.ts';
 
 	/**
 	 * An issue or pull request in a repository's lists: what it is (or why it is there), its
@@ -61,12 +62,15 @@
 	let {
 		item,
 		href,
+		highlight = [],
 		workspace,
 		start,
 		now = Date.now()
 	}: {
 		item: RepositoryItem;
 		href: string;
+		/** Where in its title a search found what was typed. */
+		highlight?: number[];
 		workspace?: string;
 		start?: string;
 		now?: number;
@@ -83,7 +87,13 @@
 			<span class={[sign.icon, 'size-4']}></span>
 		</StatusIcon>
 		<span class="min-w-0 flex-1 py-0.5">
-			<span class="block truncate font-medium text-ink">{item.title}</span>
+			<span class="block truncate font-medium text-ink">
+				{#each fuzzySegments(item.title, highlight) as segment, at (at)}
+					{#if segment.hit}<mark class="bg-transparent font-semibold text-accent-ink">
+							{segment.text}
+						</mark>{:else}{segment.text}{/if}
+				{/each}
+			</span>
 			<span class="block truncate">
 				{#if item.why}{sign.label} ·{/if}
 				<span class="tabular-nums">#{item.number}</span>

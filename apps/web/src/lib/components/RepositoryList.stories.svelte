@@ -50,6 +50,29 @@
 		await expect(args.onmore).toHaveBeenCalledWith('page-2');
 	}}
 />
+<Story
+	name="Filtered as you type"
+	args={{
+		...common,
+		kind: 'pull',
+		onmore: fn(),
+		pages: [
+			{
+				items: [
+					pull('12', 'Keep the last terminal row visible'),
+					pull('11', 'Draw diffs with word-level changes'),
+					pull('9', 'Show release notes in Settings')
+				]
+			}
+		]
+	}}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.type(canvas.getByRole('searchbox'), 'trmnl');
+		await expect(canvas.getAllByRole('listitem')).toHaveLength(1);
+		await expect(canvas.getByText('Keep the last', { exact: false })).toBeTruthy();
+	}}
+/>
 <Story name="Loading" args={{ ...common, kind: 'issue', onmore: fn(), pages: [undefined] }} />
 <Story
 	name="Nothing yours"

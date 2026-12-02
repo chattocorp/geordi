@@ -26,6 +26,7 @@
 		viewer: 'me',
 		webUrl: 'https://github.com/acme/forge',
 		forge: 'github',
+		milestones: 0,
 		needsYou: [
 			item('612', 'Keep the last terminal row visible', { why: 'review-requested' }),
 			item('609', 'Draw diffs with word-level changes', { why: 'checks-failing', author: 'me' }),

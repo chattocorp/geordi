@@ -7,36 +7,16 @@ import {
 	type ThreadQuery
 } from 'forges';
 import type { ForgeDiagnostic, RepoOrigin } from '@geordi/protocol';
+import { createReadAhead } from './ahead.ts';
 import { forges } from './registry.ts';
 import { summarise } from './pulls.ts';
 import { hostOf, withoutCredentials } from './urls.ts';
+import { itemOf, type RepositoryItem, type Why } from './items.ts';
+import { repositoryMilestones } from './milestones.ts';
+
+export type { RepositoryItem, Why } from './items.ts';
 
 type Repo = Parameters<ForgeProvider['threads']['list']>[0];
-
-/** Why an item is on a repository's home page, where it is there for someone in particular. */
-export type Why =
-	| 'review-requested'
-	| 'checks-failing'
-	| 'changes-requested'
-	| 'conflicts'
-	| 'assigned'
-	| 'ready'
-	| 'checks-running'
-	| 'awaiting-review';
-
-/** An issue or pull request, as a repository's pages list it. */
-export type RepositoryItem = {
-	kind: 'pull' | 'issue';
-	number: string;
-	title: string;
-	url: string;
-	state: 'open' | 'closed' | 'merged';
-	draft: boolean;
-	author?: string;
-	createdAt?: string;
-	updatedAt?: string;
-	why?: Why;
-};
 
 /**
  * What a repository's home page shows: what needs the signed-in person (`viewer`), what
@@ -48,6 +28,8 @@ export type RepositoryOverview = {
 	/** The repository's own page on the forge, and the forge's kind (`github`, …). */
 	webUrl: string | null;
 	forge: string;
+	/** How many milestones the repository has, open and closed. */
+	milestones: number;
 	needsYou: RepositoryItem[];
 	waiting: RepositoryItem[];
 	drafts: RepositoryItem[];
@@ -96,23 +78,6 @@ function viewerOf(provider: ForgeProvider): Promise<string | null> {
 
 const same = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowerCase();
 
-function itemOf(provider: ForgeProvider, thread: Thread, why?: Why): RepositoryItem | null {
-	const url = thread.url || provider.urlFor({ thread: thread.ref });
-	if (!url || !/^https?:\/\//i.test(url)) return null;
-	return {
-		kind: thread.ref.kind === 'pull_request' ? 'pull' : 'issue',
-		number: thread.ref.number,
-		title: thread.title,
-		url,
-		state: thread.state === 'merged' ? 'merged' : thread.state === 'closed' ? 'closed' : 'open',
-		draft: thread.isDraft,
-		author: thread.author?.login,
-		createdAt: thread.createdAt?.toISOString(),
-		updatedAt: thread.updatedAt?.toISOString(),
-		...(why && { why })
-	};
-}
-
 /** A page of threads of one kind, leaving out what some forges list among issues. */
 async function listOf(
 	provider: ForgeProvider,
@@ -146,7 +111,7 @@ function whyOfOwn(thread: Thread): Why {
 export async function repositoryOverview(remote: string): Promise<RepositoryOverview> {
 	const { provider, repo } = await located(remote);
 	const viewer = await viewerOf(provider);
-	const [pulls, newest, assigned] = await Promise.all([
+	const [pulls, newest, assigned, milestones] = await Promise.all([
 		listOf(provider, repo, 'pull_request', {
 			state: 'open',
 			sort: 'updated',
@@ -162,7 +127,9 @@ export async function repositoryOverview(remote: string): Promise<RepositoryOver
 		}),
 		viewer
 			? listOf(provider, repo, 'issue', { state: 'open', assignee: viewer, perPage: 50 })
-			: null
+			: null,
+		// whether there are any to browse; read ahead for the Milestones tab, and never a reason to fail
+		repositoryMilestones(remote).catch(() => [])
 	]);
 	const open = pulls.items.filter((thread) => thread.state === 'open');
 	const item = (thread: Thread, why?: Why) => {
@@ -175,6 +142,7 @@ export async function repositoryOverview(remote: string): Promise<RepositoryOver
 		viewer,
 		webUrl: webUrl && /^https?:\/\//i.test(webUrl) ? webUrl : null,
 		forge: provider.forge,
+		milestones: milestones.length,
 		needsYou: [],
 		waiting: [],
 		drafts: [],
@@ -226,56 +194,42 @@ export async function repositoryOverview(remote: string): Promise<RepositoryOver
 
 /** What the lists of a repository's pull requests or issues can be narrowed to. */
 export type ListFilter = 'open' | 'yours' | 'closed';
-export type RepositoryList = { items: RepositoryItem[]; next?: string };
+/**
+ * A list of a repository's pull requests or issues. What is open (or yours) comes whole, to
+ * be filtered where it is shown; `truncated` where there were more than `ALL` of them. What
+ * is closed comes a page at a time: `next` is the token of the next page.
+ */
+export type RepositoryList = { items: RepositoryItem[]; next?: string; truncated?: boolean };
 
 // A forge's cursor can hold request URLs: only one this forge issued is followed, by its token.
 const pages = new Map<string, { key: string; cursor: Cursor }>();
 const PAGE_SIZE = 30;
 /** How many of the forge's pages one page of ours may take. */
 const READ_ON = 3;
+/** The most open items read whole: almost no repository has more open at once. */
+const ALL = 1000;
 /** The most a forge gives in one page (GitHub's limit). */
 const MAX_PER_PAGE = 100;
 
-/** A list's first page is shown from what was read this long ago, and read again meanwhile. */
-const FIRST_FRESH_MS = 30_000;
-/** Older than this, it is not shown: the list is read before it is shown. */
-const FIRST_KEEP_MS = 10 * 60_000;
-const firstPages = new Map<string, { at: number; read: Promise<RepositoryList> }>();
-const readingFirst = new Map<string, Promise<RepositoryList>>();
+const firstPages = createReadAhead<RepositoryList>();
 
 /**
- * A page of a repository's pull requests or issues, the most recently updated first. `after`
- * is the token of the page before, as the last page gave it. A first page that was read
- * not long ago (`warmLists`) is answered at once, and read again for the next time.
+ * A repository's pull requests or issues, the most recently updated first: all that are open
+ * (or yours), or a page of those that are closed. `after` is the token of the page before,
+ * as the last page gave it; `search` looks among the closed ones through the forge's search.
+ * A list that was read not long ago (`warmLists`) is answered at once, and read again for
+ * the next time.
  */
 export function repositoryList(
 	remote: string,
 	kind: 'pull' | 'issue',
 	filter: ListFilter,
-	after?: string
+	after?: string,
+	search?: string
 ): Promise<RepositoryList> {
+	if (filter === 'closed' && search?.trim()) return searchClosed(remote, kind, search, after);
 	if (after) return readList(remote, kind, filter, after);
-	const key = JSON.stringify([remote, kind, filter]);
-	const known = firstPages.get(key);
-	const age = known ? Date.now() - known.at : Infinity;
-	if (known && age < FIRST_KEEP_MS) {
-		if (age >= FIRST_FRESH_MS) void readFirst(key, remote, kind, filter).catch(() => {});
-		return known.read;
-	}
-	return readFirst(key, remote, kind, filter);
-}
-
-function readFirst(key: string, remote: string, kind: 'pull' | 'issue', filter: ListFilter) {
-	const reading = readingFirst.get(key);
-	if (reading) return reading;
-	const read = readList(remote, kind, filter);
-	readingFirst.set(key, read);
-	read.then(
-		() => firstPages.set(key, { at: Date.now(), read }),
-		() => {}
-	);
-	void read.finally(() => readingFirst.delete(key)).catch(() => {});
-	return read;
+	return firstPages(JSON.stringify([remote, kind, filter]), () => readList(remote, kind, filter));
 }
 
 /** Reads the first page of a repository's open pull requests and issues, for when someone looks. */
@@ -297,17 +251,23 @@ async function readList(
 	const viewer = filter === 'yours' ? await viewerOf(provider) : null;
 	if (filter === 'yours' && !viewer)
 		throw new Error('Sign in to the forge to see what is yours (FORGES_* or the GitHub CLI).');
-	// Where the forge lists pull requests among issues, a page of issues can come back almost
-	// empty: read on, a few pages at most, until there is a page's worth.
+	// What is open is read whole, to be filtered where it is shown. What is closed is read a
+	// page at a time; where the forge lists pull requests among issues, a page of issues can
+	// come back almost empty: read on, a few pages at most, until there is a page's worth.
+	const whole = filter !== 'closed';
 	const threads: Thread[] = [];
 	let cursor = saved?.cursor;
-	for (let read = 0; read < READ_ON && threads.length < PAGE_SIZE; read++) {
+	for (
+		let read = 0;
+		whole ? threads.length < ALL : read < READ_ON && threads.length < PAGE_SIZE;
+		read++
+	) {
 		const page = await listOf(provider, repo, kind === 'pull' ? 'pull_request' : 'issue', {
-			state: filter === 'closed' ? 'closed' : 'open',
+			state: whole ? 'open' : 'closed',
 			sort: 'updated',
 			direction: 'desc',
 			// what is left of a page of issues can be little: ask for as many as there may be
-			perPage: kind === 'issue' ? MAX_PER_PAGE : PAGE_SIZE,
+			perPage: whole || kind === 'issue' ? MAX_PER_PAGE : PAGE_SIZE,
 			...(viewer && (kind === 'pull' ? { author: viewer } : { assignee: viewer })),
 			...(cursor && { cursor })
 		});
@@ -315,13 +275,54 @@ async function readList(
 		cursor = page.cursor;
 		if (!cursor) break;
 	}
+	const items = threads.flatMap((thread) => itemOf(provider, thread) ?? []);
+	if (whole) return { items, ...(cursor && { truncated: true }) };
 	let next: string | undefined;
 	if (cursor) {
 		next = crypto.randomUUID();
 		pages.set(next, { key, cursor });
 		if (pages.size > 512) pages.delete(pages.keys().next().value!);
 	}
-	return { items: threads.flatMap((thread) => itemOf(provider, thread) ?? []), next };
+	return { items, next };
+}
+
+/**
+ * Closed pull requests or issues that the forge's search finds for `text`, the best first,
+ * a page at a time. A forge without search is read as a plain list, which the caller
+ * filters by what it shows.
+ */
+async function searchClosed(
+	remote: string,
+	kind: 'pull' | 'issue',
+	text: string,
+	after?: string
+): Promise<RepositoryList> {
+	const { provider, repo } = await located(remote);
+	if (!provider.can('search.threads')) return readList(remote, kind, 'closed', after);
+	const key = JSON.stringify([remote, kind, 'closed', text]);
+	const saved = after ? pages.get(after) : undefined;
+	if (after && saved?.key !== key) throw new Error('This search has changed. Search again.');
+	const threadKind = kind === 'pull' ? 'pull_request' : 'issue';
+	const page = await provider.search
+		.threads({
+			repo,
+			kind: threadKind,
+			state: 'closed',
+			text: text.trim(),
+			perPage: PAGE_SIZE,
+			...(saved && { cursor: saved.cursor })
+		})
+		.page();
+	let next: string | undefined;
+	if (page.cursor) {
+		next = crypto.randomUUID();
+		pages.set(next, { key, cursor: page.cursor });
+		if (pages.size > 512) pages.delete(pages.keys().next().value!);
+	}
+	const items = page.items
+		.filter((thread) => thread.ref.kind === threadKind)
+		.flatMap((thread) => itemOf(provider, thread) ?? []);
+	return { items, next };
 }
 
 /**
