@@ -135,7 +135,7 @@
 			title={'run' in check ? check.run : undefined}
 			class={[
 				'min-w-0 flex-1 wrap-anywhere',
-				isCode(check) ? 'code-dense' : 'text-base',
+				isCode(check) ? 'code-dense' : 'text-sm',
 				state ? 'text-ink' : 'text-muted'
 			]}
 		>
@@ -277,7 +277,7 @@
 						type="button"
 						aria-expanded={open}
 						onclick={() => toggle(index)}
-						class={['item h-8 w-full px-2 text-left text-base', isCurrent && 'item-active']}
+						class={['item h-8 w-full px-2 text-left', isCurrent && 'item-active']}
 					>
 						{#if isDone}
 							<StatusIcon
@@ -295,7 +295,7 @@
 							<span
 								aria-hidden="true"
 								class={[
-									'w-6 shrink-0 text-center text-base font-semibold tabular-nums',
+									'w-6 shrink-0 text-center text-sm font-semibold tabular-nums',
 									isCurrent ? 'text-accent-ink' : 'text-muted'
 								]}
 							>
@@ -342,13 +342,11 @@
 						<div class="space-y-2 pt-1 pr-1 pb-3 pl-10">
 							<!-- what the agent is asked, and what the person is told (never sent to the agent) -->
 							{#if step.prompt}
-								<p class="text-base whitespace-pre-wrap text-muted">{step.prompt}</p>
+								<p class="text-sm whitespace-pre-wrap text-muted">{step.prompt}</p>
 							{/if}
 							{#if step.message}
 								<!-- laid out as a check row: same icon slot, size and indentation -->
-								<p
-									class="flex items-start gap-2 py-1 pr-1 text-base whitespace-pre-wrap text-muted"
-								>
+								<p class="flex items-start gap-2 py-1 pr-1 text-sm whitespace-pre-wrap text-muted">
 									<span
 										class="grid size-6 shrink-0 place-items-center"
 										title="For you, not the agent"
