@@ -63,6 +63,8 @@
 	const passed = $derived(states.every((state) => state === 'passed'));
 	const checking = $derived(states.includes('running'));
 	const last = $derived(current === steps.length - 1);
+	/** Ten steps or more: two-digit badges need a wider slot, the same for every row so titles line up. */
+	const wide = $derived(steps.length >= 10);
 
 	/** What is being asked now: the buttons wait for it. */
 	let pending = $state<string | null>(null);
@@ -279,29 +281,36 @@
 						onclick={() => toggle(index)}
 						class={['item h-8 w-full px-2 text-left', isCurrent && 'item-active']}
 					>
-						{#if isDone}
-							<StatusIcon
-								tone={overruled ? 'neutral' : 'ok'}
-								label={overruled ? 'Passed over failing checks' : 'Done'}
-							>
-								<span
-									class={[
-										'size-4',
-										overruled ? 'icon-[lucide--circle-alert]' : 'icon-[lucide--circle-check]'
-									]}
-								></span>
-							</StatusIcon>
-						{:else}
+						<!-- each step’s badge, a filled circle (a pill for two digits): green and ticked once done
+						     (grey if passed over failing checks), gold for the current step, soft for those ahead -->
+						<span
+							role="img"
+							aria-label={isDone
+								? overruled
+									? 'Passed over failing checks'
+									: 'Done'
+								: `Step ${index + 1}`}
+							title={isDone && overruled ? 'Passed over failing checks' : undefined}
+							class={['grid h-6 shrink-0 place-items-center', wide ? 'w-8' : 'w-6']}
+						>
 							<span
-								aria-hidden="true"
 								class={[
-									'w-6 shrink-0 text-center text-xs font-semibold tabular-nums',
-									isCurrent ? 'text-accent-ink' : 'text-muted'
+									'grid h-5 min-w-5 place-items-center rounded-full text-sm leading-none font-semibold tabular-nums',
+									!isDone && index >= 9 && 'px-1.5',
+									isDone && !overruled
+										? 'tone-ok'
+										: isCurrent
+											? 'bg-accent text-on-accent'
+											: 'bg-hover text-muted'
 								]}
 							>
-								{index + 1}
+								{#if isDone}
+									<span class="icon-[lucide--check] size-3.5"></span>
+								{:else}
+									{index + 1}
+								{/if}
 							</span>
-						{/if}
+						</span>
 						<span
 							class={[
 								'min-w-0 flex-1 truncate',
@@ -339,18 +348,21 @@
 						</button>
 					{/if}
 					{#if open}
-						<div class="space-y-2 pt-1 pr-1 pb-3 pl-10">
+						<div class={['space-y-2 pt-1 pr-1 pb-3', wide ? 'pl-12' : 'pl-10']}>
 							<!-- what the agent is asked, and what the person is told (never sent to the agent) -->
 							{#if step.prompt}
-								<p class="text-xs whitespace-pre-wrap text-muted">{step.prompt}</p>
+								<p class="text-sm whitespace-pre-wrap text-muted">{step.prompt}</p>
 							{/if}
 							{#if step.message}
-								<p class="flex gap-1.5 text-xs whitespace-pre-wrap text-muted">
+								<!-- laid out as a check row: same icon slot, size and indentation -->
+								<p class="flex items-start gap-2 py-1 pr-1 text-sm whitespace-pre-wrap text-muted">
 									<span
-										class="mt-0.5 icon-[lucide--user] size-3.5 shrink-0"
+										class="grid size-6 shrink-0 place-items-center"
 										title="For you, not the agent"
-									></span>
-									<span class="min-w-0">{step.message}</span>
+									>
+										<span class="icon-[lucide--user] size-4"></span>
+									</span>
+									<span class="min-w-0 flex-1 leading-6 wrap-anywhere">{step.message}</span>
 								</p>
 							{/if}
 							{#if step.checks.length}
