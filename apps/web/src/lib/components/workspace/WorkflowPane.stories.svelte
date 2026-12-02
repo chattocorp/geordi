@@ -222,3 +222,26 @@
 <Story name="Done" asChild>
 	{@render pane(at(3))}
 </Story>
+
+<!-- a long workflow: the badges hold two digits as well as one -->
+<Story name="Many steps" asChild>
+	{@const many = Array.from({ length: 12 }, (_, index) => ({
+		...steps[index % steps.length],
+		title: `${steps[index % steps.length].title} (${index + 1})`
+	}))}
+	<div class="flex h-120 w-96 flex-col sheet-quiet">
+		<WorkflowPane
+			steps={many}
+			workflow={{ ...at(9), steps: many }}
+			states={['unknown']}
+			hasOutput={() => false}
+			onstart={fn(done)}
+			onnext={fn(done)}
+			oncheck={fn(done)}
+			onstop={fn(done)}
+			onauto={fn(done)}
+			onapprove={fn(done)}
+			onopen={fn()}
+		/>
+	</div>
+</Story>
