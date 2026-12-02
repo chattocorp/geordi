@@ -43,6 +43,17 @@
 	} = $props();
 
 	const folds = $derived(!!ontoggle);
+	/** Whether a click anywhere on it folds it. */
+	const whole = $derived(folds && toggles === 'row');
+	/** What it says, which names its fold button. */
+	const text = $props.id();
+
+	/** A click on the row, but not on what can be clicked in it, nor one that selects text. */
+	function clickRow(event: MouseEvent) {
+		if ((event.target as Element).closest('a, button, input, textarea, [role="button"]')) return;
+		if (window.getSelection()?.toString()) return;
+		ontoggle?.();
+	}
 </script>
 
 {#snippet cell()}
@@ -68,47 +79,42 @@
 {/snippet}
 
 {#snippet body()}
-	<span class={['min-w-0 flex-1 py-1 pr-1 leading-6 break-words', extra]}>
+	<span id={text} class={['min-w-0 flex-1 py-1 pr-1 leading-6 break-words', extra]}>
 		{@render children()}
 	</span>
 	{#if end}<span class="flex shrink-0 items-start gap-1 pt-1">{@render end()}</span>{/if}
 {/snippet}
 
+<!-- A click anywhere on a row that folds as a whole folds it; the keyboard does so with its
+     sign, the one fold button it always has (so that folding it keeps focus where it is). -->
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
 	class={[
 		'group flex min-h-8 items-start rounded-control pr-1 text-sm',
-		folds && toggles === 'row' && 'hover:bg-hover'
+		whole && 'cursor-pointer hover:bg-hover'
 	]}
+	onclick={whole ? clickRow : undefined}
 >
-	{#if folds && toggles === 'row'}
-		<button
-			type="button"
-			class="flex min-w-0 flex-1 items-start gap-1 px-1 text-left"
-			aria-expanded={open}
-			aria-label={label}
-			onclick={ontoggle}
-		>
-			{@render cell()}
-			{@render body()}
-		</button>
-	{:else}
-		<div class="flex min-w-0 flex-1 items-start gap-1 px-1">
-			{#if folds}
-				<button
-					type="button"
-					class="rounded-control hover:bg-hover"
-					aria-expanded={open}
-					aria-label={label ?? (open ? 'Fold' : 'Unfold')}
-					onclick={ontoggle}
-				>
-					{@render cell()}
-				</button>
-			{:else}
+	<div class="flex min-w-0 flex-1 items-start gap-1 px-1">
+		{#if folds}
+			<button
+				type="button"
+				class={['rounded-control', !whole && 'hover:bg-hover']}
+				aria-expanded={open}
+				aria-label={label}
+				aria-labelledby={label ? undefined : text}
+				onclick={(event) => {
+					event.stopPropagation();
+					ontoggle?.();
+				}}
+			>
 				{@render cell()}
-			{/if}
-			{@render body()}
-		</div>
-	{/if}
+			</button>
+		{:else}
+			{@render cell()}
+		{/if}
+		{@render body()}
+	</div>
 	{#if trailing}
 		<span class="flex shrink-0 items-start gap-1 pt-1">{@render trailing()}</span>
 	{/if}
