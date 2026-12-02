@@ -1,5 +1,5 @@
 import type { TurnBlobs, TurnDiff } from '@geordi/protocol';
-import type { TranscriptItem } from './workspace-projection.ts';
+import type { Attention, TranscriptItem } from './workspace-projection.ts';
 
 type Asked = Extract<TranscriptItem, { kind: 'question' }>;
 
@@ -18,6 +18,13 @@ export type Turn = {
 	reply: string;
 	error: string | null;
 	questions?: Asked[];
+	/** What the agent said it did, in one line (`summarize_turn`), and what that needs. */
+	summary?: string;
+	attention?: Attention;
+	/** Quick replies the agent offered the person, each a message to send as it is. */
+	replies?: string[];
+	/** What the agent did in the turn, in order (`whole` only): its messages, tools, errors. */
+	items?: TranscriptItem[];
 };
 
 /** At most this many turns on a page… */
@@ -28,7 +35,14 @@ export const PAGE_CHARS = 40_000;
 export const MAX_TEXT = 16_000;
 
 /** A transcript as turns: each person's or agent's message begins one, and so does an agent's own. */
-export function turnsOf(transcript: TranscriptItem[]): Turn[] {
+export function turnsOf(
+	transcript: TranscriptItem[],
+	/**
+	 * Whether a reply is all the agent said in the turn, not just its last words, and a turn
+	 * keeps its items too: the outline's.
+	 */
+	{ whole = false }: { whole?: boolean } = {}
+): Turn[] {
 	const turns: Turn[] = [];
 	let current: Turn | null = null;
 	for (const item of transcript) {
@@ -45,11 +59,26 @@ export function turnsOf(transcript: TranscriptItem[]): Turn[] {
 			};
 			turns.push(current);
 		} else if (item.kind === 'turn') current = null;
-		else if (item.kind === 'text' || item.kind === 'error' || item.kind === 'question') {
+		else if (item.kind === 'summary') {
+			// said as the turn ended, perhaps just after: it is that turn's
+			const turn = current ?? turns.at(-1);
+			if (turn) {
+				const { summary, attention, replies } = item;
+				Object.assign(turn, { summary, attention, replies });
+				if (!replies) delete turn.replies;
+			}
+		} else if (
+			item.kind === 'text' ||
+			item.kind === 'error' ||
+			item.kind === 'question' ||
+			(whole && (item.kind === 'tool' || item.kind === 'subagent'))
+		) {
 			if (!current) turns.push((current = { at: item.at, message: null, reply: '', error: null }));
-			if (item.kind === 'text') current.reply = item.text;
+			if (whole && item.kind !== 'question') (current.items ??= []).push(item);
+			if (item.kind === 'text')
+				current.reply = whole && current.reply ? `${current.reply}\n\n${item.text}` : item.text;
 			else if (item.kind === 'error') current.error = item.error;
-			else (current.questions ??= []).push(item);
+			else if (item.kind === 'question') (current.questions ??= []).push(item);
 		}
 	}
 	return turns;

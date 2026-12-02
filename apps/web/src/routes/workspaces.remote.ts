@@ -139,6 +139,12 @@ export const say = command(
 	({ workspaceId, text, action }) => workspaces().send(workspaceId, text, null, [], action)
 );
 
+/** The person is done with a turn (and those before it): the outline puts it away. */
+export const acknowledgeTurn = command(
+	v.object({ workspaceId: v.string(), at: v.string() }),
+	({ workspaceId, at }) => workspaces().acknowledge(workspaceId, at, 'person')
+);
+
 export const restoreWorkspace = command(v.string(), async (id) => {
 	const domain = workspaces();
 	const workspace = domain.summary(id);

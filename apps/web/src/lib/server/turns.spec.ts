@@ -37,6 +37,60 @@ describe('turnsOf', () => {
 	});
 });
 
+describe('turnsOf with summaries', () => {
+	it('gives each turn what its agent summed it up as, also when said after it ended', () => {
+		const transcript: TranscriptItem[] = [
+			{ kind: 'user', text: 'Fix it', at },
+			{ kind: 'summary', summary: 'Fixed it', attention: 'review', at },
+			{ kind: 'text', text: 'Fixed', at },
+			{ kind: 'turn', at },
+			{ kind: 'user', text: 'Push it', at },
+			{ kind: 'text', text: 'Pushed', at },
+			{ kind: 'turn', at },
+			{ kind: 'summary', summary: 'Pushed it', attention: 'none', at }
+		];
+		expect(turnsOf(transcript).map((t) => [t.summary, t.attention])).toEqual([
+			['Fixed it', 'review'],
+			['Pushed it', 'none']
+		]);
+	});
+});
+
+describe('turnsOf, whole', () => {
+	it('keeps all the agent said in a turn, not just its last words', () => {
+		const transcript: TranscriptItem[] = [
+			{ kind: 'user', text: 'Fix it', at },
+			{ kind: 'text', text: 'The fix', at },
+			{ kind: 'tool', id: 't', name: 'summarize_turn', input: '', output: '', isError: false, at },
+			{ kind: 'text', text: 'Saved.', at },
+			{ kind: 'turn', at }
+		];
+		expect(turnsOf(transcript, { whole: true })[0].reply).toBe('The fix\n\nSaved.');
+		expect(turnsOf(transcript)[0].reply).toBe('Saved.');
+	});
+});
+
+describe('turnsOf, with items', () => {
+	it('keeps what the agent did in each turn, in order, for the outline', () => {
+		const tool = (id: string) =>
+			({ kind: 'tool', id, name: 'Read', input: '', output: '', isError: false, at }) as const;
+		const transcript: TranscriptItem[] = [
+			{ kind: 'user', text: 'Look', at },
+			{ kind: 'text', text: 'Reading', at },
+			tool('a'),
+			{ kind: 'text', text: 'Found it', at },
+			{ kind: 'turn', at },
+			tool('b'),
+			{ kind: 'turn', at }
+		];
+		const [first, second] = turnsOf(transcript, { whole: true });
+		expect(first.items?.map((item) => item.kind)).toEqual(['text', 'tool', 'text']);
+		// a turn the agent began by itself, with nothing said: still a turn of its own
+		expect(second).toMatchObject({ message: null, items: [{ kind: 'tool', id: 'b' }] });
+		expect(turnsOf(transcript)[0].items).toBeUndefined();
+	});
+});
+
 describe('pageOf', () => {
 	const turn = (reply: string): Turn => ({ at, message: 'Go', reply, error: null });
 

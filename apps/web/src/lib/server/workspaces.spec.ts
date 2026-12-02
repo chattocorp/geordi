@@ -760,6 +760,20 @@ describe('workspaces', () => {
 		expect(createWorkspaces(store, repos, dispatch).get(id).locked).toBe(false);
 	});
 
+	it('remembers which turns a person is done with, only ever further on, across a restart', () => {
+		const { workspaces, store, repos, dispatch, create } = setup();
+		const id = create('One');
+		workspaces.acknowledge(id, '2026-12-02T10:05:00.000Z', 'person');
+		workspaces.acknowledge(id, '2026-12-02T10:01:00.000Z', 'person');
+		expect(workspaces.get(id).acknowledgedAt).toBe('2026-12-02T10:05:00.000Z');
+		expect(
+			store.readStream(`workspace:${id}`).filter((event) => event.type === 'workspace.acknowledged')
+		).toHaveLength(1);
+		expect(createWorkspaces(store, repos, dispatch).get(id).acknowledgedAt).toBe(
+			'2026-12-02T10:05:00.000Z'
+		);
+	});
+
 	it('lets a waiting message be taken back', () => {
 		const { workspaces, sent, create } = setup();
 		const id = create('One');

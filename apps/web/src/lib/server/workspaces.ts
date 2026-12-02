@@ -35,6 +35,7 @@ import {
 	questionById,
 	toolById,
 	type ActionId,
+	type Attention,
 	type PendingMessage,
 	type Status,
 	type TranscriptEdit,
@@ -47,6 +48,7 @@ import type { createRepos } from './repos.ts';
 import { pageOf, turnBlobIndex, turnsOf } from './turns.ts';
 
 export type {
+	Attention,
 	SubagentItem,
 	TranscriptEdit,
 	TranscriptFollower,
@@ -1086,6 +1088,32 @@ export function createWorkspaces(
 		},
 
 		/**
+		 * Says in one line what the caller's agent did in its turn, for the turn outline, and
+		 * whether that needs the person: a look at the work (`review`) or a decision.
+		 */
+		summarize(callerId: string, summary: string, attention: Attention, replies: string[] = []) {
+			find(callerId);
+			const line = (text: string) => text.split('\n')[0].trim();
+			const clean = line(summary);
+			if (!clean) error(400, 'The summary is empty');
+			const offered = [...new Set(replies.map(line).filter(Boolean))];
+			store.append(
+				{
+					type: 'workspace.summarized',
+					stream: `workspace:${callerId}`,
+					data: {
+						id: callerId,
+						summary: clean,
+						attention,
+						...(offered.length && { replies: offered })
+					}
+				},
+				{ actor: callerId }
+			);
+			return `Saved: “${clean}” (${attention}). Now give your final reply, about the work itself. Don't mention this summary or the outline in it.`;
+		},
+
+		/**
 		 * Starts an agent on the caller's behalf, as a workspace of its own: in a new worktree
 		 * (`own`), branched from `base` or else from the repository's base, or in the caller's
 		 * worktree (`shared`). An
@@ -1369,6 +1397,8 @@ export function createWorkspaces(
 				.map(summarise),
 
 		get: (id: string): Workspace => view(find(id)),
+		/** The workspace's conversation as turns: what it was told, and what it did. */
+		turns: (id: string) => turnsOf(transcriptOf(find(id)), { whole: true }),
 
 		/**
 		 * When the workspace's last turn ended, and whether a person's message began it (not
@@ -1731,6 +1761,16 @@ export function createWorkspaces(
 		 * Locks the workspace against archiving, or unlocks it (FDR-015). For people only: the
 		 * agent API has no way to do it, so no agent can unlock what it then archives.
 		 */
+		/** A person is done with the turn that began `at`, and the turns before it. */
+		acknowledge(id: string, at: string, actor: string | null = null) {
+			const workspace = find(id);
+			if (workspace.acknowledgedAt && workspace.acknowledgedAt >= at) return;
+			store.append(
+				{ type: 'workspace.acknowledged', stream: `workspace:${id}`, data: { id, at } },
+				{ actor }
+			);
+		},
+
 		lock(id: string, locked: boolean, actor: string | null = null) {
 			const workspace = find(id);
 			if (workspace.archivedAt) error(409, 'This workspace is archived');

@@ -122,6 +122,7 @@
 	import WorkflowPane from './WorkflowPane.svelte';
 	import { flowOf } from '#lib/workflow.ts';
 	import Conversation from './Conversation.svelte';
+	import OutlineWindow from './OutlineWindow.svelte';
 	import { foreground } from '#lib/foreground.svelte.ts';
 	import SourceWindow from './SourceWindow.svelte';
 	import DiffWindow from './DiffWindow.svelte';
@@ -172,6 +173,8 @@
 	// `terminal:<name>`. The conversation lives in the main area; everything else can be
 	// dragged from any area to any other.
 	const CHAT = 'chat';
+	/** The conversation as an outline of its turns, with what it started as branches. */
+	const OUTLINE = 'outline';
 	const PR = 'pr';
 	const COMBINED = 'combined-diff';
 	const TURN = 'turn-changes';
@@ -280,6 +283,7 @@
 		if (tab.startsWith('agent:')) return !!aideOf(tab);
 		return (
 			tab === CHAT ||
+			tab === OUTLINE ||
 			tab === CHANGES ||
 			// a file in the worktree, which an archived workspace has none of
 			(tab === SCRATCHPAD && !workspace.archivedAt) ||
@@ -313,6 +317,8 @@
 		// the conversation in the main area, what the workspace has done beside it, terminals
 		// (opened in another browser, say) in the dock.
 		if (!placed.includes(CHAT)) main = add(main, CHAT);
+		if (!placed.includes(OUTLINE))
+			main = add(main, OUTLINE, groupsOf(main).find((group) => group.tabs.includes(CHAT))?.id);
 		// the agents working alongside: conversations too, next to the workspace's own
 		const beside = groupsOf(main).find((group) => group.tabs.includes(CHAT))?.id;
 		for (const aide of workspace.aides)
@@ -783,6 +789,7 @@
 	const movable = (tab: string) => tab !== CHAT;
 	const closable = (tab: string) =>
 		tab !== CHAT &&
+		tab !== OUTLINE &&
 		tab !== CHANGES &&
 		tab !== PR &&
 		tab !== CHANGESET &&
@@ -1147,6 +1154,7 @@
 				.map((name) => ({ name, label: labelOf(name) })),
 			windows: (
 				[
+					[OUTLINE, 'Outline', 'icon-[lucide--list-tree]'],
 					[WORKFLOW, 'Workflow', 'icon-[lucide--list-checks]'],
 					[SCRATCHPAD, 'Scratchpad', 'icon-[lucide--notebook-pen]'],
 					[CHANGES, 'Changes', 'icon-[lucide--file-diff]'],
@@ -1229,6 +1237,9 @@
 		<span class="icon-[lucide--package] size-3.5 shrink-0"></span>
 		<span class="truncate">Changeset</span>
 		{#if added > 0}{@render count(added)}{/if}
+	{:else if tab === OUTLINE}
+		<span class="icon-[lucide--list-tree] size-3.5 shrink-0"></span>
+		<span class="truncate">Outline</span>
 	{:else if tab === SCRATCHPAD}
 		<span class="icon-[lucide--notebook-pen] size-3.5 shrink-0"></span>
 		<span class="truncate">Scratchpad</span>
@@ -1440,6 +1451,8 @@
 		{:else}
 			<Loading label="Loading the workflow…" />
 		{/if}
+	{:else if tab === OUTLINE}
+		<OutlineWindow workspaceId={id} />
 	{:else if tab === SCRATCHPAD}
 		{#if typeof git?.scratchpad === 'string'}
 			<Scratchpad

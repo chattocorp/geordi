@@ -105,6 +105,18 @@ export type WorkspacesEvent =
 	  }
 	/** The workspace got a better name than the first line of its first message. */
 	| { type: 'workspace.titled'; stream: WorkspaceStream; data: { id: string; title: string } }
+	/** Its agent said in one line what it did in the turn under way, and whether that needs someone. */
+	| {
+			type: 'workspace.summarized';
+			stream: WorkspaceStream;
+			/** `replies`: what the person may well answer, each a message to send as it is. */
+			data: { id: string; summary: string; attention: Attention; replies?: string[] };
+	  }
+	/**
+	 * A person is done with the turn that began `at`, and with every turn before it: the
+	 * outline puts them away, under the turns before.
+	 */
+	| { type: 'workspace.acknowledged'; stream: WorkspaceStream; data: { id: string; at: string } }
 	/** The complete agent settings for subsequent turns. */
 	| {
 			type: 'workspace.configured';
@@ -277,6 +289,9 @@ function subagentEdit(
 	return index < 0 ? [items.length, 0, child] : [index, 1, child];
 }
 
+/** What a turn's summary asks of the person: nothing, a look at the work, or a decision. */
+export type Attention = 'none' | 'review' | 'decision';
+
 export type TranscriptItem =
 	| SubagentItem
 	/** `from`: the workspace whose agent said it, where it was not a person. */
@@ -328,6 +343,14 @@ export type TranscriptItem =
 	| ({ kind: 'compaction'; id: string; at: string } & Compaction)
 	/** Something that happened to the workspace, said in passing: neither side's words. */
 	| { kind: 'note'; text: string; at: string }
+	/** What the agent did in the turn, in one line (the outline's; not shown in the conversation). */
+	| {
+			kind: 'summary';
+			summary: string;
+			attention: Attention;
+			replies?: string[];
+			at: string;
+	  }
 	/** What the workflow's step tells the person (`message`): never the agent's to read. */
 	| { kind: 'workflow'; step: number; title: string; text: string; at: string };
 
@@ -431,6 +454,8 @@ export type Workspace = {
 	inactive: boolean;
 	/** Whether a person locked it against archiving (FDR-015). */
 	locked: boolean;
+	/** Where the turns a person is done with end: the start of the last one (`workspace.acknowledged`). */
+	acknowledgedAt?: string;
 	createdAt: string;
 	updatedAt: string;
 	transcript: TranscriptItem[];
@@ -633,6 +658,16 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			// a title someone chose, as opposed to one its agent's session goes by
 			if (actor) workspace.named = true;
 			if (actor === 'person') workspace.manuallyNamed = true;
+			return;
+		}
+		if (event.type === 'workspace.summarized') {
+			const { summary, attention, replies } = event.data;
+			append({ kind: 'summary', summary, attention, ...(replies?.length && { replies }), at });
+			return;
+		}
+		if (event.type === 'workspace.acknowledged') {
+			if (!workspace.acknowledgedAt || event.data.at > workspace.acknowledgedAt)
+				workspace.acknowledgedAt = event.data.at;
 			return;
 		}
 		if (event.type === 'workspace.configured') {

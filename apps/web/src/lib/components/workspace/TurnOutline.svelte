@@ -1,0 +1,391 @@
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import { persisted } from '@geordi/ui/persisted';
+	import RowLabel from '@geordi/ui/RowLabel.svelte';
+	import AgentAvatar from '@geordi/ui/AgentAvatar.svelte';
+	import Spinner from '@geordi/ui/Spinner.svelte';
+	import StatusIcon from '@geordi/ui/StatusIcon.svelte';
+	import Markdown from '#lib/components/Markdown.svelte';
+	import OutlineNext from './OutlineNext.svelte';
+	import ToolTitle from '@geordi/ui/ToolTitle.svelte';
+	import Button from '@geordi/ui/Button.svelte';
+	import MessageCopy from '@geordi/ui/MessageCopy.svelte';
+	import type { OutlineNode, OutlineStep, OutlineTurn } from '#lib/server/views.ts';
+
+	/**
+	 * A workspace's work as an outline: every message to its agent is a row, and under it what
+	 * the agent did, in one line (`summarize_turn`), and the workspaces it started then, each
+	 * with its own work under it. Rows fold; a line of the agent's opens to its whole reply.
+	 * Each workspace's latest turn is the one being read: whole, its reply open. The turns
+	 * before it are folded to a line each, until someone opens one.
+	 */
+	let {
+		node,
+		pictures,
+		href,
+		onsay,
+		onunqueue,
+		onacknowledge
+	}: {
+		node: OutlineNode;
+		/** Where the pictures of a workspace are served, for its replies. */
+		pictures?: (id: string) => string;
+		/** Where another workspace of the tree is. */
+		href?: (id: string) => string;
+		/** Says something to a workspace's agent: a reply, or one it offered. */
+		onsay?: (id: string, text: string) => Promise<unknown>;
+		/** Takes a waiting message out of a workspace's queue: its place, and what it says. */
+		onunqueue?: (id: string, index: number, text: string) => Promise<unknown>;
+		/** A person is done with a workspace's turn that began `at`, and those before it. */
+		onacknowledge?: (id: string, at: string) => Promise<unknown>;
+	} = $props();
+
+	/**
+	 * What someone folded or unfolded themselves, where it differs from how it starts out (a
+	 * turn before the latest folded, the rest open): remembered in this browser, for each
+	 * workspace's outline.
+	 */
+	const folds = persisted<Record<string, boolean>>(
+		`geordi:outline-folds:${untrack(() => node.id)}`,
+		{}
+	);
+	const folded = (key: string, byDefault = false) => folds.current[key] ?? byDefault;
+	const fold = (key: string, byDefault = false) =>
+		(folds.current = { ...folds.current, [key]: !folded(key, byDefault) });
+
+	/**
+	 * A message or reply as one paragraph, without its Markdown or code blocks: what stands
+	 * for it in a row, which shows three lines of it at most.
+	 */
+	function plain(text: string) {
+		let code = false;
+		return text
+			.split('\n')
+			.filter((line) => {
+				if (line.trim().startsWith('```')) return void (code = !code);
+				return !code && line.trim();
+			})
+			.map((line) => line.trim().replace(/^(#+|[-*>]|\d+\.)\s+/, ''))
+			.join(' ')
+			.replace(/[*`]/g, '');
+	}
+
+	/** What a turn's line says, and whether its agent said it (else it is the reply's start). */
+	function lineOf(turn: OutlineTurn, asking: boolean) {
+		if (turn.summary) return { text: turn.summary, said: true };
+		if (turn.running) return { text: asking ? 'Waiting for an answer' : 'Working…', said: false };
+		if (turn.error && !turn.reply) return { text: turn.error, said: false };
+		return { text: plain(turn.reply) || 'No reply', said: false };
+	}
+
+	const marks = {
+		review: { tone: 'accent', label: 'Needs a review', icon: 'icon-[lucide--eye]' },
+		decision: { tone: 'accent', label: 'Needs a decision', icon: 'icon-[lucide--circle-help]' },
+		failed: { tone: 'danger', label: 'Failed', icon: 'icon-[lucide--circle-x]' },
+		done: { tone: 'neutral', label: 'Done', icon: 'icon-[lucide--check]' }
+	} as const;
+	/** How a turn stands: at work (null), waiting for an answer, or how it ended. */
+	function markOf(node: OutlineNode, turn: OutlineTurn | undefined) {
+		const last = turn === node.turns.at(-1);
+		if (last && node.asking) return marks.decision;
+		if (turn?.running) return null;
+		if (!turn) return node.status === 'running' ? null : marks.done;
+		if (turn.attention === 'review' || turn.attention === 'decision') return marks[turn.attention];
+		return turn.error ? marks.failed : marks.done;
+	}
+
+	type Mark = ReturnType<typeof markOf>;
+	/** Which of two marks says more: a decision, a review, work going on, a failure, done. */
+	const ORDER = [marks.decision, marks.review, null, marks.failed, marks.done];
+	const pressing = (a: Mark, b: Mark) => (ORDER.indexOf(a) <= ORDER.indexOf(b) ? a : b);
+	/** What a folded turn says: its own state, or what is more pressing in what it started. */
+	const foldedMarkOf = (node: OutlineNode, turn: OutlineTurn): Mark =>
+		turn.children.reduce((mark, child) => pressing(mark, branchMarkOf(child)), markOf(node, turn));
+	/** What folded earlier turns say: only what still goes on in what they started. */
+	const previousMarkOf = (turns: OutlineTurn[]): Mark =>
+		turns
+			.flatMap((turn) => turn.children)
+			.reduce((mark, child) => pressing(mark, branchMarkOf(child)), marks.done as Mark);
+	/** What a folded workspace says: how its latest turn stands, or what its children say. */
+	const branchMarkOf = (node: OutlineNode): Mark =>
+		node.turns
+			.flatMap((turn) => turn.children)
+			.reduce(
+				(mark, child) => pressing(mark, branchMarkOf(child)),
+				markOf(node, node.turns.at(-1))
+			);
+</script>
+
+<!-- at the end of a message's row, shown while it is hovered or in focus: the whole of it, as written -->
+{#snippet copy(text: string)}
+	<span class="shrink-0 self-start pt-0.5 opacity-0 reveal:opacity-100">
+		<MessageCopy {text} />
+	</span>
+{/snippet}
+
+<!-- a finished turn is the rule, and says nothing: only what needs someone, or is at work -->
+{#snippet sign(mark: Mark)}
+	{#if mark === marks.done}
+		<span class="size-6 shrink-0"></span>
+	{:else if mark}
+		<StatusIcon tone={mark.tone} label={mark.label}>
+			<span class={[mark.icon, 'size-4']}></span>
+		</StatusIcon>
+	{:else}
+		<StatusIcon tone="accent" label="Working"><Spinner /></StatusIcon>
+	{/if}
+{/snippet}
+
+<!-- a workspace's turns: those a person is not done with yet, and above them, folded into
+     one row, those they are -->
+{#snippet work(node: OutlineNode)}
+	{@const previous = node.turns.filter((turn) => turn.acknowledged)}
+	{@const current = node.turns.filter((turn) => !turn.acknowledged)}
+	{@const key = `previous:${node.id}`}
+	{@const shut = folded(key, true)}
+	<ol class="flex flex-col gap-px">
+		{#if previous.length}
+			<li>
+				<div class="group item min-h-8 pr-1">
+					<RowLabel
+						title="Previous turns"
+						fold={{ folded: shut, count: previous.length, toggle: () => fold(key, true) }}
+						class="py-1 pr-1 text-left leading-6"
+					>
+						{#snippet icon()}<span class="icon-[lucide--history] size-3.5"></span>{/snippet}
+						<!-- folded, it says only what still goes on in there: old turns' states are past -->
+						{#if shut}
+							<span class="ml-auto">{@render sign(previousMarkOf(previous))}</span>
+						{/if}
+					</RowLabel>
+				</div>
+				{#if !shut}
+					<ol class="mt-px flex flex-col gap-px pl-5">
+						{#each previous as turn (turn.at)}
+							{@render step(node, turn, false)}
+						{/each}
+					</ol>
+				{/if}
+			</li>
+		{/if}
+		{#each current as turn (turn.at)}
+			{@render step(node, turn, turn === node.turns.at(-1))}
+		{/each}
+		<!-- what waits for the agent to finish its turn: sent, in this order, once it has -->
+		{#each node.queued as message, index (index)}
+			<li
+				class="group flex min-h-8 items-start gap-1 px-1 py-1 text-sm text-faint"
+				title="Sent when the turn is over"
+			>
+				<span class="grid size-6 shrink-0 place-items-center">
+					<span class="icon-[lucide--clock] size-3.5"></span>
+				</span>
+				<span class="line-clamp-3 min-w-0 flex-1 leading-6 break-words">{plain(message)}</span>
+				<span class="shrink-0 leading-6">Queued</span>
+				{#if onunqueue}
+					<span class="-my-0.5 shrink-0 opacity-0 reveal:opacity-100">
+						<Button
+							variant="ghost"
+							size="sm"
+							icon="icon-[lucide--trash-2]"
+							label="Take it back"
+							onclick={() => onunqueue(node.id, index, message)}
+						/>
+					</span>
+				{/if}
+			</li>
+		{/each}
+		{#if onsay}
+			<OutlineNext {node} onsay={(text) => onsay(node.id, text)} />
+		{/if}
+	</ol>
+{/snippet}
+
+<!-- one turn: the message that began it, and what the agent did under it -->
+{#snippet step(node: OutlineNode, turn: OutlineTurn, latest: boolean)}
+	{#if turn.message === null}
+		<!-- a turn the agent began by itself: nobody's message to put it under -->
+		<li>{@render response(node, turn, latest)}</li>
+	{:else}
+		{@const key = `turn:${node.id}:${turn.at}`}
+		{@const shut = folded(key, !!turn.acknowledged)}
+		<li>
+			<div class="group item min-h-8 pr-1">
+				<RowLabel
+					title={(turn.senderName ? `${turn.senderName}: ` : '') + plain(turn.message)}
+					fold={{
+						folded: shut,
+						count: turn.children.length + 1,
+						toggle: () => fold(key, !!turn.acknowledged)
+					}}
+					wrap={latest && !shut ? true : shut ? false : 'clamp'}
+					class="py-1 pr-1 text-left leading-6"
+				>
+					{#snippet icon()}<span class="icon-[lucide--message-square] size-3.5"></span>{/snippet}
+					<!-- folded, it still says how the turn stands -->
+					{#if shut}
+						<span class="ml-auto">{@render sign(foldedMarkOf(node, turn))}</span>
+					{/if}
+				</RowLabel>
+				{@render copy(turn.message)}
+			</div>
+			{#if !shut}
+				<div class="mt-px pl-5">{@render response(node, turn, latest)}</div>
+			{/if}
+		</li>
+	{/if}
+{/snippet}
+
+<!-- what the agent did in a turn: a line it summed it up in, and under it all it did on
+     the way (its messages, its tools) and the workspaces it started -->
+{#snippet response(node: OutlineNode, turn: OutlineTurn, latest: boolean)}
+	{@const key = `summary:${node.id}:${turn.at}`}
+	{@const line = lineOf(turn, node.asking)}
+	{@const inside = turn.steps.length + turn.children.length}
+	{@const shut = folded(key, !latest)}
+	{@const finalText = turn.steps.findLastIndex((step) => step.kind === 'text')}
+	<div class="group item min-h-8 pr-1">
+		<RowLabel
+			title={line.text}
+			fold={inside ? { folded: shut, count: inside, toggle: () => fold(key, !latest) } : undefined}
+			wrap="clamp"
+			class={`py-1 pr-1 text-left leading-6 ${line.said ? 'text-ink!' : ''}`}
+		>
+			<!-- folded, it says what is most pressing in there too -->
+			{#snippet icon()}{@render sign(
+					shut ? foldedMarkOf(node, turn) : markOf(node, turn)
+				)}{/snippet}
+		</RowLabel>
+		{#if onacknowledge && !turn.acknowledged && !turn.running}
+			<!-- done with it: it goes to the turns before, and so do those before it -->
+			<span class="shrink-0 self-start pt-0.5 text-faint hover:text-ink">
+				<Button
+					variant="ghost"
+					size="sm"
+					icon="icon-[lucide--check]"
+					label="Done with this turn"
+					onclick={() => onacknowledge(node.id, turn.at)}
+				/>
+			</span>
+		{/if}
+	</div>
+	{#if inside && !shut}
+		<ol class="mt-px flex flex-col gap-px pl-5">
+			{#each turn.steps as step, index (index)}
+				<li>{@render stepRow(node, turn, step, index, latest && index === finalText)}</li>
+			{/each}
+			{#each turn.children as child (child.id)}
+				<li>{@render branch(child)}</li>
+			{/each}
+		</ol>
+	{/if}
+{/snippet}
+
+<!-- one thing the agent did: a message (folded to three lines, or whole), a tool call, a
+     subagent, an error -->
+{#snippet stepRow(
+	node: OutlineNode,
+	turn: OutlineTurn,
+	step: OutlineStep,
+	index: number,
+	open: boolean
+)}
+	{#if step.kind === 'text'}
+		{@const key = `text:${node.id}:${turn.at}:${index}`}
+		{@const shut = folded(key, !open)}
+		{#if shut}
+			<div class="group item min-h-8 pr-1">
+				<RowLabel
+					title={plain(step.text)}
+					fold={{ folded: true, count: 0, toggle: () => fold(key, !open) }}
+					wrap="clamp"
+					class="py-1 pr-1 text-left leading-6 text-prose!"
+				>
+					{#snippet icon()}<AgentAvatar agent={node.agent} size="sm" bare="muted" />{/snippet}
+				</RowLabel>
+				{@render copy(step.text)}
+			</div>
+		{:else}
+			<!-- whole: its sign folds it, and the text can be read, and selected -->
+			<div class="group flex items-start gap-1 px-1 py-1">
+				<button
+					type="button"
+					class="grid size-6 shrink-0 place-items-center rounded-control text-muted hover:bg-hover"
+					aria-expanded="true"
+					aria-label="Fold this message"
+					onclick={() => fold(key, !open)}
+				>
+					<span class="col-start-1 row-start-1 reveal:opacity-0">
+						<AgentAvatar agent={node.agent} size="sm" bare="muted" />
+					</span>
+					<span
+						class="col-start-1 row-start-1 icon-[lucide--chevron-right] size-4 rotate-90 opacity-0 reveal:opacity-100"
+					></span>
+				</button>
+				<div class="min-w-0 flex-1 pr-1 leading-6">
+					<Markdown text={step.text} pictures={pictures?.(node.id)} />
+				</div>
+				{@render copy(step.text)}
+			</div>
+		{/if}
+	{:else if step.kind === 'tool'}
+		<div class="flex min-h-8 items-start gap-1 px-1 py-1 text-sm leading-6 text-muted">
+			<span class="grid size-6 shrink-0 place-items-center">
+				{#if step.running}
+					<Spinner />
+				{:else}
+					<span
+						class={[step.failed ? 'icon-[lucide--circle-x] text-danger' : step.icon, 'size-3.5']}
+					></span>
+				{/if}
+			</span>
+			<ToolTitle parts={step.title} class="flex-1 pr-1" />
+		</div>
+	{:else if step.kind === 'subagent'}
+		<div class="flex min-h-8 items-start gap-1 px-1 py-1 text-sm leading-6 text-muted">
+			<span class="grid size-6 shrink-0 place-items-center">
+				{#if step.running}
+					<Spinner />
+				{:else}
+					<span class="icon-[lucide--bot] size-3.5"></span>
+				{/if}
+			</span>
+			<span class="min-w-0 flex-1 truncate pr-1">{step.title}</span>
+		</div>
+	{:else}
+		<div class="flex min-h-8 items-start gap-1 px-1 py-1 text-sm leading-6 text-danger">
+			<span class="grid size-6 shrink-0 place-items-center">
+				<span class="icon-[lucide--circle-x] size-3.5"></span>
+			</span>
+			<span class="min-w-0 flex-1 pr-1 break-words">{step.error}</span>
+		</div>
+	{/if}
+{/snippet}
+
+<!-- a workspace, and its work under it: the root, or a branch -->
+{#snippet branch(node: OutlineNode)}
+	{@const key = `workspace:${node.id}`}
+	<div class="group relative item min-h-8 pr-1 font-medium text-ink">
+		<RowLabel
+			title={node.title}
+			href={href?.(node.id)}
+			fold={{ folded: folded(key), count: node.turns.length, toggle: () => fold(key) }}
+			wrap="clamp"
+			class="py-1 pr-1 text-left leading-6"
+		>
+			{#snippet icon()}<AgentAvatar agent={node.agent} size="sm" bare />{/snippet}
+			{#if folded(key)}
+				<span class="ml-auto">{@render sign(branchMarkOf(node))}</span>
+			{/if}
+		</RowLabel>
+	</div>
+	{#if !folded(key)}
+		<div class="mt-px pl-5">{@render work(node)}</div>
+	{/if}
+{/snippet}
+
+<div class="scroller min-h-0 flex-1 overflow-y-auto">
+	<div class="mx-auto w-full max-w-3xl px-5 py-4">
+		{@render branch(node)}
+	</div>
+</div>

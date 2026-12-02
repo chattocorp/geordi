@@ -15,7 +15,15 @@ import {
 	workspaces
 } from './app.ts';
 import type { GeordiEvent } from './events/index.ts';
-import { UNTITLED, type TranscriptFollower, type Workspace } from './workspaces.ts';
+import {
+	UNTITLED,
+	type TranscriptFollower,
+	type Workspace,
+	type WorkspaceSummary
+} from './workspaces.ts';
+import type { Turn } from './turns.ts';
+import type { TranscriptItem } from './workspace-projection.ts';
+import { iconOf, titleOf, type TitlePart } from '@geordi/ui/tools';
 
 /**
  * What pages show that is live, each as something to read now and again whenever it may
@@ -317,10 +325,134 @@ export const usageLimits = () =>
 		also: (changed) => limits().subscribe(changed)
 	}) satisfies View<unknown>;
 
+/**
+ * Something the agent did in a turn, as the outline lists it: a message of its own, a tool
+ * call (its title as the conversation gives it; neither its input nor its output, which
+ * can be large), a subagent, an error.
+ */
+export type OutlineStep =
+	| { kind: 'text'; text: string }
+	| { kind: 'tool'; title: TitlePart[]; icon: string; failed?: true; running?: true }
+	| { kind: 'subagent'; title: string; running?: true }
+	| { kind: 'error'; error: string };
+
+/** A turn in the outline, with what its agent did and the workspaces it started in it. */
+export type OutlineTurn = Omit<Turn, 'items'> & {
+	running?: true;
+	/** Put away: a person said they are done with it, or wrote something after it. */
+	acknowledged?: true;
+	steps: OutlineStep[];
+	children: OutlineNode[];
+};
+
+function stepsOf(items: TranscriptItem[], running: boolean, cwd?: string): OutlineStep[] {
+	return items.flatMap((item): OutlineStep[] => {
+		if (item.kind === 'text') return [{ kind: 'text', text: item.text }];
+		if (item.kind === 'error') return [{ kind: 'error', error: item.error }];
+		if (item.kind === 'subagent')
+			return [
+				{
+					kind: 'subagent',
+					title: item.title || item.description || 'Subagent',
+					...(item.state === 'running' && { running: true })
+				}
+			];
+		// the call that gave the turn its line is the outline's own, not part of the work
+		if (item.kind === 'tool' && item.name.endsWith('summarize_turn')) return [];
+		if (item.kind === 'tool')
+			return [
+				{
+					kind: 'tool',
+					title: titleOf(item, cwd),
+					icon: iconOf(item),
+					...(item.isError && { failed: true }),
+					...(running && item.output === null && { running: true })
+				}
+			];
+		return [];
+	});
+}
+/** A workspace in the outline: its turns, each with what it started (branches of the tree). */
+export type OutlineNode = Pick<
+	WorkspaceSummary,
+	'id' | 'title' | 'agent' | 'status' | 'asking' | 'createdAt'
+> & {
+	turns: OutlineTurn[];
+	/** Messages waiting for the agent to finish its turn, in the order they will be sent. */
+	queued: string[];
+};
+
+/** What wakes the outline: a turn begun, or ended, or a question. */
+const TURN_EVENTS = [
+	'turn.started',
+	'turn.completed',
+	'turn.failed',
+	'question',
+	'question.closed',
+	// what the agent does on the way: whole messages and calls, never pieces of them
+	'text',
+	'tool',
+	'tool.result',
+	'subagent'
+];
+
+/**
+ * A workspace's work as an outline: one line per turn (its agent's summary), with the
+ * workspaces it started in a turn as branches under that turn, and theirs under theirs.
+ */
+export const outline = (id: string) => {
+	let members = new Set([id]);
+	return {
+		affects(event) {
+			if (event.type === 'workspace.created')
+				return !!event.data.parentId && members.has(event.data.parentId);
+			if (event.type === 'workspace.moved') return true;
+			if (!event.stream.startsWith('workspace:') || !('id' in event.data)) return false;
+			if (!members.has(event.data.id)) return false;
+			return event.type !== 'workspace.output' || TURN_EVENTS.includes(event.data.event.kind);
+		},
+		read: () => {
+			const seen = new Set<string>();
+			const node = (workspace: WorkspaceSummary): OutlineNode => {
+				seen.add(workspace.id);
+				const { id, title, agent, status, asking, createdAt, queue, worktree } = workspace;
+				const all = workspaces().turns(id);
+				// what a person has seen: what they acknowledged, and what came before the
+				// latest thing they said
+				const lastSaid = all.findLast((turn) => turn.message !== null && !turn.from)?.at;
+				const done = (at: string) =>
+					(!!workspace.acknowledgedAt && at <= workspace.acknowledgedAt) ||
+					(!!lastSaid && at < lastSaid);
+				const turns: OutlineTurn[] = all.map(({ items = [], ...turn }, index) => {
+					const running = status === 'running' && index === all.length - 1;
+					return {
+						...turn,
+						...(running && { running: true as const }),
+						...(!running && done(turn.at) && { acknowledged: true as const }),
+						steps: stepsOf(items, running, worktree?.path),
+						children: []
+					};
+				});
+				for (const child of workspaces().children(id)) {
+					if (seen.has(child.id)) continue;
+					// under the turn it was started in: the last one begun before it was
+					const turn = turns.findLast((turn) => turn.at <= child.createdAt) ?? turns[0];
+					if (turn) turn.children.push(node(child));
+				}
+				return { id, title, agent, status, asking, createdAt, turns, queued: queue };
+			};
+			const root = node(workspaces().summary(id));
+			members = seen;
+			return root;
+		}
+	} satisfies View<OutlineNode>;
+};
+
 /** The views by the names browsers ask for them by. Each takes a key (an ID), or none. */
 export const views = {
 	navigation,
 	workspace,
+	outline,
 	commands,
 	archive,
 	limits: usageLimits
