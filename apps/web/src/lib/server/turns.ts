@@ -74,7 +74,7 @@ export function turnsOf(
 			(whole && (item.kind === 'tool' || item.kind === 'subagent'))
 		) {
 			if (!current) turns.push((current = { at: item.at, message: null, reply: '', error: null }));
-			if (whole && item.kind !== 'question') (current.items ??= []).push(item);
+			if (whole) (current.items ??= []).push(item);
 			if (item.kind === 'text')
 				current.reply = whole && current.reply ? `${current.reply}\n\n${item.text}` : item.text;
 			else if (item.kind === 'error') current.error = item.error;

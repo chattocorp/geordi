@@ -317,8 +317,11 @@
 		// the conversation in the main area, what the workspace has done beside it, terminals
 		// (opened in another browser, say) in the dock.
 		if (!placed.includes(CHAT)) main = add(main, CHAT);
-		if (!placed.includes(OUTLINE))
-			main = add(main, OUTLINE, groupsOf(main).find((group) => group.tabs.includes(CHAT))?.id);
+		// the outline is how a workspace is read first: before the conversation, and in front
+		if (!placed.includes(OUTLINE)) {
+			const chatGroup = groupsOf(main).find((group) => group.tabs.includes(CHAT))?.id;
+			main = open(add(main, OUTLINE, chatGroup, true), OUTLINE);
+		}
 		// the agents working alongside: conversations too, next to the workspace's own
 		const beside = groupsOf(main).find((group) => group.tabs.includes(CHAT))?.id;
 		for (const aide of workspace.aides)

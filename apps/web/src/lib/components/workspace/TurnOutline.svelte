@@ -6,6 +6,7 @@
 	import Spinner from '@geordi/ui/Spinner.svelte';
 	import StatusIcon from '@geordi/ui/StatusIcon.svelte';
 	import Markdown from '#lib/components/Markdown.svelte';
+	import QuestionCard from '#lib/components/QuestionCard.svelte';
 	import OutlineNext from './OutlineNext.svelte';
 	import ToolTitle from '@geordi/ui/ToolTitle.svelte';
 	import Button from '@geordi/ui/Button.svelte';
@@ -25,7 +26,8 @@
 		href,
 		onsay,
 		onunqueue,
-		onacknowledge
+		onacknowledge,
+		onanswer
 	}: {
 		node: OutlineNode;
 		/** Where the pictures of a workspace are served, for its replies. */
@@ -38,6 +40,8 @@
 		onunqueue?: (id: string, index: number, text: string) => Promise<unknown>;
 		/** A person is done with a workspace's turn that began `at`, and those before it. */
 		onacknowledge?: (id: string, at: string) => Promise<unknown>;
+		/** Answers what a workspace's agent asked (`question`, its ID). */
+		onanswer?: (id: string, question: string, answers: string[]) => Promise<unknown>;
 	} = $props();
 
 	/**
@@ -160,7 +164,7 @@
 					</RowLabel>
 				</div>
 				{#if !shut}
-					<ol class="mt-px flex flex-col gap-px pl-5">
+					<ol class="tree-indent mt-px flex flex-col gap-px">
 						{#each previous as turn (turn.at)}
 							{@render step(node, turn, false)}
 						{/each}
@@ -181,7 +185,6 @@
 					<span class="icon-[lucide--clock] size-3.5"></span>
 				</span>
 				<span class="line-clamp-3 min-w-0 flex-1 leading-6 break-words">{plain(message)}</span>
-				<span class="shrink-0 leading-6">Queued</span>
 				{#if onunqueue}
 					<span class="-my-0.5 shrink-0 opacity-0 reveal:opacity-100">
 						<Button
@@ -230,7 +233,7 @@
 				{@render copy(turn.message)}
 			</div>
 			{#if !shut}
-				<div class="mt-px pl-5">{@render response(node, turn, latest)}</div>
+				<div class="tree-indent mt-px">{@render response(node, turn, latest)}</div>
 			{/if}
 		</li>
 	{/if}
@@ -242,12 +245,15 @@
 	{@const key = `summary:${node.id}:${turn.at}`}
 	{@const line = lineOf(turn, node.asking)}
 	{@const inside = turn.steps.length + turn.children.length}
-	{@const shut = folded(key, !latest)}
+	<!-- open where it is read: the latest turn once it is over, or one asking something now -->
+	{@const asking = turn.steps.some((step) => step.kind === 'question' && step.open)}
+	{@const closed = !latest || (!!turn.running && !asking)}
+	{@const shut = folded(key, closed)}
 	{@const finalText = turn.steps.findLastIndex((step) => step.kind === 'text')}
 	<div class="group item min-h-8 pr-1">
 		<RowLabel
 			title={line.text}
-			fold={inside ? { folded: shut, count: inside, toggle: () => fold(key, !latest) } : undefined}
+			fold={inside ? { folded: shut, count: inside, toggle: () => fold(key, closed) } : undefined}
 			wrap="clamp"
 			class={`py-1 pr-1 text-left leading-6 ${line.said ? 'text-ink!' : ''}`}
 		>
@@ -270,7 +276,7 @@
 		{/if}
 	</div>
 	{#if inside && !shut}
-		<ol class="mt-px flex flex-col gap-px pl-5">
+		<ol class="tree-indent mt-px flex flex-col gap-px">
 			{#each turn.steps as step, index (index)}
 				<li>{@render stepRow(node, turn, step, index, latest && index === finalText)}</li>
 			{/each}
@@ -341,6 +347,45 @@
 			</span>
 			<ToolTitle parts={step.title} class="flex-1 pr-1" />
 		</div>
+	{:else if step.kind === 'question'}
+		{@const key = `question:${node.id}:${step.id}`}
+		{#if step.open}
+			<!-- the agent waits for it: open where it was asked, to be answered right here -->
+			<div class="my-1 ml-8">
+				<QuestionCard
+					questions={step.questions}
+					answers={step.answers}
+					open={!!onanswer}
+					delivery={step.delivery}
+					blocking={step.blocking}
+					onanswer={(answers) => onanswer?.(node.id, step.id, answers)}
+				/>
+			</div>
+		{:else}
+			<!-- answered, or gone on without: what was asked, and under it what was said -->
+			{@const shut = folded(key, true)}
+			<div class="group item min-h-8 pr-1">
+				<RowLabel
+					title={step.questions.map((question) => question.question).join(' ')}
+					fold={{ folded: shut, count: 0, toggle: () => fold(key, true) }}
+					wrap={shut ? false : 'clamp'}
+					class="py-1 pr-1 text-left leading-6"
+				>
+					{#snippet icon()}<span class="icon-[lucide--message-circle-question] size-3.5"
+						></span>{/snippet}
+				</RowLabel>
+			</div>
+			{#if !shut}
+				<div class="my-1 ml-8">
+					<QuestionCard
+						questions={step.questions}
+						answers={step.answers}
+						open={false}
+						onanswer={() => {}}
+					/>
+				</div>
+			{/if}
+		{/if}
 	{:else if step.kind === 'subagent'}
 		<div class="flex min-h-8 items-start gap-1 px-1 py-1 text-sm leading-6 text-muted">
 			<span class="grid size-6 shrink-0 place-items-center">
@@ -380,7 +425,7 @@
 		</RowLabel>
 	</div>
 	{#if !folded(key)}
-		<div class="mt-px pl-5">{@render work(node)}</div>
+		<div class="tree-indent mt-px">{@render work(node)}</div>
 	{/if}
 {/snippet}
 

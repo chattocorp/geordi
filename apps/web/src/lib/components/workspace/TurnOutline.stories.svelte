@@ -111,6 +111,39 @@
 			attention: 'decision',
 			replies: ['Merge it', 'Open a draft PR first'],
 			reply: 'All 888 tests pass.',
+			children: [
+				workspace(
+					'release',
+					'Release notes',
+					[
+						turn('17', {
+							message: 'Write the release note',
+							running: true,
+							steps: [
+								{ kind: 'text', text: 'Two ways to word it.' },
+								{
+									kind: 'question',
+									id: 'q1',
+									open: true,
+									answers: null,
+									questions: [
+										{
+											question: 'Which wording should the release note use?',
+											header: 'Wording',
+											multiSelect: false,
+											options: [
+												{ label: 'Outline tab', description: 'Name the tab' },
+												{ label: 'A tree of the work', description: 'Say what it is' }
+											]
+										}
+									]
+								}
+							]
+						})
+					],
+					{ status: 'running', asking: true, createdAt: '2026-12-02T10:17:00.000Z' }
+				)
+			],
 			steps: [
 				{ kind: 'text', text: 'Running the whole suite again, as it stopped last time.' },
 				tool('icon-[lucide--square-terminal]', ['pnpm test', true]),
@@ -129,8 +162,12 @@
 	]);
 	const onsay = fn(async () => {});
 	const onacknowledge = fn(async () => {});
+	const onanswer = fn(async () => {});
 </script>
 
-<Story name="Tree" args={{ node, onsay, onacknowledge, href: (id: string) => `#${id}` }} />
+<Story
+	name="Tree"
+	args={{ node, onsay, onacknowledge, onanswer, href: (id: string) => `#${id}` }}
+/>
 
 <Story name="Empty" args={{ node: workspace('new', 'New workspace', []) }} />

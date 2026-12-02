@@ -4,7 +4,12 @@
 	import { follow } from '#lib/live.svelte.ts';
 	import type { OutlineNode } from '#lib/server/views.ts';
 	import TurnOutline from './TurnOutline.svelte';
-	import { acknowledgeTurn, removeQueued, say } from '../../../routes/workspaces.remote';
+	import {
+		acknowledgeTurn,
+		answerQuestion,
+		removeQueued,
+		say
+	} from '../../../routes/workspaces.remote';
 
 	/** The workspace's work as an outline of its turns, followed while the tab is shown. */
 	let { workspaceId }: { workspaceId: string } = $props();
@@ -20,6 +25,8 @@
 		onsay={(workspaceId, text) => say({ workspaceId, text })}
 		onunqueue={(workspaceId, index, text) => removeQueued({ workspaceId, index, text })}
 		onacknowledge={(workspaceId, at) => acknowledgeTurn({ workspaceId, at })}
+		onanswer={(workspaceId, question, answers) =>
+			answerQuestion({ workspaceId, question, answers })}
 	/>
 {:else}
 	<Loading label="Loading the outline…" />

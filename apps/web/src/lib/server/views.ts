@@ -23,6 +23,7 @@ import {
 } from './workspaces.ts';
 import type { Turn } from './turns.ts';
 import type { TranscriptItem } from './workspace-projection.ts';
+import type { Question } from '@geordi/protocol';
 import { iconOf, titleOf, type TitlePart } from '@geordi/ui/tools';
 
 /**
@@ -334,6 +335,16 @@ export type OutlineStep =
 	| { kind: 'text'; text: string }
 	| { kind: 'tool'; title: TitlePart[]; icon: string; failed?: true; running?: true }
 	| { kind: 'subagent'; title: string; running?: true }
+	/** Something the agent asked: open while it waits for the answer, else with what was said. */
+	| {
+			kind: 'question';
+			id: string;
+			questions: Question[];
+			answers: string[] | null;
+			open: boolean;
+			blocking?: boolean;
+			delivery?: 'pending' | 'unconfirmed';
+	  }
 	| { kind: 'error'; error: string };
 
 /** A turn in the outline, with what its agent did and the workspaces it started in it. */
@@ -346,9 +357,31 @@ export type OutlineTurn = Omit<Turn, 'items'> & {
 };
 
 function stepsOf(items: TranscriptItem[], running: boolean, cwd?: string): OutlineStep[] {
+	// a question is shown as itself: the tool call that asked it would only say it again
+	const asked = new Set(
+		items.flatMap((item) =>
+			item.kind === 'question' ? item.questions.map((question) => question.question) : []
+		)
+	);
+	const asking = (item: Extract<TranscriptItem, { kind: 'tool' }>) =>
+		asked.size > 0 && (item.name === 'AskUserQuestion' || (!!item.title && asked.has(item.title)));
 	return items.flatMap((item): OutlineStep[] => {
 		if (item.kind === 'text') return [{ kind: 'text', text: item.text }];
 		if (item.kind === 'error') return [{ kind: 'error', error: item.error }];
+		if (item.kind === 'question') {
+			const { id, questions, answers, open, blocking, delivery } = item;
+			return [
+				{
+					kind: 'question',
+					id,
+					questions,
+					answers,
+					open,
+					...(blocking !== undefined && { blocking }),
+					...(delivery && { delivery })
+				}
+			];
+		}
 		if (item.kind === 'subagent')
 			return [
 				{
@@ -358,7 +391,7 @@ function stepsOf(items: TranscriptItem[], running: boolean, cwd?: string): Outli
 				}
 			];
 		// the call that gave the turn its line is the outline's own, not part of the work
-		if (item.kind === 'tool' && item.name.endsWith('summarize_turn')) return [];
+		if (item.kind === 'tool' && (item.name.endsWith('summarize_turn') || asking(item))) return [];
 		if (item.kind === 'tool')
 			return [
 				{
