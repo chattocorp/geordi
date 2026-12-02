@@ -760,6 +760,34 @@ describe('workspaces', () => {
 		expect(createWorkspaces(store, repos, dispatch).get(id).locked).toBe(false);
 	});
 
+	it('remembers which turns a person is done with, only ever further on, across a restart', () => {
+		vi.useFakeTimers({ now: new Date('2026-12-02T10:00:00.000Z') });
+		try {
+			const { workspaces, store, repos, dispatch, sent, create } = setup();
+			const id = create('One');
+			acknowledgePrompt(workspaces, sent.at(-1));
+			workspaces.record(id, { kind: 'turn.completed' });
+			vi.setSystemTime(new Date('2026-12-02T10:05:00.000Z'));
+			workspaces.send(id, 'Two');
+			const [first, second] = workspaces
+				.get(id)
+				.transcript.flatMap((item) => (item.kind === 'user' ? [item.at] : []));
+			workspaces.acknowledge(id, second, 'person');
+			workspaces.acknowledge(id, first, 'person');
+			expect(workspaces.get(id).acknowledgedAt).toBe(second);
+			expect(
+				store
+					.readStream(`workspace:${id}`)
+					.filter((event) => event.type === 'workspace.acknowledged')
+			).toHaveLength(1);
+			// never a time no turn began at: one to come would put away turns not yet done
+			expect(() => workspaces.acknowledge(id, '2099-01-01T00:00:00.000Z', 'person')).toThrow();
+			expect(createWorkspaces(store, repos, dispatch).get(id).acknowledgedAt).toBe(second);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('lets a waiting message be taken back', () => {
 		const { workspaces, sent, create } = setup();
 		const id = create('One');

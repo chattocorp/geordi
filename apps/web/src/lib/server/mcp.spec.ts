@@ -125,8 +125,8 @@ function setup() {
 	const rpc = rpcAs(caller);
 	const call = callAs(caller);
 	/** Calls a tool whose result is text to read. */
-	const read = async (name: string) =>
-		((await rpc('tools/call', { name, arguments: {} })).result as { content: { text: string }[] })
+	const read = async (name: string, args: unknown = {}) =>
+		((await rpc('tools/call', { name, arguments: args })).result as { content: { text: string }[] })
 			.content[0].text;
 	return {
 		store,
@@ -171,6 +171,50 @@ describe('setting the base', () => {
 		expect(await text({})).toMatch(/main branch/);
 		expect(workspaces.get(caller).base).toBeNull();
 		expect(await text({ branch: '--force' })).toMatch(/not a branch name/);
+	});
+});
+
+describe('summing up turns', () => {
+	it('notes what the turn did, and what it needs, for the outline', async () => {
+		const { workspaces, caller, call, read } = setup();
+		expect(
+			await read('summarize_turn', {
+				summary: 'Fixed the redirect\nand more',
+				attention: 'none'
+			})
+		).toMatch(/^Saved: “Fixed the redirect” \(none\)/);
+		await read('summarize_turn', {
+			summary: 'Opened a pull request',
+			attention: 'review',
+			replies: ['Merge it', 'Merge it', 'Wait']
+		});
+		expect(
+			workspaces
+				.get(caller)
+				.transcript.filter((item) => item.kind === 'summary')
+				.map((item) => item.kind === 'summary' && [item.summary, item.attention])
+		).toEqual([
+			['Fixed the redirect', 'none'],
+			['Opened a pull request', 'review']
+		]);
+		expect(workspaces.get(caller).transcript.at(-1)).toMatchObject({
+			replies: ['Merge it', 'Wait']
+		});
+		expect(
+			(
+				await call('summarize_turn', {
+					summary: 'x',
+					attention: 'decision',
+					replies: ['a', 'b', 'c', 'd']
+				})
+			).error
+		).toMatch(/replies/);
+		expect((await call('summarize_turn', { summary: 'x' })).error).toMatch(
+			/Missing parameter attention/
+		);
+		expect((await call('summarize_turn', { summary: 'x', attention: 'urgent' })).error).toMatch(
+			/attention/
+		);
 	});
 });
 
@@ -377,6 +421,7 @@ describe('the agent API as an MCP server', () => {
 		expect(tools.map((tool) => tool.name)).toEqual([
 			'start_agent',
 			'name_workspace',
+			'summarize_turn',
 			'set_base',
 			'wait_for_agent',
 			'list_agents',

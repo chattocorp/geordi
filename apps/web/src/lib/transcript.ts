@@ -114,6 +114,9 @@ export function toBlocks(transcript: TranscriptItem[] | SubagentItem['items']): 
 			continue;
 		}
 
+		// the outline's, not the conversation's
+		if (item.kind === 'summary') continue;
+
 		if (item.kind === 'turn') {
 			turnNumber++;
 			// the reply it ends, before anything said in passing since (a compaction)

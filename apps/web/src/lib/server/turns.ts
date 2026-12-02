@@ -1,5 +1,5 @@
 import type { TurnBlobs, TurnDiff } from '@geordi/protocol';
-import type { TranscriptItem } from './workspace-projection.ts';
+import type { Attention, TranscriptItem } from './workspace-projection.ts';
 
 type Asked = Extract<TranscriptItem, { kind: 'question' }>;
 
@@ -18,6 +18,18 @@ export type Turn = {
 	reply: string;
 	error: string | null;
 	questions?: Asked[];
+	/** What the agent said it did, in one line (`summarize_turn`), and what that needs. */
+	summary?: string;
+	attention?: Attention;
+	/** Quick replies the agent offered the person, each a message to send as it is. */
+	replies?: string[];
+	/**
+	 * What happened in the turn, in order (`whole` only): the agent's messages, tools and
+	 * errors, and what was said to it while it worked (steering it).
+	 */
+	items?: TranscriptItem[];
+	/** It is over (`whole` only): its end was recorded. */
+	ended?: true;
 };
 
 /** At most this many turns on a page… */
@@ -28,11 +40,19 @@ export const PAGE_CHARS = 40_000;
 export const MAX_TEXT = 16_000;
 
 /** A transcript as turns: each person's or agent's message begins one, and so does an agent's own. */
-export function turnsOf(transcript: TranscriptItem[]): Turn[] {
+export function turnsOf(
+	transcript: TranscriptItem[],
+	/** Whether a turn keeps its items too, and what was said while it ran: the outline's. */
+	{ whole = false }: { whole?: boolean } = {}
+): Turn[] {
 	const turns: Turn[] = [];
 	let current: Turn | null = null;
 	for (const item of transcript) {
-		if (item.kind === 'user') {
+		if (item.kind === 'user' && whole && current) {
+			// said to the agent before its turn was over (also before it said anything): it
+			// steers that turn, and is part of it
+			(current.items ??= []).push(item);
+		} else if (item.kind === 'user') {
 			const { text, at, from, senderName, images } = item;
 			current = {
 				at,
@@ -44,15 +64,56 @@ export function turnsOf(transcript: TranscriptItem[]): Turn[] {
 				error: null
 			};
 			turns.push(current);
-		} else if (item.kind === 'turn') current = null;
-		else if (item.kind === 'text' || item.kind === 'error' || item.kind === 'question') {
+		} else if (item.kind === 'turn') {
+			if (whole && current) {
+				if (item.startedAt) steered(current, item.startedAt);
+				current.ended = true;
+			}
+			current = null;
+		} else if (item.kind === 'summary') {
+			// said as the turn ended, perhaps just after: it is that turn's
+			const turn = current ?? turns.at(-1);
+			if (turn) {
+				const { summary, attention, replies } = item;
+				Object.assign(turn, { summary, attention, replies });
+				if (!replies) delete turn.replies;
+			}
+		} else if (
+			item.kind === 'text' ||
+			item.kind === 'error' ||
+			item.kind === 'question' ||
+			(whole && (item.kind === 'tool' || item.kind === 'subagent'))
+		) {
 			if (!current) turns.push((current = { at: item.at, message: null, reply: '', error: null }));
+			if (whole) (current.items ??= []).push(item);
 			if (item.kind === 'text') current.reply = item.text;
 			else if (item.kind === 'error') current.error = item.error;
-			else (current.questions ??= []).push(item);
+			else if (item.kind === 'question') (current.questions ??= []).push(item);
 		}
 	}
 	return turns;
+}
+
+/**
+ * A turn whose message came after it began (`startedAt`) was begun by the agent itself:
+ * the message steered it, and is part of it, not what began it. Made so, in place; a turn
+ * begun by its message is left as it is.
+ */
+export function steered(turn: Turn, startedAt: string) {
+	if (turn.message === null || turn.at <= startedAt) return;
+	const { message: text, at, from, senderName, images } = turn;
+	const said: TranscriptItem = {
+		kind: 'user',
+		text,
+		at,
+		...(from && { from }),
+		...(senderName && { senderName }),
+		...(images?.length && { images })
+	};
+	Object.assign(turn, { at: startedAt, message: null, items: [said, ...(turn.items ?? [])] });
+	delete turn.from;
+	delete turn.senderName;
+	delete turn.images;
 }
 
 function clip(turn: Turn): Turn {

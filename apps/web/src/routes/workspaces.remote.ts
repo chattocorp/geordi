@@ -139,6 +139,31 @@ export const say = command(
 	({ workspaceId, text, action }) => workspaces().send(workspaceId, text, null, [], action)
 );
 
+/**
+ * Says something to the workspace's agent from the outline, with images or without: sent
+ * at once to an agent that is done, waiting for the turn to end otherwise.
+ */
+export const reply = command(
+	v.pipe(
+		v.object({
+			workspaceId: v.string(),
+			text: v.pipe(v.string(), v.trim()),
+			images: v.pipe(v.array(v.pipe(v.string(), v.uuid())), v.maxLength(MAX_IMAGES))
+		}),
+		v.check(
+			(message) => !!message.text || message.images.length > 0,
+			'Write something or add an image first'
+		)
+	),
+	({ workspaceId, text, images }) => workspaces().send(workspaceId, text, null, images)
+);
+
+/** The person is done with a turn (and those before it): the outline puts it away. */
+export const acknowledgeTurn = command(
+	v.object({ workspaceId: v.string(), at: v.string() }),
+	({ workspaceId, at }) => workspaces().acknowledge(workspaceId, at, 'person')
+);
+
 export const restoreWorkspace = command(v.string(), async (id) => {
 	const domain = workspaces();
 	const workspace = domain.summary(id);

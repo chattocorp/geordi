@@ -51,6 +51,10 @@ export function instructionsFor(workspace: {
 		workspace.manuallyNamed || (parent && workspace.named)
 			? ''
 			: 'Once you know what the work is about, give this workspace a short name with the `name_workspace` tool of the `geordi` MCP server (a few words): the person has many workspaces, and finds this one by its name. Do that early, alongside your first steps, and again only if the work turns out to be about something else.',
+		'At the end of every turn, just before your final reply, say in one line what you did with the `summarize_turn` tool of the `geordi` MCP server, and whether it needs the person (a review, or a decision). When you ask the person to choose, offer the likely answers as its `replies`: they become buttons. The person reads the work as an outline of these lines. Your reply after it is about the work: never mention the summary.',
+		// the person reads the summary first: a reply to them carries the detail, briefly. An
+		// agent's parent reads its reply in full, and acts on it
+		parent ? '' : CONCISE,
 		'Your work is measured against a base, the same one the person sees your changes against: `$GEORDI_BASE_REF` names it as Git does (`origin/main`), and `$GEORDI_BASE_SHA` is the commit on it your work started from. Diff and review against those, never against a local branch that may have fallen behind.',
 		"This workspace has network ports of its own, which stay the same for as long as it lives: each port the repository's tasks name is in `$GEORDI_PORT_<NAME>`, and `$GEORDI_PORT` is the first of the spare ones, `$GEORDI_PORTS` says how many there are. When you start anything that listens on a port (a dev server, a database), prefer a spare one to a default like 3000 or 5173: other workspaces run the same project next to you. If a command can't be pointed at another port, say so and run it as it is.",
 		`The repository can tell Geordi how it wants to be treated (how the project is run, for one) in a \`${CONFIG_FILE}\` at its top level. Before creating or changing that file, call the \`geordi\` MCP server's \`configuration_reference\` tool; afterwards, \`check_configuration\`.`
@@ -79,6 +83,8 @@ const workflowNote = ({ step, steps, title, checks, auto }: WorkflowBrief) =>
 		? ' Geordi moves the workflow on by itself once the step’s checks pass, and sends you what failed when they don’t. Nobody is watching between the steps a person approves (the workflow’s human gates), so don’t ask questions: decide for yourself, take the sensible option, and say in your reply what you decided and why. Do only what the current step asks, and end your turn when it is done.'
 		: ' Do only what the current step asks: the person moves the workflow on to the next one.');
 
+const CONCISE =
+	'The person reads your one-line summary first, and opens your reply only for the detail. Don’t repeat the summary in it: lead with what they need to know or decide, then the detail, as short as it can be. Keep anything you say while you work to one line.';
 const ASKING =
 	'When you need a decision from the person before you can continue, use your blocking question tool and wait for their answer.';
 /** An agent that reports to another asks that one: the person may not be watching, and its parent waits for it. */

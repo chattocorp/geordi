@@ -11,7 +11,7 @@
 	import type { FileMatch } from '@geordi/protocol';
 	import type { Attachment } from 'svelte/attachments';
 	import type { HTMLFormAttributes, HTMLTextareaAttributes } from 'svelte/elements';
-	import Button from './Button.svelte';
+	import SuggestedReply from './SuggestedReply.svelte';
 	import { submitOnEnter } from './keys.ts';
 	import {
 		completionQuery,
@@ -419,38 +419,12 @@
 		{@render attachments?.()}
 		<div class="grid">
 			{#if offered}
-				<div
-					role="group"
-					aria-label="Suggested reply"
-					class="pointer-events-none relative z-1 col-start-1 row-start-1 mx-4 my-2 max-h-40 min-w-0 self-start overflow-y-auto overscroll-contain text-muted"
-				>
-					<span
-						role="button"
-						tabindex="0"
-						title="Send suggested reply"
-						class="pointer-events-auto wrap-anywhere whitespace-pre-wrap hover:text-ink"
-						onclick={() => takeSuggestion(offered, true)}
-						onkeydown={(event) => {
-							if (event.key === 'Enter' || event.key === ' ') {
-								event.preventDefault();
-								takeSuggestion(offered, true);
-							}
-						}}
-					>
-						{offered}
-					</span><span class="whitespace-nowrap">
-						&NoBreak;<span class="relative inline-block w-6 align-baseline" style="height: 1cap">
-							<Button
-								variant="ghost"
-								icon="icon-[lucide--pencil]"
-								label="Edit suggested reply"
-								size="sm"
-								class="pointer-events-auto absolute top-1/2 left-0 -translate-y-1/2 hover:bg-transparent!"
-								onclick={() => takeSuggestion(offered, false)}
-							/>
-						</span>
-					</span>
-				</div>
+				<SuggestedReply
+					text={offered}
+					class="mx-4 my-2"
+					onsend={() => takeSuggestion(offered, true)}
+					onedit={() => takeSuggestion(offered, false)}
+				/>
 			{/if}
 			{#if field}
 				<textarea {...field} {...textarea} {@attach focus}></textarea>

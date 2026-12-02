@@ -193,6 +193,41 @@ const tools = {
 		run: (agents: Agents, caller: string, input: { title: string }) =>
 			agents.name(caller, input.title)
 	},
+	summarize_turn: {
+		description:
+			'Say in one line what you did in this turn, for the person’s outline of the work: they read these lines first, and open your full reply only when one interests them. Call it once per turn, when the work is done and just before your final reply, which should be about the work: never mention the summary in it. When you end by asking the person to choose (between options you proposed, or whether to go on), that is a decision: offer the choices as replies.',
+		input: v.strictObject({
+			summary: v.pipe(
+				v.string(),
+				v.minLength(1),
+				v.maxLength(160),
+				v.description('One line, in the past tense, like a commit subject: what you did.')
+			),
+			attention: v.pipe(
+				v.picklist(['none', 'review', 'decision']),
+				v.description(
+					'What the turn needs from the person: nothing (none), a look at what you did (review), or an answer or choice before you can go on (decision).'
+				)
+			),
+			replies: v.pipe(
+				v.optional(
+					v.pipe(v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(60))), v.maxLength(3))
+				),
+				v.description(
+					'Up to three short answers the person may well give next, as they would say them ("Merge it", "Keep both tabs"). Each is shown as a button that sends it to you as it is. Offer them when you asked for a decision or proposed next steps; leave them out otherwise.'
+				)
+			)
+		}),
+		run: (
+			agents: Agents,
+			caller: string,
+			input: {
+				summary: string;
+				attention: 'none' | 'review' | 'decision';
+				replies?: string[];
+			}
+		) => agents.summarize(caller, input.summary, input.attention, input.replies)
+	},
 	set_base: {
 		description:
 			"Say which branch your work is compared with (what your workspace's changes are shown against). It is the branch your worktree started from. Call this after you move your branch onto another one (such as with git rebase --onto), and only then: it does not move your branch. Omit branch to compare with the repository's main branch. Once your branch has a pull request, its target branch is used instead.",
@@ -528,7 +563,8 @@ const workspaceTools = new Set([
 	'stop_task',
 	'answer_question',
 	'forward_question',
-	'name_workspace'
+	'name_workspace',
+	'summarize_turn'
 ]);
 const available = (kind: CallerKind, name: string) =>
 	kind === 'repository' || !workspaceTools.has(name);

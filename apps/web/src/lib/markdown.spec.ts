@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changedFileIn, renderMarkdown, worktreePath } from './markdown.ts';
+import { changedFileIn, mediaIn, renderMarkdown, worktreePath } from './markdown.ts';
 
 describe('worktreePath', () => {
 	const root = '/work/tree';
@@ -262,5 +262,23 @@ describe('runnable code blocks', () => {
 		'> ~~~sh\n> pwd\n\nOutside'
 	])('waits for a closing fence in %j', (source) => {
 		expect(renderMarkdown(source, options)).not.toContain('data-run');
+	});
+});
+
+describe('mediaIn', () => {
+	it('finds the pictures and sounds a text shows where the agent works, once each, not in code', () => {
+		const text = [
+			'Here: ![The sidebar](.context/sidebar.png) and ![](assets/jump.wav)',
+			'![again](.context/sidebar.png) ![remote](https://example.com/x.png)',
+			'```',
+			'![in code](.context/code.png)',
+			'```',
+			'![a space](.context/with%20space.png)'
+		].join('\n');
+		expect(mediaIn(text)).toEqual([
+			{ path: '.context/sidebar.png', alt: 'The sidebar', sound: false },
+			{ path: 'assets/jump.wav', alt: '', sound: true },
+			{ path: '.context/with space.png', alt: 'a space', sound: false }
+		]);
 	});
 });

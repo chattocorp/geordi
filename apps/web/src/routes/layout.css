@@ -600,6 +600,20 @@
 	background-color: light-dark(var(--frame), color-mix(in srgb, var(--frame) 75%, var(--pane)));
 }
 
+/*
+ * What is nested under a row of an outline: indented, with a faint guide running down from
+ * under the row's sign (the middle of its 24px cell, 4px in) beside the rows under it.
+ */
+@utility tree-indent {
+	@apply relative pl-5;
+	&::before {
+		content: '';
+		@apply pointer-events-none absolute inset-y-0 left-4 w-px;
+		/* a see-through tint of ink, like a hover's: as faint on every background */
+		background-color: var(--color-hover);
+	}
+}
+
 /* Mark the first and last rows of a group, or both edges on a wrapped group. */
 @utility grouped-rows {
 	& > * + * {

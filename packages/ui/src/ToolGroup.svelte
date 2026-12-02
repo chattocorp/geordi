@@ -4,6 +4,7 @@
 	import type { ToolEntry } from './tools.ts';
 	import type { ComponentProps, Snippet } from 'svelte';
 	import ToolCall from './ToolCall.svelte';
+	import ToolTiles from './ToolTiles.svelte';
 
 	type Props = Pick<ComponentProps<typeof ToolCall>, 'workspace' | 'PatchView'> & {
 		tools: ToolEntry[];
@@ -53,26 +54,22 @@
 		{:else}
 			<span class="sr-only">Tool calls</span>
 			<span class="flex flex-wrap items-center gap-y-1 pe-1.5">
-				{#each tools as tool (tool.id)}
-					{@const activity = activityOf(tool)}
-					{@const status = tool.isError ? 'failed' : activity}
-					{@const title = titleOf(tool, cwd)
-						.map((part) => part.text)
-						.join('')}
-					{@const label = title + (status ? ', ' + status : '')}
-					<span
-						role="img"
-						aria-label={label}
-						data-live={activity ? true : undefined}
-						class={[
-							'tool-tile relative -me-1.5 grid size-6 shrink-0 place-items-center rounded-control bg-pane motion-safe:transition-opacity motion-safe:starting:opacity-0',
-							activity && 'edge-live',
-							tool.isError ? 'text-danger hover:bg-hover' : 'hover:text-ink'
-						]}
-					>
-						<span class={['size-3.5 -translate-x-px', iconOf(tool)]}></span>
-					</span>
-				{/each}
+				<ToolTiles
+					tiles={tools.map((tool) => {
+						const activity = activityOf(tool);
+						const status = tool.isError ? 'failed' : activity;
+						const title = titleOf(tool, cwd)
+							.map((part) => part.text)
+							.join('');
+						return {
+							key: tool.id,
+							icon: iconOf(tool),
+							label: title + (status ? ', ' + status : ''),
+							failed: tool.isError,
+							live: !!activity
+						};
+					})}
+				/>
 				{#if cursor}<span class="inline-flex not-first:ms-3.5">{@render cursor()}</span>{/if}
 			</span>
 		{/if}
@@ -100,15 +97,3 @@
 	</div>
 </Disclosure>
 {#if open && cursor}{@render cursor()}{/if}
-
-<style>
-	.tool-tile {
-		--tile-outline: 1.5px;
-		box-shadow: inset 0 0 0 var(--tile-outline) color-mix(in srgb, currentColor 25%, transparent);
-	}
-
-	.tool-tile[data-live]::before {
-		inset: 0;
-		padding: var(--tile-outline);
-	}
-</style>
