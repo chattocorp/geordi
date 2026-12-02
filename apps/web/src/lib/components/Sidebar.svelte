@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { tick } from 'svelte';
+	import { watchScrollEdges } from '#lib/ui/scroll-edges.ts';
 	import type { WorkspaceStanding } from '@geordi/ui/actions';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import RepoPicker from '#lib/components/workspace/RepoPicker.svelte';
@@ -253,27 +254,6 @@
 						}
 					])
 		];
-	}
-
-	/** The two markers stay at the ends as groups expand, fold or move. */
-	function watchScrollEdges(list: HTMLElement) {
-		const top = list.firstElementChild!;
-		const bottom = list.lastElementChild!;
-		const observer = new IntersectionObserver(
-			(entries) => {
-				for (const entry of entries) {
-					list.classList.toggle(
-						entry.target === top ? 'more-above' : 'more-below',
-						!entry.isIntersecting
-					);
-				}
-			},
-			// a pixel's leeway: rows of fractional height can leave the end a hair out of reach
-			{ root: list, rootMargin: '1px' }
-		);
-		observer.observe(top);
-		observer.observe(bottom);
-		return () => observer.disconnect();
 	}
 
 	const settingsHint = hint('settings');

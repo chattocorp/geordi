@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { watchScrollEdges } from '#lib/ui/scroll-edges.ts';
 	import { resolve } from '$app/paths';
 	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import { Virtualizer, type VirtualizerHandle } from 'virtua/svelte';
@@ -89,8 +90,6 @@
 		following?: boolean;
 	} = $props();
 
-	let selectedQuestion = $state<{ id: string; done(): void }>();
-	const targetQuestion = $derived(questionTarget ?? selectedQuestion);
 	const pendingQuestions = $derived(
 		onanswer
 			? blocks.flatMap((block) =>
@@ -187,7 +186,23 @@
 		return blocks;
 	});
 	const rows = $derived(
-		messageRows(transcriptBlocks, childSenders, queue, queueSenders, queueImages, queueDetails)
+		messageRows(
+			transcriptBlocks,
+			childSenders,
+			queue,
+			queueSenders,
+			queueImages,
+			queueDetails
+		).filter((row) => {
+			if (!onanswer || row.kind !== 'block' || row.block.kind !== 'agent') return true;
+			const { parts, changes } = row.block;
+			// Keep the initial working indicator and any link to review a turn's changes.
+			return (
+				!parts.length ||
+				(changes && onopenturn) ||
+				parts.some((part) => part.kind !== 'question' || !part.open)
+			);
+		})
 	);
 	function isIncoming(row?: (typeof rows)[number]) {
 		return (
@@ -228,19 +243,6 @@
 		if (scroller) scroller.scrollTop = scroller.scrollHeight;
 		followLatest();
 	}
-
-	$effect(() => {
-		const target = targetQuestion;
-		if (!target || !list) return;
-		const index = blocks.findIndex(
-			(block) =>
-				block.kind === 'agent' &&
-				block.parts.some((part) => part.kind === 'question' && part.id === target.id)
-		);
-		if (index < 0) return;
-		following = false;
-		list.scrollToIndex(rowForBlock(index));
-	});
 
 	function scrolled(offset: number) {
 		if (!list) return;
@@ -412,6 +414,18 @@
 	</span>
 {/snippet}
 
+{#snippet question(part: Extract<Part, { kind: 'question' }>)}
+	<QuestionCard
+		onreveal={questionTarget?.id === part.id ? questionTarget.done : undefined}
+		questions={part.questions}
+		answers={part.answers}
+		open={part.open && !!onanswer}
+		delivery={part.delivery}
+		blocking={part.blocking}
+		onanswer={(answers) => onanswer?.(part.id, answers)}
+	/>
+{/snippet}
+
 {#snippet agentPart(
 	part: Part,
 	dimmed: boolean,
@@ -452,15 +466,9 @@
 			<PlanCard plan={part.plan} {pictures} />
 		{/key}
 	{:else if part.kind === 'question'}
-		<QuestionCard
-			onreveal={targetQuestion?.id === part.id ? targetQuestion.done : undefined}
-			questions={part.questions}
-			answers={part.answers}
-			open={part.open && !!onanswer}
-			delivery={part.delivery}
-			blocking={part.blocking}
-			onanswer={(answers) => onanswer?.(part.id, answers)}
-		/>
+		{#if !part.open || !onanswer}
+			{@render question(part)}
+		{/if}
 	{:else}
 		<Notice>{part.error}</Notice>
 	{/if}
@@ -655,37 +663,22 @@
 		/>
 	</div>
 {/if}
-{#if pendingQuestions.length}
-	<nav aria-label="Pending questions" class="mx-auto w-full max-w-5xl shrink-0 px-5 pb-2">
-		<div class="mx-1 rounded-card bg-sidebar px-3 py-2">
-			<p class="flex items-center gap-2 text-sm font-semibold text-ink">
-				<span
-					aria-hidden="true"
-					class="icon-[lucide--message-circle-question-mark] size-4 text-accent"
-				></span>
-				{pendingQuestions.length === 1 ? 'Pending question' : 'Pending questions'}
-			</p>
-			<ul aria-label="Open requests" class="max-h-24 overflow-y-auto">
-				{#each pendingQuestions as part (part.id)}
-					<li>
-						<button
-							type="button"
-							class="item w-full gap-2 px-2 py-1 text-left text-sm"
-							onclick={() =>
-								(selectedQuestion = { id: part.id, done: () => (selectedQuestion = undefined) })}
-						>
-							<span class="min-w-0 flex-1 truncate">{part.questions[0]?.question}</span>
-							<span
-								aria-hidden="true"
-								class="icon-[lucide--arrow-up-right] size-4 shrink-0 text-muted"
-							></span>
-						</button>
-					</li>
-				{/each}
-			</ul>
-		</div>
-	</nav>
-{/if}
 {#if backgroundRows.length}
 	<BackgroundTasks rows={backgroundRows} {onstoptask} {withComposer} />
+{/if}
+{#if pendingQuestions.length}
+	<section
+		aria-label="Pending questions"
+		class={[
+			'mx-auto flex min-h-0 w-full max-w-5xl flex-col overflow-y-auto overscroll-contain scroll-fade px-5 pt-1 pb-2 [&>form+form]:mt-2',
+			pendingQuestions.length > 1 ? 'max-h-2/3' : 'max-h-1/2'
+		]}
+		{@attach watchScrollEdges}
+	>
+		<div aria-hidden="true"></div>
+		{#each pendingQuestions as part (part.id)}
+			{@render question(part)}
+		{/each}
+		<div aria-hidden="true"></div>
+	</section>
 {/if}

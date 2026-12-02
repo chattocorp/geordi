@@ -358,12 +358,12 @@
 	play={async ({ canvas }) => {
 		const answer = await canvas.findByRole('button', { name: 'Answer' });
 		await expect(answer).toBeDisabled(); // nothing to say yet
-		// The virtual list pauses pointer input while it scrolls to the question or its answer.
+		// Submitting moves the question and its answer into the transcript.
 		const postgres = canvas.getByRole('button', { name: /Postgres/ });
 		await waitFor(() => userEvent.click(postgres));
 		await waitFor(() => userEvent.click(answer));
 		await waitFor(() => expect(canvas.queryByRole('button', { name: 'Answer' })).toBeNull());
-		await expect(canvas.getByText('Postgres')).toBeVisible();
+		await waitFor(() => expect(canvas.getByText('Postgres')).toBeVisible());
 	}}
 >
 	<div class="flex h-96 flex-col overflow-hidden card">
@@ -994,13 +994,7 @@
 	name="Open a question in earlier activity"
 	asChild
 	play={async ({ canvas }) => {
-		// A virtual row can stay hidden for measurement after its controls mount.
-		const conversation = canvas.getByRole('list', { name: '' });
-		conversation.style.visibility = 'hidden';
 		await userEvent.click(canvas.getByRole('button', { name: 'Open question' }));
-		await waitFor(() => expect(canvas.getByText('SQLite')).toBeInTheDocument());
-		await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-		conversation.style.removeProperty('visibility');
 		await waitFor(() => expect(canvas.getByRole('button', { name: /SQLite/ })).toHaveFocus());
 	}}
 >
@@ -1030,24 +1024,17 @@
 </Story>
 
 <Story
-	name="Questions above queued messages"
+	name="Questions above the composer"
 	asChild
 	play={async ({ canvas }) => {
-		const first = await canvas.findByRole('button', { name: asked[0].question });
-		await expect(
-			canvas.getByRole('button', { name: 'Which browser should we test?' })
-		).toBeVisible();
-		await userEvent.click(first);
-		const sqlite = await canvas.findByRole('button', { name: /SQLite/ });
-		await waitFor(() => expect(sqlite).toHaveFocus());
-		await waitFor(() => userEvent.click(sqlite));
+		const pending = within(await canvas.findByRole('region', { name: 'Pending questions' }));
+		const browser = pending.getByRole('textbox', { name: /Which browser/ });
+		await userEvent.type(browser, 'Firefox');
+		const sqlite = pending.getByRole('button', { name: /SQLite/ });
+		await userEvent.click(sqlite);
 		await userEvent.click(within(sqlite.closest('form')!).getByRole('button', { name: 'Answer' }));
-		await waitFor(() =>
-			expect(canvas.queryByRole('button', { name: asked[0].question })).toBeNull()
-		);
-		await expect(
-			canvas.getByRole('button', { name: 'Which browser should we test?' })
-		).toBeVisible();
+		await waitFor(() => expect(pending.queryByRole('button', { name: /SQLite/ })).toBeNull());
+		await expect(browser).toHaveValue('Firefox');
 	}}
 >
 	<div class="flex h-128 flex-col sheet overflow-hidden">
@@ -1180,5 +1167,121 @@
 >
 	<div class="flex h-48 max-w-3xl flex-col sheet overflow-hidden">
 		<MessageView agent="codex" running blocks={[{ kind: 'user', text: 'Check the changes.' }]} />
+	</div>
+</Story>
+
+<Story
+	name="Two open requests in a narrow pane"
+	asChild
+	play={async ({ canvas }) => {
+		const region = await canvas.findByRole('region', { name: 'Pending questions' });
+		const next = within(region).getByRole('button', { name: 'Next' });
+		const input = within(region).getByRole('textbox', { name: /industrial kit/ });
+		const secondAnswer = within(region).getByRole('button', { name: 'Answer' });
+		await expect(secondAnswer.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+			region.getBoundingClientRect().bottom
+		);
+		const body = next.closest('form')!.querySelector<HTMLElement>('.scroll-fade')!;
+		await waitFor(() => expect(body).toHaveClass('more-below'));
+		body.scrollTop = body.scrollHeight;
+		await waitFor(() => expect(body).toHaveClass('more-above'));
+		await waitFor(() => expect(body).not.toHaveClass('more-below'));
+		await userEvent.type(input, 'Driftborn first{Enter}');
+		const option = within(region).getByRole('button', { name: /Per variant/ });
+		await expect(option).toHaveFocus();
+		const box = option.getBoundingClientRect();
+		await expect(box.top).toBeGreaterThanOrEqual(body.getBoundingClientRect().top);
+		await expect(box.bottom).toBeLessThanOrEqual(body.getBoundingClientRect().bottom + 1);
+		await expect(canvas.getAllByRole('listitem')).toHaveLength(2);
+	}}
+>
+	<div class="mx-auto flex h-176 max-w-sm flex-col sheet overflow-hidden">
+		<MessageView
+			agent="claude"
+			running
+			withComposer
+			onanswer={(id, given) => {
+				if (id === 'ships') answers = given;
+				else browserAnswers = given;
+			}}
+			blocks={[
+				{ kind: 'user', text: 'Add industrial details to the enemy ships.' },
+				{
+					kind: 'agent',
+					parts: [
+						{
+							kind: 'text',
+							text: 'I can reuse the existing kit. Which ships should I start with?'
+						},
+						{
+							kind: 'question',
+							id: 'ships',
+							open: !answers,
+							answers,
+							questions: [
+								{
+									header: 'Factions',
+									question: 'Which enemies should get the industrial kit first?',
+									multiSelect: false,
+									options: [
+										{
+											label: 'Driftborn first (Recommended)',
+											description:
+												'Start with the ships whose hulls already use human industrial hardware. Keep the existing look for the other factions.'
+										},
+										{
+											label: 'Everyone, same kit',
+											description:
+												'Use the same pipes, tanks and junction boxes on every enemy ship, painted in each faction’s palette.'
+										},
+										{
+											label: 'One prototype',
+											description: 'Try the kit on a single ship before we choose a faction.'
+										}
+									]
+								},
+								{
+									header: 'Approach',
+									question: 'How should the pieces be attached to each hull?',
+									multiSelect: false,
+									options: [
+										{
+											label: 'Per variant',
+											description:
+												'Place details around the guns, decks and other equipment on each hull variant.'
+										},
+										{
+											label: 'Per piece',
+											description: 'Share the details across variants that use the same hull piece.'
+										}
+									]
+								}
+							]
+						}
+					]
+				},
+				{
+					kind: 'agent',
+					parts: [
+						{
+							kind: 'question',
+							id: 'preview',
+							questions: [
+								{ question: 'Which ship should I preview?', options: [], multiSelect: false }
+							],
+							open: !browserAnswers,
+							answers: browserAnswers
+						}
+					]
+				}
+			]}
+		/>
+		<div class="px-5 pb-5">
+			<ReplyComposer
+				running
+				form={{ onsubmit: (event) => event.preventDefault() }}
+				onstop={() => {}}
+			/>
+		</div>
 	</div>
 </Story>
