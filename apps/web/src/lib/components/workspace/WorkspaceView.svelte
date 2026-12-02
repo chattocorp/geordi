@@ -9,6 +9,7 @@
 </script>
 
 <script lang="ts">
+	import TokenUsage from '#lib/components/TokenUsage.svelte';
 	import { restoreDiff, type Area, type Arrangement } from './diff-tabs.ts';
 	import { archiveAndNavigate } from './afar.svelte.ts';
 	import { goto, invalidateAll, pushState, replaceState } from '$app/navigation';
@@ -1292,6 +1293,10 @@
 
 <!-- what can be done with a window, beside its tabs -->
 {#snippet tools(tab: string)}
+	{@const conversation = tab === CHAT ? workspace : aideOf(tab)}
+	{#if conversation?.tokenUsage && (tab !== CHAT || workspace.aides.length || workspace.workspaceTokenUsage?.totalTokens !== conversation.tokenUsage.totalTokens)}
+		<TokenUsage usage={conversation.tokenUsage} label="Conversation tokens" />
+	{/if}
 	<WindowTools tools={windowTools.get(tab) ?? []} wrap={wrapLines} />
 {/snippet}
 
@@ -1551,6 +1556,12 @@
 							{workspace.worktree.branch}
 						</span>
 					</span>
+				{/if}
+				{#if workspace.workspaceTokenUsage}
+					<TokenUsage
+						usage={workspace.workspaceTokenUsage}
+						label={workspace.worktreeId === id ? 'Workspace tokens' : 'Conversation tokens'}
+					/>
 				{/if}
 			</div>
 		</div>

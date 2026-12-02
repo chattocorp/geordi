@@ -10,7 +10,8 @@
 			title: 'Simplify the workspace sidebar',
 			repoId: 'geordi',
 			repository: 'Geordi',
-			archivedAt: '2026-11-18T12:00:00Z'
+			archivedAt: '2026-11-18T12:00:00Z',
+			tokenUsage: { totalTokens: 128000, inputTokens: 124000, outputTokens: 4000 }
 		},
 		{
 			id: 'release',
@@ -22,7 +23,16 @@
 	];
 </script>
 
-<Story name="Archived workspaces" args={{ entries }} />
+<Story
+	name="Archived workspaces"
+	args={{ entries }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(
+			canvas.getByTitle('Tokens · 128,000 tokens · 124,000 input · 4,000 output')
+		).toHaveTextContent('124k in · 4k out');
+	}}
+/>
 <Story
 	name="Archive by day"
 	args={{

@@ -202,6 +202,38 @@ describe('workspaces', () => {
 		]);
 	});
 
+	it('totals reported tokens by conversation and worktree across archive and replay', () => {
+		const { workspaces, create, store, repos, dispatch } = setup();
+		const root = create('Build');
+		const aide = workspaces.agents.start(root, { worktree: 'shared', prompt: 'Review' }).id;
+		const separate = workspaces.agents.start(root, { worktree: 'own', prompt: 'Explore' }).id;
+		const usage = { totalTokens: 361, inputTokens: 8, outputTokens: 353 };
+		const review = { totalTokens: 120, inputTokens: 15, outputTokens: 5, cachedReadTokens: 100 };
+		const total = { totalTokens: 481, inputTokens: 23, outputTokens: 358, cachedReadTokens: 100 };
+
+		expect(workspaces.workspaceTokenUsage(root)).toBeUndefined();
+		workspaces.record(aide, { kind: 'turn.failed', error: 'Stopped', usage: review });
+		workspaces.record(separate, { kind: 'turn.completed', usage });
+		workspaces.record(root, { kind: 'turn.completed', usage });
+		workspaces.record(root, { kind: 'turn.completed', usage });
+		expect(workspaces.summary(root).tokenUsage).toEqual(usage);
+		expect(workspaces.workspaceTokenUsage(root)).toEqual(total);
+
+		workspaces.archive(aide);
+		expect(workspaces.workspaceTokenUsage(root)).toEqual(total);
+		workspaces.archive(root);
+		const replay = createWorkspaces(store, repos, dispatch);
+		expect(replay.archived()).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ id: root, tokenUsage: total }),
+				expect.objectContaining({ id: aide, tokenUsage: review })
+			])
+		);
+		replay.restore(root);
+		expect(replay.workspaceTokenUsage(root)).toEqual(total);
+		expect(replay.get(root).tokenUsage).toEqual(usage);
+	});
+
 	it('records when a turn began and what it used with its end, and keeps it across a restart', () => {
 		const { workspaces, create, store, repos, dispatch } = setup();
 		const id = create('Count');

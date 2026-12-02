@@ -42,3 +42,11 @@ export function describeUsage({ used, size, cost }: ContextUsage): string {
 /** The share of the context in use, from 0 to 1. */
 export const fullness = ({ used, size }: ContextUsage) =>
 	size > 0 ? Math.min(1, Math.max(0, used / size)) : 0;
+
+/** Add reported token counts without filling in missing optional counts. */
+export function addUsage(a: TurnUsage | undefined, b: TurnUsage): TurnUsage {
+	if (!a) return b;
+	const sum: TurnUsage = { ...a };
+	for (const key of Object.keys(b) as (keyof TurnUsage)[]) sum[key] = (a[key] ?? 0) + (b[key] ?? 0);
+	return sum;
+}

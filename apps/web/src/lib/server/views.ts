@@ -165,14 +165,12 @@ export const workspace = (id: string) => {
 			if (event.type === 'workspace.restored' && workspaces().worktreeOf(event.data.id) === id)
 				return true;
 			if (event.type === 'workspace.created' && event.data.worktreeId === id) return true;
-			if (event.type === 'workspace.purged')
-				return (
-					event.data.workspaces.some((gone) => gone.id === id || transcripts.has(gone.id)) ||
-					event.data.worktrees.some((worktree) => worktree.id === owner)
-				);
+			// An archived aide can still contribute to the workspace total.
+			if (event.type === 'workspace.purged') return true;
 			if (!event.stream.startsWith('workspace:') || !('id' in event.data)) return false;
 			const source = event.data.id;
 			if (source === id || transcripts.has(source)) return true;
+			if (tokenUsageSource(event) && workspaces().worktreeOf(source) === id) return true;
 			if (
 				event.type === 'workspace.questionForwarded' ||
 				event.type === 'workspace.answered' ||
@@ -224,6 +222,7 @@ export const workspace = (id: string) => {
 			}
 			return {
 				...workspace,
+				workspaceTokenUsage: workspaces().workspaceTokenUsage(id),
 				forwardedQuestions: workspaces().forwardedQuestions(id),
 				background: hub().background(id),
 				sessionModel: hub().sessionModel(id),
@@ -285,6 +284,15 @@ export const commands = (id: string) =>
 		also: (changed) => hub().followCommands((source) => source === id && changed())
 	}) satisfies View<unknown>;
 
+function tokenUsageSource(event: GeordiEvent) {
+	if (
+		event.type === 'workspace.output' &&
+		(event.data.event.kind === 'turn.completed' || event.data.event.kind === 'turn.failed') &&
+		event.data.event.usage
+	)
+		return event.data.id;
+}
+
 const archive = () => ({
 	read: () => {
 		const names = new Map(
@@ -299,15 +307,21 @@ const archive = () => ({
 				repository: names.get(entry.repoId) ?? entry.repoId
 			}));
 	},
-	affects: (event: GeordiEvent) =>
-		[
+	affects: (event: GeordiEvent) => {
+		const source = tokenUsageSource(event);
+		if (source) {
+			const owner = workspaces().worktreeOf(source);
+			return !!(owner && workspaces().brief(owner)?.archivedAt);
+		}
+		return [
 			'workspace.archived',
 			'workspace.restored',
 			'workspace.purged',
 			'workspace.titled',
 			'repo.registered',
 			'repo.removed'
-		].includes(event.type)
+		].includes(event.type);
+	}
 });
 export type ArchiveEntry = ReturnType<ReturnType<typeof archive>['read']>[number];
 
