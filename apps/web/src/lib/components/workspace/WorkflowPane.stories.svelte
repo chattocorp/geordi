@@ -60,6 +60,7 @@
 				{
 					title: 'Review',
 					prompt: 'Summarise what you changed, for review.',
+					message: 'Read the summary. Approve this step to go on, or reply to change it.',
 					checks: [{ builtin: 'approved' }]
 				},
 				steps[1]
