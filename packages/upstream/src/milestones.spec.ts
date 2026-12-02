@@ -71,4 +71,14 @@ describe('milestones', () => {
 		]);
 		expect(listed).toEqual([expect.objectContaining({ milestone: 'M1', state: 'all' })]);
 	});
+
+	it("reads the open milestones' items ahead, the soonest due first, at most ten", async () => {
+		const many = Array.from({ length: 12 }, (_, i) =>
+			milestone(String(i + 1), 'open', `2027-01-${String(i + 1).padStart(2, '0')}`)
+		);
+		const { warmMilestones, listed } = await withForge([...many, milestone('99', 'closed')]);
+		await warmMilestones('git@github.com:acme/widgets.git');
+		const read = listed.map((query) => (query as { milestone: string }).milestone);
+		expect(read).toEqual(many.slice(0, 10).map((m) => m.title));
+	});
 });

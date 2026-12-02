@@ -107,7 +107,19 @@ export function milestoneItems(remote: string, title: string): Promise<Milestone
 	});
 }
 
-/** Reads a repository's milestones ahead of anyone opening them. */
-export function warmMilestones(remote: string) {
-	void repositoryMilestones(remote).catch(() => {});
+/** How many open milestones' items are read ahead: the soonest due are the ones people open. */
+const AHEAD = 10;
+
+/**
+ * Reads a repository's milestones ahead of anyone opening them, and the issues and pull
+ * requests of the open ones, the soonest due first: one after another, not all at once.
+ */
+export async function warmMilestones(remote: string): Promise<void> {
+	try {
+		const open = (await repositoryMilestones(remote)).filter((each) => each.state === 'open');
+		for (const milestone of open.slice(0, AHEAD))
+			await milestoneItems(remote, milestone.title).catch(() => {});
+	} catch {
+		// read when someone opens them
+	}
 }

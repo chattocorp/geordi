@@ -29,7 +29,7 @@ import { createLimits } from './limits.ts';
 import { lazy } from './lazy.ts';
 import { createRepos } from './repos.ts';
 import { createRepositoryHomes } from './repository-home.ts';
-import { repositoryOverview, warmLists, warmThreads } from '@geordi/upstream';
+import { repositoryOverview, warmLists, warmMilestones, warmThreads } from '@geordi/upstream';
 import { createTerminals } from './terminals.ts';
 import { webUrl } from '../url.ts';
 import { createWatchers } from './watchers.ts';
@@ -477,6 +477,8 @@ export const repositoryHomes = lazy(() =>
 			const overview = await repositoryOverview(remote);
 			// and what the overview shows, so that each opens at once
 			warmThreads(remote, [...overview.needsYou, ...overview.openPulls, ...overview.newIssues]);
+			// and the open milestones' contents, where there are milestones
+			if (overview.milestones) void warmMilestones(remote);
 			return overview;
 		}
 	})

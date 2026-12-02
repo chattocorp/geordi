@@ -33,7 +33,7 @@ A repository has a home page that says what needs the person on its upstream for
 4. **Threads are read when opened**, and those the overview shows are read ahead with it, so that they open at once: kept ten minutes, read again for next time when older than 30 seconds. At most a hundred comments and reviews are read; the rest is on the forge.
 5. **The forge asks upstream** (ADR-018); the daemon only says where `origin` points.
 6. **Group by why.** A list of the newest items says little; a reason per row says what to do next.
-7. **Milestones are read whole.** A repository's milestones are read with the overview (which is how the tab knows to show itself) and kept like everything else; a milestone's issues and pull requests are read whole when it is opened (at most a thousand), so that both its open and closed ones can be filtered at once. A milestone is found by its id in the URL and listed by its title, which is how the forge filters.
+7. **Milestones are read whole.** A repository's milestones are read with the overview (which is how the tab knows to show itself) and kept like everything else; a milestone's issues and pull requests are read whole (at most a thousand), so that both its open and closed ones can be filtered at once: ahead, with the overview, for the ten open milestones due soonest (one after another), and otherwise when it is opened. A milestone is found by its id in the URL and listed by its title, which is how the forge filters.
 8. **No README.** A repository's README describes it to strangers; on its home page here it only distracted from what needs doing.
 
 ## History
