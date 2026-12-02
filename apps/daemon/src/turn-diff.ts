@@ -150,7 +150,8 @@ export function startTurnDiff(worktree: Worktree, sessionDir: string, workspaceI
 					...(file.from && { oldPath: file.from }),
 					...(file.added === null
 						? { fileType: 'binary' }
-						: { added: file.added, removed: file.removed ?? 0, blobs: file.blobs })
+						: { added: file.added, removed: file.removed ?? 0 }),
+					...(file.blobs && { blobs: file.blobs })
 				}));
 				const added = changes.reduce((total, file) => total + (file.added ?? 0), 0);
 				const removed = changes.reduce((total, file) => total + (file.removed ?? 0), 0);

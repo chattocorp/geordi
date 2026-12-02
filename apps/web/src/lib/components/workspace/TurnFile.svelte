@@ -1,5 +1,6 @@
 <script lang="ts">
 	import DiffView from '@geordi/ui/DiffView.svelte';
+	import FileView from './FileView.svelte';
 	import { describeChange, type PatchFile } from '#lib/patch.ts';
 	import type { TurnText } from '@geordi/protocol';
 
@@ -29,8 +30,15 @@
 </script>
 
 <div {@attach observe}>
-	{#if versions}
-		<DiffView path={file.path} {...versions} />
+	{#if versions && (typeof versions.old === 'object' || typeof versions.new === 'object')}
+		<!-- a picture or sound, before and after: as the file's own diff pane shows it -->
+		<FileView path={file.path} old={versions.old} current={versions.new} />
+	{:else if versions}
+		<DiffView
+			path={file.path}
+			old={typeof versions.old === 'string' ? versions.old : null}
+			new={typeof versions.new === 'string' ? versions.new : null}
+		/>
 	{:else if file.diff}
 		<DiffView path={file.path} patch={file.diff} />
 	{:else}

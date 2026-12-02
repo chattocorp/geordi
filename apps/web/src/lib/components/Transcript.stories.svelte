@@ -206,6 +206,14 @@
 			}
 		}
 	];
+
+	/** A picture a turn changed, in the daemon's form: a circle of one colour. */
+	const logo = (fill: string) => ({
+		mediaType: 'image/svg+xml' as const,
+		data: btoa(
+			`<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160"><circle cx="80" cy="80" r="64" fill="${fill}"/></svg>`
+		)
+	});
 </script>
 
 <script lang="ts">
@@ -483,6 +491,35 @@
 					''
 				) +
 				'-export const sections = 24;\n+export const sections = 25;\n'
+		}}
+	/>
+</Story>
+
+<!-- A picture the turn changed: both versions, as the file's own diff pane shows them. -->
+<Story
+	name="Turn picture"
+	loaders={[loadDiffParser]}
+	asChild
+	play={async ({ canvas }) => {
+		await expect(await canvas.findByText('Before')).toBeVisible();
+		await expect(canvas.getByText('After')).toBeVisible();
+		await expect(canvas.getAllByRole('img', { name: 'logo.svg' })).toHaveLength(2);
+	}}
+>
+	<PatchView
+		collapsible
+		load={async () => ({ old: logo('#9ca3af'), new: logo('#d4a72c') })}
+		diff={{
+			added: 0,
+			removed: 0,
+			files: [
+				{
+					operation: 'modify',
+					path: 'logo.svg',
+					fileType: 'binary',
+					blobs: { old: 'abc1234', new: 'def5678' }
+				}
+			]
 		}}
 	/>
 </Story>

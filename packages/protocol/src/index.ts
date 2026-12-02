@@ -17,7 +17,7 @@ import type { Sound } from './sounds.ts';
  * The daemon connects to the forge over a WebSocket; each frame is one JSON message.
  * Both sides authenticate before anything else is exchanged (see `./auth.ts`). See ADR-002.
  */
-export const PROTOCOL_VERSION = 46;
+export const PROTOCOL_VERSION = 47;
 /** A first search can include a cold scan of a large checkout. */
 export const FILE_SEARCH_TIMEOUT_MS = 120_000;
 
@@ -969,9 +969,10 @@ export type Compaction = {
 	tokensAfter?: number;
 };
 
-/** The net worktree diff for a turn, with repository-relative paths. */
-export type TurnText = { old: string | null; new: string | null };
+/** Both versions of a file a turn changed, as the viewer shows them. */
+export type TurnText = { old: FileContent | null; new: FileContent | null };
 export type TurnBlobs = { old: string | null; new: string | null };
+/** The net worktree diff for a turn, with repository-relative paths. */
 export type TurnDiff = Omit<ToolDiff, 'files'> & {
 	added: number;
 	removed: number;
