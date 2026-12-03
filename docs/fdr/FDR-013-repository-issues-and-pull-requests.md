@@ -10,6 +10,7 @@ A repository has a home page that says what needs the person on its upstream for
 ## Behavior
 
 - Select a repository's name in the sidebar to open its home page. Its sign (a chevron on hover) still folds its workspaces.
+- Repository pages, issues, pull requests and milestones show their title at the top of the content pane. On wider screens, the app bar also shows the title.
 - The page has three tabs: Overview, Pull requests and Issues (`?tab=pulls`, `?tab=issues`). A link beside them opens the repository upstream.
 - **Overview**, grouped by why, not by date:
   - **Needs you:** pull requests whose review is asked of you; your own that were sent back, fail their checks, conflict with their base, or are ready to merge; issues assigned to you. Each row says why. When there is nothing, one quiet line says so.
