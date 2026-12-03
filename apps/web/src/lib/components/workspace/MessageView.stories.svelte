@@ -1100,6 +1100,7 @@
 	play={async ({ canvas }) => {
 		const cursor = await canvas.findByRole('img', { name: 'Agent working' });
 		const lastTool = canvas.getByText('Running a command');
+		await expect(lastTool.closest('summary')).not.toHaveTextContent('pnpm check');
 		await expect(
 			cursor.getBoundingClientRect().left - lastTool.getBoundingClientRect().right
 		).toBeGreaterThanOrEqual(8);
@@ -1121,6 +1122,8 @@
 								id: input,
 								name: 'shell',
 								input,
+								toolKind: 'execute',
+								title: input,
 								output: 'OK',
 								isError: false,
 								at: ''

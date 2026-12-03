@@ -130,9 +130,9 @@
 			kind: 'tool' as const,
 			id: 'e',
 			name: 'exec_command',
-			input: '{"command":"ls -la","cwd":"/work"}',
+			input: '{"command":"ls -la","cwd":"/work","description":"List files"}',
 			toolKind: 'read' as const,
-			title: 'List files',
+			title: 'ls -la',
 			output: null,
 			isError: false,
 			at
@@ -320,7 +320,9 @@
 				...described,
 				{
 					...tools[3],
-					title: 'Run the browser checks for the transcript and workspace views'
+					input:
+						'{"command":"pnpm build","description":"Run the browser checks for the transcript and workspace views"}',
+					title: 'pnpm build'
 				}
 			]}
 		/>
@@ -409,7 +411,10 @@
 		await expect(liveGroup.closest('summary')).toHaveAccessibleName(
 			'Tool calls List files running'
 		);
-		await expect(single.closest('summary')).toHaveAccessibleName('Tool calls pnpm test Failed');
+		const singleSummary = single.closest('summary')!;
+		await expect(singleSummary).toHaveAccessibleName('Tool calls Ran a command Failed');
+		await userEvent.click(singleSummary);
+		await expect(within(singleSummary.closest('details')!).getByText('pnpm test')).toBeVisible();
 		await userEvent.click(group.closest('summary')!);
 		await userEvent.click(canvas.getAllByText('(40 - 59)')[0]);
 		await userEvent.click(canvas.getAllByRole('button', { name: 'src/changes.ts:40' })[0]);

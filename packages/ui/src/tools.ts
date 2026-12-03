@@ -6,6 +6,7 @@ import type { ToolKind, ToolLocation, ToolInfo, ToolDiff } from '@geordi/protoco
 function kindFromName(name: string): ToolKind {
 	switch (name.toLowerCase()) {
 		case 'bash':
+		case 'powershell':
 		case 'shell':
 		case 'exec_command':
 			return 'execute';
@@ -40,15 +41,21 @@ export function toolSummary(input: string, cwd?: string): string {
 	return relativeTo(cwd, pick(input));
 }
 
-function pick(input: string): string {
+function inputFields(input: string): Record<string, unknown> | undefined {
 	try {
-		const value = JSON.parse(input);
-		if (value && typeof value === 'object') {
-			for (const key of ['command', 'file_path', 'path', 'pattern', 'url', 'query', 'description'])
-				if (typeof value[key] === 'string') return value[key];
-		}
+		const value: unknown = JSON.parse(input);
+		if (value && typeof value === 'object' && !Array.isArray(value))
+			return value as Record<string, unknown>;
 	} catch {
-		// not JSON
+		// Older calls may have plain text input.
+	}
+}
+
+function pick(input: string): string {
+	const fields = inputFields(input);
+	for (const key of ['command', 'file_path', 'path', 'pattern', 'url', 'query', 'description']) {
+		const field = fields?.[key];
+		if (typeof field === 'string') return field;
 	}
 	return unwrapShell(input.split('\n')[0]);
 }
@@ -138,11 +145,21 @@ const ACTIVITY_LABELS: Record<
 	other: { active: 'Using a tool', done: 'Used a tool', counts: ['tool call', 'tool calls'] }
 };
 
-/** The agent's title for a collapsed tool group, or a short label based on the kind. */
+/** Use a shell call's separate description because its ACP title can be the command itself. */
 export function summaryTitleOf(tool: ToolEntry, active: boolean, cwd?: string): TitlePart[] {
-	const title = tool.title?.trim();
-	if (title) return titleOf({ ...tool, title }, cwd);
-	const labels = ACTIVITY_LABELS[kindOf(tool)];
+	const kind = kindOf(tool);
+	const fields = inputFields(tool.input);
+	const command = typeof fields?.command === 'string' ? unwrapShell(fields.command.trim()) : '';
+	if (kind === 'execute' || kindFromName(tool.name) === 'execute' || command) {
+		const value = fields?.description ?? fields?.command_description;
+		const description = typeof value === 'string' ? value.trim() : '';
+		if (description && (!command || !description.includes(command)))
+			return [{ text: relativeTo(cwd, description), code: false }];
+	} else {
+		const title = tool.title?.trim();
+		if (title) return titleOf({ ...tool, title }, cwd);
+	}
+	const labels = ACTIVITY_LABELS[kind === 'other' && command ? 'execute' : kind];
 	return [{ text: active ? labels.active : labels.done, code: false }];
 }
 

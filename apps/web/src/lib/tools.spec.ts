@@ -4,6 +4,7 @@ import {
 	filesOf,
 	iconOf,
 	sortOf,
+	summaryTitleOf,
 	titleOf,
 	toolIcon,
 	toolSummary
@@ -29,6 +30,45 @@ describe('toolIcon', () => {
 	it('maps known tools and falls back to a wrench', () => {
 		expect(toolIcon('Bash')).toBe('icon-[lucide--terminal]');
 		expect(toolIcon('mystery')).toBe('icon-[lucide--wrench]');
+	});
+});
+
+describe('summaryTitleOf', () => {
+	const shell = {
+		id: 'shell',
+		name: 'exec_command',
+		title: 'cat README.md',
+		input: '{"command":"cat README.md"}',
+		output: null,
+		isError: false
+	};
+
+	it('uses a label for shell calls, including ones reported as reads', () => {
+		expect(summaryTitleOf(shell, true)).toEqual([{ text: 'Running a command', code: false }]);
+		expect(summaryTitleOf({ ...shell, toolKind: 'read' }, false)).toEqual([
+			{ text: 'Read files', code: false }
+		]);
+	});
+
+	it('uses a separate description when it does not repeat the command', () => {
+		expect(
+			summaryTitleOf(
+				{
+					...shell,
+					input: '{"command":"cat README.md","command_description":"Read the project overview"}'
+				},
+				true
+			)
+		).toEqual([{ text: 'Read the project overview', code: false }]);
+		expect(
+			summaryTitleOf(
+				{
+					...shell,
+					input: '{"command":"cat README.md","description":"Run cat README.md"}'
+				},
+				false
+			)
+		).toEqual([{ text: 'Ran a command', code: false }]);
 	});
 });
 
