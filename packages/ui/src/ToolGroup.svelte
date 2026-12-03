@@ -78,10 +78,9 @@
 		{/if}
 	{/snippet}
 
-	<div class="divide-y divide-line/70 overflow-hidden card">
+	<div class="pl-7">
 		{#each tools as tool (tool.id)}
 			<div
-				class="pl-7"
 				{@attach reveal?.id === tool.id
 					? (node) => {
 							const details = node.closest('details');
