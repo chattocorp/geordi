@@ -1,6 +1,12 @@
 <script lang="ts">
 	import Keys from '@geordi/ui/Keys.svelte';
-	import { contextMenus, type MenuItem, type MenuTone, type OpenMenu } from './menu.svelte.ts';
+	import {
+		contextMenus,
+		type MenuEntry,
+		type MenuItem,
+		type MenuTone,
+		type OpenMenu
+	} from './menu.svelte.ts';
 
 	const tones: Record<MenuTone, string> = {
 		danger: 'text-danger focus:text-danger',
@@ -9,14 +15,13 @@
 		merged: 'text-merged focus:text-merged'
 	};
 
-	type Entry = Exclude<MenuItem, 'separator'>;
 	const menuClass = 'm-0 max-h-dvh min-w-48 overflow-auto card-float p-2 text-ink';
 	const submenuId = $props.id();
 
 	let popup: HTMLDivElement;
 	let subpopup: HTMLDivElement;
 	const open = $derived(contextMenus.open);
-	let submenu = $state<{ menu: OpenMenu; item: Entry; anchor: HTMLButtonElement } | null>(null);
+	let submenu = $state<{ menu: OpenMenu; item: MenuEntry; anchor: HTMLButtonElement } | null>(null);
 	const branch = $derived(open && submenu?.menu === open ? submenu : null);
 	let hoverTimer: ReturnType<typeof setTimeout> | undefined;
 	let focusSubmenu = false;
@@ -62,7 +67,7 @@
 		submenu = null;
 	}
 
-	function showSubmenu(item: Entry, anchor: HTMLButtonElement, focus: boolean) {
+	function showSubmenu(item: MenuEntry, anchor: HTMLButtonElement, focus: boolean) {
 		cancelHover();
 		if (!open || !popup.matches(':popover-open')) return;
 		if (branch?.item === item) {
@@ -73,14 +78,14 @@
 		submenu = { menu: open, item, anchor };
 	}
 
-	function hover(item: Entry, event: PointerEvent & { currentTarget: HTMLButtonElement }) {
+	function hover(item: MenuEntry, event: PointerEvent & { currentTarget: HTMLButtonElement }) {
 		const anchor = event.currentTarget;
 		if (event.pointerType === 'touch' || anchor.disabled || branch?.item === item) return;
 		closeSubmenu();
 		if (item.children) hoverTimer = setTimeout(() => showSubmenu(item, anchor, false), 500);
 	}
 
-	function select(item: Entry, anchor: HTMLButtonElement) {
+	function select(item: MenuEntry, anchor: HTMLButtonElement) {
 		if (item.children) {
 			showSubmenu(item, anchor, true);
 			return;
@@ -161,6 +166,8 @@
 	{#each items as item, index (index)}
 		{#if item === 'separator'}
 			<hr class="my-1 border-line" />
+		{:else if 'note' in item}
+			<p class="max-w-72 px-2 py-1 text-sm text-muted">{item.note}</p>
 		{:else}
 			<button
 				type="button"

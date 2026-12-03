@@ -64,11 +64,7 @@
 					actions={action('archive', 'Archive', 'icon-[lucide--archive]')}
 					onaction={noop}
 				/>
-				<WorkspaceRow
-					title="Try a denser sidebar"
-					href="#g"
-					snoozed={{ label: 'Snoozed indefinitely' }}
-				/>
+				<WorkspaceRow title="Try a denser sidebar" href="#g" snoozed />
 				<WorkspaceRow title="Scratchpad" href="#h" locked />
 			</div>
 		</aside>

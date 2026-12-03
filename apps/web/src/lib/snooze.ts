@@ -28,22 +28,13 @@ export function snoozeDeadline(
 	return until.getTime();
 }
 
-const shortWakeTime = new Intl.DateTimeFormat(undefined, {
-	month: 'short',
-	day: 'numeric',
-	hour: 'numeric',
-	minute: '2-digit'
-});
 const fullWakeTime = new Intl.DateTimeFormat(undefined, {
 	dateStyle: 'medium',
 	timeStyle: 'short'
 });
 
-export function snoozeDisplay(until: SnoozedUntil | undefined) {
-	if (until == null) return undefined;
-	if (until === 'indefinitely') return { label: 'Snoozed indefinitely' };
-	return {
-		label: `Snoozed until ${fullWakeTime.format(until)}`,
-		time: shortWakeTime.format(until)
-	};
+export function snoozeLabel(until: Exclude<SnoozedUntil, null>) {
+	return until === 'indefinitely'
+		? 'Snoozed indefinitely'
+		: `Snoozed until ${fullWakeTime.format(until)}`;
 }

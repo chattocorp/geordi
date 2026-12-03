@@ -24,7 +24,7 @@
 		working = false,
 		busyOnly = false,
 		locked = false,
-		snoozed,
+		snoozed = false,
 		progress,
 		standing = null,
 		actions = [],
@@ -51,8 +51,8 @@
 		busyOnly?: boolean;
 		/** Whether a person locked it against archiving (FDR-015): shown in the status slot while it has no other status. */
 		locked?: boolean;
-		/** A status label and, for timed snoozes, the compact wake time shown in the row. */
-		snoozed?: { label: string; time?: string };
+		/** Show the moon status and a quieter title for a snoozed workspace. */
+		snoozed?: boolean;
 		progress?: ActivityId;
 		standing?: WorkspaceStanding | null;
 		actions?: WorkspaceAction[];
@@ -140,7 +140,7 @@
 		data-row-actions
 		class={[
 			'h-6 min-w-6 self-start',
-			snoozed ? 'flex items-center gap-1' : 'grid shrink-0 place-items-center',
+			snoozed ? 'flex shrink-0 items-center gap-1' : 'grid shrink-0 place-items-center',
 			size === 'sm' ? 'mt-0.5' : 'mt-1'
 		]}
 	>
@@ -177,14 +177,9 @@
 			</StatusIcon>
 		{/if}
 		{#if snoozed}
-			<span class="flex min-w-0 items-center text-faint" title={snoozed.label}>
-				{#if snoozed.time}
-					<span class="truncate tabular-nums" aria-hidden="true">{snoozed.time}</span>
-				{/if}
-				<StatusIcon tone="faint" label={snoozed.label}>
-					<span class="icon-[lucide--moon] size-4"></span>
-				</StatusIcon>
-			</span>
+			<StatusIcon tone="faint" label="Snoozed">
+				<span class="icon-[lucide--moon] size-4"></span>
+			</StatusIcon>
 		{/if}
 	</span>
 </div>

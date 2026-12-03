@@ -24,7 +24,7 @@
 	import { groupKey, sidebarRows } from '#lib/family.ts';
 	import { hint } from '@geordi/ui/keys';
 	import { unread } from '#lib/notifications.svelte.ts';
-	import { snoozeDeadline, snoozeDisplay, snoozeOptions } from '#lib/snooze.ts';
+	import { snoozeDeadline, snoozeLabel, snoozeOptions } from '#lib/snooze.ts';
 	import type { Navigation } from '#lib/server/views.ts';
 	import { contextMenu, type MenuItem, type MenuTone } from '#lib/ui/menu.svelte.ts';
 	import { foreground } from '#lib/foreground.svelte.ts';
@@ -118,6 +118,9 @@
 		// the menu has these already, below
 		const next = workspace.actions.filter(({ id }) => id !== 'continue' && id !== 'archive');
 		return [
+			...(workspace.snoozedUntil == null
+				? []
+				: [{ note: snoozeLabel(workspace.snoozedUntil) }, 'separator' as const]),
 			...next.map((action) => ({
 				label: action.label,
 				icon: action.icon,
@@ -422,7 +425,7 @@
 			working={workspace.working || (isFolded && busy)}
 			busyOnly={workspace.delegated}
 			locked={workspace.locked}
-			snoozed={snoozeDisplay(workspace.snoozedUntil)}
+			snoozed={workspace.snoozedUntil != null}
 			progress={pendingPullAction.get(workspace.id) ??
 				(workspace.actions.some((action) => pullActionPending(workspace.id, action))
 					? 'merge-pull'

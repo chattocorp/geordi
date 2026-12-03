@@ -381,17 +381,26 @@
 			expect(canvas.getByText('Scale live views and the event log')).toBeVisible()
 		);
 		await expect(canvas.queryByText('Review the daemon')).toBeNull();
+		await expect(canvas.queryByText(/^Snoozed until/)).toBeNull();
+		await fireEvent.contextMenu(
+			canvas.getByRole('link', { name: 'Scale live views and the event log' })
+		);
+		await expect(await canvas.findByText(/^Snoozed until/)).toBeVisible();
+		await expect(canvas.getByRole('menuitem', { name: 'Unsnooze' })).toBeVisible();
 	}}
 >
 	{@render frame(
 		{
 			...nav,
 			workspaces: nav.workspaces.map((w) =>
-				w.id === 'working' || w.id === 'aide' ? { ...w, snoozedUntil: 'indefinitely' } : w
+				w.id === 'working' || w.id === 'aide'
+					? { ...w, snoozedUntil: new Date(2026, 11, 7, 9).getTime() }
+					: w
 			)
 		},
 		'/workspaces/working'
 	)}
+	<ContextMenu />
 </Story>
 
 <Story

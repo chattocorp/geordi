@@ -132,38 +132,20 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const title = canvas.getByText('Explore a more compact sidebar');
-		const wakeTime = canvas.getByText('Dec 7, 9:00 AM');
-		const moon = canvas.getByRole('img', { name: 'Snoozed until Dec 7, 2026, 9:00 AM' });
-		await expect(wakeTime).toBeVisible();
-		await expect(getComputedStyle(wakeTime).fontSize).toBe(getComputedStyle(title).fontSize);
-		await expect(getComputedStyle(wakeTime).color).toBe(getComputedStyle(title).color);
+		const moon = within(title.closest('.item')!).getByRole('img', { name: 'Snoozed' });
+		await expect(moon).toBeVisible();
 		await expect(getComputedStyle(moon).color).toBe(getComputedStyle(title).color);
-		await expect(wakeTime.getBoundingClientRect().right).toBeLessThanOrEqual(
+		await expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(
 			moon.getBoundingClientRect().left
 		);
 	}}
 >
 	<div class="w-64 space-y-px sheet-quiet p-2">
 		<WorkspaceRow title="Active" href="#active" />
-		<WorkspaceRow
-			title="Explore a more compact sidebar"
-			href="#monday"
-			snoozed={{ label: 'Snoozed until Dec 7, 2026, 9:00 AM', time: 'Dec 7, 9:00 AM' }}
-			working
-		/>
-		<WorkspaceRow title="Someday" href="#someday" snoozed={{ label: 'Snoozed indefinitely' }} />
-		<WorkspaceRow
-			title="Someday, unread"
-			href="#unread"
-			snoozed={{ label: 'Snoozed indefinitely' }}
-			unread
-		/>
-		<WorkspaceRow
-			title="Someday, on screen"
-			href="#current"
-			snoozed={{ label: 'Snoozed indefinitely' }}
-			current
-		/>
+		<WorkspaceRow title="Explore a more compact sidebar" href="#monday" snoozed working />
+		<WorkspaceRow title="Someday" href="#someday" snoozed />
+		<WorkspaceRow title="Someday, unread" href="#unread" snoozed unread />
+		<WorkspaceRow title="Someday, on screen" href="#current" snoozed current />
 	</div>
 </Story>
 

@@ -5,7 +5,7 @@
 	import type { RepositoryItem } from '@geordi/upstream';
 	import type { WorkspaceStanding } from '@geordi/ui/actions';
 	import RepositoryItemRow from './RepositoryItemRow.svelte';
-	import { snoozeDisplay, type SnoozedUntil } from '#lib/snooze.ts';
+	import type { SnoozedUntil } from '#lib/snooze.ts';
 	import type { RepositoryHome } from '#lib/server/repository-home.ts';
 
 	type Workspace = {
@@ -62,7 +62,7 @@
 						href={workspace.href}
 						working={workspace.working}
 						standing={workspace.standing}
-						snoozed={snoozeDisplay(workspace.snoozedUntil)}
+						snoozed={workspace.snoozedUntil != null}
 					/>
 				</li>
 			{/each}
