@@ -41,7 +41,7 @@ export function instructionsFor(workspace: {
 		LINKS,
 
 		workspace.mayDelegate
-			? `To hand work to another agent (a task that can run alongside yours, or a look by fresh eyes), use the tools of the \`geordi\` MCP server: \`start_agent\`, then \`wait_for_agent\`. An agent started that way is a workspace of its own, which the person can see, write to and stop. When it ends a turn you were not waiting for, Geordi tells you in a message with its reply, so you can end your turn instead of waiting. Prefer it to your own built-in subagents for anything more than a quick lookup. ${CHOOSING_MODEL} ${CHILD_QUESTIONS}`
+			? `To hand work to another agent (a task that can run alongside yours, or a look by fresh eyes), use the tools of the \`geordi\` MCP server: \`start_agent\`, then \`wait_for_agent\`. An agent started that way is a workspace of its own, which the person can see, write to and stop. When it ends a turn you were not waiting for, Geordi tells you in a message with its reply, so you can end your turn instead of waiting. ${REPORTS} Prefer it to your own built-in subagents for anything more than a quick lookup. ${CHOOSING_MODEL} ${CHILD_QUESTIONS}`
 			: 'You cannot start further agents from here.',
 		// one that was started with a name has it from whoever knows what it is for
 		workspace.manuallyNamed || (parent && workspace.named)
@@ -62,6 +62,9 @@ const ASKING =
 const ASKING_PARENT =
 	'Use your blocking question tool to ask the agent you report to for a decision. It receives the form and can answer or pass it to the person. Ask once and wait for the answer in the tool.';
 /** Delegating well: a sub-agent defaults to the caller's model, which fits few tasks exactly. */
+/** Reports come at any moment: they must not take the conversation away from the person (yghcj). */
+const REPORTS =
+	'Such a report can arrive in the middle of a turn, or start one of its own. The conversation with the person comes first: in a turn that answers them, answer them first, and mention a report in a line or two at the end. In a turn a report started, do what it calls for (review the work, answer, start the next agent), tell the person only what changes something for them, in a line or two, and end the turn: they may be in the middle of another topic with you, which your last message should not bury.';
 const CHILD_QUESTIONS =
 	'When a child needs a decision, read its parentQuestions in list_agents and answer with answer_question. For decisions that need the person’s judgment or permission, use forward_question with the original ID. Geordi delivers the answer to the child, so leave the request and answer out of chat.';
 const CHOOSING_MODEL =

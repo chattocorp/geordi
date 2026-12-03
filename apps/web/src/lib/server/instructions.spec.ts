@@ -37,8 +37,9 @@ describe('instructionsFor', () => {
 		const child = instructionsFor({ ...own, parent: { title: 'x' } });
 		expect(child).toContain('Use your blocking question tool to ask the agent');
 		expect(instructionsFor(own)).toContain('use your blocking question tool and wait');
-		// whoever starts agents learns to answer them
+		// whoever starts agents learns to answer them, and to keep their reports in their place
 		expect(instructionsFor(own)).toContain('use forward_question');
+		expect(instructionsFor(own)).toContain('The conversation with the person comes first');
 	});
 
 	it('says so when the directory is shared, and when there is no delegating', () => {
