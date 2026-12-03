@@ -20,8 +20,6 @@
 		highlighted = false,
 		unread = false,
 		asking = false,
-		review = false,
-		auto = false,
 		waiting = false,
 		working = false,
 		locked = false,
@@ -46,10 +44,6 @@
 		unread?: boolean;
 		/** Whether an agent waits for the person's answer; a path where it isn't this row's own (one folded under it). */
 		asking?: boolean | string;
-		/** Whether its workflow waits for the person's review (FDR-022); a path: where to look. */
-		review?: boolean | string;
-		/** Whether its workflow goes on by itself (auto mode): shown beside its status. */
-		auto?: boolean;
 		waiting?: boolean;
 		working?: boolean;
 		/** Whether a person locked it against archiving (FDR-015): shown in the status slot while it has no other status. */
@@ -135,15 +129,6 @@
 			class={parentHref && !fold && !waiting ? 'py-1 pl-0' : 'py-1'}
 		/>
 	</div>
-	{#if auto}
-		<span class="mt-1 shrink-0 self-start">
-			<StatusIcon label="Its workflow goes on by itself (auto mode)">
-				<!-- quiet, and slowly breathing: at work, but nothing to read -->
-				<span class="icon-[lucide--fast-forward] size-4 text-faint motion-safe:animate-pulse-slow"
-				></span>
-			</StatusIcon>
-		</span>
-	{/if}
 	<!-- A standing gives way to its action on hover or keyboard focus. -->
 	<span data-row-actions class="mt-1 grid h-6 min-w-6 shrink-0 place-items-center self-start">
 		{#if typeof asking === 'string' || (asking && href)}
@@ -151,20 +136,6 @@
 		{:else if asking}
 			<StatusIcon tone="accent" label="Waiting for your answer">
 				<span class="icon-[lucide--message-circle-question] size-4"></span>
-			</StatusIcon>
-		{:else if typeof review === 'string' || (review && href)}
-			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller resolves the workspace path -->
-			<a
-				href={typeof review === 'string' ? review : href}
-				aria-label="Review — {title}"
-				title="Its workflow waits for your review"
-				class="indicator-action tone-accent hover:bg-hover"
-			>
-				<span class="icon-[lucide--check] size-4 shrink-0"></span>Review
-			</a>
-		{:else if review}
-			<StatusIcon tone="accent" label="Waiting for your review">
-				<span class="icon-[lucide--check] size-4"></span>
 			</StatusIcon>
 		{:else if activity}
 			<WorkspaceActivity {activity} />

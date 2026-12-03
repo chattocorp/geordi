@@ -29,7 +29,6 @@ const unknown: WorktreeStanding = {
 	missing: false,
 	upstream: null,
 	upstreamProblem: null,
-	upstreamKnown: false,
 	version: 0,
 	checking: true
 };

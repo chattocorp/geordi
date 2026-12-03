@@ -53,10 +53,6 @@ export function createTerminals(
 	/** Called whenever a shell starts or ends, so viewers can show the terminals there are. */
 	const listeners = new Set<() => void>();
 	const changed = () => listeners.forEach((listener) => listener());
-	/** Hear of every command that ended in a terminal, with its status. */
-	const endings = new Set<(terminalId: string, status: number) => void>();
-	const announceEnd = (terminalId: string, status: number) =>
-		endings.forEach((listener) => listener(terminalId, status));
 
 	function get(id: string): Terminal {
 		let terminal = terminals.get(id);
@@ -232,16 +228,6 @@ export function createTerminals(
 			if (!terminal?.running) return;
 			terminal.ended = status;
 			changed();
-			announceEnd(terminalId, status);
-		},
-
-		/**
-		 * Calls `listener` whenever a terminal's command has ended, also when a reconnecting
-		 * daemon says one had. It may hear of the same ending twice. Returns a function that stops it.
-		 */
-		followEnds(listener: (terminalId: string, status: number) => void): () => void {
-			endings.add(listener);
-			return () => endings.delete(listener);
 		},
 
 		/** Calls `listener` whenever a shell starts or ends. Returns a function that stops it. */
@@ -288,13 +274,14 @@ export function createTerminals(
 		reconcile(running: string[], ended: Record<string, number> = {}) {
 			for (const [id, terminal] of terminals) if (!running.includes(id)) exit(terminal);
 			for (const id of running) {
+				// An older daemon can still have terminals from the removed workflow feature.
+				if (/:run-workflow\.\d+\.\d+$/.test(id)) continue;
 				const terminal = get(id);
 				terminal.running = true;
 				if (id in ended) terminal.ended = ended[id];
 				else delete terminal.ended;
 			}
 			changed();
-			for (const [id, status] of Object.entries(ended)) announceEnd(id, status);
 		}
 	};
 }

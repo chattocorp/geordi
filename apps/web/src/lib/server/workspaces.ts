@@ -44,7 +44,7 @@ import {
 	type TranscriptUpdate,
 	type Workspace
 } from './workspace-projection.ts';
-import { instructionsFor, type WorkflowBrief } from './instructions.ts';
+import { instructionsFor } from './instructions.ts';
 import type { createRepos } from './repos.ts';
 import { pageOf, turnBlobIndex, turnsOf } from './turns.ts';
 
@@ -116,14 +116,11 @@ export function createWorkspaces(
 	dispatch: Dispatch,
 	{
 		limits = { depth: 3, children: 5 },
-		secret = randomBytes(32).toString('base64url'),
-		workflow = () => null
+		secret = randomBytes(32).toString('base64url')
 	}: {
 		limits?: Limits;
 		/** Signs agent API tokens. Must be the same after a restart, or running agents lose access. */
 		secret?: string;
-		/** Where the workspace is in its workflow (FDR-022), for its agent to be told. */
-		workflow?: (id: string) => WorkflowBrief | null;
 	} = {}
 ) {
 	const access = createAgentAccess(store, repos.get);
@@ -416,8 +413,7 @@ export function createWorkspaces(
 				sharesWorktree: workspace.worktreeId !== workspace.id,
 				named: workspace.named,
 				manuallyNamed: workspace.manuallyNamed,
-				mayDelegate: depthOf(workspace) < limits.depth,
-				workflow: workflow(workspace.id)
+				mayDelegate: depthOf(workspace) < limits.depth
 			}),
 			...(attachments.length && { images: attachments }),
 			deliveryId,
@@ -1391,23 +1387,6 @@ export function createWorkspaces(
 				.map(summarise),
 
 		get: (id: string): Workspace => view(find(id)),
-
-		/**
-		 * When the workspace's last turn ended, and whether a person's message began it (not
-		 * an agent's, nor the agent itself, finishing something it ran in the background).
-		 */
-		lastTurn(id: string): { at: string; fromPerson: boolean } | null {
-			const transcript = transcriptOf(find(id));
-			const end = transcript.findLastIndex((item) => item.kind === 'turn');
-			if (end < 0) return null;
-			const start = transcript.findLastIndex((item, index) => index < end && item.kind === 'turn');
-			return {
-				at: transcript[end].at,
-				fromPerson: transcript
-					.slice(start + 1, end)
-					.some((item) => item.kind === 'user' && !item.from)
-			};
-		},
 
 		/** The workspaces whose agents started this one, directly or not: the nearest first. */
 		ancestors(id: string): WorkspaceSummary[] {

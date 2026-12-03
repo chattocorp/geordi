@@ -231,35 +231,6 @@
 </Story>
 
 <Story
-	name="Workflow in auto mode"
-	asChild
-	play={async ({ canvasElement }) => {
-		// its workflow goes on by itself: said beside its status
-		await expect(
-			within(canvasElement).getByRole('img', { name: /goes on by itself/ })
-		).toBeVisible();
-	}}
->
-	<div class="w-80 sheet-quiet p-2">
-		<WorkspaceRow title="Fix the login redirect" href="/workspaces/login" working auto />
-	</div>
-</Story>
-
-<Story
-	name="Workflow waiting for a review"
-	asChild
-	play={async ({ canvasElement }) => {
-		// a review the person is needed for: right there, as a question is
-		const link = within(canvasElement).getByRole('link', { name: /^Review/ });
-		await expect(link).toHaveAttribute('href', '/workspaces/login');
-	}}
->
-	<div class="w-80 sheet-quiet p-2">
-		<WorkspaceRow title="Fix the login redirect" href="/workspaces/login" review auto />
-	</div>
-</Story>
-
-<Story
 	name="Checks running with auto-merge enabled"
 	asChild
 	play={async ({ canvasElement }) => {

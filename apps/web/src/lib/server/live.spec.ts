@@ -18,7 +18,6 @@ vi.mock('./app.ts', () => ({
 		followSession: () => () => {}
 	}),
 	watchers: () => ({ watch: () => () => {}, state: () => null }),
-	workflows: () => ({ view: () => null }),
 	terminals: () => ({ subscribe: () => () => {}, running: () => [], finished: () => ({}) })
 }));
 

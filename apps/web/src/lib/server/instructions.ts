@@ -15,8 +15,6 @@ export function instructionsFor(workspace: {
 	manuallyNamed?: boolean;
 	/** Whether it may start agents itself: not when it is nested as deep as agents may go. */
 	mayDelegate: boolean;
-	/** Where it is in its workflow (FDR-022), if it follows one. */
-	workflow?: WorkflowBrief | null;
 }): string {
 	const { parent } = workspace;
 	return [
@@ -33,8 +31,6 @@ export function instructionsFor(workspace: {
 			: 'The person you work for sees your replies, your changes as a diff against where the branch started (if you move it onto another branch, say so with `set_base`), and the state of the branch’s pull request.',
 
 		parent ? ASKING_PARENT : ASKING,
-
-		workspace.workflow ? workflowNote(workspace.workflow) : '',
 
 		PICTURES,
 
@@ -59,26 +55,6 @@ export function instructionsFor(workspace: {
 		.filter(Boolean)
 		.join('\n\n');
 }
-
-/** Where a workspace is in its workflow: what its agent is told of it. */
-export type WorkflowBrief = {
-	step: number;
-	steps: number;
-	title: string;
-	/** What says the step is done, in words: `Tests pass (\`pnpm test\`)`, `Everything pushed`. */
-	checks: string[];
-	/** Auto mode: Geordi moves the workflow on itself, and sends back what failed. */
-	auto: boolean;
-};
-
-const workflowNote = ({ step, steps, title, checks, auto }: WorkflowBrief) =>
-	`This workspace follows the repository’s workflow, step by step: each step’s prompt reaches you as a message. You are on step ${step} of ${steps}, “${title}”.` +
-	(checks.length
-		? ` The step is done when: ${checks.join('; ')}. Geordi checks that itself when your turn ends (it runs the commands, and shows the person how they went), and that is what counts: run the commands yourself before you end your turn, and make sure they pass. Never weaken a check to make it pass: don’t change what it runs, skip or delete tests, or loosen what they test. Fix the work instead; if a check itself is wrong, say so in your reply.`
-		: '') +
-	(auto
-		? ' Geordi moves the workflow on by itself once the step’s checks pass, and sends you what failed when they don’t. Nobody is watching between the steps a person approves (the workflow’s human gates), so don’t ask questions: decide for yourself, take the sensible option, and say in your reply what you decided and why. Do only what the current step asks, and end your turn when it is done.'
-		: ' Do only what the current step asks: the person moves the workflow on to the next one.');
 
 const ASKING =
 	'When you need a decision from the person before you can continue, use your blocking question tool and wait for their answer.';

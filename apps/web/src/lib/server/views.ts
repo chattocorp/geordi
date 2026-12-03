@@ -1,6 +1,5 @@
 import { actionsFor, PUBLISHING, standingOf } from '@geordi/ui/actions';
 import { outcome } from '#lib/attention.ts';
-import { flowOf } from '#lib/workflow.ts';
 import { isInactive, withAides } from '#lib/family.ts';
 import { outlineView } from './items.ts';
 import {
@@ -12,7 +11,6 @@ import {
 	standings,
 	terminals,
 	watchers,
-	workflows,
 	workspaces
 } from './app.ts';
 import type { GeordiEvent } from './events/index.ts';
@@ -60,7 +58,6 @@ export const navigation = () =>
 						(member) =>
 							!member.asking && !(member.pendingDelivery && !harnesses) && member.activeAction
 					)?.activeAction;
-				const flow = flowOf(workflows().of(workspace.id));
 				const state = {
 					...known,
 					failed: workspace.lastTurn === 'failed',
@@ -77,9 +74,7 @@ export const navigation = () =>
 					working,
 					...(activeAction && { activeAction }),
 					...(waiting && { waiting: true }),
-					outcome: outcome([workspace, ...aides], flow),
-					// its workflow goes on by itself (FDR-022): shown beside its status
-					...(flow && workflows().of(workspace.id)?.auto && !flow.finishedAt && { auto: true }),
+					outcome: outcome([workspace, ...aides]),
 					standing: standingOf(state),
 					// what could happen next (FDR-003): offered in its context menu
 					actions: actionsFor(state).filter(
@@ -239,8 +234,6 @@ export const workspace = (id: string) => {
 					title: aide.title === UNTITLED ? 'New conversation' : aide.title
 				})),
 				git: watchers().state(workspace.worktreeId),
-				// the workflow it follows, as far as it has got (FDR-022)
-				workflow: workflows().view(id),
 				startingJobs: jobs().starting(id),
 				terminals: terminals().running(id),
 				// the jobs among them that are over: their terminals are still there to be read

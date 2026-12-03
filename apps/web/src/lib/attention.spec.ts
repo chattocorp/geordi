@@ -1,13 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-	busy,
-	cameToRest,
-	outcome,
-	type Flow,
-	type Member,
-	type Rest,
-	type TurnEnd
-} from './attention.ts';
+import { busy, cameToRest, outcome, type Member, type TurnEnd } from './attention.ts';
 
 const member = (over: Partial<Member> = {}): Member => ({
 	status: 'idle',
@@ -54,58 +46,6 @@ describe('outcome', () => {
 		const early = member({ lastTurn: 'failed', updatedAt: '2026-11-16T09:00:00Z' });
 		expect(outcome([early, member()])).toBe('completed');
 		expect(outcome([member({ updatedAt: '2026-11-16T08:00:00Z' }), early])).toBe('failed');
-	});
-});
-
-describe('outcome in a workflow', () => {
-	const flow = (over: Partial<Flow> = {}): Flow => ({
-		going: false,
-		gate: false,
-		finishedAt: null,
-		...over
-	});
-
-	it('is nobody’s business while auto mode carries the workflow on', () => {
-		expect(outcome([member()], flow({ going: true }))).toBeNull();
-		// a failed turn stops auto mode: the person is needed
-		expect(outcome([member({ lastTurn: 'failed' })], flow({ going: true }))).toBe('failed');
-	});
-
-	it('waits for the person at a gate, once the agent is done', () => {
-		expect(outcome([member()], flow({ gate: true }))).toBe('gate');
-		expect(outcome([member({ status: 'running' })], flow({ gate: true }))).toBeNull();
-		// a question still comes first
-		expect(outcome([member({ asking: true })], flow({ gate: true }))).toBe('asking');
-	});
-
-	it('is finished once the workflow is done, until the agent works again', () => {
-		expect(outcome([member()], flow({ finishedAt: '2026-11-16T10:01:00Z' }))).toBe('finished');
-		expect(
-			outcome(
-				[member({ updatedAt: '2026-11-16T11:00:00Z' })],
-				flow({ finishedAt: '2026-11-16T10:01:00Z' })
-			)
-		).toBe('completed');
-	});
-
-	it('needs the person once auto mode is stuck', () => {
-		expect(outcome([member({ lastTurn: 'failed' })], flow({ stuck: true }))).toBe('stuck');
-	});
-
-	it('tells of a workflow getting stuck, also from waiting at an approval', () => {
-		const before = new Map<string, Rest | null>([['a', 'gate']]);
-		expect(cameToRest(before, [{ id: 'a', parentId: null, outcome: 'stuck' }])).toHaveLength(1);
-		const stuck = new Map<string, Rest | null>([['a', 'stuck']]);
-		expect(cameToRest(stuck, [{ id: 'a', parentId: null, outcome: 'stuck' }])).toEqual([]);
-	});
-
-	it('tells of a gate and of the end after auto mode went on by itself, not of each step', () => {
-		const before = new Map<string, Rest | null>([['a', null]]);
-		const at = (outcome: Rest | null) => [{ id: 'a', parentId: null, outcome }];
-		// between steps auto mode keeps it busy: nothing to tell
-		expect(cameToRest(before, at(null))).toEqual([]);
-		expect(cameToRest(before, at('gate'))).toHaveLength(1);
-		expect(cameToRest(before, at('finished'))).toHaveLength(1);
 	});
 });
 
