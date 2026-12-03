@@ -107,7 +107,7 @@ See [Configuration](docs/configuration.md) for everything it can say.
   settings
 - [Contributing](CONTRIBUTING.md): developing Geordi
 - [Architecture decisions](docs/adr/INDEX.md) and [feature decisions](docs/fdr/INDEX.md)
-- [Backlog](planning/), managed with [means](https://github.com/hmans/means)
+- [Backlog on GitHub Issues](https://github.com/chattocorp/geordi/issues)
 
 ## License
 

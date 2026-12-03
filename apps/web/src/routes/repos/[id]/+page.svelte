@@ -5,15 +5,16 @@
 	import RepositoryHome from '#lib/components/RepositoryHome.svelte';
 	import RepositoryList from '#lib/components/RepositoryList.svelte';
 	import { follow } from '#lib/live.svelte.ts';
-	import type { RepositoryView } from '#lib/server/views.ts';
+	import type { RepositoryListView, RepositoryView } from '#lib/server/views.ts';
 	import { repositoryLinks } from '#lib/repository-links.svelte.ts';
 	import RepositoryMilestones from '#lib/components/RepositoryMilestones.svelte';
 	import Page from '#lib/ui/Page.svelte';
 	import { forgeName } from '#lib/forges.ts';
+	import { problemOf } from '#lib/problem.ts';
 	import {
-		getRepositoryList,
 		getRepositoryMilestones,
-		refreshRepository
+		refreshRepository,
+		refreshRepositoryList
 	} from '../../repos.remote';
 
 	let { data } = $props();
@@ -49,27 +50,70 @@
 	let filter = $state<ListFilter>('open');
 	let query = $state('');
 	let search = $state('');
-	/**
-	 * The pages asked for beyond the first, for one list (`key`): another tab, filter or search
-	 * is another list, which starts on its first page. Derived, not reset by an effect: a
-	 * query must not be made again while the one before it is still coming.
-	 */
-	let more = $state<{ key: string; afters: string[] }>({ key: '', afters: [] });
-	const key = $derived(JSON.stringify([tab, filter, search]));
-	const afters = $derived([undefined, ...(more.key === key ? more.afters : [])]);
 	$effect(() => {
 		const typed = filter === 'closed' ? query.trim() : '';
 		const pause = setTimeout(() => (search = typed), typed ? 300 : 0);
 		return () => clearTimeout(pause);
 	});
-	const lists = $derived(
-		tab === 'overview' || tab === 'milestones'
-			? []
-			: afters.map((after) =>
-					getRepositoryList({ id: data.id, kind, filter, after, ...(search && { search }) })
-				)
+	const list = $derived([data.id, kind, filter, filter === 'closed' ? search : ''] as const);
+	const listKey = $derived(JSON.stringify(list));
+	let more = $state.raw<{ key: string; snapshot: RepositoryListView }>();
+	const count = $derived(more?.key === listKey ? more.snapshot.pages.length + 1 : 1);
+	const listRequest = $derived([...list, count] as const);
+	const key = $derived(JSON.stringify(listRequest));
+	const live = follow<RepositoryListView>('repoList', () =>
+		tab === 'issues' || tab === 'pulls' ? key : undefined
 	);
-	const pages = $derived(lists.map((list) => list.current));
+	const current = $derived(live.current?.key === key ? live.current : undefined);
+	let lastLoaded = $state.raw<RepositoryListView>();
+	$effect(() => {
+		if (current?.pages.length) lastLoaded = current;
+	});
+	const snapshot = $derived(
+		current?.pages.length
+			? current
+			: lastLoaded?.key === key
+				? lastLoaded
+				: more?.key === listKey
+					? more.snapshot
+					: undefined
+	);
+	const searching = $derived(filter === 'closed' && query.trim() !== search);
+	const pages = $derived(snapshot?.pages.length ? snapshot.pages : [undefined]);
+	let manual = $state.raw<{
+		key: string;
+		pending?: boolean;
+		problem?: string;
+		at?: RepositoryListView;
+	}>();
+	const problem = $derived(
+		(manual?.key === key && manual.at === current ? manual.problem : undefined) ??
+			live.error?.message ??
+			current?.problem
+	);
+	const looking = $derived(!current || current.looking || (manual?.key === key && manual.pending));
+
+	async function refreshList() {
+		const request = { key, pending: true };
+		manual = request;
+		try {
+			await refreshRepositoryList([...listRequest]);
+			if (manual === request) manual = undefined;
+		} catch (error) {
+			if (manual === request)
+				manual = {
+					key: request.key,
+					at: current,
+					problem: problemOf(error, 'Could not refresh this list.')
+				};
+		}
+	}
+
+	function showMore() {
+		if (!current) return;
+		if (current.pages.length < count) void refreshList();
+		else more = { key: listKey, snapshot: current };
+	}
 
 	const upstream = $derived(home.current?.overview);
 	const milestonesQuery = $derived(tab === 'milestones' ? getRepositoryMilestones(data.id) : null);
@@ -123,9 +167,13 @@
 				{kind}
 				bind:filter
 				bind:query
-				searching={filter === 'closed' && query.trim() !== search}
+				{searching}
+				{problem}
 				{pages}
-				onmore={(after) => (more = { key, afters: [...afters.slice(1), after] as string[] })}
+				{looking}
+				canRefresh={live.connected && !searching}
+				onrefresh={refreshList}
+				onmore={showMore}
 				{workspaceOf}
 				{hrefOf}
 				{startFrom}

@@ -1,4 +1,6 @@
 import { actionsFor, PUBLISHING, standingOf } from '@geordi/ui/actions';
+import { error } from '@sveltejs/kit';
+import { safeParse } from 'valibot';
 import { outcome } from '#lib/attention.ts';
 import { isInactive, withAides } from '#lib/family.ts';
 import {
@@ -7,11 +9,13 @@ import {
 	limits,
 	repos,
 	repositoryHomes,
+	repositoryLists,
 	standings,
 	terminals,
 	watchers,
 	workspaces
 } from './app.ts';
+import { listRequest } from './repository-lists.ts';
 import type { GeordiEvent } from './events/index.ts';
 import { UNTITLED, type TranscriptFollower, type Workspace } from './workspaces.ts';
 
@@ -359,6 +363,27 @@ export const repository = (id: string) =>
 	}) satisfies View<unknown>;
 export type RepositoryView = ReturnType<ReturnType<typeof repository>['read']>;
 
+/** A repository's Issues or Pull requests list (FDR-013). */
+const repoList = (key: string) => {
+	const request = () => {
+		let decoded: unknown;
+		try {
+			decoded = JSON.parse(key);
+		} catch {
+			error(400, 'Invalid repository list.');
+		}
+		const parsed = safeParse(listRequest, decoded);
+		if (!parsed.success) error(400, 'Invalid repository list.');
+		return parsed.output;
+	};
+	return {
+		read: () => ({ key, ...repositoryLists().read(request()) }),
+		also: (changed) => repositoryLists().follow(request(), changed),
+		affects: () => false
+	} satisfies View<unknown>;
+};
+export type RepositoryListView = ReturnType<ReturnType<typeof repoList>['read']>;
+
 /** The views by the names browsers ask for them by. Each takes a key (an ID), or none. */
 export const views = {
 	navigation,
@@ -366,7 +391,8 @@ export const views = {
 	commands,
 	archive,
 	limits: usageLimits,
-	repository
+	repository,
+	repoList
 };
 
 export type Navigation = ReturnType<ReturnType<typeof navigation>['read']>;

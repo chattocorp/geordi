@@ -225,11 +225,16 @@ export function repositoryList(
 	kind: 'pull' | 'issue',
 	filter: ListFilter,
 	after?: string,
-	search?: string
+	search?: string,
+	options?: Parameters<typeof firstPages>[2]
 ): Promise<RepositoryList> {
 	if (filter === 'closed' && search?.trim()) return searchClosed(remote, kind, search, after);
 	if (after) return readList(remote, kind, filter, after);
-	return firstPages(JSON.stringify([remote, kind, filter]), () => readList(remote, kind, filter));
+	return firstPages(
+		JSON.stringify([remote, kind, filter]),
+		() => readList(remote, kind, filter),
+		options
+	);
 }
 
 /** Reads the first page of a repository's open pull requests and issues, for when someone looks. */

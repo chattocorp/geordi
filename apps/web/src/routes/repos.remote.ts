@@ -4,12 +4,12 @@ import { command, query } from '$app/server';
 import {
 	checkForge,
 	milestoneItems,
-	repositoryList,
 	repositoryMilestones,
 	repositoryThread
 } from '@geordi/upstream';
 import { problemOf } from '#lib/problem.ts';
-import { hub, removeRepository, repos, repositoryHomes } from '#lib/server/app.ts';
+import { hub, removeRepository, repos, repositoryHomes, repositoryLists } from '#lib/server/app.ts';
+import { listRequest } from '#lib/server/repository-lists.ts';
 
 export const registerRepo = command(v.pipe(v.string(), v.trim(), v.nonEmpty()), (path) => {
 	const { id, name } = repos().register(path);
@@ -32,27 +32,10 @@ export const checkRepoForge = command(v.string(), async (id) => {
 	return checkForge(origin);
 });
 
-/** A page of a repository's pull requests or issues, read from its upstream forge. */
-export const getRepositoryList = query(
-	v.object({
-		id: v.string(),
-		kind: v.picklist(['pull', 'issue']),
-		filter: v.picklist(['open', 'yours', 'closed']),
-		after: v.optional(v.string()),
-		/** Words to look for among the closed ones, through the forge's search. */
-		search: v.optional(v.pipe(v.string(), v.maxLength(200)))
-	}),
-	async ({ id, kind, filter, after, search }) => {
-		try {
-			const { url, problem } = await originOf(id);
-			if (problem) return { problem };
-			if (!url) return { problem: 'This repository has no origin remote.' };
-			return await repositoryList(url, kind, filter, after, search);
-		} catch (cause) {
-			return { problem: problemOf(cause, 'Could not read this repository upstream.') };
-		}
-	}
-);
+/** Fetches the visible pages of a repository's Issues or Pull requests list again. */
+export const refreshRepositoryList = command(listRequest, async (request) => {
+	await repositoryLists().refresh(request);
+});
 
 /** An issue or pull request with its conversation, read from the repository's upstream forge. */
 export const getRepositoryThread = query(

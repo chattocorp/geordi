@@ -21,7 +21,11 @@
 		filter = $bindable('open'),
 		query = $bindable(''),
 		searching = false,
+		looking = false,
+		problem,
+		canRefresh = true,
 		pages,
+		onrefresh,
 		onmore,
 		workspaceOf,
 		hrefOf,
@@ -32,6 +36,10 @@
 		filter?: ListFilter;
 		query?: string;
 		searching?: boolean;
+		looking?: boolean;
+		problem?: string;
+		canRefresh?: boolean;
+		onrefresh?: () => void;
 		pages: Page[];
 		onmore: (after: string) => void;
 		workspaceOf: (item: RepositoryItem) => string | undefined;
@@ -41,7 +49,18 @@
 		now?: number;
 	} = $props();
 
-	const loaded = $derived(pages.flatMap((page) => (page && 'items' in page ? page.items : [])));
+	const loaded = $derived.by(() => {
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- temporary index for this derivation
+		const items = new Map<string, RepositoryItem>();
+		for (const page of pages) {
+			if (!page || !('items' in page)) continue;
+			for (const item of page.items) {
+				const key = `${item.kind}/${item.number}`;
+				if (!items.has(key)) items.set(key, item);
+			}
+		}
+		return [...items.values()];
+	});
 	/** What is shown, and where in each title the query was found. */
 	const items = $derived(
 		filter === 'closed' && kind !== 'all'
@@ -92,10 +111,25 @@
 				{ value: 'closed', label: 'Closed' }
 			]}
 		/>
+		{#if onrefresh}
+			<Button
+				variant="ghost"
+				icon="icon-[lucide--refresh-cw]"
+				label="Refresh from the forge"
+				busy={looking && !searching && !problem}
+				disabled={!canRefresh || looking}
+				onclick={onrefresh}
+			/>
+		{/if}
 	</div>
+	{#if problem}
+		<p class="flex items-center gap-2 text-sm text-muted" role="status">
+			<span class="icon-[lucide--cloud-off] size-4 shrink-0"></span>{problem}
+		</p>
+	{/if}
 	{#if items.length}
 		<ul class="card-list">
-			{#each items as { item, indices } (item.number)}
+			{#each items as { item, indices } (item.kind + '/' + item.number)}
 				<RepositoryItemRow
 					{item}
 					highlight={indices}
@@ -110,7 +144,9 @@
 	{#if truncated && !query.trim()}
 		<p class="text-sm text-muted">Showing the {loaded.length} most recently updated.</p>
 	{/if}
-	{#if (last === undefined || searching) && !items.length}
+	{#if problem && last === undefined}
+		<!-- The reason is shown above the list. -->
+	{:else if (last === undefined || searching) && !items.length}
 		<!-- where the list will be -->
 		<div class="card"><Loading label={`Loading ${noun}…`} /></div>
 	{:else if last === undefined}
@@ -120,7 +156,13 @@
 			<span class="icon-[lucide--cloud-off] size-4 shrink-0"></span>{last.problem}
 		</p>
 	{:else if last.next}
-		<Button variant="soft" onclick={() => last.next && onmore(last.next)}>Show more</Button>
+		<Button
+			variant="soft"
+			disabled={looking || searching}
+			onclick={() => last.next && onmore(last.next)}
+		>
+			Show more
+		</Button>
 	{:else if !items.length}
 		<p class="empty">{query.trim() ? `Nothing matches “${query.trim()}”.` : nothing}</p>
 	{/if}

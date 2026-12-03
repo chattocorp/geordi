@@ -126,4 +126,4 @@ On 2026-11-30 zooming was removed with item notes, as one way too many to narrow
 ## Open Questions
 
 - A full-width page for the whole outline, perhaps as the home page instead of New workspace.
-- A quick filter for the outline (planning `93zrh`) and a shortcut for a new item (planning `2n7x9`).
+- A quick filter for the outline and a shortcut for a new item were canceled when [the sidebar outliner was removed](https://github.com/chattocorp/geordi/pull/618).

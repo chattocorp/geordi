@@ -8,7 +8,7 @@ ADR-001 makes the event log append-only: everything that happened stays, and rep
 
 Alternatives considered:
 
-- **Skip archived transcripts during replay** (planning n7myp). It helped less than expected: SQLite still reads the skipped rows. The version that avoided reading them needed a second table and a backfill. Disk use would not change.
+- **Skip archived transcripts during replay** ([#630](https://github.com/chattocorp/geordi/issues/630)). It helped less than expected: SQLite still reads the skipped rows. The version that avoided reading them needed a second table and a backfill. Disk use would not change.
 - **Persist projections with a checkpoint** (ADR-001's later optimisation). This bounds startup time, but not the size of the log.
 - **Delete only an archived workspace's agent output** and keep its title and messages. This frees most of the space, but leaves a workspace that can be restored with only one side of its conversation.
 
@@ -26,7 +26,7 @@ Alternatives considered:
 
 ## Consequences
 
-- People can trim the log. Purging everything archived took the installed app's log from 106 MB to 13 MB, and startup replay from about 250 ms to about 30 ms. This makes n7myp much less urgent.
+- People can trim the log. Purging everything archived took the installed app's log from 106 MB to 13 MB, and startup replay from about 250 ms to about 30 ms. This makes [projection persistence](https://github.com/chattocorp/geordi/issues/630) much less urgent.
 - History is no longer complete. What is purged is gone, apart from the record that it was, by whom and when. The last purge can be undone by hand from the newest folder in `purge-copies/` without `pending-` (see FDR-014); anything before that only from a backup.
 - Anything a projection derives from a workspace's events for _another_ workspace must be carried in the purge record. A new cross-workspace effect in the reducer needs to be added there, or purging will lose it.
 - Older versions of Geordi read a purged log without trouble: the streams are missing, and `workspace.purged` is ignored as an unknown type.
