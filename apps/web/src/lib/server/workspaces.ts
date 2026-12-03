@@ -521,6 +521,23 @@ export function createWorkspaces(
 		return { model, effort, permissionMode: parent?.settings.permissionMode };
 	}
 
+	/**
+	 * Changes the settings for the next turn. A running turn keeps its settings.
+	 */
+	function configure(id: string, settings: AgentSettings, actor: string | null = null) {
+		const workspace = find(id);
+		if (workspace.archivedAt) error(409, 'This workspace is archived');
+		const chosen = chosenOf({
+			...settings,
+			permissionMode: settings.permissionMode ?? workspace.settings.permissionMode
+		});
+		if (sameAgentSettings(chosen, workspace.settings)) return;
+		store.append(
+			{ type: 'workspace.configured', stream: `workspace:${id}`, data: { id, settings: chosen } },
+			{ actor }
+		);
+	}
+
 	/** Only what was chosen, and only what can safely be handed to a CLI. */
 	function chosenOf(settings: AgentSettings): AgentSettings {
 		const chosen: AgentSettings = {};
@@ -1232,12 +1249,23 @@ export function createWorkspaces(
 		},
 
 		/** Delegated messages steer by default. Other authorized messages wait for the next turn. */
-		send(callerId: string, id: string, text: string, interrupt?: boolean) {
-			const workspace = findFor(callerId, id);
+		/**
+		 * A message from an agent to another. A supervisor may also choose the model and effort
+		 * its agent works with from its next turn (`asked`, checked against what is `offered`):
+		 * such a message waits for that turn.
+		 */
+		send(
+			callerId: string,
+			id: string,
+			text: string,
+			interrupt?: boolean,
+			asked: Pick<AgentSettings, 'model' | 'effort'> = {},
+			offered: Harness[] | null = null
+		) {
+			let workspace = findFor(callerId, id);
 			const external = isExternal(callerId);
-			const delegated =
-				descendantsOf(callerId).some((other) => other.id === id) ||
-				(!external && find(callerId).parentId === id);
+			const supervised = descendantsOf(callerId).some((other) => other.id === id);
+			const delegated = supervised || (!external && find(callerId).parentId === id);
 			if (!external && !delegated)
 				error(
 					403,
@@ -1250,6 +1278,19 @@ export function createWorkspaces(
 					403,
 					'You can only interrupt agents you started; without interrupt, it gets the message when its turn ends'
 				);
+			if (asked.model || asked.effort) {
+				if (!supervised) error(403, 'You can choose the model only of agents that report to you');
+				if (interrupt && workspace.status === 'running')
+					error(
+						400,
+						'A new model or effort applies from the next turn: send it without interrupt, to queue it'
+					);
+				const harness = offered?.find((offer) => offer.agent === workspace.agent);
+				const settings = settingsFor(workspace.agent, workspace, asked, harness);
+				configure(id, settings, callerId);
+				workspace = find(id);
+				interrupt = false;
+			}
 			const stream = `workspace:${workspace.id}` as const;
 			const data = { id: workspace.id, text };
 			if (workspace.status === 'idle') {
@@ -1697,22 +1738,7 @@ export function createWorkspaces(
 			});
 		},
 
-		/**
-		 * Changes the settings for the next turn. A running turn keeps its settings.
-		 */
-		configure(id: string, settings: AgentSettings, actor: string | null = null) {
-			const workspace = find(id);
-			if (workspace.archivedAt) error(409, 'This workspace is archived');
-			const chosen = chosenOf({
-				...settings,
-				permissionMode: settings.permissionMode ?? workspace.settings.permissionMode
-			});
-			if (sameAgentSettings(chosen, workspace.settings)) return;
-			store.append(
-				{ type: 'workspace.configured', stream: `workspace:${id}`, data: { id, settings: chosen } },
-				{ actor }
-			);
-		},
+		configure,
 
 		rename,
 		retitle,

@@ -189,7 +189,7 @@ const tools = {
 	},
 	list_models: {
 		description:
-			'List the agent kinds, models and effort levels start_agent accepts (agent, model, effort).',
+			'List the agent kinds, models and effort levels that start_agent and send_message accept (agent, model, effort).',
 		input: v.strictObject({}),
 		run: (agents: Agents) => offersOf(agents.harnesses())
 	},
@@ -304,7 +304,7 @@ const tools = {
 					kind === 'external'
 						? 'another unarchived agent in a repository you can access'
 						: 'an unarchived agent that reports to you (directly or through another agent), or to the agent you report to'
-				}. An idle agent starts a turn, processing any previously queued messages first. Within a delegation, a running agent receives the message during its current turn. Set interrupt to false to queue it for the next turn. Providers without live steering queue it automatically.`,
+				}. An idle agent starts a turn, processing any previously queued messages first. Within a delegation, a running agent receives the message during its current turn. Set interrupt to false to queue it for the next turn. Providers without live steering queue it automatically. Pass model or effort to change what an agent you supervise works with: it keeps its conversation and worktree, and the message waits for its next turn.`,
 				kind === 'external'
 					? 'You may steer only your own direct or indirect descendants. Messages to other running agents are queued.'
 					: '',
@@ -323,14 +323,39 @@ const tools = {
 				v.description(
 					'Set false to queue a follow-up for the next turn. Set true to steer a running agent. By default, messages steer within a delegation and queue elsewhere.'
 				)
+			),
+			model: v.pipe(
+				startFields.model,
+				v.description(
+					'A model ID from list_models for the agent to work with from its next turn. Only for agents that report to you.'
+				)
+			),
+			effort: v.pipe(
+				startFields.effort,
+				v.description(
+					'An effort level from list_models for the agent to work with from its next turn. Only for agents that report to you.'
+				)
 			)
 		}),
 		run: (
 			agents: Agents,
 			caller: string,
-			input: { workspace_id: string; message: string; interrupt?: boolean }
+			input: {
+				workspace_id: string;
+				message: string;
+				interrupt?: boolean;
+				model?: string;
+				effort?: string;
+			}
 		) => {
-			agents.send(caller, input.workspace_id, input.message, input.interrupt);
+			agents.send(
+				caller,
+				input.workspace_id,
+				input.message,
+				input.interrupt,
+				{ model: input.model, effort: input.effort },
+				agents.harnesses()
+			);
 			return agents.reportWorkspace(caller, input.workspace_id);
 		}
 	},

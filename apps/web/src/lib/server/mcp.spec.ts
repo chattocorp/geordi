@@ -266,6 +266,40 @@ describe('choosing what an agent runs', () => {
 			effort: 'high'
 		});
 	});
+	it('lets a supervisor change its agent’s model and effort for its next turn', async () => {
+		const { call, callAs, workspaces, caller } = begun();
+		const child = await call('start_agent', { prompt: 'Build' });
+		const send = (args: object) =>
+			call('send_message', { workspace_id: child.id, message: 'Go on', ...args });
+
+		// while it works, the change waits for its next turn, and so does the message
+		expect((await send({ model: 'haiku', interrupt: true })).error).toMatch(/next turn/);
+		await send({ model: 'haiku' });
+		// the effort it had goes, since that model doesn't offer it
+		expect(workspaces.get(child.id)).toMatchObject({
+			settings: { model: 'haiku' },
+			status: 'running',
+			queue: ['Go on']
+		});
+		expect((await send({ effort: 'high' })).error).toMatch(/offers no effort high/);
+
+		// idle, it starts a turn with the new settings
+		workspaces.record(child.id, { kind: 'turn.completed' });
+		workspaces.record(child.id, { kind: 'turn.completed' });
+		await send({ model: 'opus', effort: 'low' });
+		expect(workspaces.get(child.id).settings).toEqual({ model: 'opus', effort: 'low' });
+
+		// an agent doesn't choose the model of the one it reports to
+		expect(
+			(
+				await callAs(child.id)('send_message', {
+					workspace_id: caller,
+					message: 'Hi',
+					model: 'haiku'
+				})
+			).error
+		).toMatch(/only of agents that report to you/);
+	});
 });
 
 describe('configuring the repository', () => {
