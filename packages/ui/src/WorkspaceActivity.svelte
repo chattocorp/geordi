@@ -8,6 +8,7 @@
 
 	const labels: Record<Activity, string> = {
 		'merge-pull': 'Merging pull request',
+		land: 'Finding the way to land',
 		'fix-checks': 'Fixing checks',
 		'resolve-conflicts': 'Resolving conflicts',
 		'address-review': 'Addressing review',

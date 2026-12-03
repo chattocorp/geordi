@@ -154,6 +154,22 @@ describe('repositoryOverview', () => {
 	const numbers = (items: { number: string; why?: string }[]) =>
 		items.map(({ number, why }) => (why ? `${number}:${why}` : number));
 
+	it('finds the open pull requests from branches a workspace moved away from', async () => {
+		const head = (ref: string, owner = 'acme') => ({
+			branches: { head: { ref, repo: { owner, name: 'widgets' } } }
+		});
+		const { openPullsFrom } = await withForge([
+			thread({ number: '1', ...head('feat/one') }),
+			thread({ number: '2', ...head('feat/two') }),
+			// the same name in a fork is someone else's
+			thread({ number: '3', ...head('feat/one', 'fork') }),
+			thread({ number: '4', kind: 'issue' })
+		]);
+		const found = await openPullsFrom('git@github.com:acme/widgets.git', ['feat/one', 'gone']);
+		expect(found.map(({ number, branch }) => [number, branch])).toEqual([['1', 'feat/one']]);
+		expect(await openPullsFrom('git@github.com:acme/widgets.git', [])).toEqual([]);
+	});
+
 	it('says what needs the viewer, what waits on others, and their drafts', async () => {
 		const checks = (state: string) => ({ checks: { state, total: 1, failed: 0 } });
 		const { repositoryOverview } = await withForge([

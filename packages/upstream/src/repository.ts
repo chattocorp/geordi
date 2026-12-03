@@ -237,6 +237,38 @@ export function repositoryList(
 	);
 }
 
+/**
+ * The repository's open pull requests from any of `branches` (its own, not a fork's): what a
+ * workspace left open on branches it moved away from. Read afresh, since it is asked just
+ * before something is done that can't be taken back.
+ */
+export async function openPullsFrom(
+	remote: string,
+	branches: string[]
+): Promise<(RepositoryItem & { branch: string })[]> {
+	if (!branches.length) return [];
+	const { provider, repo } = await located(remote);
+	const wanted = new Set(branches);
+	const found: (RepositoryItem & { branch: string })[] = [];
+	let cursor: Cursor | undefined;
+	for (let read = 0; read * MAX_PER_PAGE < ALL; read++) {
+		const page = await listOf(provider, repo, 'pull_request', {
+			state: 'open',
+			perPage: MAX_PER_PAGE,
+			...(cursor && { cursor })
+		});
+		for (const thread of page.items) {
+			const head = thread.branches?.head;
+			const ours = !head?.repo || (head.repo.owner === repo.owner && head.repo.name === repo.name);
+			const item = head && ours && wanted.has(head.ref) && itemOf(provider, thread);
+			if (item) found.push({ ...item, branch: head.ref });
+		}
+		cursor = page.cursor;
+		if (!cursor) break;
+	}
+	return found;
+}
+
 /** Reads the first page of a repository's open pull requests and issues, for when someone looks. */
 export function warmLists(remote: string) {
 	for (const kind of ['pull', 'issue'] as const)

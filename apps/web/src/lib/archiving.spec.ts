@@ -39,6 +39,19 @@ describe('archiveConcerns', () => {
 		expect(archiveConcerns({ changes: null, upstream: null })).toEqual([]);
 	});
 
+	it('says when a pull request was merged into a branch that is not where work lands', () => {
+		const pushed = { files: [file], uncommitted: 0, unpushed: 0 };
+		const short = { ...upstream({ state: 'merged', base: 'feat/below' }), landsOn: ['main'] };
+		expect(archiveConcerns({ changes: pushed, upstream: short })).toEqual([
+			'Pull request #7 was merged into feat/below, not into main.'
+		]);
+		expect(archiveConcerns({ changes: null, upstream: short })).toEqual([
+			'Pull request #7 was merged into feat/below, not into main.'
+		]);
+		const home = { ...upstream({ state: 'merged' }), landsOn: ['main'] };
+		expect(archiveConcerns({ changes: pushed, upstream: home })).toEqual([]);
+	});
+
 	it('checks pull requests and commits even with no file changes', () => {
 		const clean = { files: [], uncommitted: 0, unpushed: 0 };
 		for (const state of ['open', 'closed'] as const) {
