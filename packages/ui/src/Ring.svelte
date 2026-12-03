@@ -3,10 +3,10 @@
 	 * A small ring in parts: how many of something stand how, at a glance (checks that
 	 * passed, failed, still run). Each part takes its share of the ring, in its colour; an
 	 * `empty` part takes its share and leaves it bare (what is left of something). An
-	 * `accent` part is something still running: a light goes round it (`ring-running`).
+	 * `running` part is gold: a light goes round it (`ring-running`).
 	 * A `core` fills the middle with a dot in its tone: what follows once the ring is full.
 	 */
-	type Tone = 'ok' | 'danger' | 'accent' | 'neutral' | 'muted' | 'empty';
+	type Tone = 'ok' | 'danger' | 'running' | 'neutral' | 'muted' | 'empty';
 	type Props = {
 		parts: { size: number; tone: Tone }[];
 		/** What it shows, in words. */
@@ -20,7 +20,7 @@
 	const strokes: Record<Tone, string> = {
 		ok: 'stroke-ok',
 		danger: 'stroke-danger',
-		accent: 'stroke-accent',
+		running: 'stroke-running',
 		neutral: 'stroke-muted/40',
 		muted: 'stroke-muted',
 		empty: ''
@@ -39,9 +39,9 @@
 	});
 	/** Where the light may show: the running arcs, as a mask for it. */
 	const running = $derived.by(() => {
-		const accent = arcs.filter((arc) => arc.tone === 'accent');
-		if (accent.length === 0) return null;
-		const circles = accent
+		const activeArcs = arcs.filter((arc) => arc.tone === 'running');
+		if (activeArcs.length === 0) return null;
+		const circles = activeArcs
 			.map(
 				(arc) =>
 					`<circle cx="8" cy="8" r="${R}" fill="none" stroke="black" stroke-width="2.5" stroke-dasharray="${arc.length} ${AROUND - arc.length}" stroke-dashoffset="${-arc.at}"/>`

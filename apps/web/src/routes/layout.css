@@ -43,7 +43,8 @@
  * (`pnpm --filter @geordi/web storybook`) shows all of it.
  *
  * Palette: violet-tinted neutrals with one vivid gold accent (Geordi's visor), used for
- * primary actions and things that are live. Dark mode is a mid-tone, not near-black:
+ * primary actions and things that are live. Running checks keep this gold in every palette.
+ * Dark mode is a mid-tone, not near-black:
  * easy on the eyes, with clearly lifted surfaces.
  */
 :root,
@@ -61,8 +62,10 @@
 	--inline-code: #c0186a;
 	--muted: #585a69;
 	--line: #e2e2ea;
-	--accent: #f5b021;
-	--accent-ink: #855600;
+	--running: #f5b021;
+	--running-ink: #855600;
+	--accent: var(--running);
+	--accent-ink: var(--running-ink);
 	--bubble: #e7e7eb;
 	--on-accent: #2a1c00;
 	--danger: #b32a25;
@@ -114,8 +117,10 @@
 	--inline-code: #ff85c0;
 	--muted: #adb0c0;
 	--line: #535764;
-	--accent: #f7b733;
-	--accent-ink: #fac95f;
+	--running: #f7b733;
+	--running-ink: #fac95f;
+	--accent: var(--running);
+	--accent-ink: var(--running-ink);
 	--bubble: #454956;
 	--on-accent: #2a1c00;
 	--danger: #ff7b72;
@@ -362,6 +367,8 @@
 	--color-line: var(--line);
 	--color-accent: var(--accent);
 	--color-accent-ink: var(--accent-ink);
+	--color-running: var(--running);
+	--color-running-ink: var(--running-ink);
 	--color-bubble: var(--bubble);
 	--color-on-accent: var(--on-accent);
 	--color-danger: var(--danger);
@@ -976,7 +983,7 @@
 }
 
 /*
- * Something still running, as part of a bar (checks): a light passes over it. Still when
+ * A light in the element's text colour passes over a running check or task. Still when
  * the user prefers reduced motion.
  */
 @utility bar-running {
@@ -988,7 +995,7 @@
 		background: linear-gradient(
 			90deg,
 			transparent,
-			/* the accent, lit: lighter in both modes */ color-mix(in srgb, var(--accent), white 60%),
+			color-mix(in srgb, currentColor, white 60%),
 			transparent
 		);
 		animation: visor-sweep 1.6s ease-in-out infinite;
@@ -1008,7 +1015,7 @@
 	@apply absolute inset-0 rounded-full;
 	background: conic-gradient(
 		transparent 0 60%,
-		/* the accent, lit, as bar-running has it */ color-mix(in srgb, var(--accent), white 60%) 85%,
+		color-mix(in srgb, var(--running), white 60%) 85%,
 		transparent
 	);
 	animation: ring-turn 1.6s linear infinite;
