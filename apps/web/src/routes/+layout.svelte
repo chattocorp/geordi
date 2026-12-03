@@ -172,6 +172,7 @@
 			wide: (innerWidth.current ?? 0) >= 768,
 			activeOnly: activeOnly.current,
 			focus: focus.current,
+			zoomed: zoom.current,
 			theme: theme.current,
 			sections,
 			newWorkspace,
@@ -192,8 +193,17 @@
 				// showing a repository alone is only seen in the sidebar
 				if (repo && !sidebar.current.open) toggleSidebar();
 			},
-			zoomWorkspace: (id) => {
-				zoom.current = id;
+			toggleWorkspaceZoom: (id) => {
+				if (zoom.current === id) {
+					const from = zoom.from;
+					// Change only the outline, even if a pane changed since the last zoom.
+					zoom.current =
+						from === undefined
+							? (nav.current?.items.find((item) => item.id === id)?.parentId ?? null)
+							: from;
+				} else {
+					zoom.current = id;
+				}
 				if (!sidebar.current.open) toggleSidebar();
 			},
 			setTheme: (next) => (theme.current = next)
