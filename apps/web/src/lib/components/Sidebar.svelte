@@ -24,7 +24,7 @@
 	import { groupKey, sidebarRows } from '#lib/family.ts';
 	import { hint } from '@geordi/ui/keys';
 	import { unread } from '#lib/notifications.svelte.ts';
-	import { snoozeDeadline, snoozeLabel, snoozeOptions } from '#lib/snooze.ts';
+	import { snoozeDeadline, snoozeDisplay, snoozeOptions } from '#lib/snooze.ts';
 	import type { Navigation } from '#lib/server/views.ts';
 	import { contextMenu, type MenuItem, type MenuTone } from '#lib/ui/menu.svelte.ts';
 	import { foreground } from '#lib/foreground.svelte.ts';
@@ -422,7 +422,7 @@
 			working={workspace.working || (isFolded && busy)}
 			busyOnly={workspace.delegated}
 			locked={workspace.locked}
-			snoozed={workspace.snoozedUntil == null ? undefined : snoozeLabel(workspace.snoozedUntil)}
+			snoozed={snoozeDisplay(workspace.snoozedUntil)}
 			progress={pendingPullAction.get(workspace.id) ??
 				(workspace.actions.some((action) => pullActionPending(workspace.id, action))
 					? 'merge-pull'

@@ -51,8 +51,8 @@
 		busyOnly?: boolean;
 		/** Whether a person locked it against archiving (FDR-015): shown in the status slot while it has no other status. */
 		locked?: boolean;
-		/** A label describing when a snoozed workspace will return. */
-		snoozed?: string;
+		/** A status label and, for timed snoozes, the compact wake time shown in the row. */
+		snoozed?: { label: string; time?: string };
 		progress?: ActivityId;
 		standing?: WorkspaceStanding | null;
 		actions?: WorkspaceAction[];
@@ -139,7 +139,8 @@
 	<span
 		data-row-actions
 		class={[
-			'grid h-6 min-w-6 shrink-0 place-items-center self-start',
+			'h-6 min-w-6 self-start',
+			snoozed ? 'flex items-center gap-1' : 'grid shrink-0 place-items-center',
 			size === 'sm' ? 'mt-0.5' : 'mt-1'
 		]}
 	>
@@ -175,15 +176,21 @@
 				<span class="icon-[heroicons--lock-closed-solid] size-4"></span>
 			</StatusIcon>
 		{/if}
+		{#if snoozed}
+			<span class="flex min-w-0 items-center text-xs text-muted" title={snoozed.label}>
+				{#if snoozed.time}
+					<span class="truncate tabular-nums" aria-hidden="true">{snoozed.time}</span>
+				{/if}
+				<StatusIcon label={snoozed.label}>
+					<span class="icon-[lucide--moon] size-4"></span>
+				</StatusIcon>
+			</span>
+		{/if}
 	</span>
 </div>
 {#snippet statusIcon()}
 	{#if waiting}
 		<span class="icon-[lucide--clock] size-4" role="img" aria-label="Waiting for daemon"></span>
-	{:else if snoozed}
-		<StatusIcon label={snoozed}>
-			<span class="icon-[lucide--moon] size-4"></span>
-		</StatusIcon>
 	{:else if typeof icon === 'function'}
 		{@render icon()}
 	{:else if icon}

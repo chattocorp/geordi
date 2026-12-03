@@ -126,15 +126,38 @@
 	</div>
 </Story>
 
-<Story name="Snoozed" asChild>
+<Story
+	name="Snoozed"
+	asChild
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const wakeTime = canvas.getByText('Dec 7, 9:00 AM');
+		const moon = canvas.getByRole('img', { name: 'Snoozed until Dec 7, 2026, 9:00 AM' });
+		await expect(wakeTime).toBeVisible();
+		await expect(wakeTime.getBoundingClientRect().right).toBeLessThanOrEqual(
+			moon.getBoundingClientRect().left
+		);
+	}}
+>
 	<div class="w-64 space-y-px sheet-quiet p-2">
 		<WorkspaceRow title="Active" href="#active" />
-		<WorkspaceRow title="Someday" href="#someday" snoozed="Snoozed indefinitely" />
-		<WorkspaceRow title="Someday, unread" href="#unread" snoozed="Snoozed indefinitely" unread />
+		<WorkspaceRow
+			title="Explore a more compact sidebar"
+			href="#monday"
+			snoozed={{ label: 'Snoozed until Dec 7, 2026, 9:00 AM', time: 'Dec 7, 9:00 AM' }}
+			working
+		/>
+		<WorkspaceRow title="Someday" href="#someday" snoozed={{ label: 'Snoozed indefinitely' }} />
+		<WorkspaceRow
+			title="Someday, unread"
+			href="#unread"
+			snoozed={{ label: 'Snoozed indefinitely' }}
+			unread
+		/>
 		<WorkspaceRow
 			title="Someday, on screen"
 			href="#current"
-			snoozed="Snoozed indefinitely"
+			snoozed={{ label: 'Snoozed indefinitely' }}
 			current
 		/>
 	</div>
