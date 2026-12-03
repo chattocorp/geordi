@@ -195,6 +195,7 @@ export function createUpcaster() {
 			case 'item.edited':
 			case 'item.completed':
 			case 'item.reopened':
+			case 'workspace.left': // a note to an agent that it had switched branches: no longer sent
 				return [];
 
 			case 'workspace.message':
@@ -206,7 +207,6 @@ export function createUpcaster() {
 			case 'workspace.continued':
 			case 'workspace.switched':
 			case 'workspace.based':
-			case 'workspace.left':
 			case 'workspace.steered':
 			case 'workspace.questionNotified':
 			case 'workspace.questionForwarded':

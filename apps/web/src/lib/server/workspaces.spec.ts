@@ -423,31 +423,6 @@ describe('workspaces', () => {
 		expect((sent.at(-1) as typeof turn).prompt).toBe('And another');
 	});
 
-	it('tells its agent once, with the next message, that it left a branch with an open pull request', () => {
-		const { store, workspaces, sent, create } = setup();
-		const id = create('Fix the bug');
-		workspaces.record(id, { kind: 'worktree', path: '/wt/abc', branch: 'feat/a' });
-		workspaces.record(id, { kind: 'turn.completed' });
-		workspaces.onBranch(id, 'feat/b');
-
-		// a late report, of a branch it is no longer on, says nothing
-		workspaces.leftBranch(id, { from: 'feat/a', to: 'feat/c', pull: '12' });
-		const events = store.readAll().length;
-		workspaces.leftBranch(id, { from: 'feat/a', to: 'feat/b', pull: '12' });
-		// reported twice: told once
-		workspaces.leftBranch(id, { from: 'feat/a', to: 'feat/b', pull: '12' });
-		expect(store.readAll()).toHaveLength(events + 1);
-
-		workspaces.send(id, 'Next');
-		const turn = sent.at(-1) as Extract<ForgeMessage, { type: 'agent.message' }>;
-		expect(turn.prompt).toMatch(
-			/^\(A note from Geordi.*`feat\/a` \(pull request #12 still open\) to `feat\/b`.*stack on top.*`base`[\s\S]*\n\nNext$/
-		);
-		workspaces.record(id, { kind: 'turn.completed' });
-		workspaces.send(id, 'Again');
-		expect((sent.at(-1) as typeof turn).prompt).toBe('Again');
-	});
-
 	it('tells Claude that Geordi started it only once that was chosen, and after a restart', () => {
 		const { workspaces, sent, create, store, repos, dispatch } = setup();
 		create('Off by default');
@@ -806,6 +781,18 @@ describe('workspaces', () => {
 			expect(createWorkspaces(store, repos, dispatch).get(id).snoozedUntil).toBe('indefinitely');
 		}
 	);
+
+	it('replays a note about a switched branch, which is no longer sent, as nothing', () => {
+		const { store, repos, dispatch, sent, create } = setup();
+		const id = create('One');
+		const data = { id, from: 'feat/a', to: 'feat/b', pull: '12' };
+		store.append({ type: 'workspace.left', stream: `workspace:${id}`, data } as never);
+		const again = createWorkspaces(store, repos, dispatch);
+		again.record(id, { kind: 'turn.completed' });
+		again.send(id, 'Next');
+		const turn = sent.at(-1) as Extract<ForgeMessage, { type: 'agent.message' }>;
+		expect(turn.prompt).toBe('Next');
+	});
 
 	it('keeps a workspace locked against archiving until a person unlocks it, across a restart', () => {
 		const { workspaces, store, repos, dispatch, create } = setup();
