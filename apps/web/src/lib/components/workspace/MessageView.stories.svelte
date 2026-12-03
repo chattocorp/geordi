@@ -434,18 +434,25 @@
 				{
 					kind: 'agent',
 					parts: [
+						{ kind: 'text', text: 'I’ll read the changes and run the checks.' },
 						{
 							kind: 'tools',
-							tools: ['git status', 'pnpm check', 'pnpm lint', 'pnpm test'].map((input) => ({
+							tools: [
+								{ name: 'Read', input: 'src/changes.ts', output: 'export function changes() {}' },
+								{ name: 'Read', input: 'package.json', output: '{"name":"geordi"}' },
+								{ name: 'shell', input: 'pnpm check', output: 'OK' },
+								{ name: 'shell', input: 'pnpm test', output: 'One test failed', isError: true }
+							].map(({ name, input, output, isError = false }) => ({
 								kind: 'tool',
 								id: input,
-								name: 'shell',
+								name,
 								input,
-								output: 'OK',
+								output,
 								at: '',
-								isError: false
+								isError
 							}))
-						}
+						},
+						{ kind: 'text', text: 'Type checks passed. One test still fails.' }
 					]
 				}
 			]}
@@ -460,9 +467,11 @@
 		const progress = 'I’ll check the changes.';
 		await waitFor(() => expect(canvas.getByText(progress)).toBeVisible());
 		await expect(canvas.getByRole('img', { name: 'Agent working' })).toBeVisible();
+		await expect(canvas.getByText('Running a command')).toBeVisible();
 		await userEvent.click(canvas.getByRole('button', { name: 'Steer' }));
 		await waitFor(() => expect(canvas.getByText('Please check the tests too.')).toBeVisible());
 		await expect(canvas.getByText(progress)).toBeVisible();
+		await expect(canvas.getByText('2 commands')).toBeVisible();
 		await userEvent.click(canvas.getByRole('button', { name: 'Finish turn' }));
 		await waitFor(() => expect(canvas.getByText('The checks passed.')).toBeVisible());
 		await expect(canvas.queryByRole('img', { name: 'Agent working' })).toBeNull();
@@ -483,17 +492,15 @@
 							{ kind: 'text', text: 'I’ll check the changes.' },
 							{
 								kind: 'tools',
-								tools: [
-									{
-										kind: 'tool',
-										id: '1',
-										name: 'shell',
-										input: 'pnpm check',
-										output: 'OK',
-										isError: false,
-										at: '2026-11-18T12:00:00Z'
-									}
-								]
+								tools: ['git status', 'pnpm check'].map((input) => ({
+									kind: 'tool' as const,
+									id: input,
+									name: 'shell',
+									input,
+									output: 'OK',
+									isError: false,
+									at: '2026-11-18T12:00:00Z'
+								}))
 							}
 						]
 					},

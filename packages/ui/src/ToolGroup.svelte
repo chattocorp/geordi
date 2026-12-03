@@ -1,6 +1,6 @@
 <script lang="ts">
 	import Disclosure from './Disclosure.svelte';
-	import { summaryTitleOf } from './tools.ts';
+	import { countTools, summaryTitleOf } from './tools.ts';
 	import type { ToolEntry } from './tools.ts';
 	import type { ComponentProps, Snippet } from 'svelte';
 	import ToolCall from './ToolCall.svelte';
@@ -31,6 +31,8 @@
 	/** The tool that is running right now, if one is: the only one worth watching. */
 	const active = $derived(live ? tools.findLast((tool) => tool.output === null) : undefined);
 	const latest = $derived(tools.at(-1));
+	const working = $derived(live || tools.some((tool) => activityOf(tool)));
+	const failed = $derived(working ? 0 : tools.filter((tool) => tool.isError).length);
 
 	function activityOf(tool: ToolEntry) {
 		if (tool.isError) return '';
@@ -52,9 +54,22 @@
 		{#if open}
 			<span class="sr-only">Collapse tool calls</span>
 		{:else if latest}
-			{@const status = latest.isError ? 'failed' : activityOf(latest)}
+			{@const status = working && (latest.isError ? 'failed' : activityOf(latest))}
 			<span class="sr-only">Tool calls</span>
-			<ToolTitle parts={summaryTitleOf(latest, cwd)} class={latest.isError ? 'text-danger' : ''} />
+			{#if working || tools.length === 1}
+				<ToolTitle
+					parts={summaryTitleOf(latest, working, cwd)}
+					class={working && latest.isError ? 'text-danger' : ''}
+				/>
+			{:else}
+				<span class="min-w-0 truncate font-medium">{countTools(tools)}</span>
+			{/if}
+			{#if failed}
+				<span class="shrink-0 text-danger">
+					<span aria-hidden="true">·</span>
+					{tools.length === 1 ? 'Failed' : `${failed} failed`}
+				</span>
+			{/if}
 			{#if status}<span class="sr-only">{status}</span>{/if}
 			{#if cursor}<span class="inline-flex shrink-0">{@render cursor()}</span>{/if}
 		{/if}

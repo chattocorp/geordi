@@ -315,6 +315,7 @@
 <Story name="Long tool title" asChild>
 	<div class="max-w-xs sheet p-3">
 		<ToolGroup
+			live
 			tools={[
 				...described,
 				{
@@ -331,12 +332,13 @@
 	name="Tool calls"
 	asChild
 	play={async ({ canvasElement }) => {
-		const [summary, liveSummary, webSummary] = canvasElement.querySelectorAll(
+		const [summary, liveSummary, webSummary, singleSummary] = canvasElement.querySelectorAll(
 			'details:not(details details) > summary'
 		);
-		await expect(summary).toHaveAccessibleName('Tool calls Running a command');
+		await expect(summary).toHaveAccessibleName('Tool calls 3 commands · 1 file read 1 failed');
 		await expect(liveSummary).toHaveAccessibleName('Tool calls Running a command running');
 		await expect(webSummary).toHaveAccessibleName('Tool calls Browsing the web');
+		await expect(singleSummary).toHaveAccessibleName('Tool calls Ran a command');
 		await expect(summary.querySelector('[role="img"]')).toBeNull();
 		const collapsedLeft = liveSummary.getBoundingClientRect().left;
 		await userEvent.click(liveSummary);
@@ -388,6 +390,7 @@
 			cwd="/work"
 			backgroundIds={[tools[0].id]}
 		/>
+		<ToolGroup {workspace} {PatchView} tools={[tools[0]]} cwd="/work" />
 	</div>
 </Story>
 
@@ -401,8 +404,11 @@
 	play={async ({ canvas }) => {
 		openSource.mockClear();
 		openDiff.mockClear();
-		const [group] = canvas.getAllByText('Tool calls');
-		await expect(group.closest('summary')).toHaveAccessibleName('Tool calls List files');
+		const [group, liveGroup, single] = canvas.getAllByText('Tool calls');
+		await expect(liveGroup.closest('summary')).toHaveAccessibleName(
+			'Tool calls List files running'
+		);
+		await expect(single.closest('summary')).toHaveAccessibleName('Tool calls pnpm test Failed');
 		await userEvent.click(group.closest('summary')!);
 		await userEvent.click(canvas.getAllByText('(40 - 59)')[0]);
 		await userEvent.click(canvas.getAllByRole('button', { name: 'src/changes.ts:40' })[0]);
@@ -415,6 +421,7 @@
 	<div class="max-w-2xl space-y-6">
 		<ToolGroup {workspace} {PatchView} tools={described} cwd="/work" />
 		<ToolGroup {workspace} {PatchView} tools={described} cwd="/work" live />
+		<ToolGroup {workspace} {PatchView} tools={[described[3]]} cwd="/work" />
 	</div>
 </Story>
 

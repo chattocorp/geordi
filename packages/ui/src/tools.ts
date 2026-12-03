@@ -79,14 +79,18 @@ const KIND_ICONS: Record<ToolKind, string> = {
 
 type Shown = { name: string; toolKind?: ToolKind };
 
+function kindOf({ name, toolKind }: Shown): ToolKind {
+	return toolKind && toolKind !== 'other' ? toolKind : kindFromName(name);
+}
+
 /** An icon for a tool by the name that the agent uses. */
 export function toolIcon(name: string): string {
 	return KIND_ICONS[kindFromName(name)];
 }
 
 /** An icon for a tool call: by its ACP kind, else (as before there were kinds) its name. */
-export function iconOf({ name, toolKind }: Shown): string {
-	return toolKind && toolKind !== 'other' ? KIND_ICONS[toolKind] : toolIcon(name);
+export function iconOf(tool: Shown): string {
+	return KIND_ICONS[kindOf(tool)];
 }
 
 const KIND_NAMES: Record<ToolKind, string> = {
@@ -110,26 +114,49 @@ export function sortOf({ name, toolKind }: Shown): string {
 /** A piece of a tool's title: words, or code (a path, a command), which is set in mono. */
 export type TitlePart = { text: string; code: boolean };
 
-const ACTIVITY_TITLES: Record<ToolKind, string> = {
-	read: 'Reading files',
-	edit: 'Editing files',
-	delete: 'Deleting files',
-	move: 'Moving files',
-	search: 'Searching',
-	execute: 'Running a command',
-	think: 'Planning',
-	fetch: 'Browsing the web',
-	switch_mode: 'Switching mode',
-	other: 'Using a tool'
+const ACTIVITY_LABELS: Record<
+	ToolKind,
+	{ active: string; done: string; counts: [singular: string, plural: string] }
+> = {
+	read: { active: 'Reading files', done: 'Read files', counts: ['file read', 'file reads'] },
+	edit: { active: 'Editing files', done: 'Edited files', counts: ['edit', 'edits'] },
+	delete: { active: 'Deleting files', done: 'Deleted files', counts: ['deletion', 'deletions'] },
+	move: { active: 'Moving files', done: 'Moved files', counts: ['move', 'moves'] },
+	search: { active: 'Searching', done: 'Searched', counts: ['search', 'searches'] },
+	execute: { active: 'Running a command', done: 'Ran a command', counts: ['command', 'commands'] },
+	think: { active: 'Planning', done: 'Planned', counts: ['planning step', 'planning steps'] },
+	fetch: {
+		active: 'Browsing the web',
+		done: 'Browsed the web',
+		counts: ['web lookup', 'web lookups']
+	},
+	switch_mode: {
+		active: 'Switching mode',
+		done: 'Switched mode',
+		counts: ['mode change', 'mode changes']
+	},
+	other: { active: 'Using a tool', done: 'Used a tool', counts: ['tool call', 'tool calls'] }
 };
 
 /** The agent's title for a collapsed tool group, or a short label based on the kind. */
-export function summaryTitleOf(tool: ToolEntry, cwd?: string): TitlePart[] {
+export function summaryTitleOf(tool: ToolEntry, active: boolean, cwd?: string): TitlePart[] {
 	const title = tool.title?.trim();
 	if (title) return titleOf({ ...tool, title }, cwd);
-	const inferred = kindFromName(tool.name);
-	const kind = tool.toolKind && tool.toolKind !== 'other' ? tool.toolKind : inferred;
-	return [{ text: ACTIVITY_TITLES[kind], code: false }];
+	const labels = ACTIVITY_LABELS[kindOf(tool)];
+	return [{ text: active ? labels.active : labels.done, code: false }];
+}
+
+/** Count calls by kind, in the order each kind first appears in the group. */
+export function countTools(tools: ToolEntry[]): string {
+	const counts = new Map<ToolKind, number>();
+	for (const tool of tools) {
+		const kind = kindOf(tool);
+		counts.set(kind, (counts.get(kind) ?? 0) + 1);
+	}
+	return Array.from(counts, ([kind, count]) => {
+		const [singular, plural] = ACTIVITY_LABELS[kind].counts;
+		return `${count} ${count === 1 ? singular : plural}`;
+	}).join(' · ');
 }
 
 /**
