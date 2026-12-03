@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { expect, fireEvent, within } from 'storybook/test';
+	import { expect, fireEvent, waitFor, within } from 'storybook/test';
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { close, open, move, singleGroup, groupsOf, type Layout } from '#lib/layout.ts';
 	import Button from '@geordi/ui/Button.svelte';
@@ -20,6 +20,7 @@
 	let nothing = $state.raw<Layout>(singleGroup([]));
 	let main = $state.raw<Layout>(singleGroup(['Conversation']));
 	let side = $state.raw<Layout>(singleGroup(['Changes', 'Files']));
+	let notes = $state.raw<Layout>(singleGroup(['Changes']));
 	let files = $state.raw<Layout>(singleGroup(['Changes', 'notes.md']));
 	let wrap = $state(false);
 	let count = 3;
@@ -122,6 +123,49 @@
 		<Panes layout={side} onchange={(next) => (side = next)} {tab} {window} splits={false}>
 			{#snippet lead()}
 				<Button variant="ghost" size="sm" icon="icon-[lucide--chevron-down]" label="Fold" />
+			{/snippet}
+		</Panes>
+	</div>
+</Story>
+
+<Story
+	name="With a scratchpad button"
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		const button = canvas.getByRole('button', { name: 'Open scratchpad' });
+		await expect(canvas.queryByRole('tab', { name: 'Scratchpad' })).toBeNull();
+		await expect(canvas.getByRole('tablist').getBoundingClientRect().right).toBeLessThanOrEqual(
+			button.getBoundingClientRect().left
+		);
+		await userEvent.click(button);
+		const tab = canvas.getByRole('tab', { name: 'Scratchpad' });
+		await expect(tab).toHaveAttribute('aria-selected', 'true');
+		await userEvent.click(canvas.getByRole('tab', { name: 'Changes' }));
+		await userEvent.click(button);
+		await expect(tab).toHaveAttribute('aria-selected', 'true');
+		await userEvent.click(
+			within(tab.closest('[draggable]')!).getByRole('button', { name: 'Close' })
+		);
+		await waitFor(() => expect(tab).not.toBeInTheDocument());
+	}}
+>
+	<div class="flex h-48 sheet-quiet overflow-hidden">
+		<Panes
+			layout={notes}
+			onchange={(next) => (notes = next)}
+			closable={(id) => id === 'Scratchpad'}
+			{tab}
+			{window}
+			splits={false}
+		>
+			{#snippet actions()}
+				<Button
+					variant="ghost"
+					size="sm"
+					icon="icon-[lucide--notebook-pen]"
+					label="Open scratchpad"
+					onclick={() => (notes = open(notes, 'Scratchpad'))}
+				/>
 			{/snippet}
 		</Panes>
 	</div>
