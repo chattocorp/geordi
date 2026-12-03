@@ -28,6 +28,7 @@ import {
 	continueOn,
 	ensureWorktree,
 	fetchUpstream,
+	hasBranch,
 	locateWorktree,
 	startOf,
 	upstreamBranchOf
@@ -193,6 +194,17 @@ describe('ensureWorktree', () => {
 		});
 		expect(again).toMatchObject({ restored: true, branch: 'geordi/fix-login' });
 		expect(readFileSync(join(worktree.path, 'committed.txt'), 'utf8')).toBe('kept\n');
+	});
+
+	it('knows a branch that was left from one that was renamed', async () => {
+		const repoPath = repo();
+		const base = realpathSync(mkdtempSync(join(tmpdir(), 'geordi-base-')));
+		const { path } = await ensureWorktree(base, { repoPath, worktreeId: '12345678-left' });
+		execFileSync('git', ['-C', path, 'branch', '-m', 'feat/a']);
+		expect(await hasBranch(repoPath, 'geordi/12345678')).toBe(false);
+		execFileSync('git', ['-C', path, 'switch', '-q', '-c', 'feat/b']);
+		expect(await hasBranch(repoPath, 'feat/a')).toBe(true);
+		expect(await hasBranch(repoPath, '--all')).toBe(false);
 	});
 
 	it('knows a branch by the name it was pushed under', async () => {

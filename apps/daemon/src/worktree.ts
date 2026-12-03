@@ -162,6 +162,14 @@ export async function branchesOf(
 	return { start: startName, branches: [...names] };
 }
 
+/** Whether a repository has a local branch of that name: not so once it was renamed. */
+export async function hasBranch(repoPath: string, branch: string): Promise<boolean> {
+	if (!BRANCH_NAME.test(branch)) return false;
+	return (
+		(await quietGit(repoPath, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`)) !== null
+	);
+}
+
 /**
  * The name a branch goes by on the upstream. Its own, as a rule; but whoever pushed it may
  * have given it another one there (`git push -u origin HEAD:a-better-name`, which agents
