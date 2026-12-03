@@ -359,20 +359,31 @@
 		const group = liveSummary.closest('details')!;
 		await expect(liveSummary.querySelector('[role="img"]')).toBeNull();
 		await expect(liveSummary).toHaveAccessibleName('Collapse tool calls');
-		const list = liveSummary.nextElementSibling!.getBoundingClientRect();
-		await expect(list.left).toBe(collapsedLeft);
-		await expect(liveSummary.getBoundingClientRect().left).toBeGreaterThanOrEqual(list.left);
+		const list = liveSummary.nextElementSibling!;
+		await expect(list.getBoundingClientRect().left).toBe(collapsedLeft);
+		await expect(liveSummary.getBoundingClientRect().left).toBeGreaterThanOrEqual(collapsedLeft);
+		const style = getComputedStyle(list);
+		await expect(style.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+		await expect(style.boxShadow).toBe('none');
 		const command = within(group).getByText('pnpm build');
 		await expect(command).toBeVisible();
 		await expect(command.closest('summary')!.querySelector('[data-live]')).toBeVisible();
+		await userEvent.tab();
+		const firstCall = within(group).getByText('git status').closest('summary')!;
+		await expect(firstCall).toHaveFocus();
+		await userEvent.click(firstCall);
+		await expect(within(group).getByText('nothing to commit')).toBeVisible();
+		await userEvent.tab({ shift: true });
+		await expect(liveSummary).toHaveFocus();
 		await userEvent.click(liveSummary);
+		await expect(group).not.toHaveAttribute('open');
 		await userEvent.click(summary);
 		await expect(summary.parentElement).toHaveAttribute('open');
 		await userEvent.click(summary);
 		await expect(summary.parentElement).not.toHaveAttribute('open');
 	}}
 >
-	<div class="max-w-2xl space-y-6">
+	<div class="max-w-2xl space-y-6 sheet p-4">
 		<!-- over: what was used; a click shows the calls -->
 		<ToolGroup {workspace} {PatchView} {tools} cwd="/work" />
 		<!-- under way: the tool that is running -->
