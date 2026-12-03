@@ -22,6 +22,7 @@
 		asking = false,
 		waiting = false,
 		working = false,
+		busyOnly = false,
 		locked = false,
 		inactive = false,
 		progress,
@@ -46,6 +47,8 @@
 		asking?: boolean | string;
 		waiting?: boolean;
 		working?: boolean;
+		/** Limit the trailing indicator to the working spinner. */
+		busyOnly?: boolean;
 		/** Whether a person locked it against archiving (FDR-015): shown in the status slot while it has no other status. */
 		locked?: boolean;
 		/** Whether a person marked it inactive (put it aside for later): its title is quieter. */
@@ -131,7 +134,11 @@
 	</div>
 	<!-- A standing gives way to its action on hover or keyboard focus. -->
 	<span data-row-actions class="mt-1 grid h-6 min-w-6 shrink-0 place-items-center self-start">
-		{#if typeof asking === 'string' || (asking && href)}
+		{#if busyOnly}
+			{#if activity === 'working'}
+				<WorkspaceActivity {activity} />
+			{/if}
+		{:else if typeof asking === 'string' || (asking && href)}
 			<QuestionLink workspaceHref={typeof asking === 'string' ? asking : href!} />
 		{:else if asking}
 			<StatusIcon tone="accent" label="Waiting for your answer">

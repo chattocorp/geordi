@@ -525,6 +525,7 @@
 			asking={asking ? resolve('/workspaces/[id]', { id: asking.id }) : false}
 			waiting={workspace.waiting}
 			working={workspace.working || (isFolded && busy)}
+			busyOnly={workspace.delegated}
 			locked={workspace.locked}
 			inactive={workspace.inactive}
 			progress={pendingPullAction.get(workspace.id) ??
