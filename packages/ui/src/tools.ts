@@ -100,24 +100,6 @@ export function iconOf(tool: Shown): string {
 	return KIND_ICONS[kindOf(tool)];
 }
 
-const KIND_NAMES: Record<ToolKind, string> = {
-	read: 'Read',
-	edit: 'Edit',
-	delete: 'Delete',
-	move: 'Move',
-	search: 'Search',
-	execute: 'Run',
-	think: 'Plan',
-	fetch: 'Fetch',
-	switch_mode: 'Switch mode',
-	other: 'Tool'
-};
-
-/** What sort of tool call it is, in a word, for grouping: calls of one kind look alike. */
-export function sortOf({ name, toolKind }: Shown): string {
-	return toolKind && toolKind !== 'other' ? KIND_NAMES[toolKind] : name;
-}
-
 /** A piece of a tool's title: words, or code (a path, a command), which is set in mono. */
 export type TitlePart = { text: string; code: boolean };
 
@@ -145,11 +127,22 @@ const ACTIVITY_LABELS: Record<
 	other: { active: 'Using a tool', done: 'Used a tool', counts: ['tool call', 'tool calls'] }
 };
 
+function commandOf(fields: Record<string, unknown> | undefined): string {
+	return typeof fields?.command === 'string' ? unwrapShell(fields.command.trim()) : '';
+}
+
+/** Use command input to classify calls whose ACP kind and name give no known kind. */
+function summaryKindOf(tool: ToolEntry, command?: string): ToolKind {
+	const kind = kindOf(tool);
+	if (kind !== 'other') return kind;
+	return (command ?? commandOf(inputFields(tool.input))) ? 'execute' : 'other';
+}
+
 /** Use a shell call's separate description because its ACP title can be the command itself. */
 export function summaryTitleOf(tool: ToolEntry, active: boolean, cwd?: string): TitlePart[] {
-	const kind = kindOf(tool);
 	const fields = inputFields(tool.input);
-	const command = typeof fields?.command === 'string' ? unwrapShell(fields.command.trim()) : '';
+	const command = commandOf(fields);
+	const kind = summaryKindOf(tool, command);
 	if (kind === 'execute' || kindFromName(tool.name) === 'execute' || command) {
 		const value = fields?.description ?? fields?.command_description;
 		const description = typeof value === 'string' ? value.trim() : '';
@@ -159,7 +152,7 @@ export function summaryTitleOf(tool: ToolEntry, active: boolean, cwd?: string): 
 		const title = tool.title?.trim();
 		if (title) return titleOf({ ...tool, title }, cwd);
 	}
-	const labels = ACTIVITY_LABELS[kind === 'other' && command ? 'execute' : kind];
+	const labels = ACTIVITY_LABELS[kind];
 	return [{ text: active ? labels.active : labels.done, code: false }];
 }
 
@@ -167,7 +160,7 @@ export function summaryTitleOf(tool: ToolEntry, active: boolean, cwd?: string): 
 export function countTools(tools: ToolEntry[]): string {
 	const counts = new Map<ToolKind, number>();
 	for (const tool of tools) {
-		const kind = kindOf(tool);
+		const kind = summaryKindOf(tool);
 		counts.set(kind, (counts.get(kind) ?? 0) + 1);
 	}
 	return Array.from(counts, ([kind, count]) => {

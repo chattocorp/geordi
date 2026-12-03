@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+	countTools,
 	displayPath,
 	filesOf,
 	iconOf,
-	sortOf,
 	summaryTitleOf,
 	titleOf,
 	toolIcon,
@@ -48,6 +48,12 @@ describe('summaryTitleOf', () => {
 		expect(summaryTitleOf({ ...shell, toolKind: 'read' }, false)).toEqual([
 			{ text: 'Read files', code: false }
 		]);
+	});
+
+	it('uses command input to label and count a call with an unfamiliar name', () => {
+		const unknown = { ...shell, id: 'unknown', name: 'custom_tool', toolKind: 'other' as const };
+		expect(summaryTitleOf(unknown, false)).toEqual([{ text: 'Ran a command', code: false }]);
+		expect(countTools([unknown, { ...shell, toolKind: 'read' }])).toBe('1 command · 1 file read');
 	});
 
 	it('uses a separate description when it does not repeat the command', () => {
@@ -148,7 +154,5 @@ describe('iconOf', () => {
 	it('prefers the kind, and the name where the kind says nothing', () => {
 		expect(iconOf({ name: 'exec_command', toolKind: 'read' })).toBe('icon-[lucide--file-text]');
 		expect(iconOf({ name: 'Bash', toolKind: 'other' })).toBe('icon-[lucide--terminal]');
-		expect(sortOf({ name: 'Bash', toolKind: 'execute' })).toBe('Run');
-		expect(sortOf({ name: 'Bash' })).toBe('Bash');
 	});
 });
