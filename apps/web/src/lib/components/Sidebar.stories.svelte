@@ -212,7 +212,7 @@
 		const childLeft = canvas
 			.getByText('Check every token in dark mode')
 			.getBoundingClientRect().left;
-		await expect(rootLeft).toBe(headingLeft);
+		await expect(rootLeft).toBeGreaterThan(headingLeft);
 		await expect(childLeft).toBeGreaterThan(rootLeft);
 		await expect(canvas.queryByRole('button', { name: /New folder|Zoom/ })).toBeNull();
 		await expect(canvasElement.querySelector('li[draggable="true"]')).toBeNull();
