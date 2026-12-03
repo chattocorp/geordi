@@ -5,9 +5,9 @@
 	/**
 	 * The label of a row in a list: a cell for its sign, then its title. A row with rows folded
 	 * under it (a repository in the sidebar, a group of tasks, a section of changes) folds them
-	 * from here: its sign gives way to a chevron (where it has no sign, the chevron is its
-	 * sign), and folded, the title is followed by how many rows it holds. The cell is as wide
-	 * as the cells of the rows under it, so that their signs line up. A label that only folds
+	 * from here. Hover over the sign to see its chevron. With no sign, the chevron is always
+	 * visible. When folded, the title shows how many rows it holds. The cell is as wide as
+	 * the cells of the rows under it, so that their signs line up. A label that only folds
 	 * (no link of its own) is a group's heading: muted beside the rows under it, its count fainter.
 	 * A long title is cut short, or wraps (`wrap`): what is beside it then stays level with its
 	 * first line.
@@ -62,31 +62,27 @@
 	const toggleLabel = $derived(`${fold?.folded ? 'Expand' : 'Collapse'} ${title}`);
 </script>
 
-{#snippet chevronSign(always: boolean)}
-	<span
-		aria-hidden="true"
-		class={[
-			'pointer-events-none col-start-1 row-start-1 icon-[lucide--chevron-right] size-4 transition-transform motion-reduce:transition-none',
-			!fold?.folded && 'rotate-90',
-			!always && 'opacity-0 reveal:opacity-100'
-		]}
-	></span>
-{/snippet}
-
 {#snippet label()}
 	{#if icon || picture || fold}
-		<span class={['grid size-6 shrink-0 place-items-center', !heading && 'text-muted']}>
-			{#if icon || (picture && !pictureFailed)}
-				<span
-					class={['col-start-1 row-start-1 grid place-items-center', fold && 'reveal:opacity-0']}
-				>
+		<span class={['sign grid size-6 shrink-0 place-items-center', !heading && 'text-muted']}>
+			{#if signed}
+				<span class={['col-start-1 row-start-1 grid place-items-center', fold && 'fold-icon']}>
 					{#if icon}{@render icon()}{:else if picture}<PictureIcon
 							src={picture}
 							bind:failed={pictureFailed}
 						/>{/if}
 				</span>
 			{/if}
-			{#if fold}{@render chevronSign(!signed)}{/if}
+			{#if fold}
+				<span
+					aria-hidden="true"
+					class={[
+						'pointer-events-none col-start-1 row-start-1 icon-[lucide--chevron-right] size-4 transition-transform motion-reduce:transition-none',
+						!fold.folded && 'rotate-90',
+						signed && 'fold-chevron'
+					]}
+				></span>
+			{/if}
 		</span>
 	{/if}
 	{@render beforeTitle?.()}
@@ -145,3 +141,21 @@
 {:else}
 	<span class={labelClass} aria-current={current ? true : undefined}>{@render label()}</span>
 {/if}
+
+<style>
+	.fold-icon {
+		opacity: calc(1 - var(--fold-chevron-opacity, 0));
+	}
+	.fold-chevron {
+		opacity: var(--fold-chevron-opacity, 0);
+	}
+	@media (hover: hover) {
+		.sign:hover,
+		a:has(+ button:hover) .sign {
+			--fold-chevron-opacity: 1;
+		}
+	}
+	:is(button:focus-visible, a:has(+ button:focus-visible)) .sign {
+		--fold-chevron-opacity: 1;
+	}
+</style>
