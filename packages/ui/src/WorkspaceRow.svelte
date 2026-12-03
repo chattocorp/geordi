@@ -177,11 +177,11 @@
 			</StatusIcon>
 		{/if}
 		{#if snoozed}
-			<span class="flex min-w-0 items-center text-xs text-muted" title={snoozed.label}>
+			<span class="flex min-w-0 items-center text-xs text-faint" title={snoozed.label}>
 				{#if snoozed.time}
 					<span class="truncate tabular-nums" aria-hidden="true">{snoozed.time}</span>
 				{/if}
-				<StatusIcon label={snoozed.label}>
+				<StatusIcon tone="faint" label={snoozed.label}>
 					<span class="icon-[lucide--moon] size-4"></span>
 				</StatusIcon>
 			</span>
