@@ -227,7 +227,7 @@
 										count: row.group.files.length,
 										toggle: () => toggle('sections', row.group.path ?? '')
 									}}
-									class="h-full pr-1 font-medium"
+									class="h-full pr-1 font-medium reveal:[--fold-chevron-opacity:1]"
 								/>
 								<!-- folded, it says how much changed in it, where its files say theirs -->
 								{#if !row.open}

@@ -210,6 +210,16 @@
 		// a repository without workspaces has no place here
 		await expect(canvas.queryByText('no-workspaces')).toBeNull();
 		await expect(canvas.queryByText('Reconnecting')).toBeNull();
+
+		for (const [title, child] of [
+			['Raise light mode text contrast', 'Check every token in dark mode'],
+			['geordi', 'Raise light mode text contrast']
+		]) {
+			await fireEvent.click(canvas.getByRole('button', { name: `Collapse ${title}` }));
+			await waitFor(() => expect(canvas.queryByText(child)).toBeNull());
+			await fireEvent.click(canvas.getByRole('button', { name: `Expand ${title}` }));
+			await waitFor(() => expect(canvas.getByText(child)).toBeVisible());
+		}
 	}}
 >
 	{@render frame(nav, '/workspaces/ready')}
