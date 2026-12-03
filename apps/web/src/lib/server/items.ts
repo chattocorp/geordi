@@ -227,15 +227,15 @@ export type Attached = {
 };
 
 /**
- * The outline as people see it (FDR-019), top to bottom: each item with the item it is
+ * The outline sent with navigation (FDR-019), top to bottom: each item with the item it is
  * under, its text (a workspace's name), and whether it is done (a workspace: archived; a
  * folder never is). What is left of a workspace's todos is left out, and a workspace filed
  * under one of them is right under the workspace that supervises it.
  *
- * An archived workspace's item stays as a record only within a tree still in use: under an
- * item without a workspace, or under a workspace in use. An archived tree leaves the
- * outline with what is under it, as archived workspaces always have (they are in the
- * archive); a workspace in use there is listed at the top. An agent working in another
+ * An archived workspace's item stays in this view only within a tree still in use: under an
+ * item without a workspace, or under a workspace in use. The sidebar leaves it out. A tree
+ * with an archived root is omitted, with any workspaces still in use there listed at the
+ * top. An agent working in another
  * workspace's directory is no item of its own (`ownerOf` says whose it is), and what it
  * started is under that workspace.
  */

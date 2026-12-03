@@ -160,9 +160,7 @@ export function globalCommands(at: Everywhere): Command[] {
 		},
 		{
 			id: 'active-only',
-			label: at.activeOnly
-				? 'Show archived and inactive workspaces too'
-				: 'Show only what is active',
+			label: at.activeOnly ? 'Show inactive workspaces too' : 'Show only what is active',
 			group: sidebar,
 			icon: 'icon-[lucide--activity]',
 			shortcut: 'activeOnly',

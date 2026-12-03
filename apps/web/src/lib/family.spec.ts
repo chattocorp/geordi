@@ -130,19 +130,6 @@ describe('outlineRows', () => {
 		]);
 	});
 
-	it('never hides a workspace in use under one that is done', () => {
-		const rows = outlineRows(
-			[
-				item('gone', null, true, true),
-				item('carries-on', 'gone', false, true),
-				item('old', 'gone')
-			],
-			[{ id: 'carries-on', repoId: 'geordi' }],
-			{ activeOnly: true }
-		);
-		expect(ids(rows)).toEqual(['gone', 'carries-on']);
-	});
-
 	it('shows a repository’s workspaces, what is above them and what is under them', () => {
 		expect(shown({ focus: 'sample' })).toEqual(['elsewhere']);
 		expect(shown({ focus: 'geordi' })).toEqual([
@@ -459,6 +446,33 @@ describe('sidebarRows', () => {
 
 	it('folds what is under a workspace', () => {
 		expect(shown({ folded: ['lead'] }).groups[0]).toEqual(['geordi', ['lead@0', 'other@0']]);
+	});
+
+	it('leaves archived workspaces out in either mode, even when one is open', () => {
+		const outline = [
+			folder('sessions'),
+			{ ...item('archived', 'sessions', 'geordi'), done: true },
+			{ ...item('archived-child', 'archived', 'geordi'), done: true },
+			item('carries-on', 'archived', 'sample'),
+			item('inactive', 'sessions', 'geordi')
+		];
+		const workspaces = [
+			{ id: 'carries-on', repoId: 'sample' },
+			{ id: 'inactive', repoId: 'geordi', inactive: true }
+		];
+
+		for (const activeOnly of [true, false]) {
+			const { groups, rows } = sidebarRows(outline, workspaces, repos, {
+				activeOnly,
+				viewed: 'archived',
+				zoom: 'archived'
+			});
+			expect(groups.map(({ repoId, rows }) => [repoId, rowsOf(rows)])).toEqual([
+				['sample', ['carries-on@0']]
+			]);
+			expect(rowsOf(rows)).toEqual(activeOnly ? ['sessions@0'] : ['sessions@0', 'inactive@1']);
+		}
+		expect(zoomTrail(outline, repos, 'archived')).toEqual([]);
 	});
 
 	it('puts a folder at the top in its repository, and one of a repository that is gone below', () => {
