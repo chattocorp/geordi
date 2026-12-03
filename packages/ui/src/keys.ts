@@ -83,18 +83,6 @@ export const shortcuts = {
 		group: 'Workspace'
 	},
 	queue: { key: 'Enter', label: 'Queue a message for when the agent is done', group: 'Workspace' },
-	moveWorkspace: {
-		code: 'KeyM',
-		shift: true,
-		label: 'Move this workspace under another item of the outline',
-		group: 'Workspace'
-	},
-	zoomWorkspace: {
-		code: 'Period',
-		key: '.',
-		label: 'Zoom into or out of this worktree',
-		group: 'Workspace'
-	},
 	model: { code: 'KeyL', shift: true, label: 'Choose the model', group: 'Workspace' },
 	effort: { code: 'KeyE', shift: true, label: 'Choose the effort', group: 'Workspace' },
 	branch: {

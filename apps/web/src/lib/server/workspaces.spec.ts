@@ -1295,95 +1295,96 @@ describe('titles', () => {
 	});
 });
 
-describe('moving', () => {
-	it('keeps workspaces where a person put them, across a restart', () => {
-		const database = join(mkdtempSync(join(tmpdir(), 'geordi-move-')), 'events.db');
-		const { workspaces, repo, create } = setup({ database });
-		const [a, b, c] = [create('A'), create('B'), create('C')];
-		const titles = (list = workspaces.list(repo.id)) => list.map(({ title }) => title);
-		expect(titles()).toEqual(['C', 'B', 'A']);
+describe('legacy sidebar data', () => {
+	it('recovers delegation through legacy items and restores archived workspaces', () => {
+		const database = join(mkdtempSync(join(tmpdir(), 'geordi-old-items-')), 'events.db');
+		const { store, repo } = setup({ database });
+		const old = (type: string, id: string, data: object) =>
+			store.append({ type, stream: `${type.split('.')[0]}:${id}`, data: { id, ...data } } as never);
+		const created = { repoId: repo.id, agent: 'claude' };
+		const workspace = (id: string, title: string, parentId?: string) =>
+			old('workspace.created', id, { ...created, title, parentId });
+		const item = (id: string, parentId: string) =>
+			old('item.created', id, { parentId, before: null, text: id });
 
-		workspaces.move(a, c);
-		expect(titles()).toEqual(['A', 'C', 'B']);
-		workspaces.move(a, null);
-		expect(titles()).toEqual(['C', 'B', 'A']);
-		workspaces.move(c, a);
-		expect(titles()).toEqual(['B', 'C', 'A']);
-		const updatedAt = workspaces.summary(b).updatedAt;
-		workspaces.move(b, null);
-		// moving is no news from the workspace
-		expect(workspaces.summary(b).updatedAt).toBe(updatedAt);
-		expect(titles()).toEqual(['C', 'A', 'B']);
+		old('workspace.created', 'lead', { ...created, title: 'Lead', inbox: true, parentId: 'inbox' });
+		workspace('peer', 'Peer');
+		workspace('standalone', 'Standalone');
+		item('filed', 'inbox');
+		old('workspace.moved', 'standalone', { parentId: 'filed', before: null });
 
-		// new ones still come first
-		create('D');
-		expect(titles()).toEqual(['D', 'C', 'A', 'B']);
-		expect(titles(setup({ database }).workspaces.all())).toEqual(['D', 'C', 'A', 'B']);
+		item('plan', 'lead');
+		item('step', 'plan');
+		item('attached', 'step');
+		workspace('attached', 'Attached to a former todo', 'lead');
+		workspace('child', 'Child', 'attached');
+		old('item.edited', 'step', { note: 'Old note' });
+		old('item.completed', 'step', {});
+		old('item.reopened', 'step', {});
+		old('item.moved', 'plan', { parentId: 'peer', before: null });
+		old('item.deleted', 'step', {});
+		old('workspace.titled', 'attached', { title: 'Renamed workspace' });
+		old('workspace.message', 'attached', { text: 'Keep my conversation' });
+		old('workspace.archived', 'child', {});
+		old('workspace.archived', 'attached', {});
+
+		const { workspaces } = setup({ database });
+		expect(workspaces.get('lead')).not.toHaveProperty('inbox');
+		expect(workspaces.get('lead').parentId).toBeNull();
+		expect(workspaces.get('standalone').parentId).toBeNull();
+		expect(workspaces.get('attached')).toMatchObject({
+			parentId: 'peer',
+			title: 'Renamed workspace',
+			archivedAt: expect.any(String),
+			transcript: expect.arrayContaining([
+				expect.objectContaining({ text: 'Keep my conversation' })
+			])
+		});
+		expect(workspaces.get('child').parentId).toBe('attached');
+		expect(workspaces.all().map(({ id }) => id)).toEqual(['standalone', 'peer', 'lead']);
+		workspaces.restore('attached');
+		workspaces.restore('child');
+		expect(workspaces.get('child')).toMatchObject({ archivedAt: null, parentId: 'attached' });
+		expect(workspaces.descendants('peer')).toEqual(['attached', 'child']);
 	});
 
-	it('moves workspaces across repositories, as one list', () => {
-		const { workspaces, repos, create } = setup();
-		const id = create('A');
-		const path = mkdtempSync(join(tmpdir(), 'geordi-repo-'));
-		execFileSync('git', ['init', '-q', path]);
-		const elsewhere = repos.register(path);
-		const other = workspaces.create({ repoId: elsewhere.id, agent: 'claude', prompt: 'B' });
-		workspaces.move(id, other);
-		expect(workspaces.all().map(({ title }) => title)).toEqual(['A', 'B']);
-		expect(() => workspaces.move(id, 'missing')).toThrow();
+	it('preserves which agent may supervise a workspace after a historical move', () => {
+		const { store, workspaces, create } = setup();
+		const previous = create('Previous supervisor');
+		const next = create('Next supervisor');
+		const child = workspaces.agents.start(previous, { worktree: 'own', prompt: 'Help' }).id;
+		store.append({
+			type: 'workspace.moved',
+			stream: `workspace:${child}`,
+			data: { id: child, before: null, parentId: next }
+		});
+		expect(workspaces.get(child).parentId).toBe(next);
+		expect(() => workspaces.agents.send(previous, child, 'Still mine?')).toThrow();
+		workspaces.agents.send(next, child, 'Yours now');
+	});
+
+	it('purges the old item streams of a deleted workspace', () => {
+		const { store, workspaces, create } = setup();
+		const id = create('Done soon');
+		const todo = 'a-detail';
+		store.append({
+			type: 'item.created',
+			stream: `item:${todo}`,
+			data: { id: todo, parentId: id, before: null, text: 'A detail' }
+		});
+		workspaces.record(id, { kind: 'turn.completed' });
+		workspaces.archive(id);
+		workspaces.purge([id]);
+		expect(store.readStream(`item:${todo}`)).toEqual([]);
+		expect(() => workspaces.get(id)).toThrow();
 	});
 });
 
-describe('moving in the outline (FDR-016)', () => {
-	function family(options?: Parameters<typeof setup>[0]) {
-		const context = setup(options);
-		const [lead, peer] = [context.create('Lead'), context.create('Peer')];
-		const { agents } = context.workspaces;
-		const child = agents.start(lead, { worktree: 'own', prompt: 'Help' }).id;
-		return { ...context, agents, lead, peer, child };
-	}
-
-	it('hands a workspace to its new parent, across a restart', () => {
-		const database = join(mkdtempSync(join(tmpdir(), 'geordi-outline-')), 'events.db');
-		const { workspaces, agents, lead, peer, child } = family({ database });
-		workspaces.move(child, null, peer);
-		expect(workspaces.get(child).parentId).toBe(peer);
-		expect(() => agents.send(lead, child, 'Still mine?')).toThrow();
-		expect(() => agents.stop(lead, child)).toThrow();
-		agents.send(peer, child, 'Yours now');
-		expect(setup({ database }).workspaces.get(child).parentId).toBe(peer);
-
-		workspaces.move(child, null, null);
-		expect(workspaces.get(child).parentId).toBeNull();
-		expect(() => agents.send(peer, child, 'And now?')).toThrow();
-	});
-
-	it('moves a subtree with its root, and refuses loops', () => {
-		const { workspaces, agents, lead, peer, child } = family();
-		const grandchild = agents.start(child, { worktree: 'own', prompt: 'Deeper' }).id;
-		expect(() => workspaces.move(lead, null, grandchild)).toThrow(refusal(/under itself/));
-		expect(() => workspaces.move(child, null, child)).toThrow(refusal(/under itself/));
-		workspaces.move(lead, null, peer);
-		expect(workspaces.get(grandchild).parentId).toBe(child);
-		expect(workspaces.descendants(peer).sort()).toEqual([lead, child, grandchild].sort());
-	});
-
-	it('ends the old parent’s wait and gives its open questions to the person', async () => {
-		const { workspaces, agents, lead, peer, child } = family();
-		const waiting = agents.wait(lead, child, 30000);
-		workspaces.move(child, null, peer);
-		expect(await waiting).toMatchObject({ movedAway: true, parentId: peer });
-
-		workspaces.move(child, null, lead);
-		const questions = [{ question: 'Which?', options: [], multiSelect: false }];
-		workspaces.record(child, { kind: 'question', id: 'q', questions });
-		expect(await agents.wait(lead, child, 30000)).toHaveProperty('parentQuestions');
-		workspaces.move(child, null, null);
-		expect(workspaces.get(child).asking).toBe(true);
-	});
-
+describe('delegation', () => {
 	it('archives the whole subtree, in every repository', () => {
-		const { workspaces, repos, agents, lead } = family();
+		const { workspaces, repos, create } = setup();
+		const lead = create('Lead');
+		const { agents } = workspaces;
 		const path = mkdtempSync(join(tmpdir(), 'geordi-repo-'));
 		execFileSync('git', ['init', '-q', path]);
 		const elsewhere = repos.register(path);
@@ -1393,191 +1394,6 @@ describe('moving in the outline (FDR-016)', () => {
 			repository: elsewhere.id
 		}).id;
 		expect(workspaces.descendants(lead)).toContain(away);
-	});
-});
-
-describe('the outline of items (FDR-019)', () => {
-	const tree = (workspaces: ReturnType<typeof setup>['workspaces']) => {
-		const { items, order } = workspaces.outline();
-		return order.map((id) => [
-			items.get(id)!.text || workspaces.get(id).title,
-			items.get(id)!.parentId
-		]);
-	};
-
-	it('keeps items, with what is in them, across a restart', () => {
-		const database = join(mkdtempSync(join(tmpdir(), 'geordi-items-')), 'events.db');
-		const { workspaces } = setup({ database });
-		const release = workspaces.addItem({ parentId: null, before: null, text: 'Release 0.9' });
-		const notes = workspaces.addItem({ parentId: release, before: null, text: 'Notes\nfor it' });
-		const first = workspaces.addItem({ parentId: release, before: notes, text: 'Bump it' });
-		workspaces.editItem(notes, 'Write the notes');
-		const replayed = setup({ database }).workspaces.outline();
-		expect([...replayed.order]).toEqual([release, first, notes]);
-		expect(replayed.items.get(notes)).toMatchObject({
-			text: 'Write the notes',
-			parentId: release
-		});
-
-		workspaces.removeItem(release);
-		expect(workspaces.outline().items.size).toBe(0);
-	});
-
-	it('puts the workspaces of a removed folder in its place, archived ones too', () => {
-		const database = join(mkdtempSync(join(tmpdir(), 'geordi-items-')), 'events.db');
-		const { workspaces, create } = setup({ database });
-		const release = workspaces.addItem({ parentId: null, before: null, text: 'Release' });
-		const folder = workspaces.addItem({ parentId: release, before: null, text: 'Space Rage' });
-		const inner = workspaces.addItem({ parentId: folder, before: null, text: 'Ideas' });
-		const kept = create('Still at work');
-		const done = create('Done');
-		const child = workspaces.agents.start(done, { worktree: 'own', prompt: 'Help' }).id;
-		workspaces.move(kept, null, inner);
-		workspaces.move(done, null, folder);
-		// the child first: its report would wake its lead
-		for (const id of [child, done]) workspaces.record(id, { kind: 'turn.completed' });
-		workspaces.archive(done);
-		expect(() => workspaces.removeItem(kept)).toThrow(refusal(/archived, not removed/));
-
-		workspaces.removeItem(folder);
-		const check = (outline: ReturnType<typeof workspaces.outline>) => {
-			expect(outline.items.has(folder) || outline.items.has(inner)).toBe(false);
-			expect(outline.items.get(kept)?.parentId).toBe(release);
-			expect(outline.items.get(done)?.parentId).toBe(release);
-			// an archived tree stays whole, to be restored as it was
-			expect(outline.items.get(child)?.parentId).toBe(done);
-		};
-		check(workspaces.outline());
-		check(setup({ database }).workspaces.outline());
-	});
-
-	it('keeps the repository of a folder at the top, and only there', () => {
-		const database = join(mkdtempSync(join(tmpdir(), 'geordi-items-')), 'events.db');
-		const { workspaces, repo } = setup({ database });
-		const repoOf = (id: string) => workspaces.outline().items.get(id)?.repoId;
-		const plans = workspaces.addItem({
-			parentId: null,
-			before: null,
-			text: 'Plans',
-			repoId: repo.id
-		});
-		const shared = workspaces.addItem({ parentId: null, before: null, text: 'Shared' });
-		expect(repoOf(plans)).toBe(repo.id);
-		expect(repoOf(shared)).toBeNull();
-		// reordered at the top, it stays in its repository
-		workspaces.move(plans, null);
-		expect(repoOf(plans)).toBe(repo.id);
-		// in another folder, it belongs to none; back at the top, to the one it is put in
-		workspaces.move(plans, null, shared);
-		expect(repoOf(plans)).toBeNull();
-		workspaces.move(plans, null, null, repo.id);
-		expect(repoOf(plans)).toBe(repo.id);
-		expect(setup({ database }).workspaces.outline().items.get(plans)?.repoId).toBe(repo.id);
-		// dragged out to the folders across repositories
-		workspaces.move(plans, null, null, null);
-		expect(repoOf(plans)).toBeNull();
-		expect(() =>
-			workspaces.addItem({ parentId: shared, before: null, text: 'In', repoId: repo.id })
-		).toThrow();
-		expect(() =>
-			workspaces.addItem({ parentId: null, before: null, text: 'Lost', repoId: 'missing' })
-		).toThrow();
-	});
-
-	it('gives every workspace an item, under its parent’s', () => {
-		const { workspaces, create } = setup();
-		const lead = create('Lead');
-		const child = workspaces.agents.start(lead, { worktree: 'own', prompt: 'Help' }).id;
-		expect(workspaces.outline().items.get(child)).toMatchObject({
-			parentId: lead,
-			workspace: true
-		});
-		expect(tree(workspaces)).toEqual([
-			['Help', lead],
-			['Lead', null]
-		]);
-	});
-
-	it('puts a workspace the person starts at the top, first', () => {
-		const { workspaces, create } = setup();
-		workspaces.addItem({ parentId: null, before: null, text: 'Release 0.9' });
-		const arrived = create('Arrived');
-		const { items, order } = workspaces.outline();
-		expect(items.get(arrived)?.parentId).toBeNull();
-		expect(order[0]).toBe(arrived);
-		// there is no Inbox to put anything in
-		expect(() => workspaces.addItem({ parentId: 'inbox', before: null, text: 'Later' })).toThrow(
-			refusal(/not found/)
-		);
-	});
-
-	it('lets folders pass authority through, and keeps them out from under workspaces', async () => {
-		const { workspaces, create } = setup();
-		const lead = create('Lead');
-		const { agents } = workspaces;
-		const child = agents.start(lead, { worktree: 'own', prompt: 'Help' }).id;
-		const folder = workspaces.addItem({ parentId: null, before: null, text: 'Tests' });
-
-		const waiting = agents.wait(lead, child, 30000);
-		workspaces.move(child, null, folder);
-		expect(workspaces.get(child).parentId).toBeNull();
-		expect(await waiting).toMatchObject({ movedAway: true });
-		expect(() => agents.send(lead, child, 'Mine?')).toThrow();
-		// under a workspace are its child agents, and nothing else
-		expect(() => workspaces.move(folder, null, lead)).toThrow(refusal(/under a workspace/));
-		expect(() => workspaces.addItem({ parentId: lead, before: null, text: 'A step' })).toThrow(
-			refusal(/under a workspace/)
-		);
-	});
-
-	it('reads the outline’s events from when there was an Inbox, notes and ticked-off todos', () => {
-		const database = join(mkdtempSync(join(tmpdir(), 'geordi-old-items-')), 'events.db');
-		const { store, repo } = setup({ database });
-		const old = (type: string, id: string, data: object) =>
-			store.append({ type, stream: `${type.split('.')[0]}:${id}`, data: { id, ...data } } as never);
-		const created = { repoId: repo.id, title: 'Work', agent: 'claude' };
-		old('workspace.created', 'arrived', { ...created, inbox: true, parentId: 'inbox' });
-		old('workspace.created', 'filed', created);
-		old('item.created', 'folder', { parentId: 'inbox', before: null, text: 'Folder' });
-		old('item.created', 'other', { parentId: 'folder', before: null, text: 'Other' });
-		old('item.moved', 'other', { parentId: 'inbox', before: null });
-		old('workspace.moved', 'filed', { parentId: 'inbox', before: null });
-		old('item.edited', 'folder', { note: 'More about it' });
-		old('item.edited', 'other', { text: 'Renamed', note: 'And a note' });
-		old('item.completed', 'folder', {});
-		old('item.reopened', 'folder', {});
-
-		const { workspaces } = setup({ database });
-		const { items, order } = workspaces.outline();
-		expect(order).toEqual(['arrived', 'folder', 'other', 'filed']);
-		expect([...items.values()].map(({ parentId }) => parentId)).toEqual([null, null, null, null]);
-		expect(items.get('folder')).toEqual({
-			id: 'folder',
-			parentId: null,
-			text: 'Folder',
-			workspace: false,
-			repoId: null
-		});
-		expect(items.get('other')?.text).toBe('Renamed');
-		expect(workspaces.get('arrived')).not.toHaveProperty('inbox');
-		expect(workspaces.get('arrived').parentId).toBeNull();
-	});
-
-	it('takes what is left of a workspace’s todos along when it is purged', () => {
-		const { store, workspaces, create } = setup();
-		const id = create('Done soon');
-		const todo = 'a-detail';
-		store.append({
-			type: 'item.created',
-			stream: `item:${todo}`,
-			data: { id: todo, parentId: id, before: null, text: 'A detail' }
-		});
-		expect(workspaces.outline().items.has(todo)).toBe(true);
-		workspaces.record(id, { kind: 'turn.completed' });
-		workspaces.archive(id);
-		workspaces.purge([id]);
-		expect(workspaces.outline().items.has(id)).toBe(false);
-		expect(workspaces.outline().items.has(todo)).toBe(false);
 	});
 });
 

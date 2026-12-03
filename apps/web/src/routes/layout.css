@@ -446,20 +446,6 @@
 @utility tab-drop-after {
 	@apply relative after:absolute after:inset-y-1 after:-right-1 after:w-0.5 after:rounded-full after:bg-accent;
 }
-/* the same, between rows of a list; in by `--drop-indent` where it says how deep a drop goes */
-@utility row-drop-before {
-	@apply relative before:absolute before:inset-x-1 before:-top-px before:h-0.5 before:rounded-full before:bg-accent;
-	&::before {
-		inset-inline-start: calc(var(--spacing) + var(--drop-indent, 0px));
-	}
-}
-@utility row-drop-after {
-	@apply relative after:absolute after:inset-x-1 after:-bottom-px after:h-0.5 after:rounded-full after:bg-accent;
-	&::after {
-		inset-inline-start: calc(var(--spacing) + var(--drop-indent, 0px));
-	}
-}
-
 /*
  * Everything on screen is a sheet: a rounded surface laid into the frame (`bg-frame`: the
  * window, and its title bar), a little apart from the next, so that shapes part things
@@ -591,14 +577,6 @@
 }
 @utility code-dense {
 	@apply font-mono text-xs;
-}
-
-/* A row a click would zoom into (Cmd held, in the outline): the cursor says so, over all of it but its own buttons. */
-@utility zoomable {
-	cursor: zoom-in;
-	& :where(*:not(button, button *)) {
-		cursor: zoom-in;
-	}
 }
 
 /* A file named in what an agent said or did that opens it (or its diff) in the workspace. */

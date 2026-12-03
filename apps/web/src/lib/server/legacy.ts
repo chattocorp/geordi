@@ -1,5 +1,5 @@
 import type { Agent, AgentEvent } from '@geordi/protocol';
-import type { ItemEvent } from './items.ts';
+import type { LegacyItemEvent } from './legacy-outline.ts';
 import type { WorkspacesEvent } from './workspace-projection.ts';
 
 /**
@@ -48,7 +48,7 @@ type LegacyCreated = Omit<Created, 'agent'> & {
 type Current<E> = E extends { type: infer T; data: infer D } ? { type: T; data: D } : never;
 /** What the projection understands: today's events, without the envelope. */
 export type CurrentEvent = Current<WorkspacesEvent>;
-export type CurrentItemEvent = Current<ItemEvent>;
+export type CurrentItemEvent = Current<LegacyItemEvent>;
 
 /** Whether an event is one of the outline's items' own. */
 export const isItemEvent = (event: CurrentEvent | CurrentItemEvent): event is CurrentItemEvent =>
@@ -189,16 +189,10 @@ export function createUpcaster() {
 					: [placed];
 			}
 
-			// an item had a note under its text for a while: only its text says anything now
-			case 'item.edited': {
-				const { id, text } = event.data as { id: string; text?: string; note?: string };
-				return text === undefined ? [] : [{ type: 'item.edited', data: { id, text } }];
-			}
-
 			case 'item.deleted':
 				return [event as CurrentItemEvent];
 
-			// a workspace's todos were ticked off, and unticked
+			case 'item.edited':
 			case 'item.completed':
 			case 'item.reopened':
 				return [];

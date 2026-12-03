@@ -17,9 +17,9 @@
 | [FDR-013](FDR-013-repository-issues-and-pull-requests.md) | Repository home page                                             | Accepted  | 2026-12-02    |
 | [FDR-014](FDR-014-purging-archived-workspaces.md)         | Deleting archived workspaces for good                            | Active    | 2026-11-22    |
 | [FDR-015](FDR-015-locked-workspaces.md)                   | Locked workspaces                                                | Active    | 2026-11-25    |
-| [FDR-016](FDR-016-workspace-outline.md)                   | The workspace outline                                            | Active    | 2026-11-26    |
+| [FDR-016](FDR-016-workspace-outline.md)                   | Workspace navigation and delegation                              | Active    | 2026-12-03    |
 | [FDR-017](FDR-017-private-files-out-of-agents-reach.md)   | Private files out of agents' reach                               | Active    | 2026-11-27    |
 | [FDR-018](FDR-018-merging-up.md)                          | Merging up the outline (deferred)                                | Planned   | 2026-11-27    |
-| [FDR-019](FDR-019-the-outline.md)                         | The outline                                                      | Active    | 2026-12-03    |
+| [FDR-019](FDR-019-the-outline.md)                         | The outline                                                      | Retired   | 2026-12-03    |
 | [FDR-020](FDR-020-runnable-shell-blocks.md)               | Run shell blocks from agent replies                              | Active    | 2026-11-28    |
 | [FDR-021](FDR-021-workspace-scratchpad.md)                | The workspace scratchpad                                         | Active    | 2026-12-03    |

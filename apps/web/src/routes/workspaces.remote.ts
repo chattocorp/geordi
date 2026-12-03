@@ -383,43 +383,6 @@ export const answerQuestion = command(
 	({ workspaceId, question, answers }) => workspaces().answer(workspaceId, question, answers)
 );
 
-/**
- * The person moved an item in the outline, with what is under it (FDR-016, FDR-019): above
- * `before`, or to the end; with `parentId`, under that item, or to the top where that is `null`.
- */
-export const moveItem = command(
-	v.object({
-		itemId: v.string(),
-		before: v.nullable(v.string()),
-		parentId: v.optional(v.nullable(v.string())),
-		/** A folder at the top: the repository it belongs to, `null` for none; else it keeps its own. */
-		repoId: v.optional(v.nullable(v.string()))
-	}),
-	({ itemId, before, parentId, repoId }) => workspaces().move(itemId, before, parentId, repoId)
-);
-
-/** The person wrote a new item (FDR-019). Returns its ID. */
-export const addItem = command(
-	v.object({
-		parentId: v.nullable(v.string()),
-		before: v.nullable(v.string()),
-		text: v.pipe(v.string(), v.maxLength(2000)),
-		/** At the top: the repository it belongs to. */
-		repoId: v.optional(v.nullable(v.string()))
-	}),
-	(item) => workspaces().addItem(item)
-);
-
-/** The person changed an item's text (a workspace's: its name). */
-export const editItem = command(
-	v.object({ itemId: v.string(), text: v.pipe(v.string(), v.maxLength(2000)) }),
-	({ itemId, text }) => workspaces().editItem(itemId, text)
-);
-
-export const removeItem = command(v.object({ itemId: v.string() }), ({ itemId }) =>
-	workspaces().removeItem(itemId)
-);
-
 /** The person wrote in the workspace's scratchpad (FDR-021): all of its text, saved now and then. */
 export const editScratchpad = command(
 	v.object({ workspaceId: v.string(), text: v.pipe(v.string(), v.maxLength(200_000)) }),

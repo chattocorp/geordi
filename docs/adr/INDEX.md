@@ -20,3 +20,4 @@
 | [ADR-016](ADR-016-outline-items.md)                              | Items are the outline's primitive; workspaces are attached to them       | 2026-11-26 |
 | [ADR-017](ADR-017-own-git-tooling-for-merging-up.md)             | Our own Git tooling for merging up the outline (deferred)                | 2026-11-26 |
 | [ADR-018](ADR-018-the-forge-talks-to-upstream-forges.md)         | The forge talks to upstream forges; the daemon does what needs a machine | 2026-12-02 |
+| [ADR-019](ADR-019-workspace-supervision-without-the-outline.md)  | Workspace supervision without the outline                                | 2026-12-03 |

@@ -15,7 +15,7 @@
 	import { initRibbonPosition, openSettings, sections } from '#lib/components/settings.svelte.ts';
 	import CommandPalette from '#lib/ui/CommandPalette.svelte';
 	import { runShortcut } from '#lib/commands.ts';
-	import { globalCommands, moveTargets } from '#lib/components/commands.ts';
+	import { globalCommands } from '#lib/components/commands.ts';
 	import AddRepository from '#lib/components/AddRepository.svelte';
 	import { theme } from '#lib/theme.svelte.ts';
 	import { daemon } from '#lib/daemon.svelte.ts';
@@ -23,7 +23,6 @@
 	import { pressed } from '@geordi/ui/keys';
 	import { ask, badge, isLooking, seen, unread, watch } from '#lib/notifications.svelte.ts';
 	import { persisted } from '@geordi/ui/persisted';
-	import { zoomInHistory } from '#lib/zoom.svelte.ts';
 	import { archiving } from '#lib/components/workspace/archive.svelte.ts';
 	import { releaseReview } from '#lib/components/workspace/release-review.svelte.ts';
 	import ReleaseConfirm from '#lib/components/workspace/ReleaseConfirm.svelte';
@@ -36,7 +35,6 @@
 	import type { Navigation } from '#lib/server/views.ts';
 	import { setWorkspaceLinks, workspaceLinks } from '#lib/workspace-links.ts';
 	import type { LayoutProps } from './$types';
-	import { moveItem } from './workspaces.remote';
 
 	let { children, data }: LayoutProps = $props();
 
@@ -99,9 +97,6 @@
 	const folded = persisted<string[]>('geordi:folded', []);
 	/** The repository the sidebar shows alone, if any: also all the previous and next workspace go to. */
 	const focus = persisted<string | null>('geordi:focus', null);
-	/** What the sidebar is zoomed into, if anything: also all the previous and next workspace go to. */
-	const zoom = zoomInHistory('sidebar', persisted<string | null>('geordi:zoom', null));
-
 	/** Whether the sidebar shows only the active workspaces, leaving out the inactive ones. */
 	const activeOnly = persisted('geordi:active-only', true);
 
@@ -109,20 +104,15 @@
 	function stepWorkspace(step: 1 | -1 | 'unread') {
 		const all = nav.current;
 		if (!all) return;
-		// the workspaces, as the sidebar shows them (FDR-019)
-		const { groups, rows } = sidebarRows(all.items, all.workspaces, all.repos, {
+		const groups = sidebarRows(all.workspaces, all.repos, {
 			activeOnly: activeOnly.current,
 			focus: focus.current,
 			folded: folded.current,
-			viewed,
-			zoom: zoom.current
+			viewed
 		});
-		const order = [
-			...groups.flatMap(({ repoId, rows }) =>
-				folded.current.includes(groupKey(repoId)) ? [] : rows
-			),
-			...rows
-		].flatMap(({ item: entry }) => (entry.workspace && !entry.done ? [entry] : []));
+		const order = groups.flatMap(({ repoId, rows }) =>
+			folded.current.includes(groupKey(repoId)) ? [] : rows.map(({ item }) => item)
+		);
 		const to =
 			step === 'unread' ? nextUnread(order, viewed, unread) : stepThrough(order, viewed, step);
 		if (to) void goto(resolve('/workspaces/[id]', { id: to.id }));
@@ -150,18 +140,6 @@
 				.map(({ id }) => id)
 		);
 	});
-	// Where to move the workspace on screen: under any item of the outline (FDR-019).
-	let moving = $state(false);
-	const moveList = $derived(
-		moving
-			? moveTargets(nav.current, viewed, (parentId) => {
-					if (!viewed) return;
-					// where it went shows
-					if (parentId) folded.current = folded.current.filter((id) => id !== parentId);
-					void moveItem({ itemId: viewed, before: null, parentId });
-				})
-			: []
-	);
 	const commandList = $derived(
 		globalCommands({
 			nav: nav.current,
@@ -172,11 +150,9 @@
 			wide: (innerWidth.current ?? 0) >= 768,
 			activeOnly: activeOnly.current,
 			focus: focus.current,
-			zoomed: zoom.current,
 			theme: theme.current,
 			sections,
 			newWorkspace,
-			moveWorkspace: () => (moving = true),
 			open: (id) => void goto(resolve('/workspaces/[id]', { id })),
 			step: stepWorkspace,
 			addRepository: () => adding?.start(),
@@ -192,19 +168,6 @@
 				focus.current = repo;
 				// showing a repository alone is only seen in the sidebar
 				if (repo && !sidebar.current.open) toggleSidebar();
-			},
-			toggleWorkspaceZoom: (id) => {
-				if (zoom.current === id) {
-					const from = zoom.from;
-					// Change only the outline, even if a pane changed since the last zoom.
-					zoom.current =
-						from === undefined
-							? (nav.current?.items.find((item) => item.id === id)?.parentId ?? null)
-							: from;
-				} else {
-					zoom.current = id;
-				}
-				if (!sidebar.current.open) toggleSidebar();
 			},
 			setTheme: (next) => (theme.current = next)
 		})
@@ -264,7 +227,7 @@
 	</div>
 {/snippet}
 
-<!-- a workspace's sign in a palette: its repository's picture, as in the outline -->
+<!-- a workspace's sign in a palette: its repository's picture, as in the sidebar -->
 {#snippet repoPicture(repo: { id: string; name: string })}
 	<RepoIcon id={repo.id} name={repo.name} small />
 {/snippet}
@@ -297,7 +260,6 @@
 					path={page.url.pathname}
 					{folded}
 					{focus}
-					{zoom}
 					bind:activeOnly={() => activeOnly.current, (value) => (activeOnly.current = value)}
 					bind:repositoryPickerOpen
 				/>
@@ -347,13 +309,6 @@
 	label="Go to a workspace, or do something"
 	placeholder="Workspaces and commands…"
 	items={commandList}
-	picture={repoPicture}
-/>
-<CommandPalette
-	bind:open={moving}
-	label="Move this workspace under an item"
-	placeholder="Move under…"
-	items={moveList}
 	picture={repoPicture}
 />
 <AddRepository

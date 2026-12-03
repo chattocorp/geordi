@@ -1,7 +1,6 @@
 import { actionsFor, PUBLISHING, standingOf } from '@geordi/ui/actions';
 import { outcome } from '#lib/attention.ts';
 import { isInactive, withAides } from '#lib/family.ts';
-import { outlineView } from './items.ts';
 import {
 	hub,
 	jobs,
@@ -69,7 +68,8 @@ export const navigation = () =>
 					title,
 					repoId,
 					// one whose parent is gone stands for itself
-					parentId: (parentId && ownerOf.get(parentId)) ?? null,
+					parentId:
+						parentId && ownerOf.get(parentId) !== id ? (ownerOf.get(parentId) ?? null) : null,
 					...(workspace.agentStarted && parentId && byId.has(parentId) && { delegated: true }),
 					status,
 					working,
@@ -108,11 +108,6 @@ export const navigation = () =>
 						};
 					}),
 				workspaces: listed,
-				items: outlineView(
-					workspaces().outline(),
-					(id) => workspaces().brief(id),
-					(id) => ownerOf.get(id)
-				),
 				access: workspaces().access.list(),
 				preferences: workspaces().preferences.get(),
 				/**
@@ -164,8 +159,6 @@ export const workspace = (id: string) => {
 			if (event.type === 'workspace.created' && event.data.worktreeId === id) return true;
 			// An archived aide can still contribute to the workspace total.
 			if (event.type === 'workspace.purged') return true;
-			// A move or removal of a containing item can change who supervises an open conversation.
-			if (event.type === 'item.moved' || event.type === 'item.deleted') return true;
 			if (!event.stream.startsWith('workspace:') || !('id' in event.data)) return false;
 			const source = event.data.id;
 			if (source === id || transcripts.has(source)) return true;

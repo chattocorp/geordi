@@ -217,7 +217,7 @@ const tools = {
 	},
 	wait_for_agent: {
 		description:
-			'Wait for a visible workspace to finish its current turn and return its agent report. For its pull request and checks, call workspace_status. A direct child returns early with parentQuestions when it needs your decision. If another direct child needs a decision, childrenAsking gives its workspace ID. Use list_agents to read the requests, then answer_question or forward_question. An idle report can include an error. movedAway means a person moved it under another workspace or to the top level: it is no longer yours to supervise.',
+			'Wait for a visible workspace to finish its current turn and return its agent report. For its pull request and checks, call workspace_status. A direct child returns early with parentQuestions when it needs your decision. If another direct child needs a decision, childrenAsking gives its workspace ID. Use list_agents to read the requests, then answer_question or forward_question. An idle report can include an error.',
 		input: v.strictObject({
 			workspace_id: workspaceId,
 			timeout_seconds: v.pipe(

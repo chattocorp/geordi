@@ -21,16 +21,7 @@ import type {
 import type { TurnEnd } from '../attention.ts';
 import type { EventStore, GeordiEvent } from './events/index.ts';
 import { createUpcaster, isItemEvent, type CurrentEvent, type CurrentItemEvent } from './legacy.ts';
-import {
-	applyItem,
-	attach,
-	emptyOutline,
-	frontierOf,
-	move as moveItem,
-	remove as removeItems,
-	descendantsOf,
-	workspaceAbove
-} from './items.ts';
+import { legacyOutline } from './legacy-outline.ts';
 
 /*
  * The workspaces as the event log has them (ADR-001): their events, their state, and the
@@ -129,11 +120,8 @@ export type WorkspacesEvent =
 	 */
 	| { type: 'workspace.based'; stream: WorkspaceStream; data: { id: string; base?: string } }
 	/**
-	 * A person moved the workspace in the sidebar: right above `before`, or to the end of
-	 * the list where that is `null`. Workspaces are otherwise listed newest first. With
-	 * `parentId`, it was moved under that workspace, or to the top level where that is `null`
-	 * (FDR-016): that one supervises it from now on, and no external client does. Without
-	 * it (and in events from before FDR-016), its parent stays.
+	 * Historical sidebar move. A recorded `parentId` changed the workspace's supervisor
+	 * through the old item hierarchy. Reordering alone left supervision as it was.
 	 */
 	| {
 			type: 'workspace.moved';
@@ -385,15 +373,13 @@ export type Workspace = {
 	/** What its agent suggests the person say next; `null` if nothing. */
 	suggestion: string | null;
 	/**
-	 * The workspace that supervises this one (FDR-016): the one whose agent started it, until
-	 * a person moves it; `null` for one at the top level.
+	 * The workspace that supervises this one (FDR-016), or `null` for a root workspace.
 	 */
 	parentId: string | null;
-	/** Whether a workspace agent started this one, regardless of later moves. */
+	/** Whether a workspace agent started this one, including workspaces moved by the former outliner. */
 	agentStarted: boolean;
 	/**
-	 * The external client (its grant) that started it, if one did and no person has moved it
-	 * since: it may supervise it.
+	 * The external client (its grant) that supervises this workspace.
 	 */
 	startedBy: string | null;
 	/** The workspace whose worktree this one works in: its own ID, unless it shares another's. */
@@ -551,11 +537,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			return;
 		}
 
-		if (event.type === 'workspace.moved') {
-			// where it is in the outline, and so whom it reports to, is the outline's (`place`)
-			move(workspaces, event.data.id, event.data.before);
-			return;
-		}
+		if (event.type === 'workspace.moved') return; // consumed by legacy replay
 		// not something that happened in it: it leaves its place in the lists alone
 		if (event.type === 'workspace.usage') {
 			const measured = workspaces.get(event.data.id);
@@ -912,25 +894,9 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 	}
 
 	/**
-	 * Puts a workspace right above another in the list, or last. The map is in the order
-	 * lists show reversed (oldest first), so above means after.
+	 * Replay former item placements to recover workspace supervision from old logs.
 	 */
-	function move(workspaces: Map<string, Workspace>, id: string, before: string | null) {
-		const moving = workspaces.get(id);
-		if (!moving || id === before) return;
-		const entries = [...workspaces].filter(([other]) => other !== id);
-		const at = before === null ? 0 : entries.findIndex(([other]) => other === before) + 1;
-		if (at === 0 && before !== null) return; // gone: it stays where it is
-		entries.splice(at, 0, [id, moving]);
-		workspaces.clear();
-		for (const [other, workspace] of entries) workspaces.set(other, workspace);
-	}
-
-	/**
-	 * The outline (FDR-019, ADR-016): where each workspace is, among the items, and so whom
-	 * it reports to. Only the projection's own replay changes it, never a transcript's.
-	 */
-	const outline = emptyOutline();
+	const outline = legacyOutline();
 	/**
 	 * Sets the parent of each of `ids` to what the outline says now; where a person's
 	 * move (`moved`) changed it, the external client that started it no longer supervises it.
@@ -939,7 +905,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		for (const id of ids) {
 			const workspace = workspaces.get(id);
 			if (!workspace) continue;
-			const parentId = workspaceAbove(outline, id);
+			const parentId = outline.supervisorOf(id);
 			if (parentId === workspace.parentId) continue;
 			workspace.parentId = parentId;
 			if (!moved) continue;
@@ -947,39 +913,23 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			(parents.get(id) ?? parents.set(id, []).get(id)!).push({ seq, parentId });
 		}
 	}
-	/** What the outline makes of an event: the items' own, and where workspaces come and move. */
+	/** Resolves historical placements only during projection replay. */
 	function place(
 		workspaces: Map<string, Workspace>,
 		event: CurrentEvent | CurrentItemEvent,
 		seq: number
 	) {
 		if (event.type === 'workspace.created') {
-			attach(outline, event.data.id, event.data.parentId ?? null);
+			outline.attach(event.data.id, event.data.parentId ?? null);
 			derive(workspaces, [event.data.id], seq, false);
 		} else if (event.type === 'workspace.moved') {
 			const { id, before, parentId } = event.data;
-			moveItem(outline, id, before, parentId);
-			if (parentId !== undefined) derive(workspaces, [id], seq, true);
+			if (id !== before && parentId !== undefined && outline.move(id, parentId))
+				derive(workspaces, [id], seq, true);
 		} else if (event.type === 'workspace.purged') {
-			const purged = event.data.workspaces.map(({ id }) => id);
-			const gone = purged.flatMap((id) => [
-				id,
-				...descendantsOf(outline, id)
-					.filter((item) => !item.workspace)
-					.map((item) => item.id)
-			]);
-			removeItems(outline, gone);
-			// what stays of a tree whose item went is at the top
-			for (const item of outline.items.values())
-				if (item.parentId && !outline.items.has(item.parentId)) item.parentId = null;
+			outline.purge(event.data.workspaces.map(({ id }) => id));
 		} else if (isItemEvent(event)) {
-			// the workspaces moved, or taking a removed folder's place
-			const affected =
-				event.type === 'item.moved' || event.type === 'item.deleted'
-					? frontierOf(outline, event.data.id)
-					: [];
-			applyItem(outline, event);
-			derive(workspaces, affected, seq, true);
+			derive(workspaces, outline.apply(event), seq, true);
 		}
 	}
 
@@ -1054,8 +1004,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 
 	return {
 		get: projection.get,
-		/** The outline: items, and where the workspaces are among them (FDR-019). */
-		outline: () => outline,
+		legacyItemStreamsOf: outline.streamsOf,
 		/** A workspace's transcript; an archived one's is read again from the log. */
 		transcriptOf,
 		/** Only release image IDs when every workspace that used them goes. */

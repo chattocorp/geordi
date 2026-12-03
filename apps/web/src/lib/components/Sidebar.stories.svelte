@@ -3,7 +3,6 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import type { WorkspaceStanding } from '@geordi/ui/actions';
 	import type { Navigation } from '#lib/server/views.ts';
-	import type { OutlineEntry } from '#lib/family.ts';
 	import ContextMenu from '#lib/ui/ContextMenu.svelte';
 	import Sidebar from './Sidebar.svelte';
 
@@ -13,7 +12,6 @@
 		beforeEach() {
 			filters.activeOnly = true;
 			focus.current = null;
-			zoom.current = null;
 			folded.current = [];
 			arrived.current = false;
 			loaded.current = false;
@@ -26,8 +24,6 @@
 	const folded = $state({ current: [] as string[] });
 	/** The repository shown alone: in the app, remembered in the browser too. */
 	const focus = $state({ current: null as string | null });
-	/** What is zoomed into: in the app, remembered in the browser too. */
-	const zoom = $state({ current: null as string | null });
 
 	const filters = $state({ activeOnly: true });
 	/** Whether a workspace has come along since the story began. */
@@ -150,64 +146,8 @@
 		access: [],
 		preferences: { identifyClaude: false },
 		activeAgents: [],
-		harnesses: null,
-		items: []
+		harnesses: null
 	};
-
-	/**
-	 * The outline the navigation view would send (FDR-019): an item for each workspace, under
-	 * its parent's (or where `under` puts it), and the `extra` items without workspaces.
-	 */
-	function withItems(
-		nav: Navigation,
-		extra: OutlineEntry[] = [],
-		under: Record<string, string> = {}
-	): Navigation {
-		if (nav.items.length) return nav;
-		return {
-			...nav,
-			items: [
-				...extra,
-				...nav.workspaces.map((each) => ({
-					id: each.id,
-					parentId: under[each.id] ?? each.parentId,
-					text: each.title,
-					done: false,
-					workspace: true,
-					repoId: each.repoId
-				}))
-			]
-		};
-	}
-	const item = (
-		id: string,
-		text: string,
-		parentId: string | null = null,
-		repoId: string | null = null
-	) => ({
-		id,
-		parentId,
-		text,
-		done: false,
-		workspace: false,
-		repoId
-	});
-
-	/** Workspaces under folders: a release, with folders in it. */
-	const withPlainItems = (base: Navigation) =>
-		withItems(
-			base,
-			[
-				item('release', 'Release 0.9'),
-				item('notes', 'Release notes', 'release'),
-				item(
-					'announce',
-					'Announce it everywhere: the website, the newsletter, and every channel that people read',
-					'release'
-				)
-			],
-			{ failing: 'release' }
-		);
 
 	/** A tree with a workspace of another repository in it (FDR-016): listed with its root. */
 	const acrossRepos: Navigation = {
@@ -245,15 +185,7 @@
 {#snippet frame(nav: Navigation | undefined, path: string, lost = false)}
 	<!-- as the layout holds it: in the frame, as tall as the window -->
 	<div class="flex h-dvh max-h-full w-64 bg-frame p-2">
-		<Sidebar
-			nav={nav && withItems(nav)}
-			{path}
-			{folded}
-			{focus}
-			{zoom}
-			bind:activeOnly={filters.activeOnly}
-			{lost}
-		/>
+		<Sidebar {nav} {path} {folded} {focus} bind:activeOnly={filters.activeOnly} {lost} />
 	</div>
 {/snippet}
 
@@ -269,84 +201,17 @@
 		await expect(canvas.getByRole('img', { name: 'Delegated workspace' })).toHaveClass(
 			'icon-[lucide--bot]'
 		);
+		const geordi = canvas.getByRole('group', { name: 'geordi' });
+		const sample = canvas.getByRole('group', { name: 'sample-project' });
+		await expect(geordi.compareDocumentPosition(sample)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+		await expect(canvas.queryByRole('button', { name: /New folder|Zoom/ })).toBeNull();
+		await expect(canvasElement.querySelector('li[draggable="true"]')).toBeNull();
 		// a repository without workspaces has no place here
 		await expect(canvas.queryByText('no-workspaces')).toBeNull();
 		await expect(canvas.queryByText('Reconnecting')).toBeNull();
 	}}
 >
 	{@render frame(nav, '/workspaces/ready')}
-</Story>
-
-<Story
-	name="By repository, above the folders"
-	asChild
-	play={async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const sample = canvas.getByRole('group', { name: 'sample-project' });
-		const geordi = canvas.getByRole('group', { name: 'geordi' });
-		// the repositories by name, then the folders
-		const release = canvas.getByRole('textbox', { name: 'Release 0.9' });
-		await expect(geordi.compareDocumentPosition(sample)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-		await expect(sample.compareDocumentPosition(release)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-		// a child in another repository stays with its parent; what is in a folder stays there
-		await expect(within(geordi).getByText('Teach the sample parser the new syntax')).toBeVisible();
-		await expect(within(sample).queryByText('Try out the new parser')).toBeNull();
-		await expect(
-			within(sample).getByText('A title that is far too long', { exact: false })
-		).toBeVisible();
-
-		const row = (title: string) => canvas.getByText(title, { exact: false }).closest('li')!;
-		const middle = (target: Element) => {
-			const rect = target.getBoundingClientRect();
-			return rect.top + rect.height / 2;
-		};
-		// a workspace is nested under another repository's, from one list to the other
-		const dragged = row('A title that is far too long');
-		const target = row('Update the daemon protocol');
-		await fireEvent.dragStart(dragged);
-		await fireEvent.dragOver(target, { clientY: middle(target) });
-		await expect(target.querySelector('.item')).toHaveClass('bg-hover');
-		// and filed in a folder
-		const folder = release.closest('li')!;
-		await fireEvent.dragLeave(target.parentElement!, { relatedTarget: document.body });
-		await fireEvent.dragOver(folder, { clientY: middle(folder) });
-		await expect(folder.querySelector('.item')).toHaveClass('bg-hover');
-		await fireEvent.dragEnd(dragged);
-		// ended without a drop: nothing stays lit
-		await waitFor(() => expect(folder.querySelector('.item')).not.toHaveClass('bg-hover'));
-
-		// a folder of a repository is in its group, and one is written there from its heading
-		await expect(within(sample).getByRole('textbox', { name: 'Parser plans' })).toBeVisible();
-		await expect(
-			sample.querySelector('button[aria-label="New folder in sample-project"]')
-		).not.toBeNull();
-		// a folder goes to the top of another repository's group: a line in the gap
-		const plans = within(sample).getByRole('textbox', { name: 'Parser plans' }).closest('li')!;
-		const first = row('Choose a storage engine');
-		await fireEvent.dragStart(plans);
-		await fireEvent.dragOver(first, { clientY: first.getBoundingClientRect().top + 1 });
-		await expect(canvasElement.querySelectorAll('.row-drop-after, .row-drop-before')).toHaveLength(
-			1
-		);
-		await fireEvent.dragEnd(plans);
-
-		// a repository folds away
-		await fireEvent.click(within(sample).getByRole('button', { expanded: true }));
-		await waitFor(() =>
-			expect(
-				within(sample).queryByText('A title that is far too long', { exact: false })
-			).toBeNull()
-		);
-	}}
->
-	{@render frame(
-		withItems(
-			acrossRepos,
-			[item('release', 'Release 0.9'), item('plans', 'Parser plans', null, 'sample')],
-			{ plain: 'release' }
-		),
-		'/workspaces/ready'
-	)}
 </Story>
 
 <Story
@@ -491,29 +356,17 @@
 		await fireEvent.click(canvas.getByRole('button', { name: 'Repository: sample-project' }));
 		await fireEvent.click(await canvas.findByRole('option', { name: 'All repositories' }));
 		await waitFor(() => expect(canvas.getByText('Review the daemon')).toBeVisible());
-		await expect(canvas.getByRole('textbox', { name: 'Sessions' })).toBeVisible();
-		await expect(canvas.queryByText('Retire the old parser')).toBeNull();
 	}}
 >
 	{@render frame(
-		withItems(
-			{
-				...nav,
-				workspaces: nav.workspaces.map((w) =>
-					w.id === 'working' || w.id === 'aide' || w.repoId === 'sample'
-						? { ...w, inactive: true }
-						: w
-				)
-			},
-			[
-				item('sessions', 'Sessions', null, 'geordi'),
-				{
-					...item('archived-parser', 'Retire the old parser', 'sessions', 'geordi'),
-					workspace: true,
-					done: true
-				}
-			]
-		),
+		{
+			...nav,
+			workspaces: nav.workspaces.map((w) =>
+				w.id === 'working' || w.id === 'aide' || w.repoId === 'sample'
+					? { ...w, inactive: true }
+					: w
+			)
+		},
 		'/'
 	)}
 </Story>
@@ -589,25 +442,6 @@
 </Story>
 
 <Story
-	name="Reorder"
-	asChild
-	play={async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const row = (title: string) => canvas.getByText(title).closest('li')!;
-		const first = row('Choose a storage engine');
-		const target = row('Update the daemon protocol');
-		await fireEvent.dragStart(first);
-		// the gap above it, shown below the row before it
-		await fireEvent.dragOver(target, { clientY: target.getBoundingClientRect().top + 1 });
-		await expect(target.previousElementSibling).toHaveClass('row-drop-after');
-		await fireEvent.dragEnd(first);
-		await expect(canvasElement.querySelectorAll('.row-drop-after')).toHaveLength(0);
-	}}
->
-	{@render frame(nav, '/workspaces/ready')}
-</Story>
-
-<Story
 	name="A tree across repositories"
 	asChild
 	play={async ({ canvasElement }) => {
@@ -622,100 +456,6 @@
 	}}
 >
 	{@render frame(acrossRepos, '/workspaces/abroad')}
-</Story>
-
-<Story
-	name="Nest under another workspace"
-	asChild
-	play={async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const row = (title: string) => canvas.getByText(title).closest('li')!;
-		const dragged = row('Choose a storage engine');
-		const target = row('Update the daemon protocol');
-		const middle = () => {
-			const rect = target.getBoundingClientRect();
-			return rect.top + rect.height / 2;
-		};
-		await fireEvent.dragStart(dragged);
-		// onto its middle: under it, lit up, with no line
-		await fireEvent.dragOver(target, { clientY: middle() });
-		await expect(target.querySelector('.item')).toHaveClass('bg-hover');
-		await expect(canvasElement.querySelectorAll('.row-drop-after, .row-drop-before')).toHaveLength(
-			0
-		);
-		// above it: beside it, with a line in the gap
-		await fireEvent.dragOver(target, { clientY: target.getBoundingClientRect().top + 1 });
-		await expect(target.previousElementSibling).toHaveClass('row-drop-after');
-		await expect(target.querySelector('.item')).not.toHaveClass('bg-hover');
-		await fireEvent.dragEnd(dragged);
-	}}
->
-	{@render frame(nav, '/workspaces/ready')}
-</Story>
-
-<Story
-	name="One line for a gap"
-	asChild
-	play={async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const row = (title: string) => canvas.getByText(title).closest('li')!;
-		const dragged = row('Choose a storage engine');
-		const upper = row('Raise light mode text contrast');
-		const lower = row('Check every token in dark mode');
-		const marked = () =>
-			[...canvasElement.querySelectorAll('.row-drop-after, .row-drop-before')].map((each) => [
-				each.getAttribute('data-row'),
-				each.className.includes('after') ? 'after' : 'before',
-				(each as HTMLElement).style.getPropertyValue('--drop-indent')
-			]);
-		await fireEvent.dragStart(dragged);
-		const x = upper.getBoundingClientRect().left + 200;
-		// the bottom of the row above, and the top of the row below: the same gap, one line
-		await fireEvent.dragOver(upper, {
-			clientX: x,
-			clientY: upper.getBoundingClientRect().bottom - 1
-		});
-		const fromAbove = marked();
-		await fireEvent.dragOver(lower, { clientX: x, clientY: lower.getBoundingClientRect().top + 1 });
-		await expect(marked()).toEqual(fromAbove);
-		await expect(fromAbove).toHaveLength(1);
-		await fireEvent.dragEnd(dragged);
-	}}
->
-	{@render frame(nav, '/workspaces/ready')}
-</Story>
-
-<Story
-	name="Drop at the end of a list"
-	asChild
-	play={async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const [list] = canvas.getAllByRole('list');
-		const group = list;
-		const rows = () => [...list.querySelectorAll(':scope > li[data-row]')];
-		const last = rows().at(-1)! as HTMLElement;
-		const below = () => last.getBoundingClientRect().bottom + 4;
-		const line = () => list.querySelector(':scope > li.row-drop-after');
-
-		// a nested workspace, below the last tree: last at the top, a line at full width
-		const nested = canvas.getByText('Check every token in dark mode').closest('li')!;
-		await fireEvent.dragStart(nested);
-		await fireEvent.dragOver(group, { clientY: below() });
-		await waitFor(() => expect(line()).toBe(last));
-		// at the top level: its line goes all the way out
-		await expect(last.style.getPropertyValue('--drop-indent')).toMatch(/\* 0\)$/);
-		await fireEvent.dragLeave(group, { relatedTarget: document.body });
-		await expect(line()).toBeNull();
-		await fireEvent.dragEnd(nested);
-
-		// the last one already stays where it is
-		await fireEvent.dragStart(last);
-		await fireEvent.dragOver(group, { clientY: below() });
-		await expect(line()).toBeNull();
-		await fireEvent.dragEnd(last);
-	}}
->
-	{@render frame(nav, '/workspaces/ready')}
 </Story>
 
 <Story
@@ -737,199 +477,6 @@
 </Story>
 
 <Story
-	name="Items without workspaces"
-	asChild
-	play={async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const release = canvas.getByRole('textbox', { name: 'Release 0.9' });
-		await expect(release).toHaveValue('Release 0.9');
-		const row = (text: string) =>
-			canvas.getByText(text, { selector: 'a span, a' }).closest('li')! as HTMLElement;
-		// a workspace under an item without one sits in from it
-		const releaseRow = release.closest('li')!;
-		const failingRow = row('Guard shared worktrees from update and continue');
-		await expect(failingRow.getBoundingClientRect().left).toBeGreaterThan(
-			releaseRow.getBoundingClientRect().left
-		);
-		await expect(releaseRow.compareDocumentPosition(failingRow)).toBe(
-			Node.DOCUMENT_POSITION_FOLLOWING
-		);
-		// a folder is never ticked off
-		await expect(canvasElement.querySelector('button[aria-label^="Mark "]')).toBeNull();
-		// as in Workflowy, a row is its sign and its text: nothing is added under it, or removed,
-		// from buttons on it (Tab, its menu and its keys do that)
-		const offered = (label: string) => canvasElement.querySelector(`button[aria-label="${label}"]`);
-		await expect(offered('Remove Release notes')).toBeNull();
-		await expect(
-			canvasElement.querySelector('button[aria-label^="Add a folder under"]')
-		).toBeNull();
-		// what is under it folds from its sign
-		const rowOf = (label: string) => offered(label)?.closest('li');
-		for (const label of ['Collapse Release 0.9']) {
-			const button = offered(label)!;
-			await expect(button).not.toBeNull();
-			await expect(rowOf(label)!.querySelector('.item')!.contains(button)).toBe(true);
-		}
-		// a long line is cut short here, to one line: the sidebar is read at a glance
-		const long = canvas.getByRole('textbox', { name: /^Announce it everywhere/ });
-		await expect(long.clientHeight).toBeLessThan(48);
-		// it folds what is under it
-		await fireEvent.click(canvas.getByRole('button', { name: 'Collapse Release 0.9' }));
-		await waitFor(() =>
-			expect(canvas.queryByRole('textbox', { name: 'Release notes' })).toBeNull()
-		);
-	}}
->
-	{@render frame(withPlainItems(nav), '/workspaces/ready')}
-</Story>
-
-<Story
-	name="Zoom into an item"
-	asChild
-	play={async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		// Cmd-. on a row zooms into it: its branch is all there is, under it as a heading
-		// The row claims the shortcut before the app can zoom into the worktree on screen.
-		const shortcut = new KeyboardEvent('keydown', {
-			key: '.',
-			code: 'Period',
-			metaKey: true,
-			bubbles: true,
-			cancelable: true
-		});
-		canvas.getByRole('textbox', { name: 'Release 0.9' }).dispatchEvent(shortcut);
-		await expect(shortcut.defaultPrevented).toBe(true);
-		await expect(await canvas.findByRole('heading', { name: 'Release 0.9' })).toBeVisible();
-		await expect(canvas.getByRole('textbox', { name: 'Release notes' })).toBeVisible();
-		await waitFor(() => expect(canvas.queryByText('Choose a storage engine')).toBeNull());
-		// zoomed in, the last line writes a new folder under what is zoomed into
-		const fetched = window.fetch;
-		const sent: string[] = [];
-		window.fetch = (input, init) => {
-			sent.push(`${input instanceof Request ? input.url : input} ${init?.body ?? ''}`);
-			// never answered: what is asked is all that is looked at here
-			return new Promise<Response>(() => {});
-		};
-		try {
-			await fireEvent.click(canvas.getByRole('button', { name: 'New folder' }));
-			await waitFor(() => expect(sent.some((request) => request.includes('addItem'))).toBe(true));
-			// the payload names its parent: the folder zoomed into
-			const { payload } = JSON.parse(
-				sent.find((request) => request.includes('addItem'))!.split(' ')[1]
-			);
-			await expect(atob(payload)).toContain('"release"');
-		} finally {
-			window.fetch = fetched;
-		}
-		// its magnifying glass leads back out
-		await fireEvent.click(canvas.getByRole('button', { name: 'Zoom out to Outline' }));
-		await waitFor(() => expect(canvas.getByText('Choose a storage engine')).toBeVisible());
-		await expect(canvas.queryByRole('heading', { name: 'Release 0.9' })).toBeNull();
-		// a folder's magnifying glass, which shows while the row is pointed at, zooms into it too
-		const glass = (name: string) =>
-			waitFor(() => {
-				const button = canvasElement.querySelector(`button[aria-label="Zoom into ${name}"]`);
-				if (!button) throw new Error(`no magnifying glass on ${name}`);
-				return button;
-			});
-		await fireEvent.click(await glass('Release 0.9'));
-		await expect(await canvas.findByRole('heading', { name: 'Release 0.9' })).toBeVisible();
-		await fireEvent.click(canvas.getByRole('button', { name: 'Zoom out to Outline' }));
-		await waitFor(() => expect(canvas.queryByRole('heading', { name: 'Release 0.9' })).toBeNull());
-		// and so does a repository heading's
-		await fireEvent.click(await glass('sample-project'));
-		await expect(await canvas.findByRole('heading', { name: 'sample-project' })).toBeVisible();
-		await fireEvent.click(canvas.getByRole('button', { name: 'Zoom out to Outline' }));
-		await waitFor(() =>
-			expect(canvas.queryByRole('heading', { name: 'sample-project' })).toBeNull()
-		);
-		// Cmd-click (Ctrl-click elsewhere) zooms into a row too, a workspace's as well, rather
-		// than opening its link; while Cmd is held, the cursor over a row says so
-		const link = canvas.getByRole('link', { name: /^Guard shared worktrees/ });
-		await fireEvent.keyDown(window, { key: 'Meta', metaKey: true, ctrlKey: true });
-		await waitFor(() => expect(getComputedStyle(link).cursor).toBe('zoom-in'));
-		await fireEvent.keyUp(window, { key: 'Meta' });
-		await waitFor(() => expect(getComputedStyle(link).cursor).not.toBe('zoom-in'));
-		const clicked = new MouseEvent('click', {
-			bubbles: true,
-			cancelable: true,
-			metaKey: true,
-			ctrlKey: true
-		});
-		link.dispatchEvent(clicked);
-		await expect(clicked.defaultPrevented).toBe(true);
-		await expect(
-			await canvas.findByRole('heading', { name: /^Guard shared worktrees/ })
-		).toBeVisible();
-		// back out, level by level, to the whole outline
-		for (let back; (back = canvas.queryByRole('button', { name: /^Zoom out to/ }));) {
-			const label = back.getAttribute('aria-label')!;
-			await fireEvent.click(back);
-			await waitFor(() => expect(canvas.queryByRole('button', { name: label })).toBeNull());
-		}
-		// a repository's group is zoomed into from its heading, the same way: only it shows
-		const heading = within(
-			await canvas.findByRole('group', { name: 'sample-project' })
-		).getAllByRole('button')[0];
-		const onHeading = new MouseEvent('click', {
-			bubbles: true,
-			cancelable: true,
-			metaKey: true,
-			ctrlKey: true
-		});
-		heading.dispatchEvent(onHeading);
-		await expect(onHeading.defaultPrevented).toBe(true);
-		await expect(await canvas.findByRole('heading', { name: 'sample-project' })).toBeVisible();
-		await waitFor(() => expect(canvas.queryByRole('group', { name: 'geordi' })).toBeNull());
-		// zoomed in, a lit magnifying glass beside the filters leads all the way out
-		await fireEvent.click(canvas.getByRole('button', { name: 'Show the whole outline' }));
-		await waitFor(() => expect(canvas.getByRole('group', { name: 'geordi' })).toBeVisible());
-		await expect(canvas.queryByRole('button', { name: 'Show the whole outline' })).toBeNull();
-	}}
->
-	{@render frame(withPlainItems(nav), '/workspaces/ready')}
-</Story>
-
-<Story
-	name="Adding items"
-	asChild
-	play={async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		// the outline's last line is where something new is written
-		const list = canvas.getAllByRole('list').at(-1)!;
-		const last = [...list.querySelectorAll(':scope > li')].at(-1)!;
-		await expect(
-			within(last as HTMLElement).getByRole('button', { name: 'New folder' })
-		).toBeVisible();
-		// a row offers nothing to add under it: Tab and its menu do that
-		await expect(
-			canvasElement.querySelector('button[aria-label^="Add a folder under"]')
-		).toBeNull();
-		// Enter is done with a line and writes no new one; Backspace in an empty line removes nothing
-		const fetched = window.fetch;
-		const sent: string[] = [];
-		window.fetch = (input) => {
-			sent.push(String(input instanceof Request ? input.url : input));
-			return new Promise<Response>(() => {});
-		};
-		try {
-			const line = canvas.getByRole('textbox', { name: 'Release notes' });
-			line.focus();
-			await fireEvent.keyDown(line, { key: 'Enter' });
-			await expect(line).not.toHaveFocus();
-			await fireEvent.input(line, { target: { value: '' } });
-			await fireEvent.keyDown(line, { key: 'Backspace' });
-			await expect(canvas.queryByRole('dialog')).toBeNull();
-			await expect(sent).toEqual([]);
-		} finally {
-			window.fetch = fetched;
-		}
-	}}
->
-	{@render frame(withPlainItems(nav), '/workspaces/ready')}
-</Story>
-
-<Story
 	name="Rename workspace"
 	asChild
 	play={async ({ canvasElement }) => {
@@ -946,29 +493,5 @@
 	}}
 >
 	{@render frame(nav, '/workspaces/ready')}
-	<ContextMenu />
-</Story>
-
-<Story
-	name="Remove a folder"
-	asChild
-	play={async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		// folders in it, and a workspace in use: it asks, and says what happens
-		await fireEvent.contextMenu(canvas.getByRole('textbox', { name: 'Release 0.9' }));
-		await fireEvent.click(await canvas.findByRole('menuitem', { name: 'Remove' }));
-		const dialog = await canvas.findByRole('dialog');
-		await waitFor(() => expect(within(dialog).getByText('Remove “Release 0.9”?')).toBeVisible());
-		await expect(
-			within(dialog).getByText(
-				'The 2 folders in it are removed too, and its workspace in use moves up to where it was.'
-			)
-		).toBeInTheDocument();
-		await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-		await expect(canvas.queryByRole('dialog')).toBeNull();
-		await expect(canvas.getByRole('textbox', { name: 'Release 0.9' })).toBeVisible();
-	}}
->
-	{@render frame(withPlainItems(nav), '/workspaces/ready')}
 	<ContextMenu />
 </Story>

@@ -3,12 +3,6 @@ import { promptTitle } from '#lib/prompt-title.ts';
 import { addUsage } from '#lib/tokens.ts';
 import { problemOf } from '#lib/problem.ts';
 import { isInactive } from '#lib/family.ts';
-import {
-	descendantsOf as descendantsOfItem,
-	frontierOf,
-	workspaceAbove,
-	type Item
-} from './items.ts';
 import { createAgentAccess, isExternal } from './agent-access.ts';
 import { createPreferences } from './preferences.ts';
 import { createImages } from './images.ts';
@@ -67,8 +61,6 @@ export type AgentReport = {
 	parentQuestions?: { id: string; questions: Question[] }[];
 	/** Other direct children with a decision for the caller of wait_for_agent. */
 	childrenAsking?: string[];
-	/** A person moved it away from the caller while it waited for it: no longer its to supervise (FDR-016). */
-	movedAway?: true;
 	id: string;
 	parentId: string | null;
 	agent: Agent;
@@ -677,7 +669,7 @@ export function createWorkspaces(
 			record(id, { kind: 'turn.failed', error: 'Stopped' });
 	}
 
-	/** A person names the workspace, and so its item (FDR-019). */
+	/** A person names the workspace. */
 	function rename(id: string, title: string) {
 		const workspace = find(id);
 		const clean = title.trim();
@@ -689,174 +681,6 @@ export function createWorkspaces(
 			{ actor: 'person' }
 		);
 	}
-
-	// --- The outline (FDR-019) -------------------------------------------------------------
-
-	const UNDER_WORKSPACE = 'A folder can’t be put under a workspace';
-
-	/** An item of the outline. Any other doesn't exist. */
-	function itemOf(id: string): Item {
-		const item = projection.outline().items.get(id);
-		if (!item) error(404, `Item ${id} not found`);
-		return item;
-	}
-
-	/**
-	 * Refuses an item to put something under, where it may not have anything: an agent
-	 * working in another workspace, one archived. Returns the workspace what is put
-	 * there reports to.
-	 */
-	function refuseParent(parentId: string): string | null {
-		const parent = itemOf(parentId);
-		if (!parent.workspace) return workspaceAbove(projection.outline(), parentId);
-		const workspace = find(parentId);
-		if (workspace.archivedAt) error(400, 'That workspace is archived');
-		if (workspace.worktreeId !== parentId)
-			error(400, 'Nothing can be put under an agent working in another workspace');
-		return parentId;
-	}
-
-	/**
-	 * Writes a new item, without a workspace (a folder): under `parentId` (or at the top),
-	 * right above `before` (or last among its siblings). Never under a workspace: what is
-	 * under one is its child agents. At the top, it belongs to the repository `repoId`, where
-	 * given: it is shown in that repository's group. Returns its ID.
-	 */
-	function addItem(
-		{
-			parentId,
-			before,
-			text,
-			repoId = null
-		}: { parentId: string | null; before: string | null; text: string; repoId?: string | null },
-		actor: string | null = null
-	): string {
-		if (parentId !== null && refuseParent(parentId)) error(409, UNDER_WORKSPACE);
-		if (before !== null) itemOf(before);
-		if (repoId !== null) {
-			if (parentId !== null) error(400, 'Only a folder at the top belongs to a repository');
-			repos.get(repoId);
-		}
-		const id = randomUUID();
-		store.append(
-			{
-				type: 'item.created',
-				stream: `item:${id}`,
-				data: { id, parentId, before, text: cleanItemText(text), ...(repoId && { repoId }) }
-			},
-			{ actor }
-		);
-		return id;
-	}
-
-	/** Changes an item's text. A workspace's item is renamed with its workspace. */
-	function editItem(id: string, text: string, actor: string | null = null) {
-		const item = itemOf(id);
-		if (item.workspace) return rename(id, text);
-		const clean = cleanItemText(text);
-		if (clean === item.text) return;
-		store.append(
-			{ type: 'item.edited', stream: `item:${id}`, data: { id, text: clean } },
-			{ actor }
-		);
-	}
-
-	/**
-	 * Removes a folder, with the folders in it. The workspaces in it, in use or archived,
-	 * take its place: nothing is lost.
-	 */
-	function removeItem(id: string, actor: string | null = null) {
-		const item = itemOf(id);
-		if (item.workspace) error(409, 'Workspaces are archived, not removed');
-		store.append({ type: 'item.deleted', stream: `item:${id}`, data: { id } }, { actor });
-	}
-
-	/**
-	 * Moves an item in the outline (FDR-016, FDR-019), with everything under it: right above
-	 * `before`, or to the end where that is `null`; and, with `parentId`, under that item,
-	 * or to the top level where that is `null`. The workspaces that move with it report to
-	 * the workspace of the nearest item above them from now on: an old supervisor that waits
-	 * for one learns it was moved away, and what one had asked it goes to the person.
-	 * Nobody is told otherwise. A folder is never put under a workspace. A folder that ends
-	 * up at the top belongs to the repository `repoId` (`null`: to none), or where that is not
-	 * given, to the one it belonged to; one under another item belongs to none.
-	 */
-	function moveItem(
-		id: string,
-		before: string | null,
-		parentId?: string | null,
-		repoId?: string | null,
-		actor: string | null = null
-	) {
-		const outline = projection.outline();
-		const item = itemOf(id);
-		if (item.workspace && find(id).archivedAt) error(409, 'This workspace is archived');
-		if (before !== null) {
-			const other = itemOf(before);
-			if (other.workspace && find(before).archivedAt) error(400, 'That workspace is archived');
-		}
-		if (before === id) return;
-		if (repoId) repos.get(repoId);
-		const reparents = parentId !== undefined && parentId !== item.parentId;
-		const moving = frontierOf(outline, id).map(find);
-		let above = moving[0]?.parentId ?? null;
-		if (reparents) {
-			above = parentId === null ? null : refuseParent(parentId);
-			if (above && !item.workspace) error(409, UNDER_WORKSPACE);
-			if (parentId !== null) {
-				if (parentId === id || descendantsOfItem(outline, id).some((each) => each.id === parentId))
-					error(400, 'Nothing can be moved under itself');
-			}
-			if (item.workspace && find(id).worktreeId !== id)
-				error(400, 'An agent working in another workspace moves with that workspace');
-			const supervisor = above && find(above);
-			const beyond =
-				supervisor &&
-				moving
-					.filter((workspace) => !workspace.archivedAt)
-					.flatMap((workspace) => [workspace, ...descendantsOf(workspace.id)])
-					.find((each) => !reaches(supervisor.id, each.repoId));
-			if (supervisor && beyond)
-				error(403, `“${supervisor.title}” can’t reach the repository of “${beyond.title}”`);
-		}
-		// who supervised them until now: the append changes it
-		const handed = moving
-			.filter((workspace) => reparents && workspace.parentId !== above)
-			.map((workspace) => ({ workspace, from: workspace.parentId }));
-		const forwarded: GeordiEvent[] = handed.flatMap(({ workspace }) =>
-			routedQuestions(workspace, 'parent').map(({ id: question }) => ({
-				type: 'workspace.questionForwarded' as const,
-				stream: `workspace:${workspace.id}` as const,
-				data: { id: workspace.id, question }
-			}))
-		);
-		const moved: GeordiEvent = item.workspace
-			? {
-					type: 'workspace.moved',
-					stream: `workspace:${id}`,
-					data: { id, before, ...(reparents && { parentId }) }
-				}
-			: {
-					type: 'item.moved',
-					stream: `item:${id}`,
-					data: { id, before, parentId: reparents ? parentId! : item.parentId }
-				};
-		const atTop = (reparents ? parentId : item.parentId) === null;
-		const belongs = atTop ? (repoId !== undefined ? repoId : item.repoId) : null;
-		if (moved.type === 'item.moved' && belongs) moved.data.repoId = belongs;
-		store.append([...forwarded, moved], { actor });
-		for (const { workspace, from } of handed)
-			for (const wait of waiting.get(workspace.id) ?? [])
-				if (from && wait.callerId === from)
-					wait.finish({ ...report(find(workspace.id)), movedAway: true });
-	}
-
-	/** One line of text, as an item has it. */
-	const cleanItemText = (text: string) =>
-		text
-			.replace(/[\r\n]+/g, ' ')
-			.trim()
-			.slice(0, 500);
 
 	// --- Agents starting agents (FDR-002) -------------------------------------------------
 
@@ -1743,11 +1567,6 @@ export function createWorkspaces(
 		rename,
 		retitle,
 
-		move: moveItem,
-
-		/** The outline (FDR-019): its items in order, and where the workspaces are among them. */
-		outline: () => projection.outline(),
-		/** What the outline shows of a workspace, archived or not: cheaply, for every item. */
 		brief(id: string) {
 			const workspace = projection.get().get(id);
 			return (
@@ -1759,10 +1578,6 @@ export function createWorkspaces(
 				}
 			);
 		},
-
-		addItem,
-		editItem,
-		removeItem,
 
 		/**
 		 * Marks the workspace inactive (put aside for later), or active again, with those that
@@ -1858,13 +1673,7 @@ export function createWorkspaces(
 			const { freed, copy } = store.purge(
 				[
 					...[...family.keys()].flatMap((id) => projection.streamsOf(id)),
-					// its item, and the items under it that have no workspace (FDR-019)
-					...[...family.keys()].flatMap((id) => [
-						`item:${id}`,
-						...descendantsOfItem(projection.outline(), id)
-							.filter((each) => !each.workspace)
-							.map((each) => `item:${each.id}`)
-					]),
+					...[...family.keys()].flatMap(projection.legacyItemStreamsOf),
 					...images.streams
 				],
 				{

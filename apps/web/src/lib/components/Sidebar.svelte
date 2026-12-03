@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { tick } from 'svelte';
+	import { cubicOut } from 'svelte/easing';
+	import { prefersReducedMotion } from 'svelte/motion';
+	import { slide } from 'svelte/transition';
 	import { watchScrollEdges } from '#lib/ui/scroll-edges.ts';
 	import type { WorkspaceStanding } from '@geordi/ui/actions';
 	import Dialog from '#lib/ui/Dialog.svelte';
@@ -19,33 +21,19 @@
 	import { beingArchived } from '#lib/components/workspace/archive.svelte.ts';
 	import { pendingPullAction, pullActionPending } from '#lib/components/workspace/review.svelte.ts';
 	import RowLabel from '@geordi/ui/RowLabel.svelte';
-	import { groupKey, removalNotice, sidebarRows, zoomTrail } from '#lib/family.ts';
-	import Outline, { isZoomKey, zoomKey, type Row, type WorkspaceRowProps } from './Outline.svelte';
+	import { groupKey, sidebarRows } from '#lib/family.ts';
 	import { hint } from '@geordi/ui/keys';
 	import { unread } from '#lib/notifications.svelte.ts';
 	import type { Navigation } from '#lib/server/views.ts';
 	import { contextMenu, type MenuItem, type MenuTone } from '#lib/ui/menu.svelte.ts';
 	import { foreground } from '#lib/foreground.svelte.ts';
-	import {
-		lockWorkspace,
-		removeItem,
-		renameWorkspace,
-		stopAgent
-	} from '../../routes/workspaces.remote';
+	import { lockWorkspace, renameWorkspace, stopAgent } from '../../routes/workspaces.remote';
 
-	/**
-	 * The sidebar is the outline (FDR-019): the workspaces filed in no folder, grouped by
-	 * repository, the folders below them, and the navigation links below that. `nav` is what there is, once known; `path` is the page on
-	 * screen, which is marked. `folded` is what is folded away under items; `focus` the
-	 * repository shown alone, if any; `zoom` what is zoomed into, if anything (an item, or a
-	 * repository's group by its `groupKey`: that is all that shows); `activeOnly` whether inactive workspaces are left out.
-	 */
 	let {
 		nav,
 		path,
 		folded,
 		focus,
-		zoom,
 		activeOnly = $bindable(true),
 		repositoryPickerOpen = $bindable(false),
 		lost = false
@@ -54,7 +42,6 @@
 		path: string;
 		folded: { current: string[] };
 		focus: { current: string | null };
-		zoom: { current: string | null; from?: string | null; back?: () => void };
 		activeOnly?: boolean;
 		repositoryPickerOpen?: boolean;
 		lost?: boolean;
@@ -64,49 +51,22 @@
 
 	const withWorkspaces = $derived(nav?.repos.filter((repo) => repo.workspaceCount > 0) ?? []);
 	const repoNames = $derived(new Map(nav?.repos.map((repo) => [repo.id, repo.name])));
-	/** The workspaces in use, by ID: what the outline's items with workspaces show. */
-	const workspaceById = $derived(new Map(nav?.workspaces.map((each) => [each.id, each])));
 	const viewed = $derived(path.match(/^\/workspaces\/([^/]+)$/)?.[1] ?? null);
-	/** What the sidebar lists (FDR-019): folders and workspaces. */
-	const items = $derived(nav?.items ?? []);
-	/** What shows: each repository's workspaces in no folder (`groups`), and the folders (`rows`). */
-	const shown = $derived(
+	const groups = $derived(
 		nav
-			? sidebarRows(items, nav.workspaces, nav.repos, {
+			? sidebarRows(nav.workspaces, nav.repos, {
 					activeOnly,
 					focus: focus.current,
 					folded: folded.current,
-					viewed,
-					zoom: zoom.current
+					viewed
 				})
-			: { groups: [], rows: [] }
+			: []
 	);
-	const groups = $derived(shown.groups);
-	const rows = $derived(shown.rows);
-	/** Each repository's list, by repository: to write a new folder in it. */
-	const groupOutlines: Record<string, Outline | undefined> = $state({});
-	/** Writes a new folder in a repository's group, unfolded, and puts the cursor in it. */
-	async function addFolderIn(repoId: string) {
-		folded.current = folded.current.filter((other) => other !== groupKey(repoId));
-		await tick();
-		await groupOutlines[repoId]?.addFolder();
-	}
+	const motion = () => ({ duration: prefersReducedMotion.current ? 0 : 200, easing: cubicOut });
 	const toggleFolded = (key: string) =>
 		(folded.current = folded.current.includes(key)
 			? folded.current.filter((other) => other !== key)
 			: [...folded.current, key]);
-
-	/** The way down to what is zoomed into; empty while not zoomed, or when it is gone. */
-	const trail = $derived(zoomTrail(items, nav?.repos ?? [], zoom.current));
-	/** The repository whose group is zoomed into, if one is. */
-	const zoomedGroup = $derived(nav?.repos.find(({ id }) => groupKey(id) === zoom.current)?.id);
-	/** Back to where it was zoomed into before, where that is known. */
-	const back = $derived.by(() => {
-		const from = zoom.from;
-		if (from === undefined || !zoom.back) return undefined;
-		const text = from === null ? 'Outline' : zoomTrail(items, nav?.repos ?? [], from).at(-1)?.text;
-		return { text: text || 'Untitled', go: zoom.back };
-	});
 
 	/** A workspace counts as working, for archiving, while anything its agent started is. */
 	const working = (workspace: Item): boolean =>
@@ -127,25 +87,6 @@
 	/** The colour of what to do next, from how the workspace stands: as in its ribbon. */
 	const actionTone = (standing: WorkspaceStanding | null): MenuTone =>
 		standing?.tone === 'ok' || standing?.tone === 'merged' ? standing.tone : 'accent';
-
-	/** A folder to remove once the person agrees to what that changes (`notice`). */
-	let removal = $state<{ id: string; text: string; notice: string; busy: boolean } | null>(null);
-	/** Removes a folder: at once, unless folders or workspaces in use are in it, shown or not. */
-	function removeFolder({ id, text }: { id: string; text: string }) {
-		const notice = removalNotice(items, id, (each) => workspaceById.has(each));
-		if (notice) removal = { id, text, notice, busy: false };
-		else void removeItem({ itemId: id });
-	}
-	async function confirmRemoval() {
-		const draft = removal;
-		if (!draft || draft.busy) return;
-		draft.busy = true;
-		try {
-			await removeItem({ itemId: draft.id });
-		} finally {
-			if (removal === draft) removal = null;
-		}
-	}
 
 	let nameInput = $state<HTMLInputElement>();
 	let renaming = $state<{ id: string; title: string; problem: string; saving: boolean } | null>(
@@ -168,7 +109,7 @@
 	}
 
 	/** What can be done with a workspace from the sidebar, without opening it. */
-	function workspaceMenu(workspace: Item, { zoom }: { zoom?: () => void }): MenuItem[] {
+	function workspaceMenu(workspace: Item): MenuItem[] {
 		const href = resolve('/workspaces/[id]', { id: workspace.id });
 		const running = workspace.status === 'running';
 		// archiving takes the workspaces its agent started along: none of them may be working
@@ -201,16 +142,6 @@
 				icon: 'icon-[lucide--hash]',
 				onselect: () => navigator.clipboard.writeText(workspace.id)
 			},
-			...(zoom
-				? [
-						{
-							label: 'Zoom in',
-							icon: 'icon-[lucide--zoom-in]',
-							keys: ['cmd', '.'],
-							onselect: zoom
-						}
-					]
-				: []),
 			{
 				label: 'Copy branch name',
 				icon: 'icon-[lucide--git-branch]',
@@ -254,6 +185,20 @@
 						}
 					])
 		];
+	}
+
+	function rowKeys(event: KeyboardEvent & { currentTarget: HTMLLIElement }) {
+		if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+		const sibling =
+			event.key === 'ArrowUp'
+				? event.currentTarget.previousElementSibling
+				: event.key === 'ArrowDown'
+					? event.currentTarget.nextElementSibling
+					: null;
+		const link = sibling?.querySelector<HTMLAnchorElement>('a[href]');
+		if (!link) return;
+		event.preventDefault();
+		link.focus();
 	}
 
 	const settingsHint = hint('settings');
@@ -306,30 +251,6 @@
 	{/if}
 </Dialog>
 
-<Dialog
-	label="Remove folder"
-	class="max-w-md"
-	bind:open={
-		() => !!removal,
-		(open) => {
-			if (!open && !removal?.busy) removal = null;
-		}
-	}
->
-	{#if removal}
-		<div class="space-y-4 p-6">
-			<h2 class="heading wrap-anywhere">Remove “{removal.text || 'Untitled'}”?</h2>
-			<p class="text-sm">{removal.notice}</p>
-			<div class="dialog-actions">
-				<Button variant="soft" disabled={removal.busy} onclick={() => (removal = null)}>
-					Cancel
-				</Button>
-				<Button variant="primary" busy={removal.busy} onclick={confirmRemoval}>Remove</Button>
-			</div>
-		</div>
-	{/if}
-</Dialog>
-
 <div class="flex min-h-0 min-w-0 flex-1 flex-col sheet-quiet select-none">
 	<nav class="flex min-h-0 flex-1 flex-col p-2" aria-label="Main">
 		<div
@@ -346,17 +267,6 @@
 				bind:value={() => focus.current ?? '', (value) => (focus.current = value || null)}
 			/>
 			<div class="tools">
-				<!-- zoomed in, however deep: a lit magnifying glass, which leads all the way out -->
-				{#if trail.length}
-					<Button
-						variant="ghost"
-						icon="icon-[lucide--zoom-in]"
-						label="Show the whole outline"
-						title="Zoomed in: show the whole outline again"
-						aria-pressed={true}
-						onclick={() => (zoom.current = null)}
-					/>
-				{/if}
 				<Button
 					variant="ghost"
 					icon="icon-[lucide--activity]"
@@ -374,40 +284,13 @@
 				{#each groups as { repoId, rows } (repoId)}
 					{@const key = groupKey(repoId)}
 					{@const isFolded = folded.current.includes(key)}
-					{@const name = repoNames.get(repoId) ?? ''}
+					{@const name = repoNames.get(repoId) ?? repoId}
 					{@const home = resolve('/repos/[id]', { id: repoId })}
 					<div role="group" aria-label={name} class="relative pb-row-group">
-						<!-- its picture above the rows' signs, its name above their titles -->
-						<!-- Cmd-click (Ctrl-click elsewhere), its menu or Cmd-. zoom into it: not on its own buttons -->
-						<!-- svelte-ignore a11y_no_static_element_interactions -->
-						<div
-							class="group relative flex h-7 items-center pr-1.5"
-							{@attach contextMenu(() => [
-								{
-									label: 'Zoom in',
-									icon: 'icon-[lucide--zoom-in]',
-									keys: ['cmd', '.'],
-									onselect: () => (zoom.current = key)
-								}
-							])}
-							onclickcapture={(event) => {
-								if (!isZoomKey(event)) return;
-								if (event.target instanceof Element && event.target.closest('[data-group-actions]'))
-									return;
-								event.preventDefault();
-								event.stopPropagation();
-								zoom.current = key;
-							}}
-							onkeydown={(event) => {
-								if (!(event.metaKey || event.ctrlKey) || event.altKey || event.code !== 'Period')
-									return;
-								event.preventDefault();
-								zoom.current = key;
-							}}
-						>
+						<div class="group relative flex h-7 items-center pr-1.5">
 							<RowLabel
 								title={name}
-								href={home}
+								href={repoNames.has(repoId) ? home : undefined}
 								current={path === home}
 								fold={{
 									folded: isFolded,
@@ -415,13 +298,13 @@
 									unread: isFolded && rows.some(({ item }) => unread.has(item.id)),
 									toggle: () => toggleFolded(key)
 								}}
-								class={`h-6 rounded-control text-sm font-semibold text-muted hover:text-ink aria-[current=page]:text-ink ${zoomKey.held ? 'cursor-zoom-in' : ''}`}
+								class="h-6 rounded-control text-sm font-semibold text-muted hover:text-ink aria-[current=page]:text-ink"
 							>
 								{#snippet icon()}
 									<RepoIcon id={repoId} {name} />
 								{/snippet}
 							</RowLabel>
-							<span class="contents" data-group-actions>
+							{#if repoNames.has(repoId)}
 								<Button
 									variant="ghost"
 									size="sm"
@@ -430,32 +313,29 @@
 									class="invisible reveal:visible"
 									label={`New workspace in ${name}`}
 								/>
-								<Button
-									variant="ghost"
-									size="sm"
-									icon="icon-[lucide--folder-plus]"
-									class="invisible reveal:visible"
-									label={`New folder in ${name}`}
-									onclick={() => addFolderIn(repoId)}
-								/>
-								<Button
-									variant="ghost"
-									size="sm"
-									icon="icon-[lucide--zoom-in]"
-									class="invisible reveal:visible"
-									label={`Zoom into ${name}`}
-									onclick={() => (zoom.current = key)}
-								/>
-							</span>
+							{/if}
 						</div>
 						{#if !isFolded}
-							{@render outline(rows, repoId)}
+							<ul class="space-y-px">
+								{#each rows as { item: workspace, parent, depth, under } (workspace.id)}
+									<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+									<li
+										style:margin-inline-start="calc(var(--spacing) * 6.5 * {depth + 1})"
+										transition:slide={motion()}
+										onkeydown={rowKeys}
+										{@attach contextMenu(() =>
+											beingArchived.has(workspace.id) ? [] : workspaceMenu(workspace)
+										)}
+									>
+										{@render workspaceRow(workspace, parent, under)}
+									</li>
+								{/each}
+							</ul>
 						{/if}
 						<span aria-hidden="true" class="group-separator bottom-2"></span>
 					</div>
 				{/each}
-				{@render outline(rows, zoomedGroup)}
-				{#if groups.length === 0 && rows.length === 0 && items.length > 0 && !trail.length}
+				{#if groups.length === 0 && nav.workspaces.length > 0}
 					<p class="px-2 py-1 text-sm text-muted">Everything is done or put aside.</p>
 				{/if}
 			{/if}
@@ -479,12 +359,16 @@
 	</nav>
 </div>
 
-{#snippet workspaceRow({ entry, parent, fold, isFolded, dragging, target }: WorkspaceRowProps)}
-	{@const workspace = workspaceById.get(entry.id)!}
-	{@const current = path === `/workspaces/${entry.id}`}
+{#snippet workspaceRow(workspace: Item, parent: Item | null, under: number)}
+	{@const isFolded = under > 0 && folded.current.includes(workspace.id)}
+	{@const fold =
+		under > 0
+			? { count: under, folded: isFolded, toggle: () => toggleFolded(workspace.id) }
+			: undefined}
+	{@const current = path === `/workspaces/${workspace.id}`}
 	{@const busy = working(workspace)}
 	{@const asking = isFolded ? asker(workspace) : workspace.outcome === 'asking' && workspace}
-	{@const leaving = beingArchived.has(entry.id)}
+	{@const leaving = beingArchived.has(workspace.id)}
 	{#snippet icon()}
 		{#if workspace.delegated}
 			<span class="icon-[lucide--bot] size-4 text-muted" role="img" aria-label="Delegated workspace"
@@ -515,13 +399,11 @@
 		<WorkspaceRow
 			title={workspace.title}
 			href={resolve('/workspaces/[id]', { id: workspace.id })}
-			parentTitle={parent?.text}
+			parentTitle={parent?.title}
 			{icon}
 			size={workspace.delegated ? 'sm' : 'base'}
 			{current}
 			{leaving}
-			{dragging}
-			highlighted={target}
 			unread={unread.has(workspace.id)}
 			asking={asking ? resolve('/workspaces/[id]', { id: asking.id }) : false}
 			waiting={workspace.waiting}
@@ -539,29 +421,6 @@
 			onaction={busy || leaving ? undefined : (action) => actFromAfar(workspace, action)}
 		/>
 	</div>
-{/snippet}
-
-<!-- a repository's group (`group`), or the folders across repositories: zoomed in, only those show -->
-{#snippet outline(rows: Row[], group?: string)}
-	<Outline
-		bind:this={groupOutlines[group ?? '']}
-		{rows}
-		{folded}
-		{group}
-		{trail}
-		{back}
-		root={zoomedGroup ? null : (trail.at(-1)?.id ?? null)}
-		onzoom={(id) => (zoom.current = id)}
-		live={(id) => workspaceById.has(id)}
-		draggable={(id) => !beingArchived.has(id)}
-		onremove={removeFolder}
-		workspaceMenu={(entry, actions) => {
-			const workspace = workspaceById.get(entry.id);
-			return workspace ? workspaceMenu(workspace, actions) : [];
-		}}
-	>
-		{#snippet workspace(row)}{@render workspaceRow(row)}{/snippet}
-	</Outline>
 {/snippet}
 
 {#snippet link(href: string, icon: string, label: string, current: boolean)}

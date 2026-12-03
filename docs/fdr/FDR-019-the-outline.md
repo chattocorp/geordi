@@ -1,7 +1,9 @@
 # FDR-019: The outline
 
-**Status:** Active
+**Status:** Retired
 **Last reviewed:** 2026-12-03
+
+Retired on 2026-12-03. The sidebar now shows workspace groups and delegation trees (FDR-016). This record documents the former behavior for event replay (ADR-019).
 
 ## Overview
 
