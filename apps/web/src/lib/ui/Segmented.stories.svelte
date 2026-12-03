@@ -1,10 +1,13 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
+	import { expect } from 'storybook/test';
+	import Button from '@geordi/ui/Button.svelte';
 	import Segmented from '@geordi/ui/Segmented.svelte';
 
 	const { Story } = defineMeta({ title: 'UI/Segmented', component: Segmented });
 
 	let value = $state('system');
+	let smallValue = $state('light');
 	let view = $state('list');
 	let mode = $state('preview');
 </script>
@@ -25,7 +28,7 @@
 	<Segmented
 		label="Theme"
 		size="sm"
-		bind:value
+		bind:value={smallValue}
 		options={[
 			{ value: 'system', label: 'System' },
 			{ value: 'light', label: 'Light' },
@@ -34,17 +37,28 @@
 	/>
 </Story>
 
-<Story name="Icons" asChild>
+<Story
+	name="Icons"
+	asChild
+	play={async ({ canvas }) => {
+		const group = canvas.getByRole('radiogroup', { name: 'Show the changes' });
+		const copy = canvas.getByRole('button', { name: 'Open combined diff' });
+		await expect(getComputedStyle(group).borderRadius).toBe(getComputedStyle(copy).borderRadius);
+	}}
+>
 	<div class="flex items-center gap-4">
-		<Segmented
-			label="Show the changes"
-			icons
-			bind:value={view}
-			options={[
-				{ value: 'list', label: 'As a list', icon: 'icon-[lucide--list]' },
-				{ value: 'tree', label: 'As a tree', icon: 'icon-[lucide--list-tree]' }
-			]}
-		/>
+		<div class="tools">
+			<Button variant="ghost" icon="icon-[lucide--files]" label="Open combined diff" />
+			<Segmented
+				label="Show the changes"
+				icons
+				bind:value={view}
+				options={[
+					{ value: 'list', label: 'As a list', icon: 'icon-[lucide--list]' },
+					{ value: 'tree', label: 'As a tree', icon: 'icon-[lucide--list-tree]' }
+				]}
+			/>
+		</div>
 		<Segmented
 			label="Show the file"
 			icons
