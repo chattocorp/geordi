@@ -8,4 +8,4 @@ data:
 id: ztyhc
 title: Flatten segmented controls
 ---
-Segmented controls sit directly on their toolbar or settings sheet. The selected option uses the same flat highlight as an active tab. The Storybook example places the list and tree buttons beside the combined diff button. Verified the Changes toolbar, mouse and keyboard selection, and the Settings theme selector in Chromium in both themes.
+Segmented controls share a single rounded background. The selected tint sits flush with its neighbors. Storybook shows the list and tree buttons beside the combined diff button and a text selector with its middle option selected. Verified the Changes toolbar, keyboard focus and selection, and the Settings theme selector in Chromium in light and dark mode with the Geordi and Graphite palettes.

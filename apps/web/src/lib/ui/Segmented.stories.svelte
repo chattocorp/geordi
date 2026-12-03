@@ -6,6 +6,7 @@
 	const { Story } = defineMeta({ title: 'UI/Segmented', component: Segmented });
 
 	let value = $state('system');
+	let smallValue = $state('light');
 	let view = $state('list');
 	let mode = $state('preview');
 </script>
@@ -26,7 +27,7 @@
 	<Segmented
 		label="Theme"
 		size="sm"
-		bind:value
+		bind:value={smallValue}
 		options={[
 			{ value: 'system', label: 'System' },
 			{ value: 'light', label: 'Light' },

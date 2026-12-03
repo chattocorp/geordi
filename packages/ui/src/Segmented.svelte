@@ -27,7 +27,11 @@
 </script>
 
 <!-- One of a few, all in view: for two to four choices. More than that wants a `Select`. -->
-<div role="radiogroup" aria-label={label} class="tools">
+<div
+	role="radiogroup"
+	aria-label={label}
+	class="inline-flex shrink-0 items-center rounded-full bg-sunken"
+>
 	{#each options as option (option.value)}
 		<button
 			type="button"
@@ -37,9 +41,9 @@
 			title={icons ? option.label : undefined}
 			onclick={() => (value = option.value)}
 			class={[
-				'inline-flex items-center rounded-control font-medium whitespace-nowrap',
+				'inline-flex items-center font-medium whitespace-nowrap first:rounded-s-full last:rounded-e-full',
 				shape,
-				option.value === value ? 'tab-active' : 'text-muted hover:bg-hover hover:text-ink'
+				option.value === value ? 'bg-hover text-ink' : 'text-muted hover:text-ink'
 			]}
 		>
 			{#if option.icon}<span class={[option.icon, glyph]}></span>{/if}
