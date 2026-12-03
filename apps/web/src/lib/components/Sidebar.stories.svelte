@@ -505,8 +505,21 @@
 		const snooze = await canvas.findByRole('menuitem', { name: 'Snooze' });
 		snooze.focus();
 		await fireEvent.keyDown(snooze, { key: 'ArrowRight' });
-		for (const name of ['In 1 hour', 'Tonight', 'Tomorrow morning', 'Next week', 'Indefinitely'])
-			await expect(await canvas.findByRole('menuitem', { name })).toBeVisible();
+		const options = await canvas.findByRole('menu', { name: 'Snooze' });
+		await expect(snooze).toHaveAttribute('aria-expanded', 'true');
+		await expect(canvas.getByRole('menuitem', { name: 'Rename workspace' })).toBeVisible();
+		const first = within(options).getByRole('menuitem', { name: 'In 1 hour' });
+		await expect(first).toHaveFocus();
+		for (const name of ['Tonight', 'Tomorrow morning', 'Next week', 'Indefinitely'])
+			await expect(within(options).getByRole('menuitem', { name })).toBeVisible();
+		await fireEvent.keyDown(first, { key: 'ArrowLeft' });
+		await waitFor(() => expect(options).not.toBeVisible());
+		await expect(snooze).toHaveFocus();
+
+		await fireEvent.pointerEnter(snooze, { pointerType: 'mouse' });
+		await expect(options).not.toBeVisible();
+		await expect(await canvas.findByRole('menu', { name: 'Snooze' })).toBeVisible();
+		await expect(snooze).toHaveFocus();
 	}}
 >
 	{@render frame(nav, '/')}
