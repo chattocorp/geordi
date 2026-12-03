@@ -156,7 +156,8 @@
 			...nav.workspaces,
 			workspace('abroad', 'Teach the sample parser the new syntax', {
 				repoId: 'sample',
-				parentId: 'failing'
+				parentId: 'failing',
+				delegated: true
 			})
 		]
 	};
@@ -447,11 +448,15 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		// under its parent, with its own repository's picture
-		const row = canvas.getByText('Teach the sample parser the new syntax').closest('li')!;
+		const title = canvas.getByText('Teach the sample parser the new syntax');
+		const row = title.closest('li')!;
 		await expect(row.previousElementSibling).toHaveTextContent(
 			'Guard shared worktrees from update and continue'
 		);
-		await expect(row.querySelector('img[src="/repos/sample/icon"]')).not.toBeNull();
+		const picture = row.querySelector('img[src^="/repos/sample/icon"]');
+		const robot = within(row).getByRole('img', { name: 'Delegated workspace' });
+		await expect(picture?.compareDocumentPosition(robot)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+		await expect(robot.nextElementSibling).toBe(title);
 		await expect(row.querySelector('.icon-\\[lucide--git-branch\\]')).toBeNull();
 	}}
 >
