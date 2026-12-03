@@ -617,8 +617,11 @@ describe('workspace status', () => {
 		const { workspaces, caller, call, standings } = setup();
 		standings.set(caller, { changes: changes({}), upstream: null });
 		expect(await call('workspace_status')).toMatchObject({ inactive: false });
-		workspaces.setInactive(caller, true);
-		expect(await call('workspace_status')).toMatchObject({ inactive: true });
+		workspaces.setSnooze(caller, 'indefinitely');
+		expect(await call('workspace_status')).toMatchObject({
+			inactive: true,
+			snoozedUntil: 'indefinitely'
+		});
 		expect(await call('list_workspaces')).toContainEqual(
 			expect.objectContaining({ id: caller, inactive: true })
 		);

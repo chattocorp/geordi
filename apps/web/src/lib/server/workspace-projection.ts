@@ -1,3 +1,4 @@
+import type { SnoozedUntil } from '#lib/snooze.ts';
 import type { WorkspaceAction } from '@geordi/ui/actions';
 import { lineOf } from '#lib/family.ts';
 import { addUsage } from '#lib/tokens.ts';
@@ -130,9 +131,12 @@ export type WorkspacesEvent =
 	  }
 	/** The workspace is done with: out of the lists, its worktree gone, its history kept. */
 	| { type: 'workspace.archived'; stream: WorkspaceStream; data: { id: string } }
-	/** A person marked the workspace inactive (put it aside for later), or active again; saying something to it does that too. */
-	| { type: 'workspace.deactivated'; stream: WorkspaceStream; data: { id: string } }
-	| { type: 'workspace.activated'; stream: WorkspaceStream; data: { id: string } }
+	/** A person snoozed the workspace, or woke it. */
+	| {
+			type: 'workspace.snoozed';
+			stream: WorkspaceStream;
+			data: { id: string; until: SnoozedUntil };
+	  }
 	/** A person locked the workspace: it can't be archived until they unlock it (FDR-015). */
 	| { type: 'workspace.locked'; stream: WorkspaceStream; data: { id: string } }
 	| { type: 'workspace.unlocked'; stream: WorkspaceStream; data: { id: string } }
@@ -403,11 +407,8 @@ export type Workspace = {
 	childSenders?: Record<string, string>;
 	/** When the workspace was archived; `null` while it is in use. */
 	archivedAt: string | null;
-	/**
-	 * Whether a person marked it inactive, and has not since made it, or anything it started,
-	 * active again (by marking or prompting). What it started is inactive with it (`isInactive`).
-	 */
-	inactive: boolean;
+	/** The deadline a person set on this workspace. Supervisors can also snooze it. */
+	snoozedUntil: SnoozedUntil;
 	/** Whether a person locked it against archiving (FDR-015). */
 	locked: boolean;
 	createdAt: string;
@@ -442,7 +443,7 @@ function initialWorkspace(
 		sentBy: { queue: [], details: [] },
 		briefing: null,
 		archivedAt: null,
-		inactive: false,
+		snoozedUntil: null,
 		locked: false,
 		createdAt: at,
 		updatedAt: at,
@@ -509,9 +510,9 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		steering = steerers,
 		restoring = false
 	) {
-		/** Makes a workspace active, with those that started it: while one of them is inactive, so is it. */
-		const activate = (id: string) => {
-			for (const each of lineOf(workspaces, id)) each.inactive = false;
+		/** Wakes a workspace and those that started it. */
+		const wake = (id: string) => {
+			for (const each of lineOf(workspaces, id)) each.snoozedUntil = null;
 		};
 		if (event.type === 'workspace.created') {
 			const workspace = initialWorkspace(
@@ -554,13 +555,13 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			if (locking) locking.locked = event.type === 'workspace.locked';
 			return;
 		}
-		if (event.type === 'workspace.deactivated') {
-			const marked = workspaces.get(event.data.id);
-			if (marked) marked.inactive = true;
-			return;
-		}
-		if (event.type === 'workspace.activated') {
-			activate(event.data.id);
+		if (event.type === 'workspace.snoozed') {
+			const { id, until } = event.data;
+			if (until === null) wake(id);
+			else {
+				const marked = workspaces.get(id);
+				if (marked) marked.snoozedUntil = until;
+			}
 			return;
 		}
 
@@ -588,10 +589,10 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			}
 		};
 
-		/** A person prompted it: active again, with the workspace whose worktree it works in. */
+		/** A person prompted it: wake it, with the workspace whose worktree it works in. */
 		const prompted = () => {
-			activate(workspace.id);
-			activate(workspace.worktreeId);
+			wake(workspace.id);
+			wake(workspace.worktreeId);
 		};
 		const replace = (item: TranscriptItem, next: TranscriptItem) =>
 			edit(transcript.indexOf(item), 1, next);

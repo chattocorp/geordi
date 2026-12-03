@@ -724,49 +724,52 @@ describe('workspaces', () => {
 		expect(workspaces.get(id).lastTurn).toBe('stopped');
 	});
 
-	it('keeps a workspace inactive until a person marks it active or prompts it, also across a restart', () => {
+	it('keeps a workspace snoozed until a person wakes it or prompts it, also across a restart', () => {
 		const { workspaces, store, repos, dispatch, create } = setup();
 		const id = create('One');
 		const other = create('Other');
 		workspaces.record(id, { kind: 'turn.completed' });
-		workspaces.setInactive(id, true);
-		expect(workspaces.get(id).inactive).toBe(true);
-		// what an agent says or does leaves it inactive
+		workspaces.setSnooze(id, 'indefinitely');
+		expect(workspaces.get(id).snoozedUntil).toBe('indefinitely');
+		// agent activity leaves the workspace snoozed
 		workspaces.send(id, 'From an agent', other);
 		workspaces.record(id, { kind: 'turn.completed' });
 		const restored = createWorkspaces(store, repos, dispatch);
-		expect(restored.get(id).inactive).toBe(true);
+		expect(restored.get(id).snoozedUntil).toBe('indefinitely');
 		restored.send(id, 'Two');
-		expect(restored.get(id).inactive).toBe(false);
+		expect(restored.get(id).snoozedUntil).toBeNull();
 		const again = createWorkspaces(store, repos, dispatch);
-		expect(again.get(id).inactive).toBe(false);
-		again.setInactive(id, true);
-		expect(again.get(id).inactive).toBe(true);
-		again.setInactive(id, false);
-		expect(createWorkspaces(store, repos, dispatch).get(id).inactive).toBe(false);
+		expect(again.get(id).snoozedUntil).toBeNull();
+		again.setSnooze(id, 'indefinitely');
+		expect(again.get(id).snoozedUntil).toBe('indefinitely');
+		again.setSnooze(id, null);
+		expect(createWorkspaces(store, repos, dispatch).get(id).snoozedUntil).toBeNull();
 	});
 
-	it('makes the workspaces that started one active again when a person prompts it', () => {
+	it('wakes supervisors when a person prompts or unsnoozes a descendant', () => {
 		const { workspaces, create } = setup();
 		const root = create('Root');
 		workspaces.record(root, { kind: 'turn.completed' });
 		const child = workspaces.agents.start(root, { worktree: 'own', prompt: 'Help' }).id;
 		workspaces.record(child, { kind: 'turn.completed' });
-		workspaces.setInactive(root, true);
+		workspaces.setSnooze(root, 'indefinitely');
 		workspaces.send(child, 'Explain this');
-		expect(workspaces.get(root).inactive).toBe(false);
-		// marking it active does the same
-		workspaces.setInactive(root, true);
-		workspaces.setInactive(child, false);
-		expect(workspaces.get(root).inactive).toBe(false);
+		expect(workspaces.get(root).snoozedUntil).toBeNull();
+		// Unsnoozing does the same.
+		workspaces.setSnooze(root, 'indefinitely');
+		workspaces.setSnooze(child, null);
+		expect(workspaces.get(root).snoozedUntil).toBeNull();
 	});
 
-	it('reads a workspace removed from Today, before inactive ones, as inactive', () => {
-		const { store, repos, dispatch, create } = setup();
-		const id = create('One');
-		store.append({ type: 'workspace.setAside', stream: `workspace:${id}`, data: { id } } as never);
-		expect(createWorkspaces(store, repos, dispatch).get(id).inactive).toBe(true);
-	});
+	it.each(['workspace.setAside', 'workspace.deactivated'])(
+		'replays %s as an indefinite snooze',
+		(type) => {
+			const { store, repos, dispatch, create } = setup();
+			const id = create('One');
+			store.append({ type, stream: `workspace:${id}`, data: { id } } as never);
+			expect(createWorkspaces(store, repos, dispatch).get(id).snoozedUntil).toBe('indefinitely');
+		}
+	);
 
 	it('keeps a workspace locked against archiving until a person unlocks it, across a restart', () => {
 		const { workspaces, store, repos, dispatch, create } = setup();

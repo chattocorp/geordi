@@ -2,7 +2,7 @@ import { actionsFor, PUBLISHING, standingOf } from '@geordi/ui/actions';
 import { error } from '@sveltejs/kit';
 import { safeParse } from 'valibot';
 import { outcome } from '#lib/attention.ts';
-import { isInactive, withAides } from '#lib/family.ts';
+import { effectiveSnooze, withAides } from '#lib/family.ts';
 import {
 	hub,
 	jobs,
@@ -38,10 +38,14 @@ export type View<T> = {
  * counts as started there. `outcome` is how all of their work came to rest, `null` while
  * any of it goes on (FDR-008).
  */
-export const navigation = () =>
-	({
+export const navigation = () => {
+	let changed: (() => void) | undefined;
+	let wakeTimer: ReturnType<typeof setTimeout> | undefined;
+	return {
 		read: () => {
 			const all = workspaces().all();
+			const now = Date.now();
+			let nextWake = Infinity;
 			const harnesses = hub().harnesses();
 			const ownerOf = new Map(all.map((workspace) => [workspace.id, workspace.worktreeId]));
 			const byId = new Map(all.map((workspace) => [workspace.id, workspace]));
@@ -67,6 +71,8 @@ export const navigation = () =>
 					child: !!parentId,
 					locked: workspace.locked
 				};
+				const snoozedUntil = effectiveSnooze(byId, id, now);
+				if (typeof snoozedUntil === 'number') nextWake = Math.min(nextWake, snoozedUntil);
 				return {
 					id,
 					title,
@@ -91,7 +97,7 @@ export const navigation = () =>
 						? { number: known.upstream.pull.number, url: known.upstream.pull.url }
 						: null,
 					// put aside for later, by itself or with what started it
-					...(isInactive(byId, id) && { inactive: true }),
+					...(snoozedUntil !== null && { snoozedUntil }),
 					// kept from archiving until a person unlocks it (FDR-015)
 					...(workspace.locked && { locked: true }),
 					// when anything last happened in it, also in the agents working alongside
@@ -100,6 +106,10 @@ export const navigation = () =>
 						.reduce((a, b) => (a > b ? a : b))
 				};
 			});
+			// A deadline can change the list without a workspace event.
+			clearTimeout(wakeTimer);
+			if (changed && Number.isFinite(nextWake))
+				wakeTimer = setTimeout(changed, Math.min(2 ** 31 - 1, nextWake - Date.now()));
 			return {
 				repos: repos()
 					.list()
@@ -122,15 +132,21 @@ export const navigation = () =>
 				harnesses
 			};
 		},
-		also: (changed) => {
+		also: (notify) => {
+			changed = notify;
 			const stops = [
-				standings().subscribe(changed),
-				hub().subscribe(changed),
-				hub().followOperations(changed)
+				standings().subscribe(notify),
+				hub().subscribe(notify),
+				hub().followOperations(notify)
 			];
-			return () => stops.forEach((stop) => stop());
+			return () => {
+				changed = undefined;
+				clearTimeout(wakeTimer);
+				stops.forEach((stop) => stop());
+			};
 		}
-	}) satisfies View<unknown>;
+	} satisfies View<unknown>;
+};
 
 /**
  * One workspace with its conversation.

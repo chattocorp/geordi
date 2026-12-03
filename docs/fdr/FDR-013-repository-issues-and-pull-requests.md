@@ -17,7 +17,7 @@ A repository has a home page that says what needs the person on its upstream for
   - **Waiting on others** (folded): your pull requests whose checks are running or that wait for a review.
   - **Your drafts** (folded).
   - **New issues:** the five newest open ones not assigned to you.
-  - Beside it, the repository's workspaces and a link to start one; inactive ones folded beneath, under Inactive.
+  - Beside it, the repository's workspaces and a link to start one; with snoozed workspaces folded under **Snoozed**.
 - Without credentials for the forge, nothing is anyone's: the overview lists the open pull requests instead of what needs you.
 - **Pull requests** and **Issues** list everything, the most recently updated first: Open, Yours (Assigned to you, for issues) or Closed. A search box above narrows them: what is open (or yours) is read whole and filtered as you type, fuzzily, by title (or number and author), with what matched marked; what is closed is searched by the forge once typing pauses (its own word search, which reads descriptions too), thirty at a time with Show more.
 - The **Pull requests** and **Issues** tabs refresh every minute while open. Use **Refresh from the forge** to fetch immediately. Refresh keeps the filter, search, and number of pages you opened. If a refresh fails, the last result stays visible.

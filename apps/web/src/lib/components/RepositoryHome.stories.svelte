@@ -62,7 +62,7 @@
 			href: '#w3',
 			working: false,
 			standing: null,
-			inactive: true
+			snoozedUntil: 'indefinitely' as const
 		}
 	];
 	const common = {

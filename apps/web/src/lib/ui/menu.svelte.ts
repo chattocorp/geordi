@@ -4,7 +4,7 @@ export type MenuTone = 'danger' | 'accent' | 'ok' | 'merged';
 
 /** One thing a menu offers, or a line between groups of them. */
 export type MenuItem =
-	| {
+	| ({
 			label: string;
 			/** An Iconify class. */
 			icon?: string;
@@ -16,12 +16,13 @@ export type MenuItem =
 			disabled?: boolean;
 			/** The keys that do the same, shown beside it: as `Keys` takes them (`['alt', 'enter']`). */
 			keys?: string[];
-			onselect(): void;
-	  }
+	  } & ({ onselect(): void; children?: never } | { children: MenuItem[]; onselect?: never }))
 	| 'separator';
 
 /** The context menu that is open, if one is: there is only ever one. `ContextMenu` shows it. */
-export const contextMenus = $state<{ open: { x: number; y: number; items: MenuItem[] } | null }>({
+export type OpenMenu = { x: number; y: number; items: MenuItem[] };
+
+export const contextMenus = $state<{ open: OpenMenu | null }>({
 	open: null
 });
 

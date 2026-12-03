@@ -212,8 +212,7 @@ export function createUpcaster() {
 			case 'workspace.answered':
 			case 'workspace.restored':
 			case 'workspace.archived':
-			case 'workspace.deactivated':
-			case 'workspace.activated':
+			case 'workspace.snoozed':
 			case 'workspace.locked':
 			case 'workspace.unlocked':
 			case 'workspace.usage':
@@ -223,7 +222,18 @@ export function createUpcaster() {
 
 			// "Remove from Today", before the Today list became the inactive workspaces
 			case 'workspace.setAside':
-				return [{ type: 'workspace.deactivated', data: event.data as { id: string } }];
+			case 'workspace.deactivated':
+				return [
+					{
+						type: 'workspace.snoozed',
+						data: { ...(event.data as { id: string }), until: 'indefinitely' }
+					}
+				];
+
+			case 'workspace.activated':
+				return [
+					{ type: 'workspace.snoozed', data: { ...(event.data as { id: string }), until: null } }
+				];
 
 			default:
 				if (!unknown.has(event.type)) {

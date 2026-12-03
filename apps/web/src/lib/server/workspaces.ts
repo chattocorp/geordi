@@ -2,7 +2,8 @@ import { questionLabel } from '#lib/question-label.ts';
 import { promptTitle } from '#lib/prompt-title.ts';
 import { addUsage } from '#lib/tokens.ts';
 import { problemOf } from '#lib/problem.ts';
-import { isInactive } from '#lib/family.ts';
+import type { SnoozedUntil } from '#lib/snooze.ts';
+import { effectiveSnooze } from '#lib/family.ts';
 import { createAgentAccess, isExternal } from './agent-access.ts';
 import { createPreferences } from './preferences.ts';
 import { createImages } from './images.ts';
@@ -835,6 +836,7 @@ export function createWorkspaces(
 
 	function entry(workspace: Workspace) {
 		const { id, title, repoId, status, archivedAt, asking } = workspace;
+		const snoozedUntil = effectiveSnooze(projection.get(), id);
 		return {
 			id,
 			title,
@@ -842,8 +844,8 @@ export function createWorkspaces(
 			status,
 			archivedAt,
 			asking,
-			// a person put it aside for later, or the one that started it
-			inactive: isInactive(projection.get(), id),
+			snoozedUntil,
+			inactive: snoozedUntil !== null, // compatibility for MCP clients
 			branch: projection.get().get(workspace.worktreeId)?.worktree?.branch ?? null,
 			url: `/workspaces/${id}`
 		};
@@ -1069,7 +1071,10 @@ export function createWorkspaces(
 			if (id === undefined && isExternal(callerId))
 				error(400, 'Say which workspace (workspace_id)');
 			const workspace = findFor(callerId, id ?? callerId);
-			return workspace.archivedAt ? view(workspace) : workspace;
+			return {
+				...(workspace.archivedAt ? view(workspace) : workspace),
+				snoozedUntil: effectiveSnooze(projection.get(), workspace.id)
+			};
 		},
 
 		/** Delegated messages steer by default. Other authorized messages wait for the next turn. */
@@ -1579,16 +1584,20 @@ export function createWorkspaces(
 			);
 		},
 
-		/**
-		 * Marks the workspace inactive (put aside for later), or active again, with those that
-		 * started it. Prompting it makes it active too.
-		 */
-		setInactive(id: string, inactive: boolean, actor: string | null = null) {
+		/** Set or clear a person's snooze. Waking a descendant wakes its supervisors too. */
+		setSnooze(id: string, until: SnoozedUntil, actor: string | null = null) {
 			const workspace = find(id);
 			if (workspace.archivedAt) error(409, 'This workspace is archived');
-			if (isInactive(projection.get(), id) === inactive) return;
-			const type = inactive ? 'workspace.deactivated' : 'workspace.activated';
-			store.append({ type, stream: `workspace:${id}`, data: { id } }, { actor });
+			if (
+				until === null
+					? effectiveSnooze(projection.get(), id) === null
+					: workspace.snoozedUntil === until
+			)
+				return;
+			store.append(
+				{ type: 'workspace.snoozed', stream: `workspace:${id}`, data: { id, until } },
+				{ actor }
+			);
 		},
 
 		/**

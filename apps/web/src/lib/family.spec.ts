@@ -5,7 +5,7 @@ import {
 	sidebarRows,
 	stepThrough,
 	unfolded,
-	isInactive,
+	effectiveSnooze,
 	withAides
 } from './family.ts';
 
@@ -16,29 +16,27 @@ const workspace = (id: string, repoId: string, parentId: string | null = null) =
 });
 const ids = (listed: { item: { id: string } }[] | undefined) => listed?.map(({ item }) => item.id);
 
-describe('isInactive', () => {
+describe('effectiveSnooze', () => {
 	const byId = new Map(
 		[
-			{ id: 'inactive', parentId: null, inactive: true },
-			{ id: 'child', parentId: 'inactive' },
+			{ id: 'root', parentId: null, snoozedUntil: 2000 },
+			{ id: 'child', parentId: 'root', snoozedUntil: 3000 },
 			{ id: 'grandchild', parentId: 'child' },
-			{ id: 'archived', parentId: 'inactive', archivedAt: '2026-01-01' },
-			{ id: 'orphan', parentId: 'archived' },
-			{ id: 'active', parentId: null }
+			{ id: 'forever', parentId: 'root', snoozedUntil: 'indefinitely' as const },
+			{ id: 'archived', parentId: 'root', archivedAt: '2026-01-01' },
+			{ id: 'orphan', parentId: 'archived' }
 		].map((w) => [w.id, w])
 	);
 
-	it('counts what an inactive workspace started, at any depth, as inactive too', () => {
-		expect(['inactive', 'child', 'grandchild'].map((id) => isInactive(byId, id))).toEqual([
-			true,
-			true,
-			true
-		]);
-		expect(isInactive(byId, 'active')).toBe(false);
+	it('uses the last deadline in the chain, including indefinite snoozes', () => {
+		expect(effectiveSnooze(byId, 'grandchild', 1000)).toBe(3000);
+		expect(effectiveSnooze(byId, 'grandchild', 2000)).toBe(3000);
+		expect(effectiveSnooze(byId, 'grandchild', 3000)).toBeNull();
+		expect(effectiveSnooze(byId, 'forever', 9000)).toBe('indefinitely');
 	});
 
-	it('stops at an archived workspace, as at one gone', () => {
-		expect(isInactive(byId, 'orphan')).toBe(false);
+	it('stops at an archived workspace', () => {
+		expect(effectiveSnooze(byId, 'orphan', 1000)).toBeNull();
 	});
 });
 
@@ -145,8 +143,8 @@ describe('sidebarRows', () => {
 	const workspaces = [
 		workspace('child', 'two', 'lead'),
 		workspace('independent', 'two', 'archived'),
-		{ ...workspace('lead', 'one'), inactive: true },
-		{ ...workspace('later', 'one'), inactive: true }
+		{ ...workspace('lead', 'one'), snoozedUntil: 'indefinitely' as const },
+		{ ...workspace('later', 'one'), snoozedUntil: 'indefinitely' as const }
 	];
 	const rows = (options?: Parameters<typeof sidebarRows>[2]) =>
 		sidebarRows(workspaces, repos, options).map(({ repoId, rows }) => [repoId, ids(rows)]);
@@ -159,11 +157,11 @@ describe('sidebarRows', () => {
 	});
 
 	it('preserves delegation with an active child and keeps the workspace on screen visible', () => {
-		expect(rows({ activeOnly: true })).toEqual([
+		expect(rows({ showSnoozed: false })).toEqual([
 			['two', ['independent']],
 			['one', ['lead', 'child']]
 		]);
-		expect(rows({ activeOnly: true, viewed: 'later' })).toEqual(rows());
+		expect(rows({ showSnoozed: false, viewed: 'later' })).toEqual(rows());
 	});
 
 	it('keeps ancestors and descendants of the selected repository’s workspaces', () => {

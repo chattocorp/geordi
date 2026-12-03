@@ -14,8 +14,8 @@ export type Everywhere = {
 	sidebarOpen: boolean;
 	/** Whether the window is wide enough to show the sidebar. */
 	wide: boolean;
-	/** Whether the sidebar shows only the active workspaces, leaving out the inactive ones. */
-	activeOnly: boolean;
+	/** Whether the sidebar includes snoozed workspaces. */
+	showSnoozed: boolean;
 	/** The repository the sidebar shows alone, if any. */
 	focus: string | null;
 	theme: Theme;
@@ -29,7 +29,7 @@ export type Everywhere = {
 	openSettings(section?: Section): void;
 	toggleSidebar(): void;
 	filterRepositories(): void;
-	toggleActiveOnly(): void;
+	toggleShowSnoozed(): void;
 	setFocus(repo: string | null): void;
 	setTheme(theme: Theme): void;
 };
@@ -144,12 +144,12 @@ export function globalCommands(at: Everywhere): Command[] {
 			run: at.filterRepositories
 		},
 		{
-			id: 'active-only',
-			label: at.activeOnly ? 'Show inactive workspaces too' : 'Show only what is active',
+			id: 'toggle-snoozed',
+			label: at.showSnoozed ? 'Hide snoozed workspaces' : 'Show snoozed workspaces',
 			group: sidebar,
-			icon: 'icon-[lucide--activity]',
-			shortcut: 'activeOnly',
-			run: at.toggleActiveOnly
+			icon: 'icon-[lucide--moon]',
+			shortcut: 'showSnoozed',
+			run: at.toggleShowSnoozed
 		}
 	);
 	// The focus shortcut shows only the repository of the workspace on screen, or, with that

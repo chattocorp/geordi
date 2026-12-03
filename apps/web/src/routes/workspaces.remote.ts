@@ -400,9 +400,17 @@ export const lockWorkspace = command(
 	({ workspaceId, locked }) => workspaces().lock(workspaceId, locked)
 );
 
-export const setWorkspaceInactive = command(
-	v.object({ workspaceId: v.string(), inactive: v.boolean() }),
-	({ workspaceId, inactive }) => workspaces().setInactive(workspaceId, inactive)
+export const setWorkspaceSnooze = command(
+	v.object({
+		workspaceId: v.string(),
+		until: v.nullable(
+			v.union([
+				v.literal('indefinitely'),
+				v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(8.64e15))
+			])
+		)
+	}),
+	({ workspaceId, until }) => workspaces().setSnooze(workspaceId, until)
 );
 
 export const stopTask = command(

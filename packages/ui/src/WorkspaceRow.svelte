@@ -24,7 +24,7 @@
 		working = false,
 		busyOnly = false,
 		locked = false,
-		inactive = false,
+		snoozed,
 		progress,
 		standing = null,
 		actions = [],
@@ -51,8 +51,8 @@
 		busyOnly?: boolean;
 		/** Whether a person locked it against archiving (FDR-015): shown in the status slot while it has no other status. */
 		locked?: boolean;
-		/** Whether a person marked it inactive (put it aside for later): its title is quieter. */
-		inactive?: boolean;
+		/** A label describing when a snoozed workspace will return. */
+		snoozed?: string;
 		progress?: ActivityId;
 		standing?: WorkspaceStanding | null;
 		actions?: WorkspaceAction[];
@@ -103,7 +103,7 @@
 		unread && 'font-semibold text-ink',
 		highlighted && 'bg-hover text-ink',
 		// put aside for later: quieter, until it is looked at
-		inactive && !current && !unread && !highlighted && 'text-faint'
+		snoozed && !current && !unread && !highlighted && 'text-faint'
 	]}
 >
 	<!-- one with its own folded under it shows the link as its icon, which turns into the fold on hover -->
@@ -180,6 +180,10 @@
 {#snippet statusIcon()}
 	{#if waiting}
 		<span class="icon-[lucide--clock] size-4" role="img" aria-label="Waiting for daemon"></span>
+	{:else if snoozed}
+		<StatusIcon label={snoozed}>
+			<span class="icon-[lucide--moon] size-4"></span>
+		</StatusIcon>
 	{:else if typeof icon === 'function'}
 		{@render icon()}
 	{:else if icon}

@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
-import { archiveAndNavigate, setInactive } from './afar.svelte.ts';
+import { archiveAndNavigate, snoozeAndNavigate } from './afar.svelte.ts';
 import { archive } from './archive.svelte.ts';
 
 const url = vi.hoisted(() => new URL('https://geordi.test'));
@@ -11,7 +11,7 @@ vi.mock('$app/state', () => ({
 	navigating: { to: null }
 }));
 vi.mock('./archive.svelte.ts', () => ({ archive: vi.fn(), archiveProblems: {} }));
-vi.mock('../../../routes/workspaces.remote', () => ({ setWorkspaceInactive: vi.fn() }));
+vi.mock('../../../routes/workspaces.remote', () => ({ setWorkspaceSnooze: vi.fn() }));
 
 it.each([
 	{ current: '/workspaces/other', parentId: null, destination: null },
@@ -34,35 +34,47 @@ it.each([
 );
 
 it.each([
-	{ current: '/workspaces/first', inactive: true, hiding: true, parentId: null, destination: '/' },
 	{
 		current: '/workspaces/first',
-		inactive: true,
+		until: 'indefinitely' as const,
+		hiding: true,
+		parentId: null,
+		destination: '/'
+	},
+	{
+		current: '/workspaces/first',
+		until: 'indefinitely' as const,
 		hiding: true,
 		parentId: 'parent',
 		destination: '/workspaces/parent'
 	},
 	{
 		current: '/workspaces/first',
-		inactive: true,
+		until: 'indefinitely' as const,
 		hiding: false,
 		parentId: null,
 		destination: null
 	},
 	{
 		current: '/workspaces/first',
-		inactive: false,
+		until: null,
 		hiding: true,
 		parentId: null,
 		destination: null
 	},
-	{ current: '/workspaces/other', inactive: true, hiding: true, parentId: null, destination: null }
+	{
+		current: '/workspaces/other',
+		until: 'indefinitely' as const,
+		hiding: true,
+		parentId: null,
+		destination: null
+	}
 ])(
-	'marks inactive=$inactive from $current, hiding=$hiding, parent $parentId',
-	async ({ current, inactive, hiding, parentId, destination }) => {
+	'sets snooze=$until from $current, hiding=$hiding, parent $parentId',
+	async ({ current, until, hiding, parentId, destination }) => {
 		vi.mocked(goto).mockClear();
 		url.pathname = current;
-		await setInactive({ id: 'first', title: 'First', parentId }, inactive, hiding);
+		await snoozeAndNavigate({ id: 'first', title: 'First', parentId }, until, hiding);
 		if (destination) expect(goto).toHaveBeenCalledExactlyOnceWith(destination);
 		else expect(goto).not.toHaveBeenCalled();
 	}

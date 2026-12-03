@@ -126,12 +126,17 @@
 	</div>
 </Story>
 
-<Story name="Inactive" asChild>
+<Story name="Snoozed" asChild>
 	<div class="w-64 space-y-px sheet-quiet p-2">
 		<WorkspaceRow title="Active" href="#active" />
-		<WorkspaceRow title="Someday" href="#someday" inactive />
-		<WorkspaceRow title="Someday, unread" href="#unread" inactive unread />
-		<WorkspaceRow title="Someday, on screen" href="#current" inactive current />
+		<WorkspaceRow title="Someday" href="#someday" snoozed="Snoozed indefinitely" />
+		<WorkspaceRow title="Someday, unread" href="#unread" snoozed="Snoozed indefinitely" unread />
+		<WorkspaceRow
+			title="Someday, on screen"
+			href="#current"
+			snoozed="Snoozed indefinitely"
+			current
+		/>
 	</div>
 </Story>
 
