@@ -33,6 +33,7 @@
 		...common,
 		kind: 'pull',
 		onmore: fn(),
+		onrefresh: fn(),
 		pages: [
 			{
 				items: [
@@ -46,8 +47,11 @@
 		]
 	}}
 	play={async ({ canvasElement, args }) => {
-		await userEvent.click(within(canvasElement).getByRole('button', { name: 'Show more' }));
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole('button', { name: 'Show more' }));
 		await expect(args.onmore).toHaveBeenCalledWith('page-2');
+		await userEvent.click(canvas.getByRole('button', { name: 'Refresh from the forge' }));
+		await expect(args.onrefresh).toHaveBeenCalledOnce();
 	}}
 />
 <Story
@@ -74,6 +78,23 @@
 	}}
 />
 <Story name="Loading" args={{ ...common, kind: 'issue', onmore: fn(), pages: [undefined] }} />
+<Story
+	name="Refresh failed"
+	args={{
+		...common,
+		kind: 'issue',
+		onmore: fn(),
+		onrefresh: fn(),
+		problem: 'The forge is unavailable.',
+		pages: [{ items: [{ ...pull('12', 'Keep the last terminal row visible'), kind: 'issue' }] }]
+	}}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(canvas.getByRole('status')).toHaveTextContent('The forge is unavailable.');
+		await expect(canvas.getByText('Keep the last terminal row visible')).toBeVisible();
+		await expect(canvas.getByRole('button', { name: 'Refresh from the forge' })).toBeEnabled();
+	}}
+/>
 <Story
 	name="Nothing yours"
 	args={{ ...common, kind: 'pull', filter: 'yours', onmore: fn(), pages: [{ items: [] }] }}
