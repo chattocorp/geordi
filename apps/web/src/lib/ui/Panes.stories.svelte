@@ -1,14 +1,36 @@
 <script module lang="ts">
-	import { expect, fireEvent, within } from 'storybook/test';
+	import { expect, fireEvent, waitFor, within } from 'storybook/test';
 	import { defineMeta } from '@storybook/addon-svelte-csf';
-	import { close, open, move, singleGroup, groupsOf, type Layout } from '#lib/layout.ts';
+	import {
+		close,
+		open,
+		move,
+		singleGroup,
+		groupsOf,
+		type Group,
+		type Layout
+	} from '#lib/layout.ts';
 	import Button from '@geordi/ui/Button.svelte';
+	import RunTools from '@geordi/ui/RunTools.svelte';
+	import type { Task } from '@geordi/protocol';
 	import Panes from './Panes.svelte';
 
 	const { Story } = defineMeta({ title: 'UI/Panes', component: Panes });
 
 	const start = singleGroup(['One', 'Two', 'Three']);
 	const split = move(start, 'Three', groupsOf(start)[0].id, 'right');
+	const tasks: Task[] = [
+		{
+			name: 'preview',
+			label: 'Preview',
+			command: 'pnpm dev',
+			approved: true,
+			ports: [],
+			href: null,
+			needs: [],
+			default: true
+		}
+	];
 </script>
 
 <script lang="ts">
@@ -20,7 +42,10 @@
 	let nothing = $state.raw<Layout>(singleGroup([]));
 	let main = $state.raw<Layout>(singleGroup(['Conversation']));
 	let side = $state.raw<Layout>(singleGroup(['Changes', 'Files']));
+	let notes = $state.raw<Layout>(singleGroup(['Changes']));
 	let files = $state.raw<Layout>(singleGroup(['Changes', 'notes.md']));
+	let dock = $state.raw<Layout>(singleGroup(['Tasks', 'Terminal']));
+	let previewRunning = $state(false);
 	let wrap = $state(false);
 	let count = 3;
 </script>
@@ -127,6 +152,49 @@
 	</div>
 </Story>
 
+<Story
+	name="With a scratchpad button"
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		const button = canvas.getByRole('button', { name: 'Open scratchpad' });
+		await expect(canvas.queryByRole('tab', { name: 'Scratchpad' })).toBeNull();
+		await expect(canvas.getByRole('tablist').getBoundingClientRect().right).toBeLessThanOrEqual(
+			button.getBoundingClientRect().left
+		);
+		await userEvent.click(button);
+		const tab = canvas.getByRole('tab', { name: 'Scratchpad' });
+		await expect(tab).toHaveAttribute('aria-selected', 'true');
+		await userEvent.click(canvas.getByRole('tab', { name: 'Changes' }));
+		await userEvent.click(button);
+		await expect(tab).toHaveAttribute('aria-selected', 'true');
+		await userEvent.click(
+			within(tab.closest('[draggable]')!).getByRole('button', { name: 'Close' })
+		);
+		await waitFor(() => expect(tab).not.toBeInTheDocument());
+	}}
+>
+	<div class="flex h-48 sheet-quiet overflow-hidden">
+		<Panes
+			layout={notes}
+			onchange={(next) => (notes = next)}
+			closable={(id) => id === 'Scratchpad'}
+			{tab}
+			{window}
+			splits={false}
+		>
+			{#snippet actions()}
+				<Button
+					variant="ghost"
+					size="sm"
+					icon="icon-[lucide--notebook-pen]"
+					label="Open scratchpad"
+					onclick={() => (notes = open(notes, 'Scratchpad'))}
+				/>
+			{/snippet}
+		</Panes>
+	</div>
+</Story>
+
 <!-- What can be done with the window shown: here, wrapping a file's long lines. -->
 <Story
 	name="With window tools"
@@ -140,8 +208,8 @@
 >
 	<div class="flex h-48 sheet-quiet overflow-hidden">
 		<Panes layout={files} onchange={(next) => (files = next)} {tab} {window} splits={false}>
-			{#snippet tools(id: string)}
-				{#if id.endsWith('.md')}
+			{#snippet tools({ active }: Group)}
+				{#if active?.endsWith('.md')}
 					<Button
 						variant="ghost"
 						size="sm"
@@ -149,6 +217,57 @@
 						label="Wrap lines"
 						aria-pressed={wrap}
 						onclick={() => (wrap = !wrap)}
+					/>
+				{/if}
+			{/snippet}
+		</Panes>
+	</div>
+</Story>
+
+<Story
+	name="With task controls"
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole('tab', { name: 'Terminal' }));
+		const run = canvas.getByRole('button', { name: 'Run Preview' });
+		const terminal = canvas.getByRole('button', { name: 'New terminal' });
+		await userEvent.click(run);
+		const stop = canvas.getByRole('button', { name: 'Stop all' });
+		await expect(canvas.getByRole('tablist').getBoundingClientRect().right).toBeLessThanOrEqual(
+			run.getBoundingClientRect().left
+		);
+		await expect(run.getBoundingClientRect().right).toBeLessThanOrEqual(
+			stop.getBoundingClientRect().left
+		);
+		await expect(stop.getBoundingClientRect().right).toBeLessThanOrEqual(
+			terminal.getBoundingClientRect().left
+		);
+		await userEvent.click(stop);
+		await expect(canvas.queryByRole('button', { name: 'Stop all' })).toBeNull();
+		await expect(canvas.getByRole('tab', { name: 'Terminal' })).toHaveAttribute(
+			'aria-selected',
+			'true'
+		);
+	}}
+>
+	<div class="flex h-48 sheet-quiet overflow-hidden">
+		<Panes
+			layout={dock}
+			onchange={(next) => (dock = next)}
+			{tab}
+			{window}
+			splits={false}
+			newTab={() => `Terminal ${++count}`}
+			newLabel="New terminal"
+			newIcon="icon-[lucide--square-terminal]"
+		>
+			{#snippet tools({ tabs }: Group)}
+				{#if tabs.includes('Tasks')}
+					<RunTools
+						{tasks}
+						stateOf={() => (previewRunning ? 'running' : 'stopped')}
+						runDefault={() => (previewRunning = true)}
+						stop={() => (previewRunning = false)}
 					/>
 				{/if}
 			{/snippet}

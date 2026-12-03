@@ -7,7 +7,7 @@
 | [FDR-003](FDR-003-workspace-actions.md)                   | Workspace actions                                                | Active    | 2026-11-22    |
 | [FDR-004](FDR-004-model-and-effort.md)                    | Choosing the agent, its model and its effort                     | Active    | 2026-11-27    |
 | [FDR-005](FDR-005-settings.md)                            | Settings                                                         | Active    | 2026-11-25    |
-| [FDR-006](FDR-006-repository-configuration-and-run.md)    | Repository configuration: tasks, ports, setup and teardown       | Active    | 2026-11-25    |
+| [FDR-006](FDR-006-repository-configuration-and-run.md)    | Repository configuration: tasks, ports, setup and teardown       | Active    | 2026-12-03    |
 | [FDR-007](FDR-007-changesets.md)                          | Changesets: what a workspace means for the next releases         | Active    | 2026-11-25    |
 | [FDR-008](FDR-008-notifications.md)                       | Notifications: telling the person when a workspace needs them    | Active    | 2026-12-03    |
 | [FDR-009](FDR-009-repository-workspace.md)                | The repository's own workspace                                   | Withdrawn | 2026-11-17    |
@@ -22,4 +22,4 @@
 | [FDR-018](FDR-018-merging-up.md)                          | Merging up the outline (deferred)                                | Planned   | 2026-11-27    |
 | [FDR-019](FDR-019-the-outline.md)                         | The outline                                                      | Active    | 2026-12-03    |
 | [FDR-020](FDR-020-runnable-shell-blocks.md)               | Run shell blocks from agent replies                              | Active    | 2026-11-28    |
-| [FDR-021](FDR-021-workspace-scratchpad.md)                | The workspace scratchpad                                         | Active    | 2026-11-30    |
+| [FDR-021](FDR-021-workspace-scratchpad.md)                | The workspace scratchpad                                         | Active    | 2026-12-03    |

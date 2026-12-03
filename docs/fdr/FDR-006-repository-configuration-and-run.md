@@ -1,7 +1,7 @@
 # FDR-006: Repository configuration: tasks, ports, setup and teardown
 
 **Status:** Active
-**Last reviewed:** 2026-11-25
+**Last reviewed:** 2026-12-03
 
 ## Overview
 
@@ -44,6 +44,7 @@ A repository can tell Geordi how it wants to be treated, in a `.geordi.yml` at i
 - The **Tasks** tab in the dock lists the tasks one row each: the default tasks first, then the rest, each in file order. The URL of a task that runs something sits at the end of its row. A row's mark says how its task is: a quiet dot while stopped (it turns into what the row does where one points at it), then starting, running (a gold play mark where it listens on ports and is ready to look at, the turning arrows of something under way, in gold, where it has none and simply works), ended (with its status), so that what runs stands out. Running a task starts what it needs, then its command, and opens its URL once that answers. A task with only a URL that needs nothing just opens it. A URL's icon is gold while what it needs runs: it opens at once.
 - Pointing at a task highlights the tasks it needs, and what those need in turn, as the sidebar does with a workspace's parent. Selecting a task's row runs it, also again once it ended (one that runs is reused). At rest a row is its mark, its name and its only link; pointing at it (or focusing it) adds its terminal, running or from the last run, and a stop button while it runs, taking no room until then. A middle click on a task goes to its terminal: one that has not run yet starts first. Its ports show when you point at the row.
 - The keyboard shortcut ⌥⌘R (Ctrl+Alt+R elsewhere) runs every `default` task together, and shows beside each. Shared dependencies start once; running commands are reused. With no default tasks, it shows the Tasks tab. Only the tasks run open browser tabs; a timeout says which port did not answer.
+- In the pane that contains Tasks, the buttons to run the default tasks and stop all tasks sit beside the tabs. In the dock, they sit to the left of the New terminal button.
 - Each command runs in the user's shell in the workspace directory. Starting one leaves the current pane in place. Closing a task's terminal tab hides its output; the task keeps running, and its row shows the same terminal again.
 - If one of a task's ports is busy, a dialog names the task, port and identified listener. You can cancel or stop the displayed process and retry. Geordi checks the listener again before sending a termination request and waits for the port to become free. When it cannot identify the listener, you can free the port yourself and retry.
 - Running a task first runs the tasks it needs, each once the ones before it are up. A task is up when something listens on all of its ports, or as soon as it has started if it has none. One whose ports never answer (it listens elsewhere, or late) is taken to be up after half a minute, if it still runs.

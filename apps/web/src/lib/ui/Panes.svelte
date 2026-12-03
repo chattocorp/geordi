@@ -21,8 +21,6 @@
 		ondoubleclick?: (tab: string) => void;
 		/** A tab's label. */
 		tab: Snippet<[string]>;
-		/** Controls inside a tab, after its label. */
-		tabTools?: Snippet<[string]>;
 		/** A tab's content. */
 		window: Snippet<[string]>;
 		/** Names the tab the "+" button of a group opens. Without it, there is no such button. */
@@ -51,15 +49,14 @@
 		actions?: Snippet;
 		/** What comes before the tabs of the first group's bar. */
 		lead?: Snippet;
-		/** What can be done with a window, in its group's bar while it is the one shown. */
-		tools?: Snippet<[string]>;
+		/** Tools for the group's active window and its other tabs, at the end of the bar. */
+		tools?: Snippet<[Group]>;
 	};
 	let {
 		layout,
 		onchange,
 		ondoubleclick,
 		tab,
-		tabTools,
 		window,
 		newTab,
 		closable = () => true,
@@ -145,7 +142,7 @@
 	{:else}
 		<section class="flex min-h-0 min-w-0 flex-1 flex-col">
 			{#snippet barActions()}
-				{#if tools && n.active}{@render tools(n.active)}{/if}
+				{@render tools?.(n)}
 				{#if actions && groupsOf(layout)[0]?.id === n.id}{@render actions()}{/if}
 				{#if newTab}
 					<Button
@@ -162,7 +159,6 @@
 				tabs={n.tabs}
 				current={n.active}
 				{tab}
-				{tabTools}
 				lead={groupsOf(layout)[0]?.id === n.id ? lead : undefined}
 				actions={tools || newTab || (actions && groupsOf(layout)[0]?.id === n.id)
 					? barActions

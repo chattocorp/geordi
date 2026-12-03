@@ -42,6 +42,7 @@
 		prune,
 		singleGroup,
 		tabsOf,
+		type Group,
 		type Layout,
 		type Zone
 	} from '#lib/layout.ts';
@@ -173,6 +174,7 @@
 	const CHANGESET = 'changeset';
 	/** The workspace's notes, `.context/scratchpad.md`: the person's and the agent's (FDR-021). */
 	const SCRATCHPAD = 'scratchpad';
+	const SCRATCHPAD_ICON = 'icon-[lucide--notebook-pen]';
 	/** A conversation that has not begun: there is one at most. */
 	const DRAFT = 'draft';
 	const sourceOf = (tab: string) => (tab.startsWith('source:') ? tab.slice(7) : undefined);
@@ -305,9 +307,6 @@
 		const beside = groupsOf(main).find((group) => group.tabs.includes(CHAT))?.id;
 		for (const aide of workspace.aides)
 			if (!placed.includes(`agent:${aide.id}`)) main = add(main, `agent:${aide.id}`, beside);
-		// the scratchpad first: it is the person's own, and there before any work is
-		if (exists(SCRATCHPAD) && !placed.includes(SCRATCHPAD))
-			side = add(side, SCRATCHPAD, undefined, true);
 		for (const tab of [CHANGES, PR, CHANGESET])
 			if (exists(tab) && !placed.includes(tab)) side = add(side, tab);
 		if (exists(RUN) && !placed.includes(RUN)) dock = add(dock, RUN);
@@ -718,14 +717,13 @@
 		tab !== CHANGES &&
 		tab !== PR &&
 		tab !== CHANGESET &&
-		tab !== SCRATCHPAD &&
 		tab !== RUN &&
 		// not from under an agent at work
 		aideOf(tab)?.status !== 'running';
 
-	/** Focus the tab where it is, or open it next to the conversation. */
+	/** Focus the tab where it is, or open the scratchpad beside the conversation. */
 	const showTab = (tab: string, diffPath = saved.diffPath) => {
-		const area = areaOf(tab) ?? 'main';
+		const area = areaOf(tab) ?? (tab === SCRATCHPAD ? 'side' : 'main');
 		if (area !== 'main' && !frame.current.open) toggleSide();
 		arrange({ [area]: open(layouts[area], tab, chatGroup) }, diffPath);
 	};
@@ -1091,7 +1089,7 @@
 				.map((name) => ({ name, label: labelOf(name) })),
 			windows: (
 				[
-					[SCRATCHPAD, 'Scratchpad', 'icon-[lucide--notebook-pen]'],
+					[SCRATCHPAD, 'Scratchpad', SCRATCHPAD_ICON],
 					[CHANGES, 'Changes', 'icon-[lucide--file-diff]'],
 					[COMBINED, 'Combined diff', 'icon-[lucide--files]'],
 					[PR, `Pull request #${pull?.number}`, 'icon-[lucide--git-pull-request]'],
@@ -1173,7 +1171,7 @@
 		<span class="truncate">Changeset</span>
 		{#if added > 0}{@render count(added)}{/if}
 	{:else if tab === SCRATCHPAD}
-		<span class="icon-[lucide--notebook-pen] size-3.5 shrink-0"></span>
+		<span class={['size-3.5 shrink-0', SCRATCHPAD_ICON]}></span>
 		<span class="truncate">Scratchpad</span>
 	{:else if path}
 		<span
@@ -1229,20 +1227,18 @@
 	{/if}
 {/snippet}
 
-<!-- what is done with all the tasks, in the Tasks tab itself -->
-{#snippet tabTools(tab: string)}
-	{#if tab === RUN}
+<!-- what can be done with a window, beside its tabs -->
+{#snippet tools({ active: tab, tabs }: Group)}
+	{#if tab}
+		{@const conversation = tab === CHAT ? workspace : aideOf(tab)}
+		{#if conversation?.tokenUsage && (tab !== CHAT || workspace.aides.length || workspace.workspaceTokenUsage?.totalTokens !== conversation.tokenUsage.totalTokens)}
+			<TokenUsage usage={conversation.tokenUsage} label="Conversation tokens" />
+		{/if}
+		<WindowTools tools={windowTools.get(tab) ?? []} wrap={wrapLines} />
+	{/if}
+	{#if tabs.includes(RUN)}
 		<RunTools {tasks} shortcut="runDefault" stateOf={jobState} {runDefault} {stop} />
 	{/if}
-{/snippet}
-
-<!-- what can be done with a window, beside its tabs -->
-{#snippet tools(tab: string)}
-	{@const conversation = tab === CHAT ? workspace : aideOf(tab)}
-	{#if conversation?.tokenUsage && (tab !== CHAT || workspace.aides.length || workspace.workspaceTokenUsage?.totalTokens !== conversation.tokenUsage.totalTokens)}
-		<TokenUsage usage={conversation.tokenUsage} label="Conversation tokens" />
-	{/if}
-	<WindowTools tools={windowTools.get(tab) ?? []} wrap={wrapLines} />
 {/snippet}
 
 {#snippet window(tab: string)}
@@ -1567,7 +1563,6 @@
 					layout={main}
 					onchange={(next) => arrange({ main: next })}
 					{tab}
-					{tabTools}
 					{window}
 					{tools}
 					{closable}
@@ -1617,7 +1612,6 @@
 								layout={layouts.side}
 								onchange={(next) => arrange({ side: next })}
 								{tab}
-								{tabTools}
 								{window}
 								{tools}
 								{closable}
@@ -1627,6 +1621,17 @@
 								splits={false}
 							>
 								{#snippet lead()}{@render foldButton('side')}{/snippet}
+								{#snippet actions()}
+									{#if exists(SCRATCHPAD)}
+										<Button
+											variant="ghost"
+											size="sm"
+											icon={SCRATCHPAD_ICON}
+											label="Open scratchpad"
+											onclick={() => showTab(SCRATCHPAD)}
+										/>
+									{/if}
+								{/snippet}
 							</Panes>
 						</div>
 					{/snippet}
@@ -1641,7 +1646,6 @@
 								layout={dock}
 								onchange={(next) => arrange({ dock: next })}
 								{tab}
-								{tabTools}
 								{window}
 								{tools}
 								{closable}

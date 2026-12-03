@@ -10,7 +10,7 @@
 	/**
 	 * The repository's tasks (FDR-006), and how each is: what a workspace runs, in one place,
 	 * the default tasks first, then the rest, each in the order the file has them (running the
-	 * default tasks and stopping all is `RunTools`, in the tab). A
+	 * default tasks and stopping all is `RunTools`). A
 	 * task is a row: it runs the task (again) and opens its URL; pointing at it offers its
 	 * terminal and stopping it, right after its name. Tasks whose labels begin alike
 	 * (`Sorties / Ring 1`) are a group of their own, which folds; it stands where its first
