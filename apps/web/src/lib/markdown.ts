@@ -24,6 +24,12 @@ const md = new MarkdownIt({
 md.renderer.rules.softbreak = (_tokens, _index, _options, env) =>
 	(env as Options).preserveLineBreaks ? '<br>\n' : '\n';
 
+md.renderer.rules.table_open = (tokens, index, options, _env, renderer) =>
+	'<div class="markdown-table" role="region" aria-label="Table" tabindex="0">\n' +
+	renderer.renderToken(tokens, index, options);
+md.renderer.rules.table_close = (tokens, index, options, _env, renderer) =>
+	renderer.renderToken(tokens, index, options) + '</div>\n';
+
 const { escapeHtml } = md.utils;
 
 // A block rule leaves fenced and inline code examples to Markdown.

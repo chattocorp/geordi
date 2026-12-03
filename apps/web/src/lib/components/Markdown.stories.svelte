@@ -9,6 +9,20 @@
 
 	const fence = (lang: string, code: string) => `\`\`\`${lang}\n${code}\n\`\`\``;
 
+	const recommendations = [
+		'| PR | What | Recommendation |',
+		'| --- | --- | --- |',
+		'| [#3988](https://github.com/chattocorp/geordi/pull/3988) | Scheduled jobs and the Scheduled tab | **Review and merge.** All checks passed and the review is complete. |',
+		'| [#3989](https://github.com/chattocorp/geordi/pull/3989) | Personal filters for hide and mute | **Decide two points, then review.** Confirm the mute behavior and whether to keep the unread dot. |',
+		'| [#3987](https://github.com/chattocorp/geordi/pull/3987) | ADR-132, per-user store | **Close without merging.** Nothing uses the store yet. |'
+	].join('\n');
+
+	const wideTable = [
+		'| Commit | Reference | Elapsed | Result |',
+		'| --- | --- | ---: | --- |',
+		'| `4f6a263227db4ab7f2676720cac6c198fd8c7c40` | `release/geordi-desktop-macos-arm64` | 00:01:47 | Passed |'
+	].join('\n');
+
 	const diagrams = [
 		'The worktree is made before the first turn begins:',
 		fence(
@@ -38,6 +52,33 @@
 		fence('mermaid', 'flowchart LR\n  A -->')
 	].join('\n\n');
 </script>
+
+<Story
+	name="Tables"
+	asChild
+	play={async ({ canvas }) => {
+		await document.fonts.ready;
+		const [recommendations, wide] = canvas.getAllByRole('region', { name: 'Table' });
+		const link = canvas.getByRole('link', { name: '#3988' });
+		const prose = canvas.getByRole('cell', { name: /Scheduled jobs and the Scheduled tab/ });
+
+		await expect(link.getClientRects()).toHaveLength(1);
+		await expect(getComputedStyle(prose).overflowWrap).toBe('normal');
+		await expect(recommendations.scrollWidth).toBe(recommendations.clientWidth);
+		await expect(wide.scrollWidth).toBeGreaterThan(wide.clientWidth);
+		await expect(wide.parentElement?.scrollWidth).toBe(wide.clientWidth);
+		wide.scrollLeft = wide.scrollWidth;
+		await expect(wide.scrollLeft).toBeGreaterThan(0);
+		wide.scrollLeft = 0;
+	}}
+>
+	<div class="max-w-lg">
+		<Markdown text={recommendations} />
+	</div>
+	<div class="mt-8 max-w-sm">
+		<Markdown text={wideTable} />
+	</div>
+</Story>
 
 <Story
 	name="Diagrams"
