@@ -88,7 +88,7 @@ const introduction = {
 };
 
 const reportGuide =
-	'An agent report gives the workspace id, parentId, agent kind, title, branch and sharesWorktree flag. Read status (running or idle), reply (its latest message in the current or last turn: its answer once the turn is over), and error (the latest reported error, or null). For its pull request and checks, call workspace_status.';
+	'An agent report gives the workspace id, parentId, agent kind, title, branch, path (its worktree’s directory: run git there to read its changes) and sharesWorktree flag. Read status (running or idle), reply (its latest message in the current or last turn: its answer once the turn is over), and error (the latest reported error, or null). For its pull request and checks, call workspace_status.';
 
 const controlledTarget = 'an agent that reports to you, directly or through another agent';
 
@@ -167,7 +167,7 @@ const tools = {
 				kind === 'external'
 					? `The agent defaults to ${agents.harnesses()?.[0]?.agent ?? AGENTS[0]} and its provider settings. You may have up to ${agents.limits.children} direct children running at once.`
 					: `The agent defaults to your kind when available and inherits your model and compatible effort. A different kind uses its provider defaults. The maximum nesting depth is ${agents.limits.depth}. You may have up to ${agents.limits.children} direct children running at once.`,
-				offersOf(agents.harnesses())
+				'To choose a model or effort, call list_models for what is on offer.'
 			].join('\n\n'),
 		input: startInput,
 		catalogInput: startCatalogInput,
@@ -186,6 +186,12 @@ const tools = {
 				title?: string;
 			}
 		) => agents.start(caller, input, agents.harnesses())
+	},
+	list_models: {
+		description:
+			'List the agent kinds, models and effort levels start_agent accepts (agent, model, effort).',
+		input: v.strictObject({}),
+		run: (agents: Agents) => offersOf(agents.harnesses())
 	},
 	name_workspace: {
 		description: `Give your workspace a short name (a few words, no quotes or full stop) when you know what the work is. Rename it only if the task changes. You may name it up to ${MAX_NAMES} times. A name chosen by the person takes precedence. Returns the saved title.`,
@@ -267,7 +273,7 @@ const tools = {
 	},
 	answer_question: {
 		description:
-			'Answer a blocking request addressed to you by your direct child. Pass the request ID and one answer string per question in order. Geordi delivers your answer to the waiting child.',
+			'Answer a blocking request addressed to you by your direct child, also one you forwarded to the person. Pass the request ID and one answer string per question in order. Geordi delivers your answer to the waiting child.',
 		input: v.strictObject({
 			workspace_id: workspaceId,
 			question_id: v.string(),
@@ -284,7 +290,7 @@ const tools = {
 	},
 	forward_question: {
 		description:
-			'Pass a blocking request from your direct child to the person in your workspace. Pass its existing ID. The person answers the child directly. Leave the request text out of chat.',
+			'Pass a blocking request from your direct child to the person in your workspace. Pass its existing ID. The person answers the child directly. Leave the request text out of chat. If the person answers you in chat instead, relay it with answer_question.',
 		input: v.strictObject({ workspace_id: workspaceId, question_id: v.string() }),
 		run: (agents: Agents, caller: string, input: { workspace_id: string; question_id: string }) => {
 			agents.forwardQuestion(caller, input.workspace_id, input.question_id);

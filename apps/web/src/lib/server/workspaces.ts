@@ -76,6 +76,8 @@ export type AgentReport = {
 	status: Status;
 	/** The branch the agent works on, once its worktree exists. */
 	branch: string | null;
+	/** Its worktree's directory, once it exists: to read its work with git there. */
+	path: string | null;
 	/** Whether it works in the same directory as the agent that started it. */
 	sharesWorktree: boolean;
 	/** The agent's latest message in its latest turn: its answer, once the turn is over. */
@@ -100,7 +102,7 @@ export const UNTITLED = 'New workspace';
 /** How often an agent may name its own workspace. */
 export const MAX_NAMES = 3;
 /** How much of an agent's reply its parent is told when its turn ends; the rest is read. */
-const MAX_NOTICE = 4000;
+const MAX_NOTICE = 10000;
 
 type NewWorkspace = {
 	repoId: string;
@@ -917,12 +919,28 @@ export function createWorkspaces(
 					item.kind === 'question' && item.open && item.route === 'parent' && !item.parentNotified
 			);
 			if (asked?.kind !== 'question') continue;
-			say(parent, 'A child workspace needs your decision.', child.id, undefined, [], undefined, {
+			say(parent, questionNotice(child, asked), child.id, undefined, [], undefined, {
 				id: child.id,
 				question: asked.id
 			});
 			return;
 		}
+	}
+
+	/** A child's request, as its parent is told of it: whole, so that it can decide at once. */
+	function questionNotice(child: Workspace, asked: { id: string; questions: Question[] }) {
+		return [
+			`Your agent “${child.title}” (${child.id}) needs your decision on request ${asked.id}. Answer with answer_question, or pass it to the person with forward_question.`,
+			...asked.questions.map((field, index) =>
+				[
+					`${index + 1}. ${field.question}`,
+					...field.options.map(
+						(option) => `   - ${option.label}${option.description ? `: ${option.description}` : ''}`
+					),
+					...(field.multiSelect ? ['   (several may be chosen, one per line)'] : [])
+				].join('\n')
+			)
+		].join('\n\n');
 	}
 
 	function routedQuestions(workspace: Workspace, route: 'parent' | 'forwarded') {
@@ -952,6 +970,11 @@ export function createWorkspaces(
 		return transcript.slice(start, end);
 	}
 
+	function worktreeOf(workspace: Workspace) {
+		const worktree = projection.get().get(workspace.worktreeId)?.worktree;
+		return { branch: worktree?.branch ?? null, path: worktree?.path ?? null };
+	}
+
 	function report(workspace: Workspace, turn = latestTurn(workspace)): AgentReport {
 		const parentQuestions = routedQuestions(workspace, 'parent');
 		return {
@@ -961,7 +984,7 @@ export function createWorkspaces(
 			agent: workspace.agent,
 			title: workspace.title,
 			status: workspace.status,
-			branch: projection.get().get(workspace.worktreeId)?.worktree?.branch ?? null,
+			...worktreeOf(workspace),
 			sharesWorktree: workspace.worktreeId !== workspace.id,
 			// what it said on the way there is in the transcript, for read_workspace
 			reply: turn.findLast((item) => item.kind === 'text')?.text ?? '',
@@ -1042,7 +1065,6 @@ export function createWorkspaces(
 		},
 		answerQuestion(caller: string, id: string, question: string, answers: string[]) {
 			const asked = childQuestion(caller, id, question);
-			if (asked.route !== 'parent') error(409, 'This question was passed to the person');
 			const values = answers.map((value, index) => {
 				const field = asked.questions[index];
 				if (!field?.options.length || asked.answers?.[index] === value) return value;

@@ -217,8 +217,11 @@ describe('choosing what an agent runs', () => {
 	it('lists the models and effort levels on offer, per agent', async () => {
 		const { rpc, offered } = begun();
 		const describe = async () =>
-			((await rpc('tools/list')).result as { tools: { description: string }[] }).tools[0]
-				.description;
+			(
+				(await rpc('tools/call', { name: 'list_models', arguments: {} })).result as {
+					content: { text: string }[];
+				}
+			).content[0].text;
 		const description = await describe();
 		expect(description).toContain('- claude:\n  - opus (Opus): low, medium, high');
 		expect(description).toContain('- codex:\n  - gpt-5 (GPT-5): minimal, high');
@@ -354,6 +357,7 @@ describe('the agent API as an MCP server', () => {
 		};
 		expect(tools.map((tool) => tool.name)).toEqual([
 			'start_agent',
+			'list_models',
 			'name_workspace',
 			'set_base',
 			'wait_for_agent',
@@ -461,6 +465,16 @@ describe('the agent API as an MCP server', () => {
 		expect(workspaces.forwardedQuestions(caller)).toMatchObject([
 			{ workspaceId: child.id, id: 'second' }
 		]);
+
+		// the person may answer the parent in chat, which relays it
+		expect(
+			await call('answer_question', {
+				workspace_id: child.id,
+				question_id: second.id,
+				answers: ['Postgres']
+			})
+		).toMatchObject({ status: 'answered' });
+		expect(workspaces.forwardedQuestions(caller)).toEqual([]);
 	});
 
 	it('lets an agent archive the agents it started, and no others', async () => {

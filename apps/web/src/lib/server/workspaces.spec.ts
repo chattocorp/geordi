@@ -1904,6 +1904,28 @@ describe('agents starting agents', () => {
 		expect(() => agents.answerQuestion(parent, child.id, 'personal', ['No'])).toThrow();
 	});
 
+	it('tells an idle parent what its child asks', () => {
+		const { agents, workspaces, lead: parent } = lead();
+		const child = agents.start(parent, { worktree: 'own', prompt: 'Test' });
+		workspaces.record(parent, { kind: 'turn.completed' });
+		workspaces.record(child.id, {
+			kind: 'question',
+			id: 'choice',
+			questions: [
+				{
+					question: 'Which database?',
+					options: [{ label: 'SQLite', description: 'small' }, { label: 'Postgres' }],
+					multiSelect: false
+				}
+			]
+		});
+		const notice = workspaces.get(parent).transcript.findLast((item) => item.kind === 'user');
+		expect(notice).toMatchObject({ kind: 'user', from: child.id });
+		expect(notice?.kind === 'user' && notice.text).toBe(
+			`Your agent “Test” (${child.id}) needs your decision on request choice. Answer with answer_question, or pass it to the person with forward_question.\n\n1. Which database?\n   - SQLite: small\n   - Postgres`
+		);
+	});
+
 	it('forwards the original forms independently and replays their routes after a restart', async () => {
 		const database = join(mkdtempSync(join(tmpdir(), 'geordi-child-questions-')), 'events.db');
 		const { agents, workspaces, lead: parent, sent } = lead({ database });
@@ -1916,7 +1938,6 @@ describe('agents starting agents', () => {
 			expect(await agents.wait(parent, id, 30000)).toHaveProperty('parentQuestions');
 			agents.forwardQuestion(parent, id, 'q');
 			agents.forwardQuestion(parent, id, 'q');
-			expect(() => agents.answerQuestion(parent, id, 'q', ['Yes'])).toThrow();
 		}
 		workspaces.record(parent, { kind: 'turn.completed' });
 		expect(workspaces.get(parent).queue).toEqual([]);
@@ -1969,7 +1990,7 @@ describe('agents starting agents', () => {
 		expect(workspaces.get(parent).queue).toEqual([]);
 	});
 
-	it('wakes an idle parent once without copying the request into its chat', () => {
+	it('wakes an idle parent once, with the request', () => {
 		const { agents, workspaces, lead: parent, sent } = lead();
 		const child = agents.start(parent, { worktree: 'own', prompt: 'Test' });
 		workspaces.record(parent, { kind: 'turn.completed' });
@@ -1982,7 +2003,7 @@ describe('agents starting agents', () => {
 		workspaces.record(child.id, request);
 		workspaces.record(child.id, request);
 		expect(sent.slice(count)).toMatchObject([{ type: 'agent.message', workspaceId: parent }]);
-		expect(JSON.stringify(sent.slice(count))).not.toContain('Which database?');
+		expect(JSON.stringify(sent.slice(count))).toContain('Which database?');
 		workspaces.record(parent, { kind: 'turn.completed' });
 		expect(sent).toHaveLength(count + 1);
 	});
@@ -2233,7 +2254,7 @@ describe('agents talking to the agents they started', () => {
 		workspaces.record(lead, { kind: 'turn.completed' });
 		workspaces.agents.send(lead, child, 'Write it up');
 		workspaces.record(child, { kind: 'text', text: 'Looking into it.' });
-		workspaces.record(child, { kind: 'text', text: `${'x'.repeat(5000)} In short: yes.` });
+		workspaces.record(child, { kind: 'text', text: `${'x'.repeat(11000)} In short: yes.` });
 		workspaces.record(child, { kind: 'turn.completed' });
 		const long = parentSaid().at(-1)?.[0] ?? '';
 		expect(long).toMatch(/begins earlier; see read_workspace/);
