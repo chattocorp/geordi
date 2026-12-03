@@ -22,7 +22,7 @@ An agent working in a workspace can start further agents, give them tasks, wait 
 - Agents can find, read and wait on any workspace in the installation, in any repository, archived conversations included. A repository agent can message only its own descendants and its parent, never another agent: work stays in the tree that was asked for it, and an agent can't set the person's other agents to work. A message to an idle agent starts a turn. A repository agent can stop and archive its own descendants.
 - People can give an MCP client outside Geordi a named token in Settings (FDR-005), for the repositories they choose; it sees nothing of the others, nor of repositories added later. Such a client can start agents in those repositories, each a workspace of its own, as a person would start it, and supervise them like a parent. Messages to other busy agents wait for their current turn to end. Its messages are marked with its name.
 - Work from a child with its own worktree is merged in the repository where the child worked. Geordi does not merge on its own.
-- The sidebar is an outline (FDR-016). Archiving the last workspace in a repository removes its heading. A workspace started by an agent sits under its parent, in its parent's tree, whatever repository it works in; pointing at the link to its parent lights that one up. A person can move any workspace elsewhere in the outline, which makes its new parent the one it reports to.
+- The sidebar groups workspaces by repository (FDR-016). A delegated workspace appears under its supervisor, including when it works in another repository. Archiving the last workspace in a group removes its heading.
 - A child workspace shows changes against the branch it started from, like any workspace (FDR-001), until it has a pull request.
 - An agent working in another workspace's directory is shown in that workspace, not beside it: as a conversation of its own next to the workspace's (a tab with its name, which turns while it works), and not in the sidebar or among the workspaces started. The workspace shows as working while any of its agents is. A link to such an agent leads to its conversation there. Closing the tab of one that is not working archives it. Once the workspace it worked in is archived, it stands for itself.
 - People can add an agent to a workspace too: the "+" beside its conversations opens a new one, begun as a workspace is, by writing what to do and choosing who does it and how. The agent is there once that is sent, working in the same directory. It belongs to the workspace like one an agent started there, and goes when the workspace is archived.
@@ -47,7 +47,7 @@ An agent working in a workspace can start further agents, give them tasks, wait 
 
 ### 3. Parentage is recorded, not declared
 
-**Decision:** A child's first parent is taken from who made the call. Only a person can give it another (FDR-016); agents never can.
+**Decision:** A child's supervisor is the agent that delegated the work. Historical sidebar moves can set the supervisor for existing workspaces (ADR-019).
 **Why:** See ADR-004. The tree in the sidebar must be trustworthy: an agent's reach comes from what it was given, never from what it says.
 **Tradeoff:** A lead can't hand a child to a peer by itself.
 

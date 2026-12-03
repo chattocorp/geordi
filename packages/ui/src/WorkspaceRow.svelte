@@ -17,7 +17,6 @@
 		size = 'base',
 		current = false,
 		leaving = false,
-		dragging = false,
 		highlighted = false,
 		unread = false,
 		asking = false,
@@ -42,7 +41,6 @@
 		size?: 'sm' | 'base';
 		current?: boolean;
 		leaving?: boolean;
-		dragging?: boolean;
 		highlighted?: boolean;
 		unread?: boolean;
 		/** Whether an agent waits for the person's answer; a path where it isn't this row's own (one folded under it). */
@@ -99,7 +97,6 @@
 		'group relative item pr-1',
 		size === 'sm' ? 'text-xs' : 'text-base',
 		// on its way out: it shows, and there is nothing more to do with it
-		dragging && 'opacity-60',
 		leaving && 'pointer-events-none',
 		current && 'item-active',
 		// it came to rest out of sight, and they haven't looked since

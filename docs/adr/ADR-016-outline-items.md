@@ -2,6 +2,8 @@
 
 **Date:** 2026-11-26
 
+Superseded by ADR-019 on 2026-12-03. This record describes the event format that older installations can still have.
+
 ## Context
 
 Since FDR-016, the sidebar is an outline of workspaces, and the outline is the chain of command: a workspace's parent is the workspace that supervises it, kept on the workspace itself (`parentId`, moved with `workspace.moved`).

@@ -2,7 +2,6 @@ import type { Command } from '#lib/commands.ts';
 import type { Navigation } from '#lib/server/views.ts';
 import type { Section } from '#lib/components/settings.svelte.ts';
 import type { Theme } from '#lib/theme.svelte.ts';
-import { lineOf, nested } from '#lib/family.ts';
 
 /** Where Geordi stands, and what it can be asked to do, from anywhere. */
 export type Everywhere = {
@@ -19,14 +18,10 @@ export type Everywhere = {
 	activeOnly: boolean;
 	/** The repository the sidebar shows alone, if any. */
 	focus: string | null;
-	/** The sidebar's zoom root, if any. */
-	zoomed: string | null;
 	theme: Theme;
 	sections: readonly { id: Section; label: string; icon: string }[];
 
 	newWorkspace(choosing?: boolean): void;
-	/** Asks where to move the workspace on screen. */
-	moveWorkspace(): void;
 	open(workspace: string): void;
 	step(to: 1 | -1 | 'unread'): void;
 	addRepository(): void;
@@ -36,7 +31,6 @@ export type Everywhere = {
 	filterRepositories(): void;
 	toggleActiveOnly(): void;
 	setFocus(repo: string | null): void;
-	toggleWorkspaceZoom(id: string): void;
 	setTheme(theme: Theme): void;
 };
 
@@ -63,19 +57,6 @@ export function globalCommands(at: Everywhere): Command[] {
 			shortcut: 'newWorkspaceIn',
 			run: () => at.newWorkspace(true)
 		},
-		// a workspace in the outline
-		...(viewedWorkspace
-			? [
-					{
-						id: 'move-workspace',
-						label: 'Move this workspace under…',
-						group: general,
-						icon: 'icon-[lucide--corner-down-right]',
-						shortcut: 'moveWorkspace' as const,
-						run: at.moveWorkspace
-					}
-				]
-			: []),
 		{
 			id: 'previous-workspace',
 			label: 'Previous workspace',
@@ -135,7 +116,7 @@ export function globalCommands(at: Everywhere): Command[] {
 			label: workspace.title,
 			group: 'Workspaces',
 			icon: 'icon-[lucide--git-branch]',
-			// its repository's picture, as in the outline
+			// its repository's picture, as in the sidebar
 			repo: { id: workspace.repoId, name: repoName.get(workspace.repoId) ?? '' },
 			detail: current ? [where, 'current'].filter(Boolean).join(' · ') : where,
 			keywords: workspace.branch ?? undefined,
@@ -144,17 +125,6 @@ export function globalCommands(at: Everywhere): Command[] {
 	}
 
 	const sidebar = 'Sidebar';
-	if (viewedWorkspace) {
-		const zoomedIn = viewedWorkspace.id === at.zoomed;
-		commands.push({
-			id: 'zoom-workspace',
-			label: zoomedIn ? 'Zoom out of this worktree' : 'Zoom into this worktree',
-			group: sidebar,
-			icon: zoomedIn ? 'icon-[lucide--zoom-out]' : 'icon-[lucide--zoom-in]',
-			shortcut: 'zoomWorkspace',
-			run: () => at.toggleWorkspaceZoom(viewedWorkspace.id)
-		});
-	}
 	commands.push(
 		{
 			id: 'toggle-sidebar',
@@ -244,52 +214,4 @@ export function globalCommands(at: Everywhere): Command[] {
 				run: () => at.setTheme(theme)
 			});
 	return commands;
-}
-
-/**
- * Where an item of the outline (a workspace's, say) can be moved (FDR-019): under any other
- * item, as its last, in the order the outline has them; and to the top. Not where it is
- * already, under itself, or under the record of an archived workspace.
- */
-export function moveTargets(
-	nav: Navigation | undefined,
-	id: string | null,
-	move: (parentId: string | null) => void
-): Command[] {
-	const items = nav?.items ?? [];
-	const byId = new Map(items.map((item) => [item.id, item]));
-	const moved = id ? byId.get(id) : undefined;
-	if (!moved) return [];
-	const workspaces = new Map(nav?.workspaces.map((workspace) => [workspace.id, workspace]));
-	const repoName = new Map(nav?.repos.map((repo) => [repo.id, repo.name]));
-	const group = 'Move under';
-	const top: Command = {
-		id: 'move:top',
-		label: 'The top of the outline',
-		group,
-		icon: 'icon-[lucide--list-tree]',
-		run: () => move(null)
-	};
-	const under = nested(items).flatMap(({ item }): Command[] => {
-		const above = lineOf(byId, item.parentId).reverse();
-		const workspace = workspaces.get(item.id);
-		if (item.id === moved.parentId || item.id === id || above.some((each) => each.id === id))
-			return [];
-		if (item.workspace && !workspace) return [];
-		return [
-			{
-				id: `move:${item.id}`,
-				label: item.text || 'Untitled',
-				group,
-				icon: item.workspace ? 'icon-[lucide--git-branch]' : 'icon-[lucide--folder]',
-				// a workspace's sign is its repository's picture, as in the outline
-				...(workspace?.repoId && {
-					repo: { id: workspace.repoId, name: repoName.get(workspace.repoId) ?? '' }
-				}),
-				detail: above.map((each) => each.text || 'Untitled').join(' › ') || undefined,
-				run: () => move(item.id)
-			}
-		];
-	});
-	return [...(moved.parentId === null ? [] : [top]), ...under];
 }
