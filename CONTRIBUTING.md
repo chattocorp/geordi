@@ -71,5 +71,5 @@ Types are in `.sweet.config.yml`. See
 
 - [`docs/adr/`](docs/adr/INDEX.md): architecture decision records
 - [`docs/fdr/`](docs/fdr/INDEX.md): feature decision records
-- [`planning/`](planning/): the backlog, managed with [means](https://github.com/hmans/means)
+- [GitHub Issues](https://github.com/chattocorp/geordi/issues) for bugs, features, and tasks
 - [`apps/daemon/README.md`](apps/daemon/README.md): live checks of agent sessions

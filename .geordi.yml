@@ -58,7 +58,5 @@ sections:
     title: Launch
   - path: docs
     title: Decision records
-  - path: planning
-    title: Backlog
   - path: .sweet
     title: Release notes

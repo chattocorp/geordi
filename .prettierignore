@@ -8,9 +8,6 @@ bun.lockb
 # Miscellaneous
 /apps/web/static/
 
-# Managed by means
-/planning/
-
 # Vendored from hmans/skills
 /.agents/skills/
 

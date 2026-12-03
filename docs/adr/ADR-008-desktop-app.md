@@ -20,5 +20,5 @@ Geordi is built with Geordi. Run from the repository (`pnpm dev`), forge and dae
 - The app adds no second way of running anything. What works in it works on a server, and the other way round.
 - The app is not signed or notarised, and there are no updates: it is built and installed from the repository, on the machine it runs on.
 - The window shows a local web server, which other programs on the machine can reach too, as before.
-- The app's main script treats the local daemon as one it happens to start. Connecting to remote daemons needs the app's side to dial out, per-daemon credentials (2395q), and repositories that belong to a daemon; none of that is decided here.
+- The app's main script treats the local daemon as one it happens to start. Connecting to remote daemons needs the app's side to dial out, [per-daemon credentials](https://github.com/chattocorp/geordi/issues/622), and repositories that belong to a daemon; none of that is decided here.
 - Terminals still end when the app quits (ADR-007).
