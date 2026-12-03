@@ -31,6 +31,7 @@ import { createRepos } from './repos.ts';
 import { createRepositoryHomes } from './repository-home.ts';
 import { createRepositoryLists } from './repository-lists.ts';
 import {
+	openPullsFrom,
 	repositoryList,
 	repositoryOverview,
 	warmLists,
@@ -40,7 +41,7 @@ import {
 import { createTerminals } from './terminals.ts';
 import { webUrl } from '../url.ts';
 import { createWatchers } from './watchers.ts';
-import { createWorkspaces } from './workspaces.ts';
+import { createWorkspaces, type WorkspaceSummary } from './workspaces.ts';
 
 /** The forge's services, wired together. Everything is created on first use. */
 
@@ -423,7 +424,12 @@ export async function concernsAboutArchiving(id: string) {
 			};
 		})
 	);
-	const concerns = [...new Set(previews.flatMap((preview) => preview.concerns))];
+	const concerns = [
+		...new Set([
+			...previews.flatMap((preview) => preview.concerns),
+			...(await Promise.all(family.map(leftOpen))).flat()
+		])
+	];
 	if (concerns.length) {
 		const activity = await Promise.all(
 			family
@@ -443,6 +449,28 @@ export async function concernsAboutArchiving(id: string) {
 		discard: previews.some((preview) => preview.discard),
 		stopAgents: previews.some((preview) => preview.stopAgents)
 	};
+}
+
+/**
+ * Pull requests still open on branches a workspace's worktree moved away from: the branch
+ * it is on now is what its standing says.
+ */
+async function leftOpen(workspace: WorkspaceSummary): Promise<string[]> {
+	const current = workspace.worktree?.branch;
+	const past = (workspace.pastBranches ?? []).filter((branch) => branch !== current);
+	if (workspace.worktreeId !== workspace.id || !past.length) return [];
+	try {
+		const { url } = await hub().request({
+			kind: 'origin',
+			repoPath: repos().get(workspace.repoId).path
+		});
+		if (!url) return [];
+		return (await openPullsFrom(url, past)).map(
+			(pull) => `Pull request #${pull.number} (${pull.branch}) remains open.`
+		);
+	} catch (error) {
+		return [`Could not check the pull requests of earlier branches: ${reason(error)}`];
+	}
 }
 
 /** Archives a workspace and the workspaces its agent started; see `createArchiver`. */

@@ -8,6 +8,7 @@ export { createRateLimits, pauseUntil } from './rate-limit.ts';
 export { hostOf, withoutCredentials } from './urls.ts';
 export {
 	checkForge,
+	openPullsFrom,
 	repositoryList,
 	repositoryOverview,
 	warmLists,

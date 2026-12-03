@@ -194,6 +194,34 @@ describe('actionsFor', () => {
 		);
 	});
 
+	it('does not count a pull request merged into the next branch of a stack as landed', () => {
+		const landsOn = ['main'];
+		const short = {
+			changes: clean,
+			upstream: { ...upstream({ state: 'merged', base: 'feat/below' }), landsOn }
+		};
+		expect(ids(short)).toEqual(['land', 'archive']);
+		expect(actionsFor(short)[0]).toMatchObject({ label: 'Land on main' });
+		expect(actionsFor(short)[1].aside).toBe(true);
+		expect(standingOf(short)).toMatchObject({ label: 'Merged into feat/below', tone: 'accent' });
+		// into the main branch, or into the workspace's own base (its parent's branch): landed
+		for (const state of [
+			{ changes: clean, upstream: { ...upstream({ state: 'merged' }), landsOn } },
+			{
+				changes: clean,
+				upstream: {
+					...upstream({ state: 'merged', base: 'feat/below' }),
+					landsOn: ['main', 'feat/below']
+				}
+			},
+			// where the daemon could not say where work lands, as before
+			{ changes: clean, upstream: upstream({ state: 'merged', base: 'feat/below' }) }
+		]) {
+			expect(ids(state)).toEqual(['continue', 'archive']);
+			expect(standingOf(state)?.label).toBe('Merged');
+		}
+	});
+
 	it("says first when the agent's last turn failed, and offers to carry on", () => {
 		const state = { changes: { ...clean, files: [file] }, upstream: upstream({}), failed: true };
 		expect(ids(state)).toEqual(['retry']);

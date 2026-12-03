@@ -20,7 +20,7 @@ import {
 	type GitHubPull
 } from '@geordi/upstream';
 import { createRecentPulls } from './recent-pulls.ts';
-import { upstreamBranchOf, gitIn, headOf, type Worktree } from './worktree.ts';
+import { upstreamBranchOf, gitIn, headOf, startOf, type Worktree } from './worktree.ts';
 
 /**
  * Talks to the forge a repository is hosted on (ADR-006), through the `forges` library so
@@ -277,7 +277,27 @@ function invalidate(id: string) {
 	looking.delete(lookingKey(id, true));
 }
 
-type Request = { repoPath: string; worktreeId: string; fresh?: boolean; includeChecks?: boolean };
+type Request = {
+	repoPath: string;
+	worktreeId: string;
+	/** The branch the workspace started from, where it is not the repository's main one. */
+	base?: string;
+	fresh?: boolean;
+	includeChecks?: boolean;
+};
+
+/**
+ * The branches that a pull request of this workspace's is done with once merged into: the
+ * one the upstream calls its main one, and the workspace's own base (a stacked workspace's
+ * parent branch, which carries the work on). `undefined` where the main one isn't known.
+ */
+async function landsOn({ repoPath, base }: Request): Promise<string[] | undefined> {
+	const start = await startOf(repoPath);
+	if (!start.startsWith('refs/remotes/origin/')) return undefined;
+	const main = start.slice('refs/remotes/origin/'.length);
+	const own = base?.replace(/^(refs\/remotes\/)?origin\//, '').replace(/^refs\/heads\//, '');
+	return own && own !== main ? [main, own] : [main];
+}
 
 /**
  * How the workspace's branch stands upstream. `null` if the repository has no `origin`
@@ -302,7 +322,7 @@ export function upstream(
 
 async function lookUpstream(
 	worktree: Worktree,
-	{ repoPath, worktreeId, fresh: asked, includeChecks = false }: Request,
+	{ repoPath, worktreeId, base: own, fresh: asked, includeChecks = false }: Request,
 	now: number
 ): Promise<Upstream | null> {
 	const found = await locate(worktree, repoPath);
@@ -331,6 +351,7 @@ async function lookUpstream(
 		repoUrl: provider.urlFor({ repo }) ?? null,
 		branch,
 		pushed,
+		landsOn: await landsOn({ repoPath, worktreeId, base: own }),
 		createUrl: null,
 		pull: null
 	};

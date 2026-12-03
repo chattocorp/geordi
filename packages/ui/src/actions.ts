@@ -12,6 +12,7 @@ export const ACTION_IDS = [
 	'cancel-auto-merge',
 	'ready-for-review',
 	'merge-pull',
+	'land',
 	'restore-worktree',
 	'restore-workspace',
 	'retry',
@@ -73,6 +74,17 @@ const landedLocally = ({ changes, upstream }: State) =>
 	!!changes?.landed &&
 	changes.uncommitted === 0 &&
 	(!upstream?.pull || upstream.pull.state === 'unknown');
+
+/**
+ * The branch a pull request was merged into where that is not where its work lands (the
+ * next branch of a stack, say): merged, but not done. `null` otherwise, or where the daemon
+ * could not say where work lands.
+ */
+export function mergedShort({ upstream }: Pick<State, 'upstream'>): string | null {
+	const pull = upstream?.pull;
+	if (pull?.state !== 'merged' || !pull.base || !upstream?.landsOn) return null;
+	return upstream.landsOn.includes(pull.base) ? null : pull.base;
+}
 
 /** A pushed branch with work on it, and no pull request for it. */
 const awaitsPull = ({ changes, upstream }: State) =>
@@ -204,6 +216,19 @@ function nextActions(state: State): WorkspaceAction[] {
 	// Its work has landed (or was given up): the workspace is done with, unless there is
 	// more to do in it. Then it carries on, on a fresh branch. Work begun since (an agent
 	// may start a turn unasked) has only that way to go: it comes along.
+	const short = mergedShort(state);
+	if (short && !uncommitted) {
+		const main = upstream.landsOn?.[0] ?? 'the main branch';
+		return [
+			{
+				id: 'land',
+				label: `Land on ${main}`,
+				icon: 'icon-[lucide--git-merge]',
+				prompt: `Pull request #${pull.number} was merged into ${JSON.stringify(short)}, not into ${JSON.stringify(main)}, so its work has not landed yet. Find the open pull requests that lead from ${JSON.stringify(short)} to ${JSON.stringify(main)} (a stack), and list them in the order they need merging. Open any that is missing. Don't merge anything yourself.`
+			},
+			{ ...archive, aside: true }
+		];
+	}
 	if (pull.state === 'merged' || pull.state === 'closed') {
 		return uncommitted ? [CARRY_ON] : [{ ...CARRY_ON, aside: true }, archive];
 	}
@@ -373,6 +398,9 @@ export function standingOf(state: State): WorkspaceStanding | null {
 	// new work on a branch that is done with: that, not where the old work went, is the news
 	if (uncommitted && (pull.state === 'merged' || pull.state === 'closed'))
 		return todo('Uncommitted changes');
+	const short = mergedShort(state);
+	if (short)
+		return { label: `Merged into ${short}`, tone: 'accent', icon: 'icon-[lucide--git-merge]' };
 	if (pull.state === 'merged')
 		return { label: 'Merged', tone: 'merged', icon: 'icon-[lucide--git-merge]' };
 	if (pull.state === 'closed')

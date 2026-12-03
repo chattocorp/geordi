@@ -383,6 +383,17 @@ describe('workspaces', () => {
 		expect(store.readAll()).toHaveLength(events);
 	});
 
+	it('remembers the branches its worktree was on before, for what may be left open there', () => {
+		const { workspaces, create } = setup();
+		const id = create('Build a stack');
+		workspaces.record(id, { kind: 'worktree', path: '/wt/abc', branch: 'geordi/abc' });
+
+		workspaces.onBranch(id, 'feat/one');
+		workspaces.onBranch(id, 'feat/two');
+		workspaces.onBranch(id, 'feat/one');
+		expect(workspaces.get(id).pastBranches).toEqual(['geordi/abc', 'feat/two']);
+	});
+
 	it('carries on in a workspace on a new branch, and tells its agent with the next message', () => {
 		const { workspaces, sent, create } = setup();
 		const id = create('Fix the bug');

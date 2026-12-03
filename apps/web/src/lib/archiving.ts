@@ -1,4 +1,5 @@
 import type { Changes, Upstream } from '@geordi/protocol';
+import { mergedShort } from '@geordi/ui/actions';
 
 export type Standing = {
 	/** `null` if a daemon couldn't say. */
@@ -14,13 +15,20 @@ export type Standing = {
  */
 export function archiveConcerns({ changes, upstream }: Standing): string[] {
 	const pull = upstream?.pull;
+	const short = upstream ? mergedShort({ upstream }) : null;
 	const pullConcern =
-		pull?.state === 'open' || pull?.state === 'closed' ? ['Pull requests remain unmerged.'] : [];
+		pull?.state === 'open' || pull?.state === 'closed'
+			? ['Pull requests remain unmerged.']
+			: short
+				? [
+						`Pull request #${pull?.number} was merged into ${short}, not into ${upstream?.landsOn?.[0]}.`
+					]
+				: [];
 	if (!changes) return pullConcern;
 	const concerns: string[] = [];
 	if (changes.uncommitted > 0) concerns.push('Uncommitted changes will be discarded.');
 
-	if (pull?.state === 'merged' && !changes.unpushed) return concerns;
+	if (pull?.state === 'merged' && !short && !changes.unpushed) return concerns;
 
 	// committed work: commits the upstream doesn't have, or changes beyond the uncommitted ones
 	const committed =
