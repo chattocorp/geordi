@@ -1558,29 +1558,29 @@ export function createWorkspaces(
 		 * Notes the branch a daemon says the worktree is on, if that is news: its agent may
 		 * have renamed it (as it is asked to) or switched to another. Takes a worktree's ID.
 		 */
-		onBranch(worktreeId: string, branch: string | null) {
+		onBranch(worktreeId: string, branch: string | null): boolean {
 			const known = projection.get().get(worktreeId)?.worktree;
-			if (!branch || !known || known.branch === branch) return;
+			if (!branch || !known || known.branch === branch) return false;
 			store.append({
 				type: 'workspace.switched',
 				stream: `workspace:${worktreeId}`,
 				data: { id: worktreeId, branch }
 			});
+			return true;
 		},
 
 		/**
-		 * Tells the agents in a worktree, with their next message, that it left a branch whose
-		 * work is still open upstream (FDR-001). Only while it is still on the branch it moved
+		 * Tells the agents in a worktree, with their next message, that it left a branch with
+		 * commits its base doesn't have (FDR-001). Only while it is still on the branch it moved
 		 * to, and once: a daemon may report late, or twice.
 		 */
-		leftBranch(worktreeId: string, left: { from: string; to: string; pull: string | null }) {
+		leftBranch(worktreeId: string, left: { from: string; to: string }) {
 			const owner = projection.get().get(worktreeId);
 			if (!owner || owner.archivedAt || owner.worktree?.branch !== left.to) return;
 			const data = {
 				id: worktreeId,
 				from: left.from,
-				to: left.to,
-				...(left.pull && { pull: left.pull })
+				to: left.to
 			};
 			if (owner.briefing?.includes(leftBriefing(data))) return;
 			store.append({ type: 'workspace.left', stream: `workspace:${worktreeId}`, data });

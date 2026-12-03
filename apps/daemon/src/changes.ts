@@ -337,6 +337,42 @@ export async function baseOf({ repoPath, base }: Origin): Promise<string | null>
 	}
 }
 
+/**
+ * The branch the worktree last moved away from, as its own history (its HEAD's reflog) says,
+ * where that branch still has commits its base doesn't: work an agent left out of sight by
+ * switching branches (FDR-001). Not a branch only renamed: that is no move, and it is gone.
+ * Its history is right where the forge, which looks now and then, missed a rename between.
+ */
+async function leftBehind(
+	worktree: Worktree,
+	origin: Origin,
+	head: string
+): Promise<Changes['left']> {
+	if (!head.startsWith('refs/heads/')) return null;
+	let last: string;
+	try {
+		last =
+			readFileSync(join(worktree.adminDir, 'logs', 'HEAD'), 'utf8')
+				.trimEnd()
+				.split('\n')
+				.at(-1) ?? '';
+	} catch {
+		return null; // no history kept
+	}
+	const moved = /\tcheckout: moving from (\S+) to (\S+)$/.exec(last);
+	const [from, to] = moved ? [moved[1], moved[2]] : [];
+	if (!from || from === to || to !== head.slice('refs/heads/'.length)) return null;
+	const base = (await baseOf(origin)) ?? (await startOf(origin.repoPath));
+	try {
+		const commits = Number(
+			(await gitIn(worktree, 'rev-list', '--count', `${base}..${branchRef(from)}`, '--')).trim()
+		);
+		return commits > 0 ? { branch: from, commits } : null;
+	} catch {
+		return null; // no such branch (any more): a detached commit, or renamed since
+	}
+}
+
 /** Compare against the base as last fetched; a missing base is unknown, not up to date. */
 async function incoming(worktree: Worktree, origin: Origin): Promise<Changes['incoming']> {
 	const branch = await baseOf(origin);
@@ -391,9 +427,10 @@ async function readStatus(worktree: Worktree, origin: Origin): Promise<Changes> 
 		filesSince(worktree, fork, others),
 		gitIn(worktree, 'rev-parse', head)
 	]);
-	const [isLanded, behind] = await Promise.all([
+	const [isLanded, behind, left] = await Promise.all([
 		landed(worktree, origin, head),
-		incoming(worktree, origin)
+		incoming(worktree, origin),
+		leftBehind(worktree, origin, head)
 	]);
 
 	return {
@@ -404,7 +441,8 @@ async function readStatus(worktree: Worktree, origin: Origin): Promise<Changes> 
 		uncommitted: new Set([...modified, ...others]).size,
 		unpushed,
 		landed: isLanded,
-		incoming: behind
+		incoming: behind,
+		...(left && { left })
 	};
 }
 

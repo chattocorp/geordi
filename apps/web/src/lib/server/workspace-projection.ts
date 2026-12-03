@@ -115,8 +115,8 @@ export type WorkspacesEvent =
 	 */
 	| { type: 'workspace.switched'; stream: WorkspaceStream; data: { id: string; branch: string } }
 	/**
-	 * The worktree left a branch whose work is still open upstream (FDR-001): a pull request
-	 * (`pull`, its number), or pushed commits not merged. Its agents are told with their next
+	 * The worktree left a branch with commits its base doesn't have (FDR-001). `pull`: the
+	 * number of its open pull request, in events from before the daemon told from Git alone. Its agents are told with their next
 	 * message: a workspace has one branch. On the stream of the workspace whose worktree it is.
 	 */
 	| {
@@ -472,7 +472,7 @@ const continuedBriefing = (branch: string) =>
 
 /** What the agents in a worktree are told once it left a branch with work still open there. */
 export const leftBriefing = ({ from, to, pull }: { from: string; to: string; pull?: string }) =>
-	`(A note from Geordi, not from the person: this workspace's branch changed from \`${from}\` (${pull ? `pull request #${pull} still open` : 'pushed commits not merged yet'}) to \`${to}\`. A workspace has one branch, and Geordi shows only that branch's pull request: to build another pull request on this one, stack on top (start a workspace with \`start_agent\`, \`worktree\` set to \`own\` and \`base\` set to this branch) rather than switching branches here. Unless you were asked to, go back to \`${from}\`.)`;
+	`(A note from Geordi, not from the person: this workspace's branch changed from \`${from}\` (${pull ? `pull request #${pull} still open` : 'with commits not merged yet'}) to \`${to}\`. A workspace has one branch, and Geordi shows only that branch's pull request: to build another pull request on this one, stack on top (start a workspace with \`start_agent\`, \`worktree\` set to \`own\` and \`base\` set to this branch) rather than switching branches here. Unless you were asked to, go back to \`${from}\`.)`;
 
 /**
  * The workspaces projection. Mutates in place (O(1) per event during replay); whoever hands

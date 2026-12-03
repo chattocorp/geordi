@@ -28,7 +28,6 @@ import {
 	continueOn,
 	ensureWorktree,
 	fetchUpstream,
-	hasBranch,
 	locateWorktree,
 	startOf,
 	upstreamBranchOf
@@ -194,17 +193,6 @@ describe('ensureWorktree', () => {
 		});
 		expect(again).toMatchObject({ restored: true, branch: 'geordi/fix-login' });
 		expect(readFileSync(join(worktree.path, 'committed.txt'), 'utf8')).toBe('kept\n');
-	});
-
-	it('knows a branch that was left from one that was renamed', async () => {
-		const repoPath = repo();
-		const base = realpathSync(mkdtempSync(join(tmpdir(), 'geordi-base-')));
-		const { path } = await ensureWorktree(base, { repoPath, worktreeId: '12345678-left' });
-		execFileSync('git', ['-C', path, 'branch', '-m', 'feat/a']);
-		expect(await hasBranch(repoPath, 'geordi/12345678')).toBe(false);
-		execFileSync('git', ['-C', path, 'switch', '-q', '-c', 'feat/b']);
-		expect(await hasBranch(repoPath, 'feat/a')).toBe(true);
-		expect(await hasBranch(repoPath, '--all')).toBe(false);
 	});
 
 	it('knows a branch by the name it was pushed under', async () => {
@@ -711,6 +699,27 @@ describe('status', () => {
 			]);
 		return { repoPath, base, worktree, git, origin: { repoPath } };
 	}
+
+	it('names the branch it moved away from while that has work on it, even renamed before', async () => {
+		const { worktree, git, origin } = await workspace();
+		// renamed, committed and switched away, all before anyone looked
+		git('branch', '-m', 'feat/colours');
+		writeFileSync(join(worktree.path, 'a.txt'), 'a\n');
+		git('add', 'a.txt');
+		git('commit', '-q', '-m', 'Add a');
+		git('switch', '-q', '-c', 'other-branch');
+		expect((await status(worktree, origin)).left).toEqual({ branch: 'feat/colours', commits: 1 });
+
+		// a rename is no move
+		git('branch', '-m', 'other-renamed');
+		expect((await status(worktree, origin)).left).toBeUndefined();
+	});
+
+	it('says nothing of a branch it moved away from without work of its own', async () => {
+		const { worktree, git, origin } = await workspace();
+		git('switch', '-q', '-c', 'feat/next');
+		expect((await status(worktree, origin)).left).toBeUndefined();
+	});
 
 	it('knows when all a branch did is in the branch it started from', async () => {
 		const { repoPath, worktree, git, origin } = await workspace();
