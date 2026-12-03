@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
+	import JobMark from '@geordi/ui/JobMark.svelte';
 
 	const { Story } = defineMeta({ title: 'Foundations' });
 
@@ -147,11 +148,7 @@
 
 <Story name="Running job" asChild>
 	<div class="inline-flex items-center gap-1.5 rounded-control bg-sunken px-2.5 py-1 text-sm">
-		<span
-			class="bar-running icon-[lucide--play] size-3.5 shrink-0 text-accent"
-			role="img"
-			aria-label="Running"
-		></span>
+		<JobMark state="running" />
 		run
 	</div>
 </Story>

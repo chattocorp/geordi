@@ -13,7 +13,7 @@
 
 <span
 	class={[
-		'shrink-0 text-accent',
+		'shrink-0 text-running',
 		listens
 			? 'bar-running icon-[lucide--play]'
 			: 'icon-[lucide--refresh-cw] motion-safe:animate-checks-spin',

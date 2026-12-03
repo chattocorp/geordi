@@ -264,7 +264,8 @@
 </Story>
 <Story name="Nothing running" asChild>{@render pane(() => 'stopped')}</Story>
 <Story
-	name="Everything running"
+	name="Everything running in Slate"
+	globals={{ theme: 'dark' }}
 	asChild
 	play={async ({ canvas }) => {
 		// what listens is ready to look at; what has no ports turns, at work
@@ -274,9 +275,22 @@
 		const daemon = row('Run Agent daemon');
 		await expect(daemon.querySelector('[class~="icon-[lucide--refresh-cw]"]')).toBeVisible();
 		await expect(daemon.querySelector('[class~="icon-[lucide--play]"]')).toBeNull();
+
+		const gold = 'rgb(247, 183, 51)';
+		for (const mark of canvas.getAllByRole('img', { name: /^(Job running|Running)$/ })) {
+			await expect(mark).toHaveStyle({ color: gold });
+		}
+		const taskLink = canvas.getByRole('button', { name: 'Open Storybook' });
+		await expect(taskLink.firstElementChild).toHaveStyle({ color: gold });
+		const dependentLink = row('Open Storybook docs').querySelector(
+			'[class~="icon-[lucide--external-link]"]'
+		);
+		await expect(dependentLink).toHaveStyle({ color: gold });
 	}}
 >
-	{@render pane(() => 'running', null, true)}
+	<div data-palette="Slate" class="inline-block rounded-card bg-frame p-2">
+		{@render pane(() => 'running', null, true)}
+	</div>
 </Story>
 <Story
 	name="Loading"
