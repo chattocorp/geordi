@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
+	import Button from '@geordi/ui/Button.svelte';
 	import Segmented from '@geordi/ui/Segmented.svelte';
 
 	const { Story } = defineMeta({ title: 'UI/Segmented', component: Segmented });
@@ -36,15 +37,18 @@
 
 <Story name="Icons" asChild>
 	<div class="flex items-center gap-4">
-		<Segmented
-			label="Show the changes"
-			icons
-			bind:value={view}
-			options={[
-				{ value: 'list', label: 'As a list', icon: 'icon-[lucide--list]' },
-				{ value: 'tree', label: 'As a tree', icon: 'icon-[lucide--list-tree]' }
-			]}
-		/>
+		<div class="tools">
+			<Button variant="ghost" icon="icon-[lucide--files]" label="Open combined diff" />
+			<Segmented
+				label="Show the changes"
+				icons
+				bind:value={view}
+				options={[
+					{ value: 'list', label: 'As a list', icon: 'icon-[lucide--list]' },
+					{ value: 'tree', label: 'As a tree', icon: 'icon-[lucide--list-tree]' }
+				]}
+			/>
+		</div>
 		<Segmented
 			label="Show the file"
 			icons

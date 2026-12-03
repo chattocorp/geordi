@@ -14,25 +14,20 @@
 	};
 	let { label, value = $bindable(), options, icons = false, size = 'md' }: Props = $props();
 
-	// segments sit 2px inside the track, which makes up the rest of a button's height
 	const shape = $derived(
 		icons
 			? size === 'sm'
-				? 'size-5 justify-center'
-				: 'size-7 justify-center'
+				? 'size-6 justify-center'
+				: 'size-8 justify-center'
 			: size === 'sm'
-				? 'h-6 gap-1 px-2.5 text-xs'
-				: 'h-8 gap-1.5 px-3 text-sm'
+				? 'h-7 gap-1 px-2.5 text-xs'
+				: 'h-9 gap-1.5 px-3 text-sm'
 	);
 	const glyph = $derived(size === 'sm' ? 'size-3.5' : 'size-4');
 </script>
 
 <!-- One of a few, all in view: for two to four choices. More than that wants a `Select`. -->
-<div
-	role="radiogroup"
-	aria-label={label}
-	class="inline-flex shrink-0 rounded-full bg-sunken p-0.5 ring-1 ring-line"
->
+<div role="radiogroup" aria-label={label} class="tools">
 	{#each options as option (option.value)}
 		<button
 			type="button"
@@ -42,9 +37,9 @@
 			title={icons ? option.label : undefined}
 			onclick={() => (value = option.value)}
 			class={[
-				'inline-flex items-center rounded-full font-medium whitespace-nowrap',
+				'inline-flex items-center rounded-control font-medium whitespace-nowrap',
 				shape,
-				option.value === value ? 'bg-surface text-ink shadow-soft' : 'text-muted hover:text-ink'
+				option.value === value ? 'tab-active' : 'text-muted hover:bg-hover hover:text-ink'
 			]}
 		>
 			{#if option.icon}<span class={[option.icon, glyph]}></span>{/if}
