@@ -431,17 +431,29 @@
 		await fireEvent.click(canvas.getByRole('button', { name: 'Repository: sample-project' }));
 		await fireEvent.click(await canvas.findByRole('option', { name: 'All repositories' }));
 		await waitFor(() => expect(canvas.getByText('Review the daemon')).toBeVisible());
+		await expect(canvas.getByRole('textbox', { name: 'Sessions' })).toBeVisible();
+		await expect(canvas.queryByText('Retire the old parser')).toBeNull();
 	}}
 >
 	{@render frame(
-		{
-			...nav,
-			workspaces: nav.workspaces.map((w) =>
-				w.id === 'working' || w.id === 'aide' || w.repoId === 'sample'
-					? { ...w, inactive: true }
-					: w
-			)
-		},
+		withItems(
+			{
+				...nav,
+				workspaces: nav.workspaces.map((w) =>
+					w.id === 'working' || w.id === 'aide' || w.repoId === 'sample'
+						? { ...w, inactive: true }
+						: w
+				)
+			},
+			[
+				item('sessions', 'Sessions', null, 'geordi'),
+				{
+					...item('archived-parser', 'Retire the old parser', 'sessions', 'geordi'),
+					workspace: true,
+					done: true
+				}
+			]
+		),
 		'/'
 	)}
 </Story>

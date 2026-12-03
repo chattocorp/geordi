@@ -38,7 +38,7 @@
 	 * repository, the folders below them, and the navigation links below that. `nav` is what there is, once known; `path` is the page on
 	 * screen, which is marked. `folded` is what is folded away under items; `focus` the
 	 * repository shown alone, if any; `zoom` what is zoomed into, if anything (an item, or a
-	 * repository's group by its `groupKey`: that is all that shows); `activeOnly` whether what is done or inactive is left out.
+	 * repository's group by its `groupKey`: that is all that shows); `activeOnly` whether inactive workspaces are left out.
 	 */
 	let {
 		nav,
@@ -361,7 +361,7 @@
 					variant="ghost"
 					icon="icon-[lucide--activity]"
 					label="Show only what is active"
-					title={`Show only what is active: no archived or inactive workspaces (${hint('activeOnly')})`}
+					title={`Show only what is active (${hint('activeOnly')})`}
 					aria-pressed={activeOnly}
 					onclick={() => (activeOnly = !activeOnly)}
 				/>

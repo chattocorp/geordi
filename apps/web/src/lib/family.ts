@@ -251,15 +251,18 @@ export type OutlineEntry = {
 /** What the outline needs to know of a workspace in use, to show it or leave it out. */
 type Shown = { id: string; repoId: string; inactive?: boolean };
 
+/** Archived workspace records keep their place for restoration, but leave the sidebar. */
+const sidebarItems = <T extends OutlineEntry>(items: T[]) =>
+	items.filter((item) => !item.workspace || !item.done);
+
 /**
  * The rows the outline shows, top to bottom (FDR-019), each with how deep it is and how
- * many rows are under it. Leaves out, with what is under them: with `activeOnly`, what is
- * done and the inactive workspaces; with a `focus`, everything but that repository's
+ * many rows are under it. Leaves out, with what is under them: with `activeOnly`, the
+ * inactive workspaces; with a `focus`, everything but that repository's
  * workspaces, what is above them and what is under them, its folders, and the folders of no
  * repository with nothing in them; and what is `folded` away. The
  * item on screen (`viewed`) and every workspace in use that
- * is not inactive stay, with what is above them: work going on is never hidden, also not
- * under an item that is done (a parent archived before archiving took its whole tree).
+ * is not inactive stay, with what is above them.
  */
 export function outlineRows<T extends OutlineEntry>(
 	items: T[],
@@ -279,16 +282,14 @@ export function outlineRows<T extends OutlineEntry>(
 	const byId = new Map(workspaces.map((workspace) => [workspace.id, workspace]));
 	const itemById = new Map(items.map((entry) => [entry.id, entry]));
 	const lineOfItem = (id: string | null) => lineOf(itemById, id);
-	// items ticked off stay, crossed out; workspaces archived or put aside go
-	const hidden = (entry: T) =>
-		activeOnly && entry.workspace && (entry.done || !!byId.get(entry.id)?.inactive);
+	const hidden = (entry: T) => activeOnly && entry.workspace && !!byId.get(entry.id)?.inactive;
 	const lineIds = (ids: (string | null)[]) =>
 		new Set(ids.flatMap((id) => lineOfItem(id).map((entry) => entry.id)));
 	/** What is on screen: it stays, whatever else is left out. */
 	const pinned = lineIds([viewed]);
 	/** The workspaces in use and not put aside: never hidden, by anything above them either. */
 	const live = lineIds(
-		items.filter((entry) => entry.workspace && !entry.done && !hidden(entry)).map(({ id }) => id)
+		items.filter((entry) => entry.workspace && !hidden(entry)).map(({ id }) => id)
 	);
 
 	let shown = items.filter(
@@ -348,7 +349,7 @@ export function zoomTrail<T extends OutlineEntry>(
 	if (!zoom) return [];
 	const repo = repos.find(({ id }) => groupKey(id) === zoom);
 	if (repo) return [{ id: zoom, text: repo.name }];
-	return lineOf(new Map(items.map((item) => [item.id, item])), zoom).reverse();
+	return lineOf(new Map(sidebarItems(items).map((item) => [item.id, item])), zoom).reverse();
 }
 
 /** A list of the sidebar's rows, top to bottom: as `outlineRows` gives them. */
@@ -364,11 +365,12 @@ type Rows<T extends OutlineEntry> = ReturnType<typeof outlineRows<T>>;
  * a repository's group (its `groupKey`), only that group.
  */
 export function sidebarRows<T extends OutlineEntry>(
-	items: T[],
+	outline: T[],
 	workspaces: Shown[],
 	repos: { id: string; name: string }[],
 	{ zoom = null, ...options }: Parameters<typeof outlineRows>[2] & { zoom?: string | null } = {}
 ): { groups: { repoId: string; rows: Rows<T> }[]; rows: Rows<T> } {
+	const items = sidebarItems(outline);
 	if (zoom && items.some(({ id }) => id === zoom))
 		return { groups: [], rows: outlineRows(zoomedInto(items, zoom), workspaces, options) };
 	const byId = new Map(items.map((item) => [item.id, item]));
