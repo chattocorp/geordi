@@ -2,6 +2,7 @@
 	import type { FileContent } from '@geordi/protocol';
 	import { untrack } from 'svelte';
 	import DiffView from '@geordi/ui/DiffView.svelte';
+	import type { ComponentProps } from 'svelte';
 	import Loading from '@geordi/ui/Loading.svelte';
 	import Markdown from '../Markdown.svelte';
 	import ImageViewer from '#lib/ui/ImageViewer.svelte';
@@ -16,7 +17,8 @@
 		line,
 		pictures,
 		wrap: given,
-		ontools
+		ontools,
+		comments
 	}: {
 		path: string;
 		current: FileContent | null;
@@ -27,6 +29,11 @@
 		wrap?: boolean;
 		/** Called while the file is shown, with what can be done with it from the tab bar. */
 		ontools?: OnTools;
+		/** Comments on lines of the diff: what is written under them, and how lines are picked. */
+		comments?: Pick<
+			ComponentProps<typeof DiffView>,
+			'annotations' | 'annotation' | 'onselect' | 'selected'
+		>;
 	} = $props();
 	const lines = getWrapLines();
 	const wrap = $derived(given ?? lines.current);
@@ -211,6 +218,7 @@
 			new={typeof current === 'string' ? current : null}
 			{wrap}
 			bind:ready
+			{...comments}
 		/>
 	</div>
 {/if}
