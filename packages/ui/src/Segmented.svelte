@@ -30,7 +30,7 @@
 <div
 	role="radiogroup"
 	aria-label={label}
-	class="inline-flex shrink-0 items-center rounded-full bg-sunken"
+	class="inline-flex shrink-0 items-center rounded-control bg-sunken"
 >
 	{#each options as option (option.value)}
 		<button
@@ -41,7 +41,7 @@
 			title={icons ? option.label : undefined}
 			onclick={() => (value = option.value)}
 			class={[
-				'inline-flex items-center font-medium whitespace-nowrap first:rounded-s-full last:rounded-e-full',
+				'inline-flex items-center font-medium whitespace-nowrap first:rounded-s-control last:rounded-e-control',
 				shape,
 				option.value === value ? 'bg-hover text-ink' : 'text-muted hover:text-ink'
 			]}
