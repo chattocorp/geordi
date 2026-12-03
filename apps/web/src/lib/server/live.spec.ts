@@ -245,6 +245,53 @@ describe('live', () => {
 		);
 	});
 
+	it('updates delegation in open workspaces and shared-worktree tabs as supervisors change', () => {
+		const store = new EventStore<GeordiEvent>(':memory:');
+		const domain = createWorkspaces(store, createRepos(store), () => true);
+		vi.mocked(app.workspaces).mockReturnValue(domain);
+		for (const [id, parentId, worktreeId] of [
+			['lead'],
+			['other'],
+			['review', 'lead'],
+			['shared', 'lead', 'review'],
+			['person', undefined, 'review']
+		] as const) {
+			store.append(
+				{
+					type: 'workspace.created',
+					stream: `workspace:${id}`,
+					data: { id, repoId: 'r', title: id, agent: 'codex', parentId, worktreeId }
+				},
+				{ actor: parentId ?? 'person' }
+			);
+		}
+		const view = workspace('review');
+		const first = view.read();
+		expect(first.supervisor).toEqual({ id: 'lead', title: 'lead', viewId: 'lead' });
+		expect(first.aides.find(({ id }) => id === 'shared')?.supervisor).toEqual(first.supervisor);
+		const move = (id: string, parentId: string | null) => {
+			const [event] = store.append({
+				type: 'workspace.moved',
+				stream: `workspace:${id}`,
+				data: { id, parentId, before: null }
+			});
+			expect(view.affects(event)).toBe(true);
+			return view.read();
+		};
+		expect(move('person', 'other').aides.find(({ id }) => id === 'person')?.supervisor).toBeNull();
+		expect(move('review', 'other').supervisor).toEqual({
+			id: 'other',
+			title: 'other',
+			viewId: 'other'
+		});
+		expect(move('shared', 'person').aides.find(({ id }) => id === 'shared')?.supervisor).toEqual({
+			id: 'person',
+			title: 'person',
+			viewId: 'review'
+		});
+		expect(move('review', null).supervisor).toBeNull();
+	});
+
 	it('stops when told to, and when the window goes', async () => {
 		const { connect, state } = await setup();
 		const { socket, got, say } = await connect();

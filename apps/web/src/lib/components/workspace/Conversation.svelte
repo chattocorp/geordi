@@ -22,6 +22,7 @@
 	} from '../../../routes/workspaces.remote';
 	import HarnessPicker, { resolveChoice, type HarnessChoice } from './HarnessPicker.svelte';
 	import ContextMeter from './ContextMeter.svelte';
+	import ConversationSupervisor from './ConversationSupervisor.svelte';
 
 	/**
 	 * A workspace's conversation with its agent, and the box to reply in. `senders` names
@@ -34,12 +35,16 @@
 		senders,
 		autofocus = false,
 		onautofocus,
+		onmessagesupervisor,
 		onrun,
 		onopenturn,
 		onopensubagent
 	}: {
 		workspace: Workspace &
-			Pick<WorkspaceUpdate, 'background' | 'suggestion' | 'sessionModel' | 'forwardedQuestions'>;
+			Pick<
+				WorkspaceUpdate,
+				'background' | 'suggestion' | 'sessionModel' | 'forwardedQuestions' | 'supervisor'
+			>;
 		questionTarget?: { id: string; done(): void };
 		waiting?: boolean;
 		onrun?: (command: string) => void;
@@ -49,12 +54,25 @@
 		/** Put the cursor in the reply box now (it may be in a tab that was in the background). */
 		autofocus?: boolean;
 		onautofocus?: () => void;
+		onmessagesupervisor: (
+			event: MouseEvent,
+			supervisor: NonNullable<WorkspaceUpdate['supervisor']>
+		) => void;
 	} = $props();
 
 	let reply = $state<HTMLElement>();
+	let directSupervisor = $state<string>();
+	let refocus = $state(false);
+	const supervisor = $derived(workspace.supervisor);
+	const direct = $derived(!!supervisor && directSupervisor === supervisor.id);
 	$effect(() => {
-		if (!autofocus || !reply) return;
-		reply.querySelector('textarea')?.focus();
+		if (!direct) directSupervisor = undefined;
+	});
+
+	$effect(() => {
+		if ((!autofocus && !refocus) || !reply) return;
+		reply.querySelector<HTMLElement>('textarea, [data-message-supervisor]')?.focus();
+		refocus = false;
 		onautofocus?.();
 	});
 
@@ -158,55 +176,70 @@
 		{#if !workspace.archivedAt}
 			<!-- Saying something brings the reader back down, to where it and the answer appear. -->
 			<div class="flex min-h-0 flex-col px-5 pb-5" onsubmit={toLatest} bind:this={reply}>
-				<WithMessageImages
-					{form}
-					bind:images={written.images}
-					imageField={form.fields.images.as('hidden', '[]')}
-					disabled={form.pending > 0}
-				>
-					{#snippet children(imageProps, hasImages)}
-						<ReplyComposer
-							canSteer={workspace.agent !== 'opencode'}
-							files={searchFiles}
-							{...imageProps}
-							focused
-							disabled={form.pending > 0}
-							{running}
-							{waiting}
-							empty={workspace.transcript.length === 0}
-							sendButton={form.fields.mode.as('submit', 'steer')}
-							queueButton={form.fields.mode.as('submit', 'queue')}
-							onstop={() => stopAgent(workspace.id)}
-							{completions}
-							completionsLabel="Commands"
-							suggestion={!hasImages && workspace.status === 'idle' ? workspace.suggestion : null}
-							field={form.fields.text.as('text')}
-							problems={[
-								...(form.fields.text.issues() ?? []),
-								...(form.fields.images.issues() ?? [])
-							].map((problem) => problem.message)}
-						>
-							{#snippet header()}
-								<input {...form.fields.workspaceId.as('hidden', workspace.id)} />
-							{/snippet}
-							{#snippet options()}
-								{#if harnesses?.length}<HarnessPicker
-										{harnesses}
-										{choice}
-										sessionModel={workspace.sessionModel}
-										limits={limits.current}
-										onchange={configure}
-									/>{/if}
-							{/snippet}
-							{#snippet meter()}<ContextMeter
-									usage={workspace.usage}
-									agent={workspace.agent}
-									limits={limits.current?.[workspace.agent]}
-									{model}
-								/>{/snippet}
-						</ReplyComposer>
-					{/snippet}
-				</WithMessageImages>
+				{#if supervisor}
+					<ConversationSupervisor
+						title={supervisor.title}
+						href={resolve('/workspaces/[id]', { id: supervisor.id })}
+						{direct}
+						onmessage={(event) => onmessagesupervisor(event, supervisor)}
+						ondirect={(open) => {
+							directSupervisor = open ? supervisor.id : undefined;
+							refocus = true;
+						}}
+						onstop={running ? () => void stopAgent(workspace.id) : undefined}
+					/>
+				{/if}
+				{#if !supervisor || direct}
+					<WithMessageImages
+						{form}
+						bind:images={written.images}
+						imageField={form.fields.images.as('hidden', '[]')}
+						disabled={form.pending > 0}
+					>
+						{#snippet children(imageProps, hasImages)}
+							<ReplyComposer
+								canSteer={workspace.agent !== 'opencode'}
+								files={searchFiles}
+								{...imageProps}
+								focused
+								disabled={form.pending > 0}
+								{running}
+								{waiting}
+								empty={workspace.transcript.length === 0}
+								sendButton={form.fields.mode.as('submit', 'steer')}
+								queueButton={form.fields.mode.as('submit', 'queue')}
+								onstop={() => stopAgent(workspace.id)}
+								{completions}
+								completionsLabel="Commands"
+								suggestion={!hasImages && workspace.status === 'idle' ? workspace.suggestion : null}
+								field={form.fields.text.as('text')}
+								problems={[
+									...(form.fields.text.issues() ?? []),
+									...(form.fields.images.issues() ?? [])
+								].map((problem) => problem.message)}
+							>
+								{#snippet header()}
+									<input {...form.fields.workspaceId.as('hidden', workspace.id)} />
+								{/snippet}
+								{#snippet options()}
+									{#if harnesses?.length}<HarnessPicker
+											{harnesses}
+											{choice}
+											sessionModel={workspace.sessionModel}
+											limits={limits.current}
+											onchange={configure}
+										/>{/if}
+								{/snippet}
+								{#snippet meter()}<ContextMeter
+										usage={workspace.usage}
+										agent={workspace.agent}
+										limits={limits.current?.[workspace.agent]}
+										{model}
+									/>{/snippet}
+							</ReplyComposer>
+						{/snippet}
+					</WithMessageImages>
+				{/if}
 			</div>
 		{/if}
 	</div>

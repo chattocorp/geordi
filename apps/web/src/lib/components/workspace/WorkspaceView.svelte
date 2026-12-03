@@ -730,12 +730,28 @@
 		arrange({ [area]: open(layouts[area], tab, chatGroup) }, diffPath);
 	};
 	// Double-clicked in the sidebar: the conversation comes to the front, ready to write in.
-	let focusChat = $state(false);
+	let focusConversation = $state<string>();
+	function openConversation(conversation: string) {
+		showTab(conversation === id ? CHAT : `agent:${conversation}`);
+		focusConversation = conversation;
+	}
 	$effect(() => {
-		if (!foreground.take(id)) return;
-		untrack(() => showTab(CHAT));
-		focusChat = true;
+		const conversation = foreground.take(id);
+		if (conversation) untrack(() => openConversation(conversation));
 	});
+	function messageSupervisor(
+		event: MouseEvent,
+		supervisor: NonNullable<WorkspaceLive['supervisor']>
+	) {
+		if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+			return;
+		if (supervisor.viewId === id) {
+			event.preventDefault();
+			openConversation(supervisor.id);
+		} else {
+			foreground.ask(supervisor.viewId, supervisor.id);
+		}
+	}
 	function openTurn(changes: TurnChanges, workspaceId = id) {
 		selectedTurn = { ...changes, workspaceId };
 		showTab(TURN);
@@ -991,8 +1007,7 @@
 		try {
 			await continueWorkspace(id);
 			// on with the new work: the conversation, ready to write in
-			showTab(CHAT);
-			focusChat = true;
+			openConversation(id);
 		} catch (error) {
 			mergeProblem = problemOf(error, 'Could not continue the workspace');
 		} finally {
@@ -1093,8 +1108,8 @@
 
 			show: (tab) => {
 				if (terminalOf(tab)) return showShell(tab);
+				if (tab === CHAT) return openConversation(id);
 				showTab(tab);
-				if (tab === CHAT) focusChat = true;
 			},
 			newConversation: () => showTab(newConversation()),
 			terminal: goToTerminal,
@@ -1200,11 +1215,17 @@
 		<ConversationTab
 			agent={aide.agent}
 			title={aide.title}
+			subagent={!!aide.supervisor}
 			running={aide.status === 'running'}
 			waiting={waiting(aide)}
 		/>
 	{:else}
-		<ConversationTab agent={workspace.agent} {running} waiting={waiting(workspace)} />
+		<ConversationTab
+			agent={workspace.agent}
+			subagent={!!workspace.supervisor}
+			{running}
+			waiting={waiting(workspace)}
+		/>
 	{/if}
 {/snippet}
 
@@ -1394,22 +1415,27 @@
 			onopensubagent={(child) => showTab(reviewerTab(reviewer.owner.id, child))}
 		/>
 	{:else if aideOf(tab)}
+		{@const aide = aideOf(tab)!}
 		<!-- what its own agent said there is that one's; and so on up -->
 		<Conversation
 			onrun={terminalsOpen ? openNewTerminal : undefined}
-			workspace={aideOf(tab)!}
-			questionTarget={questionTarget?.owner === aideOf(tab)!.id ? questionTarget : undefined}
-			onopenturn={(changes) => openTurn(changes, aideOf(tab)!.id)}
-			waiting={waiting(aideOf(tab)!)}
-			onopensubagent={(child) => showTab(reviewerTab(aideOf(tab)!.id, child))}
+			workspace={aide}
+			autofocus={focusConversation === aide.id}
+			onautofocus={() => (focusConversation = undefined)}
+			onmessagesupervisor={messageSupervisor}
+			questionTarget={questionTarget?.owner === aide.id ? questionTarget : undefined}
+			onopenturn={(changes) => openTurn(changes, aide.id)}
+			waiting={waiting(aide)}
+			onopensubagent={(child) => showTab(reviewerTab(aide.id, child))}
 			senders={{ ...workspace.senders, [workspace.id]: workspace.title }}
 		/>
 	{:else}
 		<Conversation
 			onrun={terminalsOpen ? openNewTerminal : undefined}
 			{workspace}
-			autofocus={focusChat}
-			onautofocus={() => (focusChat = false)}
+			autofocus={focusConversation === id}
+			onautofocus={() => (focusConversation = undefined)}
+			onmessagesupervisor={messageSupervisor}
 			questionTarget={questionTarget?.owner === id ? questionTarget : undefined}
 			onopenturn={openTurn}
 			waiting={waiting(workspace)}

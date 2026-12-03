@@ -36,4 +36,9 @@
 </span>
 <span class="max-w-48 truncate" {title}>{title}</span>
 
-{#if subagent && running}<Spinner label="Working" />{/if}
+{#if subagent && waiting}
+	<span class="icon-[lucide--clock] size-3.5 text-muted" role="img" aria-label="Waiting for daemon"
+	></span>
+{:else if subagent && running}
+	<Spinner label="Working" />
+{/if}

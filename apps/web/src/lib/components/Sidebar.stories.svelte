@@ -92,6 +92,7 @@
 			}),
 			workspace('aide', 'Review the daemon', {
 				parentId: 'working',
+				delegated: true,
 				status: 'running',
 				working: true,
 				outcome: null
@@ -265,6 +266,7 @@
 			'aria-current',
 			'page'
 		);
+		await expect(canvas.getByRole('img', { name: 'Delegated workspace' })).toBeVisible();
 		// a repository without workspaces has no place here
 		await expect(canvas.queryByText('no-workspaces')).toBeNull();
 		await expect(canvas.queryByText('Reconnecting')).toBeNull();

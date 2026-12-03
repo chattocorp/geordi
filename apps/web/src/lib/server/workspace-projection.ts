@@ -389,6 +389,8 @@ export type Workspace = {
 	 * a person moves it; `null` for one at the top level.
 	 */
 	parentId: string | null;
+	/** Whether a workspace agent started this one, regardless of later moves. */
+	agentStarted: boolean;
 	/**
 	 * The external client (its grant) that started it, if one did and no person has moved it
 	 * since: it may supervise it.
@@ -443,6 +445,7 @@ function initialWorkspace(
 		usage: null,
 		suggestion: null,
 		parentId,
+		agentStarted: parentId !== null,
 		startedBy: actor && isExternal(actor) ? actor : null,
 		worktreeId,
 		base,
