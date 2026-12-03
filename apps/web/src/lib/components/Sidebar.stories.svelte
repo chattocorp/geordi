@@ -414,6 +414,57 @@
 </Story>
 
 <Story
+	name="Delegated workspaces"
+	asChild
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const rowActions = (name: string) =>
+			canvas.getByText(name).closest('li')!.querySelector<HTMLElement>('[data-row-actions]')!;
+		await expect(canvas.getByRole('img', { name: 'Ready to merge' })).toBeVisible();
+		await expect(canvas.getByText('Release plan')).toHaveStyle({ fontSize: '16px' });
+		for (const name of ['Write notes', 'Check build', 'Review logs']) {
+			await expect(canvas.getByText(name)).toHaveStyle({ fontSize: '15px' });
+			await expect(rowActions(name).childElementCount).toBe(0);
+		}
+		await expect(canvas.getByText('Test upgrade')).toHaveStyle({ fontSize: '15px' });
+		await expect(
+			within(rowActions('Test upgrade')).getByRole('img', { name: 'Working' })
+		).toBeVisible();
+	}}
+>
+	{@const merge = {
+		id: 'merge-pull',
+		label: 'Merge PR',
+		icon: 'icon-[lucide--git-merge]'
+	} as const}
+	{@const delegated = { parentId: 'release', delegated: true }}
+	{@render frame(
+		{
+			...nav,
+			repos: [repo('geordi', 'geordi', 5)],
+			workspaces: [
+				workspace('release', 'Release plan', { standing: ready }),
+				workspace('notes', 'Write notes', {
+					...delegated,
+					standing: ready,
+					actions: [merge]
+				}),
+				workspace('installer', 'Check build', { ...delegated, standing: failing }),
+				workspace('changelog', 'Review logs', { ...delegated, outcome: 'asking' }),
+				workspace('upgrade', 'Test upgrade', {
+					...delegated,
+					standing: ready,
+					working: true,
+					status: 'running',
+					outcome: null
+				})
+			]
+		},
+		'/workspaces/release'
+	)}
+</Story>
+
+<Story
 	name="Inactive"
 	asChild
 	play={async ({ canvasElement }) => {

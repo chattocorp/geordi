@@ -14,6 +14,7 @@
 		parentTitle,
 		parentHref,
 		icon,
+		size = 'base',
 		current = false,
 		leaving = false,
 		dragging = false,
@@ -22,6 +23,7 @@
 		asking = false,
 		waiting = false,
 		working = false,
+		busyOnly = false,
 		locked = false,
 		inactive = false,
 		progress,
@@ -37,6 +39,7 @@
 		parentHref?: string;
 		/** What it is, where it is not a branch: an Iconify class, or a picture (its repository's). */
 		icon?: string | Snippet;
+		size?: 'sm' | 'base';
 		current?: boolean;
 		leaving?: boolean;
 		dragging?: boolean;
@@ -46,6 +49,8 @@
 		asking?: boolean | string;
 		waiting?: boolean;
 		working?: boolean;
+		/** Limit the trailing indicator to the working spinner. */
+		busyOnly?: boolean;
 		/** Whether a person locked it against archiving (FDR-015): shown in the status slot while it has no other status. */
 		locked?: boolean;
 		/** Whether a person marked it inactive (put it aside for later): its title is quieter. */
@@ -91,7 +96,8 @@
      title wraps (`wrap`), what is beside it stays level with its first line -->
 <div
 	class={[
-		'group relative item pr-1 text-base',
+		'group relative item pr-1',
+		size === 'sm' ? 'text-sm' : 'text-base',
 		// on its way out: it shows, and there is nothing more to do with it
 		dragging && 'opacity-60',
 		leaving && 'pointer-events-none',
@@ -131,7 +137,11 @@
 	</div>
 	<!-- A standing gives way to its action on hover or keyboard focus. -->
 	<span data-row-actions class="mt-1 grid h-6 min-w-6 shrink-0 place-items-center self-start">
-		{#if typeof asking === 'string' || (asking && href)}
+		{#if busyOnly}
+			{#if activity === 'working'}
+				<WorkspaceActivity {activity} />
+			{/if}
+		{:else if typeof asking === 'string' || (asking && href)}
 			<QuestionLink workspaceHref={typeof asking === 'string' ? asking : href!} />
 		{:else if asking}
 			<StatusIcon tone="accent" label="Waiting for your answer">
