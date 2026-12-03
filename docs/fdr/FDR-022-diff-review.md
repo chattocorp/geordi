@@ -1,0 +1,78 @@
+# FDR-022: Reviewing a workspace's changes
+
+**Status:** Planned
+
+**Last reviewed:** 2026-12-03
+
+## Overview
+
+The person reads what an agent changed and answers it the way people answer each other's code: with comments on lines. The comments are collected while reading and go to the agent together as one message. Each file can also be marked as viewed, so that after the next turn only what changed again needs reading.
+
+## Behavior
+
+### Comments
+
+- In a diff (a file's tab, or the combined diff in Changes), hovering a line shows a small button in the gutter. Clicking it, or selecting a range of lines, opens a comment box under the last line of the range.
+- Comments can go on added, removed and unchanged lines. A range can include both old and new lines.
+- Cmd/Ctrl+Enter adds the comment and Escape discards it. Added comments show under their lines as quiet cards. Each card can be edited or removed.
+- Added comments are a draft. They appear in the composer as one attachment, "3 comments", next to any images. Clicking the attachment lists them, and clicking one opens its diff at that line.
+- The draft goes out with the next message the person sends, through the composer as usual: before the agent's turn, steering a working agent, or queued (FDR-001). The message can also consist of the comments alone.
+- The agent receives each comment as Markdown with the file and line range, the lines it is about, quoted, and the comment. The conversation shows the message as it shows any other message.
+- Once sent, the cards disappear from the diff. The comments now live in the conversation.
+- A draft survives reloading the page and switching workspaces, in this browser. If a commented line changes before the draft is sent, the card says so ("The lines have changed"). The comment still goes out with the lines as they were when it was written.
+
+### Viewed files
+
+- Every file in Changes can be marked as viewed: with a checkbox on its row, or with a key while its diff is open.
+- A viewed file's row goes faint (`faint`), and its part of the combined diff folds away.
+- When the file changes again, the mark goes away by itself, and the file reads as unread.
+- Viewed marks belong to this browser.
+
+## Design decisions
+
+### 1. Comments go to the agent as a message
+
+**Decision:** A review is a message in the conversation, sent through the composer. It is not a new kind of record and has no thread of its own.
+**Why:** The conversation already reaches the agent, steers it, queues for it and is kept in the event log (ADR-001). Every agent can read Markdown, so neither the agent nor the forge needs a new tool, and the review stays where the rest of the work is discussed.
+**Tradeoff:** Comments can't be replied to or resolved one at a time. The agent answers them in its reply, as a whole.
+
+### 2. Threads, replies and resolving are left out
+
+**Decision:** There is no comment thread on a line, no reply to one and no "resolved".
+**Why:** Threads would be a second conversation beside the first, with its own state to keep and show. Geordi is opinionated (`CLAUDE.md`): one place to talk to the agent.
+**Tradeoff:** A long back-and-forth about one line happens in the conversation, where the line is quoted, not on the diff.
+
+### 3. The draft is the browser's, not the event log's
+
+**Decision:** Unsent comments and viewed marks are kept in this browser, like a window's arrangement.
+**Why:** Neither changes anything until it is sent, and neither is of interest to the agent or to another window. Only what was sent is part of the workspace's history.
+**Tradeoff:** A draft started on one machine can't be finished on another.
+
+### 4. A comment carries the lines it is about
+
+**Decision:** Each comment quotes its lines when it is written and sends that quote, in addition to the path and line numbers.
+**Why:** The agent may change the file between writing and sending the comment, and line numbers alone would then point at the wrong code. With the quote, the agent knows what was meant, and the person sees when the lines have moved on.
+**Tradeoff:** Long ranges make long messages. The quote is trimmed past a few dozen lines.
+
+### 5. Viewed means this version
+
+**Decision:** A viewed mark is for the file as it was when it was marked, and a new version clears it.
+**Why:** The point of marking is to read only what is new after the next turn. A mark that outlived a change would hide exactly that.
+**Tradeoff:** A trivial change by the agent (a reformatting) also clears the mark.
+
+### 6. Pierre's own interactions
+
+**Decision:** The gutter button, the line selection and the cards come from the diff viewer's own support for them (`@pierre/diffs`: line selection, gutter utility and line annotations). The cards are drawn with the design system's components.
+**Why:** The viewer already knows its lines, sides and expanded context. Annotations are placed in the page's own DOM, not in the viewer's shadow root, so the cards take our tokens and utilities (ADR-005).
+**Tradeoff:** Comments are limited to what the viewer can select: whole lines, not parts of a line.
+
+## Related
+
+- **ADRs:** ADR-001 (event sourcing), ADR-005 (design system), ADR-010 (turns, steering)
+- **FDRs:** FDR-001 (workspaces: the composer, steering and queueing), FDR-003 (workspace actions)
+
+## Open questions
+
+- Commenting on a turn's own changes (the files a turn touched, shown in the conversation), not only on the whole branch.
+- Sending the same draft to the pull request as a review (ADR-018) as a second, deliberate choice once there is one.
+- Whether sent comments should come back to the diff, read from the conversation, while their lines are unchanged.
