@@ -17,14 +17,12 @@ pnpm monorepo:
   it, make it anew with `pnpm --filter @geordi/website og`.
 - `packages/ui`: Svelte components and action rules shared by the forge and website demo (ADR-011).
 - `packages/protocol`: message types shared by forge and daemon.
-- `planning/`: the backlog (means collection).
 - `docs/adr/`, `docs/fdr/`: architecture and feature decision records.
 
 ## Before you start
 
-- **Backlog:** list and read relevant items in `planning/` and track progress there. Use the
-  `planning` MCP server when available (call `info` for schema and workflow); otherwise
-  `means info --path ./planning`.
+- **Backlog:** search [GitHub Issues](https://github.com/chattocorp/geordi/issues) for
+  relevant work and track progress there.
 - **Decisions:** read `docs/adr/INDEX.md` and `docs/fdr/INDEX.md`. Record new architectural
   decisions with the `adr` skill and feature designs with the `fdr` skill.
 
@@ -296,7 +294,7 @@ it, perhaps you.
   anything anywhere. In an agent reply, a closed `sh` fence has a Run button that opens a fresh interactive terminal in the workspace dock (FDR-020).
 - Shared tool versions live in the pnpm catalog (`pnpm-workspace.yaml`); reference them as
   `"catalog:"`.
-- Conventional commits; mention planning item IDs and ADRs where relevant.
+- Use Conventional Commits. Reference related GitHub issues and ADRs.
 
 ## Releases
 

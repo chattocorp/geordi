@@ -5,7 +5,7 @@
 
 ## Withdrawn
 
-Deprecated on 2026-11-21 (new projects could no longer be started), and removed on 2026-11-30 (planning `nzqqn`). A workspace in no repository was a workspace with fields left empty, and every piece of code that assumes a repository had to learn to leave it out; it was also the most single-machine part of Geordi (ADR-013). Orchestrating is done from a workspace in a repository, or by an external client (FDR-002). Event logs that recorded projects are read without them (`legacy.ts`), archived or not, with the agents that worked in their folders; what they started in a repository stays, without a parent. Their folders on disk are left alone.
+Deprecated on 2026-11-21 (new projects could no longer be started), and [removed on 2026-11-30](https://github.com/chattocorp/geordi/pull/584). A workspace in no repository was a workspace with fields left empty, and every piece of code that assumes a repository had to learn to leave it out; it was also the most single-machine part of Geordi (ADR-013). Orchestrating is done from a workspace in a repository, or by an external client (FDR-002). Event logs that recorded projects are read without them (`legacy.ts`), archived or not, with the agents that worked in their folders; what they started in a repository stays, without a parent. Their folders on disk are left alone.
 
 ## Overview
 

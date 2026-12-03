@@ -21,7 +21,7 @@ We considered:
 - **The forge hosts the repositories.** Daemons clone from it and push to it. An upstream such as GitHub becomes a mirror or an import (ADR-006 stays the adapter for it).
 - **Several daemons are connected at once.** Each workspace records the daemon it runs on, and the forge sends what concerns a workspace to that daemon. Placement follows one fixed rule, decided when it is built (for example: the person's own daemon if it is connected, otherwise a shared one).
 - **Repositories are identified by their ID, not by a path.** Each daemon finds its own clone of a repository from the ID.
-- **People log in.** Events name a person as `actor`, as ADR-001 intended. Daemons get credentials of their own (planning `2395q`).
+- **People log in.** Events name a person as `actor`, as ADR-001 intended. Daemons get [credentials of their own](https://github.com/chattocorp/geordi/issues/622).
 - **The desktop app is a client.** It shows a forge at an address and runs a local daemon that dials in. Today's all-in-one app is the case where that forge runs on the same machine, started the same way (ADR-008).
 
 ## Consequences
@@ -33,5 +33,5 @@ We considered:
   - Task URLs (FDR-006) point at `localhost`. For a workspace on another machine, they need that machine's host name, or a proxy through the forge.
 - What has to be built: authentication for people and daemons, Git hosting over HTTP or SSH, and the desktop app connecting to a forge at an address.
 - Still to decide: personal runners (a laptop that runs only its owner's work, with its owner's agent logins) against shared ones (a server running anyone's work), and what agents on a shared runner are logged in as.
-- Until then, new work should not tie repositories more closely to local paths. Projects (FDR-012), the most single-machine part of Geordi, are removed first (planning `nzqqn`).
+- Until then, new work should not tie repositories more closely to local paths. Projects (FDR-012), the most single-machine part of Geordi, are [removed first](https://github.com/chattocorp/geordi/pull/584).
 - A first step that is useful alone: several daemons and placement, with each daemon cloning from GitHub. That lets an always-on server run agents for a local forge before Geordi hosts any repositories.

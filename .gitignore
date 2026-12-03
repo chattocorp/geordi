@@ -22,9 +22,6 @@ Thumbs.db
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 
-# means caches
-.means/
-
 # Local dev data
 /.data/
 
