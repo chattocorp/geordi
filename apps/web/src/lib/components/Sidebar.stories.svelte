@@ -421,9 +421,12 @@
 		const rowActions = (name: string) =>
 			canvas.getByText(name).closest('li')!.querySelector<HTMLElement>('[data-row-actions]')!;
 		await expect(canvas.getByRole('img', { name: 'Ready to merge' })).toBeVisible();
+		await expect(canvas.getByText('Release plan')).toHaveStyle({ fontSize: '16px' });
 		for (const name of ['Write notes', 'Check build', 'Review logs']) {
+			await expect(canvas.getByText(name)).toHaveStyle({ fontSize: '15px' });
 			await expect(rowActions(name).childElementCount).toBe(0);
 		}
+		await expect(canvas.getByText('Test upgrade')).toHaveStyle({ fontSize: '15px' });
 		await expect(
 			within(rowActions('Test upgrade')).getByRole('img', { name: 'Working' })
 		).toBeVisible();

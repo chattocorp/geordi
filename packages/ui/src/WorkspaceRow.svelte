@@ -14,6 +14,7 @@
 		parentTitle,
 		parentHref,
 		icon,
+		size = 'base',
 		current = false,
 		leaving = false,
 		dragging = false,
@@ -38,6 +39,7 @@
 		parentHref?: string;
 		/** What it is, where it is not a branch: an Iconify class, or a picture (its repository's). */
 		icon?: string | Snippet;
+		size?: 'sm' | 'base';
 		current?: boolean;
 		leaving?: boolean;
 		dragging?: boolean;
@@ -94,7 +96,8 @@
      title wraps (`wrap`), what is beside it stays level with its first line -->
 <div
 	class={[
-		'group relative item pr-1 text-base',
+		'group relative item pr-1',
+		size === 'sm' ? 'text-sm' : 'text-base',
 		// on its way out: it shows, and there is nothing more to do with it
 		dragging && 'opacity-60',
 		leaving && 'pointer-events-none',

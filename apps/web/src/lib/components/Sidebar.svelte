@@ -517,6 +517,7 @@
 			href={resolve('/workspaces/[id]', { id: workspace.id })}
 			parentTitle={parent?.text}
 			{icon}
+			size={workspace.delegated ? 'sm' : 'base'}
 			{current}
 			{leaving}
 			{dragging}
