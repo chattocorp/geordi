@@ -29,7 +29,14 @@ import { createLimits } from './limits.ts';
 import { lazy } from './lazy.ts';
 import { createRepos } from './repos.ts';
 import { createRepositoryHomes } from './repository-home.ts';
-import { repositoryOverview, warmLists, warmMilestones, warmThreads } from '@geordi/upstream';
+import { createRepositoryLists } from './repository-lists.ts';
+import {
+	repositoryList,
+	repositoryOverview,
+	warmLists,
+	warmMilestones,
+	warmThreads
+} from '@geordi/upstream';
 import { createTerminals } from './terminals.ts';
 import { webUrl } from '../url.ts';
 import { createWatchers } from './watchers.ts';
@@ -310,6 +317,7 @@ export const hub: () => ReturnType<typeof createHub> = lazy(() =>
 			void standings().tick(true);
 			// and the repositories' home pages, before anyone opens one
 			void repositoryHomes().warm();
+			repositoryLists().recover();
 		},
 		onUsage: (workspaceId, usage) => workspaces().measure(workspaceId, usage),
 		onSuggestion: (workspaceId, text) => workspaces().suggest(workspaceId, text),
@@ -374,6 +382,18 @@ export const repositoryHomes = lazy(() =>
 			if (overview.milestones) void warmMilestones(remote);
 			return overview;
 		}
+	})
+);
+
+export const repositoryLists = lazy(() =>
+	createRepositoryLists(async ([id, kind, filter, search]) => {
+		const { url, problem } = await hub().request(
+			{ kind: 'origin', repoPath: repos().get(id).path },
+			30_000
+		);
+		if (problem) throw new Error(problem);
+		if (!url) throw new Error('This repository has no origin remote.');
+		return (after, options) => repositoryList(url, kind, filter, after, search, options);
 	})
 );
 
