@@ -5,6 +5,7 @@
 	import type { RepositoryItem } from '@geordi/upstream';
 	import type { WorkspaceStanding } from '@geordi/ui/actions';
 	import RepositoryItemRow from './RepositoryItemRow.svelte';
+	import type { SnoozedUntil } from '#lib/snooze.ts';
 	import type { RepositoryHome } from '#lib/server/repository-home.ts';
 
 	type Workspace = {
@@ -14,7 +15,7 @@
 		working: boolean;
 		standing: WorkspaceStanding | null;
 		/** Put aside: listed apart, folded away. */
-		inactive?: boolean;
+		snoozedUntil?: SnoozedUntil;
 	};
 
 	/**
@@ -47,8 +48,8 @@
 	} = $props();
 
 	const overview = $derived(home?.overview);
-	const active = $derived(workspaces.filter((workspace) => !workspace.inactive));
-	const inactive = $derived(workspaces.filter((workspace) => workspace.inactive));
+	const available = $derived(workspaces.filter((workspace) => workspace.snoozedUntil == null));
+	const snoozed = $derived(workspaces.filter((workspace) => workspace.snoozedUntil != null));
 </script>
 
 {#snippet workspaceRows(list: Workspace[])}
@@ -61,7 +62,7 @@
 						href={workspace.href}
 						working={workspace.working}
 						standing={workspace.standing}
-						inactive={workspace.inactive}
+						snoozed={workspace.snoozedUntil != null}
 					/>
 				</li>
 			{/each}
@@ -140,18 +141,18 @@
 	<aside class="min-w-0 space-y-4">
 		<section class="space-y-2">
 			<h2 class="label">Workspaces</h2>
-			{@render workspaceRows(active)}
+			{@render workspaceRows(available)}
 			<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved by the caller -->
 			<a href={newWorkspace} class="item gap-2 px-2 py-1.5">
 				<span class="icon-[lucide--plus] size-4 shrink-0"></span>New workspace
 			</a>
 		</section>
-		{#if inactive.length}
+		{#if snoozed.length}
 			<Disclosure summaryClass="label cursor-pointer py-1 hover:text-ink">
-				{#snippet heading()}Inactive <span class="font-normal text-faint">
-						{inactive.length}
+				{#snippet heading()}Snoozed <span class="font-normal text-faint">
+						{snoozed.length}
 					</span>{/snippet}
-				<div class="pt-2">{@render workspaceRows(inactive)}</div>
+				<div class="pt-2">{@render workspaceRows(snoozed)}</div>
 			</Disclosure>
 		{/if}
 	</aside>

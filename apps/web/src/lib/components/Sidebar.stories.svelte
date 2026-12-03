@@ -10,7 +10,7 @@
 		title: 'Geordi/Sidebar',
 		component: Sidebar,
 		beforeEach() {
-			filters.activeOnly = true;
+			filters.showSnoozed = false;
 			focus.current = null;
 			folded.current = [];
 			arrived.current = false;
@@ -25,7 +25,7 @@
 	/** The repository shown alone: in the app, remembered in the browser too. */
 	const focus = $state({ current: null as string | null });
 
-	const filters = $state({ activeOnly: true });
+	const filters = $state({ showSnoozed: false });
 	/** Whether a workspace has come along since the story began. */
 	const arrived = $state({ current: false });
 	/** Whether navigation has arrived, in the story where it comes late. */
@@ -186,7 +186,7 @@
 {#snippet frame(nav: Navigation | undefined, path: string, lost = false)}
 	<!-- as the layout holds it: in the frame, as tall as the window -->
 	<div class="flex h-dvh max-h-full w-64 bg-frame p-2">
-		<Sidebar {nav} {path} {folded} {focus} bind:activeOnly={filters.activeOnly} {lost} />
+		<Sidebar {nav} {path} {folded} {focus} bind:showSnoozed={filters.showSnoozed} {lost} />
 	</div>
 {/snippet}
 
@@ -346,12 +346,12 @@
 </Story>
 
 <Story
-	name="Inactive"
+	name="Snoozed"
 	asChild
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const activeOnly = canvas.getByRole('button', { name: 'Show only what is active' });
-		await expect(activeOnly).toHaveAttribute('aria-pressed', 'true');
+		const showSnoozed = canvas.getByRole('button', { name: 'Show snoozed workspaces' });
+		await expect(showSnoozed).toHaveAttribute('aria-pressed', 'false');
 		await waitFor(() => expect(canvas.getByText('Choose a storage engine')).toBeVisible());
 		await waitFor(() =>
 			expect(canvas.queryByText('Scale live views and the event log')).toBeNull()
@@ -360,9 +360,9 @@
 		await expect(canvas.queryByText('Review the daemon')).toBeNull();
 		await fireEvent.click(canvas.getByRole('button', { name: 'Repository: All repositories' }));
 		await fireEvent.click(await canvas.findByRole('option', { name: 'sample-project' }));
-		await expect(canvas.getByText('Everything is done or put aside.')).toBeVisible();
-		await fireEvent.click(activeOnly);
-		await expect(activeOnly).toHaveAttribute('aria-pressed', 'false');
+		await expect(canvas.getByText('No workspaces match these filters.')).toBeVisible();
+		await fireEvent.click(showSnoozed);
+		await expect(showSnoozed).toHaveAttribute('aria-pressed', 'true');
 		await waitFor(() => expect(canvas.getByText('Try out the new parser')).toBeVisible());
 		await fireEvent.click(canvas.getByRole('button', { name: 'Repository: sample-project' }));
 		await fireEvent.click(await canvas.findByRole('option', { name: 'All repositories' }));
@@ -374,7 +374,7 @@
 			...nav,
 			workspaces: nav.workspaces.map((w) =>
 				w.id === 'working' || w.id === 'aide' || w.repoId === 'sample'
-					? { ...w, inactive: true }
+					? { ...w, snoozedUntil: 'indefinitely' }
 					: w
 			)
 		},
@@ -383,26 +383,35 @@
 </Story>
 
 <Story
-	name="Inactive, on screen"
+	name="Snoozed, on screen"
 	asChild
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		// the workspace on screen stays in the list, though it is inactive; what it started does not
+		// the workspace on screen stays in the list, though it is snoozed; what it started does not
 		await waitFor(() =>
 			expect(canvas.getByText('Scale live views and the event log')).toBeVisible()
 		);
 		await expect(canvas.queryByText('Review the daemon')).toBeNull();
+		await expect(canvas.queryByText(/^Snoozed until/)).toBeNull();
+		await fireEvent.contextMenu(
+			canvas.getByRole('link', { name: 'Scale live views and the event log' })
+		);
+		await expect(await canvas.findByText(/^Snoozed until/)).toBeVisible();
+		await expect(canvas.getByRole('menuitem', { name: 'Unsnooze' })).toBeVisible();
 	}}
 >
 	{@render frame(
 		{
 			...nav,
 			workspaces: nav.workspaces.map((w) =>
-				w.id === 'working' || w.id === 'aide' ? { ...w, inactive: true } : w
+				w.id === 'working' || w.id === 'aide'
+					? { ...w, snoozedUntil: new Date(2026, 11, 7, 9).getTime() }
+					: w
 			)
 		},
 		'/workspaces/working'
 	)}
+	<ContextMenu />
 </Story>
 
 <Story
@@ -508,5 +517,35 @@
 	}}
 >
 	{@render frame(nav, '/workspaces/ready')}
+	<ContextMenu />
+</Story>
+
+<Story
+	name="Snooze menu"
+	asChild
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await fireEvent.contextMenu(canvas.getByRole('link', { name: 'Choose a storage engine' }));
+		const snooze = await canvas.findByRole('menuitem', { name: 'Snooze' });
+		snooze.focus();
+		await fireEvent.keyDown(snooze, { key: 'ArrowRight' });
+		const options = await canvas.findByRole('menu', { name: 'Snooze' });
+		await expect(snooze).toHaveAttribute('aria-expanded', 'true');
+		await expect(canvas.getByRole('menuitem', { name: 'Rename workspace' })).toBeVisible();
+		const first = within(options).getByRole('menuitem', { name: 'In 1 hour' });
+		await expect(first).toHaveFocus();
+		for (const name of ['Tonight', 'Tomorrow morning', 'Next week', 'Indefinitely'])
+			await expect(within(options).getByRole('menuitem', { name })).toBeVisible();
+		await fireEvent.keyDown(first, { key: 'ArrowLeft' });
+		await waitFor(() => expect(options).not.toBeVisible());
+		await expect(snooze).toHaveFocus();
+
+		await fireEvent.pointerEnter(snooze, { pointerType: 'mouse' });
+		await expect(options).not.toBeVisible();
+		await expect(await canvas.findByRole('menu', { name: 'Snooze' })).toBeVisible();
+		await expect(snooze).toHaveFocus();
+	}}
+>
+	{@render frame(nav, '/')}
 	<ContextMenu />
 </Story>

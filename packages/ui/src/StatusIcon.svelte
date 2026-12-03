@@ -7,14 +7,15 @@
 		tone = 'neutral',
 		label,
 		children
-	}: { tone?: WorkspaceStanding['tone']; label: string; children: Snippet } = $props();
+	}: { tone?: WorkspaceStanding['tone'] | 'faint'; label: string; children: Snippet } = $props();
 
 	const tones = {
 		ok: 'text-ok',
 		danger: 'text-danger',
 		accent: 'text-accent-ink',
 		merged: 'text-merged',
-		neutral: 'text-muted'
+		neutral: 'text-muted',
+		faint: 'text-faint'
 	};
 </script>
 

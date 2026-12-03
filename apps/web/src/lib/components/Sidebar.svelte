@@ -16,7 +16,7 @@
 		actFromAfar,
 		archiveAndNavigate,
 		continueFromAfar,
-		setInactive
+		snoozeAndNavigate
 	} from '#lib/components/workspace/afar.svelte.ts';
 	import { beingArchived } from '#lib/components/workspace/archive.svelte.ts';
 	import { pendingPullAction, pullActionPending } from '#lib/components/workspace/review.svelte.ts';
@@ -24,6 +24,7 @@
 	import { groupKey, sidebarRows } from '#lib/family.ts';
 	import { hint } from '@geordi/ui/keys';
 	import { unread } from '#lib/notifications.svelte.ts';
+	import { snoozeDeadline, snoozeLabel, snoozeOptions } from '#lib/snooze.ts';
 	import type { Navigation } from '#lib/server/views.ts';
 	import { contextMenu, type MenuItem, type MenuTone } from '#lib/ui/menu.svelte.ts';
 	import { foreground } from '#lib/foreground.svelte.ts';
@@ -34,7 +35,7 @@
 		path,
 		folded,
 		focus,
-		activeOnly = $bindable(true),
+		showSnoozed = $bindable(false),
 		repositoryPickerOpen = $bindable(false),
 		lost = false
 	}: {
@@ -42,7 +43,7 @@
 		path: string;
 		folded: { current: string[] };
 		focus: { current: string | null };
-		activeOnly?: boolean;
+		showSnoozed?: boolean;
 		repositoryPickerOpen?: boolean;
 		lost?: boolean;
 	} = $props();
@@ -55,7 +56,7 @@
 	const groups = $derived(
 		nav
 			? sidebarRows(nav.workspaces, nav.repos, {
-					activeOnly,
+					showSnoozed,
 					focus: focus.current,
 					folded: folded.current,
 					viewed
@@ -117,6 +118,9 @@
 		// the menu has these already, below
 		const next = workspace.actions.filter(({ id }) => id !== 'continue' && id !== 'archive');
 		return [
+			...(workspace.snoozedUntil == null
+				? []
+				: [{ note: snoozeLabel(workspace.snoozedUntil) }, 'separator' as const]),
 			...next.map((action) => ({
 				label: action.label,
 				icon: action.icon,
@@ -161,12 +165,23 @@
 				disabled: !running,
 				onselect: () => stopAgent(workspace.id)
 			},
-			// put aside for later, until the person marks it active or next prompts it
 			{
-				label: workspace.inactive ? 'Mark as active' : 'Mark as inactive',
-				icon: workspace.inactive ? 'icon-[lucide--activity]' : 'icon-[lucide--moon]',
-				onselect: () => setInactive(workspace, !workspace.inactive, activeOnly)
+				label: 'Snooze',
+				icon: 'icon-[lucide--moon]',
+				children: snoozeOptions.map(({ id, label }) => ({
+					label,
+					onselect: () => snoozeAndNavigate(workspace, snoozeDeadline(id), !showSnoozed)
+				}))
 			},
+			...(workspace.snoozedUntil == null
+				? []
+				: [
+						{
+							label: 'Unsnooze',
+							icon: 'icon-[lucide--sun]',
+							onselect: () => snoozeAndNavigate(workspace, null, !showSnoozed)
+						}
+					]),
 			{
 				label: workspace.locked ? 'Unlock' : 'Lock',
 				icon: workspace.locked ? 'icon-[lucide--lock-open]' : 'icon-[lucide--lock]',
@@ -269,11 +284,11 @@
 			<div class="tools">
 				<Button
 					variant="ghost"
-					icon="icon-[lucide--activity]"
-					label="Show only what is active"
-					title={`Show only what is active (${hint('activeOnly')})`}
-					aria-pressed={activeOnly}
-					onclick={() => (activeOnly = !activeOnly)}
+					icon="icon-[lucide--moon]"
+					label="Show snoozed workspaces"
+					title={`Show snoozed workspaces (${hint('showSnoozed')})`}
+					aria-pressed={showSnoozed}
+					onclick={() => (showSnoozed = !showSnoozed)}
 				/>
 			</div>
 		</div>
@@ -336,7 +351,7 @@
 					</div>
 				{/each}
 				{#if groups.length === 0 && nav.workspaces.length > 0}
-					<p class="px-2 py-1 text-sm text-muted">Everything is done or put aside.</p>
+					<p class="px-2 py-1 text-sm text-muted">No workspaces match these filters.</p>
 				{/if}
 			{/if}
 			<div aria-hidden="true"></div>
@@ -384,13 +399,13 @@
 	<div
 		class="contents"
 		onclickcapture={(event) => {
-			// with only active workspaces shown, shift-click marks one inactive: not on what the row has to click besides its link
-			if (!activeOnly || !event.shiftKey || leaving) return;
+			// Shift-click snoozes the workspace. Its other controls keep their normal action.
+			if (!event.shiftKey || leaving) return;
 			if (event.target instanceof Element && event.target.closest('button, [data-row-actions] a'))
 				return;
 			event.preventDefault();
 			event.stopPropagation();
-			void setInactive(workspace, true, activeOnly);
+			void snoozeAndNavigate(workspace, 'indefinitely', !showSnoozed);
 		}}
 		ondblclick={(event) => {
 			// not on what the row has to click besides its link
@@ -414,7 +429,7 @@
 			working={workspace.working || (isFolded && busy)}
 			busyOnly={workspace.delegated}
 			locked={workspace.locked}
-			inactive={workspace.inactive}
+			snoozed={workspace.snoozedUntil != null}
 			progress={pendingPullAction.get(workspace.id) ??
 				(workspace.actions.some((action) => pullActionPending(workspace.id, action))
 					? 'merge-pull'

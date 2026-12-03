@@ -1,3 +1,5 @@
+import type { SnoozedUntil } from './snooze.ts';
+
 export type Listed<T> = {
 	item: T;
 	/** The item it is under, if that is listed. */
@@ -20,19 +22,19 @@ export function lineOf<T extends { parentId: string | null }>(
 	return line;
 }
 
-/**
- * Whether a workspace is put aside: marked inactive itself, or started by one that is, at
- * any depth. `inactive` on each is whether a person marked that one; an archived one is
- * as good as gone.
- */
-export function isInactive<
-	T extends { parentId: string | null; inactive?: boolean; archivedAt?: string | null }
->(byId: Map<string, T>, id: string) {
+/** A workspace stays snoozed until its own snooze and its supervisors' snoozes have elapsed. */
+export function effectiveSnooze<
+	T extends { parentId: string | null; snoozedUntil?: SnoozedUntil; archivedAt?: string | null }
+>(byId: Map<string, T>, id: string, now = Date.now()): SnoozedUntil {
+	let latest: number | null = null;
 	for (const each of lineOf(byId, id)) {
-		if (each.archivedAt) return false;
-		if (each.inactive) return true;
+		if (each.archivedAt) break;
+		const until = each.snoozedUntil;
+		if (until === 'indefinitely') return until;
+		if (typeof until === 'number' && until > now && (latest === null || until > latest))
+			latest = until;
 	}
-	return false;
+	return latest;
 }
 
 /**
@@ -125,19 +127,24 @@ export function nextUnread<T extends { id: string }>(
 /** What a repository's group is folded away by, in the list of what is folded. */
 export const groupKey = (repoId: string) => `repo:${repoId}`;
 
-type SidebarWorkspace = { id: string; repoId: string; parentId: string | null; inactive?: boolean };
+type SidebarWorkspace = {
+	id: string;
+	repoId: string;
+	parentId: string | null;
+	snoozedUntil?: SnoozedUntil;
+};
 
 /** List each workspace under its supervisor, in the repository group of the root workspace. */
 export function sidebarRows<T extends SidebarWorkspace>(
 	workspaces: T[],
 	repos: { id: string; name: string }[],
 	{
-		activeOnly = false,
+		showSnoozed = true,
 		focus = null,
 		folded = [],
 		viewed = null
 	}: {
-		activeOnly?: boolean;
+		showSnoozed?: boolean;
 		focus?: string | null;
 		folded?: readonly string[];
 		viewed?: string | null;
@@ -149,15 +156,15 @@ export function sidebarRows<T extends SidebarWorkspace>(
 	const withAncestors = (entries: T[]) =>
 		new Set(entries.flatMap(({ id }) => lines.get(id)!.map((each) => each.id)));
 	const pinned = withAncestors(workspaces.filter(({ id }) => id === viewed));
-	const active = withAncestors(
-		workspaces.filter((workspace) => !activeOnly || !workspace.inactive)
+	const visible = withAncestors(
+		workspaces.filter((workspace) => showSnoozed || workspace.snoozedUntil == null)
 	);
 	const inRepo = focus ? workspaces.filter(({ repoId }) => repoId === focus) : [];
 	const above = withAncestors(inRepo);
 	const shown = workspaces.filter(
 		({ id }) =>
 			pinned.has(id) ||
-			(active.has(id) &&
+			(visible.has(id) &&
 				(!inRepo.length || above.has(id) || lines.get(id)!.some(({ repoId }) => repoId === focus)))
 	);
 

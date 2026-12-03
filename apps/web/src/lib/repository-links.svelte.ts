@@ -19,7 +19,7 @@ export function repositoryLinks(repoId: () => string) {
 				href: resolve('/workspaces/[id]', { id: workspace.id }),
 				working: workspace.working,
 				standing: workspace.standing,
-				inactive: workspace.inactive,
+				snoozedUntil: workspace.snoozedUntil,
 				pull: workspace.pull?.number
 			}))
 	);

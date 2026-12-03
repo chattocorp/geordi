@@ -44,10 +44,10 @@ export const shortcuts = {
 		label: 'Show only the repository of this workspace, or all again',
 		group: 'General'
 	},
-	activeOnly: {
+	showSnoozed: {
 		code: 'KeyA',
 		shift: true,
-		label: 'Show only what is active, or archived and inactive workspaces too',
+		label: 'Show or hide snoozed workspaces',
 		group: 'General'
 	},
 	toggleSidebar: { code: 'KeyB', label: 'Toggle the sidebar', group: 'General' },

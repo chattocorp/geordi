@@ -25,7 +25,7 @@
 		working = false,
 		busyOnly = false,
 		locked = false,
-		inactive = false,
+		snoozed = false,
 		progress,
 		standing = null,
 		actions = [],
@@ -53,8 +53,8 @@
 		busyOnly?: boolean;
 		/** Whether a person locked it against archiving (FDR-015): shown in the status slot while it has no other status. */
 		locked?: boolean;
-		/** Whether a person marked it inactive (put it aside for later): its title is quieter. */
-		inactive?: boolean;
+		/** Show the moon status and a quieter title for a snoozed workspace. */
+		snoozed?: boolean;
 		progress?: ActivityId;
 		standing?: WorkspaceStanding | null;
 		actions?: WorkspaceAction[];
@@ -105,7 +105,7 @@
 		unread && 'font-semibold text-ink',
 		highlighted && 'bg-hover text-ink',
 		// put aside for later: quieter, until it is looked at
-		inactive && !current && !unread && !highlighted && 'text-faint'
+		snoozed && !current && !unread && !highlighted && 'text-faint'
 	]}
 >
 	<!-- one with its own folded under it shows the link as its icon, which turns into the fold on hover -->
@@ -142,7 +142,8 @@
 	<span
 		data-row-actions
 		class={[
-			'grid h-6 min-w-6 shrink-0 place-items-center self-start',
+			'h-6 min-w-6 self-start',
+			snoozed ? 'flex shrink-0 items-center gap-1' : 'grid shrink-0 place-items-center',
 			size === 'sm' ? 'mt-0.5' : 'mt-1'
 		]}
 	>
@@ -176,6 +177,11 @@
 		{:else if locked && !waiting}
 			<StatusIcon label="Locked: can't be archived">
 				<span class="icon-[heroicons--lock-closed-solid] size-4"></span>
+			</StatusIcon>
+		{/if}
+		{#if snoozed}
+			<StatusIcon tone="faint" label="Snoozed">
+				<span class="icon-[lucide--moon] size-4"></span>
 			</StatusIcon>
 		{/if}
 	</span>

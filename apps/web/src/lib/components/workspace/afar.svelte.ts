@@ -2,13 +2,14 @@ import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
 import { navigating, page } from '$app/state';
 import type { WorkspaceAction } from '@geordi/ui/actions';
+import type { SnoozedUntil } from '#lib/snooze.ts';
 import { problemOf } from '#lib/problem.ts';
 import { archive, archiveProblems } from './archive.svelte.ts';
 import { reviewProblems, runPullAction } from './review.svelte.ts';
 import {
 	continueWorkspace,
 	say,
-	setWorkspaceInactive,
+	setWorkspaceSnooze,
 	updateWorkspace
 } from '../../../routes/workspaces.remote';
 
@@ -39,17 +40,18 @@ export async function archiveAndNavigate(workspace: Target) {
 		await goto(href);
 }
 
-/**
- * Marks a workspace inactive or active. One marked inactive while it is on screen and only
- * active workspaces are listed (`hiding`) is left at once, as an archived one is: for the
- * one whose agent started it, or the start page.
- */
-export async function setInactive(workspace: Target, inactive: boolean, hiding: boolean) {
-	if (inactive && hiding && page.url.pathname === resolve('/workspaces/[id]', { id: workspace.id }))
-		void goto(
+/** Snooze or wake a workspace. Leave it if its row will be hidden. */
+export async function snoozeAndNavigate(workspace: Target, until: SnoozedUntil, hiding: boolean) {
+	await setWorkspaceSnooze({ workspaceId: workspace.id, until });
+	if (
+		until !== null &&
+		hiding &&
+		!navigating.to &&
+		page.url.pathname === resolve('/workspaces/[id]', { id: workspace.id })
+	)
+		await goto(
 			workspace.parentId ? resolve('/workspaces/[id]', { id: workspace.parentId }) : resolve('/')
 		);
-	await setWorkspaceInactive({ workspaceId: workspace.id, inactive });
 }
 
 /** Has a workspace carry on with new work, on a new branch off the latest upstream. */

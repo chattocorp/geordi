@@ -97,15 +97,15 @@
 	const folded = persisted<string[]>('geordi:folded', []);
 	/** The repository the sidebar shows alone, if any: also all the previous and next workspace go to. */
 	const focus = persisted<string | null>('geordi:focus', null);
-	/** Whether the sidebar shows only the active workspaces, leaving out the inactive ones. */
-	const activeOnly = persisted('geordi:active-only', true);
+	/** Whether the sidebar includes snoozed workspaces. */
+	const showSnoozed = persisted('geordi:show-snoozed', false);
 
 	/** Goes to the workspace above (-1) or below (1) the one on screen, as the sidebar lists them. */
 	function stepWorkspace(step: 1 | -1 | 'unread') {
 		const all = nav.current;
 		if (!all) return;
 		const groups = sidebarRows(all.workspaces, all.repos, {
-			activeOnly: activeOnly.current,
+			showSnoozed: showSnoozed.current,
 			focus: focus.current,
 			folded: folded.current,
 			viewed
@@ -148,7 +148,7 @@
 			anyUnread: unread.size > 0,
 			sidebarOpen: sidebar.current.open,
 			wide: (innerWidth.current ?? 0) >= 768,
-			activeOnly: activeOnly.current,
+			showSnoozed: showSnoozed.current,
 			focus: focus.current,
 			theme: theme.current,
 			sections,
@@ -163,7 +163,7 @@
 				if (!sidebar.current.open) toggleSidebar();
 				repositoryPickerOpen = true;
 			},
-			toggleActiveOnly: () => (activeOnly.current = !activeOnly.current),
+			toggleShowSnoozed: () => (showSnoozed.current = !showSnoozed.current),
 			setFocus: (repo) => {
 				focus.current = repo;
 				// showing a repository alone is only seen in the sidebar
@@ -260,7 +260,7 @@
 					path={page.url.pathname}
 					{folded}
 					{focus}
-					bind:activeOnly={() => activeOnly.current, (value) => (activeOnly.current = value)}
+					bind:showSnoozed={() => showSnoozed.current, (value) => (showSnoozed.current = value)}
 					bind:repositoryPickerOpen
 				/>
 			</div>
