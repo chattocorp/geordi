@@ -2,31 +2,32 @@
 
 import type { ToolKind, ToolLocation, ToolInfo, ToolDiff } from '@geordi/protocol';
 
-/** An icon for a tool, by the names Claude and Codex use. */
-export function toolIcon(name: string): string {
+/** Infer the kind for calls that only have a tool name. */
+function kindFromName(name: string): ToolKind {
 	switch (name.toLowerCase()) {
 		case 'bash':
 		case 'shell':
-			return 'icon-[lucide--terminal]';
+		case 'exec_command':
+			return 'execute';
 		case 'read':
-			return 'icon-[lucide--file-text]';
+			return 'read';
 		case 'write':
 		case 'edit':
 		case 'multiedit':
 		case 'notebookedit':
-			return 'icon-[lucide--file-pen]';
+			return 'edit';
 		case 'grep':
 		case 'glob':
-			return 'icon-[lucide--search]';
+			return 'search';
 		case 'webfetch':
 		case 'websearch':
 		case 'web_search':
-			return 'icon-[lucide--globe]';
+			return 'fetch';
 		case 'todowrite':
 		case 'todo_list':
-			return 'icon-[lucide--list-checks]';
+			return 'think';
 		default:
-			return 'icon-[lucide--wrench]';
+			return 'other';
 	}
 }
 
@@ -78,6 +79,11 @@ const KIND_ICONS: Record<ToolKind, string> = {
 
 type Shown = { name: string; toolKind?: ToolKind };
 
+/** An icon for a tool by the name that the agent uses. */
+export function toolIcon(name: string): string {
+	return KIND_ICONS[kindFromName(name)];
+}
+
 /** An icon for a tool call: by its ACP kind, else (as before there were kinds) its name. */
 export function iconOf({ name, toolKind }: Shown): string {
 	return toolKind && toolKind !== 'other' ? KIND_ICONS[toolKind] : toolIcon(name);
@@ -103,6 +109,28 @@ export function sortOf({ name, toolKind }: Shown): string {
 
 /** A piece of a tool's title: words, or code (a path, a command), which is set in mono. */
 export type TitlePart = { text: string; code: boolean };
+
+const ACTIVITY_TITLES: Record<ToolKind, string> = {
+	read: 'Reading files',
+	edit: 'Editing files',
+	delete: 'Deleting files',
+	move: 'Moving files',
+	search: 'Searching',
+	execute: 'Running a command',
+	think: 'Planning',
+	fetch: 'Browsing the web',
+	switch_mode: 'Switching mode',
+	other: 'Using a tool'
+};
+
+/** The agent's title for a collapsed tool group, or a short label based on the kind. */
+export function summaryTitleOf(tool: ToolEntry, cwd?: string): TitlePart[] {
+	const title = tool.title?.trim();
+	if (title) return titleOf({ ...tool, title }, cwd);
+	const inferred = kindFromName(tool.name);
+	const kind = tool.toolKind && tool.toolKind !== 'other' ? tool.toolKind : inferred;
+	return [{ text: ACTIVITY_TITLES[kind], code: false }];
+}
 
 /**
  * A tool call's title, as the agent gives it, in parts: what is code in it (in backticks, a

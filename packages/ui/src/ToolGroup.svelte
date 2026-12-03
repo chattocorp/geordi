@@ -1,9 +1,10 @@
 <script lang="ts">
 	import Disclosure from './Disclosure.svelte';
-	import { iconOf, titleOf } from './tools.ts';
+	import { summaryTitleOf } from './tools.ts';
 	import type { ToolEntry } from './tools.ts';
 	import type { ComponentProps, Snippet } from 'svelte';
 	import ToolCall from './ToolCall.svelte';
+	import ToolTitle from './ToolTitle.svelte';
 
 	type Props = Pick<ComponentProps<typeof ToolCall>, 'workspace' | 'PatchView'> & {
 		tools: ToolEntry[];
@@ -29,6 +30,7 @@
 
 	/** The tool that is running right now, if one is: the only one worth watching. */
 	const active = $derived(live ? tools.findLast((tool) => tool.output === null) : undefined);
+	const latest = $derived(tools.at(-1));
 
 	function activityOf(tool: ToolEntry) {
 		if (tool.isError) return '';
@@ -41,40 +43,20 @@
 <!-- first in a reply, its row is centred on the avatar beside it -->
 <Disclosure
 	bind:open
-	collapsedChevron={false}
 	class="relative py-1 first:pt-0"
 	summaryClass={open
 		? 'absolute left-1 z-1 mt-1.5 size-7 text-muted hover:bg-hover hover:text-ink [&>span]:mx-auto'
-		: 'min-h-7 text-sm text-muted'}
+		: 'min-h-7 px-2 text-sm text-muted hover:bg-hover hover:text-ink'}
 >
 	{#snippet heading()}
 		{#if open}
 			<span class="sr-only">Collapse tool calls</span>
-		{:else}
+		{:else if latest}
+			{@const status = latest.isError ? 'failed' : activityOf(latest)}
 			<span class="sr-only">Tool calls</span>
-			<span class="flex flex-wrap items-center gap-y-1 pe-1.5">
-				{#each tools as tool (tool.id)}
-					{@const activity = activityOf(tool)}
-					{@const status = tool.isError ? 'failed' : activity}
-					{@const title = titleOf(tool, cwd)
-						.map((part) => part.text)
-						.join('')}
-					{@const label = title + (status ? ', ' + status : '')}
-					<span
-						role="img"
-						aria-label={label}
-						data-live={activity ? true : undefined}
-						class={[
-							'tool-tile relative -me-1.5 grid size-6 shrink-0 place-items-center rounded-control bg-pane motion-safe:transition-opacity motion-safe:starting:opacity-0',
-							activity && 'edge-live',
-							tool.isError ? 'text-danger hover:bg-hover' : 'hover:text-ink'
-						]}
-					>
-						<span class={['size-3.5 -translate-x-px', iconOf(tool)]}></span>
-					</span>
-				{/each}
-				{#if cursor}<span class="inline-flex not-first:ms-3.5">{@render cursor()}</span>{/if}
-			</span>
+			<ToolTitle parts={summaryTitleOf(latest, cwd)} class={latest.isError ? 'text-danger' : ''} />
+			{#if status}<span class="sr-only">{status}</span>{/if}
+			{#if cursor}<span class="inline-flex shrink-0">{@render cursor()}</span>{/if}
 		{/if}
 	{/snippet}
 
@@ -99,15 +81,3 @@
 	</div>
 </Disclosure>
 {#if open && cursor}{@render cursor()}{/if}
-
-<style>
-	.tool-tile {
-		--tile-outline: 1.5px;
-		box-shadow: inset 0 0 0 var(--tile-outline) color-mix(in srgb, currentColor 25%, transparent);
-	}
-
-	.tool-tile[data-live]::before {
-		inset: 0;
-		padding: var(--tile-outline);
-	}
-</style>

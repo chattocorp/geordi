@@ -1082,8 +1082,7 @@
 	asChild
 	play={async ({ canvas }) => {
 		const cursor = await canvas.findByRole('img', { name: 'Agent working' });
-		const tools = canvas.getAllByRole('img', { name: 'shell git status' });
-		const lastTool = tools[tools.length - 1];
+		const lastTool = canvas.getByText('Running a command');
 		await expect(
 			cursor.getBoundingClientRect().left - lastTool.getBoundingClientRect().right
 		).toBeGreaterThanOrEqual(8);
@@ -1100,11 +1099,11 @@
 						{ kind: 'text', text: 'I’ll check how the transcript renders tool calls.' },
 						{
 							kind: 'tools',
-							tools: ['1', '2'].map((id) => ({
+							tools: ['git status', 'pnpm check'].map((input) => ({
 								kind: 'tool',
-								id,
+								id: input,
 								name: 'shell',
-								input: 'git status',
+								input,
 								output: 'OK',
 								isError: false,
 								at: ''

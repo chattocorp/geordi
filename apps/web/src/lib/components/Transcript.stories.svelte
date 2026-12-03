@@ -312,14 +312,16 @@
 	</div>
 </Story>
 
-<Story name="Stacked tool calls" asChild>
+<Story name="Long tool title" asChild>
 	<div class="max-w-xs sheet p-3">
 		<ToolGroup
-			tools={[0, 1, 0, 0, 0, 0, 2, 2, 0, 0, 0, 2, 0, 3].map((sample, i) => ({
-				...tools[sample],
-				id: String(i)
-			}))}
-			live
+			tools={[
+				...described,
+				{
+					...tools[3],
+					title: 'Run the browser checks for the transcript and workspace views'
+				}
+			]}
 		/>
 	</div>
 </Story>
@@ -329,35 +331,16 @@
 	name="Tool calls"
 	asChild
 	play={async ({ canvasElement }) => {
-		const summary = canvasElement.querySelector('summary')!;
-		const firstRow = Array.from(summary.querySelectorAll('[role="img"]'));
-		const [first, second] = firstRow.map((tile) => tile.getBoundingClientRect());
-		await expect(second.left).toBeLessThan(first.right);
-		await expect(firstRow[0].firstElementChild!.getBoundingClientRect().right).toBeLessThanOrEqual(
-			second.left
+		const [summary, liveSummary, webSummary] = canvasElement.querySelectorAll(
+			'details:not(details details) > summary'
 		);
-		await expect(firstRow.map((icon) => icon.getAttribute('aria-label'))).toEqual([
-			'shell git status',
-			'Read src/changes.ts',
-			'shell pnpm test, failed',
-			'shell pnpm build'
-		]);
-		await expect(firstRow.filter((icon) => icon.classList.contains('text-danger'))).toEqual([
-			firstRow[2]
-		]);
-		await expect(summary.querySelector('[aria-hidden="true"]')).toBeNull();
-		const running = canvasElement.querySelectorAll('summary [role="img"][data-live]');
-		await expect(Array.from(running, (icon) => icon.getAttribute('aria-label'))).toEqual([
-			'shell pnpm build, running',
-			'shell git status, running in the background'
-		]);
-		await expect(getComputedStyle(running[0], '::before').paddingTop).toBe('1.5px');
-		const liveSummary = running[0].closest('summary')!;
-		await expect(summary.querySelector('[role=tooltip], [title]')).toBeNull();
-		const collapsedLeft = liveSummary.querySelector('[role="img"]')!.getBoundingClientRect().left;
+		await expect(summary).toHaveAccessibleName('Tool calls Running a command');
+		await expect(liveSummary).toHaveAccessibleName('Tool calls Running a command running');
+		await expect(webSummary).toHaveAccessibleName('Tool calls Browsing the web');
+		await expect(summary.querySelector('[role="img"]')).toBeNull();
+		const collapsedLeft = liveSummary.getBoundingClientRect().left;
 		await userEvent.click(liveSummary);
 		const group = liveSummary.closest('details')!;
-		await expect(liveSummary.querySelector('[role="img"]')).toBeNull();
 		await expect(liveSummary).toHaveAccessibleName('Collapse tool calls');
 		const list = liveSummary.nextElementSibling!;
 		await expect(list.getBoundingClientRect().left).toBe(collapsedLeft);
@@ -388,8 +371,23 @@
 		<ToolGroup {workspace} {PatchView} {tools} cwd="/work" />
 		<!-- under way: the tool that is running -->
 		<ToolGroup {workspace} {PatchView} {tools} cwd="/work" live />
-		<!-- over, but a tool still runs in the background -->
-		<ToolGroup {workspace} {PatchView} {tools} cwd="/work" backgroundIds={[tools[0].id]} />
+		<!-- The last call controls the label, even while an earlier call runs in the background. -->
+		<ToolGroup
+			{workspace}
+			{PatchView}
+			tools={[
+				...tools.slice(0, 2),
+				{
+					...tools[2],
+					name: 'WebSearch',
+					input: '{"query":"Svelte"}',
+					output: 'Results',
+					isError: false
+				}
+			]}
+			cwd="/work"
+			backgroundIds={[tools[0].id]}
+		/>
 	</div>
 </Story>
 
@@ -404,6 +402,7 @@
 		openSource.mockClear();
 		openDiff.mockClear();
 		const [group] = canvas.getAllByText('Tool calls');
+		await expect(group.closest('summary')).toHaveAccessibleName('Tool calls List files');
 		await userEvent.click(group.closest('summary')!);
 		await userEvent.click(canvas.getAllByText('(40 - 59)')[0]);
 		await userEvent.click(canvas.getAllByRole('button', { name: 'src/changes.ts:40' })[0]);
