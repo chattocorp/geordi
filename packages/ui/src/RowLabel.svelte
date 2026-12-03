@@ -15,6 +15,7 @@
 	let {
 		title,
 		icon,
+		beforeTitle,
 		picture,
 		href,
 		current = false,
@@ -26,6 +27,8 @@
 	}: {
 		title: string;
 		icon?: Snippet;
+		/** What appears between the sign and title. */
+		beforeTitle?: Snippet;
 		/** A picture to show as its sign, where it has no `icon`: where it can't be shown, none. */
 		picture?: string;
 		href?: string;
@@ -86,6 +89,7 @@
 			{#if fold}{@render chevronSign(!signed)}{/if}
 		</span>
 	{/if}
+	{@render beforeTitle?.()}
 	<span class={['min-w-0', wrap ? 'break-words' : 'truncate']}>{title}</span>
 	{#if fold?.folded}
 		<span

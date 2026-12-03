@@ -14,6 +14,7 @@
 		parentTitle,
 		parentHref,
 		icon,
+		beforeTitle,
 		size = 'base',
 		current = false,
 		leaving = false,
@@ -38,6 +39,7 @@
 		parentHref?: string;
 		/** What it is, where it is not a branch: an Iconify class, or a picture (its repository's). */
 		icon?: string | Snippet;
+		beforeTitle?: Snippet;
 		size?: 'sm' | 'base';
 		current?: boolean;
 		leaving?: boolean;
@@ -129,6 +131,7 @@
 			{href}
 			{current}
 			icon={parentHref && !fold && !waiting ? undefined : statusIcon}
+			{beforeTitle}
 			hint={parentTitle ? `Reports to "${parentTitle}"` : undefined}
 			fold={leaving ? undefined : fold}
 			{wrap}

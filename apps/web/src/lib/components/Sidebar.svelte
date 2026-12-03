@@ -320,7 +320,7 @@
 								{#each rows as { item: workspace, parent, depth, under } (workspace.id)}
 									<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 									<li
-										style:margin-inline-start="calc(var(--spacing) * 6.5 * {depth + 1})"
+										style:margin-inline-start="calc(var(--spacing) * 4 * {depth + 1})"
 										transition:slide={motion()}
 										onkeydown={rowKeys}
 										{@attach contextMenu(() =>
@@ -370,12 +370,15 @@
 	{@const asking = isFolded ? asker(workspace) : workspace.outcome === 'asking' && workspace}
 	{@const leaving = beingArchived.has(workspace.id)}
 	{#snippet icon()}
-		{#if workspace.delegated}
-			<span class="icon-[lucide--bot] size-4 text-muted" role="img" aria-label="Delegated workspace"
-			></span>
-		{:else}
-			<RepoIcon id={workspace.repoId!} name={repoNames.get(workspace.repoId!) ?? ''} small />
-		{/if}
+		<RepoIcon id={workspace.repoId!} name={repoNames.get(workspace.repoId!) ?? ''} small />
+	{/snippet}
+	{#snippet delegatedIcon()}
+		<!-- Center the face with the row. The antenna extends above it. -->
+		<span
+			class="icon-[lucide--bot] size-4 shrink-0 -translate-y-px text-muted"
+			role="img"
+			aria-label="Delegated workspace"
+		></span>
 	{/snippet}
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
@@ -401,6 +404,7 @@
 			href={resolve('/workspaces/[id]', { id: workspace.id })}
 			parentTitle={parent?.title}
 			{icon}
+			beforeTitle={workspace.delegated && !workspace.waiting ? delegatedIcon : undefined}
 			size={workspace.delegated ? 'sm' : 'base'}
 			{current}
 			{leaving}
