@@ -44,3 +44,26 @@
 />
 <Story name="None open" args={{ milestones: { milestones: milestones.slice(3) }, hrefOf, now }} />
 <Story name="Loading" args={{ milestones: undefined, hrefOf }} />
+<Story
+	name="Single milestone"
+	args={{
+		milestones: {
+			milestones: [
+				{
+					id: '7',
+					title: '0.7.0',
+					state: 'open',
+					description: 'Chatto 0.7.0 focuses on moderation and safety.',
+					open: 33,
+					closed: 3
+				}
+			]
+		},
+		hrefOf,
+		now
+	}}
+	play={async ({ canvasElement }) => {
+		const row = within(canvasElement).getByRole('link');
+		await expect(getComputedStyle(row).borderRadius).toBe('14px');
+	}}
+/>

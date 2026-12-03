@@ -26,7 +26,7 @@
 </script>
 
 {#snippet rows(items: RepositoryMilestone[])}
-	<ul class="card p-1">
+	<ul class="card-list">
 		{#each items as milestone (milestone.id)}
 			{@const due = dueOf(milestone, now)}
 			<li>

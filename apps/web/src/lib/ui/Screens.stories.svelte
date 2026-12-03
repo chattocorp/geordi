@@ -23,7 +23,7 @@
 </script>
 
 <Story name="Workspace" asChild>
-	<div class="flex h-160 max-w-6xl gap-2 rounded-card bg-frame p-2">
+	<div class="flex h-160 max-w-6xl gap-2 rounded-window bg-frame p-2">
 		<!-- the sidebar: rows at rest, current, pointed at, put aside, and with something to do -->
 		<aside class="flex w-64 shrink-0 flex-col sheet-quiet">
 			<nav class="space-y-px p-2">
@@ -165,7 +165,7 @@
 </Story>
 
 <Story name="Page with a menu" asChild>
-	<div class="flex max-w-4xl gap-2 rounded-card bg-frame p-2">
+	<div class="flex max-w-4xl gap-2 rounded-window bg-frame p-2">
 		<nav class="w-52 shrink-0 space-y-0.5 sheet-quiet p-2">
 			<a href="#top" class="item item-active px-2.5 py-1.5 font-medium">
 				<span class="icon-[lucide--folder-git-2] size-4 shrink-0"></span> Repositories
@@ -194,7 +194,7 @@
 						<span class="item inline-flex h-8 gap-1.5 item-picked px-2">
 							Claude Code <span class="icon-[lucide--chevron-down] size-3.5"></span>
 						</span>
-						<div class="w-64 card-float p-1">
+						<div class="w-64 card-float p-2">
 							<p class="menu-item">Codex</p>
 							<p class="menu-item item-picked">
 								Claude Code <span class="ml-auto icon-[lucide--check] size-3.5"></span>
@@ -203,16 +203,20 @@
 						</div>
 					</div>
 				</div>
-				<ul class="card p-2">
-					<li class="item w-full gap-3 px-3 py-2">
-						<span class="icon-[lucide--folder-git-2] size-4 text-faint"></span>
-						<span class="text-ink">geordi</span>
-						<span class="ml-auto code-dense">~/src/geordi</span>
+				<ul class="card-list">
+					<li>
+						<a href="#geordi" class="item w-full gap-3 px-3 py-2">
+							<span class="icon-[lucide--folder-git-2] size-4 text-faint"></span>
+							<span class="text-ink">geordi</span>
+							<span class="ml-auto code-dense">~/src/geordi</span>
+						</a>
 					</li>
-					<li class="item w-full gap-3 bg-hover px-3 py-2 text-ink">
-						<span class="icon-[lucide--folder-git-2] size-4 text-faint"></span>
-						<span class="text-ink">chatto</span>
-						<span class="ml-auto code-dense">~/src/chatto</span>
+					<li>
+						<a href="#chatto" class="item w-full gap-3 bg-hover px-3 py-2 text-ink">
+							<span class="icon-[lucide--folder-git-2] size-4 text-faint"></span>
+							<span class="text-ink">chatto</span>
+							<span class="ml-auto code-dense">~/src/chatto</span>
+						</a>
 					</li>
 				</ul>
 				<div class="empty">No other repositories yet.</div>

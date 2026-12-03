@@ -94,7 +94,7 @@
 		/>
 	</div>
 	{#if items.length}
-		<ul class="card p-1">
+		<ul class="card-list">
 			{#each items as { item, indices } (item.number)}
 				<RepositoryItemRow
 					{item}

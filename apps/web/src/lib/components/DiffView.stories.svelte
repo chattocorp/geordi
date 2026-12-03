@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { expect, waitFor } from 'storybook/test';
 	import { defineMeta } from '@storybook/addon-svelte-csf';
+	import DiffSection from '@geordi/ui/DiffSection.svelte';
 	import DiffView from '@geordi/ui/DiffView.svelte';
 
 	const { Story } = defineMeta({ title: 'Geordi/Diff view', component: DiffView });
@@ -50,4 +51,10 @@
 	<div class="overflow-hidden card">
 		<DiffView path="old.sh" old={script} new={null} />
 	</div>
+</Story>
+
+<Story name="In a file section" asChild>
+	<DiffSection path="notes.md" added={4} removed={0}>
+		<DiffView path="notes.md" old={null} new={notes} />
+	</DiffSection>
 </Story>

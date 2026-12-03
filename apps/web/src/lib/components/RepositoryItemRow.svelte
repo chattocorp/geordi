@@ -80,7 +80,7 @@
 	const when = $derived(item.state === 'open' ? item.createdAt : item.updatedAt);
 </script>
 
-<li class="flex items-center gap-1 pr-2">
+<li class="flex items-center gap-1">
 	<!-- eslint-disable svelte/no-navigation-without-resolve -- resolved by the caller -->
 	<a {href} class="item min-w-0 flex-1 items-start gap-2 px-2 py-2 focus-visible:bg-hover">
 		<StatusIcon tone={sign.tone} label={sign.label}>
@@ -106,11 +106,11 @@
 		</span>
 	</a>
 	{#if workspace}
-		<a href={workspace} class="indicator-action tone-accent hover:bg-current/20">
+		<a href={workspace} class="mr-2 indicator-action tone-accent hover:bg-current/20">
 			<span class="icon-[lucide--panels-top-left] size-4 shrink-0"></span>Open workspace
 		</a>
 	{:else if start}
-		<a href={start} class="indicator-action bg-sunken text-ink hover:bg-hover">
+		<a href={start} class="mr-2 indicator-action bg-sunken text-ink hover:bg-hover">
 			<span class="icon-[lucide--plus] size-4 shrink-0"></span>Start workspace
 		</a>
 	{/if}
