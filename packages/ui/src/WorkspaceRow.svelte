@@ -97,7 +97,7 @@
 <div
 	class={[
 		'group relative item pr-1',
-		size === 'sm' ? 'text-sm' : 'text-base',
+		size === 'sm' ? 'text-xs' : 'text-base',
 		// on its way out: it shows, and there is nothing more to do with it
 		dragging && 'opacity-60',
 		leaving && 'pointer-events-none',
@@ -115,7 +115,10 @@
 		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- caller passes a resolved URL -->
 		<a
 			href={parentHref}
-			class="mt-1.5 ml-1.5 grid size-5 shrink-0 place-items-center self-start rounded-control text-faint hover:text-ink focus-visible:text-ink"
+			class={[
+				'ml-1.5 grid size-5 shrink-0 place-items-center self-start rounded-control text-faint hover:text-ink focus-visible:text-ink',
+				size === 'sm' ? 'mt-1' : 'mt-1.5'
+			]}
 			aria-label={label}
 			title={label}
 			draggable="false"
@@ -132,11 +135,17 @@
 			hint={parentTitle ? `Reports to "${parentTitle}"` : undefined}
 			fold={leaving ? undefined : fold}
 			{wrap}
-			class={parentHref && !fold && !waiting ? 'py-1 pl-0' : 'py-1'}
+			class={`${size === 'sm' ? 'py-0.5' : 'py-1'}${parentHref && !fold && !waiting ? ' pl-0' : ''}`}
 		/>
 	</div>
 	<!-- A standing gives way to its action on hover or keyboard focus. -->
-	<span data-row-actions class="mt-1 grid h-6 min-w-6 shrink-0 place-items-center self-start">
+	<span
+		data-row-actions
+		class={[
+			'grid h-6 min-w-6 shrink-0 place-items-center self-start',
+			size === 'sm' ? 'mt-0.5' : 'mt-1'
+		]}
+	>
 		{#if busyOnly}
 			{#if activity === 'working'}
 				<WorkspaceActivity {activity} />
