@@ -274,7 +274,7 @@
 {/snippet}
 
 <figure
-	class="flex overflow-hidden rounded-card bg-frame shadow-float ring-1 ring-line/60"
+	class="flex overflow-hidden rounded-window bg-frame shadow-float ring-1 ring-line/60"
 	data-demo
 	bind:this={frame}
 	data-playing={playing || undefined}

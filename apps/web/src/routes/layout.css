@@ -314,6 +314,7 @@
 
 @theme inline {
 	--spacing-row-group: calc(var(--spacing) * 4);
+	--spacing-card-inset: var(--spacing);
 	--animate-checks-spin: spin 2s linear infinite;
 	/*
 	 * Type. One family for text and one for code, and four sizes. Hierarchy comes from
@@ -345,6 +346,9 @@
 	 */
 	--radius-card: 1rem;
 	--radius-control: 0.5rem;
+	/* Derived corners for surfaces that sit close to a card or sheet. */
+	--radius-card-inset: calc(var(--radius-card) - var(--spacing-card-inset));
+	--radius-window: calc(var(--radius-card) + var(--spacing) * 2);
 
 	--color-bg: var(--bg);
 	--color-frame: var(--frame);
@@ -408,6 +412,26 @@
 @utility card-float {
 	@apply rounded-card raised;
 	@apply shadow-card-float;
+}
+
+/* The end rows follow the card's corners where their highlights meet its inset. */
+@utility card-list {
+	@apply card p-card-inset;
+	/* Round the highlight a little more where it follows the card's visible edge. */
+	--row-radius: calc(var(--radius-card-inset) + 2px);
+
+	& > li:first-child > .item {
+		border-start-start-radius: var(--row-radius);
+	}
+	& > li:first-child > .item:only-child {
+		border-start-end-radius: var(--row-radius);
+	}
+	& > li:last-child > .item {
+		border-end-start-radius: var(--row-radius);
+	}
+	& > li:last-child > .item:only-child {
+		border-end-end-radius: var(--row-radius);
+	}
 }
 
 /* A text input. */
@@ -928,7 +952,7 @@
 
 /*
  * Someone is at work behind this: a defined light goes slowly round its edge. Only the edge:
- * drawn as a ring around it, two pixels wide, that takes its corners. A still, faint ring
+ * drawn inside its edge, two pixels wide, that takes its corners. A still, faint ring
  * when the user prefers reduced motion.
  */
 @property --edge-turn {
@@ -941,7 +965,7 @@
 
 	&::before {
 		content: '';
-		@apply pointer-events-none absolute -inset-px opacity-0 motion-safe:transition-opacity;
+		@apply pointer-events-none absolute inset-0 opacity-0 motion-safe:transition-opacity;
 		border-radius: inherit;
 		padding: 2px;
 		background: conic-gradient(

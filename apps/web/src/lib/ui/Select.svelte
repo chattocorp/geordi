@@ -178,9 +178,9 @@
 	{onbeforetoggle}
 	{ontoggle}
 	style="inset: auto; {place}"
-	class="m-0 w-72 flex-col card-float p-1 text-ink open:flex"
+	class="m-0 w-72 flex-col card-float px-2 py-1 text-ink open:flex"
 >
-	<label class="flex items-center gap-2 border-b border-line px-2 pt-1 pb-2 text-muted">
+	<label class="flex items-center gap-2 border-b border-line px-1 pt-1 pb-2 text-muted">
 		<span class="icon-[lucide--search] size-3.5 shrink-0"></span>
 		<input
 			bind:this={search}

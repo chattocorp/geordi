@@ -70,7 +70,7 @@
 {/snippet}
 
 {#snippet rows(items: RepositoryItem[])}
-	<ul class="card p-1">
+	<ul class="card-list">
 		{#each items as item (item.kind + item.number)}
 			<RepositoryItemRow
 				{item}

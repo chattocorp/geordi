@@ -18,25 +18,25 @@
 				/>
 				<span
 					class={[
-						'block rounded-card p-1 ring-1 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent-ink',
+						'block rounded-card p-card-inset ring-1 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent-ink',
 						value === palette ? 'ring-2 ring-accent-ink' : 'ring-line hover:bg-hover'
 					]}
 				>
 					<span
 						data-palette={palette}
 						aria-hidden="true"
-						class="flex h-20 gap-1.5 rounded-card bg-frame p-1.5"
+						class="flex h-20 gap-1 rounded-card-inset bg-frame p-1"
 					>
-						<span class="flex w-1/4 flex-col gap-1.5 rounded-control bg-sidebar p-1.5">
+						<span class="flex w-1/4 flex-col gap-1.5 rounded-control bg-sidebar p-1">
 							<span class="h-1 w-2/3 rounded-full bg-muted"></span>
 							<span class="h-1.5 rounded-full bg-surface"></span>
 							<span class="h-1 w-3/4 rounded-full bg-line"></span>
 						</span>
-						<span class="flex min-w-0 flex-1 flex-col gap-1.5 rounded-control bg-bg p-1.5">
+						<span class="flex min-w-0 flex-1 flex-col gap-1.5 rounded-control bg-bg p-1">
 							<span class="ml-auto h-2 w-3/5 rounded-full bg-bubble"></span>
 							<span class="h-1 w-2/3 rounded-full bg-muted"></span>
 							<span class="h-1 w-1/2 rounded-full bg-line"></span>
-							<span class="mt-auto flex justify-end rounded-control raised p-1">
+							<span class="preview-composer mt-auto flex justify-end raised p-1">
 								<span class="h-1.5 w-3 rounded-full bg-accent"></span>
 							</span>
 						</span>
@@ -53,3 +53,9 @@
 		{/each}
 	</div>
 </fieldset>
+
+<style>
+	.preview-composer {
+		border-radius: calc(var(--radius-control) - var(--spacing));
+	}
+</style>
