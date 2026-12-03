@@ -69,7 +69,7 @@ export function instructionsFor(workspace: {
 const ONE_BRANCH =
 	'Keep to this one branch: renaming it is fine, switching to another is not. Geordi shows one branch and its pull request per workspace.';
 const STACKING =
-	'For a further pull request that builds on this one, stack on top: start a new workspace with `start_agent`, `worktree` set to `own` and `base` set to this workspace’s branch, rather than switching branches here. Geordi shows the two as layers of one stack.';
+	'For a further pull request that builds on this one, stack on top: start a new workspace with `start_agent`, `worktree` set to `own` and `base` set to this workspace’s branch, rather than switching branches here.';
 const CROSS_REPOSITORY_PULL_REQUESTS =
 	'If the task needs a pull request in another repository, look it up with `list_repositories` on the Geordi MCP server. For a repository listed there, you must use a Geordi subworkspace in that repository from the start. In the subworkspace, the person can review the diff, follow the pull request and its checks, and continue the conversation.';
 const CROSS_REPOSITORY_DELEGATION =
