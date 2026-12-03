@@ -12,7 +12,12 @@
 	import RepoIcon from '#lib/components/RepoIcon.svelte';
 	import SidebarToggle from '#lib/components/SidebarToggle.svelte';
 	import Sidebar from '#lib/components/Sidebar.svelte';
-	import { initRibbonPosition, openSettings, sections } from '#lib/components/settings.svelte.ts';
+	import {
+		initRibbonPosition,
+		initShowSnoozed,
+		openSettings,
+		sections
+	} from '#lib/components/settings.svelte.ts';
 	import CommandPalette from '#lib/ui/CommandPalette.svelte';
 	import { runShortcut } from '#lib/commands.ts';
 	import { globalCommands } from '#lib/components/commands.ts';
@@ -97,8 +102,7 @@
 	const folded = persisted<string[]>('geordi:folded', []);
 	/** The repository the sidebar shows alone, if any: also all the previous and next workspace go to. */
 	const focus = persisted<string | null>('geordi:focus', null);
-	/** Whether the sidebar includes snoozed workspaces. */
-	const showSnoozed = persisted('geordi:show-snoozed', false);
+	const showSnoozed = initShowSnoozed();
 
 	/** Goes to the workspace above (-1) or below (1) the one on screen, as the sidebar lists them. */
 	function stepWorkspace(step: 1 | -1 | 'unread') {

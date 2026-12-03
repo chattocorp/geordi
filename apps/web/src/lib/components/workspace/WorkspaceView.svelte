@@ -11,7 +11,7 @@
 <script lang="ts">
 	import TokenUsage from '#lib/components/TokenUsage.svelte';
 	import { restoreDiff, type Area, type Arrangement } from './diff-tabs.ts';
-	import { archiveAndNavigate } from './afar.svelte.ts';
+	import { archiveAndNavigate, snoozeAndNavigate } from './afar.svelte.ts';
 	import { goto, invalidateAll, pushState, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
@@ -61,7 +61,7 @@
 	import RunTab from '@geordi/ui/RunTab.svelte';
 	import { setChangedFiles } from '#lib/changedFiles.ts';
 	import { follow } from '#lib/live.svelte.ts';
-	import { getRibbonPosition } from '#lib/components/settings.svelte.ts';
+	import { getRibbonPosition, getShowSnoozed } from '#lib/components/settings.svelte.ts';
 	import { persisted } from '@geordi/ui/persisted';
 	import type { Navigation, WorkspaceLive } from '#lib/server/views.ts';
 	import { problemOf } from '#lib/problem.ts';
@@ -155,6 +155,9 @@
 	const pull = $derived(checked?.upstream?.pull);
 	const running = $derived(workspace.status === 'running');
 	const offline = $derived(everything.current?.harnesses === null);
+	// as the sidebar lists it: where it can be snoozed, and whether it is
+	const listed = $derived(everything.current?.workspaces.find((item) => item.id === id));
+	const showSnoozed = getShowSnoozed();
 	const waiting = (conversation: { pendingDelivery?: boolean }) =>
 		!!conversation.pendingDelivery && offline;
 
@@ -1103,6 +1106,7 @@
 			changedFiles: git?.changes?.files.map((file) => file.path) ?? [],
 			actions: offered.filter((action) => !pending.includes(action.id) && !action.unavailable),
 			locked: workspace.archivedAt ? null : workspace.locked,
+			snoozed: workspace.archivedAt || !listed ? null : listed.snoozedUntil != null,
 
 			show: (tab) => {
 				if (terminalOf(tab)) return showShell(tab);
@@ -1119,7 +1123,10 @@
 			toggleSide,
 			openDiff,
 			act: (action) => void act(action),
-			lock: (locked) => void lockWorkspace({ workspaceId: workspace.id, locked })
+			lock: (locked) => void lockWorkspace({ workspaceId: workspace.id, locked }),
+			snooze: (until) => {
+				if (listed) void snoozeAndNavigate(listed, until, !showSnoozed.current);
+			}
 		})
 	);
 </script>
