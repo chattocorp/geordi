@@ -171,17 +171,9 @@ it, perhaps you.
   script by itself when it makes a worktree (the first turn waits for it; `setUp` in
   `main.ts`) and `teardown` before it removes one, each in a job-like terminal it tells the
   forge of (`terminal.opened`). The settings are described
-  for agents in `CONFIG_SETTINGS`; a new one goes there and into `parseConfig`.
-- **Workflows (FDR-022).** `.geordi.yml`'s `workflow` is a list of steps (prompt, checks). Starting
-  it copies it into the workspace as events (`workflows.ts`); the person moves it on, and each
-  step's prompt is sent as their message. A step's commands run at turn end in hidden job
-  terminals (`checkJob`), which the daemon runs only if the command was agreed to; their
-  results are events, recorded when the terminal says it ended (also on reconnect). Built-in
-  checks are never stored: `builtinState` reads them from standings. What runs in a worktree
-  (the agent, check commands, tasks, scripts) gets the base it is measured against,
-  `GEORDI_BASE_REF` and `GEORDI_BASE_SHA` (`baseEnv` in the daemon's `changes.ts`). The forge decides how
-  each check stands (`view`), and auto mode acts on it (`evaluate`): once the agent is done,
-  on a check's end, a turn's end and every change in standings.
+  for agents in `CONFIG_SETTINGS`; a new one goes there and into `parseConfig`. What runs in a
+  worktree gets the base it is measured against, `GEORDI_BASE_REF` and `GEORDI_BASE_SHA`
+  (`baseEnv` in the daemon's `changes.ts`).
 - **Changesets (FDR-007).** In a repository that uses a release tool, a workspace shows the
   change notes it adds and the versions they lead to. One adapter per tool in the daemon
   (`releases.ts`; Sweet Release and Changesets) says whether a repository uses it and asks the tool
@@ -288,7 +280,7 @@ it, perhaps you.
   pure functions); only the main area can be split, the two beside it are one row of tabs
   each (`splits={false}`). Windows are tabs named after what they show: `chat` (pinned to
   the main area), `agent:<id>` (an agent working alongside), `draft` (a conversation not
-  begun yet), `changes`, `changeset`, `workflow` (FDR-022: first beside the conversation, where the repository has a workflow), `scratchpad` (first beside the conversation; FDR-021: the worktree's `.context/scratchpad.md`, never an event, read and written by the daemon (`scratchpad.ts`), sent with the view's `git` when the file changes, so that agents can write it too), `diff` (one tab titled with the selected filename) and `terminal:<name>`. All but `chat`
+  begun yet), `changes`, `changeset`, `scratchpad` (first beside the conversation; FDR-021: the worktree's `.context/scratchpad.md`, never an event, read and written by the daemon (`scratchpad.ts`), sent with the view's `git` when the file changes, so that agents can write it too), `diff` (one tab titled with the selected filename) and `terminal:<name>`. All but `chat`
   can be dragged to any area, and into another order (`Panes` props `accepts`/`onreceive`,
   shared drag state in `drag.svelte.ts`). Which windows exist follows from the workspace's
   state; only their arrangement is a per-browser preference (`persisted`), not an event.

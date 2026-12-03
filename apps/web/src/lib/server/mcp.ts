@@ -381,20 +381,15 @@ const tools = {
 		run: () => configurationReference()
 	},
 	check_configuration: {
-		description: `Read this workspace's ${CONFIG_FILE} the way Geordi does, and say which file applies, what it sets (including task defaults in the Tasks panel, and the workflow's steps), and any problem in the workspace file. A parse error in the fallback file on the base branch is reported as no applicable file. Call this after changing the file.`,
+		description: `Read this workspace's ${CONFIG_FILE} the way Geordi does, and say which file applies, what it sets (including task defaults in the Tasks panel), and any problem in the workspace file. A parse error in the fallback file on the base branch is reported as no applicable file. Call this after changing the file.`,
 		input: v.strictObject({}),
 		run: async (agents: Agents, caller: string) => {
-			const { tasks, source, file, problem, ports, setup, teardown, sections, workflow } =
+			const { tasks, source, file, problem, ports, setup, teardown, sections } =
 				await agents.configuration(caller);
 			const commands = [
 				...tasks.filter((task) => task.command !== null),
 				...(setup ? [setup] : []),
-				...(teardown ? [teardown] : []),
-				...(workflow ?? []).flatMap((step) =>
-					step.checks.flatMap((check) =>
-						'run' in check ? [{ approved: check.approved !== false }] : []
-					)
-				)
+				...(teardown ? [teardown] : [])
 			];
 			return {
 				applies:
@@ -417,17 +412,6 @@ const tools = {
 				setup: setup?.command ?? null,
 				teardown: teardown?.command ?? null,
 				...(sections?.length && { sections }),
-				// each check as it is written: a built-in by name, a command with its name
-				...(workflow?.length && {
-					workflow: workflow.map(({ checks, ...step }) => ({
-						...step,
-						checks: checks.map((check) =>
-							'run' in check
-								? { run: check.run, ...(check.name && { name: check.name }) }
-								: check.builtin
-						)
-					}))
-				}),
 				...(commands.some((command) => !command.approved) && {
 					note: 'Nobody has agreed to run some of these commands yet. The person is shown them and asked before they first run; you cannot agree on their behalf.'
 				})

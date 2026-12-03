@@ -33,7 +33,6 @@ import { repositoryOverview, warmLists, warmMilestones, warmThreads } from '@geo
 import { createTerminals } from './terminals.ts';
 import { webUrl } from '../url.ts';
 import { createWatchers } from './watchers.ts';
-import { createWorkflows } from './workflows.ts';
 import { createWorkspaces } from './workspaces.ts';
 
 /** The forge's services, wired together. Everything is created on first use. */
@@ -43,8 +42,7 @@ export const repos = lazy(() => createRepos(store()));
 export const workspaces = lazy(() =>
 	createWorkspaces(store(), repos(), (message) => hub().send(message), {
 		limits: { depth: GEORDI_AGENT_MAX_DEPTH, children: GEORDI_AGENT_MAX_CHILDREN },
-		secret: loadSecret(join(GEORDI_DATA_DIR, 'agent-api-secret')),
-		workflow: (id) => workflows().brief(id)
+		secret: loadSecret(join(GEORDI_DATA_DIR, 'agent-api-secret'))
 	})
 );
 export const terminals = lazy(() =>
@@ -271,79 +269,6 @@ export function upstreamMayHaveChanged(workspaceId: string) {
 	return standings().look(ref.worktreeId, { fresh: true, announce: true });
 }
 
-/**
- * Workspaces' workflows (FDR-022). Created before anything a daemon says of terminals is
- * heard (see `hub`), so that no check's ending goes unrecorded.
- */
-export const workflows = lazy(() => {
-	const domain = createWorkflows(store(), {
-		terminals: terminals(),
-		scrollback: (terminalId) => hub().request({ kind: 'scrollback', terminalId }),
-		send: (id, text, actor) => workspaces().send(id, text, actor),
-		standing: (id) => {
-			const known = standings().state(workspaces().summary(id).worktreeId);
-			return (
-				known && {
-					changes: known.changes,
-					// what the forge has not answered yet says nothing of a pull request
-					upstream: known.upstreamKnown ? known.upstream : undefined,
-					settled: !known.checking
-				}
-			);
-		},
-		failedAt: (id) => {
-			try {
-				const workspace = workspaces().summary(id);
-				const failed =
-					!workspace.archivedAt &&
-					workspace.status === 'idle' &&
-					workspace.lastTurn === 'failed' &&
-					workspace.queue.length === 0;
-				return failed ? (workspaces().lastTurn(id)?.at ?? workspace.updatedAt) : null;
-			} catch {
-				return null;
-			}
-		},
-		idle: (id) => {
-			try {
-				const workspace = workspaces().summary(id);
-				return (
-					!workspace.archivedAt &&
-					workspace.status === 'idle' &&
-					workspace.lastTurn === 'completed' &&
-					workspace.queue.length === 0
-				);
-			} catch {
-				return false;
-			}
-		},
-		ready: (id) => {
-			if (workspaces().summary(id).archivedAt) error(409, 'This workspace is archived');
-			workspaces().refuseHeld(id);
-		},
-		config: async (id) => {
-			const { workflow = [], problem } = await hub().request({
-				kind: 'config',
-				...workspaces().ref(id)
-			});
-			if (problem) throw new Error(problem);
-			// whether a person agreed to a command is the daemon's to know, when it runs
-			return workflow.map((step) => ({
-				...step,
-				checks: step.checks.map((check) =>
-					'run' in check
-						? { run: check.run, ...(check.name && { name: check.name }) }
-						: { builtin: check.builtin }
-				)
-			}));
-		}
-	});
-	terminals().followEnds((terminalId, status) => void domain.ended(terminalId, status));
-	// auto mode looks again when the work's standing changes: CI passing, a merge
-	standings().subscribe(() => domain.standingsChanged());
-	return domain;
-});
-
 /** The jobs repositories have run for their workspaces (FDR-006). */
 export const jobs = lazy(() =>
 	createJobs(
@@ -375,19 +300,10 @@ export const hub: () => ReturnType<typeof createHub> = lazy(() =>
 	createHub(GEORDI_DAEMON_PORT, loadSecret(join(GEORDI_DATA_DIR, 'daemon-token')), {
 		admit: daemonAdmission(store(), () => workspaces().hasRunningTurn()),
 		onHello: (_daemonId, running, runningTerminals, ended) => {
-			// turns the daemon lost are recorded as failed there: a workflow hears of them too
-			const working = workspaces()
-				.all()
-				.filter((workspace) => isWorking(workspace.id))
-				.map((workspace) => workspace.id);
 			workspaces().reconcile(running);
-			for (const id of working)
-				if (!isWorking(id) && workspaces().summary(id).lastTurn === 'failed')
-					workflows().turnFailed(id, 'The daemon lost this turn (it may have restarted)');
 			void releasePurgedTurnRefs();
 			for (const id of workspaces().unplaced())
 				prepareWorktree(id).catch((cause) => console.warn(`[worktree] ${cause?.message ?? cause}`));
-			workflows();
 			terminals().reconcile(runningTerminals, ended);
 			watchers().resync();
 			// a daemon is there to ask: how the workspaces stand is wanted right away
@@ -401,43 +317,20 @@ export const hub: () => ReturnType<typeof createHub> = lazy(() =>
 			limits().note(workspaces().summary(workspaceId).agent, known, at),
 		onMessage: (message) => {
 			if (message.type === 'workspace.event') {
-				const working = isWorking(message.workspaceId);
 				workspaces().record(message.workspaceId, message.event, message.cursor);
 				if (message.event.kind === 'turn.completed' || message.event.kind === 'turn.failed')
 					upstreamMayHaveChanged(message.workspaceId);
-				// A turn that ended here, with no other begun after it (a message that was waiting):
-				// not one reported twice, or late, nor one in a workspace that is archived.
-				const ended = working && !isWorking(message.workspaceId);
-				if (message.event.kind === 'turn.completed' && ended)
-					workflows().turnEnded(
-						message.workspaceId,
-						workspaces().lastTurn(message.workspaceId)?.fromPerson ?? false
-					);
-				// one that failed by itself, not stopped by a person: auto mode carries on later
-				if (message.event.kind === 'turn.failed' && message.event.error !== 'Stopped' && ended)
-					workflows().turnFailed(message.workspaceId, message.event.error);
 			} else if (message.type === 'terminal.output')
 				terminals().output(message.terminalId, message.data, message.offset);
 			else if (message.type === 'terminal.exit') terminals().exit(message.terminalId);
-			else if (message.type === 'terminal.ended') {
-				workflows();
+			else if (message.type === 'terminal.ended')
 				terminals().ended(message.terminalId, message.status);
-			} else if (message.type === 'terminal.opened')
+			else if (message.type === 'terminal.opened')
 				terminals().opened(message.terminalId, message.run);
 			else if (message.type === 'worktree.changed') standings().changed(message.worktreeId);
 		}
 	})
 );
-
-/** Whether a workspace's agent is at work, as far as the forge knows. */
-function isWorking(id: string) {
-	try {
-		const workspace = workspaces().summary(id);
-		return !workspace.archivedAt && workspace.status === 'running';
-	} catch {
-		return false; // a late report of a workspace that is gone
-	}
-}
 
 /** Replay purge tombstones on reconnect, including purges made while the daemon was offline. */
 export async function releasePurgedTurnRefs() {

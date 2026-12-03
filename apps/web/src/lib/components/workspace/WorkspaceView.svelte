@@ -49,8 +49,6 @@
 		CONFIG_FILE,
 		JOB_TERMINAL,
 		SCRIPTS,
-		checkJob,
-		checkOfJob,
 		dependentsOf,
 		startOrder,
 		type PortConflict,
@@ -97,13 +95,7 @@
 		setBase,
 		stopTask,
 		stopJob,
-		updateWorkspace,
-		startWorkflow,
-		advanceWorkflow,
-		checkWorkflow,
-		stopWorkflow,
-		setWorkflowAuto,
-		approveWorkflowStep
+		updateWorkspace
 	} from '../../../routes/workspaces.remote';
 	import { addedNoteCount } from '#lib/release-notes.ts';
 	import { pullActionPending, runPullAction, reviewProblems } from './review.svelte.ts';
@@ -120,8 +112,6 @@
 	import DiffStat from '@geordi/ui/DiffStat.svelte';
 	import Changeset from './Changeset.svelte';
 	import Scratchpad from './Scratchpad.svelte';
-	import WorkflowPane from './WorkflowPane.svelte';
-	import { flowOf } from '#lib/workflow.ts';
 	import Conversation from './Conversation.svelte';
 	import { foreground } from '#lib/foreground.svelte.ts';
 	import SourceWindow from './SourceWindow.svelte';
@@ -183,8 +173,6 @@
 	const CHANGESET = 'changeset';
 	/** The workspace's notes, `.context/scratchpad.md`: the person's and the agent's (FDR-021). */
 	const SCRATCHPAD = 'scratchpad';
-	/** The workflow the workspace follows, or the repository's to start (FDR-022). */
-	const WORKFLOW = 'workflow';
 	/** A conversation that has not begun: there is one at most. */
 	const DRAFT = 'draft';
 	const sourceOf = (tab: string) => (tab.startsWith('source:') ? tab.slice(7) : undefined);
@@ -275,7 +263,6 @@
 		if (tab === PR) return !!pull;
 		if (tab === CHANGESET) return !!workspace.git?.release;
 		if (tab === RUN) return runnable;
-		if (tab === WORKFLOW) return hasWorkflow;
 		if (tab === DRAFT) return drafting;
 		if (tab.startsWith('subagent:')) return reviewers.has(tab);
 		if (tab.startsWith('agent:')) return !!aideOf(tab);
@@ -299,7 +286,7 @@
 					!placed.includes(tab) &&
 					(exists(tab) ||
 						(tab === CHANGESET && (!workspace.git || workspace.git.releasePending)) ||
-						((tab === RUN || tab === WORKFLOW) && configPending))
+						(tab === RUN && configPending))
 			);
 			placed.push(...tabsOf(layout));
 			return layout;
@@ -321,9 +308,6 @@
 		// the scratchpad first: it is the person's own, and there before any work is
 		if (exists(SCRATCHPAD) && !placed.includes(SCRATCHPAD))
 			side = add(side, SCRATCHPAD, undefined, true);
-		// the workflow before it, where there is one, and in front: it leads the work
-		if (exists(WORKFLOW) && !placed.includes(WORKFLOW))
-			side = open(add(side, WORKFLOW, undefined, true), WORKFLOW);
 		for (const tab of [CHANGES, PR, CHANGESET])
 			if (exists(tab) && !placed.includes(tab)) side = add(side, tab);
 		if (exists(RUN) && !placed.includes(RUN)) dock = add(dock, RUN);
@@ -363,53 +347,6 @@
 	const configPending = $derived(
 		!workspace.archivedAt && (!workspace.git || workspace.git.configPending)
 	);
-	/** Whether there is a workflow to show: the workspace's, or the repository's to start. */
-	const hasWorkflow = $derived(
-		!workspace.archivedAt && (!!workspace.workflow || !!config?.workflow?.length)
-	);
-	/** The workflow's step that waits for the person: an approval, or one auto mode is stuck on. */
-	const awaitingApproval = $derived.by(() => {
-		const flow = flowOf(workspace.workflow ?? null);
-		return flow && (flow.gate || flow.stuck) ? workspace.workflow!.step : null;
-	});
-	let workflowProblem = $state<string | null>(null);
-	async function workflowAction(action: () => Promise<unknown>) {
-		workflowProblem = null;
-		try {
-			await action();
-		} catch (error) {
-			workflowProblem = problemOf(error, 'Could not do that');
-		}
-	}
-	/** Starts the repository's workflow, once the person has agreed to its commands. */
-	function startTheWorkflow() {
-		const commands = (config?.workflow ?? []).flatMap((step, at) =>
-			step.checks.flatMap((check, index) =>
-				'run' in check
-					? [
-							{
-								// one name per check in the whole workflow: the dialog lists them by it
-								name: checkJob(at, index),
-								label: check.name ?? `Check: ${step.title}`,
-								command: check.run,
-								approved: !!check.approved
-							}
-						]
-					: []
-			)
-		);
-		const unique = commands.filter(
-			(command, at) => commands.findIndex((other) => other.command === command.command) === at
-		);
-		// what is agreed to already starts at once, and the button waits for it; otherwise
-		// the person is asked first, and the workflow starts once they agree
-		let started: Promise<unknown> = Promise.resolve();
-		agreedTo(
-			unique,
-			() => (started = workflowAction(() => startWorkflow({ workspaceId: id, auto: true })))
-		);
-		return started;
-	}
 	const jobOf = (terminal?: string) =>
 		terminal?.startsWith(JOB_TERMINAL) ? terminal.slice(JOB_TERMINAL.length) : undefined;
 	function isRunTerminal(terminal: string) {
@@ -436,13 +373,7 @@
 		if (workspace.startingJobs.includes(job) || openingLinks.has(job)) return 'starting';
 		return isUp(job) ? 'running' : 'stopped';
 	}
-	/** What a job is called: its task's label, or for a workflow's check, the check's name. */
-	function labelOf(job: string) {
-		const at = checkOfJob(job);
-		const check = at && workspace.workflow?.steps[at.step]?.checks[at.check];
-		if (check && 'run' in check) return check.name ?? check.run;
-		return tasks.find((other) => other.name === job)?.label ?? job;
-	}
+	const labelOf = (task: string) => tasks.find((other) => other.name === task)?.label ?? task;
 
 	// The commands are in a file the agent can write, and run as the user, outside any
 	// sandbox the agent is in. So they are shown, and agreed to, before they first run: once
@@ -766,7 +697,7 @@
 	}
 	/** Where a window belongs beside the main area, if it does. */
 	const homeOf = (tab: string): Area | undefined =>
-		tab === CHANGES || tab === PR || tab === CHANGESET || tab === SCRATCHPAD || tab === WORKFLOW
+		tab === CHANGES || tab === PR || tab === CHANGESET || tab === SCRATCHPAD
 			? 'side'
 			: tab === RUN || terminalOf(tab)
 				? 'dock'
@@ -788,7 +719,6 @@
 		tab !== PR &&
 		tab !== CHANGESET &&
 		tab !== SCRATCHPAD &&
-		tab !== WORKFLOW &&
 		tab !== RUN &&
 		// not from under an agent at work
 		aideOf(tab)?.status !== 'running';
@@ -1143,12 +1073,9 @@
 			outputs: workspace.terminals
 				.filter(isRunTerminal)
 				.map((terminal) => jobOf(terminal)!)
-				// a workflow's checks are the workflow's to show, not tasks
-				.filter((job) => !checkOfJob(job))
 				.map((name) => ({ name, label: labelOf(name) })),
 			windows: (
 				[
-					[WORKFLOW, 'Workflow', 'icon-[lucide--list-checks]'],
 					[SCRATCHPAD, 'Scratchpad', 'icon-[lucide--notebook-pen]'],
 					[CHANGES, 'Changes', 'icon-[lucide--file-diff]'],
 					[COMBINED, 'Combined diff', 'icon-[lucide--files]'],
@@ -1233,9 +1160,6 @@
 	{:else if tab === SCRATCHPAD}
 		<span class="icon-[lucide--notebook-pen] size-3.5 shrink-0"></span>
 		<span class="truncate">Scratchpad</span>
-	{:else if tab === WORKFLOW}
-		<span class="icon-[lucide--list-checks] size-3.5 shrink-0"></span>
-		<span class="truncate">Workflow</span>
 	{:else if path}
 		<span
 			class={[
@@ -1418,33 +1342,6 @@
 		{:else}
 			<Loading label="Loading the changeset…" />
 		{/if}
-	{:else if tab === WORKFLOW}
-		{#if workspace.workflow || config?.workflow?.length}
-			<WorkflowPane
-				steps={workspace.workflow?.steps ?? config?.workflow ?? []}
-				workflow={workspace.workflow}
-				states={workspace.workflow?.states ?? []}
-				working={running}
-				hasOutput={(step, check) =>
-					workspace.terminals.includes(JOB_TERMINAL + checkJob(step, check))}
-				onstart={startTheWorkflow}
-				onnext={(overruled) =>
-					workflowAction(() =>
-						advanceWorkflow({ workspaceId: id, from: workspace.workflow!.step, overruled })
-					)}
-				oncheck={() => workflowAction(() => checkWorkflow(id))}
-				onstop={() => workflowAction(() => stopWorkflow(id))}
-				onauto={(on) => workflowAction(() => setWorkflowAuto({ workspaceId: id, on }))}
-				onapprove={() =>
-					workflowAction(() =>
-						approveWorkflowStep({ workspaceId: id, from: workspace.workflow!.step })
-					)}
-				onopen={(step, check) => show(checkJob(step, check))}
-				problem={workflowProblem}
-			/>
-		{:else}
-			<Loading label="Loading the workflow…" />
-		{/if}
 	{:else if tab === SCRATCHPAD}
 		{#if typeof git?.scratchpad === 'string'}
 			<Scratchpad
@@ -1518,15 +1415,6 @@
 			waiting={waiting(workspace)}
 			onopensubagent={(child) => showTab(reviewerTab(id, child))}
 			senders={workspace.senders}
-			approval={awaitingApproval === null
-				? null
-				: {
-						step: awaitingApproval,
-						approve: () =>
-							workflowAction(() =>
-								approveWorkflowStep({ workspaceId: id, from: awaitingApproval! })
-							)
-					}}
 		/>
 	{/if}
 {/snippet}

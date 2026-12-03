@@ -357,8 +357,6 @@ export type RepoConfig = {
 	teardown: Script | null;
 	/** The repository's parts, in the order the file names them. */
 	sections?: RepoSection[];
-	/** The repository's workflow (FDR-022): its steps, in order; none if it has none. */
-	workflow?: WorkflowStep<WorkflowCheck & { approved?: boolean }>[];
 	/** The workspace's spare ports: the first, and how many. */
 	ports: { first: number; count: number } | null;
 	/** What is wrong with the file, if it can't be made sense of. */
@@ -369,89 +367,7 @@ export type RepoConfig = {
 	file: string | null;
 };
 
-/**
- * What a workflow's step can be checked by without running anything (FDR-022): how the
- * work stands, locally and on the forge.
- */
-export const BUILTIN_CHECKS = {
-	clean: 'Nothing uncommitted',
-	pushed: 'Everything pushed',
-	'pr-open': 'A pull request is open',
-	'checks-green': 'The pull request’s checks pass',
-	mergeable: 'The pull request can be merged',
-	merged: 'Merged',
-	/** A human gate: the step waits for a person to approve it in the Workflow tab. */
-	approved: 'A person approved it'
-} as const;
-export type BuiltinCheck = keyof typeof BUILTIN_CHECKS;
-
-/**
- * Something that says whether a workflow's step is complete: a command, which passes when
- * it exits with 0 (shown by its `name`, where it has one), or one of the built-ins. A run check, as the configuration reports it,
- * also says whether a person has agreed to run its command (`approved`).
- */
-export type WorkflowCheck = { builtin: BuiltinCheck } | { run: string; name?: string };
-
-/**
- * A step of a workflow (FDR-022): what the agent is asked (`prompt`), what the person is told
- * in the conversation and the agent is not (`message`: for a review, say), and how to tell
- * the step is done. It has a prompt, a message, or both.
- */
-export type WorkflowStep<C = WorkflowCheck> = {
-	title: string;
-	prompt?: string;
-	message?: string;
-	checks: C[];
-};
-
-/** How a check stands: `waiting` for something that isn't the agent's to do (CI, a review). */
-export type CheckState = 'passed' | 'failed' | 'waiting' | 'running' | 'unknown';
-
-/**
- * How a built-in check stands, from how the work stands (see `Changes` and `Upstream`);
- * `unknown` while that isn't known.
- */
-export function builtinState(
-	check: BuiltinCheck,
-	changes: Pick<Changes, 'uncommitted' | 'unpushed' | 'landed'> | null,
-	upstream: Pick<Upstream, 'pull'> | null | undefined
-): CheckState {
-	// a person's approval is the workflow's to know (see `checkStates` in the forge)
-	if (check === 'approved') return 'waiting';
-	if (!changes) return 'unknown';
-	const pull = upstream?.pull ?? null;
-	const merged = pull?.state === 'merged' || changes.landed;
-	switch (check) {
-		case 'clean':
-			return changes.uncommitted === 0 ? 'passed' : 'failed';
-		case 'pushed':
-			return changes.unpushed === 0 || merged ? 'passed' : 'failed';
-		case 'pr-open':
-			return pull?.state === 'open' || merged ? 'passed' : 'failed';
-		case 'merged':
-			return merged ? 'passed' : pull?.state === 'open' ? 'waiting' : 'failed';
-	}
-	if (merged) return 'passed';
-	if (upstream === undefined) return 'unknown';
-	if (pull?.state !== 'open') return 'failed';
-	const checks = pull.checks?.state ?? 'success';
-	if (checks === 'failure') return 'failed';
-	if (check === 'checks-green') return checks === 'success' ? 'passed' : 'waiting';
-	// mergeable
-	if (pull.conflicts || pull.draft || pull.review === 'changes_requested') return 'failed';
-	if (pull.blocked === 'behind') return 'failed';
-	return checks === 'success' && !pull.blocked ? 'passed' : 'waiting';
-}
-
-/** A workflow check's terminal is a job's, named after its step and place (both from 0). */
-export const checkJob = (step: number, check: number) => `workflow.${step}.${check}`;
-/** The step and place of a workflow check's job, if `job` is one. */
-export function checkOfJob(job: string): { step: number; check: number } | null {
-	const found = /^workflow\.(\d+)\.(\d+)$/.exec(job);
-	return found ? { step: Number(found[1]), check: Number(found[2]) } : null;
-}
-
-/** The environment variable that holds a task's port:`GEORDI_PORT_WEB`, `GEORDI_PORT_WEB_LIVE`. */
+/** The environment variable that holds a task's port: `GEORDI_PORT_WEB`, `GEORDI_PORT_WEB_LIVE`. */
 export const portVariable = (...names: string[]) =>
 	['GEORDI_PORT', ...names].join('_').toUpperCase().replaceAll('-', '_');
 
@@ -477,17 +393,6 @@ export const CONFIG_SETTINGS = {
 		does: "The repository's parts, each a `path` (a directory, from the top of the repository) with a human-readable `title` (1–100 characters). Worth adding where a repository has distinct parts that changes often cross, such as the apps and packages of a monorepo. The Changes tab groups a workspace's changed files under these titles, in this order, when they touch more than one section. A file belongs to the section with the longest path that contains it, so one section may lie within another; files in none are listed last, under Other. Each path may be named only once. A section is shown with the picture nearest its directory, as a repository is with its favicon or logo; a `.geordi.svg` or `.geordi.png` right in its directory is one made for Geordi, and comes first (one at the top of the repository is the repository's). `icon` names another (a PNG, JPEG, WebP, GIF or SVG in the repository). Keep to a handful, in the order people read the project (the most important first), each a whole app, package or area rather than every folder, with the title people call it by (`Web app`, not `apps/web`).",
 		example:
 			'sections:\n  - path: apps/web\n    title: Web app\n    icon: apps/web/static/logo.svg\n  - path: apps/api\n    title: API\n  - path: docs\n    title: Documentation'
-	},
-	workflow: {
-		does: `How work in the repository is done, as a list of steps (at most 30) that a person can start a workspace on and lead its agent through. Each step has a \`title\` (1–100 characters), a \`prompt\` (what the agent is told when the step begins), a \`message\` (Markdown shown to the person in the conversation, never sent to the agent: what to look at in a review, say; it shows once the agent's first turn on the step has ended, or at once in a step without a prompt), at least one of the two, and \`checks\`, which say when it is complete. A check is a command (\`run: pnpm test\`), which passes when it exits with 0 and may have a \`name\` to be shown by instead (1–100 characters), or one of the built-ins, by name: ${Object.entries(
-			BUILTIN_CHECKS
-		)
-			.map(([name, does]) => `\`${name}\` (${does.toLowerCase()})`)
-			.join(
-				', '
-			)}. A person starts the workflow from the workspace's Workflow tab; each step's prompt then reaches the agent as a message, as if the person had written it. A step's commands run in the workspace's directory whenever the agent's turn ends, with the workspace's base in \`$GEORDI_BASE_REF\` and \`$GEORDI_BASE_SHA\` (to diff against); a person has to agree to each command once per repository. A workflow runs in auto mode: Geordi moves on by itself once a step's checks all pass, sends the agent what failed when they don't (after three tries it hands the step to the person, who approves it to go on, or writes to the agent to have it try again; so does a turn that fails by itself). The agent is told the current step's checks as its definition of done, and not to weaken them; Geordi's own run is what counts), and waits while something is still to come (CI, a review). The person can pause it at a step, and move it on by hand. \`approved\` makes a step a human gate: it waits, also in auto mode, until a person approves it; put it where a person should look (a review before pushing, say), since agents in auto mode are told not to ask questions. Starting the workflow copies it into the workspace: changes to this file reach a workspace's workflow only when it starts over.`,
-		example:
-			'workflow:\n  - title: Implement\n    prompt: Implement what was asked, with tests.\n    checks:\n      - run: pnpm test\n        name: Tests pass\n  - title: Open a pull request\n    prompt: Commit, push and open a pull request.\n    checks:\n      - pushed\n      - pr-open\n  - title: Get it green\n    prompt: Make the pull request’s checks pass.\n    checks:\n      - mergeable\n  - title: Review\n    message: Look at the pull request, and approve this step when it is good to go.\n    checks:\n      - approved'
 	}
 } as const;
 

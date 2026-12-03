@@ -33,7 +33,6 @@
 	import Tooltip from '#lib/ui/Tooltip.svelte';
 
 	let {
-		approval,
 		blocks,
 		background = [],
 		onstoptask,
@@ -58,11 +57,6 @@
 		onanswer,
 		following = $bindable(true)
 	}: {
-		/**
-		 * The workflow's step that waits for the person's approval (FDR-022), and how to give
-		 * it: its message in the conversation offers it, right where they read what to look at.
-		 */
-		approval?: { step: number; approve: () => Promise<unknown> } | null;
 		blocks: Block[];
 		onstoptask?: (stopId: string) => Promise<void>;
 		background?: BackgroundTask[];
@@ -253,16 +247,10 @@
 		previousOffset = offset;
 	}
 
-	/** The workflow's approval is on its way. */
-	let approving = $state(false);
-
-	// Something new said in the conversation, by anyone (the workflow in auto mode, an agent
-	// above): it comes into view, as the person's own words do (`toLatest` on sending).
+	// Messages from other agents come into view just like the person's own messages.
 	let said = -1;
 	$effect(() => {
-		const count = blocks.filter(
-			(block) => block.kind === 'user' || block.kind === 'workflow'
-		).length;
+		const count = blocks.filter((block) => block.kind === 'user').length;
 		untrack(() => {
 			if (said >= 0 && count > said) void tick().then(toLatest);
 			said = count;
@@ -490,9 +478,7 @@
 			<div
 				class={[
 					'mx-auto w-full max-w-5xl pl-5',
-					// what comes from elsewhere (another agent, the workflow) spans the width, as the
-					// reply box does
-					incoming || (row.kind === 'block' && row.block.kind === 'workflow') ? 'pr-5' : 'pr-16.5',
+					incoming ? 'pr-5' : 'pr-16.5',
 					{
 						'pt-6': i === 0,
 						'pt-2': incoming && previousIncoming,
@@ -567,41 +553,6 @@
 								</span>
 								<span class="h-px flex-1 bg-line"></span>
 							</p>
-						{:else if block.kind === 'workflow'}
-							<!-- what the workflow's step tells the person (FDR-022): theirs, not the agent's -->
-							<section
-								aria-label="From the workflow: {block.title}"
-								class="space-y-1.5 rounded-card tone-accent px-4 py-3"
-							>
-								<p class="flex items-center gap-1.5 text-xs font-semibold">
-									<span aria-hidden="true" class="icon-[lucide--list-checks] size-3.5"></span>
-									{block.title}
-								</p>
-								<div class="text-ink">
-									<Markdown preserveLineBreaks text={block.text} {pictures} />
-								</div>
-								{#if approval?.step === block.step}
-									{@const { approve } = approval}
-									<div class="flex justify-end pt-1">
-										<Button
-											variant="primary"
-											size="sm"
-											icon="icon-[lucide--check]"
-											busy={approving}
-											onclick={async () => {
-												approving = true;
-												try {
-													await approve();
-												} finally {
-													approving = false;
-												}
-											}}
-										>
-											Approve and continue
-										</Button>
-									</div>
-								{/if}
-							</section>
 						{:else}
 							{@const lastText = block.parts.findLastIndex((part) => part.kind === 'text')}
 							{@const live = running && !block.changes && row.index === transcriptBlocks.length - 1}

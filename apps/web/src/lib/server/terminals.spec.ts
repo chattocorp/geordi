@@ -137,7 +137,9 @@ describe('terminals', () => {
 	it('picks running terminals up again after a restart', async () => {
 		const { terminals, daemon, sent, watch } = setup();
 		// a fresh forge: it has never heard of this terminal, but the daemon is running it
-		terminals.reconcile(['w:t']);
+		terminals.reconcile(['w:t', 'w:run-workflow.0.0'], { 'w:run-workflow.0.0': 0 });
+		expect(terminals.running('w')).toEqual(['t']);
+		expect(terminals.finished('w')).toEqual({});
 		daemon.scrollback = { data: 'before the restart', end: 18 };
 		const { text } = watch();
 		await settled();

@@ -18,7 +18,6 @@ import {
 	NO_WORKTREE,
 	AGENTS,
 	JOB_TERMINAL,
-	checkOfJob,
 	TEARDOWN_TIMEOUT_MS,
 	PERMISSION_MODES,
 	PROTOCOL_VERSION,
@@ -178,9 +177,6 @@ async function configFor(
 
 /** What a job's terminal runs when its command is not one that was seen and agreed to. */
 const RUN_CHANGED = `echo 'This is not the command you agreed to run: the repository'"'"'s Geordi configuration has changed. Start it again to see and run what it says now.'; exit 1`;
-
-/** What a workflow check's terminal runs when nobody has agreed to its command. */
-const CHECK_UNAGREED = `echo 'This check did not run: nobody has agreed to its command yet. Start the workflow again to see and agree to it.'; exit 1`;
 
 /** What a job's terminal runs when another program has its port: says so (in `GEORDI_PORT_TAKEN`). */
 const PORT_TAKEN = `echo "$GEORDI_PORT_TAKEN"; exit 1`;
@@ -800,23 +796,11 @@ async function handle(message: ForgeMessage, removals: Map<string, AbortControll
 					// the command and their asking for it. Otherwise the terminal says so, in words
 					// of ours, and nothing of the file's runs.
 					const asked = message.run;
-					// A workflow's check runs the command its workspace's copy of the workflow has
-					// (FDR-022), which the file may no longer say: what counts is that a person
-					// agreed to it in this repository.
-					const check =
-						asked && checkOfJob(asked.job) && asked.command
-							? {
-									command: asked.command,
-									approved: approvals.has(message.repoPath, asked.command),
-									ports: []
-								}
-							: null;
 					// the setup script can be run again by hand: as a task without ports
 					const job =
-						check ??
-						(asked?.job === 'setup'
+						asked?.job === 'setup'
 							? config.setup && { ...config.setup, ports: [] }
-							: config.tasks.find((task) => task.name === asked?.job));
+							: config.tasks.find((task) => task.name === asked?.job);
 					const agreed = !!job?.command && job.command === asked?.command && job.approved;
 					// A task's ports stay its own (FDR-006): when another program has one, the task
 					// doesn't start (it would not be the one answering there), and says why.
@@ -835,15 +819,7 @@ async function handle(message: ForgeMessage, removals: Map<string, AbortControll
 							...message,
 							...opening,
 							closeOnSuccess: asked?.job === 'setup',
-							command:
-								asked &&
-								(taken
-									? PORT_TAKEN
-									: agreed
-										? job!.command!
-										: check
-											? CHECK_UNAGREED
-											: RUN_CHANGED),
+							command: asked && (taken ? PORT_TAKEN : agreed ? job!.command! : RUN_CHANGED),
 							// every terminal knows the workspace's ports; a task also which are its own
 							env: {
 								...env,

@@ -1,7 +1,7 @@
 # FDR-008: Notifications
 
 **Status:** Active
-**Last reviewed:** 2026-12-01
+**Last reviewed:** 2026-12-03
 
 ## Overview
 
@@ -11,7 +11,6 @@ Agents work for minutes at a time, and people do other things meanwhile. Geordi 
 
 - When a workspace's agents stop working, because the turn ended or failed, Geordi shows a system notification titled with what happened ("Agent finished", or "Agent ran into a problem") and the workspace's title below it, and plays two soft notes: rising when it is done, falling when it failed.
 - When an agent asks the person something (FDR-001), that notifies at once ("Agent has a question"), though the agent is still at work, and whoever else waits for it: the answer is the person's to give.
-- In a workspace that follows a workflow (FDR-022), its step waiting for the person's approval (a human gate) notifies once the agent is done ("Waiting for your approval"), and so does the workflow finishing ("Workflow finished"). While auto mode carries the workflow on by itself, the agent stopping between steps notifies nothing: the person is told at a gate, at the end, or when auto mode can't go on (a failed turn, or auto mode giving up).
 - This counts the agents working alongside a workspace (FDR-002) as well: it tells when all of them have stopped, not when each one does.
 - Nothing fires for the workspace the person is looking at. "Looking at" means its page is open and Geordi's window or tab is in front. With the window behind another app, or the tab hidden, the workspace on screen notifies too.
 - Clicking the notification brings Geordi to the front and opens the workspace.
@@ -66,4 +65,4 @@ Agents work for minutes at a time, and people do other things meanwhile. Geordi 
 ## Related
 
 - **ADRs:** ADR-001, ADR-003, ADR-008, ADR-010
-- **FDRs:** FDR-001, FDR-002, FDR-005, FDR-022
+- **FDRs:** FDR-001, FDR-002, FDR-005

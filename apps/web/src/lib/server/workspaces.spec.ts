@@ -95,39 +95,6 @@ describe('workspaces', () => {
 		await expect(workspaces.turnBlobs(id, 1, 'a')).rejects.toThrow();
 	});
 
-	it('says when the last turn ended, and whether the person’s message began it', () => {
-		const { workspaces, sent, create } = setup();
-		const id = create('Fix it');
-		expect(workspaces.lastTurn(id)).toBeNull();
-		acknowledgePrompt(workspaces, sent.at(-1));
-		workspaces.record(id, { kind: 'turn.completed' });
-		expect(workspaces.lastTurn(id)).toMatchObject({ fromPerson: true, at: expect.any(String) });
-		// one the agent began by itself, when something it ran in the background ended
-		workspaces.record(id, { kind: 'turn.started' });
-		workspaces.record(id, { kind: 'turn.completed' });
-		expect(workspaces.lastTurn(id)?.fromPerson).toBe(false);
-	});
-
-	it('shows what a workflow tells the person in the conversation, and nothing else of it', () => {
-		const { store, repos, dispatch, create } = setup();
-		const id = create('Fix it');
-		store.append([
-			{ type: 'workflow.started', stream: `workspace:${id}`, data: { id, steps: [] } },
-			{
-				type: 'workflow.noted',
-				stream: `workspace:${id}`,
-				data: { id, step: 0, title: 'Review', text: 'Look at the diff.' }
-			}
-		]);
-		const replay = createWorkspaces(store, repos, dispatch);
-		expect(replay.get(id).transcript.at(-1)).toMatchObject({
-			kind: 'workflow',
-			title: 'Review',
-			text: 'Look at the diff.'
-		});
-		expect(replay.get(id).transcript.filter((item) => item.kind === 'workflow')).toHaveLength(1);
-	});
-
 	it('replays an older worktree without assigning it a new parent directory', () => {
 		const { repo, store, repos, dispatch } = setup();
 		store.append({
@@ -137,6 +104,27 @@ describe('workspaces', () => {
 		});
 		const replay = createWorkspaces(store, repos, dispatch);
 		expect(replay.ref('old')).toEqual({ repoPath: repo.path, worktreeId: 'old' });
+	});
+
+	it('replays archived conversations that contain records from a removed feature', () => {
+		const { store, repos, dispatch, workspaces, create, sent } = setup();
+		const id = create('Review the changes');
+		acknowledgePrompt(workspaces, sent.at(-1));
+		store.append({
+			type: 'workflow.noted',
+			stream: `workspace:${id}`,
+			data: { id, step: 0, title: 'Review', text: 'Approve this step' }
+		} as never);
+		workspaces.record(id, { kind: 'text', text: 'Reviewed the changes' });
+		workspaces.record(id, { kind: 'turn.completed' });
+		workspaces.archive(id);
+
+		const replay = createWorkspaces(store, repos, dispatch);
+		expect(replay.get(id).transcript).toMatchObject([
+			{ kind: 'user', text: 'Review the changes' },
+			{ kind: 'text', text: 'Reviewed the changes' },
+			{ kind: 'turn' }
+		]);
 	});
 
 	it('publishes nested reviewer edits without changing earlier snapshots', () => {
