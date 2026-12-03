@@ -638,6 +638,8 @@ export type DaemonRequest =
 	| { kind: 'repoIcon'; repoPath: string }
 	/** The branches a new worktree may start from, the most recently committed to first. */
 	| { kind: 'branches'; repoPath: string }
+	/** Whether a repository has a local branch of that name: not so once it was renamed. */
+	| { kind: 'hasBranch'; repoPath: string; branch: string }
 	/** A running terminal's recent output, to catch a new viewer up. */
 	| { kind: 'terminalActivity'; workspaceId: string }
 	| { kind: 'scrollback'; terminalId: string };
@@ -670,6 +672,7 @@ export type DaemonResults = {
 	repoIcon: RepoIcon | null;
 	/** `start`: the branch work starts from unless another is named. */
 	branches: { start: string | null; branches: string[] };
+	hasBranch: boolean;
 	turnFile: TurnText | null;
 	releaseTurnRefs: null;
 	diff: FileVersions;

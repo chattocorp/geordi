@@ -115,6 +115,16 @@ export type WorkspacesEvent =
 	 */
 	| { type: 'workspace.switched'; stream: WorkspaceStream; data: { id: string; branch: string } }
 	/**
+	 * The worktree left a branch whose work is still open upstream (FDR-001): a pull request
+	 * (`pull`, its number), or pushed commits not merged. Its agents are told with their next
+	 * message: a workspace has one branch. On the stream of the workspace whose worktree it is.
+	 */
+	| {
+			type: 'workspace.left';
+			stream: WorkspaceStream;
+			data: { id: string; from: string; to: string; pull?: string };
+	  }
+	/**
 	 * The worktree's work is to be measured against another branch from now on (FDR-001):
 	 * `base`, or where work in the repository starts where that is absent. Its branch stays
 	 * where it is. On the stream of the workspace whose worktree it is.
@@ -460,6 +470,10 @@ function initialWorkspace(
 const continuedBriefing = (branch: string) =>
 	`(A note from Geordi, not from the person: since your last turn, this workspace was continued. Its working directory is now on a new branch, \`${branch}\`, which starts from the latest state of the repository's main branch. What you did before is not on it unless it was merged; your earlier branch still exists. Look at the files as they are now before you rely on what you remember of them.)`;
 
+/** What the agents in a worktree are told once it left a branch with work still open there. */
+export const leftBriefing = ({ from, to, pull }: { from: string; to: string; pull?: string }) =>
+	`(A note from Geordi, not from the person: this workspace's branch changed from \`${from}\` (${pull ? `pull request #${pull} still open` : 'pushed commits not merged yet'}) to \`${to}\`. A workspace has one branch, and Geordi shows only that branch's pull request: to build another pull request on this one, stack on top (start a workspace with \`start_agent\`, \`worktree\` set to \`own\` and \`base\` set to this branch) rather than switching branches here. Unless you were asked to, go back to \`${from}\`.)`;
+
 /**
  * The workspaces projection. Mutates in place (O(1) per event during replay); whoever hands
  * a workspace out gives a copy. Also tells followers of a transcript each edit made to it.
@@ -644,6 +658,13 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				text: `Now compared with ${event.data.base ?? 'the main branch'}${by}`,
 				at
 			});
+			return;
+		}
+		if (event.type === 'workspace.left') {
+			const note = leftBriefing(event.data);
+			for (const other of workspaces.values())
+				if (other.worktreeId === workspace.worktreeId && !other.archivedAt)
+					other.briefing = other.briefing ? `${other.briefing}\n\n${note}` : note;
 			return;
 		}
 		if (event.type === 'workspace.switched') {

@@ -29,6 +29,7 @@ import {
 import type { EventStore, GeordiEvent } from './events/index.ts';
 import {
 	createWorkspaceProjection,
+	leftBriefing,
 	questionById,
 	toolById,
 	type ActionId,
@@ -1565,6 +1566,24 @@ export function createWorkspaces(
 				stream: `workspace:${worktreeId}`,
 				data: { id: worktreeId, branch }
 			});
+		},
+
+		/**
+		 * Tells the agents in a worktree, with their next message, that it left a branch whose
+		 * work is still open upstream (FDR-001). Only while it is still on the branch it moved
+		 * to, and once: a daemon may report late, or twice.
+		 */
+		leftBranch(worktreeId: string, left: { from: string; to: string; pull: string | null }) {
+			const owner = projection.get().get(worktreeId);
+			if (!owner || owner.archivedAt || owner.worktree?.branch !== left.to) return;
+			const data = {
+				id: worktreeId,
+				from: left.from,
+				to: left.to,
+				...(left.pull && { pull: left.pull })
+			};
+			if (owner.briefing?.includes(leftBriefing(data))) return;
+			store.append({ type: 'workspace.left', stream: `workspace:${worktreeId}`, data });
 		},
 
 		configure,

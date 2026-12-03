@@ -90,6 +90,7 @@ import { reportStalls } from './stalls.ts';
 import {
 	startOf,
 	branchesOf,
+	hasBranch,
 	branchOf,
 	continueOn,
 	ensureWorktree,
@@ -571,6 +572,7 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 	}
 	if (request.kind === 'repoIcon') return repoIcon(request.repoPath);
 	if (request.kind === 'branches') return branchesOf(request.repoPath);
+	if (request.kind === 'hasBranch') return hasBranch(request.repoPath, request.branch);
 	if (request.kind === 'removeWorktree') {
 		const { worktreeId } = request;
 		const branch = await archiveWorktree(

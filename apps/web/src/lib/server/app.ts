@@ -1,7 +1,7 @@
 import { createImages } from './images.ts';
 import { createLive } from './live.ts';
 import { views } from './views.ts';
-import { createStandings } from './standings.ts';
+import { createStandings, openWorkLeft } from './standings.ts';
 import { join } from 'node:path';
 import { error } from '@sveltejs/kit';
 import {
@@ -71,9 +71,27 @@ const changesOf = (ref: WorktreeRef) =>
 	hub()
 		.request({ kind: 'changes', ...ref })
 		.then((changes) => {
+			noticeLeaving(ref, changes.branch);
 			workspaces().onBranch(ref.worktreeId, changes.branch);
 			return changes;
 		});
+
+/**
+ * A workspace has one branch (FDR-001). When its worktree leaves one whose work is still open
+ * upstream (a pull request, or pushed commits not merged), its agents are told with their
+ * next message: that pull request no longer shows. Not when the branch was only renamed.
+ * Runs before the standings take the new branch in: what they know is of the one it left.
+ */
+function noticeLeaving(ref: WorktreeRef, branch: string | null) {
+	const left = openWorkLeft(standings().get(ref.worktreeId), branch);
+	if (!left || !branch) return;
+	hub()
+		.request({ kind: 'hasBranch', repoPath: ref.repoPath, branch: left.from })
+		.then((kept) => {
+			if (kept) workspaces().leftBranch(ref.worktreeId, { ...left, to: branch });
+		})
+		.catch((error) => console.warn(`[branch] ${reason(error)}`));
+}
 
 function upstreamOf(ref: WorktreeRef, fresh = false) {
 	return hub()
