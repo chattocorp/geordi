@@ -135,6 +135,7 @@
 		const wakeTime = canvas.getByText('Dec 7, 9:00 AM');
 		const moon = canvas.getByRole('img', { name: 'Snoozed until Dec 7, 2026, 9:00 AM' });
 		await expect(wakeTime).toBeVisible();
+		await expect(getComputedStyle(wakeTime).fontSize).toBe(getComputedStyle(title).fontSize);
 		await expect(getComputedStyle(wakeTime).color).toBe(getComputedStyle(title).color);
 		await expect(getComputedStyle(moon).color).toBe(getComputedStyle(title).color);
 		await expect(wakeTime.getBoundingClientRect().right).toBeLessThanOrEqual(

@@ -2,4 +2,4 @@
 type: polish
 ---
 
-Snoozed workspaces show the wake date and time beside the moon at the right edge of the row, in the same subdued color as the title.
+Snoozed workspaces show their wake date and time beside the moon at the right edge of the row. The wake time uses the same font size and subdued color as the title.
