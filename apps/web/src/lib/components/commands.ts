@@ -19,6 +19,8 @@ export type Everywhere = {
 	activeOnly: boolean;
 	/** The repository the sidebar shows alone, if any. */
 	focus: string | null;
+	/** The sidebar's zoom root, if any. */
+	zoomed: string | null;
 	theme: Theme;
 	sections: readonly { id: Section; label: string; icon: string }[];
 
@@ -34,6 +36,7 @@ export type Everywhere = {
 	filterRepositories(): void;
 	toggleActiveOnly(): void;
 	setFocus(repo: string | null): void;
+	toggleWorkspaceZoom(id: string): void;
 	setTheme(theme: Theme): void;
 };
 
@@ -41,6 +44,7 @@ export type Everywhere = {
 export function globalCommands(at: Everywhere): Command[] {
 	const repos = at.nav?.repos ?? [];
 	const repoName = new Map(repos.map((repo) => [repo.id, repo.name]));
+	const viewedWorkspace = at.nav?.workspaces.find(({ id }) => id === at.viewed);
 	const general = 'General';
 	const commands: Command[] = [
 		{
@@ -60,7 +64,7 @@ export function globalCommands(at: Everywhere): Command[] {
 			run: () => at.newWorkspace(true)
 		},
 		// a workspace in the outline
-		...(at.nav?.workspaces.some(({ id }) => id === at.viewed)
+		...(viewedWorkspace
 			? [
 					{
 						id: 'move-workspace',
@@ -140,6 +144,17 @@ export function globalCommands(at: Everywhere): Command[] {
 	}
 
 	const sidebar = 'Sidebar';
+	if (viewedWorkspace) {
+		const zoomedIn = viewedWorkspace.id === at.zoomed;
+		commands.push({
+			id: 'zoom-workspace',
+			label: zoomedIn ? 'Zoom out of this worktree' : 'Zoom into this worktree',
+			group: sidebar,
+			icon: zoomedIn ? 'icon-[lucide--zoom-out]' : 'icon-[lucide--zoom-in]',
+			shortcut: 'zoomWorkspace',
+			run: () => at.toggleWorkspaceZoom(viewedWorkspace.id)
+		});
+	}
 	commands.push(
 		{
 			id: 'toggle-sidebar',
@@ -169,7 +184,7 @@ export function globalCommands(at: Everywhere): Command[] {
 	);
 	// The focus shortcut shows only the repository of the workspace on screen, or, with that
 	// shown alone already (or none on screen), all of them again.
-	const viewedRepo = at.nav?.workspaces.find(({ id }) => id === at.viewed)?.repoId ?? null;
+	const viewedRepo = viewedWorkspace?.repoId ?? null;
 	if (at.focus)
 		commands.push({
 			id: 'focus:all',

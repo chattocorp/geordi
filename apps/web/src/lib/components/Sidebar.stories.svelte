@@ -733,11 +733,16 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		// Cmd-. on a row zooms into it: its branch is all there is, under it as a heading
-		await fireEvent.keyDown(canvas.getByRole('textbox', { name: 'Release 0.9' }), {
+		// The row claims the shortcut before the app can zoom into the worktree on screen.
+		const shortcut = new KeyboardEvent('keydown', {
 			key: '.',
 			code: 'Period',
-			metaKey: true
+			metaKey: true,
+			bubbles: true,
+			cancelable: true
 		});
+		canvas.getByRole('textbox', { name: 'Release 0.9' }).dispatchEvent(shortcut);
+		await expect(shortcut.defaultPrevented).toBe(true);
 		await expect(await canvas.findByRole('heading', { name: 'Release 0.9' })).toBeVisible();
 		await expect(canvas.getByRole('textbox', { name: 'Release notes' })).toBeVisible();
 		await waitFor(() => expect(canvas.queryByText('Choose a storage engine')).toBeNull());

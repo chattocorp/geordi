@@ -172,6 +172,7 @@
 			wide: (innerWidth.current ?? 0) >= 768,
 			activeOnly: activeOnly.current,
 			focus: focus.current,
+			zoomed: zoom.current,
 			theme: theme.current,
 			sections,
 			newWorkspace,
@@ -191,6 +192,19 @@
 				focus.current = repo;
 				// showing a repository alone is only seen in the sidebar
 				if (repo && !sidebar.current.open) toggleSidebar();
+			},
+			toggleWorkspaceZoom: (id) => {
+				if (zoom.current === id) {
+					const from = zoom.from;
+					// Change only the outline, even if a pane changed since the last zoom.
+					zoom.current =
+						from === undefined
+							? (nav.current?.items.find((item) => item.id === id)?.parentId ?? null)
+							: from;
+				} else {
+					zoom.current = id;
+				}
+				if (!sidebar.current.open) toggleSidebar();
 			},
 			setTheme: (next) => (theme.current = next)
 		})
@@ -228,6 +242,7 @@
 <svelte:window
 	onsubmitcapture={() => ask()}
 	onkeydown={(event) => {
+		if (event.defaultPrevented) return;
 		if (!pressed(event, 'commands')) return void runShortcut(event, commandList);
 		event.preventDefault();
 		if (!event.repeat) commands = !commands;

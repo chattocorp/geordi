@@ -66,6 +66,7 @@ const everywhere = (at: Partial<Everywhere> = {}): Everywhere =>
 			wide: true,
 			activeOnly: true,
 			focus: null,
+			zoomed: null,
 			theme: 'system',
 			sections: [],
 			...at
@@ -95,6 +96,25 @@ it('gives the focus shortcut to the repository on screen, or to showing all agai
 	expect(focusing({ viewed: 'old', focus: 'a' })).toBe('focus:all');
 	expect(focusing({ viewed: null, focus: 'b' })).toBe('focus:all');
 	expect(focusing({ viewed: null })).toBeUndefined();
+});
+
+it('toggles zoom for the worktree on screen with the period shortcut', () => {
+	const toggleWorkspaceZoom = vi.fn();
+	const period = key('Period', { key: '.' });
+	const commandsAt = (zoomed: string | null) =>
+		globalCommands(everywhere({ viewed: 'new', zoomed, toggleWorkspaceZoom }));
+	for (const [zoomed, label] of [
+		[null, 'Zoom into this worktree'],
+		['old', 'Zoom into this worktree'],
+		['new', 'Zoom out of this worktree']
+	] as const) {
+		const commands = commandsAt(zoomed);
+		expect(commands.find(({ shortcut }) => shortcut === 'zoomWorkspace')?.label).toBe(label);
+		expect(runShortcut(period, commands)).toBe(true);
+		expect(toggleWorkspaceZoom).toHaveBeenLastCalledWith('new');
+	}
+	expect(toggleWorkspaceZoom).toHaveBeenCalledTimes(3);
+	expect(runShortcut(period, globalCommands(everywhere()))).toBe(false);
 });
 
 it('lists the repositories with workspaces by name, saying which is shown alone', () => {
