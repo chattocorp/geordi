@@ -205,6 +205,15 @@
 		const geordi = canvas.getByRole('group', { name: 'geordi' });
 		const sample = canvas.getByRole('group', { name: 'sample-project' });
 		await expect(geordi.compareDocumentPosition(sample)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+		const headingLeft = within(geordi).getByText('geordi').getBoundingClientRect().left;
+		const rootLeft = canvas
+			.getByText('Raise light mode text contrast')
+			.getBoundingClientRect().left;
+		const childLeft = canvas
+			.getByText('Check every token in dark mode')
+			.getBoundingClientRect().left;
+		await expect(rootLeft).toBe(headingLeft);
+		await expect(childLeft).toBeGreaterThan(rootLeft);
 		await expect(canvas.queryByRole('button', { name: /New folder|Zoom/ })).toBeNull();
 		await expect(canvasElement.querySelector('li[draggable="true"]')).toBeNull();
 		// a repository without workspaces has no place here
