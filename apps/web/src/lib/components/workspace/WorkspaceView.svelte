@@ -42,6 +42,7 @@
 		prune,
 		singleGroup,
 		tabsOf,
+		type Group,
 		type Layout,
 		type Zone
 	} from '#lib/layout.ts';
@@ -1226,20 +1227,18 @@
 	{/if}
 {/snippet}
 
-<!-- what is done with all the tasks, in the Tasks tab itself -->
-{#snippet tabTools(tab: string)}
-	{#if tab === RUN}
+<!-- what can be done with a window, beside its tabs -->
+{#snippet tools({ active: tab, tabs }: Group)}
+	{#if tab}
+		{@const conversation = tab === CHAT ? workspace : aideOf(tab)}
+		{#if conversation?.tokenUsage && (tab !== CHAT || workspace.aides.length || workspace.workspaceTokenUsage?.totalTokens !== conversation.tokenUsage.totalTokens)}
+			<TokenUsage usage={conversation.tokenUsage} label="Conversation tokens" />
+		{/if}
+		<WindowTools tools={windowTools.get(tab) ?? []} wrap={wrapLines} />
+	{/if}
+	{#if tabs.includes(RUN)}
 		<RunTools {tasks} shortcut="runDefault" stateOf={jobState} {runDefault} {stop} />
 	{/if}
-{/snippet}
-
-<!-- what can be done with a window, beside its tabs -->
-{#snippet tools(tab: string)}
-	{@const conversation = tab === CHAT ? workspace : aideOf(tab)}
-	{#if conversation?.tokenUsage && (tab !== CHAT || workspace.aides.length || workspace.workspaceTokenUsage?.totalTokens !== conversation.tokenUsage.totalTokens)}
-		<TokenUsage usage={conversation.tokenUsage} label="Conversation tokens" />
-	{/if}
-	<WindowTools tools={windowTools.get(tab) ?? []} wrap={wrapLines} />
 {/snippet}
 
 {#snippet window(tab: string)}
@@ -1564,7 +1563,6 @@
 					layout={main}
 					onchange={(next) => arrange({ main: next })}
 					{tab}
-					{tabTools}
 					{window}
 					{tools}
 					{closable}
@@ -1614,7 +1612,6 @@
 								layout={layouts.side}
 								onchange={(next) => arrange({ side: next })}
 								{tab}
-								{tabTools}
 								{window}
 								{tools}
 								{closable}
@@ -1649,7 +1646,6 @@
 								layout={dock}
 								onchange={(next) => arrange({ dock: next })}
 								{tab}
-								{tabTools}
 								{window}
 								{tools}
 								{closable}

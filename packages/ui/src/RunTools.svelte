@@ -5,7 +5,7 @@
 	import { hint, type ShortcutId } from './keys.ts';
 
 	/**
-	 * What is done with all of a repository's tasks (FDR-006), in the Tasks tab itself: running
+	 * What is done with all of a repository's tasks (FDR-006): running
 	 * the default tasks (what the shortcut does), and stopping everything that runs.
 	 */
 	let {
