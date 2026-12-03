@@ -467,7 +467,7 @@ const continuedBriefing = (branch: string) =>
 
 /** What the agents in a worktree are told once it left a branch with work still open there. */
 export const leftBriefing = ({ from, to, pull }: { from: string; to: string; pull?: string }) =>
-	`(A note from Geordi, not from the person: this workspace's branch changed from \`${from}\` (${pull ? `pull request #${pull} still open` : 'pushed commits not merged yet'}) to \`${to}\`. A workspace has one branch, and Geordi shows only that branch's pull request. For a stacked pull request, start a subworkspace with \`start_agent\`, \`worktree\` set to \`own\` and \`base\` set to the branch it builds on, rather than switching branches here. Unless you were asked to, go back to \`${from}\`.)`;
+	`(A note from Geordi, not from the person: this workspace's branch changed from \`${from}\` (${pull ? `pull request #${pull} still open` : 'pushed commits not merged yet'}) to \`${to}\`. A workspace has one branch, and Geordi shows only that branch's pull request: to build another pull request on this one, stack on top (start a workspace with \`start_agent\`, \`worktree\` set to \`own\` and \`base\` set to this branch) rather than switching branches here. Unless you were asked to, go back to \`${from}\`.)`;
 
 /**
  * The workspaces projection. Mutates in place (O(1) per event during replay); whoever hands

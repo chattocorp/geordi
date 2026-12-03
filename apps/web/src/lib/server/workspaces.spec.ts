@@ -430,7 +430,7 @@ describe('workspaces', () => {
 		workspaces.send(id, 'Next');
 		const turn = sent.at(-1) as Extract<ForgeMessage, { type: 'agent.message' }>;
 		expect(turn.prompt).toMatch(
-			/^\(A note from Geordi.*`feat\/a` \(pull request #12 still open\) to `feat\/b`.*`base`[\s\S]*\n\nNext$/
+			/^\(A note from Geordi.*`feat\/a` \(pull request #12 still open\) to `feat\/b`.*stack on top.*`base`[\s\S]*\n\nNext$/
 		);
 		workspaces.record(id, { kind: 'turn.completed' });
 		workspaces.send(id, 'Again');
