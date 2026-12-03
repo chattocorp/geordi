@@ -70,6 +70,7 @@ export const navigation = () =>
 					repoId,
 					// one whose parent is gone stands for itself
 					parentId: (parentId && ownerOf.get(parentId)) ?? null,
+					...(workspace.agentStarted && parentId && byId.has(parentId) && { delegated: true }),
 					status,
 					working,
 					...(activeAction && { activeAction }),
@@ -154,6 +155,7 @@ export const workspace = (id: string) => {
 	let notify: (() => void) | undefined;
 	let unwatch: (() => void) | undefined;
 	let ancestors = new Set<string>();
+	let supervisorSources = new Set<string>();
 	return {
 		incremental: true,
 		affects(event) {
@@ -162,9 +164,18 @@ export const workspace = (id: string) => {
 			if (event.type === 'workspace.created' && event.data.worktreeId === id) return true;
 			// An archived aide can still contribute to the workspace total.
 			if (event.type === 'workspace.purged') return true;
+			// A move or removal of a containing item can change who supervises an open conversation.
+			if (event.type === 'item.moved' || event.type === 'item.deleted') return true;
 			if (!event.stream.startsWith('workspace:') || !('id' in event.data)) return false;
 			const source = event.data.id;
 			if (source === id || transcripts.has(source)) return true;
+			if (
+				supervisorSources.has(source) &&
+				(event.type === 'workspace.archived' ||
+					event.type === 'workspace.restored' ||
+					event.type === 'workspace.titled')
+			)
+				return true;
 			if (tokenUsageSource(event) && workspaces().worktreeOf(source) === id) return true;
 			if (
 				event.type === 'workspace.questionForwarded' ||
@@ -204,6 +215,21 @@ export const workspace = (id: string) => {
 			}
 			const parents = workspaces().ancestors(id);
 			ancestors = new Set(parents.map((parent) => parent.id));
+			supervisorSources = new Set();
+			function supervisorOf(conversation: Pick<Workspace, 'agentStarted' | 'parentId'>) {
+				const { parentId } = conversation;
+				if (!conversation.agentStarted || !parentId) return null;
+				supervisorSources.add(parentId);
+				const parent = workspaces().brief(parentId);
+				if (!parent || parent.archivedAt) return null;
+				supervisorSources.add(parent.worktreeId);
+				const owner = workspaces().brief(parent.worktreeId);
+				return {
+					id: parentId,
+					title: parent.title,
+					viewId: owner?.archivedAt === null ? parent.worktreeId : parentId
+				};
+			}
 			// the agents working in this workspace's directory are part of it: shown in it, as
 			// conversations beside its own, and not among what it started
 			const aides = workspaces()
@@ -217,6 +243,7 @@ export const workspace = (id: string) => {
 			}
 			return {
 				...workspace,
+				supervisor: supervisorOf(workspace),
 				workspaceTokenUsage: workspaces().workspaceTokenUsage(id),
 				forwardedQuestions: workspaces().forwardedQuestions(id),
 				background: hub().background(id),
@@ -227,6 +254,7 @@ export const workspace = (id: string) => {
 				// Each aide has its own snapshot and subsequent edits.
 				aides: aides.map((aide) => ({
 					...aide,
+					supervisor: supervisorOf(aide),
 					forwardedQuestions: workspaces().forwardedQuestions(aide.id),
 					background: hub().background(aide.id),
 					sessionModel: hub().sessionModel(aide.id),
@@ -355,6 +383,11 @@ export type WorkspaceLive = Omit<WorkspaceUpdate, 'transcript' | 'aides'> &
 		aides: (Workspace &
 			Pick<
 				WorkspaceUpdate,
-				'background' | 'suggestion' | 'sessionModel' | 'pendingDelivery' | 'forwardedQuestions'
+				| 'background'
+				| 'suggestion'
+				| 'sessionModel'
+				| 'pendingDelivery'
+				| 'forwardedQuestions'
+				| 'supervisor'
 			>)[];
 	};

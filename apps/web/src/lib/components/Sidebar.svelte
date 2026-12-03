@@ -485,11 +485,14 @@
 	{@const busy = working(workspace)}
 	{@const asking = isFolded ? asker(workspace) : workspace.outcome === 'asking' && workspace}
 	{@const leaving = beingArchived.has(entry.id)}
-	{#snippet repoIcon()}<RepoIcon
-			id={workspace.repoId!}
-			name={repoNames.get(workspace.repoId!) ?? ''}
-			small
-		/>{/snippet}
+	{#snippet icon()}
+		{#if workspace.delegated}
+			<span class="icon-[lucide--bot] size-4 text-muted" role="img" aria-label="Delegated workspace"
+			></span>
+		{:else}
+			<RepoIcon id={workspace.repoId!} name={repoNames.get(workspace.repoId!) ?? ''} small />
+		{/if}
+	{/snippet}
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
 		class="contents"
@@ -513,7 +516,7 @@
 			title={workspace.title}
 			href={resolve('/workspaces/[id]', { id: workspace.id })}
 			parentTitle={parent?.text}
-			icon={repoIcon}
+			{icon}
 			{current}
 			{leaving}
 			{dragging}

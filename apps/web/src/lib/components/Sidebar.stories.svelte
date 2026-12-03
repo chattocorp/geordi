@@ -92,6 +92,7 @@
 			}),
 			workspace('aide', 'Review the daemon', {
 				parentId: 'working',
+				delegated: true,
 				status: 'running',
 				working: true,
 				outcome: null
@@ -264,6 +265,9 @@
 		await expect(canvas.getByRole('link', { name: /^Raise light mode/ })).toHaveAttribute(
 			'aria-current',
 			'page'
+		);
+		await expect(canvas.getByRole('img', { name: 'Delegated workspace' })).toHaveClass(
+			'icon-[lucide--bot]'
 		);
 		// a repository without workspaces has no place here
 		await expect(canvas.queryByText('no-workspaces')).toBeNull();
