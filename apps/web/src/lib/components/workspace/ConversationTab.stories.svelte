@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
+	import { expect, within } from 'storybook/test';
 	import { singleGroup } from '#lib/layout.ts';
 	import Panes from '#lib/ui/Panes.svelte';
 	import ConversationTab from './ConversationTab.svelte';
@@ -17,7 +18,7 @@
 				{#if id === 'chat'}
 					<ConversationTab agent="codex" running />
 				{:else if id === 'reviewer'}
-					<ConversationTab agent="claude" subagent title="Backend reviewer" running />
+					<ConversationTab agent="claude" subagent="native" title="Backend reviewer" running />
 				{:else}
 					<ConversationTab agent="claude" title="Review" running={false} />
 				{/if}
@@ -31,5 +32,12 @@
 
 <Story
 	name="Delegated and waiting"
-	args={{ agent: 'codex', subagent: true, running: true, waiting: true }}
+	args={{ agent: 'codex', subagent: 'delegated', running: true, waiting: true }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(canvas.getByRole('img', { name: 'Delegated workspace' })).toHaveClass(
+			'icon-[lucide--bot]'
+		);
+		await expect(canvas.getByRole('img', { name: 'Waiting for daemon' })).toBeVisible();
+	}}
 />

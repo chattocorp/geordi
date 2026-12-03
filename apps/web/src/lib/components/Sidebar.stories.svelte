@@ -266,7 +266,9 @@
 			'aria-current',
 			'page'
 		);
-		await expect(canvas.getByRole('img', { name: 'Delegated workspace' })).toBeVisible();
+		await expect(canvas.getByRole('img', { name: 'Delegated workspace' })).toHaveClass(
+			'icon-[lucide--bot]'
+		);
 		// a repository without workspaces has no place here
 		await expect(canvas.queryByText('no-workspaces')).toBeNull();
 		await expect(canvas.queryByText('Reconnecting')).toBeNull();

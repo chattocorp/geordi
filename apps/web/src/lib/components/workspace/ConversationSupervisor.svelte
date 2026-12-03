@@ -27,7 +27,7 @@
 {:else}
 	<div class="flex flex-wrap items-center justify-between gap-2 rounded-card raised px-3 py-2">
 		<div class="flex min-w-0 items-center gap-2 text-xs text-muted">
-			<span class="icon-[lucide--git-branch] size-4 shrink-0" aria-hidden="true"></span>
+			<span class="icon-[lucide--bot] size-4 shrink-0" aria-hidden="true"></span>
 			<p class="min-w-0 truncate" {title}>
 				Supervised by <span class="font-medium text-ink">{title}</span>
 			</p>

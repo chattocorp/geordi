@@ -7,12 +7,12 @@
 	let {
 		agent,
 		title = 'Conversation',
-		subagent = false,
+		subagent,
 		waiting = false,
 		running
 	}: {
 		agent: Agent;
-		subagent?: boolean;
+		subagent?: 'native' | 'delegated';
 		waiting?: boolean;
 		title?: string;
 		running: boolean;
@@ -21,7 +21,14 @@
 
 <span class="grid size-3.5 shrink-0 place-items-center">
 	{#if subagent}
-		<span class="icon-[lucide--git-branch] size-3.5" role="img" aria-label="Subagent"></span>
+		<span
+			class={[
+				'size-3.5',
+				subagent === 'delegated' ? 'icon-[lucide--bot]' : 'icon-[lucide--git-branch]'
+			]}
+			role="img"
+			aria-label={subagent === 'delegated' ? 'Delegated workspace' : 'Subagent'}
+		></span>
 	{:else if waiting}
 		<span
 			class="icon-[lucide--clock] size-3.5 text-muted"

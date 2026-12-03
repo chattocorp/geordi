@@ -1205,7 +1205,7 @@
 		<span class="truncate">New conversation</span>
 	{:else if reviewer}
 		<ConversationTab
-			subagent
+			subagent="native"
 			agent={reviewer.owner.agent}
 			title={reviewer.child.title || 'Subagent'}
 			running={reviewer.child.state === 'running'}
@@ -1215,14 +1215,14 @@
 		<ConversationTab
 			agent={aide.agent}
 			title={aide.title}
-			subagent={!!aide.supervisor}
+			subagent={aide.supervisor ? 'delegated' : undefined}
 			running={aide.status === 'running'}
 			waiting={waiting(aide)}
 		/>
 	{:else}
 		<ConversationTab
 			agent={workspace.agent}
-			subagent={!!workspace.supervisor}
+			subagent={workspace.supervisor ? 'delegated' : undefined}
 			{running}
 			waiting={waiting(workspace)}
 		/>

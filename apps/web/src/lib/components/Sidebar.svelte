@@ -487,10 +487,7 @@
 	{@const leaving = beingArchived.has(entry.id)}
 	{#snippet icon()}
 		{#if workspace.delegated}
-			<span
-				class="icon-[lucide--git-branch] size-4 text-muted"
-				role="img"
-				aria-label="Delegated workspace"
+			<span class="icon-[lucide--bot] size-4 text-muted" role="img" aria-label="Delegated workspace"
 			></span>
 		{:else}
 			<RepoIcon id={workspace.repoId!} name={repoNames.get(workspace.repoId!) ?? ''} small />
