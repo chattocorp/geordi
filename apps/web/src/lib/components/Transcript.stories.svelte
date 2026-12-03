@@ -332,15 +332,16 @@
 	name="Tool calls"
 	asChild
 	play={async ({ canvasElement }) => {
-		const [summary, liveSummary, webSummary, singleSummary] = canvasElement.querySelectorAll(
-			'details:not(details details) > summary'
-		);
+		const [summary, liveSummary, webSummary, singleSummary] =
+			canvasElement.querySelectorAll<HTMLElement>('details:not(details details) > summary');
 		await expect(summary).toHaveAccessibleName('Tool calls 3 commands · 1 file read 1 failed');
 		await expect(liveSummary).toHaveAccessibleName('Tool calls Running a command running');
 		await expect(webSummary).toHaveAccessibleName('Tool calls Browsing the web');
 		await expect(singleSummary).toHaveAccessibleName('Tool calls Ran a command');
 		await expect(summary.querySelector('[role="img"]')).toBeNull();
-		const collapsedLeft = liveSummary.getBoundingClientRect().left;
+		const collapsedLeft = within(liveSummary)
+			.getByText('Running a command')
+			.getBoundingClientRect().left;
 		await userEvent.click(liveSummary);
 		const group = liveSummary.closest('details')!;
 		await expect(liveSummary).toHaveAccessibleName('Collapse tool calls');

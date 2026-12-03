@@ -48,7 +48,7 @@
 	class="relative py-1 first:pt-0"
 	summaryClass={open
 		? 'absolute left-1 z-1 mt-1.5 size-7 text-muted hover:bg-hover hover:text-ink [&>span]:mx-auto'
-		: 'min-h-7 px-2 text-sm text-muted hover:bg-hover hover:text-ink'}
+		: '-ms-2 min-h-7 px-2 text-sm text-muted hover:bg-hover hover:text-ink'}
 >
 	{#snippet heading()}
 		{#if open}

@@ -426,7 +426,17 @@
 	</div>
 </Story>
 
-<Story name="Finished tool calls" asChild>
+<Story
+	name="Finished tool calls"
+	asChild
+	play={async ({ canvas }) => {
+		const before = await canvas.findByText('I’ll read the changes and run the checks.');
+		const summary = canvas.getByText('2 file reads · 2 commands');
+		const after = canvas.getByText('Type checks passed. One test still fails.');
+		await expect(summary.getBoundingClientRect().left).toBe(before.getBoundingClientRect().left);
+		await expect(summary.getBoundingClientRect().left).toBe(after.getBoundingClientRect().left);
+	}}
+>
 	<div class="flex h-48 max-w-xl flex-col sheet overflow-hidden">
 		<MessageView
 			agent="codex"
