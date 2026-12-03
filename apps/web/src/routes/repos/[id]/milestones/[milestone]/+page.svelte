@@ -42,7 +42,7 @@
 	);
 </script>
 
-<Page title={milestone?.title ?? 'Milestone'} width="wide">
+<Page title={milestone?.title ?? 'Milestone'} width="wide" contentTitle>
 	{#snippet description()}
 		<a href={resolve('/repos/[id]', { id: data.id })} class="hover:text-ink">{data.name}</a>
 		· Milestone

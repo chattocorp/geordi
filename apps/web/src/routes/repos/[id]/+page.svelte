@@ -76,7 +76,7 @@
 	const milestones = $derived(milestonesQuery?.current);
 </script>
 
-<Page title={home.current?.name ?? data.name} width="wide">
+<Page title={home.current?.name ?? data.name} width="wide" contentTitle>
 	<!-- eslint-disable svelte/no-navigation-without-resolve -- the resolved page with its tab, and the repository upstream -->
 	<div class="flex items-center gap-1">
 		<nav aria-label="Repository" class="flex items-center gap-1">

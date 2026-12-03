@@ -19,7 +19,7 @@
 	const links = repositoryLinks(() => data.id);
 </script>
 
-<Page title={item?.title ?? `#${data.number}`} width="wider">
+<Page title={item?.title ?? `#${data.number}`} width="wider" contentTitle>
 	{#snippet description()}
 		<a href={resolve('/repos/[id]', { id: data.id })} class="hover:text-ink">{data.name}</a>
 		· {data.kind === 'pull' ? 'Pull request' : 'Issue'} #{data.number}
