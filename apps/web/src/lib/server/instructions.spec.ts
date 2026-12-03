@@ -44,6 +44,17 @@ describe('instructionsFor', () => {
 		);
 	});
 
+	it('keeps an agent to its one branch, and stacks pull requests in subworkspaces', () => {
+		const text = instructionsFor(own);
+		expect(text).toContain('Keep to this one branch: renaming it is fine');
+		expect(text).toContain('`base` set to this workspace’s branch');
+		const leaf = instructionsFor({ ...own, mayDelegate: false });
+		expect(leaf).toContain('Keep to this one branch');
+		expect(leaf).not.toContain('stacked pull request');
+		const shared = instructionsFor({ ...own, sharesWorktree: true });
+		expect(shared).not.toContain('Keep to this one branch');
+	});
+
 	it('tells an agent that an agent started who it works for', () => {
 		const text = instructionsFor({ ...own, parent: { title: 'Speed up the tests' } });
 		expect(text).toContain('reports to the agent of another workspace ("Speed up the tests")');
