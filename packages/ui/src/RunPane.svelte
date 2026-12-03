@@ -130,12 +130,16 @@
 </script>
 
 <!-- `marked`: the row's mark already says the task is starting, so the link need not -->
-{#snippet linkIcon(name: string, marked = false)}
-	{#if !marked && waiting(name)}
+{#snippet linkIcon(task: Task, marked = false)}
+	{#if !marked && waiting(task.name)}
 		<JobMark state="starting" />
 	{:else}
+		{@const readyColour = task.command || task.needs.length ? 'text-running' : 'text-accent'}
 		<span
-			class={['icon-[lucide--external-link] size-3.5', ready(name) ? 'text-accent' : 'text-muted']}
+			class={[
+				'icon-[lucide--external-link] size-3.5',
+				ready(task.name) ? readyColour : 'text-muted'
+			]}
 		></span>
 	{/if}
 {/snippet}
@@ -174,7 +178,7 @@
 			></button>
 			<!-- what is not running is quiet until one points at it, when it says the row runs it -->
 			<span class="pointer-events-none grid size-6 shrink-0 place-items-center text-muted">
-				{#if !task.command}{@render linkIcon(task.name)}
+				{#if !task.command}{@render linkIcon(task)}
 				{:else if !live(state)}
 					<span class="grid group-hover/task:hidden group-has-focus-visible/task:hidden">
 						<JobMark {state} />
@@ -195,7 +199,7 @@
 					onclick={() => run(task.name)}
 					class="relative grid size-6 shrink-0 place-items-center rounded-control hover:bg-hover"
 				>
-					{@render linkIcon(task.name, true)}
+					{@render linkIcon(task, true)}
 				</button>
 			{/if}
 			<!-- what can be done with it (its output, running or from the last run; stopping it) -->

@@ -43,7 +43,7 @@
  * (`pnpm --filter @geordi/web storybook`) shows all of it.
  *
  * Palette: violet-tinted neutrals with one vivid gold accent (Geordi's visor), used for
- * primary actions and things that are live. Running checks keep this gold in every palette.
+ * primary actions and things that are live. Running checks and tasks keep this gold in every palette.
  * Dark mode is a mid-tone, not near-black:
  * easy on the eyes, with clearly lifted surfaces.
  */
