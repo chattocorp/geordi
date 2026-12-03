@@ -192,6 +192,10 @@
 				// showing a repository alone is only seen in the sidebar
 				if (repo && !sidebar.current.open) toggleSidebar();
 			},
+			zoomWorkspace: (id) => {
+				zoom.current = id;
+				if (!sidebar.current.open) toggleSidebar();
+			},
 			setTheme: (next) => (theme.current = next)
 		})
 	);
@@ -228,6 +232,7 @@
 <svelte:window
 	onsubmitcapture={() => ask()}
 	onkeydown={(event) => {
+		if (event.defaultPrevented) return;
 		if (!pressed(event, 'commands')) return void runShortcut(event, commandList);
 		event.preventDefault();
 		if (!event.repeat) commands = !commands;

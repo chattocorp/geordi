@@ -97,6 +97,14 @@ it('gives the focus shortcut to the repository on screen, or to showing all agai
 	expect(focusing({ viewed: null })).toBeUndefined();
 });
 
+it('zooms into the worktree on screen with the period shortcut', () => {
+	const zoomWorkspace = vi.fn();
+	const commands = globalCommands(everywhere({ viewed: 'new', zoomWorkspace }));
+	expect(runShortcut(key('Period', { key: '.' }), commands)).toBe(true);
+	expect(zoomWorkspace).toHaveBeenCalledExactlyOnceWith('new');
+	expect(runShortcut(key('Period', { key: '.' }), globalCommands(everywhere()))).toBe(false);
+});
+
 it('lists the repositories with workspaces by name, saying which is shown alone', () => {
 	const repos = (at: Partial<Everywhere>) =>
 		globalCommands(everywhere(at))

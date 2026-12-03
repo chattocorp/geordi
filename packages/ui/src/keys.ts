@@ -89,6 +89,7 @@ export const shortcuts = {
 		label: 'Move this workspace under another item of the outline',
 		group: 'Workspace'
 	},
+	zoomWorkspace: { code: 'Period', key: '.', label: 'Zoom into this worktree', group: 'Workspace' },
 	model: { code: 'KeyL', shift: true, label: 'Choose the model', group: 'Workspace' },
 	effort: { code: 'KeyE', shift: true, label: 'Choose the effort', group: 'Workspace' },
 	branch: {
