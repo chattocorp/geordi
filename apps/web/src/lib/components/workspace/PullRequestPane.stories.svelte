@@ -139,6 +139,44 @@
 </Story>
 
 <Story
+	name="Running checks in Graphite"
+	globals={{ theme: 'dark' }}
+	beforeEach={resetChecksPreference}
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		const bar = canvas.getByRole('img', { name: '1 running, 1 passed' });
+		const ring = canvas.getByRole('img', { name: 'Checks: 1 running, 1 passed' });
+		await userEvent.click(canvas.getByRole('button', { name: /^Checks 2/ }));
+		const icon = canvas.getByText('Browser tests').closest('li')!.querySelector('span')!;
+
+		await expect(getComputedStyle(bar.lastElementChild!).backgroundColor).toBe('rgb(247, 183, 51)');
+		await expect(getComputedStyle(ring.querySelector('circle:last-child')!).stroke).toBe(
+			'rgb(247, 183, 51)'
+		);
+		await expect(getComputedStyle(icon).color).toBe('rgb(250, 201, 95)');
+	}}
+>
+	<div data-palette="Graphite" class="inline-block rounded-card bg-frame p-2">
+		{@render pane(
+			withPull({
+				checks: {
+					state: 'pending',
+					total: 2,
+					failed: 0,
+					counts: { passed: 1, failed: 0, pending: 1, skipped: 0 },
+					items: [
+						{ id: 'browser', name: 'Browser tests', state: 'pending', status: 'in_progress' },
+						{ id: 'types', name: 'Type check', state: 'success', status: 'success' }
+					],
+					url: pull.checks!.url
+				},
+				review: null
+			})
+		)}
+	</div>
+</Story>
+
+<Story
 	name="Many running checks"
 	beforeEach={resetChecksPreference}
 	asChild

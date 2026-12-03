@@ -13,5 +13,5 @@
 {#if summary}
 	<Ring label="Checks: {summary.text}{then}" parts={summary.parts} {core} />
 {:else}
-	<Ring label="Checks running{then}" parts={[{ size: 1, tone: 'accent' }]} {core} />
+	<Ring label="Checks running{then}" parts={[{ size: 1, tone: 'running' }]} {core} />
 {/if}

@@ -1,6 +1,6 @@
 import type { CheckCounts, PullRequest } from '@geordi/protocol';
 
-type Tone = 'danger' | 'ok' | 'neutral' | 'accent';
+type Tone = 'danger' | 'ok' | 'neutral' | 'running';
 type Part = { size: number; tone: Tone };
 type Summary = { text: string; parts: Part[] };
 
@@ -9,7 +9,7 @@ export function describeCounts({ failed, passed, skipped, pending }: CheckCounts
 		{ size: failed, tone: 'danger' },
 		{ size: passed, tone: 'ok' },
 		{ size: skipped, tone: 'neutral' },
-		{ size: pending, tone: 'accent' }
+		{ size: pending, tone: 'running' }
 	];
 	const text = [
 		failed && `${failed} failed`,
@@ -39,7 +39,7 @@ export function describeChecks({
 				failed === null || total === null ? 'Failed' : `${failed} of ${total} failed`
 			);
 		case 'pending':
-			return whole('accent', total === null ? 'Running' : `${total} running`);
+			return whole('running', total === null ? 'Running' : `${total} running`);
 		default:
 			return whole('neutral', 'Unknown');
 	}

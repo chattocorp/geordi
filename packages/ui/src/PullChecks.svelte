@@ -11,13 +11,13 @@
 		danger: 'bg-danger',
 		ok: 'bg-ok',
 		neutral: 'bg-line',
-		accent: 'bg-accent bar-running'
+		running: 'bg-running text-running bar-running'
 	};
 	const states = {
 		failure: { label: 'Failed', icon: 'icon-[lucide--circle-x] text-danger', order: 0 },
 		pending: {
 			label: 'Running',
-			icon: 'icon-[lucide--circle-dot] text-accent-ink motion-safe:animate-pulse',
+			icon: 'icon-[lucide--circle-dot] text-running-ink motion-safe:animate-pulse',
 			order: 1
 		},
 		success: { label: 'Passed', icon: 'icon-[lucide--circle-check] text-ok', order: 2 },
