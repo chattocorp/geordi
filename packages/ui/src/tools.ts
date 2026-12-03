@@ -189,6 +189,7 @@ export function titleOf(
 	if (!tool.title) {
 		// Claude's input came later than its first update, which was all we kept: `{}`
 		const summary = tool.input === '{}' ? '' : toolSummary(tool.input, cwd);
+		if (summary && kindOf(tool) === 'execute') return [{ text: summary, code: true }];
 		return [
 			{ text: summary ? `${tool.name} ` : tool.name, code: false },
 			...(summary ? [{ text: summary, code: true }] : [])

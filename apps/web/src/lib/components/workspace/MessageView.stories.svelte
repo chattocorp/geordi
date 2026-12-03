@@ -437,7 +437,7 @@
 		await expect(summary.getBoundingClientRect().left).toBe(after.getBoundingClientRect().left);
 	}}
 >
-	<div class="flex h-48 max-w-xl flex-col sheet overflow-hidden">
+	<div class="flex h-96 max-w-xl flex-col sheet overflow-hidden">
 		<MessageView
 			agent="codex"
 			blocks={[

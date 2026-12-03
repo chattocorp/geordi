@@ -341,18 +341,14 @@
 		await expect(webSummary).toHaveAccessibleName('Tool calls Browsing the web');
 		await expect(singleSummary).toHaveAccessibleName('Tool calls Ran a command');
 		await expect(summary.querySelector('[role="img"]')).toBeNull();
-		const collapsedLeft = within(liveSummary)
-			.getByText('Running a command')
-			.getBoundingClientRect().left;
+		const chevron = liveSummary.querySelector<HTMLElement>(':scope > span:last-child')!;
+		const position = [chevron.offsetLeft, chevron.offsetTop];
 		await userEvent.click(liveSummary);
 		const group = liveSummary.closest('details')!;
-		await expect(liveSummary).toHaveAccessibleName('Collapse tool calls');
-		const list = liveSummary.nextElementSibling!;
-		await expect(list.getBoundingClientRect().left).toBe(collapsedLeft);
-		await expect(liveSummary.getBoundingClientRect().left).toBeGreaterThanOrEqual(collapsedLeft);
-		const style = getComputedStyle(list);
-		await expect(style.backgroundColor).toBe('rgba(0, 0, 0, 0)');
-		await expect(style.boxShadow).toBe('none');
+		await expect(liveSummary).toHaveAccessibleName('Tool calls Running a command running');
+		await expect(liveSummary.lastElementChild).toBe(chevron);
+		await expect([chevron.offsetLeft, chevron.offsetTop]).toEqual(position);
+		await expect(within(group).getByRole('list')).toBeVisible();
 		const command = within(group).getByText('pnpm build');
 		await expect(command).toBeVisible();
 		await expect(command.closest('summary')!.querySelector('[data-live]')).toBeVisible();

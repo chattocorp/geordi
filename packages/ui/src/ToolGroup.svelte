@@ -45,15 +45,11 @@
 <!-- first in a reply, its row is centred on the avatar beside it -->
 <Disclosure
 	bind:open
-	class="relative py-1 first:pt-0"
-	summaryClass={open
-		? 'absolute left-1 z-1 mt-1.5 size-7 text-muted hover:bg-hover hover:text-ink [&>span]:mx-auto'
-		: '-ms-2 min-h-7 px-2 text-sm text-muted hover:bg-hover hover:text-ink'}
+	class="relative -ms-2 py-1 first:pt-0"
+	summaryClass="min-h-7 px-2 text-sm text-muted hover:bg-hover hover:text-ink"
 >
 	{#snippet heading()}
-		{#if open}
-			<span class="sr-only">Collapse tool calls</span>
-		{:else if latest}
+		{#if latest}
 			{@const status = working && (latest.isError ? 'failed' : activityOf(latest))}
 			<span class="sr-only">Tool calls</span>
 			{#if working || tools.length === 1}
@@ -75,9 +71,9 @@
 		{/if}
 	{/snippet}
 
-	<div class="pl-7">
+	<ul class="mt-1 rounded-card bg-sidebar p-1">
 		{#each tools as tool (tool.id)}
-			<div
+			<li
 				{@attach reveal?.id === tool.id
 					? (node) => {
 							const details = node.closest('details');
@@ -91,8 +87,7 @@
 					: undefined}
 			>
 				<ToolCall {...tool} {workspace} {PatchView} {cwd} running={!!activityOf(tool)} />
-			</div>
+			</li>
 		{/each}
-	</div>
+	</ul>
 </Disclosure>
-{#if open && cursor}{@render cursor()}{/if}

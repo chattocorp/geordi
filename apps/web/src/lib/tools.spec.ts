@@ -82,6 +82,7 @@ describe('titleOf', () => {
 			code('a.ts')
 		]);
 		expect(titleOf({ name: 'Bash', input: '{}' })).toEqual([words('Bash')]);
+		expect(titleOf({ name: 'shell', input: 'git status' })).toEqual([code('git status')]);
 	});
 
 	it('sets the files a title names in mono, relative to the worktree', () => {
