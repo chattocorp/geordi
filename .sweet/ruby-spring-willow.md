@@ -2,4 +2,4 @@
 type: feature
 ---
 
-The sidebar now shows your workspaces by repository. Workspaces previously filed in folders are available in the repository groups, and delegated workspaces stay with their supervisors.
+The sidebar lists your repositories by name. Within each group, new workspaces appear first among their siblings. Delegated workspaces appear under their supervisors, including when they work in another repository.

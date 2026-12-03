@@ -1,7 +1,7 @@
 ---
 data:
   priority: normal
-  status: in_progress
+  status: canceled
   tags:
     - sidebar
   type: feature
@@ -33,3 +33,7 @@ Implement FDR-016 (`docs/fdr/FDR-016-workspace-outline.md`): the sidebar becomes
 
 - Outliner keys (Tab / Shift-Tab, Alt-arrows).
 - Whether moving ends an external MCP client's supervision.
+
+## Outcome
+
+Canceled because Geordi retired the sidebar outliner (FDR-019). ADR-019 describes how existing workspace supervision is preserved.
