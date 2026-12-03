@@ -24,6 +24,26 @@ describe('instructionsFor', () => {
 		expect(text).not.toContain('reports to the agent');
 	});
 
+	it('requires a Geordi subworkspace for a pull request in another known repository', () => {
+		const text = instructionsFor(own);
+		expect(text).toContain('look it up with `list_repositories`');
+		expect(text).toContain('must use a Geordi subworkspace in that repository from the start');
+		expect(text).toContain('`start_agent`, passing the target repository ID as `repository`');
+		expect(text).toContain('setting `worktree` to `own`');
+		expect(text).toContain('open the pull request from its workspace branch');
+		expect(text).toContain('Link to the subworkspace in your reply');
+	});
+
+	it('routes a blocked cross-repository handoff to the supervisor or the person', () => {
+		const blocked = { ...own, mayDelegate: false };
+		expect(instructionsFor(blocked)).toContain(
+			'ask the person you work for to arrange a workspace in the target repository'
+		);
+		expect(instructionsFor({ ...blocked, parent: { title: 'x' } })).toContain(
+			'ask your supervisor to arrange a workspace in the target repository'
+		);
+	});
+
 	it('tells an agent that an agent started who it works for', () => {
 		const text = instructionsFor({ ...own, parent: { title: 'Speed up the tests' } });
 		expect(text).toContain('reports to the agent of another workspace ("Speed up the tests")');

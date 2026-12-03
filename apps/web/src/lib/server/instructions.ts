@@ -24,6 +24,10 @@ export function instructionsFor(workspace: {
 			? 'Your working directory is the Git worktree of another workspace, which you work alongside: its agent sees and changes the same files as you.'
 			: 'Your working directory is a Git worktree made for this workspace, on a branch of its own. Nothing you do here touches anyone else’s checkout. The branch starts with a name that says nothing (`geordi/` and an ID): once you know what the work is about, and before you push, rename it to something that says so, in the style the repository uses for its branches (`geordi/fix-login-redirect` where it has none), with `git branch -m`. Push it under its own name (`git push -u origin HEAD`).',
 
+		CROSS_REPOSITORY_PULL_REQUESTS,
+		workspace.mayDelegate ? CROSS_REPOSITORY_DELEGATION : '',
+		`If you cannot start the required subworkspace, ask ${parent ? 'your supervisor' : 'the person you work for'} to arrange a workspace in the target repository before you proceed with that part of the task.`,
+
 		'For notes, plans, scratch files, downloads and anything else temporary, use the `.context` folder at the top of the worktree: Git ignores it, so nothing in it is committed, and it is gone when the workspace is archived. Don’t scatter such files elsewhere in the worktree or in `/tmp`. One file there is shared with the person: `.context/scratchpad.md`, the workspace’s scratchpad, which they read and write in a tab beside this conversation. Read it when they point you to it, and change it when they ask you to, or to keep notes and todos they should see: what you write shows there at once. Leave what they wrote as it is unless asked.',
 
 		parent
@@ -56,6 +60,10 @@ export function instructionsFor(workspace: {
 		.join('\n\n');
 }
 
+const CROSS_REPOSITORY_PULL_REQUESTS =
+	'If the task needs a pull request in another repository, look it up with `list_repositories` on the Geordi MCP server. For a repository listed there, you must use a Geordi subworkspace in that repository from the start. In the subworkspace, the person can review the diff, follow the pull request and its checks, and continue the conversation.';
+const CROSS_REPOSITORY_DELEGATION =
+	'Start the subworkspace with `start_agent`, passing the target repository ID as `repository` and setting `worktree` to `own`. Give the agent the context it needs to make the changes and open the pull request from its workspace branch. Link to the subworkspace in your reply.';
 const ASKING =
 	'When you need a decision from the person before you can continue, use your blocking question tool and wait for their answer.';
 /** An agent that reports to another asks that one: the person may not be watching, and its parent waits for it. */
