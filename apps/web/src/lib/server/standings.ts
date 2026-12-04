@@ -112,10 +112,15 @@ export function createStandings(options: {
 	/** Asks a daemon about a worktree's files and branch. Never rejects: it says why it could not. */
 	loadLocal: (worktreeId: string) => Promise<Local>;
 	/**
-	 * Asks a daemon how a worktree's branch stands upstream. Rejects if there is no telling.
-	 * `fresh`: as of now, not from what was learnt a moment ago.
+	 * Asks how a worktree's branch stands upstream, with the pull requests of the other
+	 * `branches` it has been on (FDR-022). Rejects if there is no telling. `fresh`: as of
+	 * now, not from what was learnt a moment ago.
 	 */
-	loadUpstream: (worktreeId: string, fresh: boolean) => Promise<Upstream | null>;
+	loadUpstream: (
+		worktreeId: string,
+		fresh: boolean,
+		branches: string[]
+	) => Promise<Upstream | null>;
 	/** Whether an agent is at work in a worktree. */
 	busy?: (worktreeId: string) => boolean;
 	/** Whether someone has a worktree open: a daemon then reports every change of its files. */
@@ -212,7 +217,16 @@ export function createStandings(options: {
 			} else if (before.unpushed !== changes.unpushed)
 				// pushed: the daemon knows what that means for the pull request
 				void lookUpstream(worktreeId, { again: true });
-		}
+			else if (String(before.branches) !== String(changes.branches))
+				// another branch it has been on: its pull request is one of the workspace's (FDR-022)
+				void lookUpstream(worktreeId, { again: true });
+		} else if (
+			!previous &&
+			changes?.branches?.length &&
+			(looks.has(worktreeId) || remotes.has(worktreeId))
+		)
+			// the first look upstream went without them
+			void lookUpstream(worktreeId, { again: true });
 		tell(worktreeId);
 	}
 
@@ -264,7 +278,8 @@ export function createStandings(options: {
 			looks.delete(worktreeId);
 			if (apply()) tell(worktreeId);
 		};
-		const promise = options.loadUpstream(worktreeId, fresh).then(
+		const branches = locals.get(worktreeId)?.changes?.branches ?? [];
+		const promise = options.loadUpstream(worktreeId, fresh, branches).then(
 			(upstream) =>
 				settle(() => {
 					const previous = remotes.get(worktreeId);

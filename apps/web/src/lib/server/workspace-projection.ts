@@ -401,11 +401,6 @@ export type Workspace = {
 	/** The branch the worktree started from, if not the repository's checked-out one. */
 	base: string | null;
 	worktree: { path: string; branch: string } | null;
-	/**
-	 * The branches its worktree was on before, the latest last: renamed (and so gone) or
-	 * moved away from, where pull requests may have been left open.
-	 */
-	pastBranches?: string[];
 	/** The agent CLI's session ID, for resuming the conversation. */
 	resumeId: string | null;
 	/** Messages waiting for the agent to finish its turn, in the order they will be sent. */
@@ -668,14 +663,8 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			return;
 		}
 		if (event.type === 'workspace.switched') {
-			const { branch } = event.data;
-			const old = workspace.worktree?.branch;
-			if (workspace.worktree) workspace.worktree = { ...workspace.worktree, branch };
-			if (old && old !== branch)
-				workspace.pastBranches = [
-					...(workspace.pastBranches ?? []).filter((past) => past !== branch && past !== old),
-					old
-				];
+			if (workspace.worktree)
+				workspace.worktree = { ...workspace.worktree, branch: event.data.branch };
 			return;
 		}
 		if (event.type === 'workspace.restored') {

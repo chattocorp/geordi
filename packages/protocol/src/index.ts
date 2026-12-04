@@ -279,6 +279,12 @@ export type Upstream = {
 	/** The page for opening a pull request for the branch, if the forge has one. */
 	createUrl: string | null;
 	pull: PullRequest | null;
+	/**
+	 * The pull requests of the other branches the worktree has been on (`Changes.branches`,
+	 * FDR-022), the newest first, each with the branch it is from. Asked by the forge, not
+	 * the daemon. Absent where there are none.
+	 */
+	others?: (PullRequest & { branch: string })[];
 };
 
 /** Wake often enough to see ten-second deadlines without delaying a whole extra cycle. */

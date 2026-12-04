@@ -31,7 +31,7 @@ import { createRepos } from './repos.ts';
 import { createRepositoryHomes } from './repository-home.ts';
 import { createRepositoryLists } from './repository-lists.ts';
 import {
-	openPullsFrom,
+	branchPulls,
 	repositoryList,
 	repositoryOverview,
 	warmLists,
@@ -41,7 +41,7 @@ import {
 import { createTerminals } from './terminals.ts';
 import { webUrl } from '../url.ts';
 import { createWatchers } from './watchers.ts';
-import { createWorkspaces, type WorkspaceSummary } from './workspaces.ts';
+import { createWorkspaces } from './workspaces.ts';
 
 /** The forge's services, wired together. Everything is created on first use. */
 
@@ -125,6 +125,26 @@ function upstreamOf(ref: WorktreeRef, fresh = false) {
 }
 
 /**
+ * The pull requests of the other branches a worktree has been on (FDR-022), the newest
+ * first. The forge asks for them itself (ADR-018): they are only shown, never acted on, so
+ * nothing ties them to the daemon, which still looks up the pull request of the branch the
+ * worktree is on (with its checks, and what merging it needs).
+ */
+async function othersOf(ref: WorktreeRef, branches: string[], fresh: boolean) {
+	const { url, problem } = await hub().request({ kind: 'origin', repoPath: ref.repoPath });
+	if (problem) throw new Error(problem);
+	if (!url) return [];
+	const pulls = await branchPulls(url, branches, { fresh });
+	return pulls
+		.map((pull) => ({
+			...pull,
+			url: webUrl(pull.url),
+			checks: pull.checks && { ...pull.checks, url: webUrl(pull.checks.url) }
+		}))
+		.sort((a, b) => Number(b.number) - Number(a.number) || b.number.localeCompare(a.number));
+}
+
+/**
  * How every worktree in use stands (see `createStandings`): asked about in the background,
  * the stalest first, for as long as the forge runs.
  */
@@ -149,7 +169,15 @@ export const standings = lazy(() => {
 						return { changes: null, unavailable, missing: unavailable === NO_WORKTREE };
 					}
 				),
-		loadUpstream: async (id, fresh) => upstreamOf(workspaces().ref(id), fresh),
+		loadUpstream: async (id, fresh, branches) => {
+			const ref = workspaces().ref(id);
+			const upstream = await upstreamOf(ref, fresh);
+			if (!upstream || !branches.length) return upstream;
+			const others = (await othersOf(ref, branches, fresh)).filter(
+				(other) => other.number !== upstream.pull?.number
+			);
+			return others.length ? { ...upstream, others } : upstream;
+		},
 		busy: (id) =>
 			workspaces()
 				.sharing(id)
@@ -442,12 +470,7 @@ export async function concernsAboutArchiving(id: string) {
 			};
 		})
 	);
-	const concerns = [
-		...new Set([
-			...previews.flatMap((preview) => preview.concerns),
-			...(await Promise.all(family.map(leftOpen))).flat()
-		])
-	];
+	const concerns = [...new Set(previews.flatMap((preview) => preview.concerns))];
 	if (concerns.length) {
 		const activity = await Promise.all(
 			family
@@ -467,28 +490,6 @@ export async function concernsAboutArchiving(id: string) {
 		discard: previews.some((preview) => preview.discard),
 		stopAgents: previews.some((preview) => preview.stopAgents)
 	};
-}
-
-/**
- * Pull requests still open on branches a workspace's worktree moved away from: the branch
- * it is on now is what its standing says.
- */
-async function leftOpen(workspace: WorkspaceSummary): Promise<string[]> {
-	const current = workspace.worktree?.branch;
-	const past = (workspace.pastBranches ?? []).filter((branch) => branch !== current);
-	if (workspace.worktreeId !== workspace.id || !past.length) return [];
-	try {
-		const { url } = await hub().request({
-			kind: 'origin',
-			repoPath: repos().get(workspace.repoId).path
-		});
-		if (!url) return [];
-		return (await openPullsFrom(url, past)).map(
-			(pull) => `Pull request #${pull.number} (${pull.branch}) remains open.`
-		);
-	} catch (error) {
-		return [`Could not check the pull requests of earlier branches: ${reason(error)}`];
-	}
 }
 
 /** Archives a workspace and the workspaces its agent started; see `createArchiver`. */

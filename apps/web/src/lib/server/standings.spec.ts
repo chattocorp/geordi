@@ -51,8 +51,8 @@ function setup(ids: string[], { busy = [] as string[], open = [] as string[] } =
 			await wait();
 			return answer;
 		},
-		loadUpstream: async (id, fresh) => {
-			state.asked.push(`${id} upstream${fresh ? '!' : ''}`);
+		loadUpstream: async (id, fresh, branches) => {
+			state.asked.push(`${id} upstream${fresh ? '!' : ''}${branches.length ? ` ${branches}` : ''}`);
 			const answer = state.upstream && { checkedAt: state.now, ...state.upstream };
 			const offline = state.offline;
 			await wait();
@@ -99,6 +99,20 @@ describe('standings', () => {
 		expect(new Set(state.told)).toEqual(new Set(['a', 'b', 'c', 'd']));
 		await standings.tick();
 		expect(state.asked).toHaveLength(8); // all known, and fresh
+	});
+
+	it('asks for the pull requests of the other branches a worktree has been on, again when they change', async () => {
+		const { standings, state } = setup(['a']);
+		state.local = { ...state.local, changes: changes({ branches: ['feat/one'] }) };
+		await standings.tick();
+		await settled();
+		// the first look upstream went before local Git said
+		expect(state.asked).toEqual(['a', 'a upstream', 'a upstream feat/one']);
+		state.local = { ...state.local, changes: changes({ branches: ['feat/two', 'feat/one'] }) };
+		standings.changed('a');
+		await settled();
+		await settled();
+		expect(state.asked.slice(3)).toEqual(['a', 'a upstream feat/two,feat/one']);
 	});
 
 	it('shows local changes whatever the forge does, and says when it cannot be asked', async () => {
