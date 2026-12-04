@@ -339,6 +339,8 @@ export type WorkspaceStanding = {
 	icon: string;
 	/** While checks run: how many of them stand how, where the forge says. */
 	checks?: CheckCounts;
+	/** A workspace with several pull requests: how many of them have merged. */
+	merged?: { done: number; of: number };
 	/** While checks run: the pull request merges by itself once they pass. */
 	autoMerge?: boolean;
 	/** The sidebar animation for this standing. */
