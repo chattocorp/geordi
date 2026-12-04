@@ -29,6 +29,11 @@ export function instructionsFor(workspace: {
 				? ONE_BRANCH + ' ' + STACKING
 				: ONE_BRANCH,
 
+		'Review a workspace’s code in that workspace’s Git worktree. Always use the existing worktree, even when all changes are committed. This keeps the review with the work and gives the reviewer access to uncommitted changes.',
+		workspace.mayDelegate
+			? 'If you delegate a code review, start the reviewer in a conversation tab inside the workspace under review. Use `start_agent` with `worktree: "shared"` to review your own workspace, or pass the workspace ID as `workspace` to review a workspace you supervise.'
+			: '',
+
 		CROSS_REPOSITORY_PULL_REQUESTS,
 		workspace.mayDelegate ? CROSS_REPOSITORY_DELEGATION : '',
 		`If you cannot start the required subworkspace, ask ${parent ? 'your supervisor' : 'the person you work for'} to arrange a workspace in the target repository before you proceed with that part of the task.`,
@@ -50,7 +55,7 @@ export function instructionsFor(workspace: {
 		LINKS,
 
 		workspace.mayDelegate
-			? `To hand work to another agent (a task that can run alongside yours, or a look by fresh eyes), use the tools of the \`geordi\` MCP server: \`start_agent\`, then \`wait_for_agent\`. An agent started that way is a workspace of its own, which the person can see, write to and stop. When it ends a turn you were not waiting for, Geordi tells you in a message with its reply, so you can end your turn instead of waiting. ${REPORTS} Prefer it to your own built-in subagents for anything more than a quick lookup. ${CHOOSING_MODEL} ${CHILD_QUESTIONS}`
+			? `To hand work to another agent, use the tools of the \`geordi\` MCP server: \`start_agent\`, then \`wait_for_agent\`. The agent has its own conversation, which the person can see, write to and stop. When it ends a turn you were not waiting for, Geordi tells you in a message with its reply, so you can end your turn instead of waiting. ${REPORTS} Prefer it to your own built-in subagents for anything more than a quick lookup. ${CHOOSING_MODEL} ${CHILD_QUESTIONS}`
 			: 'You cannot start further agents from here.',
 		// one that was started with a name has it from whoever knows what it is for
 		workspace.manuallyNamed || (parent && workspace.named)
