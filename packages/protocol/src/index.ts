@@ -173,6 +173,12 @@ export type Changes = {
 	/** Known commits in the base branch that this workspace does not contain. */
 	incoming?: { branch: string; commits: number } | null;
 	/**
+	 * The other branches the worktree has been on (FDR-022), the most recent first, by the
+	 * name they go by upstream: its agent may have opened pull requests from them. Never the
+	 * repository's main branch or the workspace's base. Absent where there are none.
+	 */
+	branches?: string[];
+	/**
 	 * The host of the `origin` remote, where it is on a forge Geordi has no provider for (a
 	 * self-hosted Gitea without `FORGES_*` variables, say): no pull requests from here.
 	 */

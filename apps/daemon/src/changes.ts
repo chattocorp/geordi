@@ -10,8 +10,9 @@ import {
 } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, sep } from 'node:path';
+import { basename, isAbsolute, join, sep } from 'node:path';
 import {
+	BRANCH_NAME,
 	MAX_IMAGE_BYTES,
 	pictureTypeOf,
 	soundTypeOf,
@@ -351,6 +352,91 @@ async function incoming(worktree: Worktree, origin: Origin): Promise<Changes['in
 	}
 }
 
+/** How many earlier branches are reported: more than a workspace makes pull requests from. */
+const MAX_BRANCHES = 20;
+
+/**
+ * The other branches a worktree has been on (FDR-022), the most recent first, by the name
+ * they go by upstream: where its agent may have opened pull requests before moving on.
+ * Read from the worktree's HEAD reflog, which Git keeps in the repository's own .git
+ * (`worktrees/<name>/HEAD`), through `gitIn`. A branch renamed counts by its new name. Not
+ * the repository's main branch, nor the workspace's base: being on those is not work of its own.
+ */
+export async function visitedBranches(worktree: Worktree, origin: Origin): Promise<string[]> {
+	let moves: string[];
+	try {
+		const log = await gitIn(
+			worktree,
+			'reflog',
+			'show',
+			'--format=%gs',
+			`worktrees/${basename(worktree.adminDir)}/HEAD`,
+			'--'
+		);
+		moves = log.trim().split('\n').reverse();
+	} catch {
+		return [];
+	}
+	/** By name, the latest visit last. */
+	const seen: string[] = [];
+	// a checkout of anything but a branch (`origin/main`, a tag, a commit) detaches HEAD
+	const notBranches = new Set(
+		(
+			await git(origin.repoPath, [
+				'for-each-ref',
+				'--format=%(refname:lstrip=2)',
+				'refs/remotes/',
+				'refs/tags/'
+			])
+		).split('\n')
+	);
+	const visit = (name: string | undefined) => {
+		if (!name || !BRANCH_NAME.test(name) || /^[0-9a-f]{4,64}$/.test(name) || notBranches.has(name))
+			return;
+		const at = seen.indexOf(name);
+		if (at >= 0) seen.splice(at, 1);
+		seen.push(name);
+	};
+	for (const move of moves) {
+		const checkout = /^checkout: moving from (\S+) to (\S+)$/.exec(move);
+		if (checkout) {
+			visit(checkout[1]);
+			visit(checkout[2]);
+			continue;
+		}
+		const renamed = /^Branch: renamed refs\/heads\/(\S+) to refs\/heads\/(\S+)$/.exec(move);
+		if (renamed) {
+			const at = seen.indexOf(renamed[1]);
+			if (at >= 0) seen.splice(at, 1);
+			visit(renamed[2]);
+			continue;
+		}
+		visit(/^rebase.*: returning to refs\/heads\/(\S+)$/.exec(move)?.[1]);
+	}
+	const current = branchOf(worktree);
+	const main = await mainBranchOf(origin.repoPath);
+	const base = origin.base
+		?.replace(/^(refs\/remotes\/)?origin\//, '')
+		.replace(/^refs\/heads\//, '');
+	const others = seen
+		.filter((name) => name !== current && name !== main && name !== base)
+		.reverse()
+		.slice(0, MAX_BRANCHES);
+	const named = await Promise.all(others.map((name) => upstreamBranchOf(origin.repoPath, name)));
+	return [...new Set(named)];
+}
+
+/** The repository's main branch by name: its upstream's, else what its checkout is on. */
+async function mainBranchOf(repoPath: string): Promise<string | null> {
+	const start = await startOf(repoPath);
+	if (start !== 'HEAD') return start.replace(/^refs\/remotes\/origin\//, '');
+	try {
+		return (await git(repoPath, ['symbolic-ref', '--quiet', '--short', 'HEAD'])).trim() || null;
+	} catch {
+		return null;
+	}
+}
+
 /** The workspace's changes, and how far they have got: committed? pushed? */
 const loading = new Map<string, Promise<Changes>>();
 
@@ -391,9 +477,10 @@ async function readStatus(worktree: Worktree, origin: Origin): Promise<Changes> 
 		filesSince(worktree, fork, others),
 		gitIn(worktree, 'rev-parse', head)
 	]);
-	const [isLanded, behind] = await Promise.all([
+	const [isLanded, behind, branches] = await Promise.all([
 		landed(worktree, origin, head),
-		incoming(worktree, origin)
+		incoming(worktree, origin),
+		visitedBranches(worktree, origin)
 	]);
 
 	return {
@@ -404,7 +491,8 @@ async function readStatus(worktree: Worktree, origin: Origin): Promise<Changes> 
 		uncommitted: new Set([...modified, ...others]).size,
 		unpushed,
 		landed: isLanded,
-		incoming: behind
+		incoming: behind,
+		...(branches.length > 0 && { branches })
 	};
 }
 
