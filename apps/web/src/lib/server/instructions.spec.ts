@@ -24,6 +24,17 @@ describe('instructionsFor', () => {
 		expect(text).not.toContain('reports to the agent');
 	});
 
+	it('keeps code reviews, including delegated reviews, in the worktree under review', () => {
+		const text = instructionsFor(own);
+		expect(text).toContain('Always use the existing worktree, even when all changes are committed');
+		expect(text).toContain('a conversation tab inside the workspace under review');
+		expect(text).toContain('`start_agent` with `worktree: "shared"`');
+		expect(text).toContain('pass the workspace ID as `workspace`');
+		expect(instructionsFor({ ...own, mayDelegate: false })).toContain(
+			'Review a workspace’s code in that workspace’s Git worktree'
+		);
+	});
+
 	it('requires a Geordi subworkspace for a pull request in another known repository', () => {
 		const text = instructionsFor(own);
 		expect(text).toContain('look it up with `list_repositories`');

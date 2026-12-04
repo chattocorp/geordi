@@ -148,7 +148,7 @@ function startCatalogInput(kind: CallerKind) {
 
 const startLocation = {
 	repository:
-		'The default, worktree "own", creates a new branch from the repository’s base, or from base if you pass one (your own branch, to build on what you committed; then merge its branch to bring the work back). Use "shared" to work in your directory, including uncommitted files. To work in another repository, pass its ID from list_repositories and use "own". Pass workspace instead to start a reviewer in your own worktree or in that of an agent you started directly or indirectly. This shares its files and branch regardless of worktree mode.',
+		'For code review, always start the reviewer in the existing worktree so they see the current files, including uncommitted changes. Set worktree to "shared" for your own worktree, or pass the target workspace ID as workspace for a workspace you started directly or indirectly. The workspace argument shares the target’s files and branch regardless of worktree mode. For separate implementation work, the default worktree "own" creates a new branch from the repository’s base, or from base if you pass one (your own branch, to build on what you committed; then merge its branch to bring the work back). To work in another repository, pass its ID from list_repositories and use "own".',
 	external:
 		'Supply repository from list_repositories. The agent gets a new worktree and branch from the repository base, or from base if you pass one.'
 };
