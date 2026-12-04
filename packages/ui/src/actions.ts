@@ -227,7 +227,12 @@ function nextActions(state: State): WorkspaceAction[] {
 	// more to do in it. Then it carries on, on a fresh branch. Work begun since (an agent
 	// may start a turn unasked) has only that way to go: it comes along.
 	if (pull.state === 'merged' || pull.state === 'closed') {
-		return uncommitted ? [CARRY_ON] : [{ ...CARRY_ON, aside: true }, archive];
+		if (uncommitted) return [CARRY_ON];
+		// A pull request of another of its branches is still open (FDR-022): not done with.
+		// Archive is not put forward; its dialog still says what is open, for whoever asks.
+		if (upstream.others?.some((other) => other.state === 'open'))
+			return [{ ...CARRY_ON, aside: true }];
+		return [{ ...CARRY_ON, aside: true }, archive];
 	}
 
 	const number = `pull request #${pull.number}`;

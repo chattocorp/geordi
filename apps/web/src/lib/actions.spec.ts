@@ -218,9 +218,17 @@ describe('actionsFor', () => {
 			other('41', 'merged')
 		);
 		expect(standingOf(failing)).toMatchObject({ label: 'Checks failing' });
-		// merged here, but one is still open elsewhere: not done
+		// merged here, but one is still open elsewhere: not done, so Archive is not put forward
 		const left = stack({ state: 'merged' }, other('41', 'open'));
 		expect(standingOf(left)).toMatchObject({ label: '1 of 2 merged', merged: { done: 1, of: 2 } });
+		expect(actionsFor(left)).toMatchObject([{ id: 'continue', aside: true }]);
+		// the others merged or closed: done with, as with one
+		const done = stack({ state: 'merged' }, other('41', 'merged'), other('40', 'closed'));
+		expect(ids(done)).toEqual(['continue', 'archive']);
+		// new work on it: carry on, whatever is open elsewhere
+		expect(ids({ ...left, changes: { ...clean, files: [file], uncommitted: 1 } })).toEqual([
+			'continue'
+		]);
 		// a closed one was given up: it doesn't count
 		const given = stack({}, other('41', 'closed'), other('40', 'merged'));
 		expect(standingOf(given)).toMatchObject({ label: '1 of 2 merged' });
