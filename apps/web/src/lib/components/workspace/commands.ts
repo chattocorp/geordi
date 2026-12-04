@@ -1,5 +1,6 @@
 import type { Command } from '#lib/commands.ts';
 import type { WorkspaceAction } from '@geordi/ui/actions';
+import { snoozeDeadline, snoozeOptions, type SnoozedUntil } from '#lib/snooze.ts';
 
 type Named = { name: string; label: string };
 
@@ -26,6 +27,8 @@ export type WorkspaceSource = {
 	actions: WorkspaceAction[];
 	/** Whether it is locked against archiving (FDR-015); `null` where it can't be (un)locked. */
 	locked: boolean | null;
+	/** Whether it is snoozed; `null` where it can't be snoozed. */
+	snoozed: boolean | null;
 
 	show(tab: string): void;
 	newConversation(): void;
@@ -41,6 +44,7 @@ export type WorkspaceSource = {
 	openDiff(path: string): void;
 	act(action: WorkspaceAction): void;
 	lock(locked: boolean): void;
+	snooze(until: SnoozedUntil): void;
 };
 
 /** What can be done in a workspace: its command palette, and its shortcuts. */
@@ -178,5 +182,25 @@ export function workspaceCommands(at: WorkspaceSource): Command[] {
 			icon: at.locked ? 'icon-[lucide--lock-open]' : 'icon-[lucide--lock]',
 			run: () => at.lock(!at.locked)
 		});
+	if (at.snoozed !== null) {
+		add(
+			'Workspace',
+			...snoozeOptions.map(({ id, label }) => ({
+				id: `snooze:${id}`,
+				label: `Snooze ${label.charAt(0).toLowerCase()}${label.slice(1)}`,
+				keywords: 'sleep hide later',
+				icon: 'icon-[lucide--moon]',
+				run: () => at.snooze(snoozeDeadline(id))
+			}))
+		);
+		if (at.snoozed)
+			add('Workspace', {
+				id: 'unsnooze',
+				label: 'Unsnooze',
+				keywords: 'wake',
+				icon: 'icon-[lucide--sun]',
+				run: () => at.snooze(null)
+			});
+	}
 	return commands;
 }

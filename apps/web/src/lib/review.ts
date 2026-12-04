@@ -2,7 +2,7 @@ import type { FileDiffMetadata } from '@pierre/diffs';
 import * as v from 'valibot';
 
 /**
- * Comments on a workspace's changes (FDR-022): written on lines of a diff, kept as a draft,
+ * Comments on a workspace's changes (FDR-023): written on lines of a diff, kept as a draft,
  * and sent to the agent as one message.
  */
 

@@ -277,7 +277,12 @@ function invalidate(id: string) {
 	looking.delete(lookingKey(id, true));
 }
 
-type Request = { repoPath: string; worktreeId: string; fresh?: boolean; includeChecks?: boolean };
+type Request = {
+	repoPath: string;
+	worktreeId: string;
+	fresh?: boolean;
+	includeChecks?: boolean;
+};
 
 /**
  * How the workspace's branch stands upstream. `null` if the repository has no `origin`

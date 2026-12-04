@@ -39,13 +39,32 @@ describe('archiveConcerns', () => {
 		expect(archiveConcerns({ changes: null, upstream: null })).toEqual([]);
 	});
 
+	it('names every pull request still open on the other branches the worktree has been on', () => {
+		const pushed = { files: [file], uncommitted: 0, unpushed: 0 };
+		const other = (number: string, state: 'open' | 'merged') => ({
+			...upstream({ number, state, title: `Part ${number}` }).pull!,
+			branch: `feat/${number}`
+		});
+		const stack = {
+			...upstream({ state: 'merged' }),
+			others: [other('6', 'open'), other('5', 'merged'), other('4', 'open')]
+		};
+		const open = [
+			'Pull request #6, “Part 6”, is still open.',
+			'Pull request #4, “Part 4”, is still open.'
+		];
+		expect(archiveConcerns({ changes: pushed, upstream: stack })).toEqual(open);
+		expect(archiveConcerns({ changes: null, upstream: stack })).toEqual(open);
+	});
+
 	it('checks pull requests and commits even with no file changes', () => {
 		const clean = { files: [], uncommitted: 0, unpushed: 0 };
-		for (const state of ['open', 'closed'] as const) {
-			expect(archiveConcerns({ changes: clean, upstream: upstream({ state }) })).toEqual([
-				'Pull requests remain unmerged.'
-			]);
-		}
+		expect(archiveConcerns({ changes: clean, upstream: upstream({}) })).toEqual([
+			'Pull request #7, “A change”, is still open.'
+		]);
+		expect(archiveConcerns({ changes: clean, upstream: upstream({ state: 'closed' }) })).toEqual([
+			'Pull request #7, “A change”, was closed without merging.'
+		]);
 		expect(archiveConcerns({ changes: { ...clean, unmerged: true } })).toEqual([
 			'Branches contain unmerged commits.'
 		]);
@@ -72,14 +91,14 @@ describe('archiveConcerns', () => {
 		});
 		expect(some).toEqual([
 			'Unpushed commits will stay on local branches.',
-			'Pull requests remain unmerged.'
+			'Pull request #7, “A change”, is still open.'
 		]);
 	});
 
 	it('says what has not landed: an open pull request, or none at all', () => {
 		const pushed = { files: [file], uncommitted: 0, unpushed: 0 };
 		expect(archiveConcerns({ changes: pushed, upstream: upstream({}) })).toEqual([
-			'Pull requests remain unmerged.'
+			'Pull request #7, “A change”, is still open.'
 		]);
 		expect(archiveConcerns({ changes: pushed, upstream: upstream(null) })).toEqual([
 			'Branches contain unmerged commits.'

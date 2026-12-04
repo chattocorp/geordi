@@ -115,6 +115,16 @@ export type WorkspacesEvent =
 	 */
 	| { type: 'workspace.switched'; stream: WorkspaceStream; data: { id: string; branch: string } }
 	/**
+	 * Retired: the worktree left a branch whose work was still open upstream, and its agents
+	 * were to be told. Geordi follows an agent onto other branches now (FDR-022); kept so that
+	 * the events replay, and ignored.
+	 */
+	| {
+			type: 'workspace.left';
+			stream: WorkspaceStream;
+			data: { id: string; from: string; to: string; pull?: string };
+	  }
+	/**
 	 * The worktree's work is to be measured against another branch from now on (FDR-001):
 	 * `base`, or where work in the repository starts where that is absent. Its branch stays
 	 * where it is. On the stream of the workspace whose worktree it is.
@@ -641,6 +651,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			});
 			return;
 		}
+		if (event.type === 'workspace.left') return;
 		if (event.type === 'workspace.switched') {
 			if (workspace.worktree)
 				workspace.worktree = { ...workspace.worktree, branch: event.data.branch };

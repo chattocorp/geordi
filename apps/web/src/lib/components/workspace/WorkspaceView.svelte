@@ -11,13 +11,14 @@
 <script lang="ts">
 	import TokenUsage from '#lib/components/TokenUsage.svelte';
 	import { restoreDiff, type Area, type Arrangement } from './diff-tabs.ts';
-	import { archiveAndNavigate } from './afar.svelte.ts';
+	import { archiveAndNavigate, snoozeAndNavigate } from './afar.svelte.ts';
 	import { goto, invalidateAll, pushState, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
 	import {
 		actionsFor,
+		pullsOf,
 		PUBLISHING,
 		standingOf,
 		type WorkspaceAction,
@@ -61,7 +62,7 @@
 	import RunTab from '@geordi/ui/RunTab.svelte';
 	import { setChangedFiles } from '#lib/changedFiles.ts';
 	import { follow } from '#lib/live.svelte.ts';
-	import { getRibbonPosition } from '#lib/components/settings.svelte.ts';
+	import { getRibbonPosition, getShowSnoozed } from '#lib/components/settings.svelte.ts';
 	import { persisted } from '@geordi/ui/persisted';
 	import type { Navigation, WorkspaceLive } from '#lib/server/views.ts';
 	import { problemOf } from '#lib/problem.ts';
@@ -103,6 +104,7 @@
 	import { archive as archiveWorkspace, archiveProblems, beingArchived } from './archive.svelte.ts';
 	import PullRequestTab from '@geordi/ui/PullRequestTab.svelte';
 	import Markdown from '#lib/components/Markdown.svelte';
+	import PullRequestList, { type BranchPull } from '@geordi/ui/PullRequestList.svelte';
 	import PullRequestPane from '@geordi/ui/PullRequestPane.svelte';
 	import Changes from '@geordi/ui/Changes.svelte';
 	import CombinedDiffFile from './CombinedDiffFile.svelte';
@@ -152,9 +154,28 @@
 		if (!git?.checking) lastChecked = git;
 	});
 	const checked = $derived(git?.checking ? lastChecked : git);
+	// Every pull request of the workspace (FDR-022): its branch's, and those of the other
+	// branches its worktree has been on, the newest first. One of them is shown at a time.
+	const pulls = $derived.by((): BranchPull[] => {
+		const upstream = checked?.upstream;
+		if (!upstream) return [];
+		const own = upstream.pull && { ...upstream.pull, branch: upstream.branch };
+		return pullsOf(upstream).map((pull) =>
+			own && pull.number === own.number ? own : (pull as BranchPull)
+		);
+	});
 	const pull = $derived(checked?.upstream?.pull);
+	let pickedPull = $state<string | null>(null);
+	const shownPull = $derived(
+		pulls.find((pull) => pull.number === pickedPull) ??
+			pulls.find((pull) => pull.number === checked?.upstream?.pull?.number) ??
+			pulls[0]
+	);
 	const running = $derived(workspace.status === 'running');
 	const offline = $derived(everything.current?.harnesses === null);
+	// as the sidebar lists it: where it can be snoozed, and whether it is
+	const listed = $derived(everything.current?.workspaces.find((item) => item.id === id));
+	const showSnoozed = getShowSnoozed();
 	const waiting = (conversation: { pendingDelivery?: boolean }) =>
 		!!conversation.pendingDelivery && offline;
 
@@ -262,7 +283,7 @@
 		if (terminal) return workspace.terminals.includes(terminal) || starting.has(terminal);
 		if (tab === COMBINED) return true;
 		if (tab === TURN) return !!selectedTurn;
-		if (tab === PR) return !!pull;
+		if (tab === PR) return !!shownPull;
 		if (tab === CHANGESET) return !!workspace.git?.release;
 		if (tab === RUN) return runnable;
 		if (tab === DRAFT) return drafting;
@@ -1092,7 +1113,7 @@
 					[SCRATCHPAD, 'Scratchpad', SCRATCHPAD_ICON],
 					[CHANGES, 'Changes', 'icon-[lucide--file-diff]'],
 					[COMBINED, 'Combined diff', 'icon-[lucide--files]'],
-					[PR, `Pull request #${pull?.number}`, 'icon-[lucide--git-pull-request]'],
+					[PR, `Pull request #${shownPull?.number}`, 'icon-[lucide--git-pull-request]'],
 					[CHANGESET, 'Changeset', 'icon-[lucide--package]'],
 					[RUN, 'Run', 'icon-[lucide--play]']
 				] as const
@@ -1103,6 +1124,7 @@
 			changedFiles: git?.changes?.files.map((file) => file.path) ?? [],
 			actions: offered.filter((action) => !pending.includes(action.id) && !action.unavailable),
 			locked: workspace.archivedAt ? null : workspace.locked,
+			snoozed: workspace.archivedAt || !listed ? null : listed.snoozedUntil != null,
 
 			show: (tab) => {
 				if (terminalOf(tab)) return showShell(tab);
@@ -1119,7 +1141,10 @@
 			toggleSide,
 			openDiff,
 			act: (action) => void act(action),
-			lock: (locked) => void lockWorkspace({ workspaceId: workspace.id, locked })
+			lock: (locked) => void lockWorkspace({ workspaceId: workspace.id, locked }),
+			snooze: (until) => {
+				if (listed) void snoozeAndNavigate(listed, until, !showSnoozed.current);
+			}
 		})
 	);
 </script>
@@ -1163,8 +1188,8 @@
 				removed={files.reduce((sum, file) => sum + (file.removed ?? 0), 0)}
 			/>
 		{/if}
-	{:else if tab === PR && pull}
-		<PullRequestTab {pull} />
+	{:else if tab === PR && shownPull}
+		<PullRequestTab pull={shownPull} />
 	{:else if tab === CHANGESET}
 		{@const added = addedNoteCount(git?.release?.packages ?? [])}
 		<span class="icon-[lucide--package] size-3.5 shrink-0"></span>
@@ -1340,8 +1365,15 @@
 				}
 			/>
 		{/snippet}
-	{:else if tab === PR && pull}
-		<PullRequestPane {pull}>
+	{:else if tab === PR && shownPull}
+		{#if pulls.length > 1}
+			<PullRequestList
+				{pulls}
+				picked={shownPull.number}
+				onpick={(number) => (pickedPull = number)}
+			/>
+		{/if}
+		<PullRequestPane pull={shownPull}>
 			{#snippet description(text: string)}<Markdown {text} />{/snippet}
 		</PullRequestPane>
 	{:else if tab === CHANGESET}

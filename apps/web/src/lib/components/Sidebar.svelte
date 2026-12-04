@@ -335,7 +335,7 @@
 								{#each rows as { item: workspace, parent, depth, under } (workspace.id)}
 									<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 									<li
-										style:margin-inline-start="calc(var(--spacing) * 4 * {depth})"
+										style:margin-inline-start="calc(var(--spacing) * 4 * {depth + 1})"
 										transition:slide={motion()}
 										onkeydown={rowKeys}
 										{@attach contextMenu(() =>

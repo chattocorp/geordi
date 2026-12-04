@@ -118,7 +118,7 @@ export const sendMessage = form(
 			workspaceId: v.string(),
 			text: v.pipe(v.string(), v.trim()),
 			images: imageIds,
-			/** Comments on the workspace's changes, sent ahead of the text (FDR-022). */
+			/** Comments on the workspace's changes, sent ahead of the text (FDR-023). */
 			review: v.pipe(json, v.array(reviewComment)),
 			mode: v.optional(v.picklist(['steer', 'queue']), 'steer')
 		}),

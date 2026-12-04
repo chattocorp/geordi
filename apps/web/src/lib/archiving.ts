@@ -15,7 +15,27 @@ export type Standing = {
 export function archiveConcerns({ changes, upstream }: Standing): string[] {
 	const pull = upstream?.pull;
 	const pullConcern =
-		pull?.state === 'open' || pull?.state === 'closed' ? ['Pull requests remain unmerged.'] : [];
+		pull?.state === 'open'
+			? [openConcern(pull)]
+			: pull?.state === 'closed'
+				? [`Pull request #${pull.number}, “${pull.title}”, was closed without merging.`]
+				: [];
+	// what the worktree's other branches left open (FDR-022), whatever this branch's work
+	const othersOpen = (upstream?.others ?? [])
+		.filter((other) => other.state === 'open')
+		.map(openConcern);
+	return [...concernsOf(changes, upstream, pullConcern), ...othersOpen];
+}
+
+const openConcern = (pull: { number: string; title: string }) =>
+	`Pull request #${pull.number}, “${pull.title}”, is still open.`;
+
+function concernsOf(
+	changes: Standing['changes'],
+	upstream: Standing['upstream'],
+	pullConcern: string[]
+): string[] {
+	const pull = upstream?.pull;
 	if (!changes) return pullConcern;
 	const concerns: string[] = [];
 	if (changes.uncommitted > 0) concerns.push('Uncommitted changes will be discarded.');

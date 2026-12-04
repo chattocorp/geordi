@@ -122,7 +122,7 @@ const worktreeMode = v.optional(v.picklist(WORKTREE_MODES), 'own');
 const base = v.pipe(
 	v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(255))),
 	v.description(
-		"A branch for the new worktree to start from, such as your own to build on your committed work. Its changes are shown against this branch until it has a pull request. Omit it to start from the repository's base."
+		"A branch for the new worktree to start from, such as your own to build on your committed work, or to stack a further pull request on top of yours. Its changes are shown against this branch until it has a pull request. Omit it to start from the repository's base."
 	)
 );
 const startInput = v.strictObject({

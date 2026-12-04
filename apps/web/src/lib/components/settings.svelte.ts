@@ -36,3 +36,8 @@ const [getRibbonPosition, setRibbonPosition] = createContext<{ current: RibbonPo
 export { getRibbonPosition };
 export const initRibbonPosition = () =>
 	setRibbonPosition(persisted<RibbonPosition>('geordi:ribbon-position', 'pane'));
+
+/** Whether the sidebar includes snoozed workspaces. */
+const [getShowSnoozed, setShowSnoozed] = createContext<{ current: boolean }>();
+export { getShowSnoozed };
+export const initShowSnoozed = () => setShowSnoozed(persisted('geordi:show-snoozed', false));

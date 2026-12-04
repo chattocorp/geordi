@@ -7,6 +7,7 @@ export { forges, limits } from './registry.ts';
 export { createRateLimits, pauseUntil } from './rate-limit.ts';
 export { hostOf, withoutCredentials } from './urls.ts';
 export {
+	branchPulls,
 	checkForge,
 	repositoryList,
 	repositoryOverview,

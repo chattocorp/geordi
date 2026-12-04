@@ -113,7 +113,10 @@
 				}}
 				class={[
 					// as much room before what it starts with as after what it ends with
-					'group/tab item h-7 max-w-56 min-w-0 shrink-0 pl-2 select-none',
+					'group/tab item h-7 max-w-56 pl-2 select-none',
+					// Short of room, the tabs beside the current one give way first: their labels end
+					// in an ellipsis, down to their icon. Only then does the row scroll.
+					active ? 'min-w-0 shrink-0' : 'min-w-9 shrink',
 					// a button at the end (its tools, closing it) sits as close to the edge as the
 					// tab's height leaves it
 					'pr-0.5 has-[>[role=tab]:last-child]:pr-2',
@@ -131,7 +134,7 @@
 					aria-controls="{prefix}-panel-{index}"
 					onclick={() => onselect?.(id)}
 					ondblclick={() => ondoubleclick?.(id)}
-					class="flex min-w-0 flex-1 items-center gap-2 self-stretch"
+					class="flex min-w-0 flex-1 items-center gap-2 self-stretch overflow-hidden"
 				>
 					{@render tab(id)}
 				</button>

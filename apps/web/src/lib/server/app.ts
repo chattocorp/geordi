@@ -31,6 +31,7 @@ import { createRepos } from './repos.ts';
 import { createRepositoryHomes } from './repository-home.ts';
 import { createRepositoryLists } from './repository-lists.ts';
 import {
+	branchPulls,
 	repositoryList,
 	repositoryOverview,
 	warmLists,
@@ -106,6 +107,26 @@ function upstreamOf(ref: WorktreeRef, fresh = false) {
 }
 
 /**
+ * The pull requests of the other branches a worktree has been on (FDR-022), the newest
+ * first. The forge asks for them itself (ADR-018): they are only shown, never acted on, so
+ * nothing ties them to the daemon, which still looks up the pull request of the branch the
+ * worktree is on (with its checks, and what merging it needs).
+ */
+async function othersOf(ref: WorktreeRef, branches: string[], fresh: boolean) {
+	const { url, problem } = await hub().request({ kind: 'origin', repoPath: ref.repoPath });
+	if (problem) throw new Error(problem);
+	if (!url) return [];
+	const pulls = await branchPulls(url, branches, { fresh });
+	return pulls
+		.map((pull) => ({
+			...pull,
+			url: webUrl(pull.url),
+			checks: pull.checks && { ...pull.checks, url: webUrl(pull.checks.url) }
+		}))
+		.sort((a, b) => Number(b.number) - Number(a.number) || b.number.localeCompare(a.number));
+}
+
+/**
  * How every worktree in use stands (see `createStandings`): asked about in the background,
  * the stalest first, for as long as the forge runs.
  */
@@ -130,7 +151,15 @@ export const standings = lazy(() => {
 						return { changes: null, unavailable, missing: unavailable === NO_WORKTREE };
 					}
 				),
-		loadUpstream: async (id, fresh) => upstreamOf(workspaces().ref(id), fresh),
+		loadUpstream: async (id, fresh, branches) => {
+			const ref = workspaces().ref(id);
+			const upstream = await upstreamOf(ref, fresh);
+			if (!upstream || !branches.length) return upstream;
+			const others = (await othersOf(ref, branches, fresh)).filter(
+				(other) => other.number !== upstream.pull?.number
+			);
+			return others.length ? { ...upstream, others } : upstream;
+		},
 		busy: (id) =>
 			workspaces()
 				.sharing(id)

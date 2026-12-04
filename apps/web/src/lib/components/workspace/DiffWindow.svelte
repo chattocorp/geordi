@@ -35,7 +35,7 @@
 		versions.refresh();
 	});
 
-	// Comments on its lines (FDR-022): those written and not sent, and the one being written.
+	// Comments on its lines (FDR-023): those written and not sent, and the one being written.
 	const comments = $derived(draftComments(workspaceId).filter((comment) => comment.path === path));
 	let writing = $state.raw<{ range: LineRange; quote: string }>();
 	let editing = $state<string>();

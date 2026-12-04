@@ -2,7 +2,7 @@ import * as v from 'valibot';
 import { reviewComment, type ReviewComment } from './review.ts';
 
 /**
- * Comments on each workspace's changes that are not sent yet (FDR-022). They are this
+ * Comments on each workspace's changes that are not sent yet (FDR-023). They are this
  * browser's, like the arrangement of a window: kept in localStorage, and shared by its windows.
  */
 

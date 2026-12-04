@@ -206,6 +206,7 @@ export function createUpcaster() {
 			case 'workspace.continued':
 			case 'workspace.switched':
 			case 'workspace.based':
+			case 'workspace.left':
 			case 'workspace.steered':
 			case 'workspace.questionNotified':
 			case 'workspace.questionForwarded':

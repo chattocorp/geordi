@@ -85,9 +85,10 @@
 		if (item.children) hoverTimer = setTimeout(() => showSubmenu(item, anchor, false), 500);
 	}
 
-	function select(item: MenuEntry, anchor: HTMLButtonElement) {
+	function select(item: MenuEntry, event: MouseEvent & { currentTarget: HTMLButtonElement }) {
 		if (item.children) {
-			showSubmenu(item, anchor, true);
+			event.preventDefault();
+			showSubmenu(item, event.currentTarget, true);
 			return;
 		}
 		popup.hidePopover();
@@ -169,14 +170,16 @@
 		{:else if 'note' in item}
 			<p class="max-w-72 px-2 py-1 text-sm text-muted">{item.note}</p>
 		{:else}
+			<!-- Let the browser count a click on the trigger as a click inside the submenu. -->
 			<button
 				type="button"
 				role="menuitem"
+				popovertarget={main && item.children ? submenuId : undefined}
 				aria-haspopup={item.children ? 'menu' : undefined}
 				aria-controls={item.children ? submenuId : undefined}
 				aria-expanded={item.children ? branch?.item === item : undefined}
 				disabled={item.disabled}
-				onclick={(event) => select(item, event.currentTarget)}
+				onclick={(event) => select(item, event)}
 				onpointerenter={main ? (event) => hover(item, event) : undefined}
 				onpointerleave={main ? cancelHover : undefined}
 				onpointermove={(event) => event.currentTarget.focus()}

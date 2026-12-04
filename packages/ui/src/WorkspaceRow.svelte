@@ -74,7 +74,10 @@
 	});
 
 	const primary = $derived(actions.find((action) => !action.aside));
-	const pillColor = $derived(standing && primary && onaction && pillColors[primary.id]);
+	// how many of several pull requests have merged says more than any one's action (FDR-022)
+	const pillColor = $derived(
+		standing && !standing.merged && primary && onaction && pillColors[primary.id]
+	);
 	const visibleStanding = $derived(standing?.tone === 'accent' ? null : standing);
 
 	let submitting = $state<WorkspaceAction['id']>();

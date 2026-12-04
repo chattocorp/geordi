@@ -1,4 +1,4 @@
-import type { Changes, CheckCounts, Upstream } from '@geordi/protocol';
+import type { Changes, CheckCounts, PullRequest, Upstream } from '@geordi/protocol';
 
 export const ACTION_IDS = [
 	'merge-upstream',
@@ -73,6 +73,28 @@ const landedLocally = ({ changes, upstream }: State) =>
 	!!changes?.landed &&
 	changes.uncommitted === 0 &&
 	(!upstream?.pull || upstream.pull.state === 'unknown');
+
+/**
+ * Every pull request of a workspace (FDR-022), the newest first: its branch's, and those of
+ * the other branches its worktree has been on.
+ */
+export function pullsOf(upstream: Upstream | null): PullRequest[] {
+	const own = upstream?.pull && upstream.pull.state !== 'unknown' ? [upstream.pull] : [];
+	return [...own, ...(upstream?.others ?? [])].sort(
+		(a, b) => Number(b.number) - Number(a.number) || b.number.localeCompare(a.number)
+	);
+}
+
+/**
+ * Of a workspace with several pull requests, how many of those not given up (closed) have
+ * merged. `of` is zero where all were closed.
+ */
+export function mergedOf(upstream: Upstream | null): { done: number; of: number } | undefined {
+	const pulls = pullsOf(upstream);
+	if (pulls.length < 2) return undefined;
+	const kept = pulls.filter((pull) => pull.state !== 'closed');
+	return { done: kept.filter((pull) => pull.state === 'merged').length, of: kept.length };
+}
 
 /** A pushed branch with work on it, and no pull request for it. */
 const awaitsPull = ({ changes, upstream }: State) =>
@@ -205,7 +227,12 @@ function nextActions(state: State): WorkspaceAction[] {
 	// more to do in it. Then it carries on, on a fresh branch. Work begun since (an agent
 	// may start a turn unasked) has only that way to go: it comes along.
 	if (pull.state === 'merged' || pull.state === 'closed') {
-		return uncommitted ? [CARRY_ON] : [{ ...CARRY_ON, aside: true }, archive];
+		if (uncommitted) return [CARRY_ON];
+		// A pull request of another of its branches is still open (FDR-022): not done with.
+		// Archive is not put forward; its dialog still says what is open, for whoever asks.
+		if (upstream.others?.some((other) => other.state === 'open'))
+			return [{ ...CARRY_ON, aside: true }];
+		return [{ ...CARRY_ON, aside: true }, archive];
 	}
 
 	const number = `pull request #${pull.number}`;
@@ -314,6 +341,8 @@ export type WorkspaceStanding = {
 	icon: string;
 	/** While checks run: how many of them stand how, where the forge says. */
 	checks?: CheckCounts;
+	/** A workspace with several pull requests: how many of them have merged. */
+	merged?: { done: number; of: number };
 	/** While checks run: the pull request merges by itself once they pass. */
 	autoMerge?: boolean;
 	/** The sidebar animation for this standing. */
@@ -331,6 +360,26 @@ export const FORGE_SETUP_URL =
  * next to the actions. `null` when there is nothing worth saying.
  */
 export function standingOf(state: State): WorkspaceStanding | null {
+	const own = branchStanding(state);
+	const merged = mergedOf(state.upstream);
+	if (state.archived || !state.changes || !merged) return own;
+	// With several pull requests (FDR-022), how many have merged; what goes wrong, or is
+	// to be done, with the branch it is on now still comes first.
+	if (own && (own.tone === 'danger' || own.tone === 'accent')) return own;
+	if (merged.done === merged.of)
+		return merged.of
+			? { label: 'Merged', tone: 'merged', icon: 'icon-[lucide--git-merge]' }
+			: { label: 'Closed', tone: 'neutral', icon: 'icon-[lucide--circle-slash]' };
+	return {
+		label: `${merged.done} of ${merged.of} merged`,
+		tone: 'neutral',
+		icon: 'icon-[lucide--git-merge]',
+		merged
+	};
+}
+
+/** Where the work on the branch the worktree is on stands, by itself. */
+function branchStanding(state: State): WorkspaceStanding | null {
 	if (state.archived) return { label: 'Archived', tone: 'neutral', icon: 'icon-[lucide--archive]' };
 	const { changes, upstream } = state;
 	if (!changes) return null;

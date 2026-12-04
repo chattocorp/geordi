@@ -212,7 +212,7 @@
 		const childLeft = canvas
 			.getByText('Check every token in dark mode')
 			.getBoundingClientRect().left;
-		await expect(rootLeft).toBe(headingLeft);
+		await expect(rootLeft).toBeGreaterThan(headingLeft);
 		await expect(childLeft).toBeGreaterThan(rootLeft);
 		await expect(canvas.queryByRole('button', { name: /New folder|Zoom/ })).toBeNull();
 		await expect(canvasElement.querySelector('li[draggable="true"]')).toBeNull();
@@ -553,6 +553,13 @@
 		await expect(options).not.toBeVisible();
 		await expect(await canvas.findByRole('menu', { name: 'Snooze' })).toBeVisible();
 		await expect(snooze).toHaveFocus();
+
+		// Native light dismiss uses this target for real pointer clicks.
+		await expect(snooze).toHaveAttribute('popovertarget', options.id);
+		await fireEvent.click(snooze);
+		await expect(options).toBeVisible();
+		await expect(snooze).toHaveAttribute('aria-expanded', 'true');
+		await expect(within(options).getByRole('menuitem', { name: 'In 1 hour' })).toHaveFocus();
 	}}
 >
 	{@render frame(nav, '/')}

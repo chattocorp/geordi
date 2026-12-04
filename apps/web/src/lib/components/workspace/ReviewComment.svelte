@@ -3,7 +3,7 @@
 	import Markdown from '../Markdown.svelte';
 
 	/**
-	 * A comment on lines of a diff (FDR-022), under the last of them: being written, or
+	 * A comment on lines of a diff (FDR-023), under the last of them: being written, or
 	 * written and waiting to be sent with the next message.
 	 */
 	let {

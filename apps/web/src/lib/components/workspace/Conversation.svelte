@@ -56,7 +56,7 @@
 		onopenturn?: (changes: TurnChanges) => void;
 		onopensubagent: (id: string) => void;
 		/**
-		 * Comments on the workspace's changes go out with the next message (FDR-022): given
+		 * Comments on the workspace's changes go out with the next message (FDR-023): given
 		 * where its own changes are talked about, to open a commented file's diff.
 		 */
 		onopendiff?: (path: string) => void;
