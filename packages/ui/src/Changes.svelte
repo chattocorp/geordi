@@ -5,11 +5,12 @@
 	import DiffStat from './DiffStat.svelte';
 	import FittedPath from './FittedPath.svelte';
 	import RowLabel from './RowLabel.svelte';
+	import ViewedToggle from './ViewedToggle.svelte';
 	import type { Attachment } from 'svelte/attachments';
 	import type { Snippet } from 'svelte';
 	import { fileTree, treeRows, type TreeRow } from './tree.ts';
 	import { bySection, type Section } from './sections.ts';
-	import type { Changes, RepoSection } from '@geordi/protocol';
+	import type { Changes, FileChange, RepoSection } from '@geordi/protocol';
 
 	type View = 'list' | 'tree';
 	type Folds = { sections: string[]; dirs: string[] };
@@ -40,6 +41,12 @@
 		 * by theirs. Everything is open to begin with.
 		 */
 		folds?: Folds;
+		/**
+		 * Whether a file, as it is now, was marked as viewed (FDR-023). Given with `onviewed`,
+		 * each file can be marked; a viewed one reads as put aside.
+		 */
+		viewed?: (file: FileChange) => boolean;
+		onviewed?: (file: FileChange, viewed: boolean) => void;
 	};
 	let {
 		git,
@@ -50,7 +57,9 @@
 		target,
 		sections = [],
 		picture,
-		folds = $bindable({ sections: [], dirs: [] })
+		folds = $bindable({ sections: [], dirs: [] }),
+		viewed,
+		onviewed
 	}: Props = $props();
 
 	const files = $derived(git?.changes?.files ?? []);
@@ -266,30 +275,46 @@
 {#snippet file(entry: File, depth?: number)}
 	{@const { letter, tone, means } = flag(entry)}
 	{@const deleted = entry.status === 'deleted'}
-	<button
-		type="button"
-		onclick={() => onopen(entry.path)}
-		title="{means}: {entry.path}"
-		style:padding-left={inset(depth ?? 0)}
-		class="item h-8 w-full gap-1 overflow-hidden pr-2 text-left whitespace-nowrap text-ink"
-	>
-		<span
-			class={['grid size-6 shrink-0 place-items-center font-semibold', tone]}
-			aria-label={means}
+	{@const seen = !!viewed?.(entry)}
+	<div class="group item h-8 w-full pr-1" style:padding-left={inset(depth ?? 0)}>
+		<button
+			type="button"
+			onclick={() => onopen(entry.path)}
+			title="{means}: {entry.path}"
+			class={[
+				'flex h-full min-w-0 flex-1 items-center gap-1 overflow-hidden text-left whitespace-nowrap',
+				seen ? 'text-faint' : 'text-ink'
+			]}
 		>
-			{letter}
-		</span>
-		{#if depth === undefined}
-			<!-- the name is what is looked for: where room runs out, the directories give way
-			     first (`fitPath`); the full path is in the row's tooltip -->
-			<FittedPath path={entry.path} class={{ 'line-through': deleted }} />
-		{:else}
-			<span class={['min-w-0 flex-1 truncate', deleted && 'line-through']}>
-				{entry.path.slice(entry.path.lastIndexOf('/') + 1)}
+			<span
+				class={[
+					'grid size-6 shrink-0 place-items-center font-semibold',
+					seen ? 'text-faint' : tone
+				]}
+				aria-label={means}
+			>
+				{letter}
 			</span>
+			{#if depth === undefined}
+				<!-- the name is what is looked for: where room runs out, the directories give way
+				     first (`fitPath`); the full path is in the row's tooltip -->
+				<FittedPath path={entry.path} faint={seen} class={{ 'line-through': deleted }} />
+			{:else}
+				<span class={['min-w-0 flex-1 truncate', deleted && 'line-through']}>
+					{entry.path.slice(entry.path.lastIndexOf('/') + 1)}
+				</span>
+			{/if}
+			<DiffStat
+				class="text-xs tabular-nums"
+				faint={seen}
+				added={entry.added}
+				removed={entry.removed}
+			/>
+		</button>
+		{#if onviewed && entry.version}
+			<ViewedToggle path={entry.path} viewed={seen} onchange={(on) => onviewed(entry, on)} />
 		{/if}
-		<DiffStat class="text-xs tabular-nums" added={entry.added} removed={entry.removed} />
-	</button>
+	</div>
 {/snippet}
 
 <!-- what folds shows whether it is open, in the cell a file's letter takes -->

@@ -12,6 +12,7 @@
 		dropComments,
 		editComment
 	} from '#lib/review-draft.svelte.ts';
+	import { diffKey, diffsLoading } from '#lib/viewed.svelte.ts';
 	import { getDiff } from '../../../routes/workspaces.remote';
 
 	type Props = {
@@ -34,6 +35,14 @@
 	$effect(() => {
 		void current;
 		versions.refresh();
+	});
+
+	// Until the file's latest version shows, it can't be marked as viewed (FDR-023).
+	$effect(() => {
+		const key = diffKey(workspaceId, path);
+		if (versions.loading) diffsLoading.add(key);
+		else diffsLoading.delete(key);
+		return () => diffsLoading.delete(key);
 	});
 
 	// Comments on its lines (FDR-023): those written and not sent, and the one being written.

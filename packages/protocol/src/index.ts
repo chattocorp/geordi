@@ -142,6 +142,11 @@ export type FileChange = {
 	/** Lines added and removed; `null` for a file that isn't text. */
 	added: number | null;
 	removed: number | null;
+	/**
+	 * What the file holds now, as a hash (`deleted` for a deleted file): a new one means it
+	 * changed. Missing where it could not be told, and beyond the first few hundred files.
+	 */
+	version?: string;
 };
 
 /** Which of the forge's lists of worktrees to watch a `watch` message replaces. */

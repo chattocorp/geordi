@@ -5,9 +5,10 @@ import {
 	fstatSync,
 	lstatSync,
 	openSync,
-	readFileSync,
+	readSync,
 	realpathSync
 } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, sep } from 'node:path';
@@ -116,7 +117,14 @@ function readBytes(worktree: Worktree, path: string, limit: number): Buffer | nu
 		const same = opened.dev === named.dev && opened.ino === named.ino;
 		if (!same || realpathSync(file) !== file) return null;
 		if (!opened.isFile() || opened.size > limit) return null;
-		return readFileSync(fd);
+		// Read no more than it held when opened, and one byte to tell if it grew meanwhile (a
+		// build still writing it): then it is not read at all, rather than read without end.
+		const { size } = opened;
+		const buffer = Buffer.alloc(size + 1);
+		let length = 0;
+		for (let read = 1; read && length <= size; length += read)
+			read = readSync(fd, buffer, length, size + 1 - length, null);
+		return length > size ? null : buffer.subarray(0, length);
 	} catch {
 		return null;
 	} finally {
@@ -271,7 +279,40 @@ async function filesSince(
 		};
 	});
 
-	return [...files, ...added].sort((a, b) => a.path.localeCompare(b.path));
+	return withVersions(worktree, base, [...files, ...added]).sort((a, b) =>
+		a.path.localeCompare(b.path)
+	);
+}
+
+/**
+ * Gives each file a version that changes whenever it does, so that a viewer can tell a
+ * file it has seen from one that changed since (FDR-023): from what the file system says of
+ * it (size, modification time, inode), never from reading it, and with the commit the
+ * changes are compared with, as the files' old side is that commit's. A file that isn't a
+ * regular one (a link, say) gets none, nor do files beyond the first few hundred.
+ */
+function withVersions(worktree: Worktree, base: string, files: FileChange[]): FileChange[] {
+	const version = (...parts: unknown[]) =>
+		createHash('sha1').update(parts.join('\0')).digest('hex').slice(0, 20);
+	let root: string;
+	try {
+		root = realpathSync(worktree.path);
+	} catch {
+		return files;
+	}
+	return files.map((file, index) => {
+		if (file.status === 'deleted') return { ...file, version: version(base, 'deleted') };
+		if (index >= MAX_COUNTED) return file;
+		const { path } = file;
+		if (isAbsolute(path) || path.split(sep).some((part) => part === '..')) return file;
+		try {
+			const stat = lstatSync(join(root, path), { bigint: true });
+			if (!stat.isFile()) return file;
+			return { ...file, version: version(base, stat.size, stat.mtimeNs, stat.ino) };
+		} catch {
+			return file;
+		}
+	});
 }
 
 /**

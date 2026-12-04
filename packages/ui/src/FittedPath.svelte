@@ -32,7 +32,16 @@
 	 * A path, shortened to fit its width (`fitPath`): the directories muted, their
 	 * slashes fainter still, the name in full as long as it can be.
 	 */
-	let { path, class: className }: { path: string; class?: ClassValue } = $props();
+	let {
+		path,
+		faint = false,
+		class: className
+	}: {
+		path: string;
+		/** Put aside: its directories faint too, not only muted. */
+		faint?: boolean;
+		class?: ClassValue;
+	} = $props();
 
 	let room = $state<DOMRectReadOnly>();
 	let element: HTMLSpanElement;
@@ -61,7 +70,7 @@
 
 <span class={['flex min-w-0 flex-1', className]} bind:this={element} bind:contentRect={room}>
 	{#if fitted.dirs.length > 0}
-		<span class="shrink-0 text-muted">
+		<span class={['shrink-0', faint ? 'text-faint' : 'text-muted']}>
 			{#each fitted.dirs as dir, i (i)}{dir}<span class="opacity-30">/</span>{/each}
 		</span>
 	{/if}
