@@ -20,7 +20,12 @@
 		 * How the workspace's files and its pull request stand, kept up to date by the forge
 		 * (see `getWorkspace`). `null` until first loaded.
 		 */
-		git: { changes: Changes | null; unavailable: string | null } | null;
+		git: {
+			changes: Changes | Pick<Changes, 'files' | 'comparisonTarget'> | null;
+			unavailable: string | null;
+		} | null;
+		/** Chooses which set of changes this pane shows. */
+		scope?: Snippet;
 		/** The branch of a worktree that was removed outside Geordi, if that is what happened. */
 		gone?: string | null;
 		onopen(path: string): void;
@@ -50,6 +55,7 @@
 	};
 	let {
 		git,
+		scope,
 		gone = null,
 		onopen,
 		onopencombined,
@@ -167,11 +173,12 @@
 </script>
 
 <section class="flex min-h-0 flex-1 flex-col text-sm" aria-label="Changes">
-	{#if listed}
+	{#if listed || scope}
 		<!-- the branch's sign lines up with the files' letters below (the button pads it) -->
 		<div class="flex shrink-0 items-center gap-2 pt-1.5 pr-2 pl-2">
-			<div class="flex min-w-0 flex-1">
-				{#if git?.changes?.comparisonTarget}
+			<div class="flex min-w-0 flex-1 items-center">
+				{@render scope?.()}
+				{#if listed && git?.changes?.comparisonTarget}
 					{@const name = git.changes.comparisonTarget}
 					{#if target}
 						{@render target(name)}
@@ -186,17 +193,19 @@
 					{/if}
 				{/if}
 			</div>
-			<div class="tools">
-				{#if onopencombined}
-					<Button
-						variant="ghost"
-						icon="icon-[lucide--files]"
-						label="Open combined diff"
-						onclick={onopencombined}
-					/>
-				{/if}
-				<Segmented label="Show the changes" icons bind:value={view} options={views} />
-			</div>
+			{#if listed}
+				<div class="tools">
+					{#if onopencombined}
+						<Button
+							variant="ghost"
+							icon="icon-[lucide--files]"
+							label="Open combined diff"
+							onclick={onopencombined}
+						/>
+					{/if}
+					<Segmented label="Show the changes" icons bind:value={view} options={views} />
+				</div>
+			{/if}
 		</div>
 	{/if}
 	<div class="scroller py-1.5">

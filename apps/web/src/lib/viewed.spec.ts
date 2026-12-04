@@ -19,6 +19,17 @@ describe('viewed marks', () => {
 		setViewed('w3', { path: 'b.ts' }, true);
 		expect(isViewed('w3', { path: 'b.ts' })).toBe(false);
 	});
+
+	it('does not share versions across pull requests or workspace changes', () => {
+		setViewed('w5', file, true, '655');
+		expect(isViewed('w5', file, '655')).toBe(true);
+		expect(isViewed('w5', { ...file, version: 'two' }, '655')).toBe(false);
+		expect(isViewed('w5', file, '656')).toBe(false);
+		expect(isViewed('w5', file)).toBe(false);
+		setViewed('w5', file, true);
+		setViewed('w5', file, false, '655');
+		expect(isViewed('w5', file)).toBe(true);
+	});
 });
 
 describe('viewed marks for any path', () => {

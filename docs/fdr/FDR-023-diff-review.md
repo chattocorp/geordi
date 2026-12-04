@@ -12,14 +12,15 @@ The person reads what an agent changed and answers it the way people answer each
 
 ### Comments
 
+- Review tools work in Workspace changes and in a selected pull request (FDR-022). You can comment on any lines shown in the pull request's diff without switching branches.
 - In a diff (a file's tab, or the combined diff in Changes), hovering a line shows a small button in the gutter. Clicking it, or selecting a range of lines, opens a comment box under the last line of the range.
 - Comments can go on added, removed and unchanged lines. A range can include both old and new lines.
 - Cmd/Ctrl+Enter adds the comment and Escape discards it. Added comments show under their lines as quiet cards. Each card can be edited or removed.
-- Added comments are a draft. They appear in the composer as one attachment, "3 comments", next to any images. Clicking the attachment lists them, and clicking one opens its file’s diff with the comment in view.
+- Added comments are a draft. They appear in the composer as one attachment, "3 comments", next to any images. The list identifies each comment's pull request. Selecting a comment opens its file's diff with the comment in view, even after you switch to another pull request.
 - The draft goes out with the next message the person sends, through the composer as usual: before the agent's turn, steering a working agent, or queued (FDR-001). The message can also consist of the comments alone.
-- The agent receives each comment as Markdown with the file and line range, the lines it is about, quoted, and the comment. The conversation shows the message as it shows any other message.
+- The agent receives each comment as Markdown with the file and line range, the quoted lines, and the comment. Comments on pull requests also include the pull request number and source branch when available.
 - Once sent, the cards disappear from the diff. The comments now live in the conversation.
-- A draft survives reloading the page and switching workspaces, in this browser. If a commented line changes before the draft is sent, the card says so ("The lines have changed"). The comment still goes out with the lines as they were when it was written.
+- A draft survives reloading the page and switching workspaces, in this browser. If a commented line changes before the draft is sent, the card says so ("The lines have changed"). A comment whose lines are no longer in the pull request's diff is shown below that diff. The comment still goes out with its original quote.
 
 ### Viewed files
 
@@ -27,7 +28,7 @@ The person reads what an agent changed and answers it the way people answer each
 - A viewed file's row goes faint (`faint`), and its part of the combined diff folds away.
 - Symbolic links, and files beyond the first few hundred of a branch, can't be marked. Nor can a file while its diff is loading again: what would be marked is not on screen yet.
 - When the file changes again, or the branch its changes are compared with does, the mark goes away by itself, and the file reads as unread.
-- Viewed marks belong to this browser.
+- Each pull request keeps its own viewed marks in this browser. A pull request's marks follow its file diffs, so a change to an unrelated file can leave them in place.
 
 ## Design decisions
 
@@ -76,7 +77,7 @@ The person reads what an agent changed and answers it the way people answer each
 ## Related
 
 - **ADRs:** ADR-001 (event sourcing), ADR-005 (design system), ADR-010 (turns, steering)
-- **FDRs:** FDR-001 (workspaces: the composer, steering and queueing), FDR-003 (workspace actions)
+- **FDRs:** FDR-001 (workspaces: the composer, steering and queueing), FDR-003 (workspace actions), FDR-022 (workspace pull requests)
 
 ## Open questions
 

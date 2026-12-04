@@ -107,6 +107,10 @@
 	import PullRequestList, { type BranchPull } from '@geordi/ui/PullRequestList.svelte';
 	import PullRequestPane from '@geordi/ui/PullRequestPane.svelte';
 	import Changes from '@geordi/ui/Changes.svelte';
+	import ChangesScope from './ChangesScope.svelte';
+	import PullDiffFile from './PullDiffFile.svelte';
+	import DiffComments from './DiffComments.svelte';
+	import { getPullFiles } from '../../../routes/repos.remote';
 	import CombinedDiffFile from './CombinedDiffFile.svelte';
 	import { diffKey, diffsLoading, isViewed, setViewed } from '#lib/viewed.svelte.ts';
 	import DiffSection from '@geordi/ui/DiffSection.svelte';
@@ -172,6 +176,47 @@
 			pulls.find((pull) => pull.number === checked?.upstream?.pull?.number) ??
 			pulls[0]
 	);
+	const reviewPull = $derived(pulls.find((pull) => pull.number === pickedPull));
+	const pullReview = $derived(
+		pickedPull
+			? getPullFiles({
+					id: workspace.repoId,
+					number: pickedPull,
+					revision: JSON.stringify([
+						reviewPull?.state,
+						reviewPull?.base,
+						reviewPull?.baseSha,
+						reviewPull?.headSha
+					])
+				})
+			: undefined
+	);
+	const reviewResult = $derived(pullReview?.current);
+	const reviewFiles = $derived(
+		reviewResult && 'files' in reviewResult ? reviewResult.files : undefined
+	);
+	const reviewWarning = $derived(
+		reviewResult && 'warning' in reviewResult ? reviewResult.warning : null
+	);
+	const displayedChanges = $derived(
+		pickedPull
+			? {
+					changes: reviewFiles
+						? { files: reviewFiles, comparisonTarget: reviewPull?.base ?? undefined }
+						: null,
+					unavailable:
+						reviewResult && 'problem' in reviewResult
+							? (reviewResult.problem ?? null)
+							: (pullReview?.error?.message ?? null)
+				}
+			: git
+	);
+	let pullDiffPath = $state<string>();
+	const pullDiffFile = $derived(reviewFiles?.find((file) => file.path === pullDiffPath));
+	function pickPull(number: string | null) {
+		if (number !== pickedPull) pullDiffPath = undefined;
+		pickedPull = number;
+	}
 	const running = $derived(workspace.status === 'running');
 	const offline = $derived(everything.current?.harnesses === null);
 	// as the sidebar lists it: where it can be snoozed, and whether it is
@@ -188,6 +233,7 @@
 	const CHAT = 'chat';
 	const PR = 'pr';
 	const COMBINED = 'combined-diff';
+	const PULL_DIFF = 'pull-diff';
 	const TURN = 'turn-changes';
 	let selectedTurn = $state.raw<TurnChanges & { workspaceId: string }>();
 	const CHANGES = 'changes';
@@ -283,6 +329,7 @@
 		const terminal = terminalOf(tab);
 		if (terminal) return workspace.terminals.includes(terminal) || starting.has(terminal);
 		if (tab === COMBINED) return true;
+		if (tab === PULL_DIFF) return !!pickedPull && !!pullDiffPath;
 		if (tab === TURN) return !!selectedTurn;
 		if (tab === PR) return !!shownPull;
 		if (tab === CHANGESET) return !!workspace.git?.release;
@@ -781,6 +828,18 @@
 		diffSelection++;
 		showTab('diff', path);
 	}
+	function openDisplayedDiff(path: string) {
+		if (!pickedPull) {
+			openDiff(path);
+			return;
+		}
+		pullDiffPath = path;
+		showTab(PULL_DIFF);
+	}
+	function openCommentedDiff(path: string, pull?: string) {
+		pickPull(pull ?? null);
+		openDisplayedDiff(path);
+	}
 
 	// Its conversations link the files it has changed to their diffs. The list is compared as
 	// text: the changes are new with every update, and each new set renders every reply again.
@@ -1170,10 +1229,11 @@
 
 {#snippet tab(tab: string)}
 	{@const reviewer = reviewers.get(tab)}
-	{@const path = tab === 'diff' ? saved.diffPath : sourceOf(tab)}
+	{@const path = tab === PULL_DIFF ? pullDiffPath : tab === 'diff' ? saved.diffPath : sourceOf(tab)}
 	{#if tab === COMBINED}
 		<span class="icon-[lucide--files] size-3.5 shrink-0"></span>
 		<span>Combined diff</span>
+		{#if pickedPull}<span class="text-muted">#{pickedPull}</span>{/if}
 	{:else if tab === TURN}
 		<span class="icon-[lucide--file-diff] size-3.5 shrink-0"></span>
 		<span>Turn {selectedTurn?.number} changes</span>
@@ -1182,8 +1242,9 @@
 	{:else if tab === CHANGES}
 		<span class="icon-[lucide--file-diff] size-3.5 shrink-0"></span>
 		<span class="truncate">Changes</span>
-		{#if git?.changes?.files.length}
-			{@const files = git.changes.files}
+		{#if pickedPull}<span class="text-muted">#{pickedPull}</span>{/if}
+		{#if displayedChanges?.changes?.files.length}
+			{@const files = displayedChanges.changes.files}
 			<DiffStat
 				added={files.reduce((sum, file) => sum + (file.added ?? 0), 0)}
 				removed={files.reduce((sum, file) => sum + (file.removed ?? 0), 0)}
@@ -1207,6 +1268,7 @@
 			]}
 		></span>
 		<span class="truncate code-dense" title={path}>{path.split('/').at(-1)}</span>
+		{#if tab === PULL_DIFF}<span class="text-muted">#{pickedPull}</span>{/if}
 	{:else if terminalOf(tab)}
 		{@const job = jobOf(terminalOf(tab))}
 		{#if job}
@@ -1261,18 +1323,23 @@
 			<TokenUsage usage={conversation.tokenUsage} label="Conversation tokens" />
 		{/if}
 		<WindowTools tools={windowTools.get(tab) ?? []} wrap={wrapLines} />
+		{@const scope = tab === PULL_DIFF ? (pickedPull ?? undefined) : undefined}
 		{@const shownFile =
-			tab === 'diff' ? git?.changes?.files.find((file) => file.path === saved.diffPath) : undefined}
+			tab === PULL_DIFF
+				? pullDiffFile
+				: tab === 'diff'
+					? git?.changes?.files.find((file) => file.path === saved.diffPath)
+					: undefined}
 		{#if shownFile?.version}
-			{@const seen = isViewed(id, shownFile)}
+			{@const seen = isViewed(id, shownFile, scope)}
 			<Button
 				variant="ghost"
 				size="sm"
 				icon={seen ? 'icon-[lucide--square-check-big]' : 'icon-[lucide--square]'}
 				label="Viewed"
 				aria-pressed={seen}
-				disabled={diffsLoading.has(diffKey(id, shownFile.path))}
-				onclick={() => setViewed(id, shownFile, !seen)}
+				disabled={scope ? !!pullReview?.loading : diffsLoading.has(diffKey(id, shownFile.path))}
+				onclick={() => setViewed(id, shownFile, !seen, scope)}
 			/>
 		{/if}
 	{/if}
@@ -1288,12 +1355,36 @@
 	{@const source = sourceOf(tab)}
 	{#if tab === COMBINED}
 		<div class="scroller space-y-2 p-3">
-			{#if git?.unavailable}
-				<p class="text-sm text-muted">{git.unavailable}</p>
-			{:else if !git?.changes}
+			{#if reviewWarning}<Notice>{reviewWarning}</Notice>{/if}
+			{#if displayedChanges?.unavailable}
+				<p class="text-sm text-muted">{displayedChanges.unavailable}</p>
+			{:else if !displayedChanges?.changes}
 				<Loading label="Loading the changes…" />
+			{:else if pickedPull && reviewFiles}
+				{@const pull = pickedPull}
+				{#each reviewFiles as file (JSON.stringify([pull, file.path]))}
+					<DiffSection
+						path={file.path}
+						added={file.added}
+						removed={file.removed}
+						viewed={isViewed(id, file, pull)}
+						onviewed={file.version ? (on) => setViewed(id, file, on, pull) : undefined}
+						loading={pullReview?.loading}
+					>
+						<PullDiffFile
+							workspaceId={id}
+							{pull}
+							pullBranch={reviewPull?.branch}
+							{file}
+							ontools={toolsIn(tab)}
+							lazy
+						/>
+					</DiffSection>
+				{:else}
+					<p class="text-sm text-muted">No changes yet</p>
+				{/each}
 			{:else}
-				{#each git.changes.files as file (file.path)}
+				{#each displayedChanges.changes.files as file (file.path)}
 					<DiffSection
 						path={file.path}
 						added={file.added}
@@ -1305,7 +1396,7 @@
 						<CombinedDiffFile
 							workspaceId={id}
 							path={file.path}
-							version={git.version}
+							version={git?.version ?? 0}
 							ontools={toolsIn(tab)}
 						/>
 					</DiffSection>
@@ -1357,20 +1448,29 @@
 			{/if}
 		</RunPane>
 	{:else if tab === CHANGES}
+		{#if reviewWarning}
+			<div class="px-3 pt-2"><Notice>{reviewWarning}</Notice></div>
+		{/if}
 		<Changes
-			{git}
-			gone={worktreeGone ? (workspace.worktree?.branch ?? null) : null}
-			onopen={openDiff}
+			git={displayedChanges}
+			gone={!pickedPull && worktreeGone ? (workspace.worktree?.branch ?? null) : null}
+			onopen={openDisplayedDiff}
 			onopencombined={() => showTab(COMBINED)}
 			bind:view={changesView.current}
 			bind:folds={changesFolds.current}
 			sections={config?.sections}
-			viewed={(file) => isViewed(id, file)}
-			onviewed={(file, on) => setViewed(id, file, on)}
-			picture={(path) =>
-				`${resolve('/workspaces/[id]/picture', { id })}?file&v=${git?.version ?? 0}&path=${encodeURIComponent(path)}`}
-			target={!pull ? compareWith : undefined}
+			viewed={(file) => isViewed(id, file, pickedPull ?? undefined)}
+			onviewed={(file, on) => setViewed(id, file, on, pickedPull ?? undefined)}
+			picture={pickedPull
+				? undefined
+				: (path) =>
+						`${resolve('/workspaces/[id]/picture', { id })}?file&v=${git?.version ?? 0}&path=${encodeURIComponent(path)}`}
+			target={!pickedPull && !pull ? compareWith : undefined}
+			scope={pickedPull || pulls.length ? changesScope : undefined}
 		/>
+		{#snippet changesScope()}
+			<ChangesScope {pulls} picked={pickedPull} onpick={pickPull} />
+		{/snippet}
 		<!-- a pull request's target is chosen where the pull request is: then it is just a name -->
 		{#snippet compareWith(name: string)}
 			<BranchPicker
@@ -1391,14 +1491,22 @@
 		{/snippet}
 	{:else if tab === PR && shownPull}
 		{#if pulls.length > 1}
-			<PullRequestList
-				{pulls}
-				picked={shownPull.number}
-				onpick={(number) => (pickedPull = number)}
-			/>
+			<PullRequestList {pulls} picked={shownPull.number} onpick={pickPull} />
 		{/if}
 		<PullRequestPane pull={shownPull}>
 			{#snippet description(text: string)}<Markdown {text} />{/snippet}
+			{#snippet actions()}
+				<Button
+					variant="ghost"
+					icon="icon-[lucide--file-diff]"
+					onclick={() => {
+						pickPull(shownPull.number);
+						showTab(CHANGES);
+					}}
+				>
+					Review changes
+				</Button>
+			{/snippet}
 		</PullRequestPane>
 	{:else if tab === CHANGESET}
 		{#if git?.release}
@@ -1424,6 +1532,28 @@
 		{:else}
 			<Loading label="Loading the scratchpad…" />
 		{/if}
+	{:else if tab === PULL_DIFF && pickedPull && pullDiffPath}
+		<div class="scroller">
+			{#if pullDiffFile}
+				{#key JSON.stringify([pickedPull, pullDiffPath])}
+					<PullDiffFile
+						workspaceId={id}
+						pull={pickedPull}
+						pullBranch={reviewPull?.branch}
+						file={pullDiffFile}
+						ontools={toolsIn(tab)}
+					/>
+				{/key}
+			{:else if displayedChanges?.unavailable || reviewFiles}
+				<DiffComments workspaceId={id} pull={pickedPull} path={pullDiffPath} patch={null}>
+					<p class="p-5 text-sm text-muted">
+						{displayedChanges?.unavailable ?? 'This file is no longer part of the pull request.'}
+					</p>
+				</DiffComments>
+			{:else}
+				<Loading label="Loading the diff…" />
+			{/if}
+		</div>
 	{:else if path}
 		<!-- loaded again whenever the worktree's files may have changed -->
 		{#key `${diffSelection}:${path}`}
@@ -1490,7 +1620,7 @@
 			onmessagesupervisor={messageSupervisor}
 			questionTarget={questionTarget?.owner === id ? questionTarget : undefined}
 			onopenturn={openTurn}
-			onopendiff={openDiff}
+			onopendiff={openCommentedDiff}
 			waiting={waiting(workspace)}
 			onopensubagent={(child) => showTab(reviewerTab(id, child))}
 			senders={workspace.senders}

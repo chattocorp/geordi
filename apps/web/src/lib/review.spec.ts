@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseDiffFromFile } from '@pierre/diffs';
+import { parseDiffFromFile, parsePatchFiles } from '@pierre/diffs';
 import { inOrder, quote, reviewMessage, rowsOf, whereIs, type ReviewComment } from './review.ts';
 
 const lines = (count: number) => Array.from({ length: count }, (_, i) => `line ${i + 1}`);
@@ -54,6 +54,19 @@ describe('quote', () => {
 
 	it('finds nothing where the diff has no such line', () => {
 		expect(quote(diff, { start: 99, end: 99 })).toBeUndefined();
+	});
+
+	it('uses file line numbers across the hunks of an upstream patch', () => {
+		const patch = parsePatchFiles(
+			'diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n' +
+				'@@ -22,2 +22,3 @@\n keep\n-old first\n+new first\n+extra\n' +
+				'@@ -50,2 +51,2 @@\n-old second\n+new second\n keep again\n'
+		)[0].files[0];
+		const range = { start: 50, side: 'deletions', end: 52, endSide: 'additions' } as const;
+		expect(inOrder(patch, range)).toBe(range);
+		expect(quote(patch, range)).toBe('-old second\n+new second\n keep again');
+		expect(quote(patch, { start: 24, end: 24 })).toBe('+extra');
+		expect(quote(patch, { start: 49, end: 49 })).toBeUndefined();
 	});
 });
 
@@ -114,5 +127,21 @@ describe('reviewMessage', () => {
 		const message = reviewMessage([{ ...comment, quote: '+```js' }, comment]);
 		expect(message).toContain('Comments on your changes:');
 		expect(message).toContain('````diff\n+```js\n````');
+	});
+
+	it('identifies each pull request in a mixed review draft', () => {
+		const message = reviewMessage([
+			comment,
+			{ ...comment, pull: '655', pullBranch: 'geordi/fdr-diff-review' },
+			{ ...comment, pull: '656' }
+		]);
+		expect(message).toContain('**`src/a.ts`, line 5**');
+		expect(message).toContain('**PR #655 (`geordi/fdr-diff-review`), `src/a.ts`, line 5**');
+		expect(message).toContain('**PR #656, `src/a.ts`, line 5**');
+	});
+
+	it('keeps backticks inside the source branch name', () => {
+		const message = reviewMessage([{ ...comment, pull: '655', pullBranch: 'feat/`review`' }]);
+		expect(message).toContain('PR #655 (`` feat/`review` ``)');
 	});
 });

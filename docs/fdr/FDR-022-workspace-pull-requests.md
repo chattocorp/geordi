@@ -11,7 +11,8 @@ An agent may open several pull requests from one workspace, often a stack where 
 
 - **Which branches.** Every branch the workspace's worktree has been on, as Git remembers it, plus the one it is on now. Renaming a branch doesn't make a second one. The repository's main branch and the workspace's base are left out: checking them out is not work of its own.
 - **Which pull requests.** Geordi asks the upstream forge for the pull requests of those branches, as it asks for one today. Branches without one are not shown.
-- **The pull request tab.** With one pull request, it looks as today. With several, the tab names the one picked, and the pane lists them above the picked one's details, newest first, each with its number, title and how it stands. A rail joins each to the one it builds on (whose branch is its target), with a dot that is filled in the merged colour once it has merged. Pull requests that don't build on each other are listed apart, without a line between them. Picking one shows its details, as the pane does today.
+- **The pull request tab.** The tab names the selected pull request, and the pane shows its details. When there are several pull requests, the pane lists them above the selected one's details, newest first, with their numbers, titles and status. A rail joins stacked pull requests, with a dot in the merged colour once each one merges.
+- **Review changes.** Picking a pull request also selects its changes. **Review changes** opens the Changes tab for that pull request, and the picker in Changes can switch to another pull request or back to **Workspace changes**, the starting view. A pull request's files and combined diff come from its upstream forge, including after merge. Each file shows the diff context the upstream forge provides.
 - **The actions** follow the pull request of the branch the worktree is on now, as today. The others are seen and opened from the tab. The ribbon says where the work stands as the sidebar does.
 - **In the sidebar.** A workspace with one pull request stands as today. With several, its standing is how many have merged, as a ring in the merged colour ("2 of 4 merged"). It stands as **Merged** only when all have merged. A closed pull request was given up: it is left out of the count. What goes wrong on the branch the worktree is on now (failing checks, conflicts, changes requested) or is to be done there (uncommitted or unpublished work) is still said first.
 - **Archiving** warns about every pull request still open, on any of the workspace's branches, by number and title.
@@ -37,14 +38,14 @@ An agent may open several pull requests from one workspace, often a stack where 
 **Why:** "Merged into" was the only sign that work hadn't landed, because the other pull requests were out of view. With all of them in the count, the one still open is what keeps the workspace from looking done. Landing what is left is merging the open pull requests, which the person can see and do now.
 **Tradeoff:** Geordi doesn't land a stack in order by itself. A pull request merged into a branch whose own pull request is then closed unmerged counts as done, though its work never reached the main branch.
 
-### 4. One pull request still looks as today
+### 4. Show the list only when there is a choice
 
-**Decision:** The list, rail and count appear only when there are two or more.
+**Decision:** The list, rail and count appear only when there are two or more. Any pull request can be opened in Changes.
 **Why:** Most workspaces have one pull request. A calm screen comes first; nothing new shows where nothing new is to be said.
 
 ## Known limitations
 
-- **Squash merges.** Once a lower pull request is squashed into the main branch, the branch above it still carries the original commits. Geordi shows them as changes until the agent rebases, as Sync does for any branch behind its base (FDR-003).
+- **Squash merges.** Once a lower pull request is squashed into the main branch, the branch above it still carries the original commits. Workspace changes show them until the agent rebases, as Sync does for any branch behind its base (FDR-003).
 - **Branch names.** Pull requests are found by branch name. A name reused for new work after its pull request merged would show the old pull request too, until the branch leaves the reflog.
 - **Old pull requests.** The other branches' pull requests are found among the repository's 100 most recently updated ones, and remembered once found, while the forge runs. A pull request older than that, never seen since the forge started, is missing from the list.
 

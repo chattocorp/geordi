@@ -59,7 +59,7 @@
 		 * Comments on the workspace's changes go out with the next message (FDR-023): given
 		 * where its own changes are talked about, to open a commented file's diff.
 		 */
-		onopendiff?: (path: string) => void;
+		onopendiff?: (path: string, pull?: string) => void;
 		senders?: Record<string, string>;
 		/** Put the cursor in the reply box now (it may be in a tab that was in the background). */
 		autofocus?: boolean;
@@ -154,11 +154,11 @@
 	function showComments(event: MouseEvent & { currentTarget: HTMLElement }) {
 		openMenu(event.currentTarget, [
 			...comments.map((comment) => ({
-				label: `${comment.path}, ${whereIs(comment.range)}`,
+				label: `${comment.pull ? `PR #${comment.pull}, ` : ''}${comment.path}, ${whereIs(comment.range)}`,
 				icon: 'icon-[lucide--file-diff]',
 				onselect: () => {
 					commentToShow.id = comment.id;
-					onopendiff?.(comment.path);
+					onopendiff?.(comment.path, comment.pull);
 				}
 			})),
 			'separator',

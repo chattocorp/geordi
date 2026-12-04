@@ -1,5 +1,64 @@
+import { createHash } from 'node:crypto';
 import type { Thread } from 'forges';
-import type { CheckCounts, PullCheck, PullRequest } from '@geordi/protocol';
+import type { CheckCounts, FileChange, PullCheck, PullRequest } from '@geordi/protocol';
+import { forges } from './registry.ts';
+
+export type PullFile = FileChange & { patch?: string; binary?: boolean };
+
+const fileStatus = {
+	added: 'added',
+	removed: 'deleted',
+	renamed: 'renamed',
+	copied: 'added',
+	modified: 'modified',
+	changed: 'modified'
+} as const;
+
+/** Read the upstream comparison, including the original changes of a merged pull request. */
+export async function pullFiles(remote: string, number: string, revision: string) {
+	const found = (await forges()).parseUrl(remote);
+	if (!found) throw new Error('This repository has no origin on a forge Geordi knows.');
+	const { provider, repo } = found;
+	if (!provider.can('threads.files', 'pull_request'))
+		throw new Error('This forge cannot list the files changed in a pull request.');
+	const listing = provider.threads.files(
+		{ forge: repo.forge, instance: repo.instance, repo, kind: 'pull_request', number },
+		{ perPage: 100 }
+	);
+	const files: PullFile[] = [];
+	for await (const file of listing) {
+		// The patch captures changes to the comparison. Where no patch is available, a new PR
+		// revision can change what was reviewed even when the file's head blob is the same.
+		const version = createHash('sha256')
+			.update(
+				JSON.stringify([
+					file.status,
+					file.previousPath,
+					file.additions,
+					file.deletions,
+					file.sha,
+					file.patch || revision
+				])
+			)
+			.digest('hex');
+		files.push({
+			path: file.path,
+			status: fileStatus[file.status],
+			from: file.previousPath,
+			added: file.additions ?? null,
+			removed: file.deletions ?? null,
+			version,
+			patch: file.patch,
+			binary: file.isBinary
+		});
+	}
+	return {
+		files,
+		warning: listing.warnings.length
+			? 'The upstream forge may have returned an incomplete diff.'
+			: null
+	};
+}
 
 /**
  * Whether an open pull request conflicts with its base. `forges` does not say, so we read
@@ -95,6 +154,8 @@ export function summarise(thread: Thread, counts?: CheckCounts, items?: PullChec
 			}
 		}),
 		base: thread.branches?.base.ref ?? null,
+		headSha: thread.branches?.head.sha,
+		baseSha: thread.branches?.base.sha,
 		...(thread.state === 'merged' &&
 			thread.branches?.head.sha && { mergedHead: thread.branches.head.sha }),
 		// "no checks" and "nothing known" both mean there is nothing to show
