@@ -13,7 +13,9 @@
 		onsave,
 		oncancel,
 		onedit,
-		onremove
+		onremove,
+		shown = false,
+		onshown
 	}: {
 		body?: string;
 		editing?: boolean;
@@ -23,7 +25,16 @@
 		oncancel: () => void;
 		onedit?: () => void;
 		onremove?: () => void;
+		/** Bring it into view: it was asked for elsewhere. Then `onshown` is called. */
+		shown?: boolean;
+		onshown?: () => void;
 	} = $props();
+
+	const show = (node: HTMLElement) => {
+		if (!shown) return;
+		node.scrollIntoView({ block: 'center' });
+		onshown?.();
+	};
 
 	let text = $state('');
 	$effect.pre(() => {
@@ -48,7 +59,7 @@
 	};
 </script>
 
-<div class="px-3 py-2 font-sans">
+<div class="px-3 py-2 font-sans" {@attach show}>
 	<div class="max-w-prose card p-3">
 		{#if editing}
 			<textarea

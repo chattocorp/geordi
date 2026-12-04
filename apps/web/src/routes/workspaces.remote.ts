@@ -29,7 +29,7 @@ import {
 	upstreamMayHaveChanged,
 	workspaces
 } from '#lib/server/app.ts';
-import { reviewComment, reviewMessage } from '#lib/review.ts';
+import { MAX_COMMENTS, reviewComment, reviewMessage } from '#lib/review.ts';
 
 /** A form field holding JSON, as the hidden fields of the composer do: `[]` when empty. */
 const json = v.pipe(
@@ -119,7 +119,7 @@ export const sendMessage = form(
 			text: v.pipe(v.string(), v.trim()),
 			images: imageIds,
 			/** Comments on the workspace's changes, sent ahead of the text (FDR-023). */
-			review: v.pipe(json, v.array(reviewComment)),
+			review: v.pipe(json, v.array(reviewComment), v.maxLength(MAX_COMMENTS)),
 			mode: v.optional(v.picklist(['steer', 'queue']), 'steer')
 		}),
 		v.forward(

@@ -23,9 +23,12 @@ export const reviewComment = v.object({
 	path: v.string(),
 	range: lineRange,
 	/** The lines commented on, as they were when the comment was written: a unified diff. */
-	quote: v.string(),
-	body: v.pipe(v.string(), v.trim(), v.minLength(1))
+	quote: v.pipe(v.string(), v.maxLength(20_000)),
+	body: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(20_000))
 });
+
+/** At most this many comments go out in one message. */
+export const MAX_COMMENTS = 100;
 export type ReviewComment = v.InferOutput<typeof reviewComment>;
 
 /** A line of the unified diff: its number before the change, after it, or both. */
@@ -58,20 +61,39 @@ export function rowsOf(diff: FileDiffMetadata): Row[] {
 
 const MAX_QUOTED = 40;
 
+/** The lines a range covers, from the first shown to the last: undefined if there are none. */
+function span(rows: Row[], range: LineRange) {
+	const at = (line: number, side: Side = 'additions') =>
+		rows.findIndex((row) => (side === 'deletions' ? row.old : row.new) === line);
+	const from = at(range.start, range.side);
+	const to = at(range.end, range.endSide ?? range.side);
+	if (from === -1 || to === -1) return;
+	return { from: Math.min(from, to), to: Math.max(from, to), backwards: from > to };
+}
+
 /** The lines a range covers, as a unified diff; undefined if the diff has no such lines. */
 export function quote(diff: FileDiffMetadata, range: LineRange): string | undefined {
 	const rows = rowsOf(diff);
-	const at = (line: number, side: Side = 'additions') =>
-		rows.findIndex((row) => (side === 'deletions' ? row.old : row.new) === line);
-	const ends = [at(range.start, range.side), at(range.end, range.endSide ?? range.side)];
-	if (ends.includes(-1)) return;
-	const [from, to] = ends.sort((a, b) => a - b);
-	const lines = rows
-		.slice(from, to + 1)
+	const lines = span(rows, range);
+	if (!lines) return;
+	const quoted = rows
+		.slice(lines.from, lines.to + 1)
 		.map((row) => (row.old && row.new ? ' ' : row.old ? '-' : '+') + row.text);
-	if (lines.length <= MAX_QUOTED) return lines.join('\n');
-	const more = lines.length - MAX_QUOTED;
-	return [...lines.slice(0, MAX_QUOTED), `… ${more} more line${more === 1 ? '' : 's'}`].join('\n');
+	if (quoted.length <= MAX_QUOTED) return quoted.join('\n');
+	const more = quoted.length - MAX_QUOTED;
+	return [...quoted.slice(0, MAX_QUOTED), `… ${more} more line${more === 1 ? '' : 's'}`].join('\n');
+}
+
+/**
+ * The range in the order the diff shows it, whichever way it was picked: its `end` is the
+ * line a comment goes under. Undefined if the diff has no such lines.
+ */
+export function inOrder(diff: FileDiffMetadata, range: LineRange): LineRange | undefined {
+	const lines = span(rowsOf(diff), range);
+	if (!lines) return;
+	if (!lines.backwards) return range;
+	const { start, side, end, endSide } = range;
+	return { start: end, side: endSide ?? side, end: start, endSide: side };
 }
 
 /** Where a comment is, for people: "line 12", "lines 12–15", "removed line 3". */

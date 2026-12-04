@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseDiffFromFile } from '@pierre/diffs';
-import { quote, reviewMessage, rowsOf, whereIs, type ReviewComment } from './review.ts';
+import { inOrder, quote, reviewMessage, rowsOf, whereIs, type ReviewComment } from './review.ts';
 
 const lines = (count: number) => Array.from({ length: count }, (_, i) => `line ${i + 1}`);
 const file = (contents: string[]) => ({ name: 'a.ts', contents: contents.join('\n') + '\n' });
@@ -54,6 +54,26 @@ describe('quote', () => {
 
 	it('finds nothing where the diff has no such line', () => {
 		expect(quote(diff, { start: 99, end: 99 })).toBeUndefined();
+	});
+});
+
+describe('inOrder', () => {
+	it('keeps a range picked downwards', () => {
+		const range = { start: 3, end: 7, side: 'additions' as const };
+		expect(inOrder(diff, range)).toBe(range);
+	});
+
+	it('turns a range picked upwards round, sides and all', () => {
+		expect(inOrder(diff, { start: 7, side: 'additions', end: 6, endSide: 'deletions' })).toEqual({
+			start: 6,
+			side: 'deletions',
+			end: 7,
+			endSide: 'additions'
+		});
+	});
+
+	it('finds nothing where the diff has no such line', () => {
+		expect(inOrder(diff, { start: 99, end: 1 })).toBeUndefined();
 	});
 });
 

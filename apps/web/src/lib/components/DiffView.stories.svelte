@@ -58,3 +58,37 @@
 		<DiffView path="notes.md" old={null} new={notes} />
 	</DiffSection>
 </Story>
+
+<!--
+	Lines can be picked, with the button beside a line or by their numbers, and things shown
+	under them: comments on the changes (FDR-023).
+-->
+<Story
+	name="With a comment under a line"
+	asChild
+	play={async ({ canvasElement }) => {
+		// shown in its place in the viewer, not where the story put it
+		await waitFor(() =>
+			expect(canvasElement.querySelector('diffs-container')?.textContent).toContain(
+				'Is this one needed?'
+			)
+		);
+	}}
+>
+	<div class="overflow-hidden card">
+		<DiffView
+			path="src/values.ts"
+			old={before}
+			new={after}
+			annotations={[{ key: 'question', side: 'additions', line: 62 }]}
+			selected={{ start: 62, end: 62, side: 'additions' }}
+			onselect={() => {}}
+		>
+			{#snippet annotation()}
+				<div class="px-3 py-2 font-sans">
+					<p class="max-w-prose card p-3 text-sm">Is this one needed?</p>
+				</div>
+			{/snippet}
+		</DiffView>
+	</div>
+</Story>

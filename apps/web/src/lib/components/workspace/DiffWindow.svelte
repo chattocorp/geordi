@@ -4,9 +4,10 @@
 	import FileView from './FileView.svelte';
 	import ReviewComment from './ReviewComment.svelte';
 	import Loading from '@geordi/ui/Loading.svelte';
-	import { quote, type LineRange } from '#lib/review.ts';
+	import { inOrder, quote, type LineRange } from '#lib/review.ts';
 	import {
 		addComment,
+		commentToShow,
 		draftComments,
 		dropComments,
 		editComment
@@ -73,6 +74,8 @@
 				body={shown.body}
 				editing={editing === key}
 				changed={quote(diff, shown.range) !== shown.quote}
+				shown={commentToShow.id === key}
+				onshown={() => (commentToShow.id = undefined)}
 				onsave={(body) => {
 					editComment(workspaceId, key, body);
 					editing = undefined;
@@ -100,9 +103,10 @@
 			annotations,
 			annotation: comment,
 			selected: writing?.range ?? null,
-			onselect: (range, diff) => {
-				const lines = quote(diff, range);
-				if (lines) writing = { range, quote: lines };
+			onselect: (picked, diff) => {
+				const range = inOrder(diff, picked);
+				const lines = range && quote(diff, range);
+				if (range && lines) writing = { range, quote: lines };
 			}
 		}}
 	/>

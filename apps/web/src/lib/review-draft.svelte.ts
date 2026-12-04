@@ -45,6 +45,9 @@ function save(workspaceId: string, list: ReviewComment[]) {
 	}
 }
 
+/** The comment to bring into view, once its diff shows it: one picked from the composer's list. */
+export const commentToShow = $state<{ id?: string }>({});
+
 /** The workspace's comments not sent yet, in the order they were written. */
 export function draftComments(workspaceId: string): ReviewComment[] {
 	return drafts[workspaceId] ?? [];

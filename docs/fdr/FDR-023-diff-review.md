@@ -15,7 +15,7 @@ The person reads what an agent changed and answers it the way people answer each
 - In a diff (a file's tab, or the combined diff in Changes), hovering a line shows a small button in the gutter. Clicking it, or selecting a range of lines, opens a comment box under the last line of the range.
 - Comments can go on added, removed and unchanged lines. A range can include both old and new lines.
 - Cmd/Ctrl+Enter adds the comment and Escape discards it. Added comments show under their lines as quiet cards. Each card can be edited or removed.
-- Added comments are a draft. They appear in the composer as one attachment, "3 comments", next to any images. Clicking the attachment lists them, and clicking one opens its diff at that line.
+- Added comments are a draft. They appear in the composer as one attachment, "3 comments", next to any images. Clicking the attachment lists them, and clicking one opens its file’s diff with the comment in view.
 - The draft goes out with the next message the person sends, through the composer as usual: before the agent's turn, steering a working agent, or queued (FDR-001). The message can also consist of the comments alone.
 - The agent receives each comment as Markdown with the file and line range, the lines it is about, quoted, and the comment. The conversation shows the message as it shows any other message.
 - Once sent, the cards disappear from the diff. The comments now live in the conversation.

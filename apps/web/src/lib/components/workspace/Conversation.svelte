@@ -25,7 +25,7 @@
 	import ConversationSupervisor from './ConversationSupervisor.svelte';
 	import Button from '@geordi/ui/Button.svelte';
 	import { whereIs, type ReviewComment } from '#lib/review.ts';
-	import { draftComments, dropComments } from '#lib/review-draft.svelte.ts';
+	import { commentToShow, draftComments, dropComments } from '#lib/review-draft.svelte.ts';
 	import { openMenu } from '#lib/ui/menu.svelte.ts';
 
 	/**
@@ -156,7 +156,10 @@
 			...comments.map((comment) => ({
 				label: `${comment.path}, ${whereIs(comment.range)}`,
 				icon: 'icon-[lucide--file-diff]',
-				onselect: () => onopendiff?.(comment.path)
+				onselect: () => {
+					commentToShow.id = comment.id;
+					onopendiff?.(comment.path);
+				}
 			})),
 			'separator',
 			{
@@ -286,7 +289,8 @@
 								field={form.fields.text.as('text')}
 								problems={[
 									...(form.fields.text.issues() ?? []),
-									...(form.fields.images.issues() ?? [])
+									...(form.fields.images.issues() ?? []),
+									...(form.fields.review.issues() ?? [])
 								].map((problem) => problem.message)}
 							>
 								{#snippet header()}
