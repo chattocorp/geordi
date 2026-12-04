@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Thread } from 'forges';
 import type { CheckCounts, FileChange, PullCheck, PullRequest } from '@geordi/protocol';
 import { forges } from './registry.ts';
@@ -14,7 +15,7 @@ const fileStatus = {
 } as const;
 
 /** Read the upstream comparison, including the original changes of a merged pull request. */
-export async function pullFiles(remote: string, number: string) {
+export async function pullFiles(remote: string, number: string, revision: string) {
 	const found = (await forges()).parseUrl(remote);
 	if (!found) throw new Error('This repository has no origin on a forge Geordi knows.');
 	const { provider, repo } = found;
@@ -26,12 +27,27 @@ export async function pullFiles(remote: string, number: string) {
 	);
 	const files: PullFile[] = [];
 	for await (const file of listing) {
+		// The patch captures changes to the comparison. Where no patch is available, a new PR
+		// revision can change what was reviewed even when the file's head blob is the same.
+		const version = createHash('sha256')
+			.update(
+				JSON.stringify([
+					file.status,
+					file.previousPath,
+					file.additions,
+					file.deletions,
+					file.sha,
+					file.patch || revision
+				])
+			)
+			.digest('hex');
 		files.push({
 			path: file.path,
 			status: fileStatus[file.status],
 			from: file.previousPath,
 			added: file.additions ?? null,
 			removed: file.deletions ?? null,
+			version,
 			patch: file.patch,
 			binary: file.isBinary
 		});

@@ -109,6 +109,7 @@
 	import Changes from '@geordi/ui/Changes.svelte';
 	import ChangesScope from './ChangesScope.svelte';
 	import PullDiffFile from './PullDiffFile.svelte';
+	import DiffComments from './DiffComments.svelte';
 	import { getPullFiles } from '../../../routes/repos.remote';
 	import CombinedDiffFile from './CombinedDiffFile.svelte';
 	import { diffKey, diffsLoading, isViewed, setViewed } from '#lib/viewed.svelte.ts';
@@ -177,17 +178,18 @@
 	);
 	const reviewPull = $derived(pulls.find((pull) => pull.number === pickedPull));
 	const pullReview = $derived(
-		reviewPull &&
-			getPullFiles({
-				id: workspace.repoId,
-				number: reviewPull.number,
-				revision: JSON.stringify([
-					reviewPull.state,
-					reviewPull.base,
-					reviewPull.baseSha,
-					reviewPull.headSha
-				])
-			})
+		pickedPull
+			? getPullFiles({
+					id: workspace.repoId,
+					number: pickedPull,
+					revision: JSON.stringify([
+						reviewPull?.state,
+						reviewPull?.base,
+						reviewPull?.baseSha,
+						reviewPull?.headSha
+					])
+				})
+			: undefined
 	);
 	const reviewResult = $derived(pullReview?.current);
 	const reviewFiles = $derived(
@@ -197,10 +199,10 @@
 		reviewResult && 'warning' in reviewResult ? reviewResult.warning : null
 	);
 	const displayedChanges = $derived(
-		reviewPull
+		pickedPull
 			? {
 					changes: reviewFiles
-						? { files: reviewFiles, comparisonTarget: reviewPull.base ?? undefined }
+						? { files: reviewFiles, comparisonTarget: reviewPull?.base ?? undefined }
 						: null,
 					unavailable:
 						reviewResult && 'problem' in reviewResult
@@ -327,7 +329,7 @@
 		const terminal = terminalOf(tab);
 		if (terminal) return workspace.terminals.includes(terminal) || starting.has(terminal);
 		if (tab === COMBINED) return true;
-		if (tab === PULL_DIFF) return !!reviewPull && !!pullDiffPath;
+		if (tab === PULL_DIFF) return !!pickedPull && !!pullDiffPath;
 		if (tab === TURN) return !!selectedTurn;
 		if (tab === PR) return !!shownPull;
 		if (tab === CHANGESET) return !!workspace.git?.release;
@@ -827,12 +829,16 @@
 		showTab('diff', path);
 	}
 	function openDisplayedDiff(path: string) {
-		if (!reviewPull) {
+		if (!pickedPull) {
 			openDiff(path);
 			return;
 		}
 		pullDiffPath = path;
 		showTab(PULL_DIFF);
+	}
+	function openCommentedDiff(path: string, pull?: string) {
+		pickPull(pull ?? null);
+		openDisplayedDiff(path);
 	}
 
 	// Its conversations link the files it has changed to their diffs. The list is compared as
@@ -1227,7 +1233,7 @@
 	{#if tab === COMBINED}
 		<span class="icon-[lucide--files] size-3.5 shrink-0"></span>
 		<span>Combined diff</span>
-		{#if reviewPull}<span class="text-muted">#{reviewPull.number}</span>{/if}
+		{#if pickedPull}<span class="text-muted">#{pickedPull}</span>{/if}
 	{:else if tab === TURN}
 		<span class="icon-[lucide--file-diff] size-3.5 shrink-0"></span>
 		<span>Turn {selectedTurn?.number} changes</span>
@@ -1236,7 +1242,7 @@
 	{:else if tab === CHANGES}
 		<span class="icon-[lucide--file-diff] size-3.5 shrink-0"></span>
 		<span class="truncate">Changes</span>
-		{#if reviewPull}<span class="text-muted">#{reviewPull.number}</span>{/if}
+		{#if pickedPull}<span class="text-muted">#{pickedPull}</span>{/if}
 		{#if displayedChanges?.changes?.files.length}
 			{@const files = displayedChanges.changes.files}
 			<DiffStat
@@ -1262,7 +1268,7 @@
 			]}
 		></span>
 		<span class="truncate code-dense" title={path}>{path.split('/').at(-1)}</span>
-		{#if tab === PULL_DIFF}<span class="text-muted">#{reviewPull?.number}</span>{/if}
+		{#if tab === PULL_DIFF}<span class="text-muted">#{pickedPull}</span>{/if}
 	{:else if terminalOf(tab)}
 		{@const job = jobOf(terminalOf(tab))}
 		{#if job}
@@ -1317,18 +1323,23 @@
 			<TokenUsage usage={conversation.tokenUsage} label="Conversation tokens" />
 		{/if}
 		<WindowTools tools={windowTools.get(tab) ?? []} wrap={wrapLines} />
+		{@const scope = tab === PULL_DIFF ? (pickedPull ?? undefined) : undefined}
 		{@const shownFile =
-			tab === 'diff' ? git?.changes?.files.find((file) => file.path === saved.diffPath) : undefined}
+			tab === PULL_DIFF
+				? pullDiffFile
+				: tab === 'diff'
+					? git?.changes?.files.find((file) => file.path === saved.diffPath)
+					: undefined}
 		{#if shownFile?.version}
-			{@const seen = isViewed(id, shownFile)}
+			{@const seen = isViewed(id, shownFile, scope)}
 			<Button
 				variant="ghost"
 				size="sm"
 				icon={seen ? 'icon-[lucide--square-check-big]' : 'icon-[lucide--square]'}
 				label="Viewed"
 				aria-pressed={seen}
-				disabled={diffsLoading.has(diffKey(id, shownFile.path))}
-				onclick={() => setViewed(id, shownFile, !seen)}
+				disabled={scope ? !!pullReview?.loading : diffsLoading.has(diffKey(id, shownFile.path))}
+				onclick={() => setViewed(id, shownFile, !seen, scope)}
 			/>
 		{/if}
 	{/if}
@@ -1349,10 +1360,18 @@
 				<p class="text-sm text-muted">{displayedChanges.unavailable}</p>
 			{:else if !displayedChanges?.changes}
 				<Loading label="Loading the changes…" />
-			{:else if reviewPull && reviewFiles}
-				{#each reviewFiles as file (file.path)}
-					<DiffSection path={file.path} added={file.added} removed={file.removed}>
-						<PullDiffFile {file} ontools={toolsIn(tab)} lazy />
+			{:else if pickedPull && reviewFiles}
+				{@const pull = pickedPull}
+				{#each reviewFiles as file (JSON.stringify([pull, file.path]))}
+					<DiffSection
+						path={file.path}
+						added={file.added}
+						removed={file.removed}
+						viewed={isViewed(id, file, pull)}
+						onviewed={file.version ? (on) => setViewed(id, file, on, pull) : undefined}
+						loading={pullReview?.loading}
+					>
+						<PullDiffFile workspaceId={id} {pull} {file} ontools={toolsIn(tab)} lazy />
 					</DiffSection>
 				{:else}
 					<p class="text-sm text-muted">No changes yet</p>
@@ -1427,23 +1446,23 @@
 		{/if}
 		<Changes
 			git={displayedChanges}
-			gone={!reviewPull && worktreeGone ? (workspace.worktree?.branch ?? null) : null}
+			gone={!pickedPull && worktreeGone ? (workspace.worktree?.branch ?? null) : null}
 			onopen={openDisplayedDiff}
 			onopencombined={() => showTab(COMBINED)}
 			bind:view={changesView.current}
 			bind:folds={changesFolds.current}
 			sections={config?.sections}
-			viewed={(file) => isViewed(id, file)}
-			onviewed={(file, on) => setViewed(id, file, on)}
-			picture={reviewPull
+			viewed={(file) => isViewed(id, file, pickedPull ?? undefined)}
+			onviewed={(file, on) => setViewed(id, file, on, pickedPull ?? undefined)}
+			picture={pickedPull
 				? undefined
 				: (path) =>
 						`${resolve('/workspaces/[id]/picture', { id })}?file&v=${git?.version ?? 0}&path=${encodeURIComponent(path)}`}
-			target={!reviewPull && !pull ? compareWith : undefined}
-			scope={pulls.length ? changesScope : undefined}
+			target={!pickedPull && !pull ? compareWith : undefined}
+			scope={pickedPull || pulls.length ? changesScope : undefined}
 		/>
 		{#snippet changesScope()}
-			<ChangesScope {pulls} picked={reviewPull?.number ?? null} onpick={pickPull} />
+			<ChangesScope {pulls} picked={pickedPull} onpick={pickPull} />
 		{/snippet}
 		<!-- a pull request's target is chosen where the pull request is: then it is just a name -->
 		{#snippet compareWith(name: string)}
@@ -1506,14 +1525,23 @@
 		{:else}
 			<Loading label="Loading the scratchpad…" />
 		{/if}
-	{:else if tab === PULL_DIFF}
+	{:else if tab === PULL_DIFF && pickedPull && pullDiffPath}
 		<div class="scroller">
 			{#if pullDiffFile}
-				<PullDiffFile file={pullDiffFile} ontools={toolsIn(tab)} />
-			{:else if displayedChanges?.unavailable}
-				<p class="p-5 text-sm text-muted">{displayedChanges.unavailable}</p>
-			{:else if reviewFiles}
-				<p class="p-5 text-sm text-muted">This file is no longer part of the pull request.</p>
+				{#key JSON.stringify([pickedPull, pullDiffPath])}
+					<PullDiffFile
+						workspaceId={id}
+						pull={pickedPull}
+						file={pullDiffFile}
+						ontools={toolsIn(tab)}
+					/>
+				{/key}
+			{:else if displayedChanges?.unavailable || reviewFiles}
+				<DiffComments workspaceId={id} pull={pickedPull} path={pullDiffPath} patch={null}>
+					<p class="p-5 text-sm text-muted">
+						{displayedChanges?.unavailable ?? 'This file is no longer part of the pull request.'}
+					</p>
+				</DiffComments>
 			{:else}
 				<Loading label="Loading the diff…" />
 			{/if}
@@ -1584,7 +1612,7 @@
 			onmessagesupervisor={messageSupervisor}
 			questionTarget={questionTarget?.owner === id ? questionTarget : undefined}
 			onopenturn={openTurn}
-			onopendiff={openDiff}
+			onopendiff={openCommentedDiff}
 			waiting={waiting(workspace)}
 			onopensubagent={(child) => showTab(reviewerTab(id, child))}
 			senders={workspace.senders}

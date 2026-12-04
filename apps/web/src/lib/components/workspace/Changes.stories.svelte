@@ -9,6 +9,8 @@
 	import type { PullFile } from '@geordi/upstream';
 	import ChangesScope from './ChangesScope.svelte';
 	import PullDiffFile from './PullDiffFile.svelte';
+	import { draftComments, dropComments } from '#lib/review-draft.svelte.ts';
+	import { isViewed, setViewed } from '#lib/viewed.svelte.ts';
 
 	const { Story } = defineMeta({ title: 'Geordi/Changes', component: Changes });
 	/** The branch chosen in the story, until then the one it is compared with. */
@@ -54,18 +56,20 @@
 		{ number: '42', title: 'Format repository labels' },
 		{ number: '41', title: 'Read repository labels' }
 	];
+	const reviewWorkspace = 'storybook-pr-review';
+	const formatFile: PullFile = {
+		path: 'src/format.ts',
+		status: 'modified',
+		added: 1,
+		removed: 1,
+		version: 'format-v1',
+		patch:
+			'@@ -24 +24 @@\n-export const formatLabel = (label: string) => label;\n+export const formatLabel = (label: string) => label.trim();\n'
+	};
 	const reviewFiles: Record<string, PullFile[]> = {
-		'42': [
-			{
-				path: 'src/format.ts',
-				status: 'modified',
-				added: 1,
-				removed: 1,
-				patch:
-					'@@ -1 +1 @@\n-export const formatLabel = (label: string) => label;\n+export const formatLabel = (label: string) => label.trim();\n'
-			}
-		],
+		'42': [formatFile],
 		'41': [
+			formatFile,
 			{
 				path: 'src/labels.ts',
 				status: 'added',
@@ -97,18 +101,40 @@
 	loaders={[
 		async () => {
 			await import('@pierre/diffs');
+			dropComments(
+				reviewWorkspace,
+				draftComments(reviewWorkspace).map(({ id }) => id)
+			);
+			setViewed(reviewWorkspace, formatFile, false, '42');
 			return {};
 		}
 	]}
 	play={async ({ canvas, canvasElement, userEvent }) => {
 		await userEvent.click(canvas.getByRole('button', { name: /format\.ts/ }));
-		const diffText = () =>
-			canvasElement.querySelector('diffs-container')?.shadowRoot?.querySelector('code')
-				?.textContent ?? '';
+		const diff = () => canvasElement.querySelector('diffs-container')?.shadowRoot;
+		const diffText = () => diff()?.querySelector('code')?.textContent ?? '';
 		await waitFor(() => expect(diffText()).toContain('label.trim()'), { timeout: 5000 });
+		const line = diff()?.querySelector<HTMLElement>(
+			'[data-column-number="24"][data-line-type="change-addition"]'
+		);
+		await expect(line).toBeTruthy();
+		await userEvent.click(line!);
+		await userEvent.type(
+			await canvas.findByRole('textbox', { name: 'Comment' }),
+			'Keep the original label.'
+		);
+		await userEvent.click(canvas.getByRole('button', { name: 'Add comment' }));
+		await expect(draftComments(reviewWorkspace)).toMatchObject([
+			{ pull: '42', range: { start: 24 } }
+		]);
+		await userEvent.click(canvas.getByRole('checkbox', { name: 'Viewed: src/format.ts' }));
+		await expect(canvas.getByRole('checkbox', { name: 'Viewed: src/format.ts' })).toBeChecked();
 		await userEvent.click(canvas.getByRole('button', { name: /Changes to show: #42/ }));
 		await userEvent.click(canvas.getByRole('option', { name: /#41/ }));
-		await expect(canvas.queryByRole('button', { name: /format\.ts/ })).not.toBeInTheDocument();
+		await expect(canvas.getByRole('checkbox', { name: 'Viewed: src/format.ts' })).not.toBeChecked();
+		await userEvent.click(canvas.getByRole('button', { name: /format\.ts/ }));
+		await waitFor(() => expect(diffText()).toContain('label.trim()'), { timeout: 5000 });
+		await expect(canvas.queryByText('Keep the original label.')).not.toBeInTheDocument();
 		await userEvent.click(canvas.getByRole('button', { name: /labels\.ts/ }));
 		await waitFor(() => expect(diffText()).toContain('readLabels'), { timeout: 5000 });
 		await userEvent.click(canvas.getByRole('button', { name: /Changes to show: #41/ }));
@@ -119,14 +145,16 @@
 >
 	<div class="grid h-80 grid-cols-3 gap-2 bg-frame p-2">
 		<div class="col-span-2 sheet overflow-hidden">
-			{#if openedReviewFile}
-				<PullDiffFile file={openedReviewFile} />
+			{#if pickedPull && openedReviewFile}
+				<PullDiffFile workspaceId={reviewWorkspace} pull={pickedPull} file={openedReviewFile} />
 			{/if}
 		</div>
 		<div class="sheet-quiet">
 			<Changes
 				git={{ changes: { files: scopedFiles, comparisonTarget: 'main' }, unavailable: null }}
 				onopen={(path) => (openedPath = path)}
+				viewed={(file) => isViewed(reviewWorkspace, file, pickedPull ?? undefined)}
+				onviewed={(file, on) => setViewed(reviewWorkspace, file, on, pickedPull ?? undefined)}
 			>
 				{#snippet scope()}
 					<ChangesScope

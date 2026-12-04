@@ -14,6 +14,9 @@
 
 	const options = $derived([
 		{ value: '', label: 'Workspace changes' },
+		...(picked && !pulls.some(({ number }) => number === picked)
+			? [{ value: picked, label: `PR #${picked}` }]
+			: []),
 		...pulls.map(({ number, title }) => ({ value: number, label: `#${number} ${title}` }))
 	]);
 </script>

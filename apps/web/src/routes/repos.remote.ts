@@ -72,9 +72,9 @@ export const getPullFiles = query(
 		number: v.pipe(v.string(), v.regex(/^\d{1,10}$/)),
 		revision: v.string()
 	}),
-	async ({ id, number }) => {
+	async ({ id, number, revision }) => {
 		try {
-			return await pullFiles(await remoteOf(id), number);
+			return await pullFiles(await remoteOf(id), number, revision);
 		} catch (cause) {
 			return { problem: problemOf(cause, 'Could not load the pull request changes.') };
 		}

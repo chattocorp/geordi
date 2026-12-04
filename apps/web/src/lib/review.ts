@@ -21,6 +21,8 @@ export type LineRange = v.InferOutput<typeof lineRange>;
 export const reviewComment = v.object({
 	id: v.string(),
 	path: v.string(),
+	/** The upstream PR whose diff this came from. Workspace comments have no PR number. */
+	pull: v.optional(v.pipe(v.string(), v.regex(/^\d{1,10}$/))),
 	range: lineRange,
 	/** The lines commented on, as they were when the comment was written: a unified diff. */
 	quote: v.pipe(v.string(), v.maxLength(20_000)),
@@ -40,22 +42,33 @@ export function rowsOf(diff: FileDiffMetadata): Row[] {
 	const { deletionLines: was, additionLines: is } = diff;
 	let o = 0;
 	let n = 0;
+	let oldOffset = 1;
+	let newOffset = 1;
 	const text = (line: string | undefined) => (line ?? '').replace(/\r?\n$/, '');
 	const unchanged = (until: number) => {
-		for (; n < until; o++, n++) rows.push({ old: o + 1, new: n + 1, text: text(is[n]) });
+		for (; n < until; o++, n++)
+			rows.push({ old: o + oldOffset, new: n + newOffset, text: text(is[n]) });
 	};
-	for (const hunk of diff.hunks)
+	for (const hunk of diff.hunks) {
+		if (diff.isPartial) {
+			// A patch packs the lines of each hunk together, but the viewer uses file line numbers.
+			o = hunk.deletionLineIndex;
+			n = hunk.additionLineIndex;
+			oldOffset = hunk.deletionStart - o;
+			newOffset = hunk.additionStart - n;
+		}
 		for (const block of hunk.hunkContent) {
 			unchanged(block.additionLineIndex);
 			if (block.type === 'context') unchanged(block.additionLineIndex + block.lines);
 			else {
 				for (o = block.deletionLineIndex; o < block.deletionLineIndex + block.deletions; o++)
-					rows.push({ old: o + 1, text: text(was[o]) });
+					rows.push({ old: o + oldOffset, text: text(was[o]) });
 				for (n = block.additionLineIndex; n < block.additionLineIndex + block.additions; n++)
-					rows.push({ new: n + 1, text: text(is[n]) });
+					rows.push({ new: n + newOffset, text: text(is[n]) });
 			}
 		}
-	unchanged(is.length);
+	}
+	if (!diff.isPartial) unchanged(is.length);
 	return rows;
 }
 
@@ -114,8 +127,9 @@ export function reviewMessage(comments: ReviewComment[], text = '') {
 	if (!comments.length) return text;
 	const parts = comments.map((comment) => {
 		const marks = fence(comment.quote);
+		const pull = comment.pull ? `PR #${comment.pull}, ` : '';
 		return [
-			`**\`${comment.path}\`, ${whereIs(comment.range)}**`,
+			`**${pull}\`${comment.path}\`, ${whereIs(comment.range)}**`,
 			`${marks}diff\n${comment.quote}\n${marks}`,
 			comment.body
 		].join('\n\n');
