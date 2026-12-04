@@ -88,6 +88,13 @@ export function pullsOf(upstream: Upstream | null): PullRequest[] {
 /** A pull request that is done with: merged, or given up. */
 const settled = (pull: PullRequest) => pull.state === 'merged' || pull.state === 'closed';
 
+/** Of a workspace with several pull requests, how many are done with (merged or closed). */
+export function mergedOf(upstream: Upstream | null): { done: number; of: number } | undefined {
+	const pulls = pullsOf(upstream);
+	if (pulls.length < 2) return undefined;
+	return { done: pulls.filter(settled).length, of: pulls.length };
+}
+
 /** A pushed branch with work on it, and no pull request for it. */
 const awaitsPull = ({ changes, upstream }: State) =>
 	!!changes &&
@@ -348,21 +355,20 @@ export const FORGE_SETUP_URL =
  */
 export function standingOf(state: State): WorkspaceStanding | null {
 	const own = branchStanding(state);
-	const pulls = pullsOf(state.upstream);
-	if (state.archived || !state.changes || pulls.length < 2) return own;
+	const merged = mergedOf(state.upstream);
+	if (state.archived || !state.changes || !merged) return own;
 	// With several pull requests (FDR-022), how many have merged; what goes wrong, or is
 	// to be done, with the branch it is on now still comes first.
 	if (own && (own.tone === 'danger' || own.tone === 'accent')) return own;
-	const done = pulls.filter(settled);
-	if (done.length === pulls.length)
-		return done.some((pull) => pull.state === 'merged')
+	if (merged.done === merged.of)
+		return pullsOf(state.upstream).some((pull) => pull.state === 'merged')
 			? { label: 'Merged', tone: 'merged', icon: 'icon-[lucide--git-merge]' }
 			: { label: 'Closed', tone: 'neutral', icon: 'icon-[lucide--circle-slash]' };
 	return {
-		label: `${done.length} of ${pulls.length} merged`,
+		label: `${merged.done} of ${merged.of} merged`,
 		tone: 'neutral',
 		icon: 'icon-[lucide--git-merge]',
-		merged: { done: done.length, of: pulls.length }
+		merged
 	};
 }
 

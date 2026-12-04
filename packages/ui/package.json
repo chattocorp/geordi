@@ -26,6 +26,7 @@
 		"./PaneTabs.svelte": "./src/PaneTabs.svelte",
 		"./PictureIcon.svelte": "./src/PictureIcon.svelte",
 		"./ProgressIcon.svelte": "./src/ProgressIcon.svelte",
+		"./PullRequestList.svelte": "./src/PullRequestList.svelte",
 		"./PullRequestPane.svelte": "./src/PullRequestPane.svelte",
 		"./PullRequestTab.svelte": "./src/PullRequestTab.svelte",
 		"./ReleaseNotes.svelte": "./src/ReleaseNotes.svelte",
