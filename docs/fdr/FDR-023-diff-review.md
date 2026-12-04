@@ -18,7 +18,7 @@ The person reads what an agent changed and answers it the way people answer each
 - Cmd/Ctrl+Enter adds the comment and Escape discards it. Added comments show under their lines as quiet cards. Each card can be edited or removed.
 - Added comments are a draft. They appear in the composer as one attachment, "3 comments", next to any images. The list identifies each comment's pull request. Selecting a comment opens its file's diff with the comment in view, even after you switch to another pull request.
 - The draft goes out with the next message the person sends, through the composer as usual: before the agent's turn, steering a working agent, or queued (FDR-001). The message can also consist of the comments alone.
-- The agent receives each comment as Markdown with its pull request number where applicable, the file and line range, the quoted lines, and the comment.
+- The agent receives each comment as Markdown with the file and line range, the quoted lines, and the comment. Comments on pull requests also include the pull request number and source branch when available.
 - Once sent, the cards disappear from the diff. The comments now live in the conversation.
 - A draft survives reloading the page and switching workspaces, in this browser. If a commented line changes before the draft is sent, the card says so ("The lines have changed"). A comment whose lines are no longer in the pull request's diff is shown below that diff. The comment still goes out with its original quote.
 

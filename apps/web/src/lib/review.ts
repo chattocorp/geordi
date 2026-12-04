@@ -23,6 +23,8 @@ export const reviewComment = v.object({
 	path: v.string(),
 	/** The upstream PR whose diff this came from. Workspace comments have no PR number. */
 	pull: v.optional(v.pipe(v.string(), v.regex(/^\d{1,10}$/))),
+	/** The PR's source branch at the time of review, when known. */
+	pullBranch: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(4096))),
 	range: lineRange,
 	/** The lines commented on, as they were when the comment was written: a unified diff. */
 	quote: v.pipe(v.string(), v.maxLength(20_000)),
@@ -117,9 +119,18 @@ export function whereIs({ start, end, side, endSide }: LineRange) {
 }
 
 /** A fence that the quoted text can't close. */
-function fence(text: string) {
-	const longest = Math.max(2, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+function fence(text: string, minimum = 3) {
+	const longest = Math.max(minimum - 1, ...(text.match(/`+/g) ?? []).map((run) => run.length));
 	return '`'.repeat(longest + 1);
+}
+
+/** Identify the PR and its source branch in the message to the agent. */
+function pullLocation({ pull, pullBranch }: ReviewComment) {
+	if (!pull) return '';
+	if (!pullBranch) return `PR #${pull}, `;
+	const marks = fence(pullBranch, 1);
+	const branch = marks.length > 1 ? ` ${pullBranch} ` : pullBranch;
+	return `PR #${pull} (${marks}${branch}${marks}), `;
 }
 
 /** The review as the agent receives it: each comment with its file, lines and the lines quoted. */
@@ -127,9 +138,8 @@ export function reviewMessage(comments: ReviewComment[], text = '') {
 	if (!comments.length) return text;
 	const parts = comments.map((comment) => {
 		const marks = fence(comment.quote);
-		const pull = comment.pull ? `PR #${comment.pull}, ` : '';
 		return [
-			`**${pull}\`${comment.path}\`, ${whereIs(comment.range)}**`,
+			`**${pullLocation(comment)}\`${comment.path}\`, ${whereIs(comment.range)}**`,
 			`${marks}diff\n${comment.quote}\n${marks}`,
 			comment.body
 		].join('\n\n');

@@ -1371,7 +1371,14 @@
 						onviewed={file.version ? (on) => setViewed(id, file, on, pull) : undefined}
 						loading={pullReview?.loading}
 					>
-						<PullDiffFile workspaceId={id} {pull} {file} ontools={toolsIn(tab)} lazy />
+						<PullDiffFile
+							workspaceId={id}
+							{pull}
+							pullBranch={reviewPull?.branch}
+							{file}
+							ontools={toolsIn(tab)}
+							lazy
+						/>
 					</DiffSection>
 				{:else}
 					<p class="text-sm text-muted">No changes yet</p>
@@ -1532,6 +1539,7 @@
 					<PullDiffFile
 						workspaceId={id}
 						pull={pickedPull}
+						pullBranch={reviewPull?.branch}
 						file={pullDiffFile}
 						ontools={toolsIn(tab)}
 					/>

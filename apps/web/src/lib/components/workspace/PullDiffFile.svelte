@@ -10,12 +10,14 @@
 	let {
 		workspaceId,
 		pull,
+		pullBranch,
 		file,
 		ontools,
 		lazy = false
 	}: {
 		workspaceId: string;
 		pull: string;
+		pullBranch?: string;
 		file: PullFile;
 		ontools?: OnTools;
 		lazy?: boolean;
@@ -63,7 +65,14 @@
 {:else if parsed === undefined}
 	<Loading label="Loading the diff…" />
 {:else}
-	<DiffComments {workspaceId} {pull} path={file.path} patch={parsed} focusDraft={!lazy}>
+	<DiffComments
+		{workspaceId}
+		{pull}
+		{pullBranch}
+		path={file.path}
+		patch={parsed}
+		focusDraft={!lazy}
+	>
 		{#snippet children(comments)}
 			{#if parsed}
 				<DiffView path={file.path} patch={parsed} wrap={lines.current} {...comments} />

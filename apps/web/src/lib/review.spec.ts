@@ -132,11 +132,16 @@ describe('reviewMessage', () => {
 	it('identifies each pull request in a mixed review draft', () => {
 		const message = reviewMessage([
 			comment,
-			{ ...comment, pull: '655' },
+			{ ...comment, pull: '655', pullBranch: 'geordi/fdr-diff-review' },
 			{ ...comment, pull: '656' }
 		]);
 		expect(message).toContain('**`src/a.ts`, line 5**');
-		expect(message).toContain('**PR #655, `src/a.ts`, line 5**');
+		expect(message).toContain('**PR #655 (`geordi/fdr-diff-review`), `src/a.ts`, line 5**');
 		expect(message).toContain('**PR #656, `src/a.ts`, line 5**');
+	});
+
+	it('keeps backticks inside the source branch name', () => {
+		const message = reviewMessage([{ ...comment, pull: '655', pullBranch: 'feat/`review`' }]);
+		expect(message).toContain('PR #655 (`` feat/`review` ``)');
 	});
 });

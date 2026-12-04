@@ -53,8 +53,8 @@
 		release: null
 	};
 	const reviewPulls = [
-		{ number: '42', title: 'Format repository labels' },
-		{ number: '41', title: 'Read repository labels' }
+		{ number: '42', title: 'Format repository labels', branch: 'feat/format-labels' },
+		{ number: '41', title: 'Read repository labels', branch: 'feat/read-labels' }
 	];
 	const reviewWorkspace = 'storybook-pr-review';
 	const formatFile: PullFile = {
@@ -125,7 +125,7 @@
 		);
 		await userEvent.click(canvas.getByRole('button', { name: 'Add comment' }));
 		await expect(draftComments(reviewWorkspace)).toMatchObject([
-			{ pull: '42', range: { start: 24 } }
+			{ pull: '42', pullBranch: 'feat/format-labels', range: { start: 24 } }
 		]);
 		await userEvent.click(canvas.getByRole('checkbox', { name: 'Viewed: src/format.ts' }));
 		await expect(canvas.getByRole('checkbox', { name: 'Viewed: src/format.ts' })).toBeChecked();
@@ -146,7 +146,12 @@
 	<div class="grid h-80 grid-cols-3 gap-2 bg-frame p-2">
 		<div class="col-span-2 sheet overflow-hidden">
 			{#if pickedPull && openedReviewFile}
-				<PullDiffFile workspaceId={reviewWorkspace} pull={pickedPull} file={openedReviewFile} />
+				<PullDiffFile
+					workspaceId={reviewWorkspace}
+					pull={pickedPull}
+					pullBranch={reviewPulls.find((pull) => pull.number === pickedPull)?.branch}
+					file={openedReviewFile}
+				/>
 			{/if}
 		</div>
 		<div class="sheet-quiet">

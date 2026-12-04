@@ -22,6 +22,7 @@
 		workspaceId,
 		path,
 		pull,
+		pullBranch,
 		patch,
 		focusDraft = true,
 		children
@@ -29,6 +30,7 @@
 		workspaceId: string;
 		path: string;
 		pull?: string;
+		pullBranch?: string;
 		/** A PR's patch, or null when its original lines are no longer available. */
 		patch?: FileDiffMetadata | null;
 		focusDraft?: boolean;
@@ -64,7 +66,7 @@
 		<ReviewComment
 			editing
 			onsave={(body) => {
-				addComment(workspaceId, { path, pull, range, quote: lines, body });
+				addComment(workspaceId, { path, pull, pullBranch, range, quote: lines, body });
 				writing = undefined;
 			}}
 			oncancel={() => (writing = undefined)}
