@@ -1,6 +1,6 @@
 import type { Changes, Upstream } from '@geordi/protocol';
 import { describe, expect, it } from 'vitest';
-import { createStandings, openWorkLeft, type Local } from './standings.ts';
+import { createStandings, type Local } from './standings.ts';
 
 /** Lets pending loads settle. */
 const settled = () => new Promise((resolve) => setTimeout(resolve));
@@ -51,8 +51,8 @@ function setup(ids: string[], { busy = [] as string[], open = [] as string[] } =
 			await wait();
 			return answer;
 		},
-		loadUpstream: async (id, fresh) => {
-			state.asked.push(`${id} upstream${fresh ? '!' : ''}`);
+		loadUpstream: async (id, fresh, branches) => {
+			state.asked.push(`${id} upstream${fresh ? '!' : ''}${branches.length ? ` ${branches}` : ''}`);
 			const answer = state.upstream && { checkedAt: state.now, ...state.upstream };
 			const offline = state.offline;
 			await wait();
@@ -99,6 +99,20 @@ describe('standings', () => {
 		expect(new Set(state.told)).toEqual(new Set(['a', 'b', 'c', 'd']));
 		await standings.tick();
 		expect(state.asked).toHaveLength(8); // all known, and fresh
+	});
+
+	it('asks for the pull requests of the other branches a worktree has been on, again when they change', async () => {
+		const { standings, state } = setup(['a']);
+		state.local = { ...state.local, changes: changes({ branches: ['feat/one'] }) };
+		await standings.tick();
+		await settled();
+		// the first look upstream went before local Git said
+		expect(state.asked).toEqual(['a', 'a upstream', 'a upstream feat/one']);
+		state.local = { ...state.local, changes: changes({ branches: ['feat/two', 'feat/one'] }) };
+		standings.changed('a');
+		await settled();
+		await settled();
+		expect(state.asked.slice(3)).toEqual(['a', 'a upstream feat/two,feat/one']);
 	});
 
 	it('shows local changes whatever the forge does, and says when it cannot be asked', async () => {
@@ -465,41 +479,5 @@ describe('standings', () => {
 		await standings.tick();
 		expect(standings.get('a')).not.toBeNull();
 		expect(standings.get('b')).toBeNull();
-	});
-});
-
-describe('openWorkLeft', () => {
-	const pull = (state: 'open' | 'closed' | 'merged') =>
-		({
-			number: '7',
-			title: '',
-			url: null,
-			state,
-			draft: false,
-			base: 'main',
-			checks: null,
-			review: null
-		}) as const;
-	const was = (patch: Partial<Upstream> = {}, local: Partial<Changes> = {}) => ({
-		changes: changes({ unmerged: true, ...local }),
-		upstream: upstream(patch)
-	});
-
-	it('names the branch left with an open pull request, or pushed work not merged', () => {
-		expect(openWorkLeft(was({ pull: pull('open') }), 'feat/next')).toEqual({
-			from: 'geordi/w',
-			pull: '7'
-		});
-		expect(openWorkLeft(was(), 'feat/next')).toEqual({ from: 'geordi/w', pull: null });
-	});
-
-	it('says nothing where nothing is left open, or the branch stayed', () => {
-		expect(openWorkLeft(was({ pull: pull('open') }), 'geordi/w')).toBeNull();
-		expect(openWorkLeft(was({ pull: pull('merged') }), 'feat/next')).toBeNull();
-		expect(openWorkLeft(was({ pull: pull('closed') }), 'feat/next')).toBeNull();
-		expect(openWorkLeft(was({ pushed: false }), 'feat/next')).toBeNull();
-		expect(openWorkLeft(was({}, { unmerged: false }), 'feat/next')).toBeNull();
-		expect(openWorkLeft(was({ pull: pull('open') }), null)).toBeNull();
-		expect(openWorkLeft(null, 'feat/next')).toBeNull();
 	});
 });

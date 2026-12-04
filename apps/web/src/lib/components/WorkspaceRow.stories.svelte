@@ -46,6 +46,23 @@
 			}
 		}
 	} satisfies Parameters<typeof standingOf>[0];
+
+	/** A workspace whose agent opened several pull requests (FDR-022). */
+	const several = (...states: ('open' | 'merged' | 'closed')[]) =>
+		({
+			changes: { files: [], uncommitted: 0, unpushed: 0 },
+			upstream: {
+				...checking.upstream,
+				pull: { ...checking.upstream.pull, number: '9', state: states[0], autoMerge: undefined },
+				others: states.slice(1).map((state, index) => ({
+					...checking.upstream.pull,
+					number: String(8 - index),
+					state,
+					autoMerge: undefined,
+					branch: `feat/${8 - index}`
+				}))
+			}
+		}) satisfies Parameters<typeof standingOf>[0];
 </script>
 
 <Story
@@ -284,5 +301,33 @@
 			actions={actionsFor(optionalChecks)}
 			onaction={fn()}
 		/>
+	</div>
+</Story>
+
+<Story
+	name="Several pull requests"
+	asChild
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(canvas.getAllByRole('img', { name: '2 of 4 merged' })[0]).toBeVisible();
+		await expect(canvas.getAllByRole('img', { name: '1 of 2 merged' })[0]).toBeVisible();
+		await expect(canvas.getAllByRole('img', { name: 'Merged' })[0]).toBeVisible();
+		// not its Archive action: one is still open
+		await expect(canvas.queryByRole('button', { name: /Archive/ })).toBeNull();
+	}}
+>
+	<div class="w-80 space-y-px sheet-quiet p-2">
+		<WorkspaceRow
+			title="Console organizations"
+			current
+			standing={standingOf(several('open', 'open', 'merged', 'merged'))}
+		/>
+		<WorkspaceRow
+			title="Billing settings"
+			standing={standingOf(several('merged', 'open'))}
+			actions={actionsFor(several('merged', 'open'))}
+			onaction={fn()}
+		/>
+		<WorkspaceRow title="Fix the slug check" standing={standingOf(several('merged', 'closed'))} />
 	</div>
 </Story>

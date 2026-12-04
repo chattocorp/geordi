@@ -16,7 +16,15 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { baseEnv, changes, readText, status, uncommittedFiles, versions } from './changes.ts';
+import {
+	baseEnv,
+	changes,
+	readText,
+	status,
+	uncommittedFiles,
+	versions,
+	visitedBranches
+} from './changes.ts';
 import { turnFile, releaseTurnRefs } from './turn-blobs.ts';
 import { startTurnDiff } from './turn-diff.ts';
 import { archiveWorktree, hasCheckout, removeWorktree } from './remove.ts';
@@ -28,7 +36,6 @@ import {
 	continueOn,
 	ensureWorktree,
 	fetchUpstream,
-	hasBranch,
 	locateWorktree,
 	startOf,
 	upstreamBranchOf
@@ -196,15 +203,51 @@ describe('ensureWorktree', () => {
 		expect(readFileSync(join(worktree.path, 'committed.txt'), 'utf8')).toBe('kept\n');
 	});
 
-	it('knows a branch that was left from one that was renamed', async () => {
-		const repoPath = repo();
+	it('lists the other branches a worktree has been on, the latest first', async () => {
+		const upstream = repo();
+		const repoPath = realpathSync(mkdtempSync(join(tmpdir(), 'geordi-clone-')));
+		execFileSync('git', ['clone', '-q', upstream, repoPath]);
 		const base = realpathSync(mkdtempSync(join(tmpdir(), 'geordi-base-')));
-		const { path } = await ensureWorktree(base, { repoPath, worktreeId: '12345678-left' });
-		execFileSync('git', ['-C', path, 'branch', '-m', 'feat/a']);
-		expect(await hasBranch(repoPath, 'geordi/12345678')).toBe(false);
-		execFileSync('git', ['-C', path, 'switch', '-q', '-c', 'feat/b']);
-		expect(await hasBranch(repoPath, 'feat/a')).toBe(true);
-		expect(await hasBranch(repoPath, '--all')).toBe(false);
+		const worktree = await ensureWorktree(base, { repoPath, worktreeId: '12345678-seen' });
+		const git = (...args: string[]) =>
+			execFileSync('git', [
+				'-C',
+				worktree.path,
+				'-c',
+				'user.name=t',
+				'-c',
+				'user.email=t@t',
+				...args
+			]);
+		const main = execFileSync('git', ['-C', upstream, 'branch', '--show-current'], {
+			encoding: 'utf8'
+		}).trim();
+		expect(await visitedBranches(worktree, { repoPath })).toEqual([]);
+		expect((await status(worktree, { repoPath })).branches).toBeUndefined();
+
+		// renamed: counts by its new name
+		git('branch', '-m', 'feat/one');
+		git('commit', '-q', '--allow-empty', '-m', 'one');
+		git('switch', '-q', '-c', 'feat/two');
+		git('push', '-q', '-u', 'origin', 'HEAD:feat/two-upstream');
+		git('switch', '-q', '-c', 'feat/three');
+		// the main branch and the workspace's base are not work of its own
+		git('switch', '-q', '--detach', `origin/${main}`);
+		git('switch', '-q', '-c', 'feat/base');
+		git('switch', '-q', '-c', 'feat/four');
+		git('switch', '-q', 'feat/one');
+		git('switch', '-q', 'feat/four');
+		expect(await visitedBranches(worktree, { repoPath, base: 'origin/feat/base' })).toEqual([
+			'feat/one',
+			'feat/three',
+			// by the name it was pushed under
+			'feat/two-upstream'
+		]);
+		expect((await status(worktree, { repoPath, base: 'feat/base' })).branches).toEqual([
+			'feat/one',
+			'feat/three',
+			'feat/two-upstream'
+		]);
 	});
 
 	it('knows a branch by the name it was pushed under', async () => {

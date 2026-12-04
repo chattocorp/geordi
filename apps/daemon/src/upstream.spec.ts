@@ -727,21 +727,6 @@ describe('upstream', () => {
 			pull: null
 		});
 	});
-
-	it('says where a merged pull request lands: the main branch, and the workspace’s own base', async () => {
-		const { upstream: read } = await configured();
-		const { worktree, ref } = await workspace('git@github.com:acme/widgets.git');
-		const git = (...args: string[]) => execFileSync('git', ['-C', ref.repoPath, ...args]);
-		// no main branch known upstream: no telling
-		expect((await read(worktree, ref, 1))?.landsOn).toBeUndefined();
-		git('update-ref', 'refs/remotes/origin/trunk', 'HEAD');
-		git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk');
-		expect((await read(worktree, ref, 2))?.landsOn).toEqual(['trunk']);
-		expect((await read(worktree, { ...ref, base: 'origin/feat/below' }, 3))?.landsOn).toEqual([
-			'trunk',
-			'feat/below'
-		]);
-	});
 });
 
 describe('merge', () => {

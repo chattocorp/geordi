@@ -37,8 +37,24 @@
 	let single = $state.raw<Layout>(singleGroup(['Conversation', 'WorkspaceView.svelte']));
 	let halves = $state.raw<Layout>(split);
 	let crowded = $state.raw<Layout>(
-		singleGroup(['pnpm dev', 'pnpm desktop:dev', 'pnpm test', 'pnpm check', 'zsh', 'pnpm lint'])
+		singleGroup([
+			'pnpm dev',
+			'pnpm desktop:dev',
+			'pnpm test',
+			'pnpm check',
+			'zsh',
+			'pnpm lint',
+			'pnpm format',
+			'git log',
+			'htop',
+			'pnpm storybook',
+			'node'
+		])
 	);
+	let narrow = $state.raw<Layout>({
+		...singleGroup(['Changes', '#651', 'Changeset']),
+		active: '#651'
+	});
 	let nothing = $state.raw<Layout>(singleGroup([]));
 	let main = $state.raw<Layout>(singleGroup(['Conversation']));
 	let side = $state.raw<Layout>(singleGroup(['Changes', 'Files']));
@@ -118,7 +134,27 @@
 	</div>
 </Story>
 
-<!-- More tabs than fit: they scroll, and the + beside them stays clear of them. -->
+<!-- Short of room, the tabs beside the current one give way first: their labels end in an ellipsis. -->
+<Story
+	name="Narrow"
+	asChild
+	play={async ({ canvas }) => {
+		const bar = canvas.getByRole('tablist');
+		await expect(bar.scrollWidth).toBeLessThanOrEqual(bar.clientWidth);
+		const current = canvas.getByRole('tab', { name: '#651' });
+		await expect(current.scrollWidth).toBeLessThanOrEqual(current.clientWidth);
+	}}
+>
+	<div class="flex h-48 w-64 sheet-quiet overflow-hidden">
+		<Panes layout={narrow} onchange={(next) => (narrow = next)} {tab} {window} splits={false}>
+			{#snippet lead()}
+				<Button variant="ghost" size="sm" icon="icon-[lucide--chevron-down]" label="Fold" />
+			{/snippet}
+		</Panes>
+	</div>
+</Story>
+
+<!-- More tabs than fit even then: they scroll, and the + beside them stays clear of them. -->
 <Story
 	name="Many tabs"
 	asChild

@@ -1,5 +1,4 @@
 import type { Changes, Upstream } from '@geordi/protocol';
-import { mergedShort } from '@geordi/ui/actions';
 
 export type Standing = {
 	/** `null` if a daemon couldn't say. */
@@ -15,20 +14,33 @@ export type Standing = {
  */
 export function archiveConcerns({ changes, upstream }: Standing): string[] {
 	const pull = upstream?.pull;
-	const short = upstream ? mergedShort({ upstream }) : null;
 	const pullConcern =
-		pull?.state === 'open' || pull?.state === 'closed'
-			? ['Pull requests remain unmerged.']
-			: short
-				? [
-						`Pull request #${pull?.number} was merged into ${short}, not into ${upstream?.landsOn?.[0]}.`
-					]
+		pull?.state === 'open'
+			? [openConcern(pull)]
+			: pull?.state === 'closed'
+				? [`Pull request #${pull.number}, “${pull.title}”, was closed without merging.`]
 				: [];
+	// what the worktree's other branches left open (FDR-022), whatever this branch's work
+	const othersOpen = (upstream?.others ?? [])
+		.filter((other) => other.state === 'open')
+		.map(openConcern);
+	return [...concernsOf(changes, upstream, pullConcern), ...othersOpen];
+}
+
+const openConcern = (pull: { number: string; title: string }) =>
+	`Pull request #${pull.number}, “${pull.title}”, is still open.`;
+
+function concernsOf(
+	changes: Standing['changes'],
+	upstream: Standing['upstream'],
+	pullConcern: string[]
+): string[] {
+	const pull = upstream?.pull;
 	if (!changes) return pullConcern;
 	const concerns: string[] = [];
 	if (changes.uncommitted > 0) concerns.push('Uncommitted changes will be discarded.');
 
-	if (pull?.state === 'merged' && !short && !changes.unpushed) return concerns;
+	if (pull?.state === 'merged' && !changes.unpushed) return concerns;
 
 	// committed work: commits the upstream doesn't have, or changes beyond the uncommitted ones
 	const committed =

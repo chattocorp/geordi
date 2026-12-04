@@ -1,10 +1,11 @@
 <script module lang="ts">
-	import { expect } from 'storybook/test';
+	import { expect, within } from 'storybook/test';
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import type { PullRequest } from '@geordi/protocol';
 	import Markdown from '#lib/components/Markdown.svelte';
 	import PullRequestPane from '@geordi/ui/PullRequestPane.svelte';
 	import PullRequestTab from '@geordi/ui/PullRequestTab.svelte';
+	import PullRequestList, { type BranchPull } from '@geordi/ui/PullRequestList.svelte';
 
 	const { Story } = defineMeta({ title: 'Geordi/Pull request', component: PullRequestPane });
 
@@ -30,6 +31,39 @@
 		review: 'approved'
 	};
 	const withPull = (overrides: Partial<PullRequest> = {}) => ({ ...pull, ...overrides });
+
+	/** A workspace's pull requests (FDR-022), the newest first. */
+	const of = (number: string, title: string, branch: string, rest: Partial<PullRequest> = {}) =>
+		({
+			...withPull({ number, title, url: `https://github.com/acme/widgets/pull/${number}` }),
+			review: null,
+			branch,
+			...rest
+		}) satisfies BranchPull;
+	const passing = pull.checks;
+	const stack: BranchPull[] = [
+		of('4', 'Invite members by email', 'feat/invites', {
+			base: 'feat/dev-port',
+			checks: {
+				...passing!,
+				state: 'pending',
+				counts: { passed: 4, pending: 2, failed: 0, skipped: 0 }
+			}
+		}),
+		of('3', 'Dev server on its own port', 'feat/dev-port', { base: 'feat/org-switcher' }),
+		of('2', 'Organization switcher', 'feat/org-switcher', {
+			base: 'feat/provisioning',
+			state: 'merged'
+		}),
+		of('1', 'Organizations and server provisioning', 'feat/provisioning', { state: 'merged' })
+	];
+	const apart: BranchPull[] = [
+		of('12', 'Billing settings page', 'feat/billing', {
+			checks: { ...passing!, state: 'failure', failed: 1 }
+		}),
+		of('11', 'Fix the slug check', 'fix/slug', { state: 'merged' })
+	];
+	const picked = $state({ stack: '4', apart: '12' });
 </script>
 
 {#snippet pane(pull: PullRequest)}
@@ -258,4 +292,45 @@
 			{#snippet description(text: string)}<Markdown {text} />{/snippet}
 		</PullRequestPane>
 	</div>
+</Story>
+
+<!-- A workspace whose agent opened several pull requests (FDR-022): listed on a rail above the one picked. -->
+{#snippet several(pulls: BranchPull[], key: 'stack' | 'apart')}
+	{@const shown = pulls.find((pull) => pull.number === picked[key])!}
+	<div class="flex h-120 w-96 flex-col sheet">
+		<div class="pane-bar px-2">
+			<span class="flex items-center gap-2 tab-active px-2 py-1">
+				<PullRequestTab pull={shown} />
+			</span>
+		</div>
+		<PullRequestList {pulls} picked={shown.number} onpick={(number) => (picked[key] = number)} />
+		{#key shown.number}
+			<PullRequestPane pull={shown}>
+				{#snippet description(text: string)}<Markdown {text} />{/snippet}
+			</PullRequestPane>
+		{/key}
+	</div>
+{/snippet}
+
+<Story
+	name="Several that build on each other"
+	asChild
+	play={async ({ canvasElement, userEvent }) => {
+		const canvas = within(canvasElement);
+		const rows = within(canvas.getByRole('list', { name: 'Pull requests' })).getAllByRole('button');
+		await expect(rows).toHaveLength(4);
+		await userEvent.click(rows[3]);
+		await expect(
+			canvas.getByRole('heading', { name: 'Organizations and server provisioning' })
+		).toBeVisible();
+		await expect(rows[3]).toHaveAttribute('aria-current', 'true');
+		await userEvent.click(rows[0]);
+		rows[0].blur();
+	}}
+>
+	{@render several(stack, 'stack')}
+</Story>
+
+<Story name="Several side by side" asChild>
+	{@render several(apart, 'apart')}
 </Story>

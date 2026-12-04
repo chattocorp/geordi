@@ -383,17 +383,6 @@ describe('workspaces', () => {
 		expect(store.readAll()).toHaveLength(events);
 	});
 
-	it('remembers the branches its worktree was on before, for what may be left open there', () => {
-		const { workspaces, create } = setup();
-		const id = create('Build a stack');
-		workspaces.record(id, { kind: 'worktree', path: '/wt/abc', branch: 'geordi/abc' });
-
-		workspaces.onBranch(id, 'feat/one');
-		workspaces.onBranch(id, 'feat/two');
-		workspaces.onBranch(id, 'feat/one');
-		expect(workspaces.get(id).pastBranches).toEqual(['geordi/abc', 'feat/two']);
-	});
-
 	it('carries on in a workspace on a new branch, and tells its agent with the next message', () => {
 		const { workspaces, sent, create } = setup();
 		const id = create('Fix the bug');
@@ -421,31 +410,6 @@ describe('workspaces', () => {
 		workspaces.record(id, { kind: 'turn.completed' });
 		workspaces.send(id, 'And another');
 		expect((sent.at(-1) as typeof turn).prompt).toBe('And another');
-	});
-
-	it('tells its agent once, with the next message, that it left a branch with an open pull request', () => {
-		const { store, workspaces, sent, create } = setup();
-		const id = create('Fix the bug');
-		workspaces.record(id, { kind: 'worktree', path: '/wt/abc', branch: 'feat/a' });
-		workspaces.record(id, { kind: 'turn.completed' });
-		workspaces.onBranch(id, 'feat/b');
-
-		// a late report, of a branch it is no longer on, says nothing
-		workspaces.leftBranch(id, { from: 'feat/a', to: 'feat/c', pull: '12' });
-		const events = store.readAll().length;
-		workspaces.leftBranch(id, { from: 'feat/a', to: 'feat/b', pull: '12' });
-		// reported twice: told once
-		workspaces.leftBranch(id, { from: 'feat/a', to: 'feat/b', pull: '12' });
-		expect(store.readAll()).toHaveLength(events + 1);
-
-		workspaces.send(id, 'Next');
-		const turn = sent.at(-1) as Extract<ForgeMessage, { type: 'agent.message' }>;
-		expect(turn.prompt).toMatch(
-			/^\(A note from Geordi.*`feat\/a` \(pull request #12 still open\) to `feat\/b`.*stack on top.*`base`[\s\S]*\n\nNext$/
-		);
-		workspaces.record(id, { kind: 'turn.completed' });
-		workspaces.send(id, 'Again');
-		expect((sent.at(-1) as typeof turn).prompt).toBe('Again');
 	});
 
 	it('tells Claude that Geordi started it only once that was chosen, and after a restart', () => {

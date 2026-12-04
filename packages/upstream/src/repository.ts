@@ -6,7 +6,7 @@ import {
 	type Thread,
 	type ThreadQuery
 } from 'forges';
-import type { ForgeDiagnostic, RepoOrigin } from '@geordi/protocol';
+import type { ForgeDiagnostic, PullRequest, RepoOrigin } from '@geordi/protocol';
 import { createReadAhead } from './ahead.ts';
 import { forges } from './registry.ts';
 import { summarise } from './pulls.ts';
@@ -237,34 +237,58 @@ export function repositoryList(
 	);
 }
 
+/** How many of a repository's most recently updated pull requests are gone through for a workspace's branches. */
+const RECENT_PULLS = 100;
+/** How long one listing of them answers for. */
+const RECENT_MS = 10_000;
+const recentListings = new Map<string, { at: number; threads: Promise<Thread[]> }>();
+/** What was last found for each branch, by repository: a merged one drops out of the listing in time. */
+const lastFound = new Map<string, Map<string, PullRequest>>();
+
 /**
- * The repository's open pull requests from any of `branches` (its own, not a fork's): what a
- * workspace left open on branches it moved away from. Read afresh, since it is asked just
- * before something is done that can't be taken back.
+ * The pull requests of a workspace's other branches (FDR-022), one per branch: the open
+ * one if there is one, otherwise the most recently updated. Its own, not a fork's of the
+ * same name. Found among the repository's recently updated pull requests, with what was
+ * found before for those no longer among them. `fresh`: a listing from now, not one from a
+ * moment ago (asked just before something that can't be taken back).
  */
-export async function openPullsFrom(
+export async function branchPulls(
 	remote: string,
-	branches: string[]
-): Promise<(RepositoryItem & { branch: string })[]> {
+	branches: string[],
+	{ fresh = false }: { fresh?: boolean } = {}
+): Promise<(PullRequest & { branch: string })[]> {
 	if (!branches.length) return [];
 	const { provider, repo } = await located(remote);
-	const wanted = new Set(branches);
-	const found: (RepositoryItem & { branch: string })[] = [];
-	let cursor: Cursor | undefined;
-	for (let read = 0; read * MAX_PER_PAGE < ALL; read++) {
-		const page = await listOf(provider, repo, 'pull_request', {
-			state: 'open',
-			perPage: MAX_PER_PAGE,
-			...(cursor && { cursor })
-		});
-		for (const thread of page.items) {
-			const head = thread.branches?.head;
-			const ours = !head?.repo || (head.repo.owner === repo.owner && head.repo.name === repo.name);
-			const item = head && ours && wanted.has(head.ref) && itemOf(provider, thread);
-			if (item) found.push({ ...item, branch: head.ref });
-		}
-		cursor = page.cursor;
-		if (!cursor) break;
+	const key = `${repo.owner}/${repo.name} ${remote}`;
+	let listing = recentListings.get(key);
+	if (!listing || fresh || Date.now() - listing.at >= RECENT_MS) {
+		const threads = listOf(provider, repo, 'pull_request', {
+			state: 'all',
+			sort: 'updated',
+			direction: 'desc',
+			perPage: RECENT_PULLS
+		}).then((page) => page.items);
+		listing = { at: Date.now(), threads };
+		recentListings.set(key, listing);
+		threads.catch(() => recentListings.get(key) === listing && recentListings.delete(key));
+	}
+	const threads = await listing.threads;
+	const known = lastFound.get(key) ?? new Map<string, PullRequest>();
+	lastFound.set(key, known);
+	const open = (thread: Thread) => (thread.state === 'open' ? 0 : 1);
+	const found: (PullRequest & { branch: string })[] = [];
+	for (const branch of branches) {
+		const thread = threads
+			.filter((thread) => {
+				const head = thread.branches?.head;
+				const ours =
+					!head?.repo || (same(head.repo.owner, repo.owner) && same(head.repo.name, repo.name));
+				return head?.ref === branch && ours;
+			})
+			.sort((a, b) => open(a) - open(b))[0];
+		if (thread) known.set(branch, summarise(thread));
+		const pull = known.get(branch);
+		if (pull) found.push({ ...pull, branch });
 	}
 	return found;
 }

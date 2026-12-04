@@ -6,7 +6,7 @@
 	 * `running` part is gold: a light goes round it (`ring-running`).
 	 * A `core` fills the middle with a dot in its tone: what follows once the ring is full.
 	 */
-	type Tone = 'ok' | 'danger' | 'running' | 'neutral' | 'muted' | 'empty';
+	type Tone = 'ok' | 'danger' | 'merged' | 'running' | 'neutral' | 'muted' | 'empty';
 	type Props = {
 		parts: { size: number; tone: Tone }[];
 		/** What it shows, in words. */
@@ -20,6 +20,7 @@
 	const strokes: Record<Tone, string> = {
 		ok: 'stroke-ok',
 		danger: 'stroke-danger',
+		merged: 'stroke-merged',
 		running: 'stroke-running',
 		neutral: 'stroke-muted/40',
 		muted: 'stroke-muted',

@@ -18,6 +18,7 @@
 	import { resolve } from '$app/paths';
 	import {
 		actionsFor,
+		pullsOf,
 		PUBLISHING,
 		standingOf,
 		type WorkspaceAction,
@@ -103,6 +104,7 @@
 	import { archive as archiveWorkspace, archiveProblems, beingArchived } from './archive.svelte.ts';
 	import PullRequestTab from '@geordi/ui/PullRequestTab.svelte';
 	import Markdown from '#lib/components/Markdown.svelte';
+	import PullRequestList, { type BranchPull } from '@geordi/ui/PullRequestList.svelte';
 	import PullRequestPane from '@geordi/ui/PullRequestPane.svelte';
 	import Changes from '@geordi/ui/Changes.svelte';
 	import CombinedDiffFile from './CombinedDiffFile.svelte';
@@ -152,7 +154,23 @@
 		if (!git?.checking) lastChecked = git;
 	});
 	const checked = $derived(git?.checking ? lastChecked : git);
+	// Every pull request of the workspace (FDR-022): its branch's, and those of the other
+	// branches its worktree has been on, the newest first. One of them is shown at a time.
+	const pulls = $derived.by((): BranchPull[] => {
+		const upstream = checked?.upstream;
+		if (!upstream) return [];
+		const own = upstream.pull && { ...upstream.pull, branch: upstream.branch };
+		return pullsOf(upstream).map((pull) =>
+			own && pull.number === own.number ? own : (pull as BranchPull)
+		);
+	});
 	const pull = $derived(checked?.upstream?.pull);
+	let pickedPull = $state<string | null>(null);
+	const shownPull = $derived(
+		pulls.find((pull) => pull.number === pickedPull) ??
+			pulls.find((pull) => pull.number === checked?.upstream?.pull?.number) ??
+			pulls[0]
+	);
 	const running = $derived(workspace.status === 'running');
 	const offline = $derived(everything.current?.harnesses === null);
 	// as the sidebar lists it: where it can be snoozed, and whether it is
@@ -265,7 +283,7 @@
 		if (terminal) return workspace.terminals.includes(terminal) || starting.has(terminal);
 		if (tab === COMBINED) return true;
 		if (tab === TURN) return !!selectedTurn;
-		if (tab === PR) return !!pull;
+		if (tab === PR) return !!shownPull;
 		if (tab === CHANGESET) return !!workspace.git?.release;
 		if (tab === RUN) return runnable;
 		if (tab === DRAFT) return drafting;
@@ -1095,7 +1113,7 @@
 					[SCRATCHPAD, 'Scratchpad', SCRATCHPAD_ICON],
 					[CHANGES, 'Changes', 'icon-[lucide--file-diff]'],
 					[COMBINED, 'Combined diff', 'icon-[lucide--files]'],
-					[PR, `Pull request #${pull?.number}`, 'icon-[lucide--git-pull-request]'],
+					[PR, `Pull request #${shownPull?.number}`, 'icon-[lucide--git-pull-request]'],
 					[CHANGESET, 'Changeset', 'icon-[lucide--package]'],
 					[RUN, 'Run', 'icon-[lucide--play]']
 				] as const
@@ -1170,8 +1188,8 @@
 				removed={files.reduce((sum, file) => sum + (file.removed ?? 0), 0)}
 			/>
 		{/if}
-	{:else if tab === PR && pull}
-		<PullRequestTab {pull} />
+	{:else if tab === PR && shownPull}
+		<PullRequestTab pull={shownPull} />
 	{:else if tab === CHANGESET}
 		{@const added = addedNoteCount(git?.release?.packages ?? [])}
 		<span class="icon-[lucide--package] size-3.5 shrink-0"></span>
@@ -1347,8 +1365,15 @@
 				}
 			/>
 		{/snippet}
-	{:else if tab === PR && pull}
-		<PullRequestPane {pull}>
+	{:else if tab === PR && shownPull}
+		{#if pulls.length > 1}
+			<PullRequestList
+				{pulls}
+				picked={shownPull.number}
+				onpick={(number) => (pickedPull = number)}
+			/>
+		{/if}
+		<PullRequestPane pull={shownPull}>
 			{#snippet description(text: string)}<Markdown {text} />{/snippet}
 		</PullRequestPane>
 	{:else if tab === CHANGESET}

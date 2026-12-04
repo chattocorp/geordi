@@ -154,20 +154,53 @@ describe('repositoryOverview', () => {
 	const numbers = (items: { number: string; why?: string }[]) =>
 		items.map(({ number, why }) => (why ? `${number}:${why}` : number));
 
-	it('finds the open pull requests from branches a workspace moved away from', async () => {
+	it('finds the pull request of each of a workspace’s branches, the open one first', async () => {
 		const head = (ref: string, owner = 'acme') => ({
-			branches: { head: { ref, repo: { owner, name: 'widgets' } } }
+			branches: { head: { ref, repo: { owner, name: 'widgets' } }, base: { ref: 'main' } }
 		});
-		const { openPullsFrom } = await withForge([
-			thread({ number: '1', ...head('feat/one') }),
-			thread({ number: '2', ...head('feat/two') }),
+		const remote = 'git@github.com:acme/widgets.git';
+		const { branchPulls, listed } = await withForge([
+			thread({ number: '1', state: 'closed', ...head('feat/one') }),
+			thread({ number: '5', ...head('feat/one') }),
+			thread({ number: '2', state: 'merged', ...head('feat/two') }),
 			// the same name in a fork is someone else's
-			thread({ number: '3', ...head('feat/one', 'fork') }),
+			thread({ number: '3', ...head('feat/three', 'fork') }),
 			thread({ number: '4', kind: 'issue' })
 		]);
-		const found = await openPullsFrom('git@github.com:acme/widgets.git', ['feat/one', 'gone']);
-		expect(found.map(({ number, branch }) => [number, branch])).toEqual([['1', 'feat/one']]);
-		expect(await openPullsFrom('git@github.com:acme/widgets.git', [])).toEqual([]);
+		const found = await branchPulls(remote, ['feat/one', 'feat/two', 'feat/three']);
+		expect(found.map(({ number, branch, state }) => [number, branch, state])).toEqual([
+			['5', 'feat/one', 'open'],
+			['2', 'feat/two', 'merged']
+		]);
+		expect(found[0]).toMatchObject({ title: 'Item 5', base: 'main' });
+		expect(listed.at(-1)).toMatchObject({ state: 'all', sort: 'updated' });
+		// one listing answers for a moment, unless asked afresh
+		await branchPulls(remote, ['feat/one']);
+		expect(listed).toHaveLength(1);
+		await branchPulls(remote, ['feat/one'], { fresh: true });
+		expect(listed).toHaveLength(2);
+		expect(await branchPulls(remote, [])).toEqual([]);
+	});
+
+	it('keeps what it found of a branch whose pull request dropped out of the listing', async () => {
+		const pages = [
+			{
+				items: [
+					thread({
+						number: '2',
+						state: 'merged',
+						branches: { head: { ref: 'feat/two' }, base: { ref: 'main' } }
+					})
+				]
+			}
+		];
+		const { branchPulls } = await withForge([], { pages });
+		const remote = 'git@github.com:acme/widgets.git';
+		expect(await branchPulls(remote, ['feat/two'])).toHaveLength(1);
+		pages[0] = { items: [] };
+		expect(await branchPulls(remote, ['feat/two'], { fresh: true })).toMatchObject([
+			{ number: '2', state: 'merged', branch: 'feat/two' }
+		]);
 	});
 
 	it('says what needs the viewer, what waits on others, and their drafts', async () => {
