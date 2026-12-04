@@ -4,7 +4,15 @@
 	import Badge from './Badge.svelte';
 	import type { Snippet } from 'svelte';
 
-	let { pull, description }: { pull: PullRequest; description?: Snippet<[string]> } = $props();
+	let {
+		pull,
+		description,
+		actions
+	}: {
+		pull: PullRequest;
+		description?: Snippet<[string]>;
+		actions?: Snippet;
+	} = $props();
 
 	const states = { open: 'Open', closed: 'Closed', merged: 'Merged', unknown: 'Unknown' };
 
@@ -51,6 +59,7 @@
 			{/if}
 		</div>
 	</header>
+	{@render actions?.()}
 	{#if pull.checks}
 		{#key pull.number}<PullChecks checks={pull.checks} />{/key}
 	{/if}

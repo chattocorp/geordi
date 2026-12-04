@@ -4,6 +4,7 @@ import { command, query } from '$app/server';
 import {
 	checkForge,
 	milestoneItems,
+	pullFiles,
 	repositoryMilestones,
 	repositoryThread
 } from '@geordi/upstream';
@@ -63,6 +64,22 @@ async function remoteOf(id: string) {
 	if (!url) throw new Error('This repository has no origin remote.');
 	return url;
 }
+
+/** The files and patches for this upstream PR. The revision distinguishes cached comparisons. */
+export const getPullFiles = query(
+	v.object({
+		id: v.string(),
+		number: v.pipe(v.string(), v.regex(/^\d{1,10}$/)),
+		revision: v.string()
+	}),
+	async ({ id, number }) => {
+		try {
+			return await pullFiles(await remoteOf(id), number);
+		} catch (cause) {
+			return { problem: problemOf(cause, 'Could not load the pull request changes.') };
+		}
+	}
+);
 
 /** A repository's milestones, open ones first, read from its upstream forge. */
 export const getRepositoryMilestones = query(v.string(), async (id) => {

@@ -6,6 +6,9 @@
 	import { open, singleGroup, type Layout } from '#lib/layout.ts';
 	import Changes from '@geordi/ui/Changes.svelte';
 	import Select from '#lib/ui/Select.svelte';
+	import type { PullFile } from '@geordi/upstream';
+	import ChangesScope from './ChangesScope.svelte';
+	import PullDiffFile from './PullDiffFile.svelte';
 
 	const { Story } = defineMeta({ title: 'Geordi/Changes', component: Changes });
 	/** The branch chosen in the story, until then the one it is compared with. */
@@ -47,6 +50,32 @@
 		config: null,
 		release: null
 	};
+	const reviewPulls = [
+		{ number: '42', title: 'Format repository labels' },
+		{ number: '41', title: 'Read repository labels' }
+	];
+	const reviewFiles: Record<string, PullFile[]> = {
+		'42': [
+			{
+				path: 'src/format.ts',
+				status: 'modified',
+				added: 1,
+				removed: 1,
+				patch:
+					'@@ -1 +1 @@\n-export const formatLabel = (label: string) => label;\n+export const formatLabel = (label: string) => label.trim();\n'
+			}
+		],
+		'41': [
+			{
+				path: 'src/labels.ts',
+				status: 'added',
+				added: 1,
+				removed: 0,
+				patch: '@@ -0,0 +1 @@\n+export const readLabels = () => [];\n'
+			}
+		]
+	};
+	const workspaceFile: PullFile = { path: 'scratch.ts', status: 'added', added: 1, removed: 0 };
 </script>
 
 <script lang="ts">
@@ -56,7 +85,63 @@
 	let few = $state(false);
 	let unloaded = $state(false);
 	let layout = $state.raw<Layout>(singleGroup(['Conversation']));
+	let pickedPull = $state<string | null>('42');
+	let openedPath = $state<string>();
+	const scopedFiles = $derived(pickedPull ? reviewFiles[pickedPull] : [workspaceFile]);
+	const openedReviewFile = $derived(scopedFiles.find((file) => file.path === openedPath));
 </script>
+
+<Story
+	name="Review pull request changes"
+	asChild
+	loaders={[
+		async () => {
+			await import('@pierre/diffs');
+			return {};
+		}
+	]}
+	play={async ({ canvas, canvasElement, userEvent }) => {
+		await userEvent.click(canvas.getByRole('button', { name: /format\.ts/ }));
+		const diffText = () =>
+			canvasElement.querySelector('diffs-container')?.shadowRoot?.querySelector('code')
+				?.textContent ?? '';
+		await waitFor(() => expect(diffText()).toContain('label.trim()'), { timeout: 5000 });
+		await userEvent.click(canvas.getByRole('button', { name: /Changes to show: #42/ }));
+		await userEvent.click(canvas.getByRole('option', { name: /#41/ }));
+		await expect(canvas.queryByRole('button', { name: /format\.ts/ })).not.toBeInTheDocument();
+		await userEvent.click(canvas.getByRole('button', { name: /labels\.ts/ }));
+		await waitFor(() => expect(diffText()).toContain('readLabels'), { timeout: 5000 });
+		await userEvent.click(canvas.getByRole('button', { name: /Changes to show: #41/ }));
+		await userEvent.click(canvas.getByRole('option', { name: 'Workspace changes' }));
+		await expect(canvas.getByRole('button', { name: /scratch\.ts/ })).toBeVisible();
+		await expect(canvas.queryByRole('button', { name: /labels\.ts/ })).not.toBeInTheDocument();
+	}}
+>
+	<div class="grid h-80 grid-cols-3 gap-2 bg-frame p-2">
+		<div class="col-span-2 sheet overflow-hidden">
+			{#if openedReviewFile}
+				<PullDiffFile file={openedReviewFile} />
+			{/if}
+		</div>
+		<div class="sheet-quiet">
+			<Changes
+				git={{ changes: { files: scopedFiles, comparisonTarget: 'main' }, unavailable: null }}
+				onopen={(path) => (openedPath = path)}
+			>
+				{#snippet scope()}
+					<ChangesScope
+						pulls={reviewPulls}
+						picked={pickedPull}
+						onpick={(number) => {
+							pickedPull = number;
+							openedPath = undefined;
+						}}
+					/>
+				{/snippet}
+			</Changes>
+		</div>
+	</div>
+</Story>
 
 <Story
 	name="Switch files in one diff tab"

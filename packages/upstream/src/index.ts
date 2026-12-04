@@ -21,9 +21,11 @@ export {
 export {
 	conflictsOf,
 	mergeUnknown,
+	pullFiles,
 	summarise,
 	withKnownMergeability,
-	type GitHubPull
+	type GitHubPull,
+	type PullFile
 } from './pulls.ts';
 export {
 	repositoryThread,

@@ -229,6 +229,9 @@ export type PullRequest = {
 	mergedHead?: string;
 	/** The branch it would merge into. */
 	base: string | null;
+	/** The upstream commits that identify the file comparison. */
+	headSha?: string;
+	baseSha?: string;
 	/** The checks on its latest commit, combined; `null` if there are none. */
 	checks: {
 		state: 'pending' | 'success' | 'failure' | 'unknown';
