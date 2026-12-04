@@ -1,6 +1,6 @@
 # FDR-022: A workspace's pull requests
 
-**Status:** Planned
+**Status:** Active
 **Last reviewed:** 2026-12-04
 
 ## Overview
@@ -13,7 +13,7 @@ An agent may open several pull requests from one workspace, often a stack where 
 - **Which pull requests.** Geordi asks the upstream forge for the pull requests of those branches, as it asks for one today. Branches without one are not shown.
 - **The pull request tab.** With one pull request, it looks as today. With several, the tab names the one picked and how many have merged ("2 of 4 merged"). The pane lists them above the picked one's details, newest first, each with its number, title and how it stands. A rail joins each to the one it builds on (whose branch is its target), with a dot that is filled in the merged colour once it has merged. Pull requests that don't build on each other are listed apart, without a line between them. Picking one shows its details, as the pane does today.
 - **The ribbon and actions** follow the pull request of the branch the worktree is on now, as today. The others are seen and opened from the tab.
-- **In the sidebar.** A workspace with one pull request stands as today. With several, its standing is how many have merged, as a ring in the merged colour ("2 of 4 merged"). It stands as **Merged** only when all have merged. A closed pull request counts as done, as it does for a single one.
+- **In the sidebar.** A workspace with one pull request stands as today. With several, its standing is how many have merged, as a ring in the merged colour ("2 of 4 merged"). It stands as **Merged** only when all have merged. A closed pull request counts as done, as it does for a single one. What goes wrong on the branch the worktree is on now (failing checks, conflicts, changes requested) or is to be done there (uncommitted or unpublished work) is still said first.
 - **Archiving** warns about every pull request still open, on any of the workspace's branches, by number and title.
 - **Agents may switch branches.** Every turn still tells the agent that a workspace has one branch and suggests stacking further pull requests in a workspace of their own, but no longer forbids switching, and no longer reminds it after a switch. Geordi follows whatever it does.
 
@@ -46,6 +46,7 @@ An agent may open several pull requests from one workspace, often a stack where 
 
 - **Squash merges.** Once a lower pull request is squashed into the main branch, the branch above it still carries the original commits. Geordi shows them as changes until the agent rebases, as Sync does for any branch behind its base (FDR-003).
 - **Branch names.** Pull requests are found by branch name. A name reused for new work after its pull request merged would show the old pull request too, until the branch leaves the reflog.
+- **Old pull requests.** The other branches' pull requests are found among the repository's 100 most recently updated ones, and remembered once found, while the forge runs. A pull request older than that, never seen since the forge started, is missing from the list.
 
 ## Related
 
