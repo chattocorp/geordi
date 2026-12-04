@@ -221,10 +221,14 @@ describe('actionsFor', () => {
 		// merged here, but one is still open elsewhere: not done
 		const left = stack({ state: 'merged' }, other('41', 'open'));
 		expect(standingOf(left)).toMatchObject({ label: '1 of 2 merged', merged: { done: 1, of: 2 } });
-		// a closed one counts as done
+		// a closed one was given up: it doesn't count
+		const given = stack({}, other('41', 'closed'), other('40', 'merged'));
+		expect(standingOf(given)).toMatchObject({ label: '1 of 2 merged' });
 		const all = stack({ state: 'merged' }, other('41', 'closed'), other('40', 'merged'));
 		expect(standingOf(all)).toMatchObject({ label: 'Merged', tone: 'merged' });
 		expect(standingOf(all)?.merged).toBeUndefined();
+		const closed = stack({ state: 'closed' }, other('41', 'closed'));
+		expect(standingOf(closed)).toMatchObject({ label: 'Closed' });
 		// one pull request in all, from another branch: as today
 		const one = { changes: clean, upstream: { ...upstream(), others: [other('41', 'open')] } };
 		expect(standingOf(one)?.merged).toBeUndefined();

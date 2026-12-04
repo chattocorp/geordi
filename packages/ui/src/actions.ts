@@ -85,14 +85,15 @@ export function pullsOf(upstream: Upstream | null): PullRequest[] {
 	);
 }
 
-/** A pull request that is done with: merged, or given up. */
-const settled = (pull: PullRequest) => pull.state === 'merged' || pull.state === 'closed';
-
-/** Of a workspace with several pull requests, how many are done with (merged or closed). */
+/**
+ * Of a workspace with several pull requests, how many of those not given up (closed) have
+ * merged. `of` is zero where all were closed.
+ */
 export function mergedOf(upstream: Upstream | null): { done: number; of: number } | undefined {
 	const pulls = pullsOf(upstream);
 	if (pulls.length < 2) return undefined;
-	return { done: pulls.filter(settled).length, of: pulls.length };
+	const kept = pulls.filter((pull) => pull.state !== 'closed');
+	return { done: kept.filter((pull) => pull.state === 'merged').length, of: kept.length };
 }
 
 /** A pushed branch with work on it, and no pull request for it. */
@@ -361,7 +362,7 @@ export function standingOf(state: State): WorkspaceStanding | null {
 	// to be done, with the branch it is on now still comes first.
 	if (own && (own.tone === 'danger' || own.tone === 'accent')) return own;
 	if (merged.done === merged.of)
-		return pullsOf(state.upstream).some((pull) => pull.state === 'merged')
+		return merged.of
 			? { label: 'Merged', tone: 'merged', icon: 'icon-[lucide--git-merge]' }
 			: { label: 'Closed', tone: 'neutral', icon: 'icon-[lucide--circle-slash]' };
 	return {

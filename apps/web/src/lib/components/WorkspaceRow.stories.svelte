@@ -312,6 +312,8 @@
 		await expect(canvas.getAllByRole('img', { name: '2 of 4 merged' })[0]).toBeVisible();
 		await expect(canvas.getAllByRole('img', { name: '1 of 2 merged' })[0]).toBeVisible();
 		await expect(canvas.getAllByRole('img', { name: 'Merged' })[0]).toBeVisible();
+		// not its Archive action: one is still open
+		await expect(canvas.queryByRole('button', { name: /Archive/ })).toBeNull();
 	}}
 >
 	<div class="w-80 space-y-px sheet-quiet p-2">
@@ -320,7 +322,12 @@
 			current
 			standing={standingOf(several('open', 'open', 'merged', 'merged'))}
 		/>
-		<WorkspaceRow title="Billing settings" standing={standingOf(several('merged', 'open'))} />
+		<WorkspaceRow
+			title="Billing settings"
+			standing={standingOf(several('merged', 'open'))}
+			actions={actionsFor(several('merged', 'open'))}
+			onaction={fn()}
+		/>
 		<WorkspaceRow title="Fix the slug check" standing={standingOf(several('merged', 'closed'))} />
 	</div>
 </Story>

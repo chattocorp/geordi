@@ -64,10 +64,6 @@
 		of('11', 'Fix the slug check', 'fix/slug', { state: 'merged' })
 	];
 	const picked = $state({ stack: '4', apart: '12' });
-	const merged = (pulls: BranchPull[]) => ({
-		done: pulls.filter((pull) => pull.state === 'merged' || pull.state === 'closed').length,
-		of: pulls.length
-	});
 </script>
 
 {#snippet pane(pull: PullRequest)}
@@ -304,7 +300,7 @@
 	<div class="flex h-120 w-96 flex-col sheet">
 		<div class="pane-bar px-2">
 			<span class="flex items-center gap-2 tab-active px-2 py-1">
-				<PullRequestTab pull={shown} merged={merged(pulls)} />
+				<PullRequestTab pull={shown} />
 			</span>
 		</div>
 		<PullRequestList {pulls} picked={shown.number} onpick={(number) => (picked[key] = number)} />
@@ -323,7 +319,6 @@
 		const canvas = within(canvasElement);
 		const rows = within(canvas.getByRole('list', { name: 'Pull requests' })).getAllByRole('button');
 		await expect(rows).toHaveLength(4);
-		await expect(canvas.getByText('2 of 4 merged')).toBeVisible();
 		await userEvent.click(rows[3]);
 		await expect(
 			canvas.getByRole('heading', { name: 'Organizations and server provisioning' })

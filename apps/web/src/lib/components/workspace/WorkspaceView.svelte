@@ -18,7 +18,6 @@
 	import { resolve } from '$app/paths';
 	import {
 		actionsFor,
-		mergedOf,
 		pullsOf,
 		PUBLISHING,
 		standingOf,
@@ -1190,7 +1189,7 @@
 			/>
 		{/if}
 	{:else if tab === PR && shownPull}
-		<PullRequestTab pull={shownPull} merged={mergedOf(checked?.upstream ?? null)} />
+		<PullRequestTab pull={shownPull} />
 	{:else if tab === CHANGESET}
 		{@const added = addedNoteCount(git?.release?.packages ?? [])}
 		<span class="icon-[lucide--package] size-3.5 shrink-0"></span>
