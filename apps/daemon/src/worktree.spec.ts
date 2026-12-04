@@ -41,6 +41,11 @@ import {
 	upstreamBranchOf
 } from './worktree.ts';
 
+/** The files without what each holds now (`version`), for comparing the rest. */
+function withoutVersions<T extends { version?: string }>(files: T[]) {
+	return files.map(({ version, ...rest }) => rest);
+}
+
 function repo() {
 	const path = realpathSync(mkdtempSync(join(tmpdir(), 'geordi-wt-')));
 	const git = (...args: string[]) => execFileSync('git', ['-C', path, ...args]);
@@ -422,11 +427,20 @@ describe('changes', () => {
 		writeFileSync(join(worktree.path, 'kept.txt'), 'one\nTWO\nthree\n');
 		writeFileSync(join(worktree.path, 'new.txt'), 'x\ny\n');
 
-		expect(await changes(worktree, { repoPath })).toEqual([
+		const listed = await changes(worktree, { repoPath });
+		expect(withoutVersions(listed)).toEqual([
 			{ path: 'committed.txt', status: 'added', added: 1, removed: 0 },
 			{ path: 'kept.txt', status: 'modified', added: 2, removed: 1 },
 			{ path: 'new.txt', status: 'added', added: 2, removed: 0 }
 		]);
+		// each has a version, the same until the file changes, and then a new one
+		const versionOf = async (path: string) =>
+			(await changes(worktree, { repoPath })).find((file) => file.path === path)?.version;
+		expect(listed.every((file) => file.version)).toBe(true);
+		expect(await versionOf('new.txt')).toBe(listed[2].version);
+		writeFileSync(join(worktree.path, 'new.txt'), 'x\ny\nz\n');
+		expect(await versionOf('new.txt')).not.toBe(listed[2].version);
+		writeFileSync(join(worktree.path, 'new.txt'), 'x\ny\n');
 		const origin = { repoPath };
 		expect(await versions(worktree, origin, 'kept.txt')).toEqual({
 			old: 'one\ntwo\n',
@@ -448,8 +462,13 @@ describe('changes', () => {
 			unavailable: expect.stringMatching(/binary/)
 		});
 		const kept = async () =>
-			(await changes(worktree, origin)).filter((file) => /kept/.test(file.path));
+			withoutVersions((await changes(worktree, origin)).filter((file) => /kept/.test(file.path)));
 		expect(await kept()).toEqual([{ path: 'kept.txt', status: 'deleted', added: 0, removed: 2 }]);
+		// a deleted file's version holds as long as what it is compared with
+		const deleted = async () =>
+			(await changes(worktree, origin)).find((file) => file.path === 'kept.txt')?.version;
+		expect(await deleted()).toBeTruthy();
+		expect(await deleted()).toBe(await deleted());
 
 		// A staged deletion and an untracked replacement share one path.
 		git('rm', 'kept.txt');
@@ -661,6 +680,20 @@ describe('changes', () => {
 		});
 	});
 
+	it('tells no version of a link, only of a regular file', async () => {
+		const repoPath = repo();
+		const base = realpathSync(mkdtempSync(join(tmpdir(), 'geordi-base-')));
+		const worktree = await ensureWorktree(base, { repoPath, worktreeId: 'abcdefgh-1' });
+		const outside = join(base, 'secret.txt');
+		writeFileSync(outside, 'secret\n');
+		symlinkSync(outside, join(worktree.path, 'link.txt'));
+		writeFileSync(join(worktree.path, 'plain.txt'), 'plain\n');
+
+		const listed = await changes(worktree, { repoPath });
+		expect(listed.find((file) => file.path === 'link.txt')?.version).toBeUndefined();
+		expect(listed.find((file) => file.path === 'plain.txt')?.version).toMatch(/^[0-9a-f]{20}$/);
+	});
+
 	it("ignores config an agent plants in the worktree's admin directory", async () => {
 		const repoPath = repo();
 		execFileSync('git', ['-C', repoPath, 'config', 'extensions.worktreeConfig', 'true']);
@@ -674,7 +707,7 @@ describe('changes', () => {
 		);
 		writeFileSync(join(worktree.path, 'new.txt'), 'x\n');
 
-		expect(await changes(worktree, { repoPath })).toEqual([
+		expect(withoutVersions(await changes(worktree, { repoPath }))).toEqual([
 			{ path: 'new.txt', status: 'added', added: 1, removed: 0 }
 		]);
 		expect(existsSync(marker)).toBe(false);
