@@ -108,6 +108,7 @@
 	import PullRequestPane from '@geordi/ui/PullRequestPane.svelte';
 	import Changes from '@geordi/ui/Changes.svelte';
 	import CombinedDiffFile from './CombinedDiffFile.svelte';
+	import { diffKey, diffsLoading, isViewed, setViewed } from '#lib/viewed.svelte.ts';
 	import DiffSection from '@geordi/ui/DiffSection.svelte';
 	import { getTurnFile } from '../../../routes/workspaces.remote';
 	import PatchView from '../PatchView.svelte';
@@ -1260,6 +1261,20 @@
 			<TokenUsage usage={conversation.tokenUsage} label="Conversation tokens" />
 		{/if}
 		<WindowTools tools={windowTools.get(tab) ?? []} wrap={wrapLines} />
+		{@const shownFile =
+			tab === 'diff' ? git?.changes?.files.find((file) => file.path === saved.diffPath) : undefined}
+		{#if shownFile?.version}
+			{@const seen = isViewed(id, shownFile)}
+			<Button
+				variant="ghost"
+				size="sm"
+				icon={seen ? 'icon-[lucide--square-check-big]' : 'icon-[lucide--square]'}
+				label="Viewed"
+				aria-pressed={seen}
+				disabled={diffsLoading.has(diffKey(id, shownFile.path))}
+				onclick={() => setViewed(id, shownFile, !seen)}
+			/>
+		{/if}
 	{/if}
 	{#if tabs.includes(RUN)}
 		<RunTools {tasks} shortcut="runDefault" stateOf={jobState} {runDefault} {stop} />
@@ -1279,7 +1294,14 @@
 				<Loading label="Loading the changes…" />
 			{:else}
 				{#each git.changes.files as file (file.path)}
-					<DiffSection path={file.path} added={file.added} removed={file.removed}>
+					<DiffSection
+						path={file.path}
+						added={file.added}
+						removed={file.removed}
+						viewed={isViewed(id, file)}
+						onviewed={file.version ? (on) => setViewed(id, file, on) : undefined}
+						loading={diffsLoading.has(diffKey(id, file.path))}
+					>
 						<CombinedDiffFile
 							workspaceId={id}
 							path={file.path}
@@ -1343,6 +1365,8 @@
 			bind:view={changesView.current}
 			bind:folds={changesFolds.current}
 			sections={config?.sections}
+			viewed={(file) => isViewed(id, file)}
+			onviewed={(file, on) => setViewed(id, file, on)}
 			picture={(path) =>
 				`${resolve('/workspaces/[id]/picture', { id })}?file&v=${git?.version ?? 0}&path=${encodeURIComponent(path)}`}
 			target={!pull ? compareWith : undefined}

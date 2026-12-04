@@ -3,15 +3,22 @@
 	let {
 		added,
 		removed,
+		faint = false,
 		class: className = 'code-dense'
-	}: { added: number | null; removed: number | null; class?: string } = $props();
+	}: {
+		added: number | null;
+		removed: number | null;
+		/** Put aside (a file marked as viewed): faint, not coloured. */
+		faint?: boolean;
+		class?: string;
+	} = $props();
 </script>
 
 <span class={['shrink-0', className]}>
 	{#if added === null}
-		<span class="text-muted">binary</span>
+		<span class={faint ? 'text-faint' : 'text-muted'}>binary</span>
 	{:else}
-		{#if added}<span class="text-ok">+{added}</span>{/if}
-		{#if removed}<span class="text-danger">−{removed}</span>{/if}
+		{#if added}<span class={faint ? 'text-faint' : 'text-ok'}>+{added}</span>{/if}
+		{#if removed}<span class={faint ? 'text-faint' : 'text-danger'}>−{removed}</span>{/if}
 	{/if}
 </span>

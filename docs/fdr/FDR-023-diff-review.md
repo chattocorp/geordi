@@ -1,8 +1,8 @@
 # FDR-023: Reviewing a workspace's changes
 
-**Status:** Planned
+**Status:** Active
 
-**Last reviewed:** 2026-12-03
+**Last reviewed:** 2026-12-04
 
 ## Overview
 
@@ -23,9 +23,10 @@ The person reads what an agent changed and answers it the way people answer each
 
 ### Viewed files
 
-- Every file in Changes can be marked as viewed: with a checkbox on its row, or with a key while its diff is open.
+- Every changed file can be marked as viewed: with the checkbox on its row in Changes (shown on hover until it is ticked), on its heading in the combined diff, or with the Viewed button in its diff tab's bar.
 - A viewed file's row goes faint (`faint`), and its part of the combined diff folds away.
-- When the file changes again, the mark goes away by itself, and the file reads as unread.
+- Symbolic links, and files beyond the first few hundred of a branch, can't be marked. Nor can a file while its diff is loading again: what would be marked is not on screen yet.
+- When the file changes again, or the branch its changes are compared with does, the mark goes away by itself, and the file reads as unread.
 - Viewed marks belong to this browser.
 
 ## Design decisions
@@ -60,7 +61,13 @@ The person reads what an agent changed and answers it the way people answer each
 **Why:** The point of marking is to read only what is new after the next turn. A mark that outlived a change would hide exactly that.
 **Tradeoff:** A trivial change by the agent (a reformatting) also clears the mark.
 
-### 6. Pierre's own interactions
+### 6. The daemon gives each file a version, without reading it
+
+**Decision:** With a workspace's changes, the daemon gives each file a version made from what the file system says of it (size, modification time, inode) and from the commit the changes are compared with. A deleted file's version is that commit's alone. A mark is kept with that version, and a control that marks a file is held back while its diff is loading again, so that only what is on screen is marked.
+**Why:** The Changes list must tell a viewed file from a changed one at a glance, and the browser never sees the files until a diff is opened. Reading every file to hash it would mean reading files an agent controls on every refresh, which is slow and a way in for a planted link or a file still being written. Metadata changes whenever the content does, costs one look at each file, and never follows a link. The base commit belongs to it as well, since the file's old side (and so what was reviewed) changes when that does.
+**Tradeoff:** Saving a file unchanged, or merging the base branch in (which moves the commit the changes are compared with), clears marks that could have stayed.
+
+### 7. Pierre's own interactions
 
 **Decision:** The gutter button, the line selection and the cards come from the diff viewer's own support for them (`@pierre/diffs`: line selection, gutter utility and line annotations). The cards are drawn with the design system's components.
 **Why:** The viewer already knows its lines, sides and expanded context. Annotations are placed in the page's own DOM, not in the viewer's shadow root, so the cards take our tokens and utilities (ADR-005).

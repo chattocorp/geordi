@@ -50,6 +50,8 @@
 </script>
 
 <script lang="ts">
+	/** The versions marked as viewed in the story, by path. */
+	let marks = $state<Record<string, string>>({ 'src/format.ts': 'f1' });
 	let selected = $state('');
 	let few = $state(false);
 	let unloaded = $state(false);
@@ -252,6 +254,46 @@
 								: many
 						}
 					}}
+			onopen={() => {}}
+		/>
+	</div>
+</Story>
+
+<!-- A file marked as viewed reads as put aside, until it changes again (FDR-023). -->
+<Story
+	name="Files marked as viewed"
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		const boxes = canvas.getAllByRole('checkbox', { name: /^Viewed: / });
+		await expect(boxes.map((box) => box.getAttribute('aria-checked'))).toEqual(['true', 'false']);
+		await userEvent.click(boxes[1]);
+		await expect(boxes[1]).toHaveAttribute('aria-checked', 'true');
+		// a file with no version can't be marked
+		await expect(canvas.getAllByRole('checkbox')).toHaveLength(2);
+	}}
+>
+	<div class="w-96">
+		<Changes
+			git={{
+				...pending,
+				changes: {
+					branch: 'feature',
+					comparisonTarget: 'main',
+					uncommitted: 0,
+					unpushed: null,
+					landed: false,
+					files: [
+						{ path: 'src/format.ts', status: 'modified', added: 1, removed: 1, version: 'f1' },
+						{ path: 'src/index.ts', status: 'modified', added: 1, removed: 1, version: 'i1' },
+						{ path: 'vendor/huge.bin', status: 'added', added: null, removed: null }
+					]
+				}
+			}}
+			viewed={(file) => !!file.version && marks[file.path] === file.version}
+			onviewed={(file, on) => {
+				const { [file.path]: _, ...others } = marks;
+				marks = on && file.version ? { ...others, [file.path]: file.version } : others;
+			}}
 			onopen={() => {}}
 		/>
 	</div>

@@ -38,6 +38,7 @@
 		"./RunTab.svelte": "./src/RunTab.svelte",
 		"./RunPane.svelte": "./src/RunPane.svelte",
 		"./RunTools.svelte": "./src/RunTools.svelte",
+		"./ViewedToggle.svelte": "./src/ViewedToggle.svelte",
 		"./WorkspaceActivity.svelte": "./src/WorkspaceActivity.svelte",
 		"./Spinner.svelte": "./src/Spinner.svelte",
 		"./StandingIcon.svelte": "./src/StandingIcon.svelte",

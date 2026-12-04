@@ -22,6 +22,10 @@
 	const script = '#!/bin/sh\necho "goodbye"\n';
 </script>
 
+<script lang="ts">
+	let sectionViewed = $state(false);
+</script>
+
 <!--
 	Unchanged lines between changes are collapsed; the separators expand them 20 at a time,
 	up, down or all at once.
@@ -55,6 +59,28 @@
 
 <Story name="In a file section" asChild>
 	<DiffSection path="notes.md" added={4} removed={0}>
+		<DiffView path="notes.md" old={null} new={notes} />
+	</DiffSection>
+</Story>
+
+<!-- Marked as viewed from its heading, a file's section folds away (FDR-023). -->
+<Story
+	name="In a file section, marked as viewed"
+	asChild
+	play={async ({ canvas, canvasElement, userEvent }) => {
+		const box = canvas.getByRole('checkbox', { name: 'Viewed: notes.md' });
+		await userEvent.click(box);
+		await expect(box).toHaveAttribute('aria-checked', 'true');
+		await expect(canvasElement.querySelector('details')?.open).toBe(false);
+	}}
+>
+	<DiffSection
+		path="notes.md"
+		added={4}
+		removed={0}
+		viewed={sectionViewed}
+		onviewed={(on) => (sectionViewed = on)}
+	>
 		<DiffView path="notes.md" old={null} new={notes} />
 	</DiffSection>
 </Story>
