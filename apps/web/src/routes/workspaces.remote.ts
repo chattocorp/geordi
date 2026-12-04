@@ -29,8 +29,10 @@ import {
 	upstreamMayHaveChanged,
 	workspaces
 } from '#lib/server/app.ts';
+import { MAX_COMMENTS, reviewComment, reviewMessage } from '#lib/review.ts';
 
-const imageIds = v.pipe(
+/** A form field holding JSON, as the hidden fields of the composer do: `[]` when empty. */
+const json = v.pipe(
 	v.optional(v.string(), '[]'),
 	v.transform((value) => {
 		try {
@@ -38,10 +40,10 @@ const imageIds = v.pipe(
 		} catch {
 			return null;
 		}
-	}),
-	v.array(v.pipe(v.string(), v.uuid())),
-	v.maxLength(MAX_IMAGES)
+	})
 );
+
+const imageIds = v.pipe(json, v.array(v.pipe(v.string(), v.uuid())), v.maxLength(MAX_IMAGES));
 
 const text = v.pipe(v.string(), v.trim(), v.nonEmpty('Write something first'));
 
@@ -116,17 +118,20 @@ export const sendMessage = form(
 			workspaceId: v.string(),
 			text: v.pipe(v.string(), v.trim()),
 			images: imageIds,
+			/** Comments on the workspace's changes, sent ahead of the text (FDR-023). */
+			review: v.pipe(json, v.array(reviewComment), v.maxLength(MAX_COMMENTS)),
 			mode: v.optional(v.picklist(['steer', 'queue']), 'steer')
 		}),
 		v.forward(
 			v.check(
-				(message) => !!message.text || message.images.length > 0,
+				(message) => !!message.text || message.images.length > 0 || message.review.length > 0,
 				'Write something or add an image first'
 			),
 			['text']
 		)
 	),
-	({ workspaceId, text, mode, images }) => {
+	({ workspaceId, text: written, mode, images, review }) => {
+		const text = reviewMessage(review, written);
 		if (mode === 'queue') workspaces().send(workspaceId, text, null, images);
 		else workspaces().steer(workspaceId, text, null, images);
 	}

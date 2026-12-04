@@ -1,6 +1,15 @@
+<script lang="ts" module>
+	export type DiffSide = 'deletions' | 'additions';
+	/** Something shown under a line of the diff: what, by `key`, is the `annotation` snippet's. */
+	export type DiffAnnotation = { key: string; side: DiffSide; line: number };
+</script>
+
 <script lang="ts">
-	import type { FileDiffMetadata } from '@pierre/diffs';
+	import type { FileDiffMetadata, SelectedLineRange } from '@pierre/diffs';
+	import type { Snippet } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
+	import { SvelteMap } from 'svelte/reactivity';
+	import { untrack } from 'svelte';
 
 	type Props = {
 		/** The file's path; its extension picks the syntax highlighting. */
@@ -17,6 +26,16 @@
 		ready?: boolean;
 		/** Whether long lines wrap, rather than scroll sideways. */
 		wrap?: boolean;
+		/** What is shown under lines of the diff, each drawn by `annotation`. */
+		annotations?: DiffAnnotation[];
+		annotation?: Snippet<[key: string, diff: FileDiffMetadata]>;
+		/**
+		 * Lines can be picked, with the button beside a line or by their numbers: called with
+		 * the lines picked.
+		 */
+		onselect?: (range: SelectedLineRange, diff: FileDiffMetadata) => void;
+		/** The lines shown as picked: those being written about, say. */
+		selected?: SelectedLineRange | null;
 	};
 	let {
 		path,
@@ -24,17 +43,52 @@
 		new: current = null,
 		patch,
 		ready = $bindable(false),
-		wrap = false
+		wrap = false,
+		annotations = [],
+		annotation,
+		onselect,
+		selected = null
 	}: Props = $props();
 
 	/** The viewer on screen, so that wrapping can change without rendering the diff afresh. */
-	let view = $state.raw<import('@pierre/diffs').FileDiff>();
+	let view = $state.raw<import('@pierre/diffs').FileDiff<string>>();
 	$effect(() => {
 		const overflow = wrap ? 'wrap' : 'scroll';
 		if (!view || view.options.overflow === overflow) return;
 		view.setOptions({ ...view.options, overflow });
 		view.rerender();
 	});
+
+	/** Where each annotation is shown: an element the viewer placed under its line. */
+	const slots = new SvelteMap<string, HTMLElement>();
+	const toViewer = (list: DiffAnnotation[]) =>
+		list.map(({ key, side, line }) => ({ side, lineNumber: line, metadata: key }));
+	/** The diff on screen, as the viewer parsed it. */
+	let shown = $state.raw<FileDiffMetadata>();
+	/** The annotations the viewer has, as text: given again unchanged, they are left alone. */
+	let given = '[]';
+	$effect(() => {
+		const list = toViewer(annotations);
+		const text = JSON.stringify(list);
+		if (!view || text === given) return;
+		given = text;
+		view.setLineAnnotations(list);
+		view.rerender();
+	});
+
+	$effect(() => {
+		if (onselect) view?.setSelectedLines(selected);
+	});
+
+	/** Shows what an annotation holds in its place in the viewer, which is outside this component. */
+	const into =
+		(key: string): Attachment<HTMLElement> =>
+		(node) => {
+			const slot = slots.get(key);
+			if (!slot) return;
+			slot.append(node);
+			return () => node.remove();
+		};
 
 	// The diff is rendered afresh (losing any expanded context) when these change, so they
 	// must only change when the text really does, not whenever the data is fetched again.
@@ -62,7 +116,10 @@
 		import('@pierre/diffs').then(({ FileDiff, parseDiffFromFile }) => {
 			if (disposed) return;
 
-			const viewer = new FileDiff({
+			const select = (range: SelectedLineRange | null) => {
+				if (range && shown) onselect?.(range, shown);
+			};
+			const viewer = new FileDiff<string>({
 				// the same themes as code in agent output (see markdown.ts)
 				theme: { light: 'github-light', dark: 'github-dark-dimmed' },
 				themeType: isDark() ? 'dark' : 'light',
@@ -72,7 +129,18 @@
 				disableFileHeader: true,
 				expansionLineCount: 20,
 				// our tokens instead of the themes' own backgrounds
-				unsafeCSS: `:host { --diffs-bg: var(--bg) !important; }`
+				unsafeCSS: `:host { --diffs-bg: var(--bg) !important; }`,
+				...(onselect && {
+					enableGutterUtility: true,
+					enableLineSelection: true,
+					onGutterUtilityClick: select,
+					onLineSelectionEnd: select
+				}),
+				renderAnnotation: ({ metadata: key }) => {
+					const slot = document.createElement('div');
+					slots.set(key, slot);
+					return slot;
+				}
 			});
 			const fileDiff =
 				parsed ??
@@ -80,7 +148,13 @@
 					was === null ? null : { name, contents: was },
 					is === null ? null : { name, contents: is }
 				);
-			viewer.render({ fileDiff, containerWrapper: node });
+			viewer.render({
+				fileDiff,
+				containerWrapper: node,
+				lineAnnotations: untrack(() => toViewer(annotations))
+			});
+			given = JSON.stringify(untrack(() => toViewer(annotations)));
+			shown = fileDiff;
 			view = viewer;
 			ready = true;
 
@@ -90,6 +164,7 @@
 			dispose = () => {
 				themed.disconnect();
 				if (view === viewer) view = undefined;
+				slots.clear();
 				viewer.cleanUp();
 			};
 		});
@@ -103,6 +178,17 @@
 
 <div class="diff-view" {@attach diff}></div>
 
+{#if annotation && shown}
+	<!-- (each is moved into its place in the viewer) -->
+	<div hidden>
+		{#each annotations as { key } (key)}
+			{#if slots.has(key)}
+				<div {@attach into(key)}>{@render annotation(key, shown)}</div>
+			{/if}
+		{/each}
+	</div>
+{/if}
+
 <style>
 	/* The viewer lives in a shadow root; these custom properties are its styling API. */
 	.diff-view {
@@ -112,5 +198,7 @@
 		--diffs-line-height: 1.55;
 		--diffs-addition-color-override: var(--ok);
 		--diffs-deletion-color-override: var(--danger);
+		/* what is picked, and the button that picks it: the accent, like everything chosen */
+		--diffs-modified-color-override: var(--accent);
 	}
 </style>

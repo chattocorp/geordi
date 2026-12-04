@@ -1466,6 +1466,7 @@
 			onmessagesupervisor={messageSupervisor}
 			questionTarget={questionTarget?.owner === id ? questionTarget : undefined}
 			onopenturn={openTurn}
+			onopendiff={openDiff}
 			waiting={waiting(workspace)}
 			onopensubagent={(child) => showTab(reviewerTab(id, child))}
 			senders={workspace.senders}
