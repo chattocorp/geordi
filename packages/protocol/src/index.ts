@@ -270,12 +270,6 @@ export type Upstream = {
 	refreshAfterMs?: number;
 	/** Whether the branch has been pushed. */
 	pushed: boolean;
-	/**
-	 * Where a merged pull request has landed: the repository's main branch, and the
-	 * workspace's own base where it has one. Merged anywhere else (into the next branch of a
-	 * stack, say), its work is not done. Absent where the daemon could not tell.
-	 */
-	landsOn?: string[];
 	/** The page for opening a pull request for the branch, if the forge has one. */
 	createUrl: string | null;
 	pull: PullRequest | null;

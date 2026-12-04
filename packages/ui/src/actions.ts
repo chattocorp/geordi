@@ -1,4 +1,4 @@
-import type { Changes, CheckCounts, Upstream } from '@geordi/protocol';
+import type { Changes, CheckCounts, PullRequest, Upstream } from '@geordi/protocol';
 
 export const ACTION_IDS = [
 	'merge-upstream',
@@ -12,7 +12,6 @@ export const ACTION_IDS = [
 	'cancel-auto-merge',
 	'ready-for-review',
 	'merge-pull',
-	'land',
 	'restore-worktree',
 	'restore-workspace',
 	'retry',
@@ -76,15 +75,18 @@ const landedLocally = ({ changes, upstream }: State) =>
 	(!upstream?.pull || upstream.pull.state === 'unknown');
 
 /**
- * The branch a pull request was merged into where that is not where its work lands (the
- * next branch of a stack, say): merged, but not done. `null` otherwise, or where the daemon
- * could not say where work lands.
+ * Every pull request of a workspace (FDR-022), the newest first: its branch's, and those of
+ * the other branches its worktree has been on.
  */
-export function mergedShort({ upstream }: Pick<State, 'upstream'>): string | null {
-	const pull = upstream?.pull;
-	if (pull?.state !== 'merged' || !pull.base || !upstream?.landsOn) return null;
-	return upstream.landsOn.includes(pull.base) ? null : pull.base;
+export function pullsOf(upstream: Upstream | null): PullRequest[] {
+	const own = upstream?.pull && upstream.pull.state !== 'unknown' ? [upstream.pull] : [];
+	return [...own, ...(upstream?.others ?? [])].sort(
+		(a, b) => Number(b.number) - Number(a.number) || b.number.localeCompare(a.number)
+	);
 }
+
+/** A pull request that is done with: merged, or given up. */
+const settled = (pull: PullRequest) => pull.state === 'merged' || pull.state === 'closed';
 
 /** A pushed branch with work on it, and no pull request for it. */
 const awaitsPull = ({ changes, upstream }: State) =>
@@ -216,19 +218,6 @@ function nextActions(state: State): WorkspaceAction[] {
 	// Its work has landed (or was given up): the workspace is done with, unless there is
 	// more to do in it. Then it carries on, on a fresh branch. Work begun since (an agent
 	// may start a turn unasked) has only that way to go: it comes along.
-	const short = mergedShort(state);
-	if (short && !uncommitted) {
-		const main = upstream.landsOn?.[0] ?? 'the main branch';
-		return [
-			{
-				id: 'land',
-				label: `Land on ${main}`,
-				icon: 'icon-[lucide--git-merge]',
-				prompt: `Pull request #${pull.number} was merged into ${JSON.stringify(short)}, not into ${JSON.stringify(main)}, so its work has not landed yet. Find the open pull requests that lead from ${JSON.stringify(short)} to ${JSON.stringify(main)} (a stack), and list them in the order they need merging. Open any that is missing. Don't merge anything yourself.`
-			},
-			{ ...archive, aside: true }
-		];
-	}
 	if (pull.state === 'merged' || pull.state === 'closed') {
 		return uncommitted ? [CARRY_ON] : [{ ...CARRY_ON, aside: true }, archive];
 	}
@@ -358,6 +347,27 @@ export const FORGE_SETUP_URL =
  * next to the actions. `null` when there is nothing worth saying.
  */
 export function standingOf(state: State): WorkspaceStanding | null {
+	const own = branchStanding(state);
+	const pulls = pullsOf(state.upstream);
+	if (state.archived || !state.changes || pulls.length < 2) return own;
+	// With several pull requests (FDR-022), how many have merged; what goes wrong, or is
+	// to be done, with the branch it is on now still comes first.
+	if (own && (own.tone === 'danger' || own.tone === 'accent')) return own;
+	const done = pulls.filter(settled);
+	if (done.length === pulls.length)
+		return done.some((pull) => pull.state === 'merged')
+			? { label: 'Merged', tone: 'merged', icon: 'icon-[lucide--git-merge]' }
+			: { label: 'Closed', tone: 'neutral', icon: 'icon-[lucide--circle-slash]' };
+	return {
+		label: `${done.length} of ${pulls.length} merged`,
+		tone: 'neutral',
+		icon: 'icon-[lucide--git-merge]',
+		merged: { done: done.length, of: pulls.length }
+	};
+}
+
+/** Where the work on the branch the worktree is on stands, by itself. */
+function branchStanding(state: State): WorkspaceStanding | null {
 	if (state.archived) return { label: 'Archived', tone: 'neutral', icon: 'icon-[lucide--archive]' };
 	const { changes, upstream } = state;
 	if (!changes) return null;
@@ -400,9 +410,6 @@ export function standingOf(state: State): WorkspaceStanding | null {
 	// new work on a branch that is done with: that, not where the old work went, is the news
 	if (uncommitted && (pull.state === 'merged' || pull.state === 'closed'))
 		return todo('Uncommitted changes');
-	const short = mergedShort(state);
-	if (short)
-		return { label: `Merged into ${short}`, tone: 'accent', icon: 'icon-[lucide--git-merge]' };
 	if (pull.state === 'merged')
 		return { label: 'Merged', tone: 'merged', icon: 'icon-[lucide--git-merge]' };
 	if (pull.state === 'closed')

@@ -194,32 +194,40 @@ describe('actionsFor', () => {
 		);
 	});
 
-	it('does not count a pull request merged into the next branch of a stack as landed', () => {
-		const landsOn = ['main'];
-		const short = {
+	it('counts how many of several pull requests have merged, and says Merged only once all have', () => {
+		const other = (number: string, state: PullRequest['state']) => ({
+			...upstream({ number, state, base: 'main' }).pull!,
+			branch: `feat/${number}`
+		});
+		const stack = (own: Partial<PullRequest>, ...others: ReturnType<typeof other>[]) => ({
 			changes: clean,
-			upstream: { ...upstream({ state: 'merged', base: 'feat/below' }), landsOn }
-		};
-		expect(ids(short)).toEqual(['land', 'archive']);
-		expect(actionsFor(short)[0]).toMatchObject({ label: 'Land on main' });
-		expect(actionsFor(short)[1].aside).toBe(true);
-		expect(standingOf(short)).toMatchObject({ label: 'Merged into feat/below', tone: 'accent' });
-		// into the main branch, or into the workspace's own base (its parent's branch): landed
-		for (const state of [
-			{ changes: clean, upstream: { ...upstream({ state: 'merged' }), landsOn } },
-			{
-				changes: clean,
-				upstream: {
-					...upstream({ state: 'merged', base: 'feat/below' }),
-					landsOn: ['main', 'feat/below']
-				}
-			},
-			// where the daemon could not say where work lands, as before
-			{ changes: clean, upstream: upstream({ state: 'merged', base: 'feat/below' }) }
-		]) {
-			expect(ids(state)).toEqual(['continue', 'archive']);
-			expect(standingOf(state)?.label).toBe('Merged');
-		}
+			upstream: { ...upstream(own), others }
+		});
+		// the branch it is on now: ready; two of four merged
+		const half = stack({}, other('41', 'open'), other('40', 'merged'), other('39', 'merged'));
+		expect(standingOf(half)).toMatchObject({
+			label: '2 of 4 merged',
+			tone: 'neutral',
+			merged: { done: 2, of: 4 }
+		});
+		// the actions follow the pull request of the branch it is on now
+		expect(ids(half)).toEqual(['merge-pull']);
+		// what goes wrong there still comes first
+		const failing = stack(
+			{ checks: { state: 'failure', total: 3, failed: 1, url: null } },
+			other('41', 'merged')
+		);
+		expect(standingOf(failing)).toMatchObject({ label: 'Checks failing' });
+		// merged here, but one is still open elsewhere: not done
+		const left = stack({ state: 'merged' }, other('41', 'open'));
+		expect(standingOf(left)).toMatchObject({ label: '1 of 2 merged', merged: { done: 1, of: 2 } });
+		// a closed one counts as done
+		const all = stack({ state: 'merged' }, other('41', 'closed'), other('40', 'merged'));
+		expect(standingOf(all)).toMatchObject({ label: 'Merged', tone: 'merged' });
+		expect(standingOf(all)?.merged).toBeUndefined();
+		// one pull request in all, from another branch: as today
+		const one = { changes: clean, upstream: { ...upstream(), others: [other('41', 'open')] } };
+		expect(standingOf(one)?.merged).toBeUndefined();
 	});
 
 	it("says first when the agent's last turn failed, and offers to carry on", () => {
