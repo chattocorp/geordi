@@ -31,24 +31,6 @@ export type WorktreeStanding = Local & {
 	checking: boolean;
 };
 
-/**
- * The branch a worktree left for `branch`, where its work is still open upstream: a pull
- * request (`pull`, its number), or pushed commits not merged. `null` where it stayed, or
- * left nothing open. `standing` is what was known before, of the branch it was on.
- */
-export function openWorkLeft(
-	standing: Standing | null,
-	branch: string | null
-): { from: string; pull: string | null } | null {
-	const from = standing?.changes?.branch;
-	const upstream = standing?.upstream;
-	if (!branch || !from || from === branch || !upstream) return null;
-	if (upstream.pull?.state === 'open') return { from, pull: upstream.pull.number };
-	// a pull request merged or closed was dealt with
-	if (upstream.pull || !upstream.pushed || !standing.changes?.unmerged) return null;
-	return { from, pull: null };
-}
-
 /** How long what is known upstream is good for, when the daemon names no time. */
 const FRESH_MS = 2 * 60_000;
 /**
