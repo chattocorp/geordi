@@ -1,8 +1,9 @@
 <script lang="ts">
 	import type { ToolDiff, TurnDiff, TurnText } from '@geordi/protocol';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { describeChange, diffInput, patchFiles } from '#lib/patch.ts';
 	import TurnFile from './workspace/TurnFile.svelte';
+	import type { OnTools } from './workspace/window-tools.svelte.ts';
 	import DiffSection from '@geordi/ui/DiffSection.svelte';
 	import DiffView from '@geordi/ui/DiffView.svelte';
 
@@ -13,8 +14,10 @@
 		cwd?: string;
 		collapsible?: boolean;
 		load?: (path: string) => Promise<TurnText | null>;
+		wrap?: boolean;
+		ontools?: OnTools;
 	};
-	let { diff, cwd, collapsible = false, load }: Props = $props();
+	let { diff, cwd, collapsible = false, load, wrap = false, ontools }: Props = $props();
 
 	// Load the browser viewer once. If it fails to load, keep the file summaries.
 	let parser = $state.raw<typeof import('@pierre/diffs').parsePatchFiles>();
@@ -25,6 +28,10 @@
 		);
 	});
 	const files = $derived(parser ? patchFiles(diff, cwd, parser) : []);
+	const hasPatch = $derived(files.some((file) => file.diff));
+	$effect(() => {
+		if (hasPatch && ontools) return untrack(() => ontools({ wrappable: true }));
+	});
 </script>
 
 <!-- One file's change after another; each named, unless it is the only one (the row names it). -->
@@ -43,9 +50,9 @@
 			{@const patch = file.diff}
 			{#snippet comparison()}
 				{#if historical}
-					<TurnFile {file} {load} />
+					<TurnFile {file} {load} {wrap} ontools={patch ? undefined : ontools} />
 				{:else if patch}
-					<DiffView path={file.path} {...diffInput(patch, diff.fullContext)} />
+					<DiffView path={file.path} {...diffInput(patch, diff.fullContext)} {wrap} />
 				{/if}
 			{/snippet}
 			{#if collapsible}
