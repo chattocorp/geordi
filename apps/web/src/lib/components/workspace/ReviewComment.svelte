@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { tick } from 'svelte';
 	import Button from '@geordi/ui/Button.svelte';
 	import Markdown from '../Markdown.svelte';
 
@@ -55,12 +54,16 @@
 		}
 	}
 	const focus = (node: HTMLTextAreaElement) => {
-		// Wait for DiffView to move the comment out of its hidden container.
-		void tick().then(() => {
-			if (!node.isConnected) return;
+		// The diff viewer moves annotations out of a hidden container. Wait for layout
+		// in the visible slot before focusing the editor.
+		const observer = new ResizeObserver(() => {
+			if (!node.checkVisibility()) return;
+			observer.disconnect();
 			node.focus({ preventScroll: true });
 			node.setSelectionRange(node.value.length, node.value.length);
 		});
+		observer.observe(node);
+		return () => observer.disconnect();
 	};
 </script>
 
