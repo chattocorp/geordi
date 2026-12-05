@@ -1,7 +1,7 @@
 # FDR-004: Choosing the agent, its model and its effort
 
 **Status:** Active
-**Last reviewed:** 2026-11-27
+**Last reviewed:** 2026-12-05
 
 ## Overview
 
@@ -10,7 +10,7 @@ When starting a workspace, people choose who does the work: which agent (Claude 
 ## Behavior
 
 - The new-workspace composer has up to four quiet choices under the text, in this order: the repository (where there are several), who does the work (the agent, or one of its models), how hard it should think, and its permission mode. Each opens a list.
-- The model list holds the models of every agent, as the connected daemon reports them, each with its agent's mark. There is always one chosen: at first, the first agent's first model. Typing a few letters searches the list ("g6l" finds "GPT-6-Luna", "codex" finds everything Codex can run). Select OpenCode to keep its configured model, or search its available models by display name or provider/model ID. The daemon reads each model and its reasoning variants from `opencode models --verbose` at startup. Only models with variants offer an effort choice. Once OpenCode opens or resumes the workspace session, the composer shows the model and reasoning level it reports beside the default choices. These labels update when the session reports a change. A new workspace keeps the default labels until its session starts.
+- The model list holds the models of every agent, as the connected daemon reports them, each with its agent's mark. There is always one chosen: at first, the first agent's first model. Typing a few letters searches the list ("g6l" finds "GPT-6-Luna", "codex" finds everything Codex can run). Select OpenCode to keep its configured model, or search its available models by display name or provider/model ID. The daemon reads each model and its reasoning variants from `opencode models --verbose`. It reads them again when the OpenCode executable changes (FDR-005). Only models with variants offer an effort choice. Once OpenCode opens or resumes the workspace session, the composer shows the model and reasoning level it reports beside the default choices. These labels update when the session reports a change. A new workspace keeps the default labels until its session starts.
 - A model that is not in the list can be typed in by the name its CLI knows it by (a specific version, say): when nothing in the list matches what was typed, the list offers to use that name with each agent. Geordi can't know whether such a model exists; if not, the agent's first turn fails and says so. Its effort levels are those the agent offers in general.
 - The effort list holds the levels of the model picked, which differ from model to model, and "Default effort", which leaves it to the agent's CLI. An effort the newly picked model doesn't have falls back to the default. An agent that reports no levels has no effort to choose.
 - What is on offer comes from the daemon, pushed to the page: the moment a daemon connects, the choices are there. While none is connected the composer says "Waiting for the daemon" in their place, and a workspace can't be started.
@@ -22,7 +22,7 @@ When starting a workspace, people choose who does the work: which agent (Claude 
 
 ### 1. The daemon says what is on offer
 
-**Decision:** Each agent adapter reports its CLI's models and effort levels, and the daemon tells the forge when it connects. Claude's are the CLI's aliases (`fable`, `opus`, …), which always mean the latest model of their kind. Codex's are read from the list Codex keeps for its own model picker.
+**Decision:** Each agent adapter reports its CLI's models and effort levels. The daemon tells the forge when it connects and after an executable path changes. Claude's are the CLI's aliases (`fable`, `opus`, …), which always mean the latest model of their kind. Codex's are read from the list Codex keeps for its own model picker.
 **Why:** Models change monthly, and what is available depends on the machine and the account. A list in Geordi's code would be wrong most of the time.
 **Tradeoff:** Codex's list is a file of its own, not an interface. If it moves or changes shape, Codex offers no models to choose from until the adapter is updated; it still runs, with its configured model.
 

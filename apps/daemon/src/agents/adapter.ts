@@ -24,6 +24,8 @@ export type SessionOptions = {
 	settings: AgentSettings;
 	/** On top of the daemon's own environment: the workspace's ports, for one (FDR-006). */
 	env?: Record<string, string>;
+	/** The executable chosen in Settings, if one is set. */
+	executable?: string;
 	/** Whether Claude Code is told that Geordi started it (`CLAUDE_CODE_ENTRYPOINT`; see `host.ts`). */
 	identify?: boolean;
 	/** What to tell the agent on top of its CLI's own system prompt: where it is, and how to work there. */
@@ -51,7 +53,7 @@ export function restrictedByDaemon(agent: Agent): boolean {
 export const API_SERVER = 'geordi';
 
 type Offer = Omit<Harness, 'agent' | 'permissionModes'>;
-export type AgentAdapter = { offers(): Offer | Promise<Offer> };
+export type AgentAdapter = { offers(program: string): Offer | Promise<Offer> };
 
 /** Tool output can be huge (whole files); keep the event log lean. */
 export function truncate(text: string, max = 4000): string {

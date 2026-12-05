@@ -1,3 +1,4 @@
+import type { AgentExecutables } from '@geordi/protocol';
 import type { EventStore, GeordiEvent } from './events/index.ts';
 
 /** What a person chose for the whole installation, in Settings (FDR-005). */
@@ -7,6 +8,8 @@ export type Preferences = {
 	 * the Agent SDK's own `sdk-ts`. Experimental: Anthropic does not document the variable.
 	 */
 	identifyClaude: boolean;
+	/** The paths chosen for the agent programs on the runner. */
+	executables?: AgentExecutables;
 };
 
 export type PreferenceEvent = {

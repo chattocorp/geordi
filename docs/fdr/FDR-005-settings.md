@@ -1,7 +1,7 @@
 # FDR-005: Settings
 
 **Status:** Active
-**Last reviewed:** 2026-11-25
+**Last reviewed:** 2026-12-05
 
 ## Overview
 
@@ -17,7 +17,9 @@ One place for what is set up once and then left alone: how Geordi looks, and whi
 - **Repositories** lists the repositories Geordi knows, with their paths and how many workspaces are in use in each. **Add repository…** opens a folder chooser on desktop. In a browser, enter a Git checkout’s path on the Geordi host. Geordi explains invalid paths and lets you try again.
 - Each repository is a row like a provider's: its picture, its name, and below it one line saying whether the daemon can read it on its upstream forge, independently of any workspace (the host and whether it signed in or read anonymously, or what is wrong). Unfolded, the row shows its directory, its origin (without credentials), the kind of forge and how the daemon signs in, and any problem with a link to the setup guide, beside **Check again** and **Remove**. The daemon checks each time the page is shown, through the same forge registry workspaces use; nothing shown carries credentials or the forge's own error text. An origin on no forge (a local path) says so, without alarm.
 - Settings warns when a registered checkout is missing. Expand the row and choose **Remove**. Confirm once to stop the repository’s agents and jobs, delete its Geordi worktrees (including uncommitted edits), and archive its conversations. Existing checkouts and Git branches stay on disk.
-- **Providers** shows which agent programs the daemon found when it connected and how many turns each is running. When the daemon disconnects, availability is unknown. New workspaces can use any available provider. Below them, **Identify Geordi to Claude Code** (off by default, experimental) is a choice for the installation: see decision 5.
+- **Providers** shows which agent programs the daemon found and how many turns each is running. When the daemon disconnects, availability is unknown. New workspaces can use any available provider.
+- In **Executable paths**, enter absolute paths to the Codex, Claude Code or OpenCode programs or wrapper scripts on the daemon’s machine. Geordi checks changed paths when you save, without running a program to validate it. A blank field uses the provider’s environment variable or finds the program on `PATH`. Saved paths apply the next time a session starts, and the providers and model picker refresh without a daemon restart.
+- **Identify Geordi to Claude Code** is a choice for the installation. It is experimental and off by default. See decision 5.
 - **Agent access** issues and revokes named MCP tokens, each for the repositories chosen with checkboxes (All and None only change the choice; repositories added later are never included). Settings shows a new token once, with the URL to use in the client (FDR-002).
 - **Release notes** lists published versions, newest first. When you build Geordi from source, pending app notes appear above them under **Unreleased**.
 - **About** describes Geordi and shows the running release version.

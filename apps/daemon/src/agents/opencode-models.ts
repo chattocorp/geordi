@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
 import { promisify } from 'node:util';
 import { MODEL_SETTING, SETTING, type Model } from '@geordi/protocol';
-import { agentProgram, programCommand } from './program.ts';
+import { programCommand } from './program.ts';
 import type { AgentAdapter } from './adapter.ts';
 
 const run = promisify(execFile);
@@ -38,9 +38,7 @@ export function modelsIn(output: string): Model[] {
 }
 
 export const opencode: AgentAdapter = {
-	async offers() {
-		const program = agentProgram('opencode');
-		if (!program) return { models: [], efforts: [] };
+	async offers(program) {
 		// Older CLIs and large catalogs can still provide the compact model list.
 		for (const flags of [['models', '--verbose'], ['models']]) {
 			try {

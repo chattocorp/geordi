@@ -25,7 +25,7 @@
 	import RepositoryRow from './RepositoryRow.svelte';
 	import { checkRepoForge, removeRepo } from '../../routes/repos.remote';
 	import { issueAccess, revokeAccess } from '../../routes/access.remote';
-	import { setPreferences } from '../../routes/preferences.remote';
+	import { setAgentExecutables, setPreferences } from '../../routes/preferences.remote';
 	import { getRibbonPosition, sections, settingsPath, type Section } from './settings.svelte.ts';
 
 	let { section }: { section: Section } = $props();
@@ -249,6 +249,8 @@
 					<Providers
 						harnesses={nav.connected ? nav.current?.harnesses : undefined}
 						active={nav.current?.activeAgents ?? []}
+						executables={nav.current ? (nav.current.preferences.executables ?? {}) : undefined}
+						onsavexecutables={setAgentExecutables}
 						identifyClaude={nav.current?.preferences.identifyClaude}
 						onidentify={(on) =>
 							attempt(() => setPreferences({ identifyClaude: on }), 'Could not change it')}

@@ -21,6 +21,8 @@ import {
 	TEARDOWN_TIMEOUT_MS,
 	PERMISSION_MODES,
 	PROTOCOL_VERSION,
+	type Agent,
+	type AgentExecutables,
 	type DaemonMessage,
 	type DaemonRequest,
 	type ForgeMessage,
@@ -29,7 +31,7 @@ import {
 	type WorktreeRef
 } from '@geordi/protocol';
 import { createNonce, prove, verify } from '@geordi/protocol/auth';
-import { agentProgram } from './agents/program.ts';
+import { agentExecutableProblem, agentProgram } from './agents/program.ts';
 import { adapterFor } from './agents/adapter.ts';
 import { createApprovals } from './approvals.ts';
 import { canSandbox } from './sandbox.ts';
@@ -113,15 +115,42 @@ prepareSessionsDirectory(sessionsDir);
 const owner = claimDaemon(sessionsDir);
 const daemonId = owner.id;
 process.once('exit', owner.close);
-/** The models and effort levels this machine's agent CLIs offer; told to the forge. */
-const harnesses: Harness[] = await Promise.all(
-	AGENTS.map(async (agent) => {
-		const adapter = await adapterFor(agent);
-		// Sandboxed only where agents can be (FDR-017).
-		const permissionModes = PERMISSION_MODES.filter((mode) => mode !== 'sandboxed' || canSandbox());
-		return { agent, ...(await adapter.offers()), permissionModes };
-	})
-);
+/** The offers of the executable last seen for each agent. Reuse them on reconnect. */
+const offers = new Map<Agent, { program: string; harness: Promise<Harness> }>();
+
+async function availableHarnesses(executables: AgentExecutables) {
+	const harnesses = await Promise.all(
+		AGENTS.map((agent) => {
+			const program = agentProgram(agent, process.env, executables[agent]);
+			if (!program) {
+				offers.delete(agent);
+				return null;
+			}
+			const previous = offers.get(agent);
+			if (previous?.program === program) return previous.harness;
+			const harness = adapterFor(agent).then(async (adapter) => ({
+				agent,
+				...(await adapter.offers(program)),
+				// Sandboxed only where agents can be (FDR-017).
+				permissionModes: PERMISSION_MODES.filter((mode) => mode !== 'sandboxed' || canSandbox())
+			}));
+			offers.set(agent, { program, harness });
+			return harness;
+		})
+	);
+	return harnesses.filter((offer) => offer !== null);
+}
+
+let executables: AgentExecutables = {};
+let harnesses = await availableHarnesses(executables);
+
+async function useExecutables(next: AgentExecutables) {
+	executables = next;
+	const updated = await availableHarnesses(next);
+	if (executables !== next) return; // a newer save or reconnect is already being applied
+	harnesses = updated;
+	sendLive({ type: 'agent.harnesses', harnesses });
+}
 
 // Unencrypted connections are only acceptable on this machine. Both carry secrets: the
 // daemon's token, and the agents' API tokens.
@@ -353,7 +382,7 @@ for (const [workspaceId, session] of sessions) attend(workspaceId, session);
 /** Starts a workspace's session with what is to be said to it, the first thing first. */
 function begin(workspaceId: string, meta: Meta, [first, ...rest]: Said[]) {
 	const dir = join(sessionsDir, workspaceId);
-	const options = { ...meta.options, dir };
+	const options = { ...meta.options, dir, executable: executables[meta.agent] || undefined };
 	const session = startSession({ ...meta, options }, first, emitFor(workspaceId), dir, connected);
 	rest.forEach(session.say);
 	sessions.set(workspaceId, session);
@@ -480,12 +509,15 @@ function connect(delay = 500) {
 				sessions: [...sessions.keys()],
 				terminals: runningTerminals(),
 				ended: endedTerminals(),
-				harnesses: harnesses.filter(({ agent }) => agentProgram(agent))
+				harnesses
 			};
 			ws.send(JSON.stringify(hello));
 		} else if (message.type === 'welcome' && verify(token, 'forge', nonce, message.proof)) {
 			console.log(`connected to ${forgeUrl}`);
 			socket = ws;
+			void useExecutables(message.executables ?? {}).catch((error) =>
+				console.error('could not read agent offers', error)
+			);
 			for (const [workspaceId, session] of sessions) {
 				if (session.over()) continue;
 				const live = session.live();
@@ -542,6 +574,8 @@ async function stopSessions(path: string) {
 }
 
 async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
+	if (request.kind === 'validateAgentExecutables')
+		return { problem: agentExecutableProblem(request.executables) };
 	if (request.kind === 'turnFile')
 		return hasCheckout(request.repoPath) ? turnFile(request.repoPath, request.blobs) : null;
 	if (request.kind === 'releaseTurnRefs') {
@@ -755,6 +789,8 @@ async function handle(message: ForgeMessage, removals: Map<string, AbortControll
 		}
 		case 'agent.message':
 			return startMessage(message);
+		case 'agent.executables':
+			return useExecutables(message.executables);
 
 		case 'cancelRemoval':
 			removals.get(message.id)?.abort();
