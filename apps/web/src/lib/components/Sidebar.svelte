@@ -21,7 +21,13 @@
 	import { beingArchived } from '#lib/components/workspace/archive.svelte.ts';
 	import { pendingPullAction, pullActionPending } from '#lib/components/workspace/review.svelte.ts';
 	import RowLabel from '@geordi/ui/RowLabel.svelte';
-	import { groupKey, sidebarRows } from '#lib/family.ts';
+	import {
+		groupKey,
+		moveSidebarWorkspace,
+		sidebarRows,
+		sidebarSiblingKey,
+		type Listed
+	} from '#lib/family.ts';
 	import { hint } from '@geordi/ui/keys';
 	import { unread } from '#lib/notifications.svelte.ts';
 	import { snoozeDeadline, snoozeLabel, snoozeOptions } from '#lib/snooze.ts';
@@ -34,6 +40,7 @@
 		nav,
 		path,
 		folded,
+		order = $bindable(),
 		focus,
 		showSnoozed = $bindable(false),
 		repositoryPickerOpen = $bindable(false),
@@ -42,6 +49,7 @@
 		nav: Navigation | undefined;
 		path: string;
 		folded: { current: string[] };
+		order: string[];
 		focus: { current: string | null };
 		showSnoozed?: boolean;
 		repositoryPickerOpen?: boolean;
@@ -49,6 +57,8 @@
 	} = $props();
 
 	type Item = Navigation['workspaces'][number];
+	const siblingKey = ({ item, parent }: Listed<Item>) =>
+		sidebarSiblingKey(item.repoId, parent?.id ?? null);
 
 	const withWorkspaces = $derived(nav?.repos.filter((repo) => repo.workspaceCount > 0) ?? []);
 	const repoNames = $derived(new Map(nav?.repos.map((repo) => [repo.id, repo.name])));
@@ -59,6 +69,7 @@
 					showSnoozed,
 					focus: focus.current,
 					folded: folded.current,
+					order,
 					viewed
 				})
 			: []
@@ -68,6 +79,67 @@
 		(folded.current = folded.current.includes(key)
 			? folded.current.filter((other) => other !== key)
 			: [...folded.current, key]);
+
+	let dragging = $state<string>();
+	let dropTarget = $state<{ id: string; after: boolean }>();
+	const dropMarker = $derived.by(() => {
+		if (!dropTarget) return;
+		for (const { rows } of groups) {
+			const start = rows.findIndex(({ item }) => item.id === dropTarget?.id);
+			if (start < 0) continue;
+			const depth = rows[start].depth;
+			let end = start;
+			if (dropTarget.after) {
+				while (rows[end + 1]?.depth > depth) end++;
+			}
+			return { id: rows[end].item.id, after: dropTarget.after, indent: rows[end].depth - depth };
+		}
+	});
+
+	function moveWorkspace(from: string, to: string, after: boolean) {
+		const next = moveSidebarWorkspace(nav?.workspaces ?? [], order, from, to, after);
+		if (next !== order) order = next;
+	}
+
+	function startDrag(event: DragEvent & { currentTarget: HTMLLIElement }, workspace: Item) {
+		if (
+			event.target !== event.currentTarget ||
+			!event.currentTarget.draggable ||
+			!event.dataTransfer
+		)
+			return;
+		dragging = workspace.id;
+		event.dataTransfer.effectAllowed = 'move';
+		event.dataTransfer.setData('application/x-geordi-workspace', workspace.id);
+	}
+
+	function endDrag() {
+		dragging = undefined;
+		dropTarget = undefined;
+	}
+
+	function dragPosition(
+		event: DragEvent & { currentTarget: HTMLLIElement },
+		rows: Listed<Item>[],
+		index: number
+	) {
+		if (!dragging) return;
+		const source = rows.find(({ item }) => item.id === dragging);
+		if (!source || beingArchived.has(source.item.id)) return;
+		// A drop on a descendant of a sibling lands after that sibling's subtree.
+		let target = index;
+		while (target > 0 && rows[target].depth > source.depth) target--;
+		const row = rows[target];
+		if (
+			row.item.id === dragging ||
+			siblingKey(row) !== siblingKey(source) ||
+			beingArchived.has(row.item.id)
+		)
+			return;
+		event.preventDefault();
+		const { top, height } = event.currentTarget.getBoundingClientRect();
+		return { id: row.item.id, after: target !== index || event.clientY > top + height / 2 };
+	}
 
 	/** A workspace counts as working, for archiving, while anything its agent started is. */
 	const working = (workspace: Item): boolean =>
@@ -110,13 +182,16 @@
 	}
 
 	/** What can be done with a workspace from the sidebar, without opening it. */
-	function workspaceMenu(workspace: Item): MenuItem[] {
+	function workspaceMenu(workspace: Item, siblings: Item[]): MenuItem[] {
 		const href = resolve('/workspaces/[id]', { id: workspace.id });
 		const running = workspace.status === 'running';
 		// archiving takes the workspaces its agent started along: none of them may be working
 		const busy = working(workspace);
 		// the menu has these already, below
 		const next = workspace.actions.filter(({ id }) => id !== 'continue' && id !== 'archive');
+		const index = siblings.findIndex(({ id }) => id === workspace.id);
+		const previous = siblings[index - 1];
+		const following = siblings[index + 1];
 		return [
 			...(workspace.snoozedUntil == null
 				? []
@@ -152,6 +227,26 @@
 				disabled: !workspace.branch,
 				onselect: () => navigator.clipboard.writeText(workspace.branch ?? '')
 			},
+			...(siblings.length < 2
+				? []
+				: [
+						{
+							label: 'Move workspace',
+							icon: 'icon-[lucide--arrow-up-down]',
+							children: [
+								{
+									label: 'Move up',
+									disabled: !previous,
+									onselect: () => previous && moveWorkspace(workspace.id, previous.id, false)
+								},
+								{
+									label: 'Move down',
+									disabled: !following,
+									onselect: () => following && moveWorkspace(workspace.id, following.id, true)
+								}
+							]
+						}
+					]),
 			'separator',
 			{
 				label: 'Continue on a new branch',
@@ -331,18 +426,56 @@
 							{/if}
 						</div>
 						{#if !isFolded}
+							{@const siblingsOf = Map.groupBy(
+								rows.filter(({ item }) => !beingArchived.has(item.id)),
+								siblingKey
+							)}
 							<ul class="space-y-px">
-								{#each rows as { item: workspace, parent, depth, under } (workspace.id)}
+								{#each rows as row, index (row.item.id)}
+									{@const { item: workspace, parent, depth, under } = row}
+									{@const siblings = (siblingsOf.get(siblingKey(row)) ?? []).map(
+										({ item }) => item
+									)}
 									<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 									<li
+										class={['relative', dragging === workspace.id && 'opacity-60']}
 										style:margin-inline-start="calc(var(--spacing) * 4 * {depth + 1})"
 										transition:slide={motion()}
 										onkeydown={rowKeys}
+										draggable={siblings.length > 1 && !beingArchived.has(workspace.id)}
+										ondragstart={(event) => startDrag(event, workspace)}
+										ondragend={endDrag}
+										ondragover={(event) => {
+											dropTarget = dragPosition(event, rows, index);
+											if (dropTarget && event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+										}}
+										ondragleave={({ currentTarget, relatedTarget }) => {
+											if (
+												dropTarget &&
+												!(relatedTarget instanceof Node && currentTarget.contains(relatedTarget))
+											)
+												dropTarget = undefined;
+										}}
+										ondrop={(event) => {
+											const target = dragPosition(event, rows, index);
+											if (target && dragging) moveWorkspace(dragging, target.id, target.after);
+											endDrag();
+										}}
 										{@attach contextMenu(() =>
-											beingArchived.has(workspace.id) ? [] : workspaceMenu(workspace)
+											beingArchived.has(workspace.id) ? [] : workspaceMenu(workspace, siblings)
 										)}
 									>
 										{@render workspaceRow(workspace, parent, under)}
+										{#if dropMarker?.id === workspace.id}
+											<span
+												aria-hidden="true"
+												class={[
+													'pointer-events-none absolute end-0 z-10 h-0.5 rounded-full bg-accent',
+													dropMarker.after ? '-bottom-px' : '-top-px'
+												]}
+												style:inset-inline-start="calc(var(--spacing) * -4 * {dropMarker.indent})"
+											></span>
+										{/if}
 									</li>
 								{/each}
 							</ul>

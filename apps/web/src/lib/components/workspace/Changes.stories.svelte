@@ -128,7 +128,7 @@
 		const addComment = diff()?.querySelector<HTMLButtonElement>('[data-utility-button]');
 		await expect(addComment).toBeTruthy();
 		await userEvent.click(addComment!);
-		await expect(await canvas.findByRole('textbox', { name: 'Comment' })).toHaveFocus();
+		await waitFor(() => expect(canvas.getByRole('textbox', { name: 'Comment' })).toHaveFocus());
 		await userEvent.keyboard('Keep the original label.');
 		await userEvent.click(canvas.getByRole('button', { name: 'Add comment' }));
 		await expect(draftComments(reviewWorkspace)).toMatchObject([

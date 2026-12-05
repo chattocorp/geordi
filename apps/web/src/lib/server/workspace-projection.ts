@@ -906,7 +906,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 	}
 
 	/**
-	 * Replay former item placements to recover workspace supervision from old logs.
+	 * Replay former item placements to recover workspace supervision and order from old logs.
 	 */
 	const outline = legacyOutline();
 	/**
@@ -936,7 +936,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			derive(workspaces, [event.data.id], seq, false);
 		} else if (event.type === 'workspace.moved') {
 			const { id, before, parentId } = event.data;
-			if (id !== before && parentId !== undefined && outline.move(id, parentId))
+			if (outline.move(id, before, parentId) && parentId !== undefined)
 				derive(workspaces, [id], seq, true);
 		} else if (event.type === 'workspace.purged') {
 			outline.purge(event.data.workspaces.map(({ id }) => id));
@@ -1017,6 +1017,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 	return {
 		get: projection.get,
 		legacyItemStreamsOf: outline.streamsOf,
+		sidebarPositions: outline.sidebarPositions,
 		/** A workspace's transcript; an archived one's is read again from the log. */
 		transcriptOf,
 		/** Only release image IDs when every workspace that used them goes. */

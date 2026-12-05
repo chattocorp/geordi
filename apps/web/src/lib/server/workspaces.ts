@@ -1234,15 +1234,13 @@ export function createWorkspaces(
 			return () => usageListeners.delete(listener);
 		},
 
-		/**
-		 * All workspaces in use (not archived), newest first or as people moved them, without
-		 * their transcripts.
-		 */
+		/** All workspaces in use (not archived), newest first, without their transcripts. */
 		all: (): WorkspaceSummary[] =>
 			[...projection.get().values()]
 				.filter((workspace) => !workspace.archivedAt)
 				.reverse()
 				.map(summarise),
+		sidebarPositions: projection.sidebarPositions,
 
 		workspaceTokenUsage(id: string) {
 			const workspace = find(id);

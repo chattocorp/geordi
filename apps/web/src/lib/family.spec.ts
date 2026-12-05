@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	moveSidebarWorkspace,
 	nested,
 	nextUnread,
 	sidebarRows,
@@ -177,5 +178,39 @@ describe('sidebarRows', () => {
 			['two', ['independent']],
 			['one', ['lead', 'later']]
 		]);
+	});
+
+	it('keeps new workspaces first and carries descendants with a reordered sibling', () => {
+		const order = moveSidebarWorkspace(workspaces, [], 'later', 'lead', false);
+		const groups = sidebarRows([workspace('new', 'one'), ...workspaces], repos, { order });
+		expect(groups.map(({ rows }) => ids(rows))).toEqual([
+			['independent'],
+			['new', 'later', 'lead', 'child']
+		]);
+	});
+
+	it('uses replayed positions until a sibling group has been reordered in this browser', () => {
+		const entries = [
+			{ ...workspace('a', 'one'), sidebarPosition: 2 },
+			{ ...workspace('b', 'one'), sidebarPosition: 0 },
+			{ ...workspace('c', 'one'), sidebarPosition: 1 }
+		];
+		const shown = (order?: string[]) => ids(sidebarRows(entries, repos, { order })[0].rows);
+		expect(shown()).toEqual(['b', 'c', 'a']);
+		const order = moveSidebarWorkspace(entries, [], 'c', 'b', false);
+		expect(shown(order)).toEqual(['c', 'b', 'a']);
+	});
+
+	it('reorders delegated siblings with different repositories and includes hidden siblings', () => {
+		const entries = [
+			...workspaces,
+			{ ...workspace('snoozed', 'two', 'lead'), snoozedUntil: 'indefinitely' as const },
+			workspace('another-child', 'one', 'lead')
+		];
+		const order = moveSidebarWorkspace(entries, [], 'another-child', 'child', false);
+		expect(order).toEqual(['another-child', 'child', 'snoozed']);
+		expect(moveSidebarWorkspace(entries, order, 'child', 'another-child', true)).toBe(order);
+		expect(moveSidebarWorkspace(entries, order, 'child', 'lead', false)).toBe(order);
+		expect(moveSidebarWorkspace(entries, order, 'later', 'independent', true)).toBe(order);
 	});
 });

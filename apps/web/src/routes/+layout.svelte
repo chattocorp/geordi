@@ -100,6 +100,7 @@
 	const clampWidth = (width: number) => Math.round(Math.min(maxWidth, Math.max(240, width)));
 	/** What the sidebar has folded away: also what the previous and next workspace skip. */
 	const folded = persisted<string[]>('geordi:folded', []);
+	const workspaceOrder = persisted<string[]>('geordi:workspace-order', []);
 	/** The repository the sidebar shows alone, if any: also all the previous and next workspace go to. */
 	const focus = persisted<string | null>('geordi:focus', null);
 	const showSnoozed = initShowSnoozed();
@@ -112,6 +113,7 @@
 			showSnoozed: showSnoozed.current,
 			focus: focus.current,
 			folded: folded.current,
+			order: workspaceOrder.current,
 			viewed
 		});
 		const order = groups.flatMap(({ repoId, rows }) =>
@@ -263,6 +265,7 @@
 					nav={nav.current}
 					path={page.url.pathname}
 					{folded}
+					bind:order={() => workspaceOrder.current, (next) => (workspaceOrder.current = next)}
 					{focus}
 					bind:showSnoozed={() => showSnoozed.current, (value) => (showSnoozed.current = value)}
 					bind:repositoryPickerOpen
