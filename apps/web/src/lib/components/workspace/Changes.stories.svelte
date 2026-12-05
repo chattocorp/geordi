@@ -122,11 +122,12 @@
 			'[data-column-number="24"][data-line-type="change-addition"]'
 		);
 		await expect(line).toBeTruthy();
-		await userEvent.click(line!);
-		await userEvent.type(
-			await canvas.findByRole('textbox', { name: 'Comment' }),
-			'Keep the original label.'
-		);
+		await userEvent.hover(line!);
+		const addComment = diff()?.querySelector<HTMLButtonElement>('[data-utility-button]');
+		await expect(addComment).toBeTruthy();
+		await userEvent.click(addComment!);
+		await expect(await canvas.findByRole('textbox', { name: 'Comment' })).toHaveFocus();
+		await userEvent.keyboard('Keep the original label.');
 		await userEvent.click(canvas.getByRole('button', { name: 'Add comment' }));
 		await expect(draftComments(reviewWorkspace)).toMatchObject([
 			{ pull: '42', pullBranch: 'feat/format-labels', range: { start: 24 } }

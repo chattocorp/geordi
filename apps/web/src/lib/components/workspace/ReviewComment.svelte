@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import Button from '@geordi/ui/Button.svelte';
 	import Markdown from '../Markdown.svelte';
 
@@ -54,8 +55,12 @@
 		}
 	}
 	const focus = (node: HTMLTextAreaElement) => {
-		node.focus({ preventScroll: true });
-		node.setSelectionRange(node.value.length, node.value.length);
+		// Wait for DiffView to move the comment out of its hidden container.
+		void tick().then(() => {
+			if (!node.isConnected) return;
+			node.focus({ preventScroll: true });
+			node.setSelectionRange(node.value.length, node.value.length);
+		});
 	};
 </script>
 
