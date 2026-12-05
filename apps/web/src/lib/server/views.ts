@@ -44,6 +44,7 @@ export const navigation = () => {
 	return {
 		read: () => {
 			const all = workspaces().all();
+			const positions = workspaces().sidebarPositions();
 			const now = Date.now();
 			let nextWake = Infinity;
 			const harnesses = hub().harnesses();
@@ -54,6 +55,7 @@ export const navigation = () => {
 			);
 			const listed = withAides(all).map(({ workspace, aides }) => {
 				const { id, title, repoId, parentId, status, worktree } = workspace;
+				const sidebarPosition = positions?.get(id);
 				const busy = [workspace, ...aides].filter((w) => w.status === 'running');
 				const working = busy.length > 0;
 				const waiting = working && !harnesses && busy.every((w) => w.pendingDelivery);
@@ -81,6 +83,7 @@ export const navigation = () => {
 					parentId:
 						parentId && ownerOf.get(parentId) !== id ? (ownerOf.get(parentId) ?? null) : null,
 					...(workspace.agentStarted && parentId && byId.has(parentId) && { delegated: true }),
+					...(sidebarPosition !== undefined && { sidebarPosition }),
 					status,
 					working,
 					...(activeAction && { activeAction }),

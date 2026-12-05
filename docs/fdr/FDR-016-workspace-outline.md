@@ -15,7 +15,7 @@ The sidebar lists workspaces by repository. Delegated workspaces appear under th
 - You can fold a repository group or a workspace's descendants. The browser remembers which groups and workspaces you folded.
 - You can filter by repository or include snoozed workspaces. The repository filter keeps the ancestors and descendants of matching workspaces in view.
 - Snoozing a workspace hides its descendants with it (FDR-001). Archiving takes the whole subtree, across repositories, and includes agents sharing their worktrees. A locked workspace prevents the entire archive operation (FDR-015).
-- Existing workspaces keep their supervisors, including relationships formed by a move in the former outliner. Workspaces previously filed in folders appear in their repository groups.
+- Existing workspaces keep their supervisors, including relationships formed by a move in the former outliner. On upgrade, the sidebar uses the previous workspace order within each group. Workspaces previously filed in folders appear in their repository groups.
 
 ## Design Decisions
 
@@ -29,7 +29,7 @@ The sidebar lists workspaces by repository. Delegated workspaces appear under th
 
 **Decision:** Treat workspace order as a browser preference, like folds and filters.
 **Why:** You can arrange the sidebar to suit your work while preserving repository groups and supervision.
-**Tradeoff:** Each browser keeps its own order. Ordering from the former outliner does not carry over.
+**Tradeoff:** Each browser keeps its own changes to the order it starts with.
 
 ## Related
 

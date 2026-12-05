@@ -132,16 +132,25 @@ type SidebarWorkspace = {
 	repoId: string;
 	parentId: string | null;
 	snoozedUntil?: SnoozedUntil;
+	sidebarPosition?: number;
 };
 
 export const sidebarSiblingKey = (repoId: string, parentId: string | null) =>
 	parentId === null ? groupKey(repoId) : `workspace:${parentId}`;
 
-/** Workspaces that have no saved position keep their original order, ahead of the saved ones. */
+/** Use the replayed order for workspaces without a position saved in this browser. */
 function inSidebarOrder<T extends SidebarWorkspace>(workspaces: T[], order: readonly string[]) {
-	if (order.length === 0) return workspaces;
+	if (
+		order.length === 0 &&
+		!workspaces.some(({ sidebarPosition }) => sidebarPosition !== undefined)
+	)
+		return workspaces;
 	const positions = new Map(order.map((id, index) => [id, index]));
-	return [...workspaces].sort((a, b) => (positions.get(a.id) ?? -1) - (positions.get(b.id) ?? -1));
+	return [...workspaces].sort(
+		(a, b) =>
+			(positions.get(a.id) ?? -1) - (positions.get(b.id) ?? -1) ||
+			(a.sidebarPosition ?? -1) - (b.sidebarPosition ?? -1)
+	);
 }
 
 /** Move a workspace relative to a sibling, including siblings hidden by sidebar filters. */

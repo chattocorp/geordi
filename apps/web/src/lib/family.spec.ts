@@ -189,6 +189,18 @@ describe('sidebarRows', () => {
 		]);
 	});
 
+	it('uses replayed positions until a sibling group has been reordered in this browser', () => {
+		const entries = [
+			{ ...workspace('a', 'one'), sidebarPosition: 2 },
+			{ ...workspace('b', 'one'), sidebarPosition: 0 },
+			{ ...workspace('c', 'one'), sidebarPosition: 1 }
+		];
+		const shown = (order?: string[]) => ids(sidebarRows(entries, repos, { order })[0].rows);
+		expect(shown()).toEqual(['b', 'c', 'a']);
+		const order = moveSidebarWorkspace(entries, [], 'c', 'b', false);
+		expect(shown(order)).toEqual(['c', 'b', 'a']);
+	});
+
 	it('reorders delegated siblings with different repositories and includes hidden siblings', () => {
 		const entries = [
 			...workspaces,

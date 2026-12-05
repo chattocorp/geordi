@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import type { Agent, AgentEvent, ForgeMessage } from '@geordi/protocol';
 import { describe, expect, it, vi } from 'vitest';
+import { sidebarRows } from '#lib/family.ts';
 import { EventStore, type GeordiEvent } from './events/index.ts';
 import { createRepos } from './repos.ts';
 import { createWorkspaces } from './workspaces.ts';
@@ -1299,6 +1300,70 @@ describe('titles', () => {
 });
 
 describe('legacy sidebar data', () => {
+	it('keeps the previous release’s sidebar order after an upgrade', () => {
+		const { store, repo, repos, dispatch, create } = setup();
+		const oldest = create('Oldest');
+		const middle = create('Middle');
+		const newest = create('Newest');
+		// Released versions wrote an anchor with no parent for a reorder.
+		store.append([
+			{
+				type: 'workspace.moved',
+				stream: `workspace:${oldest}`,
+				data: { id: oldest, before: newest }
+			},
+			{
+				type: 'workspace.moved',
+				stream: `workspace:${newest}`,
+				data: { id: newest, before: null }
+			}
+		]);
+		const upgraded = createWorkspaces(store, repos, dispatch);
+		const shown = () => {
+			const positions = upgraded.sidebarPositions();
+			const entries = upgraded.all().map((workspace) => ({
+				...workspace,
+				sidebarPosition: positions?.get(workspace.id)
+			}));
+			return sidebarRows(entries, repos.list())[0].rows.map(({ item }) => item.id);
+		};
+		expect(shown()).toEqual([oldest, middle, newest]);
+		const afterUpgrade = upgraded.create({ repoId: repo.id, agent: 'claude', prompt: 'New work' });
+		expect(shown()).toEqual([afterUpgrade, oldest, middle, newest]);
+	});
+
+	it('preserves the visual order of workspaces from former sidebar folders', () => {
+		const { store, repos, dispatch, repo, create } = setup();
+		const first = create('First');
+		const second = create('Second');
+		const third = create('Third');
+		store.append([
+			{
+				type: 'item.created',
+				stream: 'item:folder',
+				data: { id: 'folder', parentId: null, before: null, text: 'Folder', repoId: repo.id }
+			},
+			{
+				type: 'workspace.moved',
+				stream: `workspace:${third}`,
+				data: { id: third, parentId: 'folder', before: first }
+			},
+			{
+				type: 'workspace.moved',
+				stream: `workspace:${first}`,
+				data: { id: first, parentId: 'folder', before: third }
+			},
+			{
+				type: 'item.moved',
+				stream: 'item:folder',
+				data: { id: 'folder', parentId: null, before: second, repoId: repo.id }
+			}
+		]);
+		const upgraded = createWorkspaces(store, repos, dispatch);
+		expect([...upgraded.sidebarPositions()!.keys()]).toEqual([first, third, second]);
+		expect(upgraded.get(first).parentId).toBeNull();
+	});
+
 	it('recovers delegation through legacy items and restores archived workspaces', () => {
 		const database = join(mkdtempSync(join(tmpdir(), 'geordi-old-items-')), 'events.db');
 		const { store, repo } = setup({ database });
