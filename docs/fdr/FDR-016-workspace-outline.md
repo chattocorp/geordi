@@ -1,7 +1,7 @@
 # FDR-016: Workspace navigation and delegation
 
 **Status:** Active
-**Last reviewed:** 2026-12-03
+**Last reviewed:** 2026-12-05
 
 ## Overview
 
@@ -9,7 +9,8 @@ The sidebar lists workspaces by repository. Delegated workspaces appear under th
 
 ## Behavior
 
-- Repository groups appear by name. Within a group, new workspaces come first among their siblings.
+- Repository groups appear by name. New workspaces come first among their siblings.
+- You can drag a workspace before or after a sibling, or use **Move workspace** in its context menu. Its descendants move with it. The browser remembers the order.
 - Each delegation tree appears in its root workspace's repository group, including child workspaces that use other repositories. Agents sharing a worktree appear as conversation tabs in its workspace (FDR-002).
 - You can fold a repository group or a workspace's descendants. The browser remembers which groups and workspaces you folded.
 - You can filter by repository or include snoozed workspaces. The repository filter keeps the ancestors and descendants of matching workspaces in view.
@@ -23,6 +24,12 @@ The sidebar lists workspaces by repository. Delegated workspaces appear under th
 **Decision:** Group workspace trees by repository and show each workspace under its supervisor (ADR-019).
 **Why:** A person can find work by repository and follow delegations in one list.
 **Tradeoff:** A child in another repository appears under its supervisor's repository group.
+
+### 2. Remember the order in the browser
+
+**Decision:** Treat workspace order as a browser preference, like folds and filters.
+**Why:** You can arrange the sidebar to suit your work while preserving repository groups and supervision.
+**Tradeoff:** Each browser keeps its own order. Ordering from the former outliner does not carry over.
 
 ## Related
 

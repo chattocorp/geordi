@@ -13,6 +13,7 @@
 			filters.showSnoozed = false;
 			focus.current = null;
 			folded.current = [];
+			order.current = [];
 			arrived.current = false;
 			loaded.current = false;
 		}
@@ -22,6 +23,7 @@
 
 	/** What is folded away: in the app, remembered in the browser. */
 	const folded = $state({ current: [] as string[] });
+	const order = $state({ current: [] as string[] });
 	/** The repository shown alone: in the app, remembered in the browser too. */
 	const focus = $state({ current: null as string | null });
 
@@ -186,7 +188,15 @@
 {#snippet frame(nav: Navigation | undefined, path: string, lost = false)}
 	<!-- as the layout holds it: in the frame, as tall as the window -->
 	<div class="flex h-dvh max-h-full w-64 bg-frame p-2">
-		<Sidebar {nav} {path} {folded} {focus} bind:showSnoozed={filters.showSnoozed} {lost} />
+		<Sidebar
+			{nav}
+			{path}
+			{folded}
+			bind:order={order.current}
+			{focus}
+			bind:showSnoozed={filters.showSnoozed}
+			{lost}
+		/>
 	</div>
 {/snippet}
 
@@ -215,7 +225,6 @@
 		await expect(rootLeft).toBeGreaterThan(headingLeft);
 		await expect(childLeft).toBeGreaterThan(rootLeft);
 		await expect(canvas.queryByRole('button', { name: /New folder|Zoom/ })).toBeNull();
-		await expect(canvasElement.querySelector('li[draggable="true"]')).toBeNull();
 		// a repository without workspaces has no place here
 		await expect(canvas.queryByText('no-workspaces')).toBeNull();
 		await expect(canvas.queryByText('Reconnecting')).toBeNull();
@@ -232,6 +241,47 @@
 	}}
 >
 	{@render frame(nav, '/workspaces/ready')}
+</Story>
+
+<Story
+	name="Reorder workspaces"
+	asChild
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const row = (title: string) => canvas.getByText(title).closest('li')!;
+		const source = row('Choose a storage engine');
+		const target = row('Raise light mode text contrast');
+		const child = row('Check every token in dark mode');
+		const otherRepo = row('Try out the new parser');
+		const dataTransfer = new DataTransfer();
+		await expect(source).toHaveAttribute('draggable', 'true');
+		await expect(child).toHaveAttribute('draggable', 'false');
+		await fireEvent.dragStart(source, { dataTransfer });
+		await fireEvent.drop(otherRepo, { dataTransfer });
+		await expect(order.current).toEqual([]);
+
+		await fireEvent.dragStart(source, { dataTransfer });
+		const clientY = target.getBoundingClientRect().bottom - 2;
+		await fireEvent.dragOver(target, { dataTransfer, clientY });
+		await expect(child.querySelector('span.bg-accent')).toBeVisible();
+		await fireEvent.drop(child, {
+			dataTransfer,
+			clientY: child.getBoundingClientRect().bottom - 2
+		});
+		await expect(child.nextElementSibling).toBe(source);
+		await expect(child.querySelector('span.bg-accent')).toBeNull();
+
+		await fireEvent.contextMenu(source);
+		const move = await canvas.findByRole('menuitem', { name: 'Move workspace' });
+		move.focus();
+		await fireEvent.keyDown(move, { key: 'ArrowRight' });
+		await fireEvent.click(await canvas.findByRole('menuitem', { name: 'Move up' }));
+		await expect(source.nextElementSibling).toBe(target);
+		await expect(target.nextElementSibling).toBe(child);
+	}}
+>
+	{@render frame(nav, '/workspaces/ready')}
+	<ContextMenu />
 </Story>
 
 <Story
