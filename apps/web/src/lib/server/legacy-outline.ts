@@ -101,13 +101,13 @@ export function legacyOutline() {
 		sidebarPositions(): ReadonlyMap<string, number> | undefined {
 			if (!hasLegacyOrder) return;
 			if (positions) return positions;
-			// The old sidebar put workspaces in former todos directly under their supervisor.
-			// Other folders still determine where their contents appear when we flatten the tree.
+			// Replay folder positions only. The sidebar builds the workspace hierarchy from
+			// the supervisors it shows, and an archived supervisor cannot set a child's rank.
 			const entries = [...order].reverse().flatMap((id) => {
 				const { workspace, parentId } = placements.get(id)!;
 				const supervisor = supervisorOf(id);
 				if (!workspace && supervisor) return [];
-				return [{ id, workspace, parentId: supervisor ?? parentId }];
+				return [{ id, workspace, parentId: supervisor ? null : parentId }];
 			});
 			positions = new Map(
 				nested(entries).flatMap(({ item }, index) => (item.workspace ? [[item.id, index]] : []))

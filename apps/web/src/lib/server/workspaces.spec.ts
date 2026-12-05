@@ -1332,6 +1332,40 @@ describe('legacy sidebar data', () => {
 		expect(shown()).toEqual([afterUpgrade, oldest, middle, newest]);
 	});
 
+	it('keeps a workspace’s own position when its former supervisor is archived', () => {
+		const { store, repo, repos, dispatch, create } = setup();
+		const supervisor = create('Supervisor');
+		const first = create('First');
+		const second = create('Second');
+		const child = 'active-child';
+		store.append([
+			{
+				type: 'workspace.created',
+				stream: `workspace:${child}`,
+				data: { id: child, repoId: repo.id, title: 'Child', agent: 'claude', parentId: supervisor }
+			},
+			{
+				type: 'workspace.moved',
+				stream: `workspace:${first}`,
+				data: { id: first, before: second }
+			},
+			{ type: 'workspace.archived', stream: `workspace:${supervisor}`, data: { id: supervisor } }
+		]);
+
+		const upgraded = createWorkspaces(store, repos, dispatch);
+		const positions = upgraded.sidebarPositions();
+		const entries = upgraded.all().map((workspace) => ({
+			...workspace,
+			sidebarPosition: positions?.get(workspace.id)
+		}));
+		const [group] = sidebarRows(entries, repos.list());
+		expect(group.rows.map(({ item, depth }) => [item.id, depth])).toEqual([
+			[child, 0],
+			[first, 0],
+			[second, 0]
+		]);
+	});
+
 	it('preserves the visual order of workspaces from former sidebar folders', () => {
 		const { store, repos, dispatch, repo, create } = setup();
 		const first = create('First');
