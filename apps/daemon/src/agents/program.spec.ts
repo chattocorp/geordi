@@ -2,7 +2,7 @@ import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { agentProgram, programCommand } from './program.ts';
+import { agentExecutableProblem, agentProgram, programCommand } from './program.ts';
 
 const windows = process.platform === 'win32';
 /** Where an installation of OpenCode puts its program, on this platform. */
@@ -23,6 +23,30 @@ const found = (dir: string) => agentProgram('opencode', { PATH: dir })?.toLowerC
 const pathIn = (dir: string, file: string) => join(dir, file).toLowerCase();
 
 describe('the agent program', () => {
+	it('uses a saved executable before the environment override', () => {
+		const override = join(installed(name), name);
+		const env = { OPENCODE_PATH: override };
+		expect(agentProgram('opencode', env, process.execPath)).toBe(process.execPath);
+		expect(agentProgram('opencode', env, '')).toBe(override);
+		expect(agentProgram('opencode', env, join(override, name))).toBeUndefined();
+	});
+
+	it('checks that a saved path is absolute and points to an executable file', () => {
+		const dir = installed(name);
+		expect(agentExecutableProblem({ codex: '', claude: process.execPath })).toBeNull();
+		expect(agentExecutableProblem({ codex: './wrapper' })).toBe(
+			'Enter an absolute path for Codex.'
+		);
+		expect(agentExecutableProblem({ opencode: dir })).toBe(
+			'Choose an executable file for OpenCode.'
+		);
+		const file = join(dir, name);
+		if (!windows) chmodSync(file, 0o644);
+		expect(agentExecutableProblem({ opencode: file })).toBe(
+			windows ? null : 'Choose an executable file for OpenCode.'
+		);
+	});
+
 	it('is the file its own variable names', () => {
 		expect(agentProgram('opencode', { OPENCODE_PATH: process.execPath })).toBe(process.execPath);
 	});

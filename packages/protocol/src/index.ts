@@ -17,7 +17,7 @@ import type { Sound } from './sounds.ts';
  * The daemon connects to the forge over a WebSocket; each frame is one JSON message.
  * Both sides authenticate before anything else is exchanged (see `./auth.ts`). See ADR-002.
  */
-export const PROTOCOL_VERSION = 47;
+export const PROTOCOL_VERSION = 48;
 /** A first search can include a cold scan of a large checkout. */
 export const FILE_SEARCH_TIMEOUT_MS = 120_000;
 
@@ -30,6 +30,8 @@ export const runsAsShown = (text: string): boolean => !/[^\P{C}\n\t]|[\u2028\u20
 
 export const AGENTS = ['claude', 'codex', 'opencode'] as const;
 export type Agent = (typeof AGENTS)[number];
+/** Executable paths on the agent's machine. An empty path uses auto-detection. */
+export type AgentExecutables = Partial<Record<Agent, string>>;
 
 /**
  * How much an agent may do (FDR-017): what its own sandbox and checks allow (`auto`),
@@ -551,6 +553,7 @@ export type PortConflict = {
 };
 
 export type DaemonRequest =
+	| { kind: 'validateAgentExecutables'; executables: AgentExecutables }
 	/** What changed since the workspace branched off, and whether it is committed and pushed. */
 	| ({ kind: 'changes' } & WorktreeRef)
 	/**
@@ -666,6 +669,7 @@ export type RepoOrigin = { url: string | null; problem?: string };
 export type FileMatch = { path: string; indices: number[] };
 
 export type DaemonResults = {
+	validateAgentExecutables: { problem: string | null };
 	changes: Changes;
 	/** The branch the worktree was on, as with `changes`; `null` if it was not there or on none. */
 	removeWorktree: { branch: string | null };
@@ -926,7 +930,8 @@ export type ForgeMessage =
 	/** First message on every connection. */
 	| { type: 'challenge'; nonce: string }
 	/** Reply to a valid `hello`; the daemon trusts the forge only after verifying it. */
-	| { type: 'welcome'; proof: string }
+	| { type: 'welcome'; proof: string; executables?: AgentExecutables }
+	| { type: 'agent.executables'; executables: AgentExecutables }
 	/**
 	 * Says something to the workspace's agent (ADR-010). If its CLI is not running, it is
 	 * started with what is given here; if it is, the message reaches it as it runs: between
@@ -988,6 +993,7 @@ export type ForgeMessage =
 
 /** Daemon → forge. */
 export type DaemonMessage =
+	| { type: 'agent.harnesses'; harnesses: Harness[] }
 	/**
 	 * What changed in what the workspace's agent says of its session (`AgentLive`). Live,
 	 * unacknowledged: said as it changes, and all of it again on reconnecting.

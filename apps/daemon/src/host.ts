@@ -44,7 +44,12 @@ import type {
 	SessionModel,
 	UsageLimit
 } from '@geordi/protocol';
-import { agentProgram, programCommand, programVariable } from './agents/program.ts';
+import {
+	agentExecutableProblem,
+	agentProgram,
+	programCommand,
+	programVariable
+} from './agents/program.ts';
 import { connectOpenCode } from './agents/opencode.ts';
 import { connectAgent } from './agents/acp.ts';
 import { sandboxed } from './sandbox.ts';
@@ -115,7 +120,11 @@ const env = { ...process.env, ...options.env };
 delete env.ELECTRON_RUN_AS_NODE;
 // The agent's own program is the one the person has installed: the wrappers would otherwise
 // look for a copy of their own, which Geordi leaves out (some 300 MB each).
-const program = agentProgram(agent, env);
+const program = agentProgram(agent, env, options.executable);
+if (!program && options.executable)
+	throw new Error(
+		agentExecutableProblem({ [agent]: options.executable }) ?? 'Executable unavailable'
+	);
 if (program) env[programVariable[agent]] = program;
 const missing = program
 	? undefined

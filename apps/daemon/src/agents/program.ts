@@ -1,6 +1,6 @@
 import { accessSync, constants, statSync } from 'node:fs';
-import { delimiter, resolve, sep } from 'node:path';
-import type { Agent } from '@geordi/protocol';
+import { delimiter, extname, isAbsolute, resolve, sep } from 'node:path';
+import { AGENTS, type Agent, type AgentExecutables } from '@geordi/protocol';
 
 export const programVariable = {
 	claude: 'CLAUDE_CODE_EXECUTABLE',
@@ -26,8 +26,41 @@ function extensions(env: Env) {
 	return (variable(env, 'PATHEXT') || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean);
 }
 
+function executableFile(file: string) {
+	try {
+		accessSync(file, constants.X_OK);
+		return statSync(file).isFile();
+	} catch {
+		return false;
+	}
+}
+
+/** Checks a path without starting the program. */
+export function agentExecutableProblem(executables: AgentExecutables) {
+	const names = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode' };
+	for (const agent of AGENTS) {
+		const path = executables[agent];
+		if (!path) continue;
+		if (!isAbsolute(path)) return `Enter an absolute path for ${names[agent]}.`;
+		if (!configuredExecutable(path)) return `Choose an executable file for ${names[agent]}.`;
+	}
+	return null;
+}
+
+function configuredExecutable(path: string) {
+	return (
+		isAbsolute(path) &&
+		(process.platform !== 'win32' ||
+			extensions(process.env).some(
+				(extension) => extension.toLowerCase() === extname(path).toLowerCase()
+			)) &&
+		executableFile(path)
+	);
+}
+
 /** Resolve the same executable for the daemon's offer and the host's next session. */
-export function agentProgram(agent: Agent, env: Env = process.env) {
+export function agentProgram(agent: Agent, env: Env = process.env, executable?: string) {
+	if (executable) return configuredExecutable(executable) ? executable : undefined;
 	const name = variable(env, programVariable[agent]) || agent;
 	// A program named on purpose is that file; a name is looked for the way the platform does.
 	const candidates =
@@ -37,14 +70,7 @@ export function agentProgram(agent: Agent, env: Env = process.env) {
 					.split(delimiter)
 					.filter(Boolean)
 					.flatMap((dir) => extensions(env).map((extension) => resolve(dir, name + extension)));
-	for (const file of candidates) {
-		try {
-			accessSync(file, constants.X_OK);
-			if (statSync(file).isFile()) return file;
-		} catch {
-			// Try the next entry on PATH.
-		}
-	}
+	return candidates.find(executableFile);
 }
 
 /**

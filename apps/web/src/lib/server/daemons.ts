@@ -5,6 +5,7 @@ import {
 	PROTOCOL_VERSION,
 	type DaemonMessage,
 	type AgentCommand,
+	type AgentExecutables,
 	type SessionModel,
 	type BackgroundTask,
 	type ContextUsage,
@@ -60,6 +61,7 @@ export function daemonAdmission(store: EventStore<GeordiEvent>, hasRunningTurn: 
 type ActiveDaemon = { socket: WebSocket; id: string; harnesses: Harness[]; assigned: Set<string> };
 
 type Handlers = {
+	agentExecutables?(): AgentExecutables | undefined;
 	admit(id: string): boolean;
 	/** A daemon (re)connected, running these workspaces' turns and these terminals. */
 	onHello(
@@ -182,7 +184,8 @@ export function createHub(port: number, token: string, handlers: Handlers) {
 				clearTimeout(timeout);
 				const welcome: ForgeMessage = {
 					type: 'welcome',
-					proof: prove(token, 'forge', message.nonce)
+					proof: prove(token, 'forge', message.nonce),
+					executables: handlers.agentExecutables?.()
 				};
 				socket.send(JSON.stringify(welcome));
 
@@ -209,6 +212,11 @@ export function createHub(port: number, token: string, handlers: Handlers) {
 			}
 
 			const daemonId = active.id;
+			if (message.type === 'agent.harnesses') {
+				active.harnesses = message.harnesses;
+				changed();
+				return;
+			}
 			if (message.type === 'workspace.live') {
 				const { workspaceId: id, live } = message;
 				if (!active.assigned.has(id)) return;
@@ -323,7 +331,7 @@ export function createHub(port: number, token: string, handlers: Handlers) {
 			return () => operationListeners.delete(tell);
 		},
 
-		/** Calls `tell` whenever a daemon connects or goes away. Returns a function that ends it. */
+		/** Calls `tell` when the daemon's connection or provider offers change. */
 		subscribe(tell: () => void): () => void {
 			watching.add(tell);
 			return () => watching.delete(tell);

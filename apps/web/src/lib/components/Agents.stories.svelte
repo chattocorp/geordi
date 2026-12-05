@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
-	import { PERMISSION_MODES, type Harness } from '@geordi/protocol';
+	import { PERMISSION_MODES, type AgentExecutables, type Harness } from '@geordi/protocol';
+	import { expect, userEvent, within } from 'storybook/test';
 	import Providers from './Providers.svelte';
 	import AgentAvatar from '@geordi/ui/AgentAvatar.svelte';
 	import HarnessPicker, { type HarnessChoice } from './workspace/HarnessPicker.svelte';
@@ -41,6 +42,7 @@
 <script lang="ts">
 	let defaultChoice = $state<HarnessChoice>({ agent: 'opencode', settings: {} });
 	let identifyClaude = $state(false);
+	let executables = $state<AgentExecutables>({ codex: '/opt/geordi/bin/codex-openrouter' });
 	let choice = $state<HarnessChoice>({
 		agent: 'claude',
 		settings: { claude: { model: 'opus', effort: 'high', permissionMode: 'auto' } }
@@ -126,4 +128,37 @@
 
 <Story name="Daemon offline" asChild>
 	<Providers harnesses={null} active={[]} />
+</Story>
+
+<Story
+	name="Executable paths"
+	asChild
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const path = canvas.getByRole('textbox', { name: 'OpenCode executable' });
+		const save = canvas.getByRole('button', { name: 'Save executable paths' });
+		await expect(save).toBeDisabled();
+		await userEvent.type(path, 'opencode');
+		await userEvent.click(save);
+		await expect(await canvas.findByText('Enter an absolute path for OpenCode.')).toBeVisible();
+		await expect(path).toHaveValue('opencode');
+		await userEvent.clear(path);
+		await userEvent.type(path, '/opt/geordi/bin/opencode');
+		await userEvent.click(save);
+		await expect(await canvas.findByText('Saved')).toBeVisible();
+		await expect(path).toHaveValue('/opt/geordi/bin/opencode');
+		await expect(save).toBeDisabled();
+	}}
+>
+	<Providers
+		{harnesses}
+		active={[]}
+		{executables}
+		onsavexecutables={async (change) => {
+			if (change.opencode === 'opencode') throw new Error('Enter an absolute path for OpenCode.');
+			executables = { ...executables, ...change };
+		}}
+		{identifyClaude}
+		onidentify={(on) => (identifyClaude = on)}
+	/>
 </Story>

@@ -1,5 +1,10 @@
 import { once } from 'node:events';
-import { PROTOCOL_VERSION } from '@geordi/protocol';
+import {
+	PROTOCOL_VERSION,
+	type AgentExecutables,
+	type DaemonMessage,
+	type Harness
+} from '@geordi/protocol';
 import { prove } from '@geordi/protocol/auth';
 import { WebSocket } from 'ws';
 import { expect, it, vi } from 'vitest';
@@ -8,7 +13,9 @@ import { createHub, daemonAdmission } from './daemons.ts';
 
 it('only reconciles the first authenticated daemon until it disconnects', async () => {
 	const onHello = vi.fn();
+	const executables: AgentExecutables = { codex: '/opt/wrappers/codex' };
 	const hub = createHub(0, 'secret', {
+		agentExecutables: () => executables,
 		admit: () => true,
 		onHello,
 		onMessage: vi.fn(),
@@ -37,7 +44,11 @@ it('only reconciles the first authenticated daemon until it disconnects', async 
 		await vi.waitFor(() => expect(hub.port()).toBeTruthy());
 		vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
 		const active = await connect('a', false);
-		await once(active, 'message');
+		const [welcome] = await once(active, 'message');
+		expect(JSON.parse(String(welcome))).toMatchObject({ type: 'welcome', executables });
+		const harnesses: Harness[] = [{ agent: 'codex', models: [], efforts: [], permissionModes: [] }];
+		active.send(JSON.stringify({ type: 'agent.harnesses', harnesses } satisfies DaemonMessage));
+		await vi.waitFor(() => expect(hub.harnesses()).toEqual(harnesses));
 		const second = await connect('b');
 		expect((await once(second, 'close'))[0]).toBe(1008);
 		expect(onHello).toHaveBeenCalledTimes(1);
@@ -48,7 +59,8 @@ it('only reconciles the first authenticated daemon until it disconnects', async 
 		vi.useRealTimers();
 		await vi.waitFor(() => expect(hub.connected()).toEqual([]));
 		const replacement = await connect('b');
-		await once(replacement, 'message');
+		const [resynced] = await once(replacement, 'message');
+		expect(JSON.parse(String(resynced))).toMatchObject({ type: 'welcome', executables });
 		expect(hub.connected()).toEqual(['b']);
 		expect(onHello).toHaveBeenCalledTimes(2);
 	} finally {
