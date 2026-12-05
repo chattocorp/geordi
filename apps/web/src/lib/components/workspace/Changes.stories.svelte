@@ -8,6 +8,7 @@
 	import Select from '#lib/ui/Select.svelte';
 	import type { PullFile } from '@geordi/upstream';
 	import ChangesScope from './ChangesScope.svelte';
+	import DiffViewedButton from './DiffViewedButton.svelte';
 	import PullDiffFile from './PullDiffFile.svelte';
 	import { draftComments, dropComments } from '#lib/review-draft.svelte.ts';
 	import { isViewed, setViewed } from '#lib/viewed.svelte.ts';
@@ -75,6 +76,7 @@
 				status: 'added',
 				added: 1,
 				removed: 0,
+				version: 'labels-v1',
 				patch: '@@ -0,0 +1 @@\n+export const readLabels = () => [];\n'
 			}
 		]
@@ -105,7 +107,9 @@
 				reviewWorkspace,
 				draftComments(reviewWorkspace).map(({ id }) => id)
 			);
-			setViewed(reviewWorkspace, formatFile, false, '42');
+			for (const [pull, files] of Object.entries(reviewFiles)) {
+				for (const file of files) setViewed(reviewWorkspace, file, false, pull);
+			}
 			return {};
 		}
 	]}
@@ -135,8 +139,17 @@
 		await userEvent.click(canvas.getByRole('button', { name: /format\.ts/ }));
 		await waitFor(() => expect(diffText()).toContain('label.trim()'), { timeout: 5000 });
 		await expect(canvas.queryByText('Keep the original label.')).not.toBeInTheDocument();
-		await userEvent.click(canvas.getByRole('button', { name: /labels\.ts/ }));
+		const viewedButton = () => canvas.getByRole('button', { name: /^Viewed$/ });
+		await userEvent.click(viewedButton());
 		await waitFor(() => expect(diffText()).toContain('readLabels'), { timeout: 5000 });
+		await expect(canvas.getByRole('checkbox', { name: 'Viewed: src/format.ts' })).toBeChecked();
+		await expect(viewedButton()).toHaveAttribute('aria-pressed', 'false');
+		await userEvent.click(viewedButton());
+		await expect(viewedButton()).toHaveAttribute('aria-pressed', 'true');
+		await expect(diffText()).toContain('readLabels');
+		await userEvent.click(viewedButton());
+		await expect(viewedButton()).toHaveAttribute('aria-pressed', 'false');
+		await expect(diffText()).toContain('readLabels');
 		await userEvent.click(canvas.getByRole('button', { name: /Changes to show: #41/ }));
 		await userEvent.click(canvas.getByRole('option', { name: 'Workspace changes' }));
 		await expect(canvas.getByRole('button', { name: /scratch\.ts/ })).toBeVisible();
@@ -146,6 +159,15 @@
 	<div class="grid h-80 grid-cols-3 gap-2 bg-frame p-2">
 		<div class="col-span-2 sheet overflow-hidden">
 			{#if pickedPull && openedReviewFile}
+				<div class="flex justify-end px-2">
+					<DiffViewedButton
+						workspaceId={reviewWorkspace}
+						file={openedReviewFile}
+						files={scopedFiles}
+						pull={pickedPull}
+						onopen={(path) => (openedPath = path)}
+					/>
+				</div>
 				<PullDiffFile
 					workspaceId={reviewWorkspace}
 					pull={pickedPull}

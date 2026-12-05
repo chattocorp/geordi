@@ -26,6 +26,7 @@
 	} from '@geordi/ui/actions';
 	import { hint, pressed } from '@geordi/ui/keys';
 	import WorkspaceHeading from './WorkspaceHeading.svelte';
+	import DiffViewedButton from './DiffViewedButton.svelte';
 	import MessageView from './MessageView.svelte';
 	import { subagentBlocks, type TurnChanges } from '#lib/transcript.ts';
 	import type { SubagentItem, Workspace } from '#lib/server/workspaces.ts';
@@ -1330,16 +1331,16 @@
 				: tab === 'diff'
 					? git?.changes?.files.find((file) => file.path === saved.diffPath)
 					: undefined}
-		{#if shownFile?.version}
-			{@const seen = isViewed(id, shownFile, scope)}
-			<Button
-				variant="ghost"
-				size="sm"
-				icon={seen ? 'icon-[lucide--square-check-big]' : 'icon-[lucide--square]'}
-				label="Viewed"
-				aria-pressed={seen}
-				disabled={scope ? !!pullReview?.loading : diffsLoading.has(diffKey(id, shownFile.path))}
-				onclick={() => setViewed(id, shownFile, !seen, scope)}
+		{#if shownFile}
+			<DiffViewedButton
+				workspaceId={id}
+				file={shownFile}
+				files={scope ? reviewFiles : git?.changes?.files}
+				pull={scope}
+				loading={scope ? !!pullReview?.loading : diffsLoading.has(diffKey(id, shownFile.path))}
+				sections={config?.sections}
+				view={changesView.current}
+				onopen={scope ? openDisplayedDiff : openDiff}
 			/>
 		{/if}
 	{/if}
@@ -1533,9 +1534,9 @@
 			<Loading label="Loading the scratchpad…" />
 		{/if}
 	{:else if tab === PULL_DIFF && pickedPull && pullDiffPath}
-		<div class="scroller">
-			{#if pullDiffFile}
-				{#key JSON.stringify([pickedPull, pullDiffPath])}
+		{#key JSON.stringify([pickedPull, pullDiffPath])}
+			<div class="scroller">
+				{#if pullDiffFile}
 					<PullDiffFile
 						workspaceId={id}
 						pull={pickedPull}
@@ -1543,17 +1544,17 @@
 						file={pullDiffFile}
 						ontools={toolsIn(tab)}
 					/>
-				{/key}
-			{:else if displayedChanges?.unavailable || reviewFiles}
-				<DiffComments workspaceId={id} pull={pickedPull} path={pullDiffPath} patch={null}>
-					<p class="p-5 text-sm text-muted">
-						{displayedChanges?.unavailable ?? 'This file is no longer part of the pull request.'}
-					</p>
-				</DiffComments>
-			{:else}
-				<Loading label="Loading the diff…" />
-			{/if}
-		</div>
+				{:else if displayedChanges?.unavailable || reviewFiles}
+					<DiffComments workspaceId={id} pull={pickedPull} path={pullDiffPath} patch={null}>
+						<p class="p-5 text-sm text-muted">
+							{displayedChanges?.unavailable ?? 'This file is no longer part of the pull request.'}
+						</p>
+					</DiffComments>
+				{:else}
+					<Loading label="Loading the diff…" />
+				{/if}
+			</div>
+		{/key}
 	{:else if path}
 		<!-- loaded again whenever the worktree's files may have changed -->
 		{#key `${diffSelection}:${path}`}
