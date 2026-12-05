@@ -404,6 +404,13 @@
 		(['main', 'side', 'dock'] as const).flatMap((area) => tabsOf(layouts[area]));
 	const areaOf = (tab: string) =>
 		(['main', 'side', 'dock'] as const).find((area) => tabsOf(layouts[area]).includes(tab));
+	const activeDiffPath = $derived.by(() => {
+		const tab = pickedPull ? PULL_DIFF : 'diff';
+		const area = areaOf(tab);
+		if (!area || !groupsOf(layouts[area]).some((group) => group.active === tab)) return;
+		if (area !== 'main' && (!frame.current.open || frame.current.fold === area)) return;
+		return pickedPull ? pullDiffPath : saved.diffPath;
+	});
 
 	// The repository's tasks (FDR-006): each command runs in a terminal of its own, named
 	// after its task. Running a task is starting that terminal (after the tasks it needs);
@@ -1456,6 +1463,7 @@
 		{/if}
 		<Changes
 			git={displayedChanges}
+			activePath={activeDiffPath}
 			gone={!pickedPull && worktreeGone ? (workspace.worktree?.branch ?? null) : null}
 			onopen={openDisplayedDiff}
 			onopencombined={() => showTab(COMBINED)}
