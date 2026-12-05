@@ -217,6 +217,24 @@
 </script>
 
 <script lang="ts">
+	import WindowTools from './workspace/WindowTools.svelte';
+	import type { FileTools, OnTools } from './workspace/window-tools.svelte.ts';
+
+	let wrapped = $state(false);
+	const wrap = {
+		get current() {
+			return wrapped;
+		},
+		set current(value: boolean) {
+			wrapped = value;
+		}
+	};
+	let turnTools = $state.raw<FileTools[]>([]);
+	const ontools: OnTools = (tools) => {
+		turnTools = [...turnTools, tools];
+		return () => (turnTools = turnTools.filter((other) => other !== tools));
+	};
+
 	const workspace = setChangedFiles({
 		root: '/work',
 		paths: new Set(['src/git.ts']),
@@ -448,22 +466,50 @@
 	name="Turn review files"
 	loaders={[loadDiffParser]}
 	asChild
-	play={async ({ canvasElement }) => {
-		await waitFor(() => expect(canvasElement.querySelectorAll('details[open]')).toHaveLength(2));
+	play={async ({ canvas, canvasElement }) => {
+		function expectOverflow(overflow: 'scroll' | 'wrap') {
+			const diffs = [...canvasElement.querySelectorAll('diffs-container')];
+			expect(diffs).toHaveLength(3);
+			for (const diff of diffs) {
+				expect(diff.shadowRoot?.querySelector('pre')).toHaveAttribute('data-overflow', overflow);
+			}
+		}
+		await waitFor(() => expectOverflow('scroll'));
+		await userEvent.click(canvas.getByRole('button', { name: 'Wrap lines', pressed: false }));
+		await waitFor(() => expectOverflow('wrap'));
+		await userEvent.click(canvas.getByRole('button', { name: 'Wrap lines', pressed: true }));
+		await waitFor(() => expectOverflow('scroll'));
 		const [first, second] = canvasElement.querySelectorAll('details');
 		await userEvent.click(first.querySelector('summary')!);
 		await expect(first.open).toBe(false);
 		await expect(second.open).toBe(true);
 	}}
 >
-	<PatchView
-		collapsible
-		cwd="/work"
-		diff={{
-			files: [...edits[0].diff.files, ...edits[1].diff.files],
-			patch: edits[0].diff.patch! + edits[1].diff.patch!
-		}}
-	/>
+	<div class="flex justify-end p-2"><WindowTools tools={turnTools} {wrap} /></div>
+	<div class="px-3">
+		<PatchView
+			collapsible
+			cwd="/work"
+			wrap={wrap.current}
+			{ontools}
+			load={async () => ({ old: null, new: `${'A long line of text. '.repeat(24)}\n` })}
+			diff={{
+				added: 5,
+				removed: 1,
+				files: [
+					...edits[0].diff.files,
+					...edits[1].diff.files,
+					{
+						operation: 'add',
+						path: 'summary.txt',
+						added: 1,
+						blobs: { old: null, new: 'abc1234' }
+					}
+				],
+				patch: edits[0].diff.patch! + edits[1].diff.patch!
+			}}
+		/>
+	</div>
 </Story>
 
 <Story

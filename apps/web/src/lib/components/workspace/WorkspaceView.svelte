@@ -1423,6 +1423,8 @@
 				<PatchView
 					diff={turn.diff}
 					collapsible
+					wrap={wrapLines.current}
+					ontools={toolsIn(tab)}
 					load={offline
 						? undefined
 						: async (path) =>
