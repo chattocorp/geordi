@@ -114,7 +114,9 @@
 		}
 	]}
 	play={async ({ canvas, canvasElement, userEvent }) => {
-		await userEvent.click(canvas.getByRole('button', { name: /format\.ts/ }));
+		const format = () => canvas.getByRole('button', { name: /format\.ts/ });
+		await userEvent.click(format());
+		await expect(format()).toHaveAttribute('aria-current', 'true');
 		const diff = () => canvasElement.querySelector('diffs-container')?.shadowRoot;
 		const diffText = () => diff()?.querySelector('code')?.textContent ?? '';
 		await waitFor(() => expect(diffText()).toContain('label.trim()'), { timeout: 5000 });
@@ -136,6 +138,7 @@
 		await expect(canvas.getByRole('checkbox', { name: 'Viewed: src/format.ts' })).toBeChecked();
 		await userEvent.click(canvas.getByRole('button', { name: /Changes to show: #42/ }));
 		await userEvent.click(canvas.getByRole('option', { name: /#41/ }));
+		await expect(format()).not.toHaveAttribute('aria-current');
 		await expect(canvas.getByRole('checkbox', { name: 'Viewed: src/format.ts' })).not.toBeChecked();
 		await userEvent.click(canvas.getByRole('button', { name: /format\.ts/ }));
 		await waitFor(() => expect(diffText()).toContain('label.trim()'), { timeout: 5000 });
@@ -143,6 +146,11 @@
 		const viewedButton = () => canvas.getByRole('button', { name: /^Viewed$/ });
 		await userEvent.click(viewedButton());
 		await waitFor(() => expect(diffText()).toContain('readLabels'), { timeout: 5000 });
+		await expect(format()).not.toHaveAttribute('aria-current');
+		await expect(canvas.getByRole('button', { name: /labels\.ts/ })).toHaveAttribute(
+			'aria-current',
+			'true'
+		);
 		await expect(canvas.getByRole('checkbox', { name: 'Viewed: src/format.ts' })).toBeChecked();
 		await expect(viewedButton()).toHaveAttribute('aria-pressed', 'false');
 		await userEvent.click(viewedButton());
@@ -180,6 +188,7 @@
 		<div class="sheet-quiet">
 			<Changes
 				git={{ changes: { files: scopedFiles, comparisonTarget: 'main' }, unavailable: null }}
+				activePath={openedReviewFile?.path}
 				onopen={(path) => (openedPath = path)}
 				viewed={(file) => isViewed(reviewWorkspace, file, pickedPull ?? undefined)}
 				onviewed={(file, on) => setViewed(reviewWorkspace, file, on, pickedPull ?? undefined)}
@@ -203,11 +212,24 @@
 	name="Switch files in one diff tab"
 	asChild
 	play={async ({ canvas, userEvent }) => {
+		const changes = canvas.getByRole('region', { name: 'Changes' });
+		const currentRow = () => changes.querySelector('[aria-current="true"]');
 		for (const name of ['index.ts', 'format.ts']) {
-			await userEvent.click(await canvas.findByRole('button', { name: new RegExp(name) }));
+			const file = await canvas.findByRole('button', { name: new RegExp(name) });
+			await userEvent.click(file);
 			await expect(canvas.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true');
 			await expect(canvas.getAllByRole('tab')).toHaveLength(2);
+			await expect(currentRow()).toBe(file);
+			await expect(file.parentElement).toHaveClass('item-active');
 		}
+		await userEvent.click(canvas.getByRole('radio', { name: 'As a tree' }));
+		await expect(currentRow()).toHaveTextContent('format.ts');
+		await userEvent.click(canvas.getByRole('tab', { name: 'Conversation' }));
+		await expect(currentRow()).toBeNull();
+		await userEvent.click(canvas.getByRole('tab', { name: 'format.ts' }));
+		await expect(currentRow()).toHaveTextContent('format.ts');
+		await userEvent.click(canvas.getByRole('button', { name: 'Close' }));
+		await expect(currentRow()).toBeNull();
 	}}
 >
 	<div class="grid h-80 grid-cols-3 gap-2 bg-frame p-2">
@@ -232,6 +254,7 @@
 		</div>
 		<div class="sheet-quiet">
 			<Changes
+				activePath={layout.kind === 'group' && layout.active === 'diff' ? selected : undefined}
 				git={{
 					...pending,
 					changes: {

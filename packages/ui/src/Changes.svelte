@@ -28,6 +28,8 @@
 		scope?: Snippet;
 		/** The branch of a worktree that was removed outside Geordi, if that is what happened. */
 		gone?: string | null;
+		/** The file whose diff is visible in the selected scope. */
+		activePath?: string;
 		onopen(path: string): void;
 		onopencombined?: () => void;
 		/** The files as one list, in Git's order, or arranged in their directories. */
@@ -57,6 +59,7 @@
 		git,
 		scope,
 		gone = null,
+		activePath,
 		onopen,
 		onopencombined,
 		view = $bindable('list'),
@@ -285,9 +288,14 @@
 	{@const { letter, tone, means } = flag(entry)}
 	{@const deleted = entry.status === 'deleted'}
 	{@const seen = !!viewed?.(entry)}
-	<div class="group item h-8 w-full pr-1" style:padding-left={inset(depth ?? 0)}>
+	{@const active = entry.path === activePath}
+	<div
+		class={['group item h-8 w-full pr-1', active && 'item-active']}
+		style:padding-left={inset(depth ?? 0)}
+	>
 		<button
 			type="button"
+			aria-current={active || undefined}
 			onclick={() => onopen(entry.path)}
 			title="{means}: {entry.path}"
 			class={[

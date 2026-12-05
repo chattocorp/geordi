@@ -12,6 +12,7 @@ The person reads what an agent changed and answers it the way people answer each
 
 ### Display
 
+- Changes highlights the row for the visible file diff in the selected workspace or pull request scope.
 - The Wrap lines button in the tab bar applies to all text shown in the diff. File diffs, combined diffs and turn changes share the same preference in this browser.
 
 ### Comments
