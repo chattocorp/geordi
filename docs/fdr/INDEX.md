@@ -2,9 +2,9 @@
 
 | #                                                         | Feature                                                          | Status    | Last reviewed |
 | --------------------------------------------------------- | ---------------------------------------------------------------- | --------- | ------------- |
-| [FDR-001](FDR-001-workspaces.md)                          | Workspaces                                                       | Active    | 2026-12-04    |
+| [FDR-001](FDR-001-workspaces.md)                          | Workspaces                                                       | Active    | 2026-12-07    |
 | [FDR-002](FDR-002-agents-starting-agents.md)              | Agents starting and supervising agents                           | Active    | 2026-12-03    |
-| [FDR-003](FDR-003-workspace-actions.md)                   | Workspace actions                                                | Active    | 2026-12-04    |
+| [FDR-003](FDR-003-workspace-actions.md)                   | Workspace actions                                                | Active    | 2026-12-07    |
 | [FDR-004](FDR-004-model-and-effort.md)                    | Choosing the agent, its model and its effort                     | Active    | 2026-12-05    |
 | [FDR-005](FDR-005-settings.md)                            | Settings                                                         | Active    | 2026-12-05    |
 | [FDR-006](FDR-006-repository-configuration-and-run.md)    | Repository configuration: tasks, ports, setup and teardown       | Active    | 2026-12-03    |
@@ -23,5 +23,5 @@
 | [FDR-019](FDR-019-the-outline.md)                         | The outline                                                      | Retired   | 2026-12-03    |
 | [FDR-020](FDR-020-runnable-shell-blocks.md)               | Run shell blocks from agent replies                              | Active    | 2026-11-28    |
 | [FDR-021](FDR-021-workspace-scratchpad.md)                | The workspace scratchpad                                         | Active    | 2026-12-03    |
-| [FDR-022](FDR-022-workspace-pull-requests.md)             | A workspace's pull requests                                      | Active    | 2026-12-04    |
+| [FDR-022](FDR-022-workspace-pull-requests.md)             | A workspace's pull requests                                      | Active    | 2026-12-07    |
 | [FDR-023](FDR-023-diff-review.md)                         | Reviewing a workspace's changes                                  | Active    | 2026-12-05    |

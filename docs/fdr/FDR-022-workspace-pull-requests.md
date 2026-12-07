@@ -1,7 +1,7 @@
 # FDR-022: A workspace's pull requests
 
 **Status:** Active
-**Last reviewed:** 2026-12-04
+**Last reviewed:** 2026-12-07
 
 ## Overview
 
@@ -16,7 +16,7 @@ An agent may open several pull requests from one workspace, often a stack where 
 - **The actions** follow the pull request of the branch the worktree is on now, as today. The others are seen and opened from the tab. The ribbon says where the work stands as the sidebar does.
 - **In the sidebar.** A workspace with one pull request stands as today. With several, its standing is how many have merged, as a ring in the merged colour ("2 of 4 merged"). It stands as **Merged** only when all have merged. A closed pull request was given up: it is left out of the count. What goes wrong on the branch the worktree is on now (failing checks, conflicts, changes requested) or is to be done there (uncommitted or unpublished work) is still said first.
 - **Archiving** warns about every pull request still open, on any of the workspace's branches, by number and title.
-- **Agents may switch branches.** Every turn still tells the agent that a workspace has one branch and suggests stacking further pull requests in a workspace of their own, but no longer forbids switching, and no longer reminds it after a switch. Geordi follows whatever it does.
+- **A stack stays in one workspace.** Every turn tells the agent to keep to one branch where it can, and to make several pull requests, such as a stack, in this workspace, switching to a branch for each, not to hand them to another workspace. It isn't reminded after a switch. Geordi follows whatever it does.
 
 ## Design decisions
 
@@ -26,19 +26,25 @@ An agent may open several pull requests from one workspace, often a stack where 
 **Why:** Agents switch branches when they build a stack, however they are told. Telling them not to, and reminding them afterwards, didn't stop it, and every miss left pull requests out of view. What Geordi shows has to be right whatever the agent does.
 **Tradeoff:** A workspace's pull request pane, standing and archive check deal in a list, not one pull request.
 
-### 2. Branches from Git's own memory
+### 2. A stack in one workspace, not across several
+
+**Decision:** Agents are told to build a stack in the workspace it starts in, and no longer to stack a further pull request in a workspace of its own.
+**Why:** That suggestion dated from when a workspace showed one pull request, and a second workspace was the only way to see a second. With every branch's pull request shown here, it split stacks across workspaces, and the stack view never showed them together. A stack is sequential, so separate workspaces bought little.
+**Tradeoff:** A pull request an agent still hands to a child shows in the child's workspace only. Should that recur, the list could take in pull requests whose base is one of this workspace's branches, whoever opened them.
+
+### 3. Branches from Git's own memory
 
 **Decision:** The daemon reads the branches from the worktree's record of where its HEAD has been (Git's reflog), through Geordi's own way of running git, which never trusts the worktree's metadata. Nothing is stored in the event log.
 **Why:** Git already remembers every checkout, including ones Geordi never saw (a switch while the forge was down). A second record could disagree with it. Pull requests are upstream state: asked on demand, cached briefly, never stored (ADR-018).
 **Tradeoff:** Git expires old entries (after 90 days by default), and a worktree made anew (Restore) starts with a fresh memory.
 
-### 3. The merged count replaces "Merged into" and "Land on main"
+### 4. The merged count replaces "Merged into" and "Land on main"
 
 **Decision:** The standing "Merged into `<branch>`" and the action **Land on `<main>`** go. A pull request merged into another of the workspace's branches simply counts as merged; the workspace stands as merged once every one of its pull requests has.
 **Why:** "Merged into" was the only sign that work hadn't landed, because the other pull requests were out of view. With all of them in the count, the one still open is what keeps the workspace from looking done. Landing what is left is merging the open pull requests, which the person can see and do now.
 **Tradeoff:** Geordi doesn't land a stack in order by itself. A pull request merged into a branch whose own pull request is then closed unmerged counts as done, though its work never reached the main branch.
 
-### 4. Show the list only when there is a choice
+### 5. Show the list only when there is a choice
 
 **Decision:** The list, rail and count appear only when there are two or more. Any pull request can be opened in Changes.
 **Why:** Most workspaces have one pull request. A calm screen comes first; nothing new shows where nothing new is to be said.
