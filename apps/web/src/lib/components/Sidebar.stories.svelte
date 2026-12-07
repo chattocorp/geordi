@@ -224,6 +224,27 @@
 				standing: ready,
 				pull: pullOf('3990', 'Rename the event log', 'audit-log', 'main'),
 				actions: [{ id: 'merge-pull', label: 'Merge PR', icon: 'icon-[lucide--git-merge]' }]
+			}),
+			workspace('audit-view', 'Audit log view', {
+				repoId: 'chatto',
+				parentId: 'audit',
+				delegated: true,
+				pull: pullOf('3991', 'Show the audit log', 'audit-view', 'audit-log')
+			}),
+			// a planner with no pull request of its own: it sums up those under it
+			workspace('moderation', 'Moderation tools', { repoId: 'chatto' }),
+			workspace('reports', 'Reports queue', {
+				repoId: 'chatto',
+				parentId: 'moderation',
+				delegated: true,
+				standing: merged,
+				pull: pullOf('3980', 'Reports queue', 'reports', 'main', { state: 'merged' })
+			}),
+			workspace('bans', 'Bans', {
+				repoId: 'chatto',
+				parentId: 'moderation',
+				delegated: true,
+				pull: pullOf('3981', 'Bans', 'bans', 'main')
 			})
 		]
 	};
@@ -333,11 +354,14 @@
 			expect.stringMatching(/\/workspaces\/titles\?tab=pr$/)
 		);
 		await expect(canvas.getByText('#4014')).toBeVisible();
-		await expect(canvas.getByText('2 of 4 merged')).toBeInTheDocument();
-		// a goal with nothing below it is one row, with its pull request's number on it
-		await expect(canvas.getByText('Event Log → Audit Log')).toBeVisible();
+		// a goal with a pull request of its own stands as that does, like any row
+		const audit = canvas.getByText('Event Log → Audit Log').closest('li')!;
+		await expect(within(audit).getByTitle('Ready to merge')).toBeInTheDocument();
+		await expect(canvas.queryByText('0 of 2 merged')).toBeNull();
 		await expect(canvas.getByText('#3990')).toBeVisible();
 		await expect(canvas.queryByText('Rename the event log')).toBeNull();
+		// one without sums up the pull requests under it
+		await expect(canvas.getByText('1 of 2 merged')).toBeInTheDocument();
 	}}
 >
 	{@render frame(goals, '/workspaces/backend')}
