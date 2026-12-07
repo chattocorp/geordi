@@ -158,6 +158,8 @@ export function summarise(thread: Thread, counts?: CheckCounts, items?: PullChec
 		baseSha: thread.branches?.base.sha,
 		...(thread.state === 'merged' &&
 			thread.branches?.head.sha && { mergedHead: thread.branches.head.sha }),
+		...(thread.state === 'merged' &&
+			thread.mergedAt && { mergedAt: new Date(thread.mergedAt).toISOString() }),
 		// "no checks" and "nothing known" both mean there is nothing to show
 		checks:
 			checks && (checks.total !== 0 || checks.state !== 'unknown')

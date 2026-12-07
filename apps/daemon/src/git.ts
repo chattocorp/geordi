@@ -67,3 +67,43 @@ export async function originOf(repoPath: string): Promise<RepoOrigin> {
 		return { url: null, problem: 'Could not read the origin remote' };
 	}
 }
+
+const SHA = /^[0-9a-f]{40}$/;
+
+/**
+ * Whether each pair's first commit is in the history of its second: whether one pull request
+ * builds on another that has merged, now that the forge has moved its base (FDR-024). A commit
+ * the repository lacks (a deleted branch's) is fetched from `origin`. `null` where a commit is
+ * still missing, so Git can't tell yet: the fetch may have failed for now.
+ */
+export async function ancestry(
+	repoPath: string,
+	pairs: [string, string][]
+): Promise<(boolean | null)[]> {
+	const commits = [...new Set(pairs.flat())].filter((sha) => SHA.test(sha));
+	const present = async (sha: string) =>
+		(await quietGit(repoPath, 'cat-file', '-e', `${sha}^{commit}`)) !== null;
+	const missing = new Set<string>();
+	for (const sha of commits) if (!(await present(sha))) missing.add(sha);
+	// all at once; where one can't be had, which fails the fetch, each on its own
+	const fetch = (shas: string[]) =>
+		git(repoPath, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', 'origin', ...shas], {
+			timeout: 60_000
+		}).then(
+			() => true,
+			() => false
+		);
+	if (missing.size && !(await fetch([...missing])) && missing.size > 1)
+		for (const sha of missing) await fetch([sha]);
+	for (const sha of missing) if (await present(sha)) missing.delete(sha);
+	const answers: (boolean | null)[] = [];
+	for (const [below, above] of pairs) {
+		if (!SHA.test(below) || !SHA.test(above)) answers.push(false);
+		else if (missing.has(below) || missing.has(above)) answers.push(null);
+		else
+			answers.push(
+				(await quietGit(repoPath, 'merge-base', '--is-ancestor', below, above)) !== null
+			);
+	}
+	return answers;
+}
