@@ -1294,6 +1294,39 @@ export function createWorkspaces(
 		children: (id: string): WorkspaceSummary[] => childrenOf(id).map(summarise),
 
 		/**
+		 * The workspaces below each of these (however deep) that were archived, each with its
+		 * own worktree's last branch: what they left of their work (FDR-024). The workspaces'
+		 * tree is gone through once for all of them.
+		 */
+		archivedBelow(
+			ids: string[]
+		): Map<string, { id: string; title: string; repoId: string; branch: string }[]> {
+			const childrenOf = Map.groupBy(projection.get().values(), (each) => each.parentId);
+			return new Map(
+				ids.map((id) => {
+					const found: { id: string; title: string; repoId: string; branch: string }[] = [];
+					const seen = new Set([id]);
+					const visit = (parent: string) => {
+						for (const child of childrenOf.get(parent) ?? []) {
+							if (seen.has(child.id)) continue;
+							seen.add(child.id);
+							if (child.archivedAt && child.worktreeId === child.id && child.worktree?.branch)
+								found.push({
+									id: child.id,
+									title: child.title,
+									repoId: child.repoId,
+									branch: child.worktree.branch
+								});
+							visit(child.id);
+						}
+					};
+					visit(id);
+					return [id, found];
+				})
+			);
+		},
+
+		/**
 		 * Workspaces to archive with this one, with each owner before its dependents: its
 		 * whole subtree, in every repository (FDR-016).
 		 */

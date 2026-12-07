@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { cubicOut } from 'svelte/easing';
 	import { prefersReducedMotion } from 'svelte/motion';
@@ -7,6 +8,7 @@
 	import type { WorkspaceStanding } from '@geordi/ui/actions';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import RepoPicker from '#lib/components/workspace/RepoPicker.svelte';
+	import Badge from '@geordi/ui/Badge.svelte';
 	import Button from '@geordi/ui/Button.svelte';
 	import ConnectionIndicator from './ConnectionIndicator.svelte';
 	import RepoIcon from '#lib/components/RepoIcon.svelte';
@@ -22,11 +24,11 @@
 	import { pendingPullAction, pullActionPending } from '#lib/components/workspace/review.svelte.ts';
 	import RowLabel from '@geordi/ui/RowLabel.svelte';
 	import {
+		goalsOf,
 		groupKey,
 		moveSidebarWorkspace,
 		sidebarRows,
-		sidebarSiblingKey,
-		type Listed
+		type WorkRow
 	} from '#lib/family.ts';
 	import { hint } from '@geordi/ui/keys';
 	import { unread } from '#lib/notifications.svelte.ts';
@@ -57,21 +59,19 @@
 	} = $props();
 
 	type Item = Navigation['workspaces'][number];
-	const siblingKey = ({ item, parent }: Listed<Item>) =>
-		sidebarSiblingKey(item.repoId, parent?.id ?? null);
 
 	const withWorkspaces = $derived(nav?.repos.filter((repo) => repo.workspaceCount > 0) ?? []);
 	const repoNames = $derived(new Map(nav?.repos.map((repo) => [repo.id, repo.name])));
 	const viewed = $derived(path.match(/^\/workspaces\/([^/]+)$/)?.[1] ?? null);
+	// each repository's goals, with the work under each (FDR-024)
 	const groups = $derived(
 		nav
 			? sidebarRows(nav.workspaces, nav.repos, {
 					showSnoozed,
 					focus: focus.current,
-					folded: folded.current,
 					order,
 					viewed
-				})
+				}).map(({ repoId, rows }) => ({ repoId, goals: goalsOf(rows) }))
 			: []
 	);
 	const motion = () => ({ duration: prefersReducedMotion.current ? 0 : 200, easing: cubicOut });
@@ -82,19 +82,6 @@
 
 	let dragging = $state<string>();
 	let dropTarget = $state<{ id: string; after: boolean }>();
-	const dropMarker = $derived.by(() => {
-		if (!dropTarget) return;
-		for (const { rows } of groups) {
-			const start = rows.findIndex(({ item }) => item.id === dropTarget?.id);
-			if (start < 0) continue;
-			const depth = rows[start].depth;
-			let end = start;
-			if (dropTarget.after) {
-				while (rows[end + 1]?.depth > depth) end++;
-			}
-			return { id: rows[end].item.id, after: dropTarget.after, indent: rows[end].depth - depth };
-		}
-	});
 
 	function moveWorkspace(from: string, to: string, after: boolean) {
 		const next = moveSidebarWorkspace(nav?.workspaces ?? [], order, from, to, after);
@@ -118,27 +105,17 @@
 		dropTarget = undefined;
 	}
 
+	/** Where a goal dragged over another of its repository's would go: before it, or after. */
 	function dragPosition(
 		event: DragEvent & { currentTarget: HTMLLIElement },
-		rows: Listed<Item>[],
-		index: number
+		goals: Item[],
+		target: Item
 	) {
-		if (!dragging) return;
-		const source = rows.find(({ item }) => item.id === dragging);
-		if (!source || beingArchived.has(source.item.id)) return;
-		// A drop on a descendant of a sibling lands after that sibling's subtree.
-		let target = index;
-		while (target > 0 && rows[target].depth > source.depth) target--;
-		const row = rows[target];
-		if (
-			row.item.id === dragging ||
-			siblingKey(row) !== siblingKey(source) ||
-			beingArchived.has(row.item.id)
-		)
-			return;
+		if (!dragging || dragging === target.id || beingArchived.has(target.id)) return;
+		if (!goals.some(({ id }) => id === dragging) || beingArchived.has(dragging)) return;
 		event.preventDefault();
 		const { top, height } = event.currentTarget.getBoundingClientRect();
-		return { id: row.item.id, after: target !== index || event.clientY > top + height / 2 };
+		return { id: target.id, after: event.clientY > top + height / 2 };
 	}
 
 	/** A workspace counts as working, for archiving, while anything its agent started is. */
@@ -156,6 +133,36 @@
 					.filter((other) => other.parentId === workspace.id)
 					.map(asker)
 					.find((found) => found);
+
+	/**
+	 * How a goal stands, by the work under it (FDR-024): what goes wrong or is to be done in
+	 * its own workspace first, else how many of its pull requests have merged.
+	 */
+	function goalStanding(goal: Item, work: WorkRow<Item>[]): WorkspaceStanding | null {
+		const own = goal.standing;
+		if (own && (own.tone === 'danger' || own.tone === 'accent') && !own.merged) return own;
+		const kept = work.flatMap(({ pull }) => (pull && pull.state !== 'closed' ? [pull] : []));
+		if (!kept.length) return own;
+		const done = kept.filter((pull) => pull.state === 'merged').length;
+		if (done === kept.length)
+			return { label: 'Merged', tone: 'merged', icon: 'icon-[lucide--git-merge]' };
+		return {
+			label: `${done} of ${kept.length} merged`,
+			tone: 'neutral',
+			icon: 'icon-[lucide--git-merge]',
+			merged: { done, of: kept.length }
+		};
+	}
+
+	/** Where a stack's lane is across a row's 24px sign: side by side, centred, 8px apart at most. */
+	function laneX(lane: number, lanes: number) {
+		const step = lanes > 1 ? Math.min(8, 18 / (lanes - 1)) : 0;
+		return 12 - (step * (lanes - 1)) / 2 + step * lane;
+	}
+
+	/** The rows under a goal that show: none while it is folded. */
+	const shownWork = (goal: Item, work: WorkRow<Item>[]) =>
+		folded.current.includes(goal.id) ? [] : work;
 
 	/** The colour of what to do next, from how the workspace stands: as in its ribbon. */
 	const actionTone = (standing: WorkspaceStanding | null): MenuTone =>
@@ -391,7 +398,7 @@
 		<div class="scroller -mx-2 scroll-fade px-2" {@attach watchScrollEdges}>
 			<div aria-hidden="true"></div>
 			{#if nav}
-				{#each groups as { repoId, rows } (repoId)}
+				{#each groups as { repoId, goals } (repoId)}
 					{@const key = groupKey(repoId)}
 					{@const isFolded = folded.current.includes(key)}
 					{@const name = repoNames.get(repoId) ?? repoId}
@@ -404,8 +411,14 @@
 								current={path === home}
 								fold={{
 									folded: isFolded,
-									count: rows.length,
-									unread: isFolded && rows.some(({ item }) => unread.has(item.id)),
+									count: goals.length,
+									unread:
+										isFolded &&
+										goals.some(
+											({ goal, work }) =>
+												unread.has(goal.id) ||
+												work.some(({ workspace }) => !!workspace && unread.has(workspace.id))
+										),
 									toggle: () => toggleFolded(key)
 								}}
 								class="h-6 rounded-control text-sm font-semibold text-muted hover:text-ink aria-[current=page]:text-ink"
@@ -426,27 +439,22 @@
 							{/if}
 						</div>
 						{#if !isFolded}
-							{@const siblingsOf = Map.groupBy(
-								rows.filter(({ item }) => !beingArchived.has(item.id)),
-								siblingKey
-							)}
+							{@const siblings = goals
+								.map(({ goal }) => goal)
+								.filter((goal) => !beingArchived.has(goal.id))}
 							<ul class="space-y-px">
-								{#each rows as row, index (row.item.id)}
-									{@const { item: workspace, parent, depth, under } = row}
-									{@const siblings = (siblingsOf.get(siblingKey(row)) ?? []).map(
-										({ item }) => item
-									)}
+								{#each goals as { goal, work } (goal.id)}
 									<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 									<li
-										class={['relative', dragging === workspace.id && 'opacity-60']}
-										style:margin-inline-start="calc(var(--spacing) * 4 * {depth + 1})"
+										class={['relative', dragging === goal.id && 'opacity-60']}
+										style:margin-inline-start="calc(var(--spacing) * 4)"
 										transition:slide={motion()}
 										onkeydown={rowKeys}
-										draggable={siblings.length > 1 && !beingArchived.has(workspace.id)}
-										ondragstart={(event) => startDrag(event, workspace)}
+										draggable={siblings.length > 1 && !beingArchived.has(goal.id)}
+										ondragstart={(event) => startDrag(event, goal)}
 										ondragend={endDrag}
 										ondragover={(event) => {
-											dropTarget = dragPosition(event, rows, index);
+											dropTarget = dragPosition(event, siblings, goal);
 											if (dropTarget && event.dataTransfer) event.dataTransfer.dropEffect = 'move';
 										}}
 										ondragleave={({ currentTarget, relatedTarget }) => {
@@ -457,26 +465,60 @@
 												dropTarget = undefined;
 										}}
 										ondrop={(event) => {
-											const target = dragPosition(event, rows, index);
+											const target = dragPosition(event, siblings, goal);
 											if (target && dragging) moveWorkspace(dragging, target.id, target.after);
 											endDrag();
 										}}
 										{@attach contextMenu(() =>
-											beingArchived.has(workspace.id) ? [] : workspaceMenu(workspace, siblings)
+											beingArchived.has(goal.id) ? [] : workspaceMenu(goal, siblings)
 										)}
 									>
-										{@render workspaceRow(workspace, parent, under)}
-										{#if dropMarker?.id === workspace.id}
+										{@render goalRow(goal, work)}
+										{#if dropTarget?.id === goal.id && !(dropTarget.after && shownWork(goal, work).length)}
 											<span
 												aria-hidden="true"
 												class={[
-													'pointer-events-none absolute end-0 z-10 h-0.5 rounded-full bg-accent',
-													dropMarker.after ? '-bottom-px' : '-top-px'
+													'pointer-events-none absolute start-0 end-0 z-10 h-0.5 rounded-full bg-accent',
+													dropTarget?.after ? '-bottom-px' : '-top-px'
 												]}
-												style:inset-inline-start="calc(var(--spacing) * -4 * {dropMarker.indent})"
 											></span>
 										{/if}
 									</li>
+									{#each shownWork(goal, work) as row, index (row.key)}
+										{@const last = index === work.length - 1}
+										<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+										<li
+											class="relative"
+											style:margin-inline-start="calc(var(--spacing) * 8)"
+											transition:slide={motion()}
+											onkeydown={rowKeys}
+											ondragover={(event) => {
+												// a drop on a goal's work lands after the goal, and all of it
+												const target = dragPosition(event, siblings, goal);
+												dropTarget = target && { ...target, after: true };
+												if (dropTarget && event.dataTransfer)
+													event.dataTransfer.dropEffect = 'move';
+											}}
+											ondrop={(event) => {
+												const target = dragPosition(event, siblings, goal);
+												if (target && dragging) moveWorkspace(dragging, goal.id, true);
+												endDrag();
+											}}
+											{@attach contextMenu(() =>
+												!row.workspace || beingArchived.has(row.workspace.id)
+													? []
+													: workspaceMenu(row.workspace, [])
+											)}
+										>
+											{@render workRow(row)}
+											{#if last && dropTarget?.id === goal.id && dropTarget.after}
+												<span
+													aria-hidden="true"
+													class="pointer-events-none absolute start-0 end-0 -bottom-px z-10 h-0.5 rounded-full bg-accent"
+												></span>
+											{/if}
+										</li>
+									{/each}
 								{/each}
 							</ul>
 						{/if}
@@ -507,27 +549,111 @@
 	</nav>
 </div>
 
-{#snippet workspaceRow(workspace: Item, parent: Item | null, under: number)}
-	{@const isFolded = under > 0 && folded.current.includes(workspace.id)}
-	{@const fold =
-		under > 0
-			? { count: under, folded: isFolded, toggle: () => toggleFolded(workspace.id) }
-			: undefined}
-	{@const current = path === `/workspaces/${workspace.id}`}
-	{@const busy = working(workspace)}
-	{@const asking = isFolded ? asker(workspace) : workspace.outcome === 'asking' && workspace}
-	{@const leaving = beingArchived.has(workspace.id)}
+{#snippet goalRow(goal: Item, work: WorkRow<Item>[])}
+	{@const isFolded = work.length > 0 && folded.current.includes(goal.id)}
+	{@const busy = working(goal)}
+	{@const asking = isFolded ? asker(goal) : goal.outcome === 'asking' && goal}
 	{#snippet icon()}
-		<RepoIcon id={workspace.repoId!} name={repoNames.get(workspace.repoId!) ?? ''} small />
+		<RepoIcon id={goal.repoId!} name={repoNames.get(goal.repoId!) ?? ''} small />
 	{/snippet}
-	{#snippet delegatedIcon()}
-		<!-- Center the face with the row. The antenna extends above it. -->
-		<span
-			class="icon-[lucide--bot] size-4 shrink-0 -translate-y-px text-muted"
-			role="img"
-			aria-label="Delegated workspace"
-		></span>
+	{@render row(goal, {
+		title: goal.title,
+		icon,
+		fold: work.length
+			? { count: work.length, folded: isFolded, toggle: () => toggleFolded(goal.id) }
+			: undefined,
+		asking: asking ? resolve('/workspaces/[id]', { id: asking.id }) : false,
+		working: goal.working || (isFolded && busy),
+		standing: work.length ? goalStanding(goal, work) : goal.standing,
+		// what is to be done with its own pull request is offered on that one's row, if it has one
+		actions: work.some((row) => row.workspace === goal && row.pull) ? [] : goal.actions,
+		busy
+	})}
+{/snippet}
+
+{#snippet workRow({ workspace, pull, repoId, rail }: WorkRow<Item>)}
+	<!-- what the row is: a pull request or a draft; how it stands is said at its end -->
+	{#snippet railIcon()}
+		<!-- a stack's rail, drawn like a Git graph: a dot for each pull request (filled once it
+		     has merged, faint if it was closed), a line to the one it builds on, and lanes side by
+		     side where a stack forks (FDR-024). The rows' signs are 24px boxes about 5px down
+		     rows 34.6px apart: the lines reach past the row's edges, so that they meet. -->
+		{@const x = (lane: number) => laneX(lane, rail!.lanes)}
+		<svg aria-hidden="true" class="size-6 overflow-visible text-muted">
+			<g stroke="currentColor" fill="none">
+				{#each rail!.through as lane (lane)}
+					<line x1={x(lane)} x2={x(lane)} y1="-6" y2="31" />
+				{/each}
+				{#if rail!.up}<line x1={x(rail!.lane)} x2={x(rail!.lane)} y1="-6" y2="8.5" />{/if}
+				{#if rail!.down}<line x1={x(rail!.lane)} x2={x(rail!.lane)} y1="15.5" y2="31" />{/if}
+				{#each rail!.branches as lane (lane)}
+					<path d="M {x(rail!.lane)} 15.5 C {x(rail!.lane)} 24, {x(lane)} 20, {x(lane)} 31" />
+				{/each}
+			</g>
+			<circle
+				cx={x(rail!.lane)}
+				cy="12"
+				r="3.5"
+				stroke-width="1.5"
+				stroke="currentColor"
+				fill={pull?.state === 'merged' ? 'currentColor' : 'none'}
+				class={pull?.state === 'closed' ? 'text-faint' : undefined}
+			/>
+		</svg>
 	{/snippet}
+	{@const icon = pull
+		? rail
+			? railIcon
+			: 'icon-[lucide--git-pull-request]'
+		: 'icon-[lucide--git-branch]'}
+	{#snippet number()}
+		<Badge>#{pull?.number}</Badge>
+	{/snippet}
+	{#if workspace}
+		<!-- worked on: the pull request of the branch a workspace is on, or its draft -->
+		{@render row(workspace, {
+			title: pull?.title ?? workspace.title,
+			icon,
+			beforeTitle: pull ? number : undefined,
+			asking: workspace.outcome === 'asking',
+			working: workspace.working,
+			standing: pull ? pull.standing : workspace.standing,
+			actions: workspace.actions,
+			busy: working(workspace)
+		})}
+	{:else if pull}
+		<!-- no workspace works on it now: its page in the repository -->
+		<WorkspaceRow
+			title={pull.title}
+			href={resolve('/repos/[id]/[kind=thread]/[number]', {
+				id: repoId,
+				kind: 'pulls',
+				number: pull.number
+			})}
+			{icon}
+			beforeTitle={number}
+			current={path === `/repos/${repoId}/pulls/${pull.number}`}
+			standing={pull.standing}
+		/>
+	{/if}
+{/snippet}
+
+{#snippet row(
+	workspace: Item,
+	shown: {
+		title: string;
+		icon: string | Snippet;
+		beforeTitle?: Snippet;
+		fold?: { count: number; folded: boolean; toggle(): void };
+		asking: boolean | string;
+		working: boolean;
+		standing: WorkspaceStanding | null;
+		actions: Item['actions'];
+		busy: boolean;
+	}
+)}
+	{@const current = path === `/workspaces/${workspace.id}`}
+	{@const leaving = beingArchived.has(workspace.id)}
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
 		class="contents"
@@ -548,29 +674,26 @@
 		}}
 	>
 		<WorkspaceRow
-			title={workspace.title}
+			title={shown.title}
 			href={resolve('/workspaces/[id]', { id: workspace.id })}
-			parentTitle={parent?.title}
-			{icon}
-			beforeTitle={workspace.delegated && !workspace.waiting ? delegatedIcon : undefined}
-			size={workspace.delegated ? 'sm' : 'base'}
+			icon={shown.icon}
+			beforeTitle={shown.beforeTitle}
 			{current}
 			{leaving}
 			unread={unread.has(workspace.id)}
-			asking={asking ? resolve('/workspaces/[id]', { id: asking.id }) : false}
+			asking={shown.asking}
 			waiting={workspace.waiting}
-			working={workspace.working || (isFolded && busy)}
-			busyOnly={workspace.delegated}
+			working={shown.working}
 			locked={workspace.locked}
 			snoozed={workspace.snoozedUntil != null}
 			progress={pendingPullAction.get(workspace.id) ??
 				(workspace.actions.some((action) => pullActionPending(workspace.id, action))
 					? 'merge-pull'
 					: workspace.activeAction)}
-			standing={workspace.standing}
-			actions={workspace.actions}
-			{fold}
-			onaction={busy || leaving ? undefined : (action) => actFromAfar(workspace, action)}
+			standing={shown.standing}
+			actions={shown.actions}
+			fold={shown.fold}
+			onaction={shown.busy || leaving ? undefined : (action) => actFromAfar(workspace, action)}
 		/>
 	</div>
 {/snippet}

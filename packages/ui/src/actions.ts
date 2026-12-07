@@ -378,6 +378,21 @@ export function standingOf(state: State): WorkspaceStanding | null {
 	};
 }
 
+/**
+ * How one of a workspace's pull requests stands (FDR-024): the one of the branch its worktree
+ * is on as that branch does; another by its own state.
+ */
+export function pullStanding(state: State, pull: PullRequest): WorkspaceStanding | null {
+	if (pull.number === state.upstream?.pull?.number) return branchStanding(state);
+	if (pull.state === 'merged')
+		return { label: 'Merged', tone: 'merged', icon: 'icon-[lucide--git-merge]' };
+	if (pull.state === 'closed')
+		return { label: 'Closed', tone: 'neutral', icon: 'icon-[lucide--circle-slash]' };
+	if (pull.checks?.state === 'failure')
+		return { label: 'Checks failing', tone: 'danger', icon: 'icon-[lucide--circle-x]' };
+	return { label: 'Open', tone: 'neutral', icon: 'icon-[lucide--git-pull-request]' };
+}
+
 /** Where the work on the branch the worktree is on stands, by itself. */
 function branchStanding(state: State): WorkspaceStanding | null {
 	if (state.archived) return { label: 'Archived', tone: 'neutral', icon: 'icon-[lucide--archive]' };

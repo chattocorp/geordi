@@ -58,6 +58,7 @@
 		working: false,
 		outcome: 'completed',
 		standing: null,
+		pulls: [],
 		actions: [],
 		branch: `geordi/${id}`,
 		pull: null,
@@ -164,7 +165,86 @@
 		]
 	};
 
-	/** More than fits: a few more workspaces at the top. */
+	const pullOf = (
+		number: string,
+		title: string,
+		branch: string,
+		base: string,
+		standing: Item['standing'],
+		rest: Partial<Item['pulls'][number]> = {}
+	): Item['pulls'][number] => ({
+		number,
+		title,
+		state: 'open',
+		branch,
+		base,
+		current: true,
+		standing,
+		...rest
+	});
+
+	/**
+	 * A goal (FDR-024): a planner whose agents split a feature into a stack, each pull request
+	 * worked on by its own workspace, one by none any more, and a draft not yet a pull request.
+	 */
+	const goals: Navigation = {
+		...nav,
+		repos: [repo('chatto', 'chatto', 5)],
+		workspaces: [
+			workspace('plan', 'Forum rooms', {
+				repoId: 'chatto',
+				pulls: [
+					pullOf('4014', 'Group room views by room format', 'room-views', 'main', merged, {
+						state: 'merged'
+					})
+				],
+				detached: [
+					{
+						...pullOf('4012', 'Thread titles in the protocol', 'thread-titles', 'main', merged),
+						state: 'merged',
+						current: false
+					}
+				]
+			}),
+			workspace('backend', 'Forum rooms backend', {
+				repoId: 'chatto',
+				parentId: 'plan',
+				delegated: true,
+				status: 'running',
+				working: true,
+				outcome: null,
+				pulls: [
+					pullOf(
+						'4016',
+						'Forum room format and thread titles',
+						'forum-backend',
+						'room-views',
+						failing
+					)
+				]
+			}),
+			workspace('settings', 'Forum settings', {
+				repoId: 'chatto',
+				parentId: 'plan',
+				delegated: true,
+				pulls: [pullOf('4018', 'Forum settings page', 'forum-settings', 'room-views', ready)]
+			}),
+			workspace('frontend', 'Forum rooms frontend', {
+				repoId: 'chatto',
+				parentId: 'backend',
+				delegated: true,
+				outcome: 'asking'
+			}),
+			workspace('audit', 'Event Log → Audit Log', {
+				repoId: 'chatto',
+				standing: ready,
+				pulls: [pullOf('3990', 'Rename the event log', 'audit-log', 'main', ready)],
+				actions: [{ id: 'merge-pull', label: 'Merge PR', icon: 'icon-[lucide--git-merge]' }]
+			})
+		]
+	};
+
+	/** More than fits: a few more workspaces at the top. */ /** More than fits: a few more workspaces at the top. */
 	const crowded: Navigation = {
 		...nav,
 		workspaces: [
@@ -209,9 +289,6 @@
 			'aria-current',
 			'page'
 		);
-		await expect(canvas.getByRole('img', { name: 'Delegated workspace' })).toHaveClass(
-			'icon-[lucide--bot]'
-		);
 		const geordi = canvas.getByRole('group', { name: 'geordi' });
 		const sample = canvas.getByRole('group', { name: 'sample-project' });
 		await expect(geordi.compareDocumentPosition(sample)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
@@ -244,6 +321,39 @@
 </Story>
 
 <Story
+	name="Goals with pull requests"
+	asChild
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		// every piece of work sits directly under its goal, a stack bottom first
+		const titles = [
+			'Forum rooms',
+			// merged on its own: first, as it landed
+			'Thread titles in the protocol',
+			'Group room views by room format',
+			'Forum room format and thread titles',
+			// a fork: it builds on the same pull request as the one above
+			'Forum settings page',
+			'Forum rooms frontend'
+		].map((title) => canvas.getByText(title));
+		for (const [above, below] of titles.slice(1).map((title, index) => [titles[index], title]))
+			await expect(above.compareDocumentPosition(below)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+		const left = (title: HTMLElement) => title.closest('li')!.getBoundingClientRect().left;
+		await expect(left(titles[5])).toBe(left(titles[1]));
+		await expect(left(titles[1])).toBeGreaterThan(left(titles[0]));
+		// one no workspace works on any more opens its page in the repository
+		await expect(
+			canvas.getByRole('link', { name: /Thread titles in the protocol/ })
+		).toHaveAttribute('href', expect.stringMatching(/\/repos\/chatto\/pulls\/4012$/));
+		await expect(canvas.getByText('2 of 4 merged')).toBeInTheDocument();
+		// a goal with nothing but its own pull request stays one line
+		await expect(canvas.queryByText('Rename the event log')).toBeNull();
+	}}
+>
+	{@render frame(goals, '/workspaces/backend')}
+</Story>
+
+<Story
 	name="Reorder workspaces"
 	asChild
 	play={async ({ canvasElement }) => {
@@ -255,7 +365,8 @@
 		const otherRepo = row('Try out the new parser');
 		const dataTransfer = new DataTransfer();
 		await expect(source).toHaveAttribute('draggable', 'true');
-		await expect(child).toHaveAttribute('draggable', 'false');
+		// work under a goal moves with it (FDR-024)
+		await expect(child).not.toHaveAttribute('draggable', 'true');
 		await fireEvent.dragStart(source, { dataTransfer });
 		await fireEvent.drop(otherRepo, { dataTransfer });
 		await expect(order.current).toEqual([]);
@@ -356,17 +467,19 @@
 		const rowActions = (name: string) =>
 			canvas.getByText(name).closest('li')!.querySelector<HTMLElement>('[data-row-actions]')!;
 		await expect(canvas.getByRole('img', { name: 'Ready to merge' })).toBeVisible();
-		await expect(canvas.getByText('Release plan')).toHaveStyle({ fontSize: '16px' });
+		// drafts under the goal read as plainly as the goal, each saying how it stands
+		for (const name of [
+			'Release plan',
+			'Write notes',
+			'Check build',
+			'Review logs',
+			'Test upgrade'
+		])
+			await expect(canvas.getByText(name)).toHaveStyle({ fontSize: '16px' });
 		await expect(
-			rowActions('Release plan').parentElement!.getBoundingClientRect().height
-		).toBeGreaterThan(28);
-		for (const name of ['Write notes', 'Check build', 'Review logs', 'Test upgrade']) {
-			await expect(canvas.getByText(name)).toHaveStyle({ fontSize: '13px' });
-			await expect(rowActions(name).parentElement).toHaveStyle({ height: '28px' });
-		}
-		for (const name of ['Write notes', 'Check build', 'Review logs']) {
-			await expect(rowActions(name).childElementCount).toBe(0);
-		}
+			within(rowActions('Check build')).getByRole('img', { name: 'Checks failing' })
+		).toBeVisible();
+		await expect(within(rowActions('Write notes')).getByText('Merge PR')).toBeInTheDocument();
 		await expect(
 			within(rowActions('Test upgrade')).getByRole('img', { name: 'Working' })
 		).toBeVisible();
@@ -531,11 +644,9 @@
 		await expect(row.previousElementSibling).toHaveTextContent(
 			'Guard shared worktrees from update and continue'
 		);
-		const picture = row.querySelector('img[src^="/repos/sample/icon"]');
-		const robot = within(row).getByRole('img', { name: 'Delegated workspace' });
-		await expect(picture?.compareDocumentPosition(robot)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-		await expect(robot.nextElementSibling).toBe(title);
-		await expect(row.querySelector('.icon-\\[lucide--git-branch\\]')).toBeNull();
+		// a draft: work on a branch, with no pull request yet (FDR-024)
+		await expect(row.querySelector('.icon-\\[lucide--git-branch\\]')).not.toBeNull();
+		await expect(within(row).queryByRole('img', { name: 'Delegated workspace' })).toBeNull();
 	}}
 >
 	{@render frame(acrossRepos, '/workspaces/abroad')}

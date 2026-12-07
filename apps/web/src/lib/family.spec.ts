@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+	goalsOf,
+	type Rail,
 	moveSidebarWorkspace,
 	nested,
 	nextUnread,
@@ -212,5 +214,154 @@ describe('sidebarRows', () => {
 		expect(moveSidebarWorkspace(entries, order, 'child', 'another-child', true)).toBe(order);
 		expect(moveSidebarWorkspace(entries, order, 'child', 'lead', false)).toBe(order);
 		expect(moveSidebarWorkspace(entries, order, 'later', 'independent', true)).toBe(order);
+	});
+});
+
+describe('goalsOf', () => {
+	const pull = (number: string, branch: string, base: string, current = false) => ({
+		number,
+		title: `Pull ${number}`,
+		state: 'open' as 'open' | 'merged',
+		branch,
+		base,
+		current,
+		standing: null
+	});
+	type Item = {
+		id: string;
+		repoId: string;
+		parentId: string | null;
+		pulls: ReturnType<typeof pull>[];
+		detached?: ReturnType<typeof pull>[];
+	};
+	const item = (id: string, parentId: string | null, pulls: Item['pulls'] = [], rest = {}) =>
+		({ id, repoId: 'r', parentId, pulls, ...rest }) satisfies Item;
+	const work = (items: Item[]) =>
+		goalsOf(nested(items)).map(({ goal, work }) => [
+			goal.id,
+			work.map(
+				({ pull, workspace }) => `${pull ? `#${pull.number}` : 'draft'}@${workspace?.id ?? '-'}`
+			)
+		]);
+
+	it('lists a goal’s pull requests and drafts flat under it, a stack bottom first', () => {
+		expect(
+			work([
+				item('plan', null, [pull('14', 'base', 'main', true)]),
+				item('backend', 'plan', [pull('16', 'backend', 'base', true)]),
+				item('frontend', 'backend', [pull('17', 'frontend', 'backend', true)]),
+				item('docs', 'plan', [pull('20', 'docs', 'main', true)]),
+				item('spike', 'frontend')
+			])
+		).toEqual([['plan', ['#14@plan', '#16@backend', '#17@frontend', '#20@docs', 'draft@spike']]]);
+	});
+
+	it('lists merged pull requests on their own first, as they landed', () => {
+		const merged = (number: string, branch: string, mergedAt: string) => ({
+			...pull(number, branch, 'main'),
+			state: 'merged' as const,
+			mergedAt
+		});
+		expect(
+			work([
+				item('plan', null, [], {
+					// #17 was opened first and merged last
+					detached: [
+						merged('19', 'later', '2026-12-07T12:00:00Z'),
+						merged('17', 'slow', '2026-12-07T13:00:00Z'),
+						merged('18', 'clock', '2026-12-07T11:00:00Z')
+					]
+				}),
+				item('pills', 'plan', [pull('21', 'pills', 'main', true)]),
+				item('base', 'plan', [pull('20', 'base', 'main', true)]),
+				item('top', 'plan', [pull('22', 'top', 'base', true)])
+			])
+		).toEqual([['plan', ['#18@-', '#19@-', '#17@-', '#20@base', '#22@top', '#21@pills']]]);
+	});
+
+	const rails = (pulls: ReturnType<typeof pull>[]) =>
+		goalsOf(nested([item('plan', null, [], { detached: pulls })]))[0].work.map(
+			({ pull, rail }): [string | undefined, Rail | undefined] => [
+				pull?.number,
+				rail && { ...rail }
+			]
+		);
+	const at = (lane: number, lanes: number, rest: Partial<Rail> = {}): Rail => ({
+		lane,
+		lanes,
+		up: true,
+		down: false,
+		branches: [],
+		through: [],
+		...rest
+	});
+
+	it('joins a stack’s pull requests on one lane, each to the one it builds on', () => {
+		expect(
+			rails([
+				pull('14', 'base', 'main'),
+				pull('16', 'backend', 'base'),
+				pull('17', 'frontend', 'backend'),
+				pull('20', 'docs', 'main')
+			])
+		).toEqual([
+			['14', at(0, 1, { up: false, down: true })],
+			['16', at(0, 1, { down: true })],
+			['17', at(0, 1)],
+			['20', undefined]
+		]);
+	});
+
+	it('forks a stack into lanes: each fork’s own stack first, the next beside it', () => {
+		expect(
+			rails([
+				pull('10', 'base', 'main'),
+				pull('11', 'backend', 'base'),
+				pull('12', 'frontend', 'base'),
+				pull('13', 'api', 'backend')
+			])
+		).toEqual([
+			['10', at(0, 2, { up: false, down: true, branches: [1] })],
+			['11', at(0, 2, { down: true, through: [1] })],
+			['13', at(0, 2, { through: [1] })],
+			['12', at(1, 2)]
+		]);
+	});
+
+	it('takes another lane where one is still in use further down', () => {
+		expect(
+			rails([
+				pull('1', 'a', 'main'),
+				pull('2', 'b', 'a'),
+				pull('3', 'c', 'a'),
+				pull('4', 'd', 'b'),
+				pull('5', 'e', 'b')
+			]).map(([number, rail]) => [number, rail?.lane])
+		).toEqual([
+			['1', 0],
+			['2', 0],
+			['4', 0],
+			['5', 1],
+			['3', 2]
+		]);
+	});
+
+	it('keeps pull requests no workspace works on now: branches left, and archived workspaces’', () => {
+		expect(
+			work([
+				item('plan', null, [pull('3', 'now', 'main', true), pull('2', 'before', 'main')], {
+					detached: [pull('5', 'archived', 'main'), pull('3', 'now', 'main')]
+				})
+			])
+		).toEqual([['plan', ['#5@-', '#3@plan', '#2@-']]]);
+	});
+
+	it('is one line where a goal has nothing but its own branch’s pull request', () => {
+		expect(
+			work([item('solo', null, [pull('1', 'solo', 'main', true)]), item('bare', null)])
+		).toEqual([
+			['solo', []],
+			['bare', []]
+		]);
 	});
 });
