@@ -71,17 +71,12 @@
 	} = $props();
 
 	let reply = $state<HTMLElement>();
-	let directSupervisor = $state<string>();
 	let refocus = $state(false);
 	const supervisor = $derived(workspace.supervisor);
-	const direct = $derived(!!supervisor && directSupervisor === supervisor.id);
-	$effect(() => {
-		if (!direct) directSupervisor = undefined;
-	});
 
 	$effect(() => {
 		if ((!autofocus && !refocus) || !reply) return;
-		reply.querySelector<HTMLElement>('textarea, [data-message-supervisor]')?.focus();
+		reply.querySelector<HTMLElement>('textarea')?.focus();
 		refocus = false;
 		onautofocus?.();
 	});
@@ -232,89 +227,81 @@
 					<ConversationSupervisor
 						title={supervisor.title}
 						href={resolve('/workspaces/[id]', { id: supervisor.id })}
-						{direct}
 						onmessage={(event) => onmessagesupervisor(event, supervisor)}
-						ondirect={(open) => {
-							directSupervisor = open ? supervisor.id : undefined;
-							refocus = true;
-						}}
-						onstop={running ? () => void stopAgent(workspace.id) : undefined}
 					/>
 				{/if}
-				{#if !supervisor || direct}
-					<WithMessageImages
-						{form}
-						bind:images={written.images}
-						imageField={form.fields.images.as('hidden', '[]')}
-						disabled={form.pending > 0}
-						allowEmpty={comments.length > 0}
-					>
-						{#snippet children(imageProps, hasImages)}
-							{#snippet attachments()}
-								{#if comments.length}
-									<input
-										{...form.fields.review.as('hidden', '[]')}
-										value={JSON.stringify(comments)}
-									/>
-									<div class="flex px-4 pt-3">
-										<Button
-											variant="secondary"
-											icon="icon-[lucide--message-square-text]"
-											onclick={showComments}
-										>
-											{comments.length === 1 ? '1 comment' : `${comments.length} comments`}
-										</Button>
-									</div>
-								{/if}
-								{@render imageProps.attachments()}
-							{/snippet}
-							<ReplyComposer
-								canSteer={workspace.agent !== 'opencode'}
-								files={searchFiles}
-								{...imageProps}
-								{attachments}
-								focused
-								disabled={form.pending > 0}
-								{running}
-								{waiting}
-								empty={workspace.transcript.length === 0}
-								sendButton={form.fields.mode.as('submit', 'steer')}
-								queueButton={form.fields.mode.as('submit', 'queue')}
-								onstop={() => stopAgent(workspace.id)}
-								{completions}
-								completionsLabel="Commands"
-								suggestion={!hasImages && !comments.length && workspace.status === 'idle'
-									? workspace.suggestion
-									: null}
-								field={form.fields.text.as('text')}
-								problems={[
-									...(form.fields.text.issues() ?? []),
-									...(form.fields.images.issues() ?? []),
-									...(form.fields.review.issues() ?? [])
-								].map((problem) => problem.message)}
-							>
-								{#snippet header()}
-									<input {...form.fields.workspaceId.as('hidden', workspace.id)} />
-								{/snippet}
-								{#snippet options()}
-									{#if harnesses?.length}<HarnessPicker
-											{harnesses}
-											{choice}
-											sessionModel={workspace.sessionModel}
-											limits={limits.current}
-											onchange={configure}
-										/>{/if}
-								{/snippet}
-								{#snippet meter()}<ContextMeter
-										usage={workspace.usage}
-										agent={workspace.agent}
-										limits={limits.current?.[workspace.agent]}
-										{model}
-									/>{/snippet}
-							</ReplyComposer>
+				<WithMessageImages
+					{form}
+					bind:images={written.images}
+					imageField={form.fields.images.as('hidden', '[]')}
+					disabled={form.pending > 0}
+					allowEmpty={comments.length > 0}
+				>
+					{#snippet children(imageProps, hasImages)}
+						{#snippet attachments()}
+							{#if comments.length}
+								<input
+									{...form.fields.review.as('hidden', '[]')}
+									value={JSON.stringify(comments)}
+								/>
+								<div class="flex px-4 pt-3">
+									<Button
+										variant="secondary"
+										icon="icon-[lucide--message-square-text]"
+										onclick={showComments}
+									>
+										{comments.length === 1 ? '1 comment' : `${comments.length} comments`}
+									</Button>
+								</div>
+							{/if}
+							{@render imageProps.attachments()}
 						{/snippet}
-					</WithMessageImages>
-				{/if}
+						<ReplyComposer
+							canSteer={workspace.agent !== 'opencode'}
+							files={searchFiles}
+							{...imageProps}
+							{attachments}
+							focused
+							disabled={form.pending > 0}
+							{running}
+							{waiting}
+							empty={workspace.transcript.length === 0}
+							sendButton={form.fields.mode.as('submit', 'steer')}
+							queueButton={form.fields.mode.as('submit', 'queue')}
+							onstop={() => stopAgent(workspace.id)}
+							{completions}
+							completionsLabel="Commands"
+							suggestion={!hasImages && !comments.length && workspace.status === 'idle'
+								? workspace.suggestion
+								: null}
+							field={form.fields.text.as('text')}
+							problems={[
+								...(form.fields.text.issues() ?? []),
+								...(form.fields.images.issues() ?? []),
+								...(form.fields.review.issues() ?? [])
+							].map((problem) => problem.message)}
+						>
+							{#snippet header()}
+								<input {...form.fields.workspaceId.as('hidden', workspace.id)} />
+							{/snippet}
+							{#snippet options()}
+								{#if harnesses?.length}<HarnessPicker
+										{harnesses}
+										{choice}
+										sessionModel={workspace.sessionModel}
+										limits={limits.current}
+										onchange={configure}
+									/>{/if}
+							{/snippet}
+							{#snippet meter()}<ContextMeter
+									usage={workspace.usage}
+									agent={workspace.agent}
+									limits={limits.current?.[workspace.agent]}
+									{model}
+								/>{/snippet}
+						</ReplyComposer>
+					{/snippet}
+				</WithMessageImages>
 			</div>
 		{/if}
 	</div>
