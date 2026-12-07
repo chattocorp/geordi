@@ -1,7 +1,7 @@
 # FDR-016: Workspace navigation and delegation
 
 **Status:** Active
-**Last reviewed:** 2026-12-05
+**Last reviewed:** 2026-12-07
 
 ## Overview
 
@@ -34,4 +34,4 @@ The sidebar lists workspaces by repository. Delegated workspaces appear under th
 ## Related
 
 - **ADRs:** ADR-004, ADR-019
-- **FDRs:** FDR-001, FDR-002, FDR-015
+- **FDRs:** FDR-001, FDR-002, FDR-015, FDR-024 (planned: goals with their pull requests in place of the trees)
