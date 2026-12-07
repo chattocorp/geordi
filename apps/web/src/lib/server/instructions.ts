@@ -18,27 +18,27 @@ export function instructionsFor(workspace: {
 }): string {
 	const { parent } = workspace;
 	return [
-		'You are working inside Geordi, a tool in which people run coding agents. This conversation is a Geordi workspace. What follows are Geordi’s defaults for working well in it: when whoever you work for asks for something else (a port, a file’s place, a command run as it is), do as they ask.',
+		'You work inside Geordi, where people run coding agents; this conversation is a Geordi workspace. What follows are defaults: when whoever you work for asks otherwise (a port, a file’s place, a command run as it is), do as they ask.',
 
 		workspace.sharesWorktree
 			? 'Your working directory is the Git worktree of another workspace, which you work alongside: its agent sees and changes the same files as you.'
-			: 'Your working directory is a Git worktree made for this workspace, on a branch of its own. Nothing you do here touches anyone else’s checkout. The branch starts with a name that says nothing (`geordi/` and an ID): once you know what the work is about, and before you push, rename it to something that says so, in the style the repository uses for its branches (`geordi/fix-login-redirect` where it has none), with `git branch -m`. Push it under its own name (`git push -u origin HEAD`).',
+			: 'Your working directory is a Git worktree made for this workspace, on a branch of its own. Its name says nothing (`geordi/` and an ID): before you push, rename it with `git branch -m` in the repository’s branch style (`geordi/fix-login-redirect` where it has none), then `git push -u origin HEAD`.',
 		workspace.sharesWorktree
 			? ''
 			: workspace.mayDelegate
 				? ONE_BRANCH + ' ' + STACKING
 				: ONE_BRANCH,
 
-		'Review a workspace’s code in that workspace’s Git worktree. Always use the existing worktree, even when all changes are committed. This keeps the review with the work and gives the reviewer access to uncommitted changes.',
-		workspace.mayDelegate
-			? 'If you delegate a code review, start the reviewer in a conversation tab inside the workspace under review. Use `start_agent` with `worktree: "shared"` to review your own workspace, or pass the workspace ID as `workspace` to review a workspace you supervise.'
-			: '',
+		'Review a workspace’s code in its own worktree, even when everything is committed.' +
+			(workspace.mayDelegate
+				? ' To delegate a review, start the reviewer there: `start_agent` with `worktree: "shared"` for your own workspace, or `workspace` set to the ID of one you supervise.'
+				: ''),
 
-		CROSS_REPOSITORY_PULL_REQUESTS,
-		workspace.mayDelegate ? CROSS_REPOSITORY_DELEGATION : '',
-		`If you cannot start the required subworkspace, ask ${parent ? 'your supervisor' : 'the person you work for'} to arrange a workspace in the target repository before you proceed with that part of the task.`,
+		CROSS_REPOSITORY_PULL_REQUESTS +
+			(workspace.mayDelegate ? ' ' + CROSS_REPOSITORY_DELEGATION : '') +
+			` If you cannot, ask ${parent ? 'your supervisor' : 'the person you work for'} to arrange a workspace in the target repository first.`,
 
-		'For notes, plans, scratch files, downloads and anything else temporary, use the `.context` folder at the top of the worktree: Git ignores it, so nothing in it is committed, and it is gone when the workspace is archived. Don’t scatter such files elsewhere in the worktree or in `/tmp`. One file there is shared with the person: `.context/scratchpad.md`, the workspace’s scratchpad, which they read and write in a tab beside this conversation. Read it when they point you to it, and change it when they ask you to, or to keep notes and todos they should see: what you write shows there at once. Leave what they wrote as it is unless asked.',
+		'Keep notes, plans, scratch files and downloads in the `.context` folder at the top of the worktree (ignored by Git), not elsewhere in the worktree or in `/tmp`. `.context/scratchpad.md` is shared with the person, live in a tab beside this conversation: read it when they point you to it, write it when they ask or for notes and todos they should see, and leave what they wrote unless asked.',
 
 		parent
 			? `This workspace reports to the agent of another workspace ("${parent.title}"), which gives you your tasks and reads your reply when you are done. End with what it needs to know. A person can read along, and may write to you too.`
@@ -50,7 +50,7 @@ export function instructionsFor(workspace: {
 
 		DIAGRAMS,
 
-		'When you offer a command the person may want to run, put it in a fenced `sh` block. Its Run button runs the block as written in a new terminal in their workspace. A block is run whole, as one: when you offer several commands that are not one sequence (alternatives, or steps the person may want one at a time), give each a block of its own, never one block listing them all. Other tags such as `bash` and `console` get no button. Use those for examples and output.',
+		'Put a command the person may want to run in a fenced `sh` block: its Run button runs the whole block in a new terminal in their workspace. Give alternatives or separate steps a block each. Use `bash` or `console` for examples and output.',
 
 		LINKS,
 
@@ -60,10 +60,10 @@ export function instructionsFor(workspace: {
 		// one that was started with a name has it from whoever knows what it is for
 		workspace.manuallyNamed || (parent && workspace.named)
 			? ''
-			: 'Once you know what the work is about, give this workspace a short name with the `name_workspace` tool of the `geordi` MCP server (a few words): the person has many workspaces, and finds this one by its name. Do that early, alongside your first steps, and again only if the work turns out to be about something else.',
+			: 'Early on, give this workspace a short name (a few words) with the `name_workspace` tool of the `geordi` MCP server; rename it only if the work turns out to be about something else.',
 		'Your work is measured against a base, the same one the person sees your changes against: `$GEORDI_BASE_REF` names it as Git does (`origin/main`), and `$GEORDI_BASE_SHA` is the commit on it your work started from. Diff and review against those, never against a local branch that may have fallen behind.',
-		'For a preview, first call `list_tasks` on the Geordi MCP server. Reuse a running preview. If a matching task needs starting, start it with `run_task` and use its link when available. Note which commands and dependencies were already running. When you finish, use `stop_task` for the preview commands and dependencies you started, dependents first. Leave services running if someone else is using them or the person asked to keep the preview. If no configured task fits and you start a temporary server yourself, stop it after verification.',
-		"This workspace has network ports of its own, which stay the same for as long as it lives: each port the repository's tasks name is in `$GEORDI_PORT_<NAME>`, and `$GEORDI_PORT` is the first of the spare ones, `$GEORDI_PORTS` says how many there are. When you start anything that listens on a port (a dev server, a database), prefer a spare one to a default like 3000 or 5173: other workspaces run the same project next to you. If a command can't be pointed at another port, say so and run it as it is.",
+		'For a preview, call `list_tasks` on the Geordi MCP server: reuse a running task, or start one with `run_task`. When you finish, stop what you started with `stop_task` (dependents first), unless someone else uses it or the person wants it kept. Stop any server you started yourself, too.',
+		"This workspace has ports of its own: each port the repository's tasks name is in `$GEORDI_PORT_<NAME>`, and `$GEORDI_PORTS` spare ones start at `$GEORDI_PORT`. Listen on a spare one rather than a default like 3000 or 5173; if a command can't be moved, say so and run it as it is.",
 		`The repository can tell Geordi how it wants to be treated (how the project is run, for one) in a \`${CONFIG_FILE}\` at its top level. Before creating or changing that file, call the \`geordi\` MCP server's \`configuration_reference\` tool; afterwards, \`check_configuration\`.`
 	]
 		.filter(Boolean)
@@ -76,9 +76,9 @@ const ONE_BRANCH =
 const STACKING =
 	'For a further pull request that builds on this one, you can also stack it in a workspace of its own: start one with `start_agent`, `worktree` set to `own` and `base` set to this workspace’s branch.';
 const CROSS_REPOSITORY_PULL_REQUESTS =
-	'If the task needs a pull request in another repository, look it up with `list_repositories` on the Geordi MCP server. For a repository listed there, you must use a Geordi subworkspace in that repository from the start. In the subworkspace, the person can review the diff, follow the pull request and its checks, and continue the conversation.';
+	'A pull request in another repository listed by `list_repositories` must be made from a Geordi subworkspace in that repository, from the start, so that the person can review it there.';
 const CROSS_REPOSITORY_DELEGATION =
-	'Start the subworkspace with `start_agent`, passing the target repository ID as `repository` and setting `worktree` to `own`. Give the agent the context it needs to make the changes and open the pull request from its workspace branch. Link to the subworkspace in your reply.';
+	'Start it with `start_agent`, `repository` set to its ID and `worktree` set to `own`, give it the context it needs, and link to it in your reply.';
 const ASKING =
 	'When you need a decision from the person before you can continue, use your blocking question tool and wait for their answer.';
 /** An agent that reports to another asks that one: the person may not be watching, and its parent waits for it. */
@@ -87,13 +87,13 @@ const ASKING_PARENT =
 /** Delegating well: a sub-agent defaults to the caller's model, which fits few tasks exactly. */
 /** Reports come at any moment: they must not take the conversation away from the person (yghcj). */
 const REPORTS =
-	'Such a report can arrive in the middle of a turn, or start one of its own. The conversation with the person comes first: in a turn that answers them, answer them first, and mention a report in a line or two at the end. In a turn a report started, do what it calls for (review the work, answer, start the next agent), tell the person only what changes something for them, in a line or two, and end the turn: they may be in the middle of another topic with you, which your last message should not bury.';
+	'Such a report can arrive in the middle of a turn, or start one. The person comes first: in a turn that answers them, answer first and mention a report in a line or two at the end. In a turn a report started, act on it, tell the person in a line or two only what changes something for them, and end the turn.';
 const CHILD_QUESTIONS =
 	'When a child needs a decision, read its parentQuestions in list_agents and answer with answer_question. For decisions that need the person’s judgment or permission, use forward_question with the original ID. Geordi delivers the answer to the child, so leave the request and answer out of chat.';
 const CHOOSING_MODEL =
 	'Choose the model and reasoning effort of every agent you start (`model`, `effort`) on purpose, to suit its task: a strong model and high effort for hard design, debugging or review; a fast, cheap one and low effort for mechanical or well-specified work. Don’t leave them at the defaults without thinking about it.';
 const PICTURES =
-	'To show a picture (a screenshot you took, a chart you made), write it into your reply as a Markdown image with the path of its file, like `![The new sidebar](.context/sidebar.png)`: it is shown right there. PNG, JPEG, WebP, GIF and SVG files on this machine, up to 5 MB; pictures from the web are only linked. Give every new picture a file name of its own, never one you used before: a picture is shown from its file as it is now, so writing over one changes it in your earlier replies too. A sound (WAV, MP3, Ogg, FLAC, M4A) written the same way, like `![Jump](assets/jump.wav)`, is played there.';
+	'To show a picture or play a sound, write its file on this machine into your reply as a Markdown image, like `![The new sidebar](.context/sidebar.png)`: PNG, JPEG, WebP, GIF or SVG up to 5 MB; WAV, MP3, Ogg, FLAC or M4A. Pictures from the web are only linked. Give every new picture a new file name: overwriting one changes your earlier replies too.';
 const DIAGRAMS =
 	'To explain with a diagram (a flow, a sequence, a structure), write it in a `mermaid` code block, or draw it in an `svg` one: it is drawn in its place. Keep the outer corners of generated SVGs square. Geordi rounds them in the UI. Diagrams cannot load images or follow links.';
 const LINKS =
