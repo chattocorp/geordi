@@ -135,11 +135,13 @@
 					.find((found) => found);
 
 	/**
-	 * How a goal stands, by the work under it (FDR-024): what goes wrong or is to be done in
-	 * its own workspace first, else how many of its pull requests have merged.
+	 * How a goal stands (FDR-024): with a pull request of its own, as that stands, like any
+	 * row; else what goes wrong or is to be done in its workspace first, else how many of
+	 * the pull requests under it have merged.
 	 */
 	function goalStanding(goal: Item, work: WorkRow<Item>[]): WorkspaceStanding | null {
 		const own = goal.standing;
+		if (goal.pull) return own;
 		if (own && (own.tone === 'danger' || own.tone === 'accent') && !own.merged) return own;
 		const kept = work.flatMap(({ pull }) => (pull && pull.state !== 'closed' ? [pull] : []));
 		if (!kept.length) return own;
