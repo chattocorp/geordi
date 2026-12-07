@@ -965,6 +965,20 @@
 		});
 	});
 
+	// A workspace's pull request number in the sidebar leads here, to its pull request
+	// (`?tab=pr`), once it is known.
+	$effect(() => {
+		if (page.url.searchParams.get('tab') !== 'pr' || page.params.id !== id || !shownPull) return;
+		untrack(() => {
+			void goto(resolve('/workspaces/[id]', { id }), {
+				shallow: true,
+				replace: true,
+				state: page.state
+			});
+			showTab(PR);
+		});
+	});
+
 	/** The group the conversation is in: where diffs open. */
 	const chatGroup = $derived(groupsOf(main).find((group) => group.tabs.includes(CHAT))?.id);
 

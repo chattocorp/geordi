@@ -154,9 +154,12 @@
 		};
 	}
 
+	/** The rows under a goal: the workspaces below it (its own pull request is on its row). */
+	const below = (goal: Item, work: WorkRow<Item>[]) => work.filter((row) => row.workspace !== goal);
+
 	/** The rows under a goal that show: none while it is folded. */
 	const shownWork = (goal: Item, work: WorkRow<Item>[]) =>
-		folded.current.includes(goal.id) ? [] : work;
+		folded.current.includes(goal.id) ? [] : below(goal, work);
 
 	/** The colour of what to do next, from how the workspace stands: as in its ribbon. */
 	const actionTone = (standing: WorkspaceStanding | null): MenuTone =>
@@ -479,7 +482,7 @@
 										{/if}
 									</li>
 									{#each shownWork(goal, work) as row, index (row.workspace.id)}
-										{@const last = index === work.length - 1}
+										{@const last = index === below(goal, work).length - 1}
 										<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 										<li
 											class="relative"
@@ -542,42 +545,38 @@
 </div>
 
 {#snippet goalRow(goal: Item, work: WorkRow<Item>[])}
-	{@const isFolded = work.length > 0 && folded.current.includes(goal.id)}
+	{@const rows = below(goal, work)}
+	{@const isFolded = rows.length > 0 && folded.current.includes(goal.id)}
 	{@const busy = working(goal)}
 	{@const asking = isFolded ? asker(goal) : goal.outcome === 'asking' && goal}
 	{#snippet icon()}
 		<RepoIcon id={goal.repoId!} name={repoNames.get(goal.repoId!) ?? ''} small />
 	{/snippet}
-	<!-- one line (FDR-024): with its pull request, it is shown as that pull request -->
-	{@const pull = work.length ? undefined : goal.pull}
-	{#snippet number()}
-		<Badge>#{pull?.number}</Badge>
-	{/snippet}
 	{@render row(goal, {
-		title: pull?.title ?? goal.title,
+		title: goal.title,
 		icon,
-		beforeTitle: pull ? number : undefined,
-		fold: work.length
-			? { count: work.length, folded: isFolded, toggle: () => toggleFolded(goal.id) }
+		pull: goal.pull ?? undefined,
+		fold: rows.length
+			? { count: rows.length, folded: isFolded, toggle: () => toggleFolded(goal.id) }
 			: undefined,
 		asking: asking ? resolve('/workspaces/[id]', { id: asking.id }) : false,
 		working: goal.working || (isFolded && busy),
 		standing: work.length ? goalStanding(goal, work) : goal.standing,
-		// what is to be done with its own pull request is offered on that one's row, if it has one
-		actions: work.some((row) => row.workspace === goal && row.pull) ? [] : goal.actions,
+		actions: goal.actions,
 		busy
 	})}
 {/snippet}
 
 {#snippet workRow({ workspace, pull }: WorkRow<Item>)}
-	<!-- a workspace's pull request, or its draft; how it stands is said at its end -->
-	{#snippet number()}
-		<Badge>#{pull?.number}</Badge>
+	<!-- a workspace, with its pull request's number and how it stands at its end -->
+	{#snippet icon()}
+		<!-- the repository its worktree is in -->
+		<RepoIcon id={workspace.repoId!} name={repoNames.get(workspace.repoId!) ?? ''} small />
 	{/snippet}
 	{@render row(workspace, {
-		title: pull?.title ?? workspace.title,
-		icon: pull ? 'icon-[lucide--git-pull-request]' : 'icon-[lucide--git-branch]',
-		beforeTitle: pull ? number : undefined,
+		title: workspace.title,
+		icon,
+		pull,
 		asking: workspace.outcome === 'asking',
 		working: workspace.working,
 		standing: workspace.standing,
@@ -591,7 +590,7 @@
 	shown: {
 		title: string;
 		icon: string | Snippet;
-		beforeTitle?: Snippet;
+		pull?: WorkRow<Item>['pull'];
 		fold?: { count: number; folded: boolean; toggle(): void };
 		asking: boolean | string;
 		working: boolean;
@@ -600,6 +599,15 @@
 		busy: boolean;
 	}
 )}
+	{#snippet pullNumber()}
+		<!-- its pull request, by number, before how it stands: opens the workspace at it -->
+		<Badge
+			href={`${resolve('/workspaces/[id]', { id: workspace.id })}?tab=pr`}
+			title="Show the pull request"
+		>
+			#{shown.pull?.number}
+		</Badge>
+	{/snippet}
 	{@const current = path === `/workspaces/${workspace.id}`}
 	{@const leaving = beingArchived.has(workspace.id)}
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -608,7 +616,10 @@
 		onclickcapture={(event) => {
 			// Shift-click snoozes the workspace. Its other controls keep their normal action.
 			if (!event.shiftKey || leaving) return;
-			if (event.target instanceof Element && event.target.closest('button, [data-row-actions] a'))
+			if (
+				event.target instanceof Element &&
+				event.target.closest('button, [data-row-actions] a, [data-row-extra] a')
+			)
 				return;
 			event.preventDefault();
 			event.stopPropagation();
@@ -616,7 +627,10 @@
 		}}
 		ondblclick={(event) => {
 			// not on what the row has to click besides its link
-			if (event.target instanceof Element && event.target.closest('button, [data-row-actions] a'))
+			if (
+				event.target instanceof Element &&
+				event.target.closest('button, [data-row-actions] a, [data-row-extra] a')
+			)
 				return;
 			foreground.ask(workspace.id);
 		}}
@@ -625,7 +639,7 @@
 			title={shown.title}
 			href={resolve('/workspaces/[id]', { id: workspace.id })}
 			icon={shown.icon}
-			beforeTitle={shown.beforeTitle}
+			beforeStanding={shown.pull && pullNumber}
 			{current}
 			{leaving}
 			unread={unread.has(workspace.id)}

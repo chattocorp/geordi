@@ -6,17 +6,24 @@
 		tone?: 'neutral' | 'accent';
 		/** Shows a status dot before the text. */
 		dot?: boolean;
+		/** Makes it a link. */
+		href?: string;
+		title?: string;
 		children: Snippet;
 	};
-	let { tone = 'neutral', dot = false, children }: Props = $props();
+	let { tone = 'neutral', dot = false, href, title, children }: Props = $props();
 </script>
 
-<span
+<svelte:element
+	this={href ? 'a' : 'span'}
+	{href}
+	{title}
 	class={[
 		'inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium',
-		tone === 'accent' ? 'tone-accent' : 'bg-sunken text-muted'
+		tone === 'accent' ? 'tone-accent' : 'bg-sunken text-muted',
+		href && (tone === 'accent' ? 'hover:bg-current/20' : 'hover:text-ink')
 	]}
 >
 	{#if dot}<span class={['dot', tone === 'accent' ? 'bg-accent' : 'bg-faint']}></span>{/if}
 	{@render children()}
-</span>
+</svelte:element>

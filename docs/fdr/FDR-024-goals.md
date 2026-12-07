@@ -13,16 +13,17 @@ The sidebar lists **goals**, each with the pull requests made for it. A goal is 
 - **One branch per workspace.** A workspace's worktree is on its own branch. Its pull request is that branch's, and there is no other. The pull request pane shows that one pull request; Changes compares the branch with its base and can show its pull request's diff from the forge, also after merge (FDR-023).
 - **A stack is a goal with several workspaces.** Each layer is a workspace of its own, started from the branch of the layer below. Every turn tells the agent so: keep to this workspace's branch; for a further pull request, start a workspace for it.
 - **Under a goal, a row is a workspace**, never an agent working alongside another: each workspace below the goal with a worktree of its own, not archived, however deep the agent that started it. Who started whom isn't shown in the sidebar. It stays visible inside the goal.
-  - A workspace with a pull request is shown as the pull request: its number as a pill before its title, and the pull request icon.
-  - One without is a **draft**, under the workspace's title, with the branch icon. When the pull request opens, the draft becomes it in place.
-  - The goal's own pull request is a row too, as soon as the goal has a workspace below it.
-- **Picking a row** opens its workspace. **Picking the goal row** opens the root workspace. What can be done next (merging, say) is offered on the row it is about.
+  - Every row shows the workspace's title, beside the picture of the repository its worktree is in.
+  - A workspace with a pull request shows its number as a pill at the row's end, before how the row stands.
+  - One without is a **draft**: no pill. When the pull request opens, its pill appears.
+  - The goal's own pull request is on the goal's row in the same way.
+- **Picking a row** opens its workspace; **picking its pull request's number** opens it at the pull request. **Picking the goal row** opens the root workspace. What can be done next (merging, say) is offered on the row it is about.
 - **Agents show as activity on their row**: the Spinner while the workspace works, also while an agent sharing its worktree (a reviewer) does.
 - **A row's standing** is its workspace's: how its branch and pull request stand, said at the row's end, once.
 - **Stacks** are listed from the bottom up, in the order they merge: a pull request whose base is another row's branch follows that row. Where two build on the same one, the older carries the stack on and the other stands apart. Nothing is drawn between them. The base is what the forge says it is: once the bottom merges and the forge moves the next pull request's base to `main`, the next one stands on its own.
 - **Order under a goal:** merged pull requests that build on nothing here come first, as they landed; then the stacks; then the other pull requests, newest first; then the drafts.
 - **The goal row sums up what is under it**: how many of its pull requests have merged ("1 of 3 merged"; a closed one doesn't count), unless something in the goal's own workspace needs the person first. Folded, it also shows a question waiting anywhere below it and the Spinner while any agent below it works.
-- **A goal with no workspace below it is one line.** With a pull request, that line is the pull request, as a row under a goal would show it: its number as a pill, then its title. Without one, it is the workspace's title. Most goals are one workspace with one pull request.
+- **A goal with no workspace below it is one row**, with its pull request's number where it has one. Most goals are one workspace with one pull request.
 - **Archiving a workspace takes its row away**, pull request and all. The pull request stays on the forge and on the repository's pages (FDR-013). Archiving warns about an open pull request on the branch the worktree is on, and on any branch it has been on.
 - **Repository groups, folding, filters, ordering, snoozing, locking and archiving** work on goals as FDR-016 describes them for workspace trees. Goals are dragged into an order; the rows under them follow theirs. Archiving a goal takes everything under it, and warns about every pull request still open there.
 
@@ -58,11 +59,11 @@ The sidebar lists **goals**, each with the pull requests made for it. A goal is 
 **Why:** The one harm of an agent switching branches is a workspace archived with a pull request still open on a branch it left. Checking for that covers it without a second model of the workspace.
 **Tradeoff:** Until then, an open pull request on a branch left behind is out of view.
 
-### 6. One row is one line
+### 6. A row is its workspace, with its pull request's number
 
-**Decision:** A goal with no workspace below it is shown as a single line, not a goal with one row under it.
-**Why:** Most work is one workspace with one pull request. Nothing new should show where nothing new is to be said.
-**Tradeoff:** A goal changes shape when its first child workspace appears.
+**Decision:** A row is titled by its workspace, and its pull request, where it has one, is a `#number` pill beside the row's standing. A goal's own pull request is on the goal's row, not a row of its own.
+**Why:** The workspace's title says what the work is about in the person's words; the pull request's says what came of it. Showing the pull request in place of the workspace hid which workspace it was, and gave a goal two rows for one workspace. A row for each workspace, whatever it has, keeps the list one thing.
+**Tradeoff:** The pull request's title isn't in the sidebar; a second line for it was tried and was too busy. The pill leaves less room for the workspace's title.
 
 ## Related
 

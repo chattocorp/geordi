@@ -15,6 +15,7 @@
 		parentHref,
 		icon,
 		beforeTitle,
+		beforeStanding,
 		size = 'base',
 		current = false,
 		leaving = false,
@@ -40,6 +41,8 @@
 		/** What it is, where it is not a branch: an Iconify class, or a picture (its repository's). */
 		icon?: string | Snippet;
 		beforeTitle?: Snippet;
+		/** What sits at the row's end, before its standing (a pull request's number, in the sidebar). */
+		beforeStanding?: Snippet;
 		size?: 'sm' | 'base';
 		current?: boolean;
 		leaving?: boolean;
@@ -141,6 +144,14 @@
 			class={`${size === 'sm' ? 'py-0.5' : 'py-1'}${parentHref && !fold && !waiting ? ' pl-0' : ''}`}
 		/>
 	</div>
+	{#if beforeStanding}
+		<span
+			data-row-extra
+			class={['flex h-6 shrink-0 items-center self-start', size === 'sm' ? 'mt-0.5' : 'mt-1']}
+		>
+			{@render beforeStanding()}
+		</span>
+	{/if}
 	<!-- A standing gives way to its action on hover or keyboard focus. -->
 	<span
 		data-row-actions
