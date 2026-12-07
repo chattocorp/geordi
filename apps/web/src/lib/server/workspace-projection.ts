@@ -116,7 +116,7 @@ export type WorkspacesEvent =
 	| { type: 'workspace.switched'; stream: WorkspaceStream; data: { id: string; branch: string } }
 	/**
 	 * Retired: the worktree left a branch whose work was still open upstream, and its agents
-	 * were to be told. Geordi follows an agent onto other branches now (FDR-022); kept so that
+	 * were to be told. Geordi shows one branch per workspace now (FDR-024); kept so that
 	 * the events replay, and ignored.
 	 */
 	| {

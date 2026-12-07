@@ -95,7 +95,7 @@ export function createStandings(options: {
 	loadLocal: (worktreeId: string) => Promise<Local>;
 	/**
 	 * Asks how a worktree's branch stands upstream, with the pull requests of the other
-	 * `branches` it has been on (FDR-022). Rejects if there is no telling. `fresh`: as of
+	 * `branches` it has been on (FDR-024). Rejects if there is no telling. `fresh`: as of
 	 * now, not from what was learnt a moment ago.
 	 */
 	loadUpstream: (
@@ -200,7 +200,7 @@ export function createStandings(options: {
 				// pushed: the daemon knows what that means for the pull request
 				void lookUpstream(worktreeId, { again: true });
 			else if (String(before.branches) !== String(changes.branches))
-				// another branch it has been on: its pull request is one of the workspace's (FDR-022)
+				// another branch it has been on: archiving warns about its pull request (FDR-024)
 				void lookUpstream(worktreeId, { again: true });
 		} else if (
 			!previous &&

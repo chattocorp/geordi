@@ -123,13 +123,7 @@
 						goal,
 						...(folded.current.includes(goal.id)
 							? []
-							: [
-									...new Set(
-										work.flatMap(({ workspace }) =>
-											workspace && workspace !== goal ? [workspace] : []
-										)
-									)
-								])
+							: work.flatMap(({ workspace }) => (workspace !== goal ? [workspace] : [])))
 					])
 		);
 		const to =

@@ -154,12 +154,6 @@
 		};
 	}
 
-	/** Where a stack's lane is across a row's 24px sign: side by side, centred, 8px apart at most. */
-	function laneX(lane: number, lanes: number) {
-		const step = lanes > 1 ? Math.min(8, 18 / (lanes - 1)) : 0;
-		return 12 - (step * (lanes - 1)) / 2 + step * lane;
-	}
-
 	/** The rows under a goal that show: none while it is folded. */
 	const shownWork = (goal: Item, work: WorkRow<Item>[]) =>
 		folded.current.includes(goal.id) ? [] : work;
@@ -484,7 +478,7 @@
 											></span>
 										{/if}
 									</li>
-									{#each shownWork(goal, work) as row, index (row.key)}
+									{#each shownWork(goal, work) as row, index (row.workspace.id)}
 										{@const last = index === work.length - 1}
 										<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 										<li
@@ -505,9 +499,7 @@
 												endDrag();
 											}}
 											{@attach contextMenu(() =>
-												!row.workspace || beingArchived.has(row.workspace.id)
-													? []
-													: workspaceMenu(row.workspace, [])
+												beingArchived.has(row.workspace.id) ? [] : workspaceMenu(row.workspace, [])
 											)}
 										>
 											{@render workRow(row)}
@@ -556,9 +548,15 @@
 	{#snippet icon()}
 		<RepoIcon id={goal.repoId!} name={repoNames.get(goal.repoId!) ?? ''} small />
 	{/snippet}
+	<!-- one line (FDR-024): with its pull request, it is shown as that pull request -->
+	{@const pull = work.length ? undefined : goal.pull}
+	{#snippet number()}
+		<Badge>#{pull?.number}</Badge>
+	{/snippet}
 	{@render row(goal, {
-		title: goal.title,
+		title: pull?.title ?? goal.title,
 		icon,
+		beforeTitle: pull ? number : undefined,
 		fold: work.length
 			? { count: work.length, folded: isFolded, toggle: () => toggleFolded(goal.id) }
 			: undefined,
@@ -571,27 +569,20 @@
 	})}
 {/snippet}
 
-{#snippet workRow({ workspace, pull, repoId, rail }: WorkRow<Item>)}
-	<!-- what the row is: a pull request or a draft; how it stands is said at its end -->
+{#snippet workRow({ workspace, pull, rail }: WorkRow<Item>)}
+	<!-- a workspace's pull request, or its draft; how it stands is said at its end -->
 	{#snippet railIcon()}
-		<!-- a stack's rail, drawn like a Git graph: a dot for each pull request (filled once it
-		     has merged, faint if it was closed), a line to the one it builds on, and lanes side by
-		     side where a stack forks (FDR-024). The rows' signs are 24px boxes about 5px down
-		     rows 34.6px apart: the lines reach past the row's edges, so that they meet. -->
-		{@const x = (lane: number) => laneX(lane, rail!.lanes)}
+		<!-- a stack's rail: a dot for each pull request (filled once it has merged, faint if it
+		     was closed) and a line to the one it builds on (FDR-024). The rows' signs are 24px
+		     boxes about 5px down rows 34.6px apart: the lines reach past the row's edges, so
+		     that they meet. -->
 		<svg aria-hidden="true" class="size-6 overflow-visible text-muted">
 			<g stroke="currentColor" fill="none">
-				{#each rail!.through as lane (lane)}
-					<line x1={x(lane)} x2={x(lane)} y1="-6" y2="31" />
-				{/each}
-				{#if rail!.up}<line x1={x(rail!.lane)} x2={x(rail!.lane)} y1="-6" y2="8.5" />{/if}
-				{#if rail!.down}<line x1={x(rail!.lane)} x2={x(rail!.lane)} y1="15.5" y2="31" />{/if}
-				{#each rail!.branches as lane (lane)}
-					<path d="M {x(rail!.lane)} 15.5 C {x(rail!.lane)} 24, {x(lane)} 20, {x(lane)} 31" />
-				{/each}
+				{#if rail!.up}<line x1="12" x2="12" y1="-6" y2="8.5" />{/if}
+				{#if rail!.down}<line x1="12" x2="12" y1="15.5" y2="31" />{/if}
 			</g>
 			<circle
-				cx={x(rail!.lane)}
+				cx="12"
 				cy="12"
 				r="3.5"
 				stroke-width="1.5"
@@ -601,41 +592,23 @@
 			/>
 		</svg>
 	{/snippet}
-	{@const icon = pull
-		? rail
-			? railIcon
-			: 'icon-[lucide--git-pull-request]'
-		: 'icon-[lucide--git-branch]'}
 	{#snippet number()}
 		<Badge>#{pull?.number}</Badge>
 	{/snippet}
-	{#if workspace}
-		<!-- worked on: the pull request of the branch a workspace is on, or its draft -->
-		{@render row(workspace, {
-			title: pull?.title ?? workspace.title,
-			icon,
-			beforeTitle: pull ? number : undefined,
-			asking: workspace.outcome === 'asking',
-			working: workspace.working,
-			standing: pull ? pull.standing : workspace.standing,
-			actions: workspace.actions,
-			busy: working(workspace)
-		})}
-	{:else if pull}
-		<!-- no workspace works on it now: its page in the repository -->
-		<WorkspaceRow
-			title={pull.title}
-			href={resolve('/repos/[id]/[kind=thread]/[number]', {
-				id: repoId,
-				kind: 'pulls',
-				number: pull.number
-			})}
-			{icon}
-			beforeTitle={number}
-			current={path === `/repos/${repoId}/pulls/${pull.number}`}
-			standing={pull.standing}
-		/>
-	{/if}
+	{@render row(workspace, {
+		title: pull?.title ?? workspace.title,
+		icon: pull
+			? rail
+				? railIcon
+				: 'icon-[lucide--git-pull-request]'
+			: 'icon-[lucide--git-branch]',
+		beforeTitle: pull ? number : undefined,
+		asking: workspace.outcome === 'asking',
+		working: workspace.working,
+		standing: workspace.standing,
+		actions: workspace.actions,
+		busy: working(workspace)
+	})}
 {/snippet}
 
 {#snippet row(

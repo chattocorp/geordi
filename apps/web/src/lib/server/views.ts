@@ -1,14 +1,9 @@
-import type { PullRequest } from '@geordi/protocol';
-import { actionsFor, pullsOf, pullStanding, PUBLISHING, standingOf } from '@geordi/ui/actions';
+import { actionsFor, PUBLISHING, standingOf } from '@geordi/ui/actions';
 import { error } from '@sveltejs/kit';
 import { safeParse } from 'valibot';
 import { outcome } from '#lib/attention.ts';
 import { effectiveSnooze, withAides } from '#lib/family.ts';
-import { stackedPulls } from '#lib/stack.ts';
-import { builtOn, type Placed } from './ancestry.ts';
 import {
-	ancestry,
-	detachedPulls,
 	hub,
 	jobs,
 	limits,
@@ -22,12 +17,7 @@ import {
 } from './app.ts';
 import { listRequest } from './repository-lists.ts';
 import type { GeordiEvent } from './events/index.ts';
-import {
-	UNTITLED,
-	type TranscriptFollower,
-	type Workspace,
-	type WorkspaceSummary
-} from './workspaces.ts';
+import { UNTITLED, type TranscriptFollower, type Workspace } from './workspaces.ts';
 
 /**
  * What pages show that is live, each as something to read now and again whenever it may
@@ -48,46 +38,6 @@ export type View<T> = {
  * counts as started there. `outcome` is how all of their work came to rest, `null` while
  * any of it goes on (FDR-008).
  */
-type Listed = {
-	id: string;
-	repoId: string;
-	parentId: string | null;
-	pulls: { branch: string; base: string | null; state: string; repoId?: string }[];
-	detached?: { branch: string; base: string | null; state: string; repoId?: string }[];
-};
-
-/**
- * Puts each goal's pull requests back on the merged ones they build on, where the forge moved
- * their base on merging (FDR-024, `builtOn`): what Git doesn't know yet is asked in the
- * background, and the view sent again once it is.
- */
-function placeOnMerged(
-	listed: Listed[],
-	commits: WeakMap<object, Pick<Placed, 'tip' | 'baseSha'>>
-) {
-	const byId = new Map(listed.map((item) => [item.id, item]));
-	const rootOf = (item: Listed): Listed => {
-		const parent = item.parentId === null ? undefined : byId.get(item.parentId);
-		return parent ? rootOf(parent) : item;
-	};
-	const goals = Map.groupBy(listed, rootOf);
-	for (const [goal, members] of goals) {
-		const pulls = [
-			...members.flatMap((member) => member.pulls.map((pull) => ({ pull, repoId: member.repoId }))),
-			...(goal.detached ?? []).map((pull) => ({ pull, repoId: pull.repoId ?? goal.repoId }))
-		];
-		const placed = pulls.map(({ pull, repoId }) => ({ ...pull, repoId, ...commits.get(pull) }));
-		const found = builtOn(placed, (repoId, below, above) =>
-			ancestry().isAncestor(repoId, below, above)
-		);
-		placed.forEach((each, index) => {
-			const base = found.get(each);
-			if (base) pulls[index]!.pull.base = base;
-		});
-	}
-	ancestry().flush();
-}
-
 export const navigation = () => {
 	let changed: (() => void) | undefined;
 	let wakeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -103,12 +53,6 @@ export const navigation = () => {
 			const operations = new Map(
 				Array.from(hub().operations(), ({ worktreeId, action }) => [worktreeId, action])
 			);
-			// the commits of each pull request listed, to find what it builds on (FDR-024)
-			const commits = new WeakMap<object, Pick<Placed, 'tip' | 'baseSha'>>();
-			const withCommits = <T extends object>(listed: T, pull: PullRequest) => {
-				commits.set(listed, { tip: pull.mergedHead ?? pull.headSha, baseSha: pull.baseSha });
-				return listed;
-			};
 			const listed = withAides(all).map(({ workspace, aides }) => {
 				const { id, title, repoId, parentId, status, worktree } = workspace;
 				const sidebarPosition = positions?.get(id);
@@ -117,6 +61,7 @@ export const navigation = () => {
 				const waiting = working && !harnesses && busy.every((w) => w.pendingDelivery);
 				// how its work stands, as far as is known: asked about in the background
 				const known = standings().get(workspace.worktreeId) ?? { changes: null, upstream: null };
+				const { upstream } = known;
 				const activeAction =
 					operations.get(workspace.worktreeId) ??
 					busy.find(
@@ -151,28 +96,20 @@ export const navigation = () => {
 						(action) => !working || !PUBLISHING.includes(action.id)
 					),
 					branch: worktree?.branch ?? null,
-					// so that agent output that names it can link to this workspace (`workspace-links.ts`)
-					pull: known.upstream?.pull
-						? { number: known.upstream.pull.number, url: known.upstream.pull.url }
-						: null,
-					// every pull request of its, for the rows under its goal (FDR-024)
-					pulls: pullsOf(known.upstream).map((pull) =>
-						withCommits(
-							{
-								number: pull.number,
-								title: pull.title,
-								state: pull.state,
-								branch:
-									known.upstream?.others?.find((other) => other.number === pull.number)?.branch ??
-									known.upstream!.branch,
-								base: pull.base,
-								...(pull.mergedAt && { mergedAt: pull.mergedAt }),
-								current: pull.number === known.upstream?.pull?.number,
-								standing: pullStanding(state, pull)
-							},
-							pull
-						)
-					),
+					// its pull request: its row under its goal (FDR-024), and what agent output that
+					// names it links to (`workspace-links.ts`)
+					pull:
+						upstream?.pull && upstream.pull.state !== 'unknown'
+							? {
+									number: upstream.pull.number,
+									url: upstream.pull.url,
+									title: upstream.pull.title,
+									state: upstream.pull.state,
+									branch: upstream.branch,
+									base: upstream.pull.base,
+									...(upstream.pull.mergedAt && { mergedAt: upstream.pull.mergedAt })
+								}
+							: null,
 					// put aside for later, by itself or with what started it
 					...(snoozedUntil !== null && { snoozedUntil }),
 					// kept from archiving until a person unlocks it (FDR-015)
@@ -183,38 +120,6 @@ export const navigation = () => {
 						.reduce((a, b) => (a > b ? a : b))
 				};
 			});
-			// what the goals' archived workspaces left (FDR-024): no workspace works on it now
-			const left: { repoId: string; branch: string }[] = [];
-			const archived = workspaces().archivedBelow(
-				listed.filter((item) => item.parentId === null).map(({ id }) => id)
-			);
-			const goals = listed.map((item) => {
-				if (item.parentId !== null) return item;
-				const detached = (archived.get(item.id) ?? []).flatMap(({ repoId, branch }) => {
-					left.push({ repoId, branch });
-					const pull = detachedPulls().get(repoId, branch);
-					if (!pull || pull.state === 'unknown') return [];
-					return [
-						withCommits(
-							{
-								number: pull.number,
-								title: pull.title,
-								state: pull.state,
-								branch,
-								base: pull.base,
-								...(pull.mergedAt && { mergedAt: pull.mergedAt }),
-								current: false,
-								...(repoId !== item.repoId && { repoId }),
-								standing: pullStanding({ changes: null, upstream: null }, pull)
-							},
-							pull
-						)
-					];
-				});
-				return detached.length ? { ...item, detached } : item;
-			});
-			detachedPulls().want(left);
-			placeOnMerged(goals, commits);
 			// A deadline can change the list without a workspace event.
 			clearTimeout(wakeTimer);
 			if (changed && Number.isFinite(nextWake))
@@ -230,7 +135,7 @@ export const navigation = () => {
 							working: own.filter((workspace) => workspace.working).length
 						};
 					}),
-				workspaces: goals,
+				workspaces: listed,
 				access: workspaces().access.list(),
 				preferences: workspaces().preferences.get(),
 				/**
@@ -245,8 +150,6 @@ export const navigation = () => {
 			changed = notify;
 			const stops = [
 				standings().subscribe(notify),
-				detachedPulls().subscribe(notify),
-				ancestry().subscribe(notify),
 				hub().subscribe(notify),
 				hub().followOperations(notify)
 			];
@@ -282,9 +185,6 @@ export const workspace = (id: string) => {
 	let unwatch: (() => void) | undefined;
 	let ancestors = new Set<string>();
 	let supervisorSources = new Set<string>();
-	/** The workspaces below this one, and the worktrees of those whose pull requests it lists. */
-	let below = new Set<string>();
-	let listedWorktrees = new Set<string>();
 	return {
 		incremental: true,
 		affects(event) {
@@ -316,18 +216,6 @@ export const workspace = (id: string) => {
 				if (parent && (parent === id || transcripts.has(parent))) return true;
 			}
 			if (event.type === 'workspace.titled' && ancestors.has(source)) return true;
-			// a workspace below it, started, archived or renamed: its pull requests are listed here
-			if (event.type === 'workspace.created') {
-				const parent = workspaces().parentOf(source);
-				if (parent && (below.has(parent) || workspaces().worktreeOf(parent) === id)) return true;
-			}
-			if (
-				below.has(source) &&
-				(event.type === 'workspace.archived' ||
-					event.type === 'workspace.restored' ||
-					event.type === 'workspace.titled')
-			)
-				return true;
 			if (
 				source === owner &&
 				(event.type === 'workspace.continued' ||
@@ -380,11 +268,6 @@ export const workspace = (id: string) => {
 					transcripts.delete(other);
 				}
 			}
-			const family = belowOf([id, ...aides.map((aide) => aide.id)], workspace.repoId);
-			// those in a worktree of their own: one sharing another's has its pull request there
-			const listed = family.filter((other) => other.worktreeId === other.id);
-			below = new Set(family.map((other) => other.id));
-			listedWorktrees = new Set(listed.map((other) => other.id));
 			return {
 				...workspace,
 				supervisor: supervisorOf(workspace),
@@ -406,14 +289,6 @@ export const workspace = (id: string) => {
 					title: aide.title === UNTITLED ? 'New conversation' : aide.title
 				})),
 				git: watchers().state(workspace.worktreeId),
-				// the pull requests of the workspaces below it, which it shows with its own (FDR-022)
-				stacked: stackedPulls(
-					listed.map(({ id, title }) => ({
-						id,
-						title,
-						upstream: standings().get(id)?.upstream ?? null
-					}))
-				),
 				startingJobs: jobs().starting(id),
 				terminals: terminals().running(id),
 				// the jobs among them that are over: their terminals are still there to be read
@@ -431,11 +306,7 @@ export const workspace = (id: string) => {
 				if (source === id) changed();
 			});
 			const unsubscribe = terminals().subscribe(changed);
-			const stopStandings = standings().subscribe((worktreeId) => {
-				if (listedWorktrees.has(worktreeId)) changed();
-			});
 			return () => {
-				stopStandings();
 				for (const follower of transcripts.values()) follower.close();
 				transcripts.clear();
 				stopSession();
@@ -542,24 +413,6 @@ const repoList = (key: string) => {
 	} satisfies View<unknown>;
 };
 export type RepositoryListView = ReturnType<ReturnType<typeof repoList>['read']>;
-
-/**
- * The workspaces below some (those they started, and theirs in turn) in one repository, not
- * archived: whose pull requests a workspace lists with its own (FDR-022).
- */
-function belowOf(ids: string[], repoId: string) {
-	const found = new Map<string, WorkspaceSummary>();
-	const visit = (parent: string) => {
-		for (const child of workspaces().children(parent)) {
-			if (child.archivedAt || child.repoId !== repoId || found.has(child.id)) continue;
-			found.set(child.id, child);
-			visit(child.id);
-		}
-	};
-	for (const id of ids) visit(id);
-	for (const id of ids) found.delete(id);
-	return [...found.values()];
-}
 
 /** The views by the names browsers ask for them by. Each takes a key (an ID), or none. */
 export const views = {

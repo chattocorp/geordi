@@ -6,7 +6,7 @@ import { turnStarts } from './turn-starts.ts';
 import { eventDelivery } from './event-delivery.ts';
 import { pruneFileCheckpoints } from './file-index-cache.ts';
 import { createFileSearch } from './file-search.ts';
-import { ancestry, git, originOf } from './git.ts';
+import { git, originOf } from './git.ts';
 import { repoIcon, withIcons } from './icon.ts';
 import { folderIn, openFolder, revealFile, sortPaths } from './folders.ts';
 import { pictureFile, readPicture } from './picture.ts';
@@ -603,10 +603,6 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 			return { url: null, problem: 'The repository checkout is missing' };
 		return originOf(request.repoPath);
 	}
-	if (request.kind === 'ancestry')
-		return hasCheckout(request.repoPath)
-			? ancestry(request.repoPath, request.pairs)
-			: request.pairs.map(() => null);
 	if (request.kind === 'repoIcon') return repoIcon(request.repoPath);
 	if (request.kind === 'branches') return branchesOf(request.repoPath);
 	if (request.kind === 'removeWorktree') {

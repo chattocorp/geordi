@@ -58,7 +58,6 @@
 		working: false,
 		outcome: 'completed',
 		standing: null,
-		pulls: [],
 		actions: [],
 		branch: `geordi/${id}`,
 		pull: null,
@@ -170,41 +169,32 @@
 		title: string,
 		branch: string,
 		base: string,
-		standing: Item['standing'],
-		rest: Partial<Item['pulls'][number]> = {}
-	): Item['pulls'][number] => ({
-		number,
-		title,
-		state: 'open',
-		branch,
-		base,
-		current: true,
-		standing,
-		...rest
-	});
+		rest: Partial<NonNullable<Item['pull']>> = {}
+	): Item['pull'] => ({ number, url: null, title, state: 'open', branch, base, ...rest });
 
 	/**
 	 * A goal (FDR-024): a planner whose agents split a feature into a stack, each pull request
-	 * worked on by its own workspace, one by none any more, and a draft not yet a pull request.
+	 * in a workspace of its own, and a draft not yet a pull request.
 	 */
 	const goals: Navigation = {
 		...nav,
-		repos: [repo('chatto', 'chatto', 5)],
+		repos: [repo('chatto', 'chatto', 6)],
 		workspaces: [
 			workspace('plan', 'Forum rooms', {
 				repoId: 'chatto',
-				pulls: [
-					pullOf('4014', 'Group room views by room format', 'room-views', 'main', merged, {
-						state: 'merged'
-					})
-				],
-				detached: [
-					{
-						...pullOf('4012', 'Thread titles in the protocol', 'thread-titles', 'main', merged),
-						state: 'merged',
-						current: false
-					}
-				]
+				standing: merged,
+				pull: pullOf('4014', 'Group room views by room format', 'room-views', 'main', {
+					state: 'merged'
+				})
+			}),
+			workspace('titles', 'Thread titles', {
+				repoId: 'chatto',
+				parentId: 'plan',
+				delegated: true,
+				standing: merged,
+				pull: pullOf('4012', 'Thread titles in the protocol', 'thread-titles', 'main', {
+					state: 'merged'
+				})
 			}),
 			workspace('backend', 'Forum rooms backend', {
 				repoId: 'chatto',
@@ -213,21 +203,15 @@
 				status: 'running',
 				working: true,
 				outcome: null,
-				pulls: [
-					pullOf(
-						'4016',
-						'Forum room format and thread titles',
-						'forum-backend',
-						'room-views',
-						failing
-					)
-				]
+				standing: failing,
+				pull: pullOf('4016', 'Forum room format and thread titles', 'forum-backend', 'room-views')
 			}),
 			workspace('settings', 'Forum settings', {
 				repoId: 'chatto',
 				parentId: 'plan',
 				delegated: true,
-				pulls: [pullOf('4018', 'Forum settings page', 'forum-settings', 'room-views', ready)]
+				standing: ready,
+				pull: pullOf('4018', 'Forum settings page', 'forum-settings', 'room-views')
 			}),
 			workspace('frontend', 'Forum rooms frontend', {
 				repoId: 'chatto',
@@ -238,13 +222,13 @@
 			workspace('audit', 'Event Log → Audit Log', {
 				repoId: 'chatto',
 				standing: ready,
-				pulls: [pullOf('3990', 'Rename the event log', 'audit-log', 'main', ready)],
+				pull: pullOf('3990', 'Rename the event log', 'audit-log', 'main'),
 				actions: [{ id: 'merge-pull', label: 'Merge PR', icon: 'icon-[lucide--git-merge]' }]
 			})
 		]
 	};
 
-	/** More than fits: a few more workspaces at the top. */ /** More than fits: a few more workspaces at the top. */
+	/** More than fits: a few more workspaces at the top. */
 	const crowded: Navigation = {
 		...nav,
 		workspaces: [
@@ -325,14 +309,15 @@
 	asChild
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		// every piece of work sits directly under its goal, a stack bottom first
+		// every workspace below sits directly under its goal, as its pull request, a stack
+		// bottom first
 		const titles = [
 			'Forum rooms',
 			// merged on its own: first, as it landed
 			'Thread titles in the protocol',
 			'Group room views by room format',
 			'Forum room format and thread titles',
-			// a fork: it builds on the same pull request as the one above
+			// built on the same pull request as the one above: it stands apart
 			'Forum settings page',
 			'Forum rooms frontend'
 		].map((title) => canvas.getByText(title));
@@ -341,13 +326,14 @@
 		const left = (title: HTMLElement) => title.closest('li')!.getBoundingClientRect().left;
 		await expect(left(titles[5])).toBe(left(titles[1]));
 		await expect(left(titles[1])).toBeGreaterThan(left(titles[0]));
-		// one no workspace works on any more opens its page in the repository
+		// every row opens its workspace
 		await expect(
 			canvas.getByRole('link', { name: /Thread titles in the protocol/ })
-		).toHaveAttribute('href', expect.stringMatching(/\/repos\/chatto\/pulls\/4012$/));
+		).toHaveAttribute('href', expect.stringMatching(/\/workspaces\/titles$/));
 		await expect(canvas.getByText('2 of 4 merged')).toBeInTheDocument();
-		// a goal with nothing but its own pull request stays one line
-		await expect(canvas.queryByText('Rename the event log')).toBeNull();
+		// a goal with nothing below it is one line: its pull request, where it has one
+		await expect(canvas.getByText('Rename the event log')).toBeVisible();
+		await expect(canvas.queryByText('Event Log → Audit Log')).toBeNull();
 	}}
 >
 	{@render frame(goals, '/workspaces/backend')}

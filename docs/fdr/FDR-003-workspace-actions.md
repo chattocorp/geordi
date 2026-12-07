@@ -34,8 +34,7 @@ The top bar of a workspace shows what could or should happen next: publish the w
 - A clean workspace with no pull request offers a gray **Archive** button.
 - Archive checks the workspace and its descendants. It opens a dialog only for active agents or unfinished Git work (FDR-001). It is also always available as a quiet button, not only when it is the obvious next step.
 - Nothing is offered while Geordi doesn't know the workspace's changes (no daemon connected).
-- A workspace whose agent opened several pull requests, from several branches, stands as how many of them have merged ("2 of 4 merged", FDR-022), and as **Merged** only once all have. The actions follow the pull request of the branch its worktree is on now; what goes wrong there (failing checks, conflicts) is still said first.
-- Archive also names each pull request still open on the other branches the workspace's worktree has been on (FDR-022).
+- Archive also names each pull request still open on other branches the workspace's worktree has been on, and isn't put forward while one is (FDR-024).
 - A workspace whose own commits are all in the branch it started from, with no pull request to say so (an agent's work, merged by the agent that started it), stands as merged, and can be archived.
 - The sidebar uses one activity icon per workspace. Actions in progress use the same spinning arrows as the ribbon. The tooltip and accessible label name the action. The arrows stay visible when you move the pointer away and stay still with reduced motion. The Braille spinner takes priority over action icons whenever the agent is working, including during Sync. Background jobs can keep running after the turn ends, so their status appears in the workspace terminal tabs.
 - Every action has a status beside it. A pushed branch awaiting a pull request shows **Branch pushed** beside **Create PR**. When **Sync** is the only action and no pull request is known, the status is **Behind base branch**.

@@ -397,7 +397,7 @@ async function incoming(worktree: Worktree, origin: Origin): Promise<Changes['in
 const MAX_BRANCHES = 20;
 
 /**
- * The other branches a worktree has been on (FDR-022), the most recent first, by the name
+ * The other branches a worktree has been on (FDR-024), the most recent first, by the name
  * they go by upstream: where its agent may have opened pull requests before moving on.
  * Read from the worktree's HEAD reflog, which Git keeps in the repository's own .git
  * (`worktrees/<name>/HEAD`), through `gitIn`. A branch renamed counts by its new name. Not

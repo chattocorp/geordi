@@ -17,11 +17,11 @@ The person reads what an agent changed and answers it the way people answer each
 
 ### Comments
 
-- Review tools work in Workspace changes and in a selected pull request (FDR-022). You can comment on any lines shown in the pull request's diff without switching branches.
+- Review tools work in Workspace changes and in the workspace's pull request (FDR-024). You can comment on any lines shown in the pull request's diff without switching branches.
 - In a diff (a file's tab, or the combined diff in Changes), hovering a line shows a small button in the gutter. Clicking it, or selecting a range of lines, opens a comment box under the last line of the range.
 - Comments can go on added, removed and unchanged lines. A range can include both old and new lines.
 - Cmd/Ctrl+Enter adds the comment and Escape discards it. Added comments show under their lines as quiet cards. Each card can be edited or removed.
-- Added comments are a draft. They appear in the composer as one attachment, "3 comments", next to any images. The list identifies each comment's pull request. Selecting a comment opens its file's diff with the comment in view, even after you switch to another pull request.
+- Added comments are a draft. They appear in the composer as one attachment, "3 comments", next to any images. The list identifies each comment's pull request. Selecting a comment opens its file's diff with the comment in view, even after you switch between Workspace changes and the pull request.
 - The draft goes out with the next message the person sends, through the composer as usual: before the agent's turn, steering a working agent, or queued (FDR-001). The message can also consist of the comments alone.
 - The agent receives each comment as Markdown with the file and line range, the quoted lines, and the comment. Comments on pull requests also include the pull request number and source branch when available.
 - Once sent, the cards disappear from the diff. The comments now live in the conversation.
@@ -83,7 +83,7 @@ The person reads what an agent changed and answers it the way people answer each
 ## Related
 
 - **ADRs:** ADR-001 (event sourcing), ADR-005 (design system), ADR-010 (turns, steering)
-- **FDRs:** FDR-001 (workspaces: the composer, steering and queueing), FDR-003 (workspace actions), FDR-022 (workspace pull requests)
+- **FDRs:** FDR-001 (workspaces: the composer, steering and queueing), FDR-003 (workspace actions), FDR-024 (goals with pull requests)
 
 ## Open questions
 
