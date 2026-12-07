@@ -26,29 +26,30 @@ describe('instructionsFor', () => {
 
 	it('keeps code reviews, including delegated reviews, in the worktree under review', () => {
 		const text = instructionsFor(own);
-		expect(text).toContain('Always use the existing worktree, even when all changes are committed');
-		expect(text).toContain('a conversation tab inside the workspace under review');
+		expect(text).toContain('in its own worktree, even when everything is committed');
+		expect(text).toContain('start the reviewer there');
 		expect(text).toContain('`start_agent` with `worktree: "shared"`');
-		expect(text).toContain('pass the workspace ID as `workspace`');
+		expect(text).toContain('`workspace` set to the ID of one you supervise');
 		expect(instructionsFor({ ...own, mayDelegate: false })).toContain(
-			'Review a workspace’s code in that workspace’s Git worktree'
+			'Review a workspace’s code in its own worktree'
 		);
 	});
 
 	it('requires a Geordi subworkspace for a pull request in another known repository', () => {
 		const text = instructionsFor(own);
-		expect(text).toContain('look it up with `list_repositories`');
-		expect(text).toContain('must use a Geordi subworkspace in that repository from the start');
-		expect(text).toContain('`start_agent`, passing the target repository ID as `repository`');
-		expect(text).toContain('setting `worktree` to `own`');
-		expect(text).toContain('open the pull request from its workspace branch');
-		expect(text).toContain('Link to the subworkspace in your reply');
+		expect(text).toContain('listed by `list_repositories`');
+		expect(text).toContain(
+			'must be made from a Geordi subworkspace in that repository, from the start'
+		);
+		expect(text).toContain('`start_agent`, `repository` set to its ID');
+		expect(text).toContain('`worktree` set to `own`');
+		expect(text).toContain('link to it in your reply');
 	});
 
 	it('routes a blocked cross-repository handoff to the supervisor or the person', () => {
 		const blocked = { ...own, mayDelegate: false };
 		expect(instructionsFor(blocked)).toContain(
-			'ask the person you work for to arrange a workspace in the target repository'
+			'ask the person you work for to arrange a workspace in the target repository first'
 		);
 		expect(instructionsFor({ ...blocked, parent: { title: 'x' } })).toContain(
 			'ask your supervisor to arrange a workspace in the target repository'
@@ -84,7 +85,7 @@ describe('instructionsFor', () => {
 		expect(instructionsFor(own)).toContain('use your blocking question tool and wait');
 		// whoever starts agents learns to answer them, and to keep their reports in their place
 		expect(instructionsFor(own)).toContain('use forward_question');
-		expect(instructionsFor(own)).toContain('The conversation with the person comes first');
+		expect(instructionsFor(own)).toContain('The person comes first');
 	});
 
 	it('says so when the directory is shared, and when there is no delegating', () => {
