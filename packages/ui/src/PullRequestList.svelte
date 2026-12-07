@@ -1,8 +1,14 @@
 <script module lang="ts">
 	import type { PullRequest } from '@geordi/protocol';
 
-	/** A pull request of a workspace's, with the branch it is from (FDR-022). */
-	export type BranchPull = PullRequest & { branch: string };
+	/**
+	 * A pull request of a workspace's, with the branch it is from (FDR-022), and the workspace
+	 * below it that has it, where it is not its own.
+	 */
+	export type BranchPull = PullRequest & {
+		branch: string;
+		workspace?: { id: string; title: string };
+	};
 
 	/** How one pull request stands, as one sign: what the sidebar would say of it alone. */
 	function signOf({ state, draft, checks }: PullRequest) {

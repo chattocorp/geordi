@@ -3,6 +3,7 @@ import { error } from '@sveltejs/kit';
 import { safeParse } from 'valibot';
 import { outcome } from '#lib/attention.ts';
 import { effectiveSnooze, withAides } from '#lib/family.ts';
+import { stackedPulls } from '#lib/stack.ts';
 import {
 	hub,
 	jobs,
@@ -17,7 +18,12 @@ import {
 } from './app.ts';
 import { listRequest } from './repository-lists.ts';
 import type { GeordiEvent } from './events/index.ts';
-import { UNTITLED, type TranscriptFollower, type Workspace } from './workspaces.ts';
+import {
+	UNTITLED,
+	type TranscriptFollower,
+	type Workspace,
+	type WorkspaceSummary
+} from './workspaces.ts';
 
 /**
  * What pages show that is live, each as something to read now and again whenever it may
@@ -174,6 +180,9 @@ export const workspace = (id: string) => {
 	let unwatch: (() => void) | undefined;
 	let ancestors = new Set<string>();
 	let supervisorSources = new Set<string>();
+	/** The workspaces below this one, and the worktrees of those whose pull requests it lists. */
+	let below = new Set<string>();
+	let listedWorktrees = new Set<string>();
 	return {
 		incremental: true,
 		affects(event) {
@@ -205,6 +214,18 @@ export const workspace = (id: string) => {
 				if (parent && (parent === id || transcripts.has(parent))) return true;
 			}
 			if (event.type === 'workspace.titled' && ancestors.has(source)) return true;
+			// a workspace below it, started, archived or renamed: its pull requests are listed here
+			if (event.type === 'workspace.created') {
+				const parent = workspaces().parentOf(source);
+				if (parent && (below.has(parent) || workspaces().worktreeOf(parent) === id)) return true;
+			}
+			if (
+				below.has(source) &&
+				(event.type === 'workspace.archived' ||
+					event.type === 'workspace.restored' ||
+					event.type === 'workspace.titled')
+			)
+				return true;
 			if (
 				source === owner &&
 				(event.type === 'workspace.continued' ||
@@ -257,6 +278,11 @@ export const workspace = (id: string) => {
 					transcripts.delete(other);
 				}
 			}
+			const family = belowOf([id, ...aides.map((aide) => aide.id)], workspace.repoId);
+			// those in a worktree of their own: one sharing another's has its pull request there
+			const listed = family.filter((other) => other.worktreeId === other.id);
+			below = new Set(family.map((other) => other.id));
+			listedWorktrees = new Set(listed.map((other) => other.id));
 			return {
 				...workspace,
 				supervisor: supervisorOf(workspace),
@@ -278,6 +304,14 @@ export const workspace = (id: string) => {
 					title: aide.title === UNTITLED ? 'New conversation' : aide.title
 				})),
 				git: watchers().state(workspace.worktreeId),
+				// the pull requests of the workspaces below it, which it shows with its own (FDR-022)
+				stacked: stackedPulls(
+					listed.map(({ id, title }) => ({
+						id,
+						title,
+						upstream: standings().get(id)?.upstream ?? null
+					}))
+				),
 				startingJobs: jobs().starting(id),
 				terminals: terminals().running(id),
 				// the jobs among them that are over: their terminals are still there to be read
@@ -295,7 +329,11 @@ export const workspace = (id: string) => {
 				if (source === id) changed();
 			});
 			const unsubscribe = terminals().subscribe(changed);
+			const stopStandings = standings().subscribe((worktreeId) => {
+				if (listedWorktrees.has(worktreeId)) changed();
+			});
 			return () => {
+				stopStandings();
 				for (const follower of transcripts.values()) follower.close();
 				transcripts.clear();
 				stopSession();
@@ -402,6 +440,24 @@ const repoList = (key: string) => {
 	} satisfies View<unknown>;
 };
 export type RepositoryListView = ReturnType<ReturnType<typeof repoList>['read']>;
+
+/**
+ * The workspaces below some (those they started, and theirs in turn) in one repository, not
+ * archived: whose pull requests a workspace lists with its own (FDR-022).
+ */
+function belowOf(ids: string[], repoId: string) {
+	const found = new Map<string, WorkspaceSummary>();
+	const visit = (parent: string) => {
+		for (const child of workspaces().children(parent)) {
+			if (child.archivedAt || child.repoId !== repoId || found.has(child.id)) continue;
+			found.set(child.id, child);
+			visit(child.id);
+		}
+	};
+	for (const id of ids) visit(id);
+	for (const id of ids) found.delete(id);
+	return [...found.values()];
+}
 
 /** The views by the names browsers ask for them by. Each takes a key (an ID), or none. */
 export const views = {
