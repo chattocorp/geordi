@@ -160,15 +160,18 @@
 		if (!git?.checking) lastChecked = git;
 	});
 	const checked = $derived(git?.checking ? lastChecked : git);
-	// Every pull request of the workspace (FDR-022): its branch's, and those of the other
-	// branches its worktree has been on, the newest first. One of them is shown at a time.
+	// Every pull request of the workspace (FDR-022): its branch's, those of the other
+	// branches its worktree has been on, and those of the workspaces below it, the newest
+	// first. One of them is shown at a time.
 	const pulls = $derived.by((): BranchPull[] => {
 		const upstream = checked?.upstream;
-		if (!upstream) return [];
-		const own = upstream.pull && { ...upstream.pull, branch: upstream.branch };
-		return pullsOf(upstream).map((pull) =>
-			own && pull.number === own.number ? own : (pull as BranchPull)
-		);
+		const own = upstream?.pull && { ...upstream.pull, branch: upstream.branch };
+		return [
+			...pullsOf(upstream ?? null).map((pull) =>
+				own && pull.number === own.number ? own : (pull as BranchPull)
+			),
+			...workspace.stacked
+		].sort((a, b) => Number(b.number) - Number(a.number) || b.number.localeCompare(a.number));
 	});
 	const pull = $derived(checked?.upstream?.pull);
 	let pickedPull = $state<string | null>(null);
@@ -1507,6 +1510,15 @@
 		<PullRequestPane pull={shownPull}>
 			{#snippet description(text: string)}<Markdown {text} />{/snippet}
 			{#snippet actions()}
+				{#if shownPull.workspace}
+					<Button
+						variant="ghost"
+						icon="icon-[lucide--square-arrow-out-up-right]"
+						href={resolve('/workspaces/[id]', { id: shownPull.workspace.id })}
+					>
+						Open workspace
+					</Button>
+				{/if}
 				<Button
 					variant="ghost"
 					icon="icon-[lucide--file-diff]"
