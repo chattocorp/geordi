@@ -15,6 +15,8 @@
 		parentHref,
 		icon,
 		beforeTitle,
+		below,
+		belowIcon,
 		size = 'base',
 		current = false,
 		leaving = false,
@@ -40,6 +42,13 @@
 		/** What it is, where it is not a branch: an Iconify class, or a picture (its repository's). */
 		icon?: string | Snippet;
 		beforeTitle?: Snippet;
+		/**
+		 * A second line under the title (its pull request, in the sidebar). It reaches to the
+		 * row's end, under the standing.
+		 */
+		below?: Snippet;
+		/** The second line's sign, under the row's own: an Iconify class. */
+		belowIcon?: string;
 		size?: 'sm' | 'base';
 		current?: boolean;
 		leaving?: boolean;
@@ -135,6 +144,8 @@
 			{current}
 			icon={parentHref && !fold && !waiting ? undefined : statusIcon}
 			{beforeTitle}
+			{below}
+			{belowIcon}
 			hint={parentTitle ? `Reports to "${parentTitle}"` : undefined}
 			fold={leaving ? undefined : fold}
 			{wrap}

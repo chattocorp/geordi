@@ -309,31 +309,31 @@
 	asChild
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		// every workspace below sits directly under its goal, as its pull request, a stack
-		// bottom first
+		// every workspace sits directly under its goal, its pull request on a line under its
+		// title: the goal's own on its row, then a stack bottom first
 		const titles = [
 			'Forum rooms',
-			// merged on its own: first, as it landed
-			'Thread titles in the protocol',
 			'Group room views by room format',
-			'Forum room format and thread titles',
+			// merged on its own: first, as it landed
+			'Thread titles',
+			'Forum rooms backend',
 			// built on the same pull request as the one above: it stands apart
-			'Forum settings page',
+			'Forum settings',
 			'Forum rooms frontend'
 		].map((title) => canvas.getByText(title));
 		for (const [above, below] of titles.slice(1).map((title, index) => [titles[index], title]))
 			await expect(above.compareDocumentPosition(below)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 		const left = (title: HTMLElement) => title.closest('li')!.getBoundingClientRect().left;
-		await expect(left(titles[5])).toBe(left(titles[1]));
-		await expect(left(titles[1])).toBeGreaterThan(left(titles[0]));
-		// every row opens its workspace
+		await expect(left(titles[5])).toBe(left(titles[2]));
+		await expect(left(titles[2])).toBeGreaterThan(left(titles[0]));
+		// its pull request's title and number are part of the row, which opens its workspace
 		await expect(
-			canvas.getByRole('link', { name: /Thread titles in the protocol/ })
+			canvas.getByRole('link', { name: /Thread titles in the protocol.*#4012/ })
 		).toHaveAttribute('href', expect.stringMatching(/\/workspaces\/titles$/));
 		await expect(canvas.getByText('2 of 4 merged')).toBeInTheDocument();
-		// a goal with nothing below it is one line: its pull request, where it has one
+		// a goal with nothing below it is one row, with its pull request under its title
+		await expect(canvas.getByText('Event Log → Audit Log')).toBeVisible();
 		await expect(canvas.getByText('Rename the event log')).toBeVisible();
-		await expect(canvas.queryByText('Event Log → Audit Log')).toBeNull();
 	}}
 >
 	{@render frame(goals, '/workspaces/backend')}
@@ -630,8 +630,8 @@
 		await expect(row.previousElementSibling).toHaveTextContent(
 			'Guard shared worktrees from update and continue'
 		);
-		// a draft: work on a branch, with no pull request yet (FDR-024)
-		await expect(row.querySelector('.icon-\\[lucide--git-branch\\]')).not.toBeNull();
+		// the picture of the repository its worktree is in, not its parent's
+		await expect(row.querySelector('img[src$="/repos/sample/icon"]')).not.toBeNull();
 		await expect(within(row).queryByRole('img', { name: 'Delegated workspace' })).toBeNull();
 	}}
 >
