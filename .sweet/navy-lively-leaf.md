@@ -2,4 +2,4 @@
 type: polish
 ---
 
-The sidebar shows each workspace by its title, with its pull request on a quieter second line and its number at the row's end. Every workspace shows the icon of the repository it works in.
+The sidebar shows a workspace's pull request as its number, beside how the workspace stands; click it to open the workspace at its pull request. Every workspace shows the icon of the repository it works in.

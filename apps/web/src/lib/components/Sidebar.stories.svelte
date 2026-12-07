@@ -309,11 +309,10 @@
 	asChild
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		// every workspace sits directly under its goal, its pull request on a line under its
-		// title: the goal's own on its row, then a stack bottom first
+		// every workspace sits directly under its goal: the goal's own pull request on its row,
+		// then a stack bottom first
 		const titles = [
 			'Forum rooms',
-			'Group room views by room format',
 			// merged on its own: first, as it landed
 			'Thread titles',
 			'Forum rooms backend',
@@ -324,16 +323,21 @@
 		for (const [above, below] of titles.slice(1).map((title, index) => [titles[index], title]))
 			await expect(above.compareDocumentPosition(below)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 		const left = (title: HTMLElement) => title.closest('li')!.getBoundingClientRect().left;
-		await expect(left(titles[5])).toBe(left(titles[2]));
-		await expect(left(titles[2])).toBeGreaterThan(left(titles[0]));
-		// its pull request's title and number are part of the row, which opens its workspace
-		await expect(
-			canvas.getByRole('link', { name: /Thread titles in the protocol.*#4012/ })
-		).toHaveAttribute('href', expect.stringMatching(/\/workspaces\/titles$/));
+		await expect(left(titles[4])).toBe(left(titles[1]));
+		await expect(left(titles[1])).toBeGreaterThan(left(titles[0]));
+		// its pull request's number is a pill on its row
+		await expect(titles[1].closest('li')).toContainElement(canvas.getByText('#4012'));
+		// which opens its workspace at the pull request
+		await expect(canvas.getByRole('link', { name: '#4012' })).toHaveAttribute(
+			'href',
+			expect.stringMatching(/\/workspaces\/titles\?tab=pr$/)
+		);
+		await expect(canvas.getByText('#4014')).toBeVisible();
 		await expect(canvas.getByText('2 of 4 merged')).toBeInTheDocument();
-		// a goal with nothing below it is one row, with its pull request under its title
+		// a goal with nothing below it is one row, with its pull request's number on it
 		await expect(canvas.getByText('Event Log → Audit Log')).toBeVisible();
-		await expect(canvas.getByText('Rename the event log')).toBeVisible();
+		await expect(canvas.getByText('#3990')).toBeVisible();
+		await expect(canvas.queryByText('Rename the event log')).toBeNull();
 	}}
 >
 	{@render frame(goals, '/workspaces/backend')}

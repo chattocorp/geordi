@@ -16,8 +16,6 @@
 		title,
 		icon,
 		beforeTitle,
-		below,
-		belowIcon,
 		picture,
 		href,
 		current = false,
@@ -31,10 +29,6 @@
 		icon?: Snippet;
 		/** What appears between the sign and title. */
 		beforeTitle?: Snippet;
-		/** A second line under the title, lined up with it (a workspace's pull request, say). */
-		below?: Snippet;
-		/** The second line's sign, under the row's own: an Iconify class. */
-		belowIcon?: string;
 		/** A picture to show as its sign, where it has no `icon`: where it can't be shown, none. */
 		picture?: string;
 		href?: string;
@@ -53,8 +47,7 @@
 	const heading = $derived(!!fold && !href);
 	const labelClass = $derived([
 		'flex min-w-0 flex-1 gap-1 px-1',
-		below && 'py-0.5',
-		wrap || below ? 'items-start' : 'items-center',
+		wrap ? 'items-start' : 'items-center',
 		heading && 'text-muted hover:text-ink',
 		extraClass
 	]);
@@ -70,63 +63,42 @@
 </script>
 
 {#snippet label()}
-	{#snippet sign()}
-		{#if icon || picture || fold}
-			<span class={['sign grid size-6 shrink-0 place-items-center', !heading && 'text-muted']}>
-				{#if signed}
-					<span class={['col-start-1 row-start-1 grid place-items-center', fold && 'fold-icon']}>
-						{#if icon}{@render icon()}{:else if picture}<PictureIcon
-								src={picture}
-								bind:failed={pictureFailed}
-							/>{/if}
-					</span>
-				{/if}
-				{#if fold}
-					<span
-						aria-hidden="true"
-						class={[
-							'pointer-events-none col-start-1 row-start-1 icon-[lucide--chevron-right] size-4 transition-transform motion-reduce:transition-none',
-							!fold.folded && 'rotate-90',
-							signed && 'fold-chevron'
-						]}
-					></span>
-				{/if}
-			</span>
-		{/if}
-	{/snippet}
-	{#snippet titled()}
-		{@render beforeTitle?.()}
-		<span class={['min-w-0', wrap ? 'break-words' : 'truncate']}>{title}</span>
-		{#if fold?.folded}
-			<span
-				aria-hidden="true"
-				class={[
-					'shrink-0 pl-1 tabular-nums',
-					fold.unread ? 'font-semibold text-ink' : 'font-normal text-faint'
-				]}
-			>
-				{fold.count}
-			</span>
-		{/if}
-		{@render children?.()}
-	{/snippet}
-	{#if below}
-		<!-- two lines, each with its sign: the title, and under it the second line, which
-		     reaches under what is beside the label too (a row's standing), to the row's end -->
-		<span class="flex min-w-0 flex-1 flex-col">
-			<span class="flex min-w-0 items-center gap-1">{@render sign()}{@render titled()}</span>
-			<span class="-mr-8 flex min-w-0 items-center gap-1">
-				{#if belowIcon}
-					<span class="grid size-6 shrink-0 place-items-center text-faint" aria-hidden="true">
-						<span class={[belowIcon, 'size-4']}></span>
-					</span>
-				{/if}
-				{@render below()}
-			</span>
+	{#if icon || picture || fold}
+		<span class={['sign grid size-6 shrink-0 place-items-center', !heading && 'text-muted']}>
+			{#if signed}
+				<span class={['col-start-1 row-start-1 grid place-items-center', fold && 'fold-icon']}>
+					{#if icon}{@render icon()}{:else if picture}<PictureIcon
+							src={picture}
+							bind:failed={pictureFailed}
+						/>{/if}
+				</span>
+			{/if}
+			{#if fold}
+				<span
+					aria-hidden="true"
+					class={[
+						'pointer-events-none col-start-1 row-start-1 icon-[lucide--chevron-right] size-4 transition-transform motion-reduce:transition-none',
+						!fold.folded && 'rotate-90',
+						signed && 'fold-chevron'
+					]}
+				></span>
+			{/if}
 		</span>
-	{:else}
-		{@render sign()}{@render titled()}
 	{/if}
+	{@render beforeTitle?.()}
+	<span class={['min-w-0', wrap ? 'break-words' : 'truncate']}>{title}</span>
+	{#if fold?.folded}
+		<span
+			aria-hidden="true"
+			class={[
+				'shrink-0 pl-1 tabular-nums',
+				fold.unread ? 'font-semibold text-ink' : 'font-normal text-faint'
+			]}
+		>
+			{fold.count}
+		</span>
+	{/if}
+	{@render children?.()}
 {/snippet}
 
 {#if href}

@@ -568,7 +568,7 @@
 {/snippet}
 
 {#snippet workRow({ workspace, pull }: WorkRow<Item>)}
-	<!-- a workspace, with its pull request on a line of its own; how it stands is said at its end -->
+	<!-- a workspace, with its pull request's number and how it stands at its end -->
 	{#snippet icon()}
 		<!-- the repository its worktree is in -->
 		<RepoIcon id={workspace.repoId!} name={repoNames.get(workspace.repoId!) ?? ''} small />
@@ -599,10 +599,14 @@
 		busy: boolean;
 	}
 )}
-	{#snippet pullLine()}
-		<!-- its pull request, under its title, quieter; its number at the row's end -->
-		<span class="min-w-0 flex-1 truncate text-sm text-muted">{shown.pull?.title}</span>
-		<Badge>#{shown.pull?.number}</Badge>
+	{#snippet pullNumber()}
+		<!-- its pull request, by number, before how it stands: opens the workspace at it -->
+		<Badge
+			href={`${resolve('/workspaces/[id]', { id: workspace.id })}?tab=pr`}
+			title="Show the pull request"
+		>
+			#{shown.pull?.number}
+		</Badge>
 	{/snippet}
 	{@const current = path === `/workspaces/${workspace.id}`}
 	{@const leaving = beingArchived.has(workspace.id)}
@@ -612,7 +616,10 @@
 		onclickcapture={(event) => {
 			// Shift-click snoozes the workspace. Its other controls keep their normal action.
 			if (!event.shiftKey || leaving) return;
-			if (event.target instanceof Element && event.target.closest('button, [data-row-actions] a'))
+			if (
+				event.target instanceof Element &&
+				event.target.closest('button, [data-row-actions] a, [data-row-extra] a')
+			)
 				return;
 			event.preventDefault();
 			event.stopPropagation();
@@ -620,7 +627,10 @@
 		}}
 		ondblclick={(event) => {
 			// not on what the row has to click besides its link
-			if (event.target instanceof Element && event.target.closest('button, [data-row-actions] a'))
+			if (
+				event.target instanceof Element &&
+				event.target.closest('button, [data-row-actions] a, [data-row-extra] a')
+			)
 				return;
 			foreground.ask(workspace.id);
 		}}
@@ -629,8 +639,7 @@
 			title={shown.title}
 			href={resolve('/workspaces/[id]', { id: workspace.id })}
 			icon={shown.icon}
-			below={shown.pull && pullLine}
-			belowIcon={shown.pull && 'icon-[lucide--git-pull-request]'}
+			beforeStanding={shown.pull && pullNumber}
 			{current}
 			{leaving}
 			unread={unread.has(workspace.id)}
