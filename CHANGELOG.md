@@ -2,14 +2,9 @@
 
 ## 0.9.0-alpha.2
 
-### Highlights
-
-- Organise your workspaces as an outline, and hand work to another lead by dragging it there. ([#545](https://github.com/chattocorp/geordi/pull/545))
-
 ### Features
 
 - You can expand unchanged lines in a turn review when the full context fits in the saved diff. ([#538](https://github.com/chattocorp/geordi/pull/538))
-- You can now arrange your workspaces as an outline: drag one onto another to nest it there, whatever repository it is in. The workspace you put it under becomes the one it reports to, and grouped by repository, each tree stays together under its top workspace’s repository. Archiving a workspace archives everything under it. ([#545](https://github.com/chattocorp/geordi/pull/545))
 - A Braille cursor follows the last line of your agent’s reply while it works and disappears when the turn ends. ([#552](https://github.com/chattocorp/geordi/pull/552))
 
 ### Fixes
@@ -29,13 +24,10 @@
 
 ### Smaller changes
 
-- Tool call icons in collapsed groups have a slightly thicker outline. ([#551](https://github.com/chattocorp/geordi/pull/551))
 - Hover over a tool icon to highlight just that invocation. ([#556](https://github.com/chattocorp/geordi/pull/556))
 - The activity dots have more space after the last tool icon in your conversation. ([#554](https://github.com/chattocorp/geordi/pull/554))
 - The copy button now sits beside the last words of a mid-turn message. ([#550](https://github.com/chattocorp/geordi/pull/550))
 - Collapsed tool groups show one outlined square icon per call, in order. New icons fade in, and a moving border marks running calls. Failed calls appear in red. Click anywhere on the row to see the command, even while it runs. ([#542](https://github.com/chattocorp/geordi/pull/542))
-- Tool icons overlap slightly in a collapsed row so you can see more calls at a glance. ([#548](https://github.com/chattocorp/geordi/pull/548))
-- The sidebar no longer shows the next version on every workspace row. You still find it in the workspace’s Changeset tab. ([#543](https://github.com/chattocorp/geordi/pull/543))
 - The startup animation is livelier: a silver sheen sweeps across the mark as it fades in, and its slats glow gold one after the other while Geordi starts. ([#547](https://github.com/chattocorp/geordi/pull/547))
 - Cards and workspace panes now catch the light along their upper-left edges, with a softer highlight on sidebars. ([#536](https://github.com/chattocorp/geordi/pull/536))
 - When a finished turn has one group of tool calls to inspect, click the icons to see the calls directly. The expanded list marks running calls with the same moving border as the collapsed icons. The list opens in place, with its collapse control inside. ([#546](https://github.com/chattocorp/geordi/pull/546))
@@ -58,7 +50,6 @@
 
 - The left sidebar button stays in place when you show or hide the sidebar. ([#534](https://github.com/chattocorp/geordi/pull/534))
 - Cards and workspace panes are easier to tell apart in dark mode. ([#531](https://github.com/chattocorp/geordi/pull/531))
-- Your sidebar shows just the version for single-package repositories. Multi-package repositories keep their package labels. ([#529](https://github.com/chattocorp/geordi/pull/529))
 - Background tasks no longer show a dot grid beside workspace names in your sidebar. ([#530](https://github.com/chattocorp/geordi/pull/530))
 - Both sidebars now slide smoothly when you open or close them. If you prefer reduced motion, they switch immediately. ([#532](https://github.com/chattocorp/geordi/pull/532))
 - Messages from other agents now sit on calm cards beside the conversation, in line with the rest of the interface. ([#524](https://github.com/chattocorp/geordi/pull/524))
@@ -69,7 +60,6 @@
 
 ### Features
 
-- As soon as your workspace adds a change note with a known version bump, the sidebar shows the next version of the affected package. The version pills match the merge button’s height. Each pill emphasizes the version and shows the package name in muted text when available. Select a version to open the workspace’s Changeset tab. ([#514](https://github.com/chattocorp/geordi/pull/514))
 - Your agents now receive messages and child results during their current turn. They can still queue follow-up work for the next turn. ([#521](https://github.com/chattocorp/geordi/pull/521))
 - Name the parts of your repository in `.geordi.yml` under `sections` (a path and a title for each), and the Changes tab groups larger changes into sections you can fold. Each section shows its favicon or logo: put a `.geordi.svg` or `.geordi.png` in its directory to give it one of your own, or name any picture with `icon`. Folded, a section says how many files it holds and how many lines changed in them, and it stays folded. ([#507](https://github.com/chattocorp/geordi/pull/507))
 - You can opt in to alpha releases of the macOS app in Settings → About. ([#518](https://github.com/chattocorp/geordi/pull/518))
@@ -87,7 +77,6 @@
 - When you point at a task, its dependencies highlight individually in open groups. Folded groups highlight their header. ([#508](https://github.com/chattocorp/geordi/pull/508))
 - Messages from other agents now appear in a compact group of left-aligned tinted bubbles. Consecutive messages from the same child share one collapsed row so you can read the parent’s summary first. Select the row to read the exchange in order or open the child workspace. ([#521](https://github.com/chattocorp/geordi/pull/521))
 - Groups in Changes and Tasks now use the same spacing as repositories in your sidebar. ([#519](https://github.com/chattocorp/geordi/pull/519))
-- The Geordi mark fades in gently when you open the desktop app, with a softer pulse. ([#509](https://github.com/chattocorp/geordi/pull/509))
 - See how long each pull request check took in the Checks list. ([#516](https://github.com/chattocorp/geordi/pull/516))
 - Sending an empty reply now does nothing. ([#513](https://github.com/chattocorp/geordi/pull/513))
 - Foldable groups look and work the same everywhere: repositories in the sidebar, groups in the Tasks tab and sections in the Changes tab. Folded, each says how many items it holds, and the files in the Changes tab now look like the rest of your lists. ([#507](https://github.com/chattocorp/geordi/pull/507))
