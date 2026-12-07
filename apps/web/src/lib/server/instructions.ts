@@ -23,11 +23,7 @@ export function instructionsFor(workspace: {
 		workspace.sharesWorktree
 			? 'Your working directory is the Git worktree of another workspace, which you work alongside: its agent sees and changes the same files as you.'
 			: 'Your working directory is a Git worktree made for this workspace, on a branch of its own. Its name says nothing (`geordi/` and an ID): before you push, rename it with `git branch -m` in the repository’s branch style (`geordi/fix-login-redirect` where it has none), then `git push -u origin HEAD`.',
-		workspace.sharesWorktree
-			? ''
-			: workspace.mayDelegate
-				? ONE_BRANCH + ' ' + STACKING
-				: ONE_BRANCH,
+		workspace.sharesWorktree ? '' : ONE_BRANCH,
 
 		'Review a workspace’s code in its own worktree, even when everything is committed.' +
 			(workspace.mayDelegate
@@ -72,9 +68,7 @@ export function instructionsFor(workspace: {
 
 /** A workspace has a branch of its own; Geordi follows its agent onto others (FDR-022). */
 const ONE_BRANCH =
-	'Work on this one branch where you can. Where the work needs several pull requests, you may switch to another branch for each: Geordi follows, and shows the pull requests of every branch this worktree has been on.';
-const STACKING =
-	'For a further pull request that builds on this one, you can also stack it in a workspace of its own: start one with `start_agent`, `worktree` set to `own` and `base` set to this workspace’s branch.';
+	'Work on this one branch where you can. Where the work needs several pull requests, such as a stack, make them all here, switching to another branch for each: Geordi follows, and shows the pull requests of every branch this worktree has been on. Don’t hand a further pull request to another workspace.';
 const CROSS_REPOSITORY_PULL_REQUESTS =
 	'A pull request in another repository listed by `list_repositories` must be made from a Geordi subworkspace in that repository, from the start, so that the person can review it there.';
 const CROSS_REPOSITORY_DELEGATION =
