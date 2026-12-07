@@ -56,18 +56,15 @@ describe('instructionsFor', () => {
 		);
 	});
 
-	it('keeps a stack of pull requests in one workspace, switching branches, which Geordi follows', () => {
+	it('keeps a workspace to one branch, and stacks further pull requests in workspaces of their own', () => {
 		const text = instructionsFor(own);
-		expect(text).toContain('Work on this one branch where you can');
-		expect(text).toContain(
-			'make them all here, switching to another branch for each: Geordi follows'
-		);
-		expect(text).toContain('Don’t hand a further pull request to another workspace');
-		expect(text).not.toContain('stack it in a workspace of its own');
+		expect(text).toContain('Keep to this one branch');
+		expect(text).toContain('start a new workspace with `start_agent`');
 		const leaf = instructionsFor({ ...own, mayDelegate: false });
-		expect(leaf).toContain('Geordi follows');
+		expect(leaf).toContain('Keep to this one branch');
+		expect(leaf).not.toContain('start_agent');
 		const shared = instructionsFor({ ...own, sharesWorktree: true });
-		expect(shared).not.toContain('Work on this one branch');
+		expect(shared).not.toContain('Keep to this one branch');
 	});
 
 	it('tells an agent that an agent started who it works for', () => {

@@ -74,7 +74,7 @@
 	});
 
 	const primary = $derived(actions.find((action) => !action.aside));
-	// how many of several pull requests have merged says more than any one's action (FDR-022)
+	// how many of a goal’s pull requests have merged says more than its own action (FDR-024)
 	const pillColor = $derived(
 		standing && !standing.merged && primary && onaction && pillColors[primary.id]
 	);

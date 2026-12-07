@@ -246,7 +246,7 @@ const recentListings = new Map<string, { at: number; threads: Promise<Thread[]> 
 const lastFound = new Map<string, Map<string, PullRequest>>();
 
 /**
- * The pull requests of a workspace's other branches (FDR-022), one per branch: the open
+ * The pull requests of a workspace's other branches (FDR-024), one per branch: the open
  * one if there is one, otherwise the most recently updated. Its own, not a fork's of the
  * same name. Found among the repository's recently updated pull requests, with what was
  * found before for those no longer among them. `fresh`: a listing from now, not one from a

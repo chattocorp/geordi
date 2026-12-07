@@ -46,7 +46,7 @@ A workspace is a piece of work: one conversation with one agent, in a Git worktr
 - Cmd/Ctrl+Option/Alt+/ focuses an existing shell in its pane. If there is no shell, or a terminal already has keyboard focus, the shortcut opens and focuses a new shell in the dock.
 - **Terminals** are shells in the workspace's directory. "+" in the dock opens one. None runs until asked for, there is a tab for every running shell and none for any other, and closing a terminal's tab ends its shell. Terminals keep running while the page is closed and while the forge restarts, and show their recent output when the page is opened again.
 - A worktree that was removed outside Geordi (tidied away while it wasn't running, say) doesn't break its workspace: the workspace says so where it says how it stands ("Worktree removed"), with "Restore" as the next step. Restoring, or simply the next message to its agent, brings the worktree back from the workspace's branch, with everything that was committed. What wasn't committed is gone, and the workspace says that too. If the branch is gone as well, the worktree starts afresh.
-- A workspace starts on a branch of its own. Its agent may rename it, and may switch to other branches, to build several pull requests, say. Geordi follows: the workspace shows the pull requests of every branch its worktree has been on (FDR-022). The Changes pane, the ribbon and the actions follow the branch it is on now. Agents are told to keep to one branch where they can, and to build a stack of pull requests in the one workspace, a branch for each.
+- A workspace starts on a branch of its own, and keeps to it: its agent may rename it, not switch to another. Its pull request is that branch's, and there is no other (FDR-024). A further pull request, such as the next in a stack, is made in a workspace of its own, started from this one's branch. Should an agent switch anyway, the Changes pane, the ribbon and the actions follow the branch it is on now.
 - A workspace whose pull request was merged (or closed) can carry on with new work instead of being archived: **Continue** fetches, and moves its worktree to a new branch off the upstream's main branch as it stands then. The conversation stays as it is, with a line saying what happened, and its agent is told with the next message that it is on a new branch and should look at the files afresh. Geordi removes the old local branch if all its commits have merged into its target. Uncommitted changes come along onto the new branch (an agent may have begun new work after the merge); if they don't fit onto it, nothing moves and the workspace says so. Not while an agent is at work in that worktree.
 - A workspace can be archived when it is done with. That stops its terminal processes and Geordi tasks, closes its terminals, removes its worktree and takes it out of the lists; its conversation and any local branch with unmerged work are kept. The archive includes children in the same repository and agents in their shared worktrees (FDR-002). Children in other repositories continue working. If an affected agent is busy, you can select **Stop and archive**. Geordi waits for the affected agents to stop before it archives any workspace. An archive requested by an agent fails if an affected agent is busy. The archive dialog appears only when an affected workspace has a running agent, uncommitted changes, unmerged commits, or an unmerged pull request. It names the workspace and explains what needs attention. Agents archiving the workspaces they started are never asked, and never lose uncommitted work: for them, archiving stops there.
 - Removing a repository from Settings archives its workspaces and deletes their worktree folders, including when the registered checkout is missing (FDR-005).
@@ -136,16 +136,16 @@ A workspace takes the title its agent's session goes by (ACP `session_info_updat
 **Why:** Both agents title their sessions with a small model of their own, so Geordi needs no key and no model of its own for it. Each makes a title once per session and retitles it only on a rename, so a later title is news, not churn.
 **Tradeoff:** Codex makes its title only when its first turn ends; until then, or until the agent names the workspace, it is called after the first line of the prompt.
 
-### 15. A workspace follows its agent's branches
+### 15. One branch, one pull request
 
-**Decision:** A workspace's changes, ribbon and actions follow the branch its worktree is on now. Its agent may switch to other branches, and the workspace shows the pull requests of all of them (FDR-022). Agents are told to keep to one branch where they can, and to build a stack in the one workspace.
-**Why:** Agents switch branches to build a stack of pull requests, however they are told. When only the last branch's pull request showed, a workspace looked done with three still open.
-**Tradeoff:** A workspace with several pull requests has more than one answer to "where does this work stand": the sidebar counts how many have merged, and the ribbon speaks of the branch it is on.
+**Decision:** A workspace keeps to one branch and has at most its pull request. Agents are told to start a workspace for each further pull request (FDR-024).
+**Why:** A workspace that followed its agent across branches showed pull requests its worktree wasn't on, beside terminals, tasks and changes that were. One branch keeps everything in a workspace about the same work.
+**Tradeoff:** A stack takes a workspace per layer. An agent that switches anyway leaves its earlier pull request out of view; archiving still warns about it.
 
 ## Related
 
 - **ADRs:** ADR-001, ADR-002, ADR-003, ADR-006, ADR-009, ADR-010, ADR-012, ADR-013, ADR-015
-- **FDRs:** FDR-002, FDR-003, FDR-014, FDR-018 (planned: a base that follows the outline), FDR-022
+- **FDRs:** FDR-002, FDR-003, FDR-014, FDR-018 (planned: a base that follows the outline), FDR-024
 
 ## Open Questions
 

@@ -180,7 +180,7 @@ export type Changes = {
 	/** Known commits in the base branch that this workspace does not contain. */
 	incoming?: { branch: string; commits: number } | null;
 	/**
-	 * The other branches the worktree has been on (FDR-022), the most recent first, by the
+	 * The other branches the worktree has been on (FDR-024), the most recent first, by the
 	 * name they go by upstream: its agent may have opened pull requests from them. Never the
 	 * repository's main branch or the workspace's base. Absent where there are none.
 	 */
@@ -287,8 +287,8 @@ export type Upstream = {
 	pull: PullRequest | null;
 	/**
 	 * The pull requests of the other branches the worktree has been on (`Changes.branches`,
-	 * FDR-022), the newest first, each with the branch it is from. Asked by the forge, not
-	 * the daemon. Absent where there are none.
+	 * FDR-024), the newest first, each with the branch it is from. Asked by the forge, not
+	 * the daemon; only archiving warns about them. Absent where there are none.
 	 */
 	others?: (PullRequest & { branch: string })[];
 };
@@ -653,11 +653,6 @@ export type DaemonRequest =
 	| ({ kind: 'findFiles'; query: string } & (WorktreeRef | { repoPath: string }))
 	/** Where a repository's `origin` remote points, for the forge to ask upstream (ADR-018). */
 	| { kind: 'origin'; repoPath: string }
-	/**
-	 * Whether each pair's first commit is in the history of its second, fetching from `origin`
-	 * a commit the repository lacks (a deleted branch's).
-	 */
-	| { kind: 'ancestry'; repoPath: string; pairs: [string, string][] }
 	/** The picture a repository has of itself (a favicon, a logo); `null` if it has none. */
 	| { kind: 'repoIcon'; repoPath: string }
 	/** The branches a new worktree may start from, the most recently committed to first. */
@@ -692,8 +687,6 @@ export type DaemonResults = {
 	scratchpad: string;
 	writeScratchpad: null;
 	origin: RepoOrigin;
-	/** `null` where a commit is missing, and Git can't tell yet. */
-	ancestry: (boolean | null)[];
 	repoIcon: RepoIcon | null;
 	/** `start`: the branch work starts from unless another is named. */
 	branches: { start: string | null; branches: string[] };

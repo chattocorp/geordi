@@ -20,14 +20,14 @@ export function archiveConcerns({ changes, upstream }: Standing): string[] {
 			: pull?.state === 'closed'
 				? [`Pull request #${pull.number}, “${pull.title}”, was closed without merging.`]
 				: [];
-	// what the worktree's other branches left open (FDR-022), whatever this branch's work
+	// what the worktree's other branches left open (FDR-024), whatever this branch's work
 	const othersOpen = (upstream?.others ?? [])
 		.filter((other) => other.state === 'open')
 		.map(openConcern);
 	return [...concernsOf(changes, upstream, pullConcern), ...othersOpen];
 }
 
-export const openConcern = (pull: { number: string; title: string }) =>
+const openConcern = (pull: { number: string; title: string }) =>
 	`Pull request #${pull.number}, “${pull.title}”, is still open.`;
 
 function concernsOf(

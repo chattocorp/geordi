@@ -18,7 +18,6 @@
 	import { resolve } from '$app/paths';
 	import {
 		actionsFor,
-		pullsOf,
 		PUBLISHING,
 		standingOf,
 		type WorkspaceAction,
@@ -55,6 +54,7 @@
 		dependentsOf,
 		startOrder,
 		type PortConflict,
+		type PullRequest,
 		type Script
 	} from '@geordi/protocol';
 	import JobMark, { type JobState } from '@geordi/ui/JobMark.svelte';
@@ -105,7 +105,6 @@
 	import { archive as archiveWorkspace, archiveProblems, beingArchived } from './archive.svelte.ts';
 	import PullRequestTab from '@geordi/ui/PullRequestTab.svelte';
 	import Markdown from '#lib/components/Markdown.svelte';
-	import PullRequestList, { type BranchPull } from '@geordi/ui/PullRequestList.svelte';
 	import PullRequestPane from '@geordi/ui/PullRequestPane.svelte';
 	import Changes from '@geordi/ui/Changes.svelte';
 	import ChangesScope from './ChangesScope.svelte';
@@ -160,26 +159,16 @@
 		if (!git?.checking) lastChecked = git;
 	});
 	const checked = $derived(git?.checking ? lastChecked : git);
-	// Every pull request of the workspace (FDR-022): its branch's, those of the other
-	// branches its worktree has been on, and those of the workspaces below it, the newest
-	// first. One of them is shown at a time.
-	const pulls = $derived.by((): BranchPull[] => {
+	// The workspace's pull request, with the branch it is from (FDR-024): one at most.
+	const pulls = $derived.by((): (PullRequest & { branch: string })[] => {
 		const upstream = checked?.upstream;
-		const own = upstream?.pull && { ...upstream.pull, branch: upstream.branch };
-		return [
-			...pullsOf(upstream ?? null).map((pull) =>
-				own && pull.number === own.number ? own : (pull as BranchPull)
-			),
-			...workspace.stacked
-		].sort((a, b) => Number(b.number) - Number(a.number) || b.number.localeCompare(a.number));
+		return upstream?.pull && upstream.pull.state !== 'unknown'
+			? [{ ...upstream.pull, branch: upstream.branch }]
+			: [];
 	});
 	const pull = $derived(checked?.upstream?.pull);
 	let pickedPull = $state<string | null>(null);
-	const shownPull = $derived(
-		pulls.find((pull) => pull.number === pickedPull) ??
-			pulls.find((pull) => pull.number === checked?.upstream?.pull?.number) ??
-			pulls[0]
-	);
+	const shownPull = $derived(pulls[0]);
 	const reviewPull = $derived(pulls.find((pull) => pull.number === pickedPull));
 	const pullReview = $derived(
 		pickedPull
@@ -1504,21 +1493,9 @@
 			/>
 		{/snippet}
 	{:else if tab === PR && shownPull}
-		{#if pulls.length > 1}
-			<PullRequestList {pulls} picked={shownPull.number} onpick={pickPull} />
-		{/if}
 		<PullRequestPane pull={shownPull}>
 			{#snippet description(text: string)}<Markdown {text} />{/snippet}
 			{#snippet actions()}
-				{#if shownPull.workspace}
-					<Button
-						variant="ghost"
-						icon="icon-[lucide--square-arrow-out-up-right]"
-						href={resolve('/workspaces/[id]', { id: shownPull.workspace.id })}
-					>
-						Open workspace
-					</Button>
-				{/if}
 				<Button
 					variant="ghost"
 					icon="icon-[lucide--file-diff]"
