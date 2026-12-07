@@ -249,15 +249,7 @@ export type SidebarPull = {
 export type WorkRow<T> = {
 	workspace: T;
 	pull?: SidebarPull;
-	/** Its place on its stack's rail, where it is in one. */
-	rail?: Rail;
 };
-
-/**
- * A row's place on a stack's rail: a line comes into its dot from above (`up`: it builds on
- * the pull request above it), and goes on down (`down`: the one below builds on it).
- */
-export type Rail = { up: boolean; down: boolean };
 
 /** A goal: a workspace no other started, with the work done for it, as rows. */
 export type Goal<T> = { goal: T; work: WorkRow<T>[] };
@@ -323,7 +315,7 @@ function stacked<T extends GoalItem>(rows: PullRow<T>[]): WorkRow<T>[] {
 		if (!next.has(bottom)) continue;
 		for (let row: PullRow<T> | undefined = bottom; row && !seen.has(row); row = next.get(row)) {
 			seen.add(row);
-			stacks.push({ ...row, rail: { up: row !== bottom, down: !!next.get(row) } });
+			stacks.push(row);
 		}
 	}
 	// on their own: those merged come first, as they landed; the others after the stacks

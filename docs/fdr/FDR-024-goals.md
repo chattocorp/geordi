@@ -13,13 +13,13 @@ The sidebar lists **goals**, each with the pull requests made for it. A goal is 
 - **One branch per workspace.** A workspace's worktree is on its own branch. Its pull request is that branch's, and there is no other. The pull request pane shows that one pull request; Changes compares the branch with its base and can show its pull request's diff from the forge, also after merge (FDR-023).
 - **A stack is a goal with several workspaces.** Each layer is a workspace of its own, started from the branch of the layer below. Every turn tells the agent so: keep to this workspace's branch; for a further pull request, start a workspace for it.
 - **Under a goal, a row is a workspace**, never an agent working alongside another: each workspace below the goal with a worktree of its own, not archived, however deep the agent that started it. Who started whom isn't shown in the sidebar. It stays visible inside the goal.
-  - A workspace with a pull request is shown as the pull request: its number as a pill before its title, and its rail or the pull request icon.
+  - A workspace with a pull request is shown as the pull request: its number as a pill before its title, and the pull request icon.
   - One without is a **draft**, under the workspace's title, with the branch icon. When the pull request opens, the draft becomes it in place.
   - The goal's own pull request is a row too, as soon as the goal has a workspace below it.
 - **Picking a row** opens its workspace. **Picking the goal row** opens the root workspace. What can be done next (merging, say) is offered on the row it is about.
 - **Agents show as activity on their row**: the Spinner while the workspace works, also while an agent sharing its worktree (a reviewer) does.
 - **A row's standing** is its workspace's: how its branch and pull request stand, said at the row's end, once.
-- **Stacks.** Where a pull request's base is another row's branch, a rail joins them: a dot for each pull request (filled once merged, faint if closed) and a line to the one it builds on, from the bottom up, in the order they merge. Where two build on the same one, the older carries the stack on and the other stands apart. The base is what the forge says it is: once the bottom merges and the forge moves the next pull request's base to `main`, the two are no longer joined.
+- **Stacks** are listed from the bottom up, in the order they merge: a pull request whose base is another row's branch follows that row. Where two build on the same one, the older carries the stack on and the other stands apart. Nothing is drawn between them. The base is what the forge says it is: once the bottom merges and the forge moves the next pull request's base to `main`, the next one stands on its own.
 - **Order under a goal:** merged pull requests that build on nothing here come first, as they landed; then the stacks; then the other pull requests, newest first; then the drafts.
 - **The goal row sums up what is under it**: how many of its pull requests have merged ("1 of 3 merged"; a closed one doesn't count), unless something in the goal's own workspace needs the person first. Folded, it also shows a question waiting anywhere below it and the Spinner while any agent below it works.
 - **A goal with no workspace below it is one line.** With a pull request, that line is the pull request, as a row under a goal would show it: its number as a pill, then its title. Without one, it is the workspace's title. Most goals are one workspace with one pull request.
@@ -46,11 +46,11 @@ The sidebar lists **goals**, each with the pull requests made for it. A goal is 
 **Why:** The order that matters to the person is the stack's: what merges first. Nesting by delegation put the frontend under the backend under the planner, although all three are steps of one feature. A row without a workspace (a pull request of an archived workspace, or of a branch left behind) had nothing good to open: the repository's page took the person out of the goal, and making a workspace for it on click grew into a feature of its own.
 **Tradeoff:** Where an agent started a sub-agent for a reason of its own, that reason isn't shown in the sidebar. A goal no longer shows the pull requests of workspaces archived under it; those are on the repository's pages.
 
-### 4. The forge's base joins a stack
+### 4. Stacks are an order, not a drawing
 
-**Decision:** Rails come from each pull request's base branch, as the forge reports it. Geordi doesn't ask Git which merged pull request a branch builds on, and doesn't draw forks.
-**Why:** Recovering the link after the forge moved a base took the daemon fetching deleted branches, and the forge keeping the answers, for one picture. Once the bottom has merged, its row says so, and the next pull request is based on `main`: the order still reads.
-**Tradeoff:** A stack's rail breaks where its bottom merged.
+**Decision:** A stack is shown by the order of its rows, from each pull request's base branch as the forge reports it. No rail is drawn, and Geordi doesn't ask Git which merged pull request a branch builds on.
+**Why:** The forge moves the next pull request's base to `main` when the bottom merges, so a rail drawn from the base would vanish at the moment a stack matters most. Recovering the link from Git took the daemon fetching deleted branches, for one picture. Once the bottom has merged, its row says so, and the order still reads.
+**Tradeoff:** Which pull request builds on which isn't visible at a glance; the pull request itself says what it merges into.
 
 ### 5. A safety net at archive time
 

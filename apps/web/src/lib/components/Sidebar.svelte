@@ -569,39 +569,14 @@
 	})}
 {/snippet}
 
-{#snippet workRow({ workspace, pull, rail }: WorkRow<Item>)}
+{#snippet workRow({ workspace, pull }: WorkRow<Item>)}
 	<!-- a workspace's pull request, or its draft; how it stands is said at its end -->
-	{#snippet railIcon()}
-		<!-- a stack's rail: a dot for each pull request (filled once it has merged, faint if it
-		     was closed) and a line to the one it builds on (FDR-024). The rows' signs are 24px
-		     boxes about 5px down rows 34.6px apart: the lines reach past the row's edges, so
-		     that they meet. -->
-		<svg aria-hidden="true" class="size-6 overflow-visible text-muted">
-			<g stroke="currentColor" fill="none">
-				{#if rail!.up}<line x1="12" x2="12" y1="-6" y2="8.5" />{/if}
-				{#if rail!.down}<line x1="12" x2="12" y1="15.5" y2="31" />{/if}
-			</g>
-			<circle
-				cx="12"
-				cy="12"
-				r="3.5"
-				stroke-width="1.5"
-				stroke="currentColor"
-				fill={pull?.state === 'merged' ? 'currentColor' : 'none'}
-				class={pull?.state === 'closed' ? 'text-faint' : undefined}
-			/>
-		</svg>
-	{/snippet}
 	{#snippet number()}
 		<Badge>#{pull?.number}</Badge>
 	{/snippet}
 	{@render row(workspace, {
 		title: pull?.title ?? workspace.title,
-		icon: pull
-			? rail
-				? railIcon
-				: 'icon-[lucide--git-pull-request]'
-			: 'icon-[lucide--git-branch]',
+		icon: pull ? 'icon-[lucide--git-pull-request]' : 'icon-[lucide--git-branch]',
 		beforeTitle: pull ? number : undefined,
 		asking: workspace.outcome === 'asking',
 		working: workspace.working,

@@ -235,8 +235,6 @@ describe('goalsOf', () => {
 			goal.id,
 			work.map(({ pull, workspace }) => `${pull ? `#${pull.number}` : 'draft'}@${workspace.id}`)
 		]);
-	const rails = (items: Item[]) =>
-		goalsOf(nested(items))[0].work.map(({ pull, rail }) => [pull?.number, rail && { ...rail }]);
 
 	it('lists a goal’s workspaces flat under it, as their pull requests, a stack bottom first', () => {
 		expect(
@@ -269,34 +267,16 @@ describe('goalsOf', () => {
 		]);
 	});
 
-	it('joins a stack’s pull requests on a rail, each to the one it builds on', () => {
+	it('lists a stack bottom up; of two built on the same one, the older carries it on', () => {
 		expect(
-			rails([
-				item('plan', null, pull('14', 'base', 'main')),
-				item('backend', 'plan', pull('16', 'backend', 'base')),
-				item('frontend', 'plan', pull('17', 'frontend', 'backend')),
+			work([
+				item('plan', null, pull('10', 'base', 'main')),
+				item('settings', 'plan', pull('12', 'settings', 'base')),
+				item('backend', 'plan', pull('11', 'backend', 'base')),
+				item('api', 'plan', pull('13', 'api', 'backend')),
 				item('docs', 'plan', pull('20', 'docs', 'main'))
 			])
-		).toEqual([
-			['14', { up: false, down: true }],
-			['16', { up: true, down: true }],
-			['17', { up: true, down: false }],
-			['20', undefined]
-		]);
-	});
-
-	it('carries a forked stack on with the older pull request; the other stands apart', () => {
-		expect(
-			rails([
-				item('plan', null, pull('10', 'base', 'main')),
-				item('backend', 'plan', pull('11', 'backend', 'base')),
-				item('frontend', 'plan', pull('12', 'frontend', 'base'))
-			])
-		).toEqual([
-			['10', { up: false, down: true }],
-			['11', { up: true, down: false }],
-			['12', undefined]
-		]);
+		).toEqual([['plan', ['#10@plan', '#11@backend', '#13@api', '#20@docs', '#12@settings']]]);
 	});
 
 	it('is one line where a goal has no workspaces below it', () => {
