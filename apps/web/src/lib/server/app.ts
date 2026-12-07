@@ -2,6 +2,8 @@ import { createImages } from './images.ts';
 import { createLive } from './live.ts';
 import { views } from './views.ts';
 import { createStandings } from './standings.ts';
+import { createDetachedPulls } from './detached.ts';
+import { createAncestry } from './ancestry.ts';
 import { join } from 'node:path';
 import { error } from '@sveltejs/kit';
 import {
@@ -19,7 +21,7 @@ import {
 	GEORDI_DATA_DIR,
 	GEORDI_LIVE_PORT
 } from '$app/env/private';
-import { archiveConcerns, type Standing } from '../archiving.ts';
+import { archiveConcerns, openConcern, type Standing } from '../archiving.ts';
 import { createArchiver } from './archive.ts';
 import { store } from './events/index.ts';
 import { loadSecret } from './secret.ts';
@@ -125,6 +127,36 @@ async function othersOf(ref: WorktreeRef, branches: string[], fresh: boolean) {
 		}))
 		.sort((a, b) => Number(b.number) - Number(a.number) || b.number.localeCompare(a.number));
 }
+
+/**
+ * The pull requests of the branches that archived workspaces below a goal left (FDR-024),
+ * asked of the forge (ADR-018) through the repository's `origin`.
+ */
+export const detachedPulls = lazy(() =>
+	createDetachedPulls({
+		lookup: async (repoId, branches) => {
+			const { url, problem } = await hub().request({
+				kind: 'origin',
+				repoPath: repos().get(repoId).path
+			});
+			if (problem) throw new Error(problem);
+			if (!url) return [];
+			return (await branchPulls(url, branches)).map((pull) => ({
+				...pull,
+				url: webUrl(pull.url),
+				checks: pull.checks && { ...pull.checks, url: webUrl(pull.checks.url) }
+			}));
+		}
+	})
+);
+
+/** Which pull requests build on which merged ones, asked of the daemon's Git (FDR-024). */
+export const ancestry = lazy(() =>
+	createAncestry({
+		ask: (repoId, pairs) =>
+			hub().request({ kind: 'ancestry', repoPath: repos().get(repoId).path, pairs }, 90_000)
+	})
+);
 
 /**
  * How every worktree in use stands (see `createStandings`): asked about in the background,
@@ -453,7 +485,14 @@ export async function concernsAboutArchiving(id: string) {
 			};
 		})
 	);
-	const concerns = [...new Set(previews.flatMap((preview) => preview.concerns))];
+	// what archived workspaces below it left open stays with it until now (FDR-024)
+	const leftOpen = (workspaces().archivedBelow([id]).get(id) ?? []).flatMap(
+		({ repoId, branch }) => {
+			const pull = detachedPulls().get(repoId, branch);
+			return pull?.state === 'open' ? [openConcern(pull)] : [];
+		}
+	);
+	const concerns = [...new Set([...previews.flatMap((preview) => preview.concerns), ...leftOpen])];
 	if (concerns.length) {
 		const activity = await Promise.all(
 			family

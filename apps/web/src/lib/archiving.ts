@@ -27,7 +27,7 @@ export function archiveConcerns({ changes, upstream }: Standing): string[] {
 	return [...concernsOf(changes, upstream, pullConcern), ...othersOpen];
 }
 
-const openConcern = (pull: { number: string; title: string }) =>
+export const openConcern = (pull: { number: string; title: string }) =>
 	`Pull request #${pull.number}, “${pull.title}”, is still open.`;
 
 function concernsOf(

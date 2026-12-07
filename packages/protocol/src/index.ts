@@ -229,6 +229,8 @@ export type PullRequest = {
 	autoMerge?: { enabled: boolean; canEnable: boolean; canDisable: boolean };
 	/** The last commit included in a merged pull request, when the forge reports it. */
 	mergedHead?: string;
+	/** When it merged (ISO 8601), when the forge reports it. */
+	mergedAt?: string;
 	/** The branch it would merge into. */
 	base: string | null;
 	/** The upstream commits that identify the file comparison. */
@@ -651,6 +653,11 @@ export type DaemonRequest =
 	| ({ kind: 'findFiles'; query: string } & (WorktreeRef | { repoPath: string }))
 	/** Where a repository's `origin` remote points, for the forge to ask upstream (ADR-018). */
 	| { kind: 'origin'; repoPath: string }
+	/**
+	 * Whether each pair's first commit is in the history of its second, fetching from `origin`
+	 * a commit the repository lacks (a deleted branch's).
+	 */
+	| { kind: 'ancestry'; repoPath: string; pairs: [string, string][] }
 	/** The picture a repository has of itself (a favicon, a logo); `null` if it has none. */
 	| { kind: 'repoIcon'; repoPath: string }
 	/** The branches a new worktree may start from, the most recently committed to first. */
@@ -685,6 +692,8 @@ export type DaemonResults = {
 	scratchpad: string;
 	writeScratchpad: null;
 	origin: RepoOrigin;
+	/** `null` where a commit is missing, and Git can't tell yet. */
+	ancestry: (boolean | null)[];
 	repoIcon: RepoIcon | null;
 	/** `start`: the branch work starts from unless another is named. */
 	branches: { start: string | null; branches: string[] };

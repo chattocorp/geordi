@@ -24,7 +24,7 @@
 	import AddRepository from '#lib/components/AddRepository.svelte';
 	import { theme } from '#lib/theme.svelte.ts';
 	import { daemon } from '#lib/daemon.svelte.ts';
-	import { groupKey, nextUnread, sidebarRows, stepThrough } from '#lib/family.ts';
+	import { goalsOf, groupKey, nextUnread, sidebarRows, stepThrough } from '#lib/family.ts';
 	import { pressed } from '@geordi/ui/keys';
 	import { ask, badge, isLooking, seen, unread, watch } from '#lib/notifications.svelte.ts';
 	import { persisted } from '@geordi/ui/persisted';
@@ -112,12 +112,25 @@
 		const groups = sidebarRows(all.workspaces, all.repos, {
 			showSnoozed: showSnoozed.current,
 			focus: focus.current,
-			folded: folded.current,
 			order: workspaceOrder.current,
 			viewed
 		});
+		// the goals, and the workspaces at work under each, as the sidebar shows them (FDR-024)
 		const order = groups.flatMap(({ repoId, rows }) =>
-			folded.current.includes(groupKey(repoId)) ? [] : rows.map(({ item }) => item)
+			folded.current.includes(groupKey(repoId))
+				? []
+				: goalsOf(rows).flatMap(({ goal, work }) => [
+						goal,
+						...(folded.current.includes(goal.id)
+							? []
+							: [
+									...new Set(
+										work.flatMap(({ workspace }) =>
+											workspace && workspace !== goal ? [workspace] : []
+										)
+									)
+								])
+					])
 		);
 		const to =
 			step === 'unread' ? nextUnread(order, viewed, unread) : stepThrough(order, viewed, step);
