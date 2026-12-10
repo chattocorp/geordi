@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { resolve } from '$app/paths';
 	import ForwardedQuestions from './ForwardedQuestions.svelte';
 	import MessageView from './MessageView.svelte';
@@ -89,8 +90,18 @@
 
 	const running = $derived(workspace.status === 'running');
 	const blocks = $derived(toBlocks(workspace.transcript));
-	// Each workspace needs its own instance of the form.
-	const form = $derived(sendMessage.for(workspace.id));
+	// Each workspace needs its own instance of the form. What is sent comes back over the
+	// page's WebSocket, so nothing on the page is reloaded after sending (SvelteKit would,
+	// and the composer would stay full and disabled until that is done).
+	const form = $derived.by(() => {
+		const form = sendMessage.for(workspace.id);
+		form.enhance(async ({ element, submit }) => {
+			if (!(await submit().updates())) return;
+			await tick();
+			if (element.isConnected) element.reset();
+		});
+		return form;
+	});
 	// What is written and not sent yet stays, when one goes elsewhere and comes back.
 	const written = draft(
 		() => `reply:${workspace.id}`,
