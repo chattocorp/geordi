@@ -13,12 +13,14 @@
 	import Button from '@geordi/ui/Button.svelte';
 	import RunTools from '@geordi/ui/RunTools.svelte';
 	import type { Task } from '@geordi/protocol';
+	import Scratchpad from '#lib/components/workspace/Scratchpad.svelte';
 	import Panes from './Panes.svelte';
 
 	const { Story } = defineMeta({ title: 'UI/Panes', component: Panes });
 
 	const start = singleGroup(['One', 'Two', 'Three']);
 	const split = move(start, 'Three', groupsOf(start)[0].id, 'right');
+	const notesText = '## Next steps\n\n- [ ] Check the preview';
 	const tasks: Task[] = [
 		{
 			name: 'preview',
@@ -58,7 +60,7 @@
 	let nothing = $state.raw<Layout>(singleGroup([]));
 	let main = $state.raw<Layout>(singleGroup(['Conversation']));
 	let side = $state.raw<Layout>(singleGroup(['Changes', 'Files']));
-	let notes = $state.raw<Layout>(singleGroup(['Changes']));
+	let notes = $state.raw<Layout>(open(singleGroup(['Changes']), 'Scratchpad'));
 	let files = $state.raw<Layout>(singleGroup(['Changes', 'notes.md']));
 	let dock = $state.raw<Layout>(singleGroup(['Tasks', 'Terminal']));
 	let previewRunning = $state(false);
@@ -189,17 +191,18 @@
 </Story>
 
 <Story
-	name="With a scratchpad button"
+	name="With an open scratchpad"
 	asChild
 	play={async ({ canvas, userEvent }) => {
 		const button = canvas.getByRole('button', { name: 'Open scratchpad' });
-		await expect(canvas.queryByRole('tab', { name: 'Scratchpad' })).toBeNull();
+		const tab = canvas.getByRole('tab', { name: 'Scratchpad' });
+		await expect(tab).toHaveAttribute('aria-selected', 'true');
+		await expect(await canvas.findByRole('textbox', { name: 'Scratchpad' })).toHaveTextContent(
+			'Check the preview'
+		);
 		await expect(canvas.getByRole('tablist').getBoundingClientRect().right).toBeLessThanOrEqual(
 			button.getBoundingClientRect().left
 		);
-		await userEvent.click(button);
-		const tab = canvas.getByRole('tab', { name: 'Scratchpad' });
-		await expect(tab).toHaveAttribute('aria-selected', 'true');
 		await userEvent.click(canvas.getByRole('tab', { name: 'Changes' }));
 		await userEvent.click(button);
 		await expect(tab).toHaveAttribute('aria-selected', 'true');
@@ -207,6 +210,11 @@
 			within(tab.closest('[draggable]')!).getByRole('button', { name: 'Close' })
 		);
 		await waitFor(() => expect(tab).not.toBeInTheDocument());
+		await userEvent.click(button);
+		await expect(canvas.getByRole('tab', { name: 'Scratchpad' })).toHaveAttribute(
+			'aria-selected',
+			'true'
+		);
 	}}
 >
 	<div class="flex h-48 sheet-quiet overflow-hidden">
@@ -215,9 +223,15 @@
 			onchange={(next) => (notes = next)}
 			closable={(id) => id === 'Scratchpad'}
 			{tab}
-			{window}
 			splits={false}
 		>
+			{#snippet window(id: string)}
+				{#if id === 'Scratchpad'}
+					<Scratchpad text={notesText} onsave={async () => {}} />
+				{:else}
+					<div class="grid flex-1 place-items-center text-muted">{id}</div>
+				{/if}
+			{/snippet}
 			{#snippet actions()}
 				<Button
 					variant="ghost"

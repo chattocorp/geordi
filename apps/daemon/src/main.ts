@@ -719,7 +719,7 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 			return null;
 		}
 		case 'scratchpad':
-			return readScratchpad(worktree);
+			return { text: readScratchpad(worktree) };
 		case 'writeScratchpad':
 			writeScratchpad(worktree, request.text);
 			sendLive({ type: 'worktree.changed', worktreeId: request.worktreeId });

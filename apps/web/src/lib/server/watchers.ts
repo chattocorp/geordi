@@ -1,4 +1,4 @@
-import type { ReleasePlan, RepoConfig, WorktreeRef } from '@geordi/protocol';
+import type { DaemonResults, ReleasePlan, RepoConfig, WorktreeRef } from '@geordi/protocol';
 import type { Standings, WorktreeStanding } from './standings.ts';
 import type { Dispatch } from './workspaces.ts';
 
@@ -9,7 +9,7 @@ export type WatchedState = WorktreeStanding & {
 	/** What the repository's `.geordi.yml` says for this worktree; `null` if the daemon couldn't say. */
 	config: RepoConfig | null;
 	/** What is in the workspace's scratchpad (FDR-021); `null` until a daemon has said. */
-	scratchpad: string | null;
+	scratchpad: DaemonResults['scratchpad'] | null;
 	/** Keep a saved changeset tab in place until the first release lookup answers. */
 	releasePending: boolean;
 	/** Keep a saved Run tab in place, and say it is loading, until the first configuration lookup answers. */
@@ -20,7 +20,7 @@ export type Details = {
 	config: Promise<RepoConfig | null>;
 	release: Promise<ReleasePlan | null>;
 	/** `null` if the daemon couldn't say: what was known stays. */
-	scratchpad: Promise<string | null>;
+	scratchpad: Promise<WatchedState['scratchpad']>;
 };
 
 const unknown: WorktreeStanding = {
@@ -52,7 +52,7 @@ export function createWatchers(
 		viewers: Set<() => void>;
 		config: RepoConfig | null;
 		release: ReleasePlan | null;
-		scratchpad: string | null;
+		scratchpad: WatchedState['scratchpad'];
 		releasePending: boolean;
 		configPending: boolean;
 		/** The look at the worktree's files the details were last loaded for. */

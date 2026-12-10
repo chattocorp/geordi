@@ -18,8 +18,10 @@ const worktree = () => {
 	return { path, branch: 'main', adminDir: join(path, '.git'), commonDir: join(path, '.git') };
 };
 
-it('reads nothing where there is no scratchpad, and what was written where there is', () => {
+it('distinguishes a missing scratchpad from an empty file and reads what was written', () => {
 	const tree = worktree();
+	expect(readScratchpad(tree)).toBeNull();
+	writeScratchpad(tree, '');
 	expect(readScratchpad(tree)).toBe('');
 	writeScratchpad(tree, '- [ ] Try it\n');
 	expect(readScratchpad(tree)).toBe('- [ ] Try it\n');
@@ -39,7 +41,7 @@ it('never writes through a link, of the file or of its folder', () => {
 	mkdirSync(join(tree.path, '.context'));
 	symlinkSync(join(outside, 'target.md'), join(tree.path, '.context/scratchpad.md'));
 	expect(() => writeScratchpad(tree, 'Mine')).toThrow();
-	expect(readScratchpad(tree)).toBe('');
+	expect(readScratchpad(tree)).toBeNull();
 
 	rmSync(join(tree.path, '.context'), { recursive: true });
 	symlinkSync(outside, join(tree.path, '.context'));
