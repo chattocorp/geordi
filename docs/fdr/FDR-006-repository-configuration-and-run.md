@@ -14,7 +14,7 @@ A repository can tell Geordi how it wants to be treated, in a `.geordi.yml` at i
 - `.geordi.yml` is YAML. Settings Geordi doesn't know are ignored. The earlier settings (`run`, `jobs`, `urls`, a top-level `default` and `ports`) and a `.geordi.toml` are no longer read: a workspace that has them is told so, and what to say instead.
 - `tasks:` names what a workspace runs or opens, each under its name, in the order the Tasks tab shows them. A task has a `command`, a `url`, or both, and may have a `label` (shown instead of its key; dependencies, ports, approvals and terminals keep the key), `needs` and `default: true`. Labels that begin alike with `/` (`Sorties / Ring 1`) make a task group in the Tasks tab, which folds (per browser) and stands where its first task would; each task in it is named by the rest of its label (`Ring 1`). The default tasks stay first, under their full labels.
 - `ports:` names the ports a task's command listens on: `ports: [http, live]`, as many as it needs. A task without `ports` gets none.
-- `url:` is where to look at a task, on this machine (`localhost`). In a URL, `{http}` is the port named `http`, as in `GEORDI_PORT_HTTP`, and the task with the URL needs the one that lists it. More places to look are tasks of their own, each with its `url`.
+- `url:` is where to look at a task: any `http` or `https` address. One on this machine (`localhost`) is opened once something answers on its port; any other is opened as it is. In a URL, `{http}` is the port named `http`, as in `GEORDI_PORT_HTTP`, and the task with the URL needs the one that lists it. More places to look are tasks of their own, each with its `url`.
 - `sections:` names the repository's parts, in order: each a `path` (a directory) with a `title`. The Changes tab groups a workspace's changed files under those titles when they touch two or more of them; see "Repository sections" below.
 - `setup: …` names a command that gets a new workspace ready (install dependencies, copy an `.env`, create a database); `teardown: …` one that cleans up after it (stop services, drop databases). No task can be called `setup` or `teardown`.
 - Which file applies to a workspace: the one in the workspace's own worktree if there is one, otherwise the one on the branch work starts from (the upstream's main branch, or the repository's checkout where there is no upstream). They are not merged. So a change to the file can be tried out in a workspace before it is merged, and a workspace that branched off before the file existed gets it all the same.
@@ -145,7 +145,6 @@ A repository can tell Geordi how it wants to be treated, in a `.geordi.yml` at i
 - Asking the person about a setup when a workspace is made, or showing a teardown's outcome after archiving.
 - Health checks beyond "listens on its port".
 - Previews inside Geordi: links open in the browser.
-- Links to anywhere but this machine.
 - The combined diff in repository sections (not yet).
 
 ### 12. YAML, and tasks only

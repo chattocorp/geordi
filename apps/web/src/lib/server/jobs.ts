@@ -15,6 +15,8 @@ import type { createTerminals } from './terminals.ts';
 const READY_MS = 30_000;
 /** A terminal nobody is looking at yet has to have some size. */
 const SIZE = { cols: 120, rows: 30 };
+/** Host names on this machine, whose ports the daemon can ask about. */
+const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\]|[a-z0-9-]+\.localhost)$/;
 
 type Ask = <K extends DaemonRequest['kind']>(
 	request: Extract<DaemonRequest, { kind: K }>,
@@ -78,9 +80,13 @@ export function createJobs(
 			throw new Error(`${task.label ?? task.name} ended before it was up: look at its terminal`);
 	}
 
-	/** Where a task's URL leads, once something answers there. */
+	/**
+	 * Where a task's URL leads, once something answers there. Only this machine is asked:
+	 * elsewhere (a cluster's ingress, a hosted page) is opened as it is.
+	 */
 	async function reach(task: Task, href: string): Promise<Outcome> {
 		const url = new URL(href);
+		if (!LOCAL.test(url.hostname)) return { href };
 		const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));
 		const family = url.hostname === '127.0.0.1' ? 4 : url.hostname === '[::1]' ? 6 : undefined;
 		if (!(await answers(port, family)))

@@ -135,6 +135,18 @@ it('opens the URL of a task that runs, and of one that needs nothing at once', a
 	expect(started).toEqual(['storybook']);
 });
 
+it('opens a URL elsewhere than this machine without asking about its port', async () => {
+	const { jobs, checked } = setup([
+		task('mail', { href: 'https://mailpit.k8s.orb.local/' }),
+		task('site', { href: 'http://example.com:21105/' })
+	]);
+	expect(await jobs.run('w', ['mail', 'site'], {})).toEqual([
+		{ name: 'mail', href: 'https://mailpit.k8s.orb.local/' },
+		{ name: 'site', href: 'http://example.com:21105/' }
+	]);
+	expect(checked).toEqual([]);
+});
+
 it('runs no command other than the one the person saw', async () => {
 	const { jobs, started } = setup([task('web', { command: 'pnpm dev' })]);
 	expect(await jobs.run('w', ['web'], { web: 'rm -rf /' })).toEqual([
