@@ -43,6 +43,8 @@ tasks:
     command: make reset
   docs:
     url: http://docs.localhost:{hmr}/
+  mail:
+    url: https://mailpit.k8s.orb.local/
 `).tasks
 		).toEqual([
 			task({ name: 'db', command: 'docker compose up db', ports: ['postgres'] }),
@@ -62,7 +64,9 @@ tasks:
 				name: 'docs',
 				url: 'http://docs.localhost:{hmr}/',
 				needs: ['web']
-			})
+			}),
+			// a URL can lead anywhere on the web
+			task({ name: 'mail', url: 'https://mailpit.k8s.orb.local/' })
 		]);
 	});
 
@@ -99,7 +103,9 @@ tasks:
 			/"http" is dev's already/
 		],
 		['tasks:\n  web: { url: "http://localhost:{web.http}/" }', /no task lists a port "web.http"/],
-		['tasks:\n  web: { url: "https://example.com/" }', /on this machine/],
+		['tasks:\n  web: { url: "javascript:alert(1)" }', /http or https address/],
+		['tasks:\n  web: { url: "file:///etc/passwd" }', /http or https address/],
+		['tasks:\n  web: { url: "mailpit.k8s.orb.local" }', /http or https address/],
 		['tasks:\n  web: { urls: { App: "http://localhost/" } }', /give each URL a task of its own/],
 		['tasks:\n  web: { url: [http://localhost/] }', /must be an address/],
 		['tasks:\n  web: { url: "http://localhost/", default: yes }', /default must be true or false/],
@@ -172,7 +178,8 @@ tasks:
 			{ name: 'admin', command: null, needs: ['web'] },
 			{ name: 'seed', label: 'Data / Seed the database', command: 'pnpm db:seed' },
 			{ name: 'reset', label: 'Data / Reset the database', command: 'pnpm db:reset' },
-			{ name: 'docs', command: null, needs: [] }
+			{ name: 'docs', command: null, needs: [] },
+			{ name: 'mail', label: 'Mailpit', url: 'https://mailpit.k8s.orb.local/' }
 		]);
 		expect(parseConfig([setup.example, teardown.example].join('\n'))).toMatchObject({
 			setup: 'pnpm install && cp ../.env .env',

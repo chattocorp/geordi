@@ -22,8 +22,6 @@ const MAX_SECTIONS = 100;
 const PICTURE = /\.(png|jpe?g|webp|gif|svg)$/i;
 /** A port in a URL, by its name: `{http}`. */
 const PLACEHOLDER = /\{([^{}]*)\}/g;
-/** Links only ever lead to this machine: the file is not to be a way to send people anywhere. */
-const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\]|[a-z0-9-]+\.localhost)$/;
 /** What the file was called, and in what it was written, before (FDR-006). */
 const OLD_FILE = '.geordi.toml';
 /** What it said before it said `tasks`. */
@@ -147,8 +145,9 @@ function urlOf(task: Record<string, unknown>, name: string): string | null {
 	} catch {
 		// said below
 	}
-	if (!address || !/^https?:$/.test(address.protocol) || !LOCAL.test(address.hostname))
-		fail(`tasks.${name}.url must be an http address on this machine (localhost)`);
+	// Web pages only: never a script, a file or another program.
+	if (!address || !/^https?:$/.test(address.protocol))
+		fail(`tasks.${name}.url must be an http or https address`);
 	return url as string;
 }
 
