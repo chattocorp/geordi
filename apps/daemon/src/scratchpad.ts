@@ -18,8 +18,8 @@ import { CONTEXT_DIR, ensureContext, type Worktree } from './worktree.ts';
  */
 export const SCRATCHPAD_FILE = `${CONTEXT_DIR}/scratchpad.md`;
 
-/** What is in the scratchpad: nothing, where there is no such file, or none that can be read. */
-export const readScratchpad = (worktree: Worktree) => readText(worktree, SCRATCHPAD_FILE) ?? '';
+/** What is in the scratchpad: `null` when there is no readable file. */
+export const readScratchpad = (worktree: Worktree) => readText(worktree, SCRATCHPAD_FILE);
 
 /**
  * Writes the scratchpad, all of it. The folder and the file are the agent's to change, so

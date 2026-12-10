@@ -45,7 +45,7 @@ function setup() {
 		uncommitted: 0,
 		upstream: null as Upstream | null,
 		release: null as ReleasePlan | null,
-		scratchpad: '' as string | null,
+		scratchpad: { text: null },
 		asked: [] as string[],
 		/** Release plans held back until released. */
 		held: [] as (() => void)[],

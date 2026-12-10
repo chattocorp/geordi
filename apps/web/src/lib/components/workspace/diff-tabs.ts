@@ -1,7 +1,10 @@
 import { groupsOf, prune, type Layout } from '#lib/layout.ts';
 
 export type Area = 'main' | 'side' | 'dock';
-export type Arrangement = Partial<Record<Area, Layout | null>> & { diffPath?: string };
+export type Arrangement = Partial<Record<Area, Layout | null>> & {
+	diffPath?: string;
+	scratchpadClosed?: boolean;
+};
 
 const legacyDiff = (tab: string) => tab.startsWith('diff:');
 

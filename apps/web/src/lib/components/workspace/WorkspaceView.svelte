@@ -396,6 +396,21 @@
 		(['main', 'side', 'dock'] as const).flatMap((area) => tabsOf(layouts[area]));
 	const areaOf = (tab: string) =>
 		(['main', 'side', 'dock'] as const).find((area) => tabsOf(layouts[area]).includes(tab));
+	// A file arriving from the daemon opens the scratchpad once. The saved layout keeps
+	// it in place after edits, and a deliberate close suppresses automatic opening.
+	$effect(() => {
+		if (typeof git?.scratchpad?.text !== 'string' || saved.scratchpadClosed || !exists(SCRATCHPAD))
+			return;
+		untrack(() => {
+			if (areaOf(SCRATCHPAD)) return;
+			frame.current = {
+				...frame.current,
+				open: true,
+				fold: frame.current.fold === 'side' ? null : frame.current.fold
+			};
+			arrangement.current = { ...saved, side: open(layouts.side, SCRATCHPAD) };
+		});
+	});
 	const activeDiffPath = $derived.by(() => {
 		const tab = pickedPull ? PULL_DIFF : 'diff';
 		const area = areaOf(tab);
@@ -679,7 +694,8 @@
 			if (was && terminalOf(was) && !remaining.includes(was) && terminalOf(group.active ?? ''))
 				focusTerminal = terminalOf(group.active!);
 		}
-		for (const tab of everywhere()) {
+		const previousTabs = everywhere();
+		for (const tab of previousTabs) {
 			const terminal = terminalOf(tab);
 			const source = sourceOf(tab);
 			if (source && !remaining.includes(tab)) citations.delete(source);
@@ -708,7 +724,13 @@
 				frame.current = { ...frame.current, fold: null };
 		}
 		remember(after, diffPath);
-		arrangement.current = { ...after, diffPath: remaining.includes('diff') ? diffPath : undefined };
+		arrangement.current = {
+			...after,
+			diffPath: remaining.includes('diff') ? diffPath : undefined,
+			scratchpadClosed: remaining.includes(SCRATCHPAD)
+				? undefined
+				: saved.scratchpadClosed || previousTabs.includes(SCRATCHPAD) || undefined
+		};
 	}
 
 	// Showing another window is a step in the page's history, so that going back shows the
@@ -745,7 +767,8 @@
 			}
 			arrangement.current = {
 				...next,
-				diffPath: windows.diffPath ?? saved.diffPath
+				diffPath: windows.diffPath ?? saved.diffPath,
+				scratchpadClosed: saved.scratchpadClosed
 			};
 		});
 	});
@@ -1538,9 +1561,9 @@
 			<Loading label="Loading the changeset…" />
 		{/if}
 	{:else if tab === SCRATCHPAD}
-		{#if typeof git?.scratchpad === 'string'}
+		{#if git?.scratchpad}
 			<Scratchpad
-				text={git.scratchpad}
+				text={git.scratchpad.text ?? ''}
 				onsave={(text) => editScratchpad({ workspaceId: id, text })}
 			/>
 		{:else}

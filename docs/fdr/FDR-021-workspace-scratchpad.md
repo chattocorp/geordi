@@ -2,7 +2,7 @@
 
 **Status:** Active
 
-**Last reviewed:** 2026-12-03
+**Last reviewed:** 2026-12-10
 
 ## Overview
 
@@ -10,8 +10,8 @@ Every workspace has a scratchpad: a page of Markdown beside the conversation, fo
 
 ## Behavior
 
-- New workspaces show Changes first. The notepad button in the upper-right pane header opens the Scratchpad there. If the tab is already open, the button selects it in its current pane.
-- The Scratchpad tab can be closed or dragged to another pane. An open tab stays in its pane when you return to the workspace. The command palette can also open it.
+- New workspaces show Changes first. When a scratchpad file appears, the Scratchpad tab opens beside the conversation.
+- You can close the Scratchpad tab or drag it to another pane. An open tab stays in its pane when you return to the workspace. If you close it, it stays closed until you open it with the notepad button or the command palette. Those actions select the tab in its current pane if it is already open.
 - It is a Markdown editor. The text shows as it is typed, styled by what it means: headings and bold in a heavier weight, the marks Markdown is written with (`#`, `-`, `*`, backticks) faint, code in the code typeface, links in the accent's ink. Sizes do not change.
 - A list item that is longer than a line wraps beside its mark, not back under it, at every depth.
 - Enter carries a list on, and Backspace takes its mark away again. A task's `[ ]` shows as a checkbox, and a click ticks it.
