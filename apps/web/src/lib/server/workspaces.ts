@@ -1081,7 +1081,10 @@ export function createWorkspaces(
 		 * The repository a new agent would start in, for its agents (FDR-026): the one named,
 		 * that of the workspace it would join, or the caller's own.
 		 */
-		repositoryFor(callerId: string, { repository, workspace }: { repository?: string; workspace?: string }) {
+		repositoryFor(
+			callerId: string,
+			{ repository, workspace }: { repository?: string; workspace?: string }
+		) {
 			if (repository !== undefined) {
 				if (!reaches(callerId, repository))
 					error(404, `There is no repository ${repository} you have access to`);

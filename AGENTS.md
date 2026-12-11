@@ -160,6 +160,7 @@ it, perhaps you.
   ask for the microphone. Notifications are shown by the main process, with sounds that
   are files in the bundle and that the system plays (FDR-008).
 - **Repository configuration (FDR-006).** A repository's `.geordi.yml` names tasks, each with a command, a `url`, or both, the ports its command listens on (`ports: [http, live]`; none unless named), and its dependencies and defaults.
+  It may also describe the repository's agents (`agents`, FDR-026): a role each, with its provider, model, effort and instructions, which the daemon adds to the session's system prompt (`presets.ts`); the composer lists them before the models, and coordinators find them with `list_presets` and start them with `start_agent`'s `preset`. Internally they are presets: `agent` means the provider.
   Nothing else is read (no `jobs`, `urls`, `run`, `ports`, nor `.geordi.toml`). Every workspace also has ten spare ports. The daemon reads
   it (`config.ts`: the workspace's file, else the one on the branch work starts from) and
   reports it with the worktree's state. Each task's command runs in a terminal named `JOB_TERMINAL` +

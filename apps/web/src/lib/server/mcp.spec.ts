@@ -107,10 +107,9 @@ function setup() {
 		harnesses: () => offered.current,
 		// a daemon would say first whether there is such a branch
 		setBase: async (id: string, base: string | null) => workspaces.setBase(id, base, id),
-		presets: vi.fn(async (_repoId: string, _base?: string) => ({
-			presets: presets.current,
-			problem: null
-		}))
+		presets: vi.fn<
+			(repoId: string, base?: string) => Promise<{ presets: Preset[]; problem: string | null }>
+		>(async () => ({ presets: presets.current, problem: null }))
 	};
 
 	let next = 0;
@@ -172,9 +171,7 @@ describe('preconfigured agents (FDR-026)', () => {
 		const { instructions: _, ...listed } = reviewer;
 		expect(await call('list_presets')).toEqual({ presets: [listed] });
 		expect(agents.presets).toHaveBeenLastCalledWith(workspaces.get(caller).repoId);
-		expect((await call('list_presets', { repository: 'nope' })).error).toMatch(
-			/nope/
-		);
+		expect((await call('list_presets', { repository: 'nope' })).error).toMatch(/nope/);
 	});
 
 	it('starts one with its own agent, model and effort', async () => {

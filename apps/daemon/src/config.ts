@@ -144,7 +144,10 @@ function parsePresets(value: unknown): Preset[] {
 			);
 		if (typeof description !== 'string' || !description.trim())
 			fail(`${where}.description must say, in one line, what the agent is for`);
-		if ((description as string).trim().length > MAX_DESCRIPTION || /[\r\n]/.test((description as string).trim()))
+		if (
+			(description as string).trim().length > MAX_DESCRIPTION ||
+			/[\r\n]/.test((description as string).trim())
+		)
 			fail(`${where}.description must be one line of at most ${MAX_DESCRIPTION} characters`);
 		if (!(AGENTS as readonly unknown[]).includes(provider))
 			fail(`${where}.provider must be one of ${AGENTS.join(', ')}`);

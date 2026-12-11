@@ -164,7 +164,9 @@ tasks:
 			parseConfig(
 				'agents:\n  docs:\n    label: Docs writer\n    description: Writes docs.\n    provider: codex'
 			).presets
-		).toEqual([{ name: 'docs', label: 'Docs writer', description: 'Writes docs.', agent: 'codex' }]);
+		).toEqual([
+			{ name: 'docs', label: 'Docs writer', description: 'Writes docs.', agent: 'codex' }
+		]);
 		const agent = (lines: string) =>
 			parseConfig(`agents:\n  a:\n    label: A\n    provider: claude\n${lines}`);
 		expect(() => agent('')).toThrow(/agents\.a\.description must say/);
