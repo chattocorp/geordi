@@ -117,8 +117,9 @@ it, perhaps you.
   - **Workspace actions** (FDR-003) are derived from state by `@geordi/ui/actions` (pure, and
     tested); most just `say` something to the agent.
   - Agents run without permission prompts by default (they must commit, push and use `gh`).
-  - Every turn tells the agent that it works in Geordi, and how (`instructions.ts` in the
-    forge; the adapters add it to the CLI's system prompt).
+  - Every session tells the agent that it works in Geordi, and how (`instructions.ts` in the
+    forge): the adapters append it to the CLI's system prompt when a session is created or
+    resumed, not to each message. A session already running keeps what it started with.
   - The daemon runs git in agent-writable worktrees: always through `gitIn`, which never
     trusts the worktree's own Git metadata.
   - A detached host runs a pinned ACP wrapper per active workspace (ADR-010).
