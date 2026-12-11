@@ -24,6 +24,7 @@ import {
 	type ForgeMessage,
 	type Harness,
 	type Preset,
+	type PresetRef,
 	type WorktreeMode,
 	type WorktreeRef
 } from '@geordi/protocol';
@@ -103,7 +104,7 @@ type NewWorkspace = {
 	agent: Agent;
 	settings?: AgentSettings;
 	/** The repository's agent it is started as (FDR-026). */
-	preset?: string;
+	preset?: PresetRef;
 	prompt: string;
 	images?: string[];
 };
@@ -413,7 +414,7 @@ export function createWorkspaces(
 				manuallyNamed: workspace.manuallyNamed,
 				mayDelegate: depthOf(workspace) < limits.depth
 			}),
-			...(workspace.preset && { preset: workspace.preset }),
+			...(workspace.preset && { preset: workspace.preset.name }),
 			offerPresets: depthOf(workspace) < limits.depth,
 			...(attachments.length && { images: attachments }),
 			deliveryId,
@@ -1071,7 +1072,14 @@ export function createWorkspaces(
 					}
 				: settingsFor(kind, caller, { model, effort }, harness);
 			const id = create(
-				{ ...where, agent: kind, settings, ...(preset && { preset: preset.name }), prompt, title },
+				{
+					...where,
+					agent: kind,
+					settings,
+					...(preset && { preset: { name: preset.name, label: preset.label } }),
+					prompt,
+					title
+				},
 				callerId
 			);
 			return report(find(id));

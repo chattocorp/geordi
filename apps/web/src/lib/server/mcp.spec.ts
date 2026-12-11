@@ -181,7 +181,7 @@ describe('preconfigured agents (FDR-026)', () => {
 		const started = workspaces.get(child.id);
 		expect(started).toMatchObject({
 			agent: 'codex',
-			preset: 'reviewer',
+			preset: { name: 'reviewer', label: 'Reviewer' },
 			settings: { model: 'gpt-5', effort: 'high' }
 		});
 	});

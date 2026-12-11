@@ -5,6 +5,7 @@ import { addUsage } from '#lib/tokens.ts';
 import { promptTitle } from '#lib/prompt-title.ts';
 import { isExternal } from './agent-access.ts';
 import type {
+	PresetRef,
 	Agent,
 	AgentEvent,
 	AgentPlan,
@@ -49,7 +50,7 @@ export type WorkspacesEvent =
 				/** The agent settings chosen when the workspace was created. */
 				settings?: AgentSettings;
 				/** The repository's agent it was started as (FDR-026). */
-				preset?: string;
+				preset?: PresetRef;
 				/** The workspace whose agent started this one (FDR-002). */
 				parentId?: string;
 				/** The workspace whose worktree this one works in, if not its own. */
@@ -378,7 +379,7 @@ export type Workspace = {
 	/** The agent settings for its next turn. */
 	settings: AgentSettings;
 	/** The repository's agent it was started as (FDR-026). */
-	preset?: string;
+	preset?: PresetRef;
 	status: Status;
 	/** Whether its agent has asked the person something, and waits for the answer. */
 	asking: boolean;

@@ -386,6 +386,9 @@ export type Preset = {
 	instructions?: string;
 };
 
+/** Which of the repository's agents a workspace was started as, and what it was called then. */
+export type PresetRef = Pick<Preset, 'name' | 'label'>;
+
 /**
  * What a repository's `.geordi.yml` says, as it applies to one workspace: that of the
  * workspace if it has one, otherwise that of the branch work starts from.

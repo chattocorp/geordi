@@ -301,6 +301,7 @@
 										{choice}
 										sessionModel={workspace.sessionModel}
 										limits={limits.current}
+										startedAs={workspace.preset?.label}
 										onchange={configure}
 									/>{/if}
 							{/snippet}

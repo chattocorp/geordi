@@ -78,6 +78,8 @@ export const createWorkspace = form(
 			v.union([v.literal(''), v.pipe(v.string(), v.regex(CONFIG_NAME, 'That is no agent'))]),
 			''
 		),
+		/** What that agent is called, to be shown with the workspace. */
+		presetLabel: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(100)), ''),
 		/** May be empty: the workspace is then there to be told what to do, and has its worktree. */
 		prompt: v.optional(v.pipe(v.string(), v.trim()), ''),
 		/** The branch its worktree starts from; empty for where work in the repository starts. */
@@ -88,13 +90,24 @@ export const createWorkspace = form(
 		 */
 		alongside: v.optional(v.string())
 	}),
-	({ model, effort, permissionMode, alongside, repoId, base, preset, ...data }) => {
+	({
+		model,
+		effort,
+		permissionMode,
+		alongside,
+		repoId,
+		base,
+		preset: name,
+		presetLabel,
+		...data
+	}) => {
+		const preset = name ? { preset: { name, label: presetLabel || name } } : {};
 		const offered = hub().harnesses();
 		if (offered && !offered.some((h) => h.agent === data.agent))
 			error(409, `Provider ${data.agent} is unavailable`);
 		const settings = { model, effort, permissionMode };
 		if (alongside) {
-			const id = workspaces().join(alongside, { ...data, settings, ...(preset && { preset }) });
+			const id = workspaces().join(alongside, { ...data, settings, ...preset });
 			// to the workspace it is in, and its conversation there
 			const owner = workspaces().summary(id).worktreeId;
 			redirect(303, `/workspaces/${owner}?agent=${id}`);
@@ -103,7 +116,7 @@ export const createWorkspace = form(
 			...data,
 			repoId,
 			settings,
-			...(preset && { preset }),
+			...preset,
 			...(base && { base })
 		});
 		// with nothing to do yet there is no turn to make its worktree for: it is made now, so

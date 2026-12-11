@@ -127,9 +127,19 @@
 		limits?: Limits;
 		/** The repository's agents (FDR-026), listed before the models. */
 		presets?: Preset[];
+		/** The repository's agent a workspace was started as: named before its model. */
+		startedAs?: string;
 		onchange(choice: HarnessChoice): void;
 	};
-	let { harnesses, choice, sessionModel, limits = {}, presets = [], onchange }: Props = $props();
+	let {
+		harnesses,
+		choice,
+		sessionModel,
+		limits = {},
+		presets = [],
+		startedAs,
+		onchange
+	}: Props = $props();
 
 	const {
 		harness,
@@ -253,11 +263,17 @@
 	{#snippet trigger()}
 		<!-- the tile sits as far from the button's left edge as from its top and bottom -->
 		<span class="-ml-1 flex"><AgentAvatar agent={harness.agent} size="sm" /></span>
-		<span class="truncate text-ink">
-			{preset?.label ??
-				model?.name ??
-				(harness.agent === 'opencode' ? defaultModel : agentName[harness.agent])}
-		</span>
+		{@const modelLabel =
+			model?.name ?? (harness.agent === 'opencode' ? defaultModel : agentName[harness.agent])}
+		{#if preset}
+			<span class="truncate text-ink">{preset.label}</span>
+		{:else if startedAs}
+			<!-- who it is, then what it runs on now: that may have been changed since -->
+			<span class="shrink-0 text-ink">{startedAs}</span>
+			<span class="truncate">{modelLabel}</span>
+		{:else}
+			<span class="truncate text-ink">{modelLabel}</span>
+		{/if}
 	{/snippet}
 	{#snippet icon(option)}
 		<AgentAvatar agent={agentOf(option)} size="sm" />

@@ -104,6 +104,16 @@
 	/>
 </Story>
 
+<!-- the reply box of a workspace started as one of them: its name, then its model -->
+<Story name="Picker for a workspace started as an agent" asChild>
+	<HarnessPicker
+		harnesses={[harnesses[0]]}
+		{choice}
+		startedAs="Reviewer"
+		onchange={(next) => (choice = next)}
+	/>
+</Story>
+
 <!-- a workspace set to Sandboxed, on a computer that can't sandbox agents: kept, and marked -->
 <Story name="Picker with an unavailable mode" asChild>
 	<HarnessPicker

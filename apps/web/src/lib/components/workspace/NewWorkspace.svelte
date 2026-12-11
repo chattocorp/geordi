@@ -168,6 +168,7 @@
 				<input {...fields.effort.as('hidden', chosen.effort ?? '')} />
 				<input {...fields.permissionMode.as('hidden', chosen.permissionMode)} />
 				<input {...fields.preset.as('hidden', chosen.preset?.name ?? '')} />
+				<input {...fields.presetLabel.as('hidden', chosen.preset?.label ?? '')} />
 			{/if}
 		{/snippet}
 		{#snippet footer()}
