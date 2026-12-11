@@ -416,6 +416,42 @@ describe('configuring the repository', () => {
 		config.current = { ...config.current, sections: [{ path: 'docs', title: 'Docs' }] };
 		expect((await call('check_configuration')).sections).toEqual([{ path: 'docs', title: 'Docs' }]);
 	});
+
+	it('shows the repository’s agents, and what of them is not on offer', async () => {
+		const { call, config } = setup();
+		const agent = { label: 'A', description: 'Does a.' };
+		config.current = {
+			...config.current,
+			presets: [
+				{
+					...agent,
+					name: 'fine',
+					agent: 'claude',
+					model: 'opus',
+					effort: 'high',
+					instructions: 'Hi.'
+				},
+				{ ...agent, name: 'guessed', agent: 'claude', model: 'claude-opus-4' },
+				{ ...agent, name: 'harder', agent: 'claude', model: 'haiku', effort: 'high' },
+				{ ...agent, name: 'elsewhere', agent: 'opencode' }
+			]
+		};
+		const checked = await call('check_configuration');
+		expect(checked.agents[0]).toEqual({
+			name: 'fine',
+			label: 'A',
+			description: 'Does a.',
+			provider: 'claude',
+			model: 'opus',
+			effort: 'high',
+			instructions: '3 characters'
+		});
+		expect(checked.agent_problems).toEqual([
+			'agents.guessed.model: claude offers no model claude-opus-4; it offers opus, haiku',
+			'agents.harder.effort: haiku offers no effort high; it offers low',
+			'agents.elsewhere: opencode is not available on this computer'
+		]);
+	});
 });
 
 describe('the agent API as an MCP server', () => {

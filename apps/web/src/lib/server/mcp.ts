@@ -82,6 +82,29 @@ export const configurationReference = () =>
 		`After changing the file, call \`check_configuration\`: it reads the file the way Geordi does, and reports the effective settings. A parse error in the fallback file is treated as no applicable file.`
 	].join('\n\n');
 
+/**
+ * What in the repository's agents won't run as written, as far as what is on offer can say:
+ * a provider not available, a model or effort not offered. `null` while no daemon can say.
+ */
+export function presetProblems(presets: Preset[], offered: Harness[] | null): string[] | null {
+	if (!offered) return null;
+	return presets.flatMap(({ name, agent, model, effort }) => {
+		const harness = offered.find((one) => one.agent === agent);
+		if (!harness) return [`agents.${name}: ${agent} is not available on this computer`];
+		const listed = model ? harness.models.find((one) => one.id === model) : undefined;
+		if (model && !listed && harness.models.length > 0)
+			return [
+				`agents.${name}.model: ${agent} offers no model ${model}; it offers ${harness.models.map((one) => one.id).join(', ')}`
+			];
+		const efforts = listed?.efforts ?? harness.efforts;
+		if (effort && efforts.length > 0 && !efforts.includes(effort))
+			return [
+				`agents.${name}.effort: ${model ?? agent} offers no effort ${effort}; it offers ${efforts.join(', ')}`
+			];
+		return [];
+	});
+}
+
 type CallerKind = 'repository' | 'external';
 
 const introduction = {
@@ -453,8 +476,9 @@ const tools = {
 		description: `Read this workspace's ${CONFIG_FILE} the way Geordi does, and say which file applies, what it sets (including task defaults in the Tasks panel), and any problem in the workspace file. A parse error in the fallback file on the base branch is reported as no applicable file. Call this after changing the file.`,
 		input: v.strictObject({}),
 		run: async (agents: Agents, caller: string) => {
-			const { tasks, source, file, problem, ports, setup, teardown, sections } =
+			const { tasks, source, file, problem, ports, setup, teardown, sections, presets } =
 				await agents.configuration(caller);
+			const agentProblems = presetProblems(presets ?? [], agents.harnesses());
 			const commands = [
 				...tasks.filter((task) => task.command !== null),
 				...(setup ? [setup] : []),
@@ -481,6 +505,14 @@ const tools = {
 				setup: setup?.command ?? null,
 				teardown: teardown?.command ?? null,
 				...(sections?.length && { sections }),
+				...(presets?.length && {
+					agents: presets.map(({ instructions, agent, ...preset }) => ({
+						...preset,
+						provider: agent,
+						instructions: instructions ? `${instructions.length} characters` : null
+					}))
+				}),
+				...(agentProblems?.length && { agent_problems: agentProblems }),
 				...(commands.some((command) => !command.approved) && {
 					note: 'Nobody has agreed to run some of these commands yet. The person is shown them and asked before they first run; you cannot agree on their behalf.'
 				})
