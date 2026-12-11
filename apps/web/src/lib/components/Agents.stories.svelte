@@ -91,76 +91,90 @@
 </Story>
 
 <Story name="Picker" asChild>
-	<HarnessPicker {harnesses} {choice} onchange={(next) => (choice = next)} />
+	<div class="flex items-center gap-1">
+		<HarnessPicker {harnesses} {choice} onchange={(next) => (choice = next)} />
+	</div>
 </Story>
 
 <!-- a repository with agents of its own: listed first; one picked fixes model and effort -->
 <Story name="Picker with the repository's agents" asChild>
-	<HarnessPicker
-		{harnesses}
-		{presets}
-		choice={presetChoice}
-		onchange={(next) => (presetChoice = next)}
-	/>
+	<div class="flex items-center gap-1">
+		<HarnessPicker
+			{harnesses}
+			{presets}
+			choice={presetChoice}
+			onchange={(next) => (presetChoice = next)}
+		/>
+	</div>
 </Story>
 
 <!-- the reply box of a workspace started as one of them: its name, then its model -->
 <Story name="Picker for a workspace started as an agent" asChild>
-	<HarnessPicker
-		harnesses={[harnesses[0]]}
-		{choice}
-		startedAs="Reviewer"
-		onchange={(next) => (choice = next)}
-	/>
+	<div class="flex items-center gap-1">
+		<HarnessPicker
+			harnesses={[harnesses[0]]}
+			{choice}
+			startedAs="Reviewer"
+			onchange={(next) => (choice = next)}
+		/>
+	</div>
 </Story>
 
 <!-- a workspace set to Sandboxed, on a computer that can't sandbox agents: kept, and marked -->
 <Story name="Picker with an unavailable mode" asChild>
-	<HarnessPicker
-		harnesses={harnesses.map((harness) => ({
-			...harness,
-			permissionModes: ['auto', 'full-access']
-		}))}
-		choice={{ agent: 'claude', settings: { claude: { permissionMode: 'sandboxed' } } }}
-		onchange={() => {}}
-	/>
+	<div class="flex items-center gap-1">
+		<HarnessPicker
+			harnesses={harnesses.map((harness) => ({
+				...harness,
+				permissionModes: ['auto', 'full-access']
+			}))}
+			choice={{ agent: 'claude', settings: { claude: { permissionMode: 'sandboxed' } } }}
+			onchange={() => {}}
+		/>
+	</div>
 </Story>
 
 <!-- on a computer that can't sandbox agents (Windows): no Sandboxed mode, Full Permissions by default -->
 <Story name="Picker without a sandbox" asChild>
-	<HarnessPicker
-		harnesses={harnesses.map((harness) => ({
-			...harness,
-			permissionModes: ['auto', 'full-access']
-		}))}
-		choice={{ agent: 'claude', settings: {} }}
-		onchange={() => {}}
-	/>
+	<div class="flex items-center gap-1">
+		<HarnessPicker
+			harnesses={harnesses.map((harness) => ({
+				...harness,
+				permissionModes: ['auto', 'full-access']
+			}))}
+			choice={{ agent: 'claude', settings: {} }}
+			onchange={() => {}}
+		/>
+	</div>
 </Story>
 
 <!-- each agent's models with what its usage limits leave (open the list to see them) -->
 <Story name="Picker with usage" asChild>
-	<HarnessPicker
-		{harnesses}
-		{choice}
-		limits={{
-			claude: [
-				{ name: '5h', minutes: 300, usedPercent: 35, status: 'ok' },
-				{ name: 'Week', minutes: 10080, usedPercent: 50, status: 'ok' }
-			],
-			codex: [{ name: '5h', minutes: 300, usedPercent: 82, status: 'warning' }]
-		}}
-		onchange={(next) => (choice = next)}
-	/>
+	<div class="flex items-center gap-1">
+		<HarnessPicker
+			{harnesses}
+			{choice}
+			limits={{
+				claude: [
+					{ name: '5h', minutes: 300, usedPercent: 35, status: 'ok' },
+					{ name: 'Week', minutes: 10080, usedPercent: 50, status: 'ok' }
+				],
+				codex: [{ name: '5h', minutes: 300, usedPercent: 82, status: 'warning' }]
+			}}
+			onchange={(next) => (choice = next)}
+		/>
+	</div>
 </Story>
 
 <Story name="Reported OpenCode defaults" asChild>
-	<HarnessPicker
-		{harnesses}
-		choice={defaultChoice}
-		sessionModel={{ requested: {}, model: 'opencode/beam-free', effort: 'low' }}
-		onchange={(next) => (defaultChoice = next)}
-	/>
+	<div class="flex items-center gap-1">
+		<HarnessPicker
+			{harnesses}
+			choice={defaultChoice}
+			sessionModel={{ requested: {}, model: 'opencode/beam-free', effort: 'low' }}
+			onchange={(next) => (defaultChoice = next)}
+		/>
+	</div>
 </Story>
 
 <Story name="Provider status" asChild>
