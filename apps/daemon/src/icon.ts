@@ -1,5 +1,5 @@
 import { git } from './git.ts';
-import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RepoIcon, RepoSection } from '@geordi/protocol';
 import { gitIn, type Worktree } from './worktree.ts';
@@ -91,13 +91,11 @@ export async function withIcons(
 ): Promise<RepoSection[]> {
 	const looking = sections.filter((section) => section.icon === undefined);
 	if (looking.length === 0) return sections;
-	let listed: string[];
-	try {
-		const out = await gitIn(worktree, 'ls-files', '-z', '--', ...looking.map(({ path }) => path));
-		listed = out.split('\0').filter((path) => path && !path.toLowerCase().endsWith('.ico'));
-	} catch {
-		return sections;
-	}
+	const listed = await iconsListed(
+		worktree,
+		looking.map(({ path }) => path)
+	);
+	if (!listed) return sections;
 	return sections.map((section) => {
 		if (section.icon !== undefined) return section;
 		const prefix = `${section.path}/`;
@@ -106,4 +104,26 @@ export async function withIcons(
 		);
 		return found ? { ...section, icon: prefix + found.path } : section;
 	});
+}
+
+/**
+ * What each worktree's sections' directories hold that may be a picture, as last listed. The
+ * list is the index's, so it can change only with the index (a commit, a checkout and an add
+ * each write it anew) or with the sections asked about (`.geordi.yml`).
+ */
+const listings = new Map<string, { key: string; listed: string[] }>();
+
+async function iconsListed(worktree: Worktree, paths: string[]): Promise<string[] | null> {
+	const index = statSync(join(worktree.adminDir, 'index'), { throwIfNoEntry: false });
+	const key = index && [index.ino, index.size, index.mtimeMs, ...paths].join('\0');
+	const known = listings.get(worktree.path);
+	if (key && known?.key === key) return known.listed;
+	try {
+		const out = await gitIn(worktree, 'ls-files', '-z', '--', ...paths);
+		const listed = out.split('\0').filter((path) => path && !path.toLowerCase().endsWith('.ico'));
+		if (key) listings.set(worktree.path, { key, listed });
+		return listed;
+	} catch {
+		return null;
+	}
 }
