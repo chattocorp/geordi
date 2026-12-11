@@ -48,6 +48,8 @@ export type WorkspacesEvent =
 				agent: Agent;
 				/** The agent settings chosen when the workspace was created. */
 				settings?: AgentSettings;
+				/** The repository's agent it was started as (FDR-026). */
+				preset?: string;
 				/** The workspace whose agent started this one (FDR-002). */
 				parentId?: string;
 				/** The workspace whose worktree this one works in, if not its own. */
@@ -375,6 +377,8 @@ export type Workspace = {
 	agent: Agent;
 	/** The agent settings for its next turn. */
 	settings: AgentSettings;
+	/** The repository's agent it was started as (FDR-026). */
+	preset?: string;
 	status: Status;
 	/** Whether its agent has asked the person something, and waits for the answer. */
 	asking: boolean;

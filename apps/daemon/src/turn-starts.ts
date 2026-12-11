@@ -3,8 +3,10 @@ import {
 	permissionModeOf,
 	sameAgentSettings,
 	type ForgeMessage,
-	type AgentEvent
+	type AgentEvent,
+	type RepoConfig
 } from '@geordi/protocol';
+import { presetInstructions, withPresets } from './presets.ts';
 import {
 	ensureWorktree,
 	fetchUpstream,
@@ -35,7 +37,10 @@ export function turnStarts({
 	setups: Map<string, Promise<string | null>>;
 	apiUrl: string;
 	prepared(worktree: Worktree, message: Message): void;
-	configFor(worktree: Worktree, message: Message): Promise<{ env: Record<string, string> }>;
+	configFor(
+		worktree: Worktree,
+		message: Message
+	): Promise<{ config: Pick<RepoConfig, 'presets'>; env: Record<string, string> }>;
 	begin(id: string, meta: Meta, heard: Said[]): void;
 	emitFor(id: string): (event: AgentEvent) => void;
 }) {
@@ -142,13 +147,20 @@ export function turnStarts({
 
 			const launch = inWorktree(cwd, async () => {
 				checkStop();
+				const { config, env } = await configFor(worktree, message);
 				const options = {
 					sessionId: workspaceId,
 					dir: '', // `begin` knows where
 					resumeId: message.resumeId,
 					settings,
-					env: (await configFor(worktree, message)).env,
-					instructions: message.instructions,
+					env,
+					instructions: withPresets(
+						message.instructions,
+						presetInstructions(config.presets ?? [], {
+							preset: message.preset,
+							offer: message.offerPresets
+						})
+					),
 					identify: message.identify,
 					cwd: worktree.path,
 					worktree,

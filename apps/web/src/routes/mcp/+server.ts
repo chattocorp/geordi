@@ -1,5 +1,13 @@
 import { error, json } from '@sveltejs/kit';
-import { archiveWorkspace, changeBase, hub, jobs, standings, workspaces } from '#lib/server/app.ts';
+import {
+	archiveWorkspace,
+	changeBase,
+	hub,
+	jobs,
+	repos,
+	standings,
+	workspaces
+} from '#lib/server/app.ts';
 import { handleMcp } from '#lib/server/mcp.ts';
 import type { RequestHandler } from './$types';
 
@@ -36,7 +44,11 @@ export const POST: RequestHandler = async ({ request }) => {
 			return { changes: known.changes, upstream: known.upstream };
 		},
 		harnesses: () => hub().harnesses(),
-		setBase: (id: string, base: string | null) => changeBase(id, base, id)
+		setBase: (id: string, base: string | null) => changeBase(id, base, id),
+		presets: (repoId: string, base?: string) =>
+			hub()
+				.request({ kind: 'presets', repoPath: repos().get(repoId).path, ...(base && { base }) })
+				.catch((cause) => error(502, cause instanceof Error ? cause.message : String(cause)))
 	};
 	const answer = await handleMcp(agents, caller, message);
 	return answer ? json(answer) : new Response(null, { status: 202 });

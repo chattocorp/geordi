@@ -23,6 +23,7 @@ import {
 	type ContextUsage,
 	type ForgeMessage,
 	type Harness,
+	type Preset,
 	type WorktreeMode,
 	type WorktreeRef
 } from '@geordi/protocol';
@@ -101,6 +102,8 @@ type NewWorkspace = {
 	repoId: string;
 	agent: Agent;
 	settings?: AgentSettings;
+	/** The repository's agent it is started as (FDR-026). */
+	preset?: string;
 	prompt: string;
 	images?: string[];
 };
@@ -410,6 +413,8 @@ export function createWorkspaces(
 				manuallyNamed: workspace.manuallyNamed,
 				mayDelegate: depthOf(workspace) < limits.depth
 			}),
+			...(workspace.preset && { preset: workspace.preset }),
+			offerPresets: depthOf(workspace) < limits.depth,
 			...(attachments.length && { images: attachments }),
 			deliveryId,
 			prompt: text
@@ -972,6 +977,7 @@ export function createWorkspaces(
 				agent,
 				model,
 				effort,
+				preset,
 				prompt,
 				title
 			}: {
@@ -984,11 +990,15 @@ export function createWorkspaces(
 				agent?: Agent;
 				model?: string;
 				effort?: string;
+				/** The repository's agent to start (FDR-026): it decides agent, model and effort. */
+				preset?: Preset;
 				prompt: string;
 				title?: string;
 			},
 			offered: Harness[] | null = null
 		): AgentReport {
+			if (preset && (agent ?? model ?? effort) !== undefined)
+				error(400, `The agent ${preset.name} decides agent, model and effort: give none of them`);
 			const external = isExternal(callerId);
 			const caller = external ? null : find(callerId);
 			if (caller) refuseHeld(caller.id);
@@ -1042,6 +1052,7 @@ export function createWorkspaces(
 
 			const preferred = caller?.agent ?? AGENTS[0];
 			const kind =
+				preset?.agent ??
 				agent ??
 				offered?.find((h) => h.agent === preferred)?.agent ??
 				offered?.[0]?.agent ??
@@ -1051,14 +1062,34 @@ export function createWorkspaces(
 					409,
 					offered.length ? `Provider ${kind} is unavailable` : 'No providers are available'
 				);
-			const settings = settingsFor(
-				kind,
-				caller,
-				{ model, effort },
-				offered?.find((harness) => harness.agent === kind)
+			const harness = offered?.find((one) => one.agent === kind);
+			const settings = preset
+				? {
+						// the agent's own setup, not the caller's: only the permission mode carries over
+						...settingsFor(kind, null, { model: preset.model, effort: preset.effort }, harness),
+						permissionMode: caller?.settings.permissionMode
+					}
+				: settingsFor(kind, caller, { model, effort }, harness);
+			const id = create(
+				{ ...where, agent: kind, settings, ...(preset && { preset: preset.name }), prompt, title },
+				callerId
 			);
-			const id = create({ ...where, agent: kind, settings, prompt, title }, callerId);
 			return report(find(id));
+		},
+
+		/**
+		 * The repository a new agent would start in, for its agents (FDR-026): the one named,
+		 * that of the workspace it would join, or the caller's own.
+		 */
+		repositoryFor(callerId: string, { repository, workspace }: { repository?: string; workspace?: string }) {
+			if (repository !== undefined) {
+				if (!reaches(callerId, repository))
+					error(404, `There is no repository ${repository} you have access to`);
+				return repos.get(repository).id;
+			}
+			if (workspace !== undefined) return findFor(callerId, workspace).repoId;
+			if (isExternal(callerId)) error(400, 'Say which repository (see list_repositories)');
+			return find(callerId).repoId;
 		},
 
 		list: (callerId: string): AgentReport[] =>
@@ -1340,9 +1371,10 @@ export function createWorkspaces(
 			{
 				agent,
 				settings,
+				preset,
 				prompt = '',
 				images = []
-			}: Partial<Pick<NewWorkspace, 'agent' | 'settings' | 'prompt' | 'images'>> = {},
+			}: Partial<Pick<NewWorkspace, 'agent' | 'settings' | 'preset' | 'prompt' | 'images'>> = {},
 			actor: string | null = null
 		): string {
 			const workspace = find(id);
@@ -1353,6 +1385,7 @@ export function createWorkspaces(
 					repoId: owner.repoId,
 					agent: agent ?? owner.agent,
 					settings: settings ?? owner.settings,
+					...(preset && { preset }),
 					prompt,
 					images,
 					worktreeId: owner.worktreeId,

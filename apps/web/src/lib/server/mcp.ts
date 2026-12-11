@@ -2,6 +2,7 @@ import { error, isHttpError } from '@sveltejs/kit';
 import {
 	AGENTS,
 	CONFIG_FILE,
+	CONFIG_NAME,
 	CONFIG_SETTINGS,
 	SPARE_PORTS,
 	MODEL_SETTING,
@@ -9,6 +10,7 @@ import {
 	WORKTREE_MODES,
 	type Changes,
 	type Harness,
+	type Preset,
 	type RepoConfig,
 	type Upstream
 } from '@geordi/protocol';
@@ -37,6 +39,8 @@ type Agents = ReturnType<typeof createWorkspaces>['agents'] & {
 	harnesses(): Harness[] | null;
 	/** Measures the caller's work against another branch (`null`: the repository's main one). */
 	setBase(caller: string, base: string | null): Promise<void>;
+	/** The repository's agents (FDR-026) for a new workspace off `base`, as a daemon reads them. */
+	presets(repoId: string, base?: string): Promise<{ presets: Preset[]; problem: string | null }>;
 };
 
 /** What `start_agent` can be asked to run, as the daemon offers it. */
@@ -116,6 +120,12 @@ const startFields = {
 	title: v.pipe(
 		v.optional(v.pipe(v.string(), v.maxLength(80))),
 		v.description('A short name for the task, shown in the workspace list.')
+	),
+	preset: v.pipe(
+		v.optional(v.pipe(v.string(), v.regex(CONFIG_NAME, 'That is not the name of an agent'))),
+		v.description(
+			'One of the repository’s preconfigured agents, by name (list_presets). It decides agent, model and effort, so give none of those with it.'
+		)
 	)
 };
 const worktreeMode = v.optional(v.picklist(WORKTREE_MODES), 'own');
@@ -167,11 +177,11 @@ const tools = {
 				kind === 'external'
 					? `The agent defaults to ${agents.harnesses()?.[0]?.agent ?? AGENTS[0]} and its provider settings. You may have up to ${agents.limits.children} direct children running at once.`
 					: `The agent defaults to your kind when available and inherits your model and compatible effort. A different kind uses its provider defaults. The maximum nesting depth is ${agents.limits.depth}. You may have up to ${agents.limits.children} direct children running at once.`,
-				'To choose a model or effort, call list_models for what is on offer.'
+				'Where the repository has a preconfigured agent that fits the task (list_presets), pass its name as preset rather than choosing agent, model and effort. Otherwise, to choose a model or effort, call list_models for what is on offer.'
 			].join('\n\n'),
 		input: startInput,
 		catalogInput: startCatalogInput,
-		run: (
+		run: async (
 			agents: Agents,
 			caller: string,
 			input: {
@@ -184,8 +194,36 @@ const tools = {
 				model?: string;
 				effort?: string;
 				title?: string;
+				preset?: string;
 			}
-		) => agents.start(caller, input, agents.harnesses())
+		) => {
+			const { preset: name, ...rest } = input;
+			if (name === undefined) return agents.start(caller, rest, agents.harnesses());
+			const repoId = agents.repositoryFor(caller, input);
+			const { presets, problem } = await agents.presets(repoId, input.base);
+			const preset =
+				presets.find((one) => one.name === name) ??
+				error(
+					404,
+					problem ??
+						(presets.length > 0
+							? `There is no agent ${name}; the repository has ${presets.map((one) => one.name).join(', ')}`
+							: `There is no agent ${name}: the repository has none`)
+				);
+			return agents.start(caller, { ...rest, preset }, agents.harnesses());
+		}
+	},
+	list_presets: {
+		description:
+			'List a repository’s preconfigured agents: each with its name (pass it to start_agent as preset), label, description (when to use it), agent, model and effort. Prefer one of these over choosing a model when it fits the task. Omit repository for your own.',
+		input: v.strictObject({ repository: v.optional(repositoryId) }),
+		run: async (agents: Agents, caller: string, input: { repository?: string }) => {
+			const { presets, problem } = await agents.presets(agents.repositoryFor(caller, input));
+			return {
+				presets: presets.map(({ instructions: _, ...preset }) => preset),
+				...(problem && { problem })
+			};
+		}
 	},
 	list_models: {
 		description:

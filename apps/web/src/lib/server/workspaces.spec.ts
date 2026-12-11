@@ -480,6 +480,7 @@ describe('workspaces', () => {
 				apiToken: expect.any(String),
 				resumeId: null,
 				instructions: expect.stringContaining('inside Geordi'),
+				offerPresets: true,
 				prompt: 'Fix the bug\nplease',
 				deliveryId: expect.any(String)
 			}
