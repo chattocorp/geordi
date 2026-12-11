@@ -7,6 +7,7 @@
 </script>
 
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { branchShortcut, submitOnEnter } from '@geordi/ui/keys';
 	import { draft } from '#lib/drafts.svelte.ts';
 	import { persisted } from '@geordi/ui/persisted';
@@ -103,7 +104,9 @@
 		const asked = { repoId, base: base || undefined };
 		if (!asked.repoId || !online) return;
 		let current = true;
-		listPresets({ repoId: asked.repoId, base: asked.base }).then((answer) => {
+		// a command keeps state of its own (whether it is pending): asked for in an effect that
+		// would read it, it would have the effect run again, and again
+		untrack(() => listPresets({ repoId: asked.repoId!, base: asked.base })).then((answer) => {
 			if (current) presets = answer.presets;
 		});
 		return () => (current = false);
