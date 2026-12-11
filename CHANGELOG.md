@@ -1,5 +1,77 @@
 # Geordi Changelog
 
+## 0.9.0-alpha.3
+
+### Highlights
+
+- Your repositories have a home page that shows what needs you on GitHub. ([#601](https://github.com/chattocorp/geordi/pull/601))
+- The sidebar lists goals with their pull requests instead of trees of agents. ([#669](https://github.com/chattocorp/geordi/pull/669))
+
+### Features
+
+- ⚠️ **BREAKING CHANGE:** Projects are gone. Every workspace now belongs to a repository; your old projects, active or archived, no longer show in the sidebar or the archive. Their folders on disk stay where they were. ([#584](https://github.com/chattocorp/geordi/pull/584))
+- Supervising agents now see the worktree directory of each agent they started and read its changes there, get far more of a long reply when one ends its turn, and can always read the parameters of starting another agent: the models on offer moved to a tool of their own. ([#610](https://github.com/chattocorp/geordi/pull/610))
+- You can answer open questions in a compact form directly above the reply box. Longer questionnaires show one question at a time. You can go back and change an answer before submitting. ([#603](https://github.com/chattocorp/geordi/pull/603))
+- When an agent you supervise needs a decision, its supervisor is now told what it asks, and can still answer a question it passed on to you when you reply in its chat. ([#610](https://github.com/chattocorp/geordi/pull/610))
+- A robot icon marks delegated workspaces. You can follow their work in the conversation and use Message supervisor to give instructions. The conversation menu lets you reply to the delegated agent directly. ([#608](https://github.com/chattocorp/geordi/pull/608))
+- See reported input and output token totals for your workspace and each agent conversation. The archive keeps those totals visible after you finish your work. ([#605](https://github.com/chattocorp/geordi/pull/605))
+- Agents that supervise others can now switch an agent they started to another model or effort level between turns, keeping its conversation and worktree. ([#615](https://github.com/chattocorp/geordi/pull/615))
+- You can comment on lines of a workspace’s changes: pick lines in a diff, write what you think, and your comments go to the agent with your next message. ([#655](https://github.com/chattocorp/geordi/pull/655))
+- You can review a pull request from your workspace in the Changes tab, even after it merges. Add line comments and mark files as viewed without switching branches. Comments you send to your agent include the pull request number and, when available, the source branch. ([#657](https://github.com/chattocorp/geordi/pull/657))
+- The sidebar now lists goals with their pull requests: the work your agents split into several pull requests sits directly under the workspace you started, each row showing its number, how it stands and whether an agent works on it. Stacked pull requests are joined by a rail, with lanes where a stack forks, and stay joined after the bottom one merges. Pull requests stay listed after the workspace that made them is archived, and archiving the goal warns you about those still open. ([#669](https://github.com/chattocorp/geordi/pull/669))
+- Agents no longer make macOS ask whether Geordi may access your drives, Downloads, Documents or other private folders. The new default permission mode, **Full Permissions (Sandboxed)**, keeps agents out of those places on macOS, while letting them do everything else. On Linux, with bubblewrap installed, it keeps them out of your mounted drives and private folders too. The repository they work on stays reachable wherever it lives. **Full Access** is now called **Full Permissions**: choose it when an agent needs those places too. ([#562](https://github.com/chattocorp/geordi/pull/562))
+- You can mark a changed file as viewed, in Changes, the combined diff or its diff tab. Viewed files step back, and come forward again when they change. Clicking Viewed in a file’s diff tab takes you to the next unviewed one. ([#656](https://github.com/chattocorp/geordi/pull/656))
+- Snooze workspaces to hide them until you need them again. Right-click a workspace (or use its command palette) for timed options, or Shift-click to snooze it indefinitely. Snoozed workspaces show a moon at the right edge of their row; right-click one to see when it wakes, and use the moon button to show them all. ([#642](https://github.com/chattocorp/geordi/pull/642))
+- You can set executable paths for Codex, Claude Code, and OpenCode in Settings → Providers. New sessions use your selection without a daemon restart. ([#659](https://github.com/chattocorp/geordi/pull/659))
+- Tasks in `.geordi.yml` can now link to any web address, such as a service in your local Kubernetes cluster, not only to `localhost`. ([#674](https://github.com/chattocorp/geordi/pull/674))
+- A turn's changes now show the pictures and sounds it changed, before and after, as the file's own diff does. ([#598](https://github.com/chattocorp/geordi/pull/598))
+- Sounds an agent shows you now have buttons to download them or show them in Finder. ([#597](https://github.com/chattocorp/geordi/pull/597))
+- Archive and Continue now remove the old local branch when its work has merged. Branches with unmerged commits stay available, and you can still restore archived work. ([#560](https://github.com/chattocorp/geordi/pull/560))
+- You can run a shell command from an agent reply with the Run button beside Copy. Each click opens a new terminal in your workspace dock. You see the command and its output, then your usual shell prompt. ([#580](https://github.com/chattocorp/geordi/pull/580))
+- A workspace now also lists the pull requests of the workspaces it started, so a stack split across workspaces shows up in one place. Open workspace takes you to where each one is worked on. ([#668](https://github.com/chattocorp/geordi/pull/668))
+- Select a repository's name in the sidebar to open its home page. It shows what needs you upstream (review requests, your pull requests that failed, were sent back, conflict or are ready to merge, and issues assigned to you), what waits on others, the newest issues and the repository's workspaces, active and inactive apart. Its Pull requests and Issues tabs list everything, open, yours or closed, with a search box at the top, and refresh every minute while open; its Milestones tab shows how far each milestone is and everything in it; and each issue and pull request opens on a page of its own in Geordi, with its description, across the whole page, and its conversation. ([#601](https://github.com/chattocorp/geordi/pull/601))
+- The sidebar lists your repositories by name. Within each group, new workspaces appear first among their siblings. Delegated workspaces appear under their supervisors, including when they work in another repository. ([#618](https://github.com/chattocorp/geordi/pull/618))
+- You can now write to an agent that another agent started directly, in its own reply box; a line above it names its supervisor. ([#670](https://github.com/chattocorp/geordi/pull/670))
+- A workspace now keeps to one branch and one pull request. For a stack, agents start a workspace per pull request, and every row under a goal in the sidebar opens its workspace. ([#670](https://github.com/chattocorp/geordi/pull/670))
+- Every workspace has a scratchpad for notes and todos on the work: open it with the notepad button in the upper-right pane. It is a Markdown editor where lists carry on as you type and a task’s checkbox ticks with a click. It is a file in the worktree, `.context/scratchpad.md`, so your agent can read and update it too, and what it writes shows in the editor at once. It is not committed, and goes when the workspace is archived. ([#589](https://github.com/chattocorp/geordi/pull/589))
+- When an agent opens several pull requests from one workspace, by switching branches, you now see all of them: the pull request tab lists them on a rail, newest first, and the sidebar says how many have merged ("2 of 4 merged"). A workspace counts as merged only once all of them have, and archiving names each one still open. ([#654](https://github.com/chattocorp/geordi/pull/654))
+- Agents and the commands Geordi runs in a workspace now know the base its work is measured against, in `GEORDI_BASE_REF` and `GEORDI_BASE_SHA`, so that they compare with the same thing you see. ([#599](https://github.com/chattocorp/geordi/pull/599))
+
+### Fixes
+
+- When your task needs a pull request in another repository in Geordi, agents now have explicit instructions to do the work in a subworkspace you can open to review changes and follow checks. ([#644](https://github.com/chattocorp/geordi/pull/644))
+- You can read pull request numbers on one line in Markdown tables. Table text wraps at word boundaries, and you can scroll wide tables sideways within the message. ([#639](https://github.com/chattocorp/geordi/pull/639))
+- Your agent reuses configured preview tasks and cleans up temporary previews after verification. A background command reported twice by Codex now has one entry and one Stop button. ([#604](https://github.com/chattocorp/geordi/pull/604))
+- You can now wrap long lines in a turn’s combined diff with the same control you use in file diffs. ([#661](https://github.com/chattocorp/geordi/pull/661))
+- The reply box empties as soon as your message is sent, instead of a moment after it appears in the conversation. ([#675](https://github.com/chattocorp/geordi/pull/675))
+- Searching a list (the command palette or the model picker) now puts the best match first: the name you typed in full, then names that begin with it, then the rest. Letters that are merely scattered through a long title no longer fill the list when a real match exists. ([#576](https://github.com/chattocorp/geordi/pull/576))
+- Agents now build a stack of pull requests in the one workspace, so you see the whole stack together, rather than handing later pull requests to workspaces of their own. ([#667](https://github.com/chattocorp/geordi/pull/667))
+- Geordi now tells agents to keep code reviews in your workspace, where reviewers can see your uncommitted changes. ([#658](https://github.com/chattocorp/geordi/pull/658))
+- Agents you talk with while they supervise others now keep to your conversation: they answer you first and mention their agents’ reports in a line or two, instead of switching topics whenever one finishes. ([#616](https://github.com/chattocorp/geordi/pull/616))
+- Your Scratchpad opens when its file appears. If you close the tab, it stays closed until you reopen it. ([#673](https://github.com/chattocorp/geordi/pull/673))
+
+### Performance
+
+- Geordi no longer looks through a large repository for its sections' pictures each time a file changes while an agent works. ([#676](https://github.com/chattocorp/geordi/pull/676))
+
+### Smaller changes
+
+- Expanded tool calls sit directly in your conversation, with no surrounding card or dividers. ([#635](https://github.com/chattocorp/geordi/pull/635))
+- The command palette now finds the workspace you are in too, marked as current. ([#564](https://github.com/chattocorp/geordi/pull/564))
+- The chevrons on your workspace’s two right-hand panels now turn as the panels fold and unfold. ([#568](https://github.com/chattocorp/geordi/pull/568))
+- Tabs in a narrow pane shorten their labels instead of slipping out of view. ([#654](https://github.com/chattocorp/geordi/pull/654))
+- Find the Tasks play and stop buttons on the right of the pane header, beside New terminal. ([#614](https://github.com/chattocorp/geordi/pull/614))
+- Changes now highlights the file whose diff you are viewing. ([#664](https://github.com/chattocorp/geordi/pull/664))
+- The sidebar shows a workspace's pull request as its number, beside how the workspace stands; click it to open the workspace at its pull request. A workspace with agents working under it now shows how its own pull request stands, rather than how many of theirs have merged. Every workspace shows the icon of the repository it works in. ([#671](https://github.com/chattocorp/geordi/pull/671))
+- You now see evenly spaced corners around hovered rows, file diffs, palette previews, and the composer’s activity outline. ([#612](https://github.com/chattocorp/geordi/pull/612))
+- You can switch views with a flat control that groups the options on one background. The selected view has a subtle highlight. ([#619](https://github.com/chattocorp/geordi/pull/619))
+- To fold a repository group or the workspaces under a supervisor, select its icon. The icon shows an arrow when you point at it. ([#584](https://github.com/chattocorp/geordi/pull/584))
+- Agents get shorter instructions from Geordi, so more of their context goes to your work. ([#666](https://github.com/chattocorp/geordi/pull/666))
+- Your Fable weekly limit is now called “Week (Fable)” in the usage tooltip, and counts only for Fable. ([#593](https://github.com/chattocorp/geordi/pull/593))
+- Workspaces in the command palette show their repository’s picture, as they do in the sidebar. ([#575](https://github.com/chattocorp/geordi/pull/575))
+- Delegated workspaces in the sidebar have smaller titles, sit closer together and show their repository icon beside the robot icon; while one works, the Braille spinner is the only sign beside its title. All workspace titles get more room from smaller indents. ([#640](https://github.com/chattocorp/geordi/pull/640))
+- Pointing at a workspace in the sidebar no longer lights up the workspace it reports to. ([#570](https://github.com/chattocorp/geordi/pull/570))
+
 ## 0.9.0-alpha.2
 
 ### Features
