@@ -7,7 +7,6 @@
 </script>
 
 <script lang="ts">
-	import { untrack } from 'svelte';
 	import { branchShortcut, submitOnEnter } from '@geordi/ui/keys';
 	import { draft } from '#lib/drafts.svelte.ts';
 	import { persisted } from '@geordi/ui/persisted';
@@ -21,7 +20,7 @@
 	import type { Navigation } from '#lib/server/views.ts';
 	import type { Limits } from '#lib/server/limits.ts';
 	import { createWorkspace, findFiles, listPresets } from '../../../routes/workspaces.remote';
-	import type { Preset } from '@geordi/protocol';
+	import { repositoryPresets } from './presets.svelte.ts';
 	import HarnessPicker, { resolveChoice, type HarnessChoice } from './HarnessPicker.svelte';
 
 	type Props = {
@@ -98,21 +97,13 @@
 	});
 
 	/** The repository's agents (FDR-026), as the file on the branch work starts from has them. */
-	let presets = $state<Preset[]>([]);
 	const online = $derived(!!harnesses?.length);
-	$effect(() => {
-		const asked = { repoId, base: base || undefined };
-		if (!asked.repoId || !online) return;
-		let current = true;
-		// a command keeps state of its own (whether it is pending): asked for in an effect that
-		// would read it, it would have the effect run again, and again
-		untrack(() => listPresets({ repoId: asked.repoId!, base: asked.base })).then((answer) => {
-			if (current) presets = answer.presets;
-		});
-		return () => (current = false);
-	});
+	const presets = repositoryPresets(
+		() => (repoId && online ? { repoId, base: base || undefined } : null),
+		listPresets
+	);
 	const chosen = $derived(
-		harnesses?.length ? resolveChoice(harnesses, choice.current, undefined, presets) : null
+		harnesses?.length ? resolveChoice(harnesses, choice.current, undefined, presets.current) : null
 	);
 
 	const searchFiles = $derived.by(() => {
@@ -196,7 +187,7 @@
 						{harnesses}
 						choice={choice.current}
 						limits={limits.current}
-						{presets}
+						presets={presets.current}
 						onchange={(next) => (choice.current = next)}
 					/>
 				{:else if harnesses === null}
