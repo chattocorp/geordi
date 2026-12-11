@@ -114,4 +114,29 @@ describe('withIcons', () => {
 			{ path: 'apps/web-admin', title: 'Admin', icon: 'brand/admin.png' }
 		]);
 	});
+
+	it('looks again once the index or the sections change', async () => {
+		const repoPath = realpathSync(mkdtempSync(join(tmpdir(), 'geordi-sections-')));
+		mkdirSync(join(repoPath, 'web'));
+		writeFileSync(join(repoPath, 'web/logo.svg'), '<svg/>');
+		const git = (cwd: string, ...args: string[]) =>
+			execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args]);
+		git(repoPath, 'init', '-q');
+		git(repoPath, 'add', '-A');
+		git(repoPath, 'commit', '-qm', 'init');
+		const base = realpathSync(mkdtempSync(join(tmpdir(), 'geordi-sections-base-')));
+		const worktree = await ensureWorktree(base, { repoPath, worktreeId: 'abcdefgh-2' });
+		const web = { path: 'web', title: 'Web' };
+		expect(await withIcons(worktree, [web])).toEqual([{ ...web, icon: 'web/logo.svg' }]);
+
+		writeFileSync(join(worktree.path, 'web/favicon.svg'), '<svg/>');
+		git(worktree.path, 'add', 'web/favicon.svg');
+		expect(await withIcons(worktree, [web])).toEqual([{ ...web, icon: 'web/favicon.svg' }]);
+
+		const docs = { path: 'docs', title: 'Docs' };
+		expect(await withIcons(worktree, [web, docs])).toEqual([
+			{ ...web, icon: 'web/favicon.svg' },
+			docs
+		]);
+	});
 });
