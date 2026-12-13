@@ -307,8 +307,8 @@
 		await expect(rootLeft).toBeGreaterThan(headingLeft);
 		await expect(childLeft).toBeGreaterThan(rootLeft);
 		await expect(canvas.queryByRole('button', { name: /New folder|Zoom/ })).toBeNull();
-		// a repository without workspaces has no place here
-		await expect(canvas.queryByText('no-workspaces')).toBeNull();
+		// Empty repositories are available in the picker but have no workspace group.
+		await expect(canvas.queryByRole('group', { name: 'no-workspaces' })).toBeNull();
 		await expect(canvas.queryByText('Reconnecting')).toBeNull();
 
 		for (const [title, child] of [
@@ -682,6 +682,20 @@
 	}}
 >
 	{@render frame(nav, '/workspaces/plain')}
+</Story>
+
+<Story
+	name="Focus an empty repository"
+	asChild
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await fireEvent.click(canvas.getByRole('button', { name: 'Repository: All repositories' }));
+		await fireEvent.click(await canvas.findByRole('option', { name: 'no-workspaces' }));
+		await expect(canvas.getByRole('button', { name: 'Repository: no-workspaces' })).toBeVisible();
+		await expect(canvas.getByText('No workspaces match these filters.')).toBeVisible();
+	}}
+>
+	{@render frame(nav, '/')}
 </Story>
 
 <Story

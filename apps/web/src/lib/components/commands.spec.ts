@@ -97,7 +97,7 @@ it('gives the focus shortcut to the repository on screen, or to showing all agai
 	expect(focusing({ viewed: null })).toBeUndefined();
 });
 
-it('lists the repositories with workspaces by name, saying which is shown alone', () => {
+it('lists all repositories by name, saying which is shown alone', () => {
 	const repos = (at: Partial<Everywhere>) =>
 		globalCommands(everywhere(at))
 			.filter((command) => command.group === 'Repositories')
@@ -112,10 +112,12 @@ it('lists the repositories with workspaces by name, saying which is shown alone'
 	} as unknown as Navigation;
 	expect(repos({ nav: many })).toEqual([
 		['Alpha', undefined],
+		['Empty', undefined],
 		['zeta', undefined]
 	]);
 	expect(repos({ nav: many, focus: 'z' })).toEqual([
 		['Alpha', undefined],
+		['Empty', undefined],
 		['zeta', 'Shown alone']
 	]);
 });

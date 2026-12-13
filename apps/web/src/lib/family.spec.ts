@@ -175,6 +175,12 @@ describe('sidebarRows', () => {
 		]);
 	});
 
+	it('keeps an empty repository focused until the repository is removed', () => {
+		const other = [workspace('other', 'two')];
+		expect(sidebarRows(other, repos, { focus: 'one' })).toEqual([]);
+		expect(sidebarRows(other, [repos[1]], { focus: 'one' })).toEqual(sidebarRows(other, repos));
+	});
+
 	it('skips folded children', () => {
 		expect(rows({ folded: ['lead'] })).toEqual([
 			['two', ['independent']],

@@ -208,13 +208,14 @@ export function sidebarRows<T extends SidebarWorkspace>(
 	const visible = withAncestors(
 		workspaces.filter((workspace) => showSnoozed || workspace.snoozedUntil == null)
 	);
-	const inRepo = focus ? workspaces.filter(({ repoId }) => repoId === focus) : [];
+	const focused = focus !== null && names.has(focus);
+	const inRepo = focused ? workspaces.filter(({ repoId }) => repoId === focus) : [];
 	const above = withAncestors(inRepo);
 	const shown = workspaces.filter(
 		({ id }) =>
 			pinned.has(id) ||
 			(visible.has(id) &&
-				(!inRepo.length || above.has(id) || lines.get(id)!.some(({ repoId }) => repoId === focus)))
+				(!focused || above.has(id) || lines.get(id)!.some(({ repoId }) => repoId === focus)))
 	);
 
 	return [...Map.groupBy(shown, ({ id, repoId }) => lines.get(id)!.at(-1)?.repoId ?? repoId)]
