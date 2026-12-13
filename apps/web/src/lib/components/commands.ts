@@ -164,11 +164,10 @@ export function globalCommands(at: Everywhere): Command[] {
 			shortcut: !viewedRepo || viewedRepo === at.focus ? 'focusRepo' : undefined,
 			run: () => at.setFocus(null)
 		});
-	// Each repository the sidebar can show alone (those with workspaces), by name.
-	const filterable = repos
-		.filter((repo) => repo.workspaceCount > 0)
-		.toSorted((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
-	for (const repo of filterable)
+	const byName = repos.toSorted((a, b) =>
+		a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+	);
+	for (const repo of byName)
 		commands.push({
 			id: `focus:${repo.id}`,
 			label: repo.name,

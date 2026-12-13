@@ -60,7 +60,6 @@
 
 	type Item = Navigation['workspaces'][number];
 
-	const withWorkspaces = $derived(nav?.repos.filter((repo) => repo.workspaceCount > 0) ?? []);
 	const repoNames = $derived(new Map(nav?.repos.map((repo) => [repo.id, repo.name])));
 	const viewed = $derived(path.match(/^\/workspaces\/([^/]+)$/)?.[1] ?? null);
 	// each repository's goals, with the work under each (FDR-024)
@@ -379,7 +378,7 @@
 				buttonIcon={false}
 				title={`Search repositories (${hint('repositoryFilter')})`}
 				bind:open={repositoryPickerOpen}
-				repos={withWorkspaces}
+				repos={nav?.repos ?? []}
 				bind:value={() => focus.current ?? '', (value) => (focus.current = value || null)}
 			/>
 			<div class="tools">
