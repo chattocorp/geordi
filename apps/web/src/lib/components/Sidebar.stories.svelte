@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { expect, fireEvent, waitFor, within } from 'storybook/test';
+	import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import type { WorkspaceStanding } from '@geordi/ui/actions';
 	import type { Navigation } from '#lib/server/views.ts';
@@ -436,6 +436,55 @@
 	}}
 >
 	{@render frame(goals, '/workspaces/backend')}
+</Story>
+
+<Story
+	name="Goal based on a child pull request"
+	asChild
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const goal = canvas.getByText('Publish API').closest('a')!;
+		const consumer = canvas.getByText('Client SDK').closest('a')!;
+		const trace = () => canvasElement.querySelectorAll('[data-stack-trace]');
+		await expect(goal).toHaveAccessibleDescription('Builds on pull request #10');
+		await expect(consumer).toHaveAccessibleDescription('Builds on pull request #11');
+		await fireEvent.mouseEnter(consumer.closest('li')!);
+		await waitFor(() => expect(trace()).toHaveLength(5));
+		await fireEvent.click(canvas.getByRole('button', { name: 'Collapse Publish API' }));
+		await waitFor(() => expect(canvas.queryByText('Client SDK')).toBeNull());
+		await expect(canvasElement.querySelector('[data-stack-rail]')).toBeNull();
+		await fireEvent.click(canvas.getByRole('button', { name: 'Expand Publish API' }));
+		await waitFor(() => expect(canvas.getByText('Client SDK')).toBeVisible());
+		await expect(trace()).toHaveLength(0);
+		await userEvent.keyboard('{Tab}');
+		goal.focus();
+		await waitFor(() => expect(trace()).toHaveLength(2));
+		await userEvent.keyboard('{ArrowDown}');
+		await waitFor(() => expect(trace()).toHaveLength(0));
+		await userEvent.keyboard('{ArrowDown}');
+		await waitFor(() => expect(trace()).toHaveLength(5));
+		canvas.getByText('Client SDK').closest('a')!.blur();
+		await waitFor(() => expect(trace()).toHaveLength(0));
+	}}
+>
+	{@render frame(
+		{
+			...nav,
+			repos: [repo('geordi', 'geordi', 3)],
+			workspaces: [
+				workspace('api', 'Publish API', { pull: pullOf('11', 'Publish API', 'api', 'schema') }),
+				workspace('schema', 'Data model', {
+					parentId: 'api',
+					pull: pullOf('10', 'Data model', 'schema', 'main')
+				}),
+				workspace('client', 'Client SDK', {
+					parentId: 'api',
+					pull: pullOf('12', 'Client SDK', 'client', 'api')
+				})
+			]
+		},
+		'/workspaces/api'
+	)}
 </Story>
 
 <Story

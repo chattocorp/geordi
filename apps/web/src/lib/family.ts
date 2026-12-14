@@ -264,7 +264,7 @@ type GoalItem = { id: string; repoId: string; pull?: SidebarPull | null };
  * work, all of it directly under the goal however deep the agent that did it: a row for each
  * workspace with a pull request (the goal's own too), then one for each workspace below it
  * without one (a draft). Merged pull requests that build on nothing else here come first, as
- * they landed; then each stack reads from the bottom up, in the order it merges; then the other
+ * they landed. Each stack keeps a branch together before the next sibling, followed by the other
  * pull requests, the newest first; then the drafts. A goal whose only work is its own
  * pull request, if any, is one line: no rows.
  */
@@ -338,9 +338,12 @@ export type RailSegment = 'start' | 'middle' | 'end' | 'through' | 'fork';
  * Draw the first child on the inner rail. All its siblings share one outer rail.
  * Working upwards lets each fork clear the branches already drawn inside it.
  */
-export function stackRails<T extends { id: string }>(goal: T, rows: WorkRow<T>[]) {
+export function stackRails<T extends { id: string }>(goal: T, work: WorkRow<T>[]) {
+	const rows = work.filter((row) => row.workspace.id !== goal.id);
+	const goalBase = work.find((row) => row.workspace.id === goal.id)?.stackBaseId;
 	const rails: RailSegment[][] = Array.from({ length: rows.length + 1 }, () => []);
-	const links = new Map<string, { start: number; end: number; lane: number }>();
+	const links = new Map<string, { start: number; end: number; lane: number; base: string }>();
+	const numbers = new Map(work.map((row) => [row.workspace.id, row.pull?.number]));
 	const children = new Map<string, number[]>();
 	for (const [index, { stackBaseId }] of rows.entries()) {
 		if (!stackBaseId) continue;
@@ -348,11 +351,20 @@ export function stackRails<T extends { id: string }>(goal: T, rows: WorkRow<T>[]
 		siblings.push(index + 1);
 		children.set(stackBaseId, siblings);
 	}
-	function connect(start: number, ends: number[]) {
+	function connect(start: number, ends: number[], reversed = false) {
 		const end = ends.at(-1)!;
 		let lane = 0;
 		for (let i = start; i < end; i++) lane = Math.max(lane, rails[i].length);
-		for (const index of ends) links.set(rows[index - 1].workspace.id, { start, end: index, lane });
+		if (reversed) {
+			// The pinned goal can itself depend on a row below. Keep this line
+			// outside other branches, including any that start at its base.
+			lane = Math.max(lane, rails[end].length);
+			links.set(goal.id, { start, end, lane, base: rows[end - 1].workspace.id });
+		} else {
+			const base = start ? rows[start - 1].workspace.id : goal.id;
+			for (const index of ends)
+				links.set(rows[index - 1].workspace.id, { start, end: index, lane, base });
+		}
 		rails[start][lane] = 'start';
 		for (let i = start + 1; i < end; i++) rails[i][lane] = 'through';
 		for (const i of ends.slice(0, -1)) rails[i][lane] = 'fork';
@@ -363,6 +375,15 @@ export function stackRails<T extends { id: string }>(goal: T, rows: WorkRow<T>[]
 		if (!ends) continue;
 		connect(i, [ends[0]]);
 		if (ends.length > 1) connect(i, ends.slice(1));
+	}
+	if (goalBase) {
+		const index = rows.findIndex((row) => row.workspace.id === goalBase);
+		if (index >= 0) connect(0, [index + 1], true);
+	}
+	function description(id: string) {
+		const link = links.get(id);
+		const number = link && numbers.get(link.base);
+		return number ? `Builds on pull request #${number}` : undefined;
 	}
 	// Trace just the path to the base. On a shared lane, pass earlier siblings
 	// without highlighting their elbows and stop at the selected row.
@@ -375,9 +396,9 @@ export function stackRails<T extends { id: string }>(goal: T, rows: WorkRow<T>[]
 			for (let i = start + 1; i < end; i++) (path[i] ??= [])[lane] = 'through';
 			const line = (path[end] ??= []);
 			line[lane] = line[lane] === 'start' ? 'middle' : 'end';
-			link = start ? links.get(rows[start - 1].workspace.id) : undefined;
+			link = links.get(link.base);
 		}
 		return path;
 	}
-	return { rails, trace };
+	return { rows, rails, trace, description };
 }

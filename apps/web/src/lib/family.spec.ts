@@ -313,6 +313,34 @@ describe('goalsOf', () => {
 		]);
 	});
 
+	it('traces through the pinned goal to a base below it, including earlier dependencies', () => {
+		const [{ goal, work }] = goalsOf(
+			nested([
+				item('plan', null, pull('3', 'plan', 'base')),
+				item('core', 'plan', pull('1', 'core', 'main')),
+				item('base', 'plan', pull('2', 'base', 'core')),
+				item('next', 'plan', pull('4', 'next', 'plan'))
+			])
+		);
+		const { rows, rails, trace, description } = stackRails(goal, work);
+		expect(rows.map((row) => row.workspace.id)).toEqual(['core', 'base', 'next']);
+		expect(rails.map((line) => line.join('|'))).toEqual([
+			'|start|start',
+			'start|through|through',
+			'end|through|end',
+			'|end'
+		]);
+		expect(description('plan')).toBe('Builds on pull request #2');
+		expect(description('next')).toBe('Builds on pull request #3');
+		expect(description('core')).toBeUndefined();
+		expect(trace('next')).toEqual(rails);
+		expect(trace('plan').map((line) => line.join('|'))).toEqual([
+			'||start',
+			'start||through',
+			'end||end'
+		]);
+	});
+
 	it('keeps nested forks separate and reuses a lane for siblings', () => {
 		const [{ goal, work }] = goalsOf(
 			nested([

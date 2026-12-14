@@ -10,6 +10,7 @@
 
 	let {
 		title,
+		description,
 		href,
 		parentTitle,
 		parentHref,
@@ -35,6 +36,7 @@
 		wrap = false
 	}: {
 		title: string;
+		description?: string;
 		href?: string;
 		parentTitle?: string;
 		parentHref?: string;
@@ -134,6 +136,7 @@
 	<div class="relative flex min-w-0 flex-1">
 		<RowLabel
 			{title}
+			{description}
 			{href}
 			{current}
 			icon={parentHref && !fold && !waiting ? undefined : statusIcon}
