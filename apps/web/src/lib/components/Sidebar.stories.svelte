@@ -413,6 +413,18 @@
 		).toEqual([['start'], ['middle'], ['end'], []]);
 		await expect(rails('Event Log → Audit Log')).toEqual(['start']);
 		await expect(rails('Audit log view')).toEqual(['end']);
+		// The shared lane passes Forum settings without lighting its elbow.
+		const trace = () =>
+			Array.from(canvasElement.querySelectorAll('[data-stack-trace]'), (line) =>
+				line.getAttribute('data-stack-trace')
+			);
+		const search = canvas.getByText('Room search').closest('li')!;
+		await fireEvent.mouseEnter(search);
+		await waitFor(() =>
+			expect(trace()).toEqual(['start', 'through', 'through', 'through', 'through', 'end'])
+		);
+		await fireEvent.mouseLeave(search);
+		await waitFor(() => expect(trace()).toEqual([]));
 		await fireEvent.click(canvas.getByRole('button', { name: 'Collapse Event Log → Audit Log' }));
 		await waitFor(() => expect(rails('Event Log → Audit Log')).toEqual([]));
 		await fireEvent.click(canvas.getByRole('button', { name: 'Expand Event Log → Audit Log' }));

@@ -340,6 +340,7 @@ export type RailSegment = 'start' | 'middle' | 'end' | 'through' | 'fork';
  */
 export function stackRails<T extends { id: string }>(goal: T, rows: WorkRow<T>[]) {
 	const rails: RailSegment[][] = Array.from({ length: rows.length + 1 }, () => []);
+	const links = new Map<string, { start: number; end: number; lane: number }>();
 	const children = new Map<string, number[]>();
 	for (const [index, { stackBaseId }] of rows.entries()) {
 		if (!stackBaseId) continue;
@@ -351,6 +352,7 @@ export function stackRails<T extends { id: string }>(goal: T, rows: WorkRow<T>[]
 		const end = ends.at(-1)!;
 		let lane = 0;
 		for (let i = start; i < end; i++) lane = Math.max(lane, rails[i].length);
+		for (const index of ends) links.set(rows[index - 1].workspace.id, { start, end: index, lane });
 		rails[start][lane] = 'start';
 		for (let i = start + 1; i < end; i++) rails[i][lane] = 'through';
 		for (const i of ends.slice(0, -1)) rails[i][lane] = 'fork';
@@ -362,5 +364,20 @@ export function stackRails<T extends { id: string }>(goal: T, rows: WorkRow<T>[]
 		connect(i, [ends[0]]);
 		if (ends.length > 1) connect(i, ends.slice(1));
 	}
-	return rails;
+	// Trace just the path to the base. On a shared lane, pass earlier siblings
+	// without highlighting their elbows and stop at the selected row.
+	function trace(id?: string) {
+		const path: RailSegment[][] = [];
+		let link = id ? links.get(id) : undefined;
+		while (link) {
+			const { start, end, lane } = link;
+			(path[start] ??= [])[lane] = 'start';
+			for (let i = start + 1; i < end; i++) (path[i] ??= [])[lane] = 'through';
+			const line = (path[end] ??= []);
+			line[lane] = line[lane] === 'start' ? 'middle' : 'end';
+			link = start ? links.get(rows[start - 1].workspace.id) : undefined;
+		}
+		return path;
+	}
+	return { rails, trace };
 }

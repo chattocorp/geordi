@@ -81,6 +81,8 @@
 			? folded.current.filter((other) => other !== key)
 			: [...folded.current, key]);
 
+	let hovered = $state<string>();
+	let focused = $state<string>();
 	let dragging = $state<string>();
 	let dropTarget = $state<{ id: string; after: boolean }>();
 
@@ -445,7 +447,8 @@
 							<ul class="space-y-px">
 								{#each goals as { goal, work } (goal.id)}
 									{@const rows = shownWork(goal, work)}
-									{@const rails = stackRails(goal, rows)}
+									{@const { rails, trace } = stackRails(goal, rows)}
+									{@const pathToBase = trace(hovered ?? focused)}
 									{@const lanes = Math.max(...rails.map((line) => line.length))}
 									<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 									<li
@@ -477,7 +480,7 @@
 										)}
 									>
 										{@render goalRow(goal, work)}
-										{@render rail(rails[0], lanes, true)}
+										{@render rail(rails[0], lanes, pathToBase[0], true)}
 										{#if dropTarget?.id === goal.id && !(dropTarget.after && rows.length)}
 											<span
 												aria-hidden="true"
@@ -495,6 +498,16 @@
 											class="relative"
 											style:margin-inline-start="calc(var(--spacing) * 8)"
 											transition:slide={motion()}
+											onmouseenter={() => (hovered = row.workspace.id)}
+											onmouseleave={() => (hovered = undefined)}
+											onfocusin={(event) => {
+												if (
+													event.target instanceof Element &&
+													event.target.matches(':focus-visible')
+												)
+													focused = row.workspace.id;
+											}}
+											onfocusout={() => (focused = undefined)}
 											onkeydown={rowKeys}
 											ondragover={(event) => {
 												// a drop on a goal's work lands after the goal, and all of it
@@ -513,7 +526,7 @@
 											)}
 										>
 											{@render workRow(row)}
-											{@render rail(rails[index + 1], lanes)}
+											{@render rail(rails[index + 1], lanes, pathToBase[index + 1])}
 											{#if last && dropTarget?.id === goal.id && dropTarget.after}
 												<span
 													aria-hidden="true"
@@ -553,30 +566,35 @@
 </div>
 
 <!-- Fit even nested forks into the existing gutter. A goal sits one indent closer. -->
-{#snippet rail(segments: RailSegment[], lanes: number, goal = false)}
-	{#each segments as segment, lane (lane)}
-		{#if segment}
-			{@const offset = lane * Math.min(1.5, 4 / Math.max(1, lanes - 1))}
-			<span
-				aria-hidden="true"
-				data-stack-rail={segment}
-				style:width={`calc(var(--spacing) * ${(goal ? 1 : 3) + offset})`}
-				style:inset-inline-start={`calc(var(--spacing) * ${(goal ? 1 : -3) - offset})`}
-				class={[
-					'pointer-events-none absolute border-s border-faint',
-					segment === 'start' ? 'top-1/2 rounded-ss-control border-t' : 'top-0',
-					segment === 'end' ? 'bottom-1/2 rounded-es-control border-b' : '-bottom-px'
-				]}
-			>
-				{#if segment === 'fork'}
-					<span
-						class="absolute -start-px end-0 bottom-1/2 h-2 rounded-es-control border-s border-b border-faint"
-					></span>
-				{:else if segment === 'middle'}
-					<span class="absolute inset-x-0 top-1/2 border-t border-faint"></span>
-				{/if}
-			</span>
-		{/if}
+{#snippet rail(segments: RailSegment[], lanes: number, highlight?: RailSegment[], goal = false)}
+	{#each [segments, highlight] as line, active (active)}
+		{#each line ?? [] as segment, lane (lane)}
+			{#if segment}
+				{@const offset = lane * Math.min(1.5, 4 / Math.max(1, lanes - 1))}
+				<span
+					aria-hidden="true"
+					data-stack-rail={active ? undefined : segment}
+					data-stack-trace={active ? segment : undefined}
+					style:width={`calc(var(--spacing) * ${(goal ? 1 : 3) + offset})`}
+					style:inset-inline-start={`calc(var(--spacing) * ${(goal ? 1 : -3) - offset})`}
+					class={[
+						'pointer-events-none absolute border-s',
+						active ? 'border-accent-ink' : 'border-faint',
+						segment === 'start' ? 'top-1/2 rounded-ss-control border-t' : 'top-0',
+						segment === 'end' ? 'bottom-1/2 -mb-px border-b' : '-bottom-px',
+						segment === 'end' && segments[lane] !== 'middle' && 'rounded-es-control'
+					]}
+				>
+					{#if segment === 'fork'}
+						<span
+							class="absolute -start-px end-0 bottom-1/2 -mb-px h-2 rounded-es-control border-s border-b border-faint"
+						></span>
+					{:else if segment === 'middle'}
+						<span class="absolute inset-x-0 top-1/2 border-t border-inherit"></span>
+					{/if}
+				</span>
+			{/if}
+		{/each}
 	{/each}
 {/snippet}
 

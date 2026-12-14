@@ -326,7 +326,7 @@ describe('goalsOf', () => {
 				item('other', 'plan', pull('7', 'other', 'main'))
 			])
 		);
-		const rails = stackRails(goal, work);
+		const { rails, trace } = stackRails(goal, work);
 		expect(rails.map((line) => line.join('|'))).toEqual([
 			'',
 			'start||start',
@@ -337,6 +337,19 @@ describe('goalsOf', () => {
 			'||end',
 			''
 		]);
+		expect(
+			trace('d')
+				.map((line) => line.join('|'))
+				.slice(1)
+		).toEqual(['start', 'end|start', '|through', '|end']);
+		expect(
+			trace('f')
+				.map((line) => line.join('|'))
+				.slice(1)
+		).toEqual(['||start', '||through', '||through', '||through', '||through', '||end']);
+		expect(trace('e')[5][2]).toBe('end');
+		expect(trace('b')[2][0]).toBe('end');
+		expect(trace('other')).toEqual([]);
 	});
 
 	it('is one line where a goal has no workspaces below it', () => {

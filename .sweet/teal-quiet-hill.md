@@ -2,4 +2,4 @@
 type: feature
 ---
 
-Thin lines in the sidebar connect stacked pull requests. When several pull requests build on the same one, the line branches so you can see which ones share a base.
+Thin lines connect stacked pull requests in the sidebar and branch where several pull requests share a base. Hover over a workspace or focus it with the keyboard to see which pull requests it depends on.
