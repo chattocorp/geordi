@@ -579,7 +579,7 @@
 					style:inset-inline-start={`calc(var(--spacing) * ${(goal ? 1 : -3) - offset})`}
 					class={[
 						'pointer-events-none absolute border-s',
-						active ? 'border-accent-ink' : 'border-faint',
+						active ? 'border-accent-ink' : 'border-faint/70',
 						segment === 'start' ? 'top-1/2 rounded-ss-control border-t' : 'top-0',
 						segment === 'end' ? 'bottom-1/2 -mb-px border-b' : '-bottom-px',
 						segment === 'end' && segments[lane] !== 'middle' && 'rounded-es-control'
@@ -587,7 +587,7 @@
 				>
 					{#if segment === 'fork'}
 						<span
-							class="absolute -start-px end-0 bottom-1/2 -mb-px h-2 rounded-es-control border-s border-b border-faint"
+							class="absolute -start-px end-0 bottom-1/2 -mb-px h-2 rounded-es-control border-s border-b border-inherit"
 						></span>
 					{:else if segment === 'middle'}
 						<span class="absolute inset-x-0 top-1/2 border-t border-inherit"></span>

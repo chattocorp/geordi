@@ -413,6 +413,10 @@
 		).toEqual([['start'], ['middle'], ['end'], []]);
 		await expect(rails('Event Log → Audit Log')).toEqual(['start']);
 		await expect(rails('Audit log view')).toEqual(['end']);
+		const fork = canvasElement.querySelector('[data-stack-rail="fork"]')!;
+		await expect(getComputedStyle(fork.firstElementChild!).borderBottomColor).toBe(
+			getComputedStyle(fork).borderInlineStartColor
+		);
 		// The shared lane passes Forum settings without lighting its elbow.
 		const trace = () =>
 			Array.from(canvasElement.querySelectorAll('[data-stack-trace]'), (line) =>
