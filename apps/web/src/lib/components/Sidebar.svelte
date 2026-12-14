@@ -27,6 +27,7 @@
 	import {
 		goalsOf,
 		groupKey,
+		moveSidebarRepo,
 		moveSidebarWorkspace,
 		sidebarRows,
 		stackRails,
@@ -45,6 +46,7 @@
 		nav,
 		path,
 		folded,
+		repoOrder = $bindable(),
 		order = $bindable(),
 		focus,
 		showSnoozed = $bindable(false),
@@ -54,6 +56,7 @@
 		nav: Navigation | undefined;
 		path: string;
 		folded: { current: string[] };
+		repoOrder: string[];
 		order: string[];
 		focus: { current: string | null };
 		showSnoozed?: boolean;
@@ -71,6 +74,7 @@
 			? sidebarRows(nav.workspaces, nav.repos, {
 					showSnoozed,
 					focus: focus.current,
+					repoOrder,
 					order,
 					viewed
 				}).map(({ repoId, rows }) => ({ repoId, goals: goalsOf(rows) }))
@@ -86,6 +90,26 @@
 	let focused = $state<string>();
 	let dragging = $state<string>();
 	let dropTarget = $state<{ id: string; after: boolean }>();
+
+	let draggingRepo = $state<string>();
+	let repoTarget = $state<{ id: string; after: boolean }>();
+
+	function moveRepo(from: string, to: string, after: boolean) {
+		if (nav) repoOrder = moveSidebarRepo(nav.repos, repoOrder, from, to, after);
+	}
+
+	function endRepoDrag() {
+		draggingRepo = undefined;
+		repoTarget = undefined;
+	}
+
+	/** Dropping on any workspace places the repository below the whole group. */
+	function repoPosition(event: DragEvent, header: Element, id: string) {
+		if (!draggingRepo || draggingRepo === id) return;
+		event.preventDefault();
+		const { top, height } = header.getBoundingClientRect();
+		return { id, after: event.clientY > top + height / 2 };
+	}
 
 	function moveWorkspace(from: string, to: string, after: boolean) {
 		const next = moveSidebarWorkspace(nav?.workspaces ?? [], order, from, to, after);
@@ -431,8 +455,36 @@
 					{@const isFolded = folded.current.includes(key)}
 					{@const name = repoNames.get(repoId) ?? repoId}
 					{@const home = resolve('/repos/[id]', { id: repoId })}
-					<div role="group" aria-label={name} class="relative pb-row-group">
-						<div class="group relative flex h-7 items-center pr-1.5">
+					<div
+						role="group"
+						aria-label={name}
+						class={['relative pb-row-group', draggingRepo === repoId && 'opacity-60']}
+						ondragover={(event) => {
+							repoTarget = repoPosition(event, event.currentTarget.firstElementChild!, repoId);
+							if (repoTarget && event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+						}}
+						ondragleave={({ currentTarget, relatedTarget }) => {
+							if (!(relatedTarget instanceof Node && currentTarget.contains(relatedTarget)))
+								repoTarget = undefined;
+						}}
+						ondrop={(event) => {
+							const target = repoPosition(event, event.currentTarget.firstElementChild!, repoId);
+							if (target && draggingRepo) moveRepo(draggingRepo, repoId, target.after);
+							endRepoDrag();
+						}}
+					>
+						<!-- svelte-ignore a11y_no_static_element_interactions -->
+						<div
+							class="group relative flex h-7 items-center pr-1.5"
+							draggable={groups.length > 1}
+							ondragstart={(event) => {
+								if (!event.dataTransfer || event.target !== event.currentTarget) return;
+								draggingRepo = repoId;
+								event.dataTransfer.effectAllowed = 'move';
+								event.dataTransfer.setData('application/x-geordi-repo', repoId);
+							}}
+							ondragend={endRepoDrag}
+						>
 							<RowLabel
 								title={name}
 								href={repoNames.has(repoId) ? home : undefined}
@@ -563,7 +615,17 @@
 								{/each}
 							</ul>
 						{/if}
-						<span aria-hidden="true" class="group-separator bottom-2"></span>
+						{#if repoTarget?.id === repoId}
+							<span
+								aria-hidden="true"
+								class={[
+									'pointer-events-none absolute start-0 end-0 z-10 h-0.5 rounded-full bg-accent',
+									repoTarget.after ? 'bottom-2' : 'top-0'
+								]}
+							></span>
+						{:else}
+							<span aria-hidden="true" class="group-separator bottom-2"></span>
+						{/if}
 					</div>
 				{/each}
 				{#if groups.length === 0 && nav.workspaces.length > 0}

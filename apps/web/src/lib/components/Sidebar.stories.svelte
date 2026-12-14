@@ -13,6 +13,7 @@
 			filters.showSnoozed = false;
 			focus.current = null;
 			folded.current = [];
+			repoOrder.current = [];
 			order.current = [];
 			arrived.current = false;
 			loaded.current = false;
@@ -23,6 +24,7 @@
 
 	/** What is folded away: in the app, remembered in the browser. */
 	const folded = $state({ current: [] as string[] });
+	const repoOrder = $state({ current: [] as string[] });
 	const order = $state({ current: [] as string[] });
 	/** The repository shown alone: in the app, remembered in the browser too. */
 	const focus = $state({ current: null as string | null });
@@ -307,6 +309,7 @@
 			{nav}
 			{path}
 			{folded}
+			bind:repoOrder={repoOrder.current}
 			bind:order={order.current}
 			{focus}
 			bind:showSnoozed={filters.showSnoozed}
@@ -485,6 +488,35 @@
 		},
 		'/workspaces/api'
 	)}
+</Story>
+
+<Story
+	name="Reorder repositories"
+	asChild
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const source = canvas.getByRole('group', { name: 'geordi' });
+		const target = canvas.getByRole('group', { name: 'sample-project' });
+		const header = source.querySelector('[draggable="true"]')!;
+		const child = canvas.getByText('Try out the new parser');
+		const dataTransfer = new DataTransfer();
+		await fireEvent.dragStart(header, { dataTransfer });
+		const clientY = child.getBoundingClientRect().top + 2;
+		await fireEvent.dragOver(child, { dataTransfer, clientY });
+		await expect(target.querySelector('span.bg-accent')).toBeVisible();
+		await fireEvent.drop(child, { dataTransfer, clientY });
+		await expect(target.nextElementSibling).toBe(source);
+		await expect(order.current).toEqual([]);
+		await fireEvent.click(canvas.getByRole('button', { name: 'Collapse geordi' }));
+		await fireEvent.dragStart(header, { dataTransfer });
+		const before = { dataTransfer, clientY: target.getBoundingClientRect().top + 2 };
+		await fireEvent.dragOver(target, before);
+		await fireEvent.drop(target, before);
+		await expect(source.nextElementSibling).toBe(target);
+		await expect(canvas.getByRole('button', { name: 'Expand geordi' })).toBeVisible();
+	}}
+>
+	{@render frame(nav, '/workspaces/ready')}
 </Story>
 
 <Story
