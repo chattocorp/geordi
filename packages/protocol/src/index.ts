@@ -369,6 +369,27 @@ export type RepoSection = {
 };
 
 /**
+ * An agent a repository describes (`agents`, FDR-026): a role, with the agent, model and
+ * effort it runs with. Its `name` is the key in the file, and what it is asked for by.
+ */
+export type Preset = {
+	name: string;
+	label: string;
+	/** One line: what it is for, and when to use it. What coordinating agents choose by. */
+	description: string;
+	agent: Agent;
+	/** The CLI's default, where it names none. */
+	model?: string;
+	/** The CLI's default, where it names none. */
+	effort?: string;
+	/** Added to the agent's system prompt: who it is, and how it works. */
+	instructions?: string;
+};
+
+/** Which of the repository's agents a workspace was started as, and what it was called then. */
+export type PresetRef = Pick<Preset, 'name' | 'label'>;
+
+/**
  * What a repository's `.geordi.yml` says, as it applies to one workspace: that of the
  * workspace if it has one, otherwise that of the branch work starts from.
  */
@@ -381,6 +402,8 @@ export type RepoConfig = {
 	teardown: Script | null;
 	/** The repository's parts, in the order the file names them. */
 	sections?: RepoSection[];
+	/** The repository's agents, in the order the file names them (FDR-026). */
+	presets?: Preset[];
 	/** The workspace's spare ports: the first, and how many. */
 	ports: { first: number; count: number } | null;
 	/** What is wrong with the file, if it can't be made sense of. */
@@ -417,6 +440,11 @@ export const CONFIG_SETTINGS = {
 		does: "The repository's parts, each a `path` (a directory, from the top of the repository) with a human-readable `title` (1–100 characters). Worth adding where a repository has distinct parts that changes often cross, such as the apps and packages of a monorepo. The Changes tab groups a workspace's changed files under these titles, in this order, when they touch more than one section. A file belongs to the section with the longest path that contains it, so one section may lie within another; files in none are listed last, under Other. Each path may be named only once. A section is shown with the picture nearest its directory, as a repository is with its favicon or logo; a `.geordi.svg` or `.geordi.png` right in its directory is one made for Geordi, and comes first (one at the top of the repository is the repository's). `icon` names another (a PNG, JPEG, WebP, GIF or SVG in the repository). Keep to a handful, in the order people read the project (the most important first), each a whole app, package or area rather than every folder, with the title people call it by (`Web app`, not `apps/web`).",
 		example:
 			'sections:\n  - path: apps/web\n    title: Web app\n    icon: apps/web/static/logo.svg\n  - path: apps/api\n    title: API\n  - path: docs\n    title: Documentation'
+	},
+	agents: {
+		does: "Agents set up for this repository's recurring roles (a reviewer, a docs writer), keyed by name (lower case letters, digits and dashes). People pick one in the composer instead of a model; coordinating agents start one with `start_agent`'s `preset` (see `list_presets`). Each has a `label` (its display name), a `description` (one line, at most 200 characters: what it is for and when to use it; this is what coordinating agents choose by, so write it for them), a `provider` (`claude`, `codex` or `opencode`), and optionally a `model` (as its CLI knows it; the CLI's default if left out), an `effort` (the CLI's default if left out) and `instructions`, which are added to the agent's system prompt: say who it is and how it works, not what to do this time (the person or the coordinator says that). A running conversation keeps the instructions it started with. Take `model` and `effort` from `list_models`, by their ids; `check_configuration` says when one is not on offer. These are Geordi's agents, each started as a workspace of its own: not a coding CLI's subagents (such as `.claude/agents`), which Geordi does not read.",
+		example:
+			'agents:\n  reviewer:\n    label: Reviewer\n    description: Reviews a branch for bugs and broken conventions; changes no code.\n    provider: claude\n    model: opus\n    effort: high\n    instructions: |\n      You review the changes on this branch against its base. Read the diff, then the code\n      around it. Report each bug with the file and line, most severe first. Change nothing.'
 	}
 } as const;
 
@@ -604,6 +632,11 @@ export type DaemonRequest =
 	| ({ kind: 'writeScratchpad'; text: string } & WorktreeRef)
 	/** What the repository's configuration says for this workspace. */
 	| ({ kind: 'config' } & WorktreeRef)
+	/**
+	 * The agents a new workspace may be started as (FDR-026): those of the file on the branch
+	 * its work would start from, `base` or where work in the repository starts.
+	 */
+	| { kind: 'presets'; repoPath: string; base?: string }
 	/** Current contents of a worktree-relative file, including files with no changes. */
 	| ({ kind: 'source'; path: string } & WorktreeRef)
 	/** Both versions of one of those files. */
@@ -691,6 +724,7 @@ export type DaemonResults = {
 	repoIcon: RepoIcon | null;
 	/** `start`: the branch work starts from unless another is named. */
 	branches: { start: string | null; branches: string[] };
+	presets: { presets: Preset[]; problem: string | null };
 	turnFile: TurnText | null;
 	releaseTurnRefs: null;
 	diff: FileVersions;
@@ -956,6 +990,10 @@ export type ForgeMessage =
 			identify?: boolean;
 			/** What the agent is told on top of its CLI's own system prompt: that it works in Geordi, and how. */
 			instructions?: string;
+			/** The repository's agent this workspace was started as: its instructions are added (FDR-026). */
+			preset?: string;
+			/** Whether to tell it of the repository's agents, for it to delegate to. */
+			offerPresets?: boolean;
 			prompt: string;
 			deliveryId?: string;
 			images?: MessageImage[];

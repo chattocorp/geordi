@@ -2,7 +2,10 @@ import { git } from './git.ts';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+	AGENTS,
 	CONFIG_FILE,
+	MODEL_SETTING,
+	type Preset,
 	CONFIG_NAME,
 	SCRIPTS,
 	type RepoConfig,
@@ -12,12 +15,16 @@ import {
 import { parse as parseYaml } from 'yaml';
 import { readText } from './changes.ts';
 import { portAt, portKey, spareOf, type Assigned } from './ports.ts';
-import { startOf, type Worktree } from './worktree.ts';
+import { branchOn, startOf, type Worktree } from './worktree.ts';
 
 /** Commands are for a shell to run, not for storing things in. */
 const MAX_COMMAND = 2000;
 const MAX_URL = 500;
 const MAX_SECTIONS = 100;
+const MAX_PRESETS = 50;
+const MAX_DESCRIPTION = 200;
+/** Instructions are a role, not a manual: they go into every session of the agent. */
+const MAX_INSTRUCTIONS = 20_000;
 /** What a section's `icon` may be: a picture the worktree's are shown as. */
 const PICTURE = /\.(png|jpe?g|webp|gif|svg)$/i;
 /** A port in a URL, by its name: `{http}`. */
@@ -46,6 +53,7 @@ export type Settings = {
 	setup: string | null;
 	teardown: string | null;
 	sections: RepoSection[];
+	presets: Preset[];
 };
 
 const fail = (message: string): never => {
@@ -110,6 +118,58 @@ function parseSections(value: unknown): RepoSection[] {
 						`${where}.icon must be a picture in the repository, such as apps/web/static/logo.svg`
 					)
 			})
+		};
+	});
+}
+
+/** The repository's agents (FDR-026): each a role, with what it runs on. */
+function parsePresets(value: unknown): Preset[] {
+	if (value === undefined) return [];
+	if (!isTable(value)) fail('`agents` must be agents, each under its name');
+	const entries = Object.entries(value as Record<string, unknown>);
+	if (entries.length > MAX_PRESETS) fail(`\`agents\` may name at most ${MAX_PRESETS} agents`);
+	return entries.map(([name, said]): Preset => {
+		const where = `agents.${name}`;
+		if (!CONFIG_NAME.test(name))
+			fail(`"${name}" is not an agent name: lower case letters, digits and dashes`);
+		if (!isTable(said)) fail(`${where} must be settings`);
+		const { label, description, provider, model, effort, instructions, ...others } = said as Record<
+			string,
+			unknown
+		>;
+		const unknown = Object.keys(others);
+		if (unknown.length > 0)
+			fail(
+				`${where}: ${unknown.map((key) => `\`${key}\``).join(', ')} is not a setting of an agent`
+			);
+		if (typeof description !== 'string' || !description.trim())
+			fail(`${where}.description must say, in one line, what the agent is for`);
+		if (
+			(description as string).trim().length > MAX_DESCRIPTION ||
+			/[\r\n]/.test((description as string).trim())
+		)
+			fail(`${where}.description must be one line of at most ${MAX_DESCRIPTION} characters`);
+		if (!(AGENTS as readonly unknown[]).includes(provider))
+			fail(`${where}.provider must be one of ${AGENTS.join(', ')}`);
+		if (model !== undefined && (typeof model !== 'string' || !MODEL_SETTING.test(model)))
+			fail(`${where}.model must be a model, by the name its CLI knows it by`);
+		if (effort !== undefined && (typeof effort !== 'string' || !/^[\w.-]{1,40}$/.test(effort)))
+			fail(`${where}.effort must be an effort level, such as high`);
+		if (
+			instructions !== undefined &&
+			(typeof instructions !== 'string' ||
+				!instructions.trim() ||
+				instructions.length > MAX_INSTRUCTIONS)
+		)
+			fail(`${where}.instructions must be text of at most ${MAX_INSTRUCTIONS} characters`);
+		return {
+			name,
+			label: displayText(label, `${where}.label`),
+			description: (description as string).trim(),
+			agent: provider as Preset['agent'],
+			...(model !== undefined && { model: model as string }),
+			...(effort !== undefined && { effort: effort as string }),
+			...(instructions !== undefined && { instructions: (instructions as string).trim() })
 		};
 	});
 }
@@ -229,7 +289,13 @@ export function parseConfig(text: string): Settings {
 	const [setup, teardown] = SCRIPTS.map((script) =>
 		settings[script] === undefined ? null : command(settings[script], `\`${script}\``)
 	);
-	return { tasks, setup, teardown, sections: parseSections(settings.sections) };
+	return {
+		tasks,
+		setup,
+		teardown,
+		sections: parseSections(settings.sections),
+		presets: parsePresets(settings.agents)
+	};
 }
 
 /**
@@ -291,6 +357,29 @@ export async function settingsOf(worktree: Worktree, repoPath: string): Promise<
 	}
 }
 
+/**
+ * The agents a new workspace may be started as (FDR-026): those of the file on the branch its
+ * work would start from. A file that can't be made sense of offers none, and says why.
+ */
+export async function presetsAt(
+	repoPath: string,
+	base?: string
+): Promise<{ presets: Preset[]; problem: string | null }> {
+	const start = (base && (await branchOn(repoPath, base))) || (await startOf(repoPath));
+	let text: string;
+	try {
+		text = await git(repoPath, ['cat-file', 'blob', `${start}:${CONFIG_FILE}`]);
+	} catch {
+		return { presets: [], problem: null };
+	}
+	try {
+		return { presets: parseConfig(text).presets, problem: null };
+	} catch (error) {
+		const reason = error instanceof Error ? error.message.split('\n')[0] : String(error);
+		return { presets: [], problem: `${CONFIG_FILE}: ${reason}` };
+	}
+}
+
 const script = (command: string | null | undefined, approved: (command: string) => boolean) =>
 	command ? { command, approved: approved(command) } : null;
 
@@ -325,6 +414,7 @@ export function resolve(
 		setup: script(settings?.setup, approved),
 		teardown: script(settings?.teardown, approved),
 		sections: settings?.sections ?? [],
+		presets: settings?.presets ?? [],
 		ports: spareOf(assigned),
 		problem,
 		source,

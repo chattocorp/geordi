@@ -73,6 +73,13 @@ export const createWorkspace = form(
 		images: imageIds,
 		agent: v.picklist(AGENTS),
 		...agentSettings,
+		/** One of the repository's agents (FDR-026), by name; empty for none. */
+		preset: v.optional(
+			v.union([v.literal(''), v.pipe(v.string(), v.regex(CONFIG_NAME, 'That is no agent'))]),
+			''
+		),
+		/** What that agent is called, to be shown with the workspace. */
+		presetLabel: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(100)), ''),
 		/** May be empty: the workspace is then there to be told what to do, and has its worktree. */
 		prompt: v.optional(v.pipe(v.string(), v.trim()), ''),
 		/** The branch its worktree starts from; empty for where work in the repository starts. */
@@ -83,13 +90,24 @@ export const createWorkspace = form(
 		 */
 		alongside: v.optional(v.string())
 	}),
-	({ model, effort, permissionMode, alongside, repoId, base, ...data }) => {
+	({
+		model,
+		effort,
+		permissionMode,
+		alongside,
+		repoId,
+		base,
+		preset: name,
+		presetLabel,
+		...data
+	}) => {
+		const preset = name ? { preset: { name, label: presetLabel || name } } : {};
 		const offered = hub().harnesses();
 		if (offered && !offered.some((h) => h.agent === data.agent))
 			error(409, `Provider ${data.agent} is unavailable`);
 		const settings = { model, effort, permissionMode };
 		if (alongside) {
-			const id = workspaces().join(alongside, { ...data, settings });
+			const id = workspaces().join(alongside, { ...data, settings, ...preset });
 			// to the workspace it is in, and its conversation there
 			const owner = workspaces().summary(id).worktreeId;
 			redirect(303, `/workspaces/${owner}?agent=${id}`);
@@ -98,6 +116,7 @@ export const createWorkspace = form(
 			...data,
 			repoId,
 			settings,
+			...preset,
 			...(base && { base })
 		});
 		// with nothing to do yet there is no turn to make its worktree for: it is made now, so
@@ -454,6 +473,18 @@ export const findFiles = command(
  * first, and the one it starts from unless another is chosen. Asked when someone looks.
  */
 export const listBranches = command(v.string(), (repoId) => branchesOf(repos().get(repoId).path));
+
+/**
+ * The repository's agents (FDR-026) a new workspace off `base` may be started as: those of
+ * the file on that branch. None while no daemon can say.
+ */
+export const listPresets = command(
+	v.object({ repoId: v.string(), base: v.optional(v.string()) }),
+	({ repoId, base }) =>
+		hub()
+			.request({ kind: 'presets', repoPath: repos().get(repoId).path, ...(base && { base }) })
+			.catch(() => ({ presets: [], problem: null }))
+);
 
 /** Measures a workspace's work against another branch (`null`: the repository's main one). */
 export const setBase = command(

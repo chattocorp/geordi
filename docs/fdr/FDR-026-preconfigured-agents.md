@@ -1,0 +1,85 @@
+# FDR-026: Preconfigured agents
+
+**Status:** Planned
+**Last reviewed:** 2026-12-11
+
+## Overview
+
+A repository can describe the agents that work on it: a reviewer, a docs writer, a release manager. Each has a name, a line saying when to use it, the provider, model and effort it runs with, and instructions that say what its role is. People pick one in the composer instead of a bare model. Coordinating agents find them and pick from them when they delegate, which is where they matter most: a coordinator says "start the reviewer" rather than inventing a model, an effort and a role each time.
+
+## Behavior
+
+- A repository's `.geordi.yml` lists its agents under `agents`, keyed by a short name (lower case letters, digits and dashes). Each has a label to show, a description (one line: what it is for, and when to use it), a provider (Claude, Codex or OpenCode), and optionally a model, an effort and instructions. Without a model or an effort, the CLI's defaults are used.
+- The agents on offer are those of the file in the workspace's worktree, or, for a new workspace, of the branch the work starts from, the same as tasks (FDR-006). A file that doesn't parse says so, as it does for tasks, and offers no agents.
+- In the composer, the list of who does the work has two groups: the repository's agents first, each with its provider's mark and its model and effort in muted text, then the models, as today (FDR-004). Search finds agents by label and name. A repository without agents shows the list as it was, with no group headings.
+- Picking an agent sets the provider, model and effort to the agent's. The control shows the agent's label, and the effort choice is hidden: an agent is a fixed setup. To run something else, pick a model instead.
+- The agent's instructions are added to the agent's system prompt, after Geordi's own instructions. They describe the role; the task is still what the person writes in the composer.
+- A workspace remembers which agent it was started as, and shows its label where it shows the model. In the reply box, model and effort can still be changed for later turns (FDR-004); the role stays.
+- Instructions take effect when the agent's session is created or resumed. A running conversation keeps the role it started with when the file changes.
+- The browser remembers the last choice, agent or model, as it does today. A remembered agent that is no longer on offer falls back to the first model.
+
+### For coordinating agents (FDR-002)
+
+- `list_presets` lists a repository's agents (the caller's own by default, or any it may start agents in) with their name, label, description, provider, model and effort. It reads the file as it is now.
+- `start_agent` takes `preset`, the name of one of the target repository's agents, beside the prompt. A name that isn't on offer is refused with the names that are. A model or effort given with a preset is refused as well: the agent decides those.
+- When an agent's repository has agents, Geordi's instructions to it list them, by name and description, and ask it to prefer one that fits when it delegates. Like the rest of those instructions, the list is what it was when the session began; `list_presets` has the current one.
+
+## Design Decisions
+
+### 1. Agents are keyed by name, like tasks
+
+**Decision:** `agents` is a map from a short name to the agent's settings, not a list.
+**Why:** Delegation, the workspace's record and the browser's memory all need a stable name for the agent, and the label people read may change. A map makes the name required and unique without further checks, and matches how `tasks` are written (FDR-006).
+**Tradeoff:** Renaming the key breaks remembered choices and agents' references to it; the label can be changed freely.
+
+### 2. Instructions describe a role, not a first message
+
+**Decision:** An agent's text is added to its system prompt, not sent as, or pre-filled into, its first message.
+**Why:** A role serves many tasks; a canned message serves one. Instructions in the system prompt hold for the whole conversation, where a first message fades as it grows. A delegating agent writes its own message anyway.
+**Tradeoff:** A one-off chore ("update the dependencies") still needs its task typed. If that proves common, it belongs to a feature of its own, closer to workspace actions (FDR-003), not to agents.
+
+### 3. An agent fixes its model and effort
+
+**Decision:** Picking an agent hides the effort choice; the agent's model and effort are used as written.
+**Why:** The point of an agent is a setup decided once, by whoever wrote the file. Offering to change it in the composer brings back the choices it was meant to take away, and makes the composer busier.
+**Tradeoff:** Running the reviewer's instructions on another model means picking that model and typing the role, or changing the file. In a running workspace, model and effort can still be changed from the reply box.
+
+### 4. Coordinators choose by description
+
+**Decision:** Every agent has a one-line description of when to use it, and that is what coordinators are shown: in their instructions, and from `list_presets`.
+**Why:** A coordinator can't choose well from a label, and the instructions are too long to send for every agent and say how to work, not when. A line written for the chooser is the cheapest thing that lets it choose.
+**Tradeoff:** One more field to write. It is required, so that no agent is offered without it.
+
+### 5. Coordinators are told, and can look
+
+**Decision:** The agents of the coordinator's own repository are listed in Geordi's instructions to it; `list_presets` answers for any repository it may start agents in.
+**Why:** An agent that must remember to look things up often doesn't: being told up front covers the common case, delegating within its own repository. A tool covers the rest: other repositories, and a file that changed since the session began. A tool's description can't do either, since it is the same for every repository and read once.
+**Tradeoff:** Instructions grow with the number of agents, in every session of the repository; descriptions are kept to one line for that reason.
+
+### 6. `preset`, not `agent`
+
+**Decision:** `start_agent` takes a preconfigured agent as `preset`.
+**Why:** `agent` already names the kind of agent (Claude, Codex, OpenCode) there, and in the rest of Geordi. Reusing it for a second meaning would have callers guess which they gave.
+**Tradeoff:** People say "agents"; the interface says "presets". The descriptions of both tools tie the two together.
+
+### 7. Repository agents come first, global ones later
+
+**Decision:** Agents are defined in `.geordi.yml` for now. Agents shared across repositories will be the installation's, set in Settings, with the same shape; a repository's agent of the same name wins over a global one.
+**Why:** The repository is where the knowledge of its roles lives, and what is in the file travels with it, in review and to other machines. Global agents add a settings page and events, which can follow without changing anything here.
+**Tradeoff:** Until then, an agent wanted in several repositories is written in each.
+
+### 8. No permission mode per agent, yet
+
+**Decision:** An agent runs with the permission mode chosen in the composer (FDR-004), like any workspace.
+**Why:** No role so far needs another mode, and one more setting is one more thing to explain.
+**Tradeoff:** A reviewer can't be held to read-only access; its instructions can only ask it not to change anything.
+
+## Related
+
+- **ADRs:** ADR-004
+- **FDRs:** FDR-002, FDR-003, FDR-004, FDR-006
+
+## Open Questions
+
+- Global agents: their settings page, and whether a repository can hide them.
+- Whether the sidebar or the workspace header should show an agent's label beyond where the model is shown.

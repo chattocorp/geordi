@@ -18,7 +18,7 @@ const task = (fields: object) => ({
 
 describe('parseConfig', () => {
 	it('takes a file that says nothing, and ignores what it does not know', () => {
-		const nothing = { tasks: [], setup: null, teardown: null, sections: [] };
+		const nothing = { tasks: [], setup: null, teardown: null, sections: [], presets: [] };
 		expect(parseConfig('')).toEqual(nothing);
 		expect(parseConfig('something: else')).toEqual(nothing);
 		expect(parseConfig('workflow: [{ title: Review, checks: [approved] }]')).toEqual(nothing);
@@ -158,9 +158,42 @@ tasks:
 		).toEqual([{ path: 'a', title: 'A', icon: 'a/logo.svg' }]);
 	});
 
+	it('reads the repository’s agents (FDR-026)', () => {
+		expect(parseConfig('tasks: {}').presets).toEqual([]);
+		expect(
+			parseConfig(
+				'agents:\n  docs:\n    label: Docs writer\n    description: Writes docs.\n    provider: codex'
+			).presets
+		).toEqual([
+			{ name: 'docs', label: 'Docs writer', description: 'Writes docs.', agent: 'codex' }
+		]);
+		const agent = (lines: string) =>
+			parseConfig(`agents:\n  a:\n    label: A\n    provider: claude\n${lines}`);
+		expect(() => agent('')).toThrow(/agents\.a\.description must say/);
+		expect(() => agent('    description: "x\\ny"')).toThrow(/must be one line/);
+		expect(() => agent('    description: A.\n    model: "no spaces"')).toThrow(/agents\.a\.model/);
+		expect(() => agent('    description: A.\n    prompt: hi')).toThrow(/`prompt` is not a setting/);
+		expect(() =>
+			parseConfig('agents:\n  a:\n    label: A\n    description: A.\n    provider: gpt')
+		).toThrow(/agents\.a\.provider must be one of claude, codex, opencode/);
+		expect(() => parseConfig('agents:\n  Big:\n    label: A')).toThrow(/not an agent name/);
+		expect(() => parseConfig('agents: [a]')).toThrow(/`agents` must be agents/);
+	});
+
 	it('understands every setting agents are told about', () => {
-		const { tasks, setup, teardown, sections, ...others } = CONFIG_SETTINGS;
+		const { tasks, setup, teardown, sections, agents, ...others } = CONFIG_SETTINGS;
 		expect(others).toEqual({}); // a new setting wants parsing, and a place in this test
+		expect(parseConfig(agents.example).presets).toEqual([
+			{
+				name: 'reviewer',
+				label: 'Reviewer',
+				description: 'Reviews a branch for bugs and broken conventions; changes no code.',
+				agent: 'claude',
+				model: 'opus',
+				effort: 'high',
+				instructions: expect.stringMatching(/^You review the changes .* Change nothing\.$/s)
+			}
+		]);
 		expect(parseConfig(sections.example).sections).toEqual([
 			{ path: 'apps/web', title: 'Web app', icon: 'apps/web/static/logo.svg' },
 			{ path: 'apps/api', title: 'API' },
@@ -359,6 +392,7 @@ tasks:
 			setup: null,
 			teardown: null,
 			sections: [],
+			presets: [],
 			ports: { first: 20000, count: 10 },
 			problem: null,
 			source: null,

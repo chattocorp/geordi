@@ -19,7 +19,8 @@
 	import { follow } from '#lib/live.svelte.ts';
 	import type { Navigation } from '#lib/server/views.ts';
 	import type { Limits } from '#lib/server/limits.ts';
-	import { createWorkspace, findFiles } from '../../../routes/workspaces.remote';
+	import { createWorkspace, findFiles, listPresets } from '../../../routes/workspaces.remote';
+	import { repositoryPresets } from './presets.svelte.ts';
 	import HarnessPicker, { resolveChoice, type HarnessChoice } from './HarnessPicker.svelte';
 
 	type Props = {
@@ -82,7 +83,6 @@
 	const limits = follow<Limits>('limits');
 	// The next workspace starts out the way the last one was set up.
 	const choice = persisted<HarnessChoice>('geordi:harness', { agent: 'claude', settings: {} });
-	const chosen = $derived(harnesses?.length ? resolveChoice(harnesses, choice.current) : null);
 
 	// Keyed on the ID alone: `repo` is a new object with every update of the live view, and a
 	// new search function would have the composer start its file search over.
@@ -95,6 +95,17 @@
 		void repoId;
 		return '';
 	});
+
+	/** The repository's agents (FDR-026), as the file on the branch work starts from has them. */
+	const online = $derived(!!harnesses?.length);
+	const presets = repositoryPresets(
+		() => (repoId && online ? { repoId, base: base || undefined } : null),
+		listPresets
+	);
+	const chosen = $derived(
+		harnesses?.length ? resolveChoice(harnesses, choice.current, undefined, presets.current) : null
+	);
+
 	const searchFiles = $derived.by(() => {
 		if (!repoId) return undefined;
 		const scope = alongside ? { workspaceId: alongside } : { repoId };
@@ -150,6 +161,8 @@
 				<input {...fields.model.as('hidden', chosen.model?.id ?? '')} />
 				<input {...fields.effort.as('hidden', chosen.effort ?? '')} />
 				<input {...fields.permissionMode.as('hidden', chosen.permissionMode)} />
+				<input {...fields.preset.as('hidden', chosen.preset?.name ?? '')} />
+				<input {...fields.presetLabel.as('hidden', chosen.preset?.label ?? '')} />
 			{/if}
 		{/snippet}
 		{#snippet footer()}
@@ -174,6 +187,7 @@
 						{harnesses}
 						choice={choice.current}
 						limits={limits.current}
+						presets={presets.current}
 						onchange={(next) => (choice.current = next)}
 					/>
 				{:else if harnesses === null}

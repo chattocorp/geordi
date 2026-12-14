@@ -33,7 +33,7 @@ it.each(['close', 'fetch', 'worktree', 'setup', 'config'])(
 					entered.resolve();
 					await gate.promise;
 				}
-				return { env: {} };
+				return { config: {}, env: {} };
 			}
 		});
 		const message = {
@@ -116,7 +116,7 @@ it('tells the forge of a worktree restored from a branch a cut-short attempt lef
 		prepared,
 		emitFor: () => emit,
 		begin: vi.fn(),
-		configFor: async () => ({ env: {} })
+		configFor: async () => ({ config: {}, env: {} })
 	});
 	vi.mocked(hasWorktree).mockReturnValue(false);
 	vi.mocked(ensureWorktree).mockResolvedValueOnce({
@@ -160,7 +160,7 @@ it.each([
 			prepared: vi.fn(),
 			emitFor: () => vi.fn(),
 			begin,
-			configFor: async () => ({ env: {} })
+			configFor: async () => ({ config: {}, env: {} })
 		});
 		vi.mocked(hasWorktree).mockReturnValue(true);
 		vi.mocked(ensureWorktree).mockImplementation(async () => ({

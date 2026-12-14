@@ -5,6 +5,7 @@
 		type Agent,
 		type AgentSettings,
 		type PermissionMode,
+		type Preset,
 		type SessionModel,
 		type Harness
 	} from '@geordi/protocol';
@@ -16,6 +17,8 @@
 	export type HarnessChoice = {
 		agent: Agent;
 		settings: Partial<Record<Agent, AgentSettings & { named?: boolean }>>;
+		/** One of the repository's agents (FDR-026), by name: its agent, model and effort, not `settings`'. */
+		preset?: string;
 	};
 
 	const EFFORT_NAMES: Record<string, string> = { xhigh: 'Extra high' };
@@ -31,8 +34,14 @@
 	export function resolveChoice(
 		harnesses: Harness[],
 		choice: HarnessChoice,
-		sessionModel?: SessionModel
+		sessionModel?: SessionModel,
+		/** The repository's agents: a remembered one that is not among them is no choice. */
+		presets: Preset[] = []
 	) {
+		const preset = presets.find(
+			(one) => one.name === choice.preset && harnesses.some((h) => h.agent === one.agent)
+		);
+		if (preset) return resolvePreset(harnesses, choice, preset);
 		const harness = harnesses.find((harness) => harness.agent === choice.agent) ?? harnesses[0];
 		const wanted = choice.settings[harness?.agent] ?? {};
 		const model =
@@ -62,9 +71,42 @@
 			permissionModes,
 			// What was chosen stays chosen where the agent's computer can't run it so (FDR-017):
 			// its turns are refused, rather than run with more permissions than were chosen.
-			permissionMode: wanted.permissionMode ?? defaultPermissionMode(permissionModes)
+			permissionMode: wanted.permissionMode ?? defaultPermissionMode(permissionModes),
+			preset: undefined
 		};
 	}
+
+	/** A repository's agent: its agent, model and effort, as it says; the permission mode as chosen. */
+	function resolvePreset(harnesses: Harness[], choice: HarnessChoice, preset: Preset) {
+		const harness = harnesses.find((harness) => harness.agent === preset.agent)!;
+		const model = preset.model
+			? (harness.models.find((model) => model.id === preset.model) ?? {
+					id: preset.model,
+					name: preset.model,
+					efforts: harness.efforts
+				})
+			: undefined;
+		const permissionModes = harness.permissionModes ?? [];
+		return {
+			harness,
+			model,
+			reported: undefined,
+			resolvedModel: undefined,
+			// not a choice: the agent says
+			efforts: [] as string[],
+			effort: preset.effort,
+			permissionModes,
+			permissionMode:
+				choice.settings[harness.agent]?.permissionMode ?? defaultPermissionMode(permissionModes),
+			preset
+		};
+	}
+
+	/** What a repository's agent runs on, in a few words: `Opus · High`. */
+	export const presetSetup = (preset: Preset, model?: { name: string }) =>
+		[model?.name ?? preset.model, preset.effort && effortName(preset.effort)]
+			.filter(Boolean)
+			.join(' · ');
 </script>
 
 <script lang="ts">
@@ -83,9 +125,21 @@
 		sessionModel?: SessionModel;
 		/** What each agent's usage limits leave, shown beside its models. */
 		limits?: Limits;
+		/** The repository's agents (FDR-026), listed before the models. */
+		presets?: Preset[];
+		/** The repository's agent a workspace was started as: named before its model. */
+		startedAs?: string;
 		onchange(choice: HarnessChoice): void;
 	};
-	let { harnesses, choice, sessionModel, limits = {}, onchange }: Props = $props();
+	let {
+		harnesses,
+		choice,
+		sessionModel,
+		limits = {},
+		presets = [],
+		startedAs,
+		onchange
+	}: Props = $props();
 
 	const {
 		harness,
@@ -95,8 +149,9 @@
 		efforts,
 		effort,
 		permissionModes,
-		permissionMode
-	} = $derived(resolveChoice(harnesses, choice, sessionModel));
+		permissionMode,
+		preset
+	} = $derived(resolveChoice(harnesses, choice, sessionModel, presets));
 
 	const reportedEffort = $derived(
 		reported?.requested.effort === effort ? reported?.effort : undefined
@@ -113,7 +168,24 @@
 	// One list of everything that can do the work: every agent's models. An agent that names
 	// none is there itself.
 	const SEPARATOR = '/';
-	const options = $derived(
+	/** What marks a repository's agent among the options: no agent's name has it. */
+	const PRESET = '@';
+	const offeredPresets = $derived(
+		presets.filter((one) => harnesses.some((harness) => harness.agent === one.agent))
+	);
+	const presetOptions = $derived(
+		offeredPresets.map((one): SelectOption => ({
+			value: PRESET + one.name,
+			label: one.label,
+			keywords: `${one.name} ${agentName[one.agent]} ${one.model ?? ''}`,
+			group: 'Agents'
+		}))
+	);
+	const presetNamed = (option: SelectOption) =>
+		option.value.startsWith(PRESET)
+			? offeredPresets.find((one) => PRESET + one.name === option.value)
+			: undefined;
+	const modelOptions = $derived(
 		harnesses.flatMap(({ agent, models }): SelectOption[] => {
 			// the chosen model is in the list even if it was typed in
 			const all =
@@ -135,6 +207,11 @@
 			return entries;
 		})
 	);
+	const options = $derived(
+		presetOptions.length
+			? [...presetOptions, ...modelOptions.map((option) => ({ ...option, group: 'Models' }))]
+			: modelOptions
+	);
 
 	/** A model by a name we don't know (a specific version, say), for each agent to try. */
 	const named = (typed: string): SelectOption[] =>
@@ -144,15 +221,28 @@
 					label: `Use “${typed}” with ${agentName[agent]}`
 				}))
 			: [];
-	const agentOf = (option: SelectOption) => option.value.split(SEPARATOR)[0] as Agent;
+	const agentOf = (option: SelectOption) =>
+		presetNamed(option)?.agent ?? (option.value.split(SEPARATOR)[0] as Agent);
 
-	const set = (agent: Agent, settings: HarnessChoice['settings'][Agent]) =>
+	/** A choice of model, effort or permissions; that of a model is no longer an agent's. */
+	const set = (
+		agent: Agent,
+		settings: HarnessChoice['settings'][Agent],
+		{ keepPreset = false } = {}
+	) =>
 		onchange({
 			agent,
-			settings: { ...choice.settings, [agent]: { ...choice.settings[agent], ...settings } }
+			settings: { ...choice.settings, [agent]: { ...choice.settings[agent], ...settings } },
+			...(keepPreset && preset && { preset: preset.name })
 		});
 
 	function pick(value: string) {
+		if (value.startsWith(PRESET)) {
+			const name = value.slice(PRESET.length);
+			const agent = offeredPresets.find((one) => one.name === name)?.agent;
+			if (agent) onchange({ ...choice, agent, preset: name });
+			return;
+		}
 		const separator = value.indexOf(SEPARATOR);
 		const agent = value.slice(0, separator) as Agent;
 		const id = value.slice(separator + 1);
@@ -166,23 +256,41 @@
 	shortcut={modelShortcut}
 	{options}
 	create={named}
-	bind:value={() => harness.agent + SEPARATOR + (model?.id ?? ''), pick}
+	bind:value={
+		() => (preset ? PRESET + preset.name : harness.agent + SEPARATOR + (model?.id ?? '')), pick
+	}
 >
 	{#snippet trigger()}
 		<!-- the tile sits as far from the button's left edge as from its top and bottom -->
 		<span class="-ml-1 flex"><AgentAvatar agent={harness.agent} size="sm" /></span>
-		<span class="truncate text-ink">
-			{model?.name ?? (harness.agent === 'opencode' ? defaultModel : agentName[harness.agent])}
-		</span>
+		{@const modelLabel =
+			model?.name ?? (harness.agent === 'opencode' ? defaultModel : agentName[harness.agent])}
+		{#if preset}
+			<span class="truncate text-ink">{preset.label}</span>
+		{:else if startedAs}
+			<!-- who it is, then what it runs on now: that may have been changed since -->
+			<span class="shrink-0 text-ink">{startedAs}</span>
+			<span class="truncate">{modelLabel}</span>
+		{:else}
+			<span class="truncate text-ink">{modelLabel}</span>
+		{/if}
 	{/snippet}
 	{#snippet icon(option)}
 		<AgentAvatar agent={agentOf(option)} size="sm" />
 	{/snippet}
 	{#snippet aside(option)}
 		{@const agent = agentOf(option)}
+		{@const one = presetNamed(option)}
 		<!-- by its label, for the limits that hold for one model alone (`Week (Opus)`) -->
-		{@const battery = charge(limits[agent] ?? [], option.label)}
-		{#if battery}<Battery
+		{@const battery = one ? null : charge(limits[agent] ?? [], option.label)}
+		{#if one}
+			<!-- what a repository's agent runs on, where it says -->
+			{@const setup = presetSetup(
+				one,
+				harnesses.find((h) => h.agent === one.agent)?.models.find((m) => m.id === one.model)
+			)}
+			{#if setup}<span class="shrink-0 text-sm text-muted">{setup}</span>{/if}
+		{:else if battery}<Battery
 				left={battery.left}
 				tone={battery.tone}
 				label="{agentName[agent]} usage: {Math.round(battery.left * 100)}% left"
@@ -228,7 +336,10 @@
 				? option
 				: { ...option, label: `${option.label} · unavailable` }
 		)}
-	bind:value={() => permissionMode, (value) => set(harness.agent, { permissionMode: value })}
+	bind:value={
+		() => permissionMode,
+		(value) => set(harness.agent, { permissionMode: value }, { keepPreset: true })
+	}
 >
 	{#snippet icon(option)}
 		<span

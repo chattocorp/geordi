@@ -7,6 +7,7 @@ import {
 	CONFIG_SETTINGS,
 	type Changes,
 	type Harness,
+	type Preset,
 	type RepoConfig,
 	type Upstream
 } from '@geordi/protocol';
@@ -76,6 +77,8 @@ function setup() {
 			file: '.geordi.yml'
 		}
 	};
+	/** The repository's agents, as a daemon would read them; set per test. */
+	const presets: { current: Preset[] } = { current: [] };
 	/** How worktrees stand, as a daemon would say; set per test. None: no daemon can say. */
 	const standings = new Map<string, { changes: Changes; upstream: Upstream | null }>();
 	/** Archiving needs a daemon in real life; here it just happens, and is noted. */
@@ -103,7 +106,10 @@ function setup() {
 		},
 		harnesses: () => offered.current,
 		// a daemon would say first whether there is such a branch
-		setBase: async (id: string, base: string | null) => workspaces.setBase(id, base, id)
+		setBase: async (id: string, base: string | null) => workspaces.setBase(id, base, id),
+		presets: vi.fn<
+			(repoId: string, base?: string) => Promise<{ presets: Preset[]; problem: string | null }>
+		>(async () => ({ presets: presets.current, problem: null }))
 	};
 
 	let next = 0;
@@ -142,9 +148,58 @@ function setup() {
 		read,
 		config,
 		offered,
+		presets,
 		standings
 	};
 }
+
+describe('preconfigured agents (FDR-026)', () => {
+	const reviewer: Preset = {
+		name: 'reviewer',
+		label: 'Reviewer',
+		description: 'Reviews a branch.',
+		agent: 'codex',
+		model: 'gpt-5',
+		effort: 'high',
+		instructions: 'Change nothing.'
+	};
+
+	it('lists them without their instructions', async () => {
+		const { call, presets, agents, workspaces, caller } = setup();
+		expect(await call('list_presets')).toEqual({ presets: [] });
+		presets.current = [reviewer];
+		const { instructions: _, ...listed } = reviewer;
+		expect(await call('list_presets')).toEqual({ presets: [listed] });
+		expect(agents.presets).toHaveBeenLastCalledWith(workspaces.get(caller).repoId);
+		expect((await call('list_presets', { repository: 'nope' })).error).toMatch(/nope/);
+	});
+
+	it('starts one with its own agent, model and effort', async () => {
+		const { call, presets, workspaces } = setup();
+		presets.current = [reviewer];
+		const child = await call('start_agent', { prompt: 'Review', preset: 'reviewer' });
+		const started = workspaces.get(child.id);
+		expect(started).toMatchObject({
+			agent: 'codex',
+			preset: { name: 'reviewer', label: 'Reviewer' },
+			settings: { model: 'gpt-5', effort: 'high' }
+		});
+	});
+
+	it('refuses an agent it does not know, or settings it decides', async () => {
+		const { call, presets } = setup();
+		expect((await call('start_agent', { prompt: 'x', preset: 'reviewer' })).error).toMatch(
+			/the repository has none/
+		);
+		presets.current = [reviewer];
+		expect((await call('start_agent', { prompt: 'x', preset: 'docs' })).error).toMatch(
+			/no agent docs; the repository has reviewer/
+		);
+		expect(
+			(await call('start_agent', { prompt: 'x', preset: 'reviewer', model: 'opus' })).error
+		).toMatch(/decides agent, model and effort/);
+	});
+});
 
 describe('setting the base', () => {
 	it('lets an agent say which branch its work is compared with', async () => {
@@ -361,6 +416,42 @@ describe('configuring the repository', () => {
 		config.current = { ...config.current, sections: [{ path: 'docs', title: 'Docs' }] };
 		expect((await call('check_configuration')).sections).toEqual([{ path: 'docs', title: 'Docs' }]);
 	});
+
+	it('shows the repository’s agents, and what of them is not on offer', async () => {
+		const { call, config } = setup();
+		const agent = { label: 'A', description: 'Does a.' };
+		config.current = {
+			...config.current,
+			presets: [
+				{
+					...agent,
+					name: 'fine',
+					agent: 'claude',
+					model: 'opus',
+					effort: 'high',
+					instructions: 'Hi.'
+				},
+				{ ...agent, name: 'guessed', agent: 'claude', model: 'claude-opus-4' },
+				{ ...agent, name: 'harder', agent: 'claude', model: 'haiku', effort: 'high' },
+				{ ...agent, name: 'elsewhere', agent: 'opencode' }
+			]
+		};
+		const checked = await call('check_configuration');
+		expect(checked.agents[0]).toEqual({
+			name: 'fine',
+			label: 'A',
+			description: 'Does a.',
+			provider: 'claude',
+			model: 'opus',
+			effort: 'high',
+			instructions: '3 characters'
+		});
+		expect(checked.agent_problems).toEqual([
+			'agents.guessed.model: claude offers no model claude-opus-4; it offers opus, haiku',
+			'agents.harder.effort: haiku offers no effort high; it offers low',
+			'agents.elsewhere: opencode is not available on this computer'
+		]);
+	});
 });
 
 describe('the agent API as an MCP server', () => {
@@ -391,6 +482,7 @@ describe('the agent API as an MCP server', () => {
 		};
 		expect(tools.map((tool) => tool.name)).toEqual([
 			'start_agent',
+			'list_presets',
 			'list_models',
 			'name_workspace',
 			'set_base',

@@ -2,6 +2,7 @@ import { error, isHttpError } from '@sveltejs/kit';
 import {
 	AGENTS,
 	CONFIG_FILE,
+	CONFIG_NAME,
 	CONFIG_SETTINGS,
 	SPARE_PORTS,
 	MODEL_SETTING,
@@ -9,6 +10,7 @@ import {
 	WORKTREE_MODES,
 	type Changes,
 	type Harness,
+	type Preset,
 	type RepoConfig,
 	type Upstream
 } from '@geordi/protocol';
@@ -37,6 +39,8 @@ type Agents = ReturnType<typeof createWorkspaces>['agents'] & {
 	harnesses(): Harness[] | null;
 	/** Measures the caller's work against another branch (`null`: the repository's main one). */
 	setBase(caller: string, base: string | null): Promise<void>;
+	/** The repository's agents (FDR-026) for a new workspace off `base`, as a daemon reads them. */
+	presets(repoId: string, base?: string): Promise<{ presets: Preset[]; problem: string | null }>;
 };
 
 /** What `start_agent` can be asked to run, as the daemon offers it. */
@@ -78,6 +82,29 @@ export const configurationReference = () =>
 		`After changing the file, call \`check_configuration\`: it reads the file the way Geordi does, and reports the effective settings. A parse error in the fallback file is treated as no applicable file.`
 	].join('\n\n');
 
+/**
+ * What in the repository's agents won't run as written, as far as what is on offer can say:
+ * a provider not available, a model or effort not offered. `null` while no daemon can say.
+ */
+export function presetProblems(presets: Preset[], offered: Harness[] | null): string[] | null {
+	if (!offered) return null;
+	return presets.flatMap(({ name, agent, model, effort }) => {
+		const harness = offered.find((one) => one.agent === agent);
+		if (!harness) return [`agents.${name}: ${agent} is not available on this computer`];
+		const listed = model ? harness.models.find((one) => one.id === model) : undefined;
+		if (model && !listed && harness.models.length > 0)
+			return [
+				`agents.${name}.model: ${agent} offers no model ${model}; it offers ${harness.models.map((one) => one.id).join(', ')}`
+			];
+		const efforts = listed?.efforts ?? harness.efforts;
+		if (effort && efforts.length > 0 && !efforts.includes(effort))
+			return [
+				`agents.${name}.effort: ${model ?? agent} offers no effort ${effort}; it offers ${efforts.join(', ')}`
+			];
+		return [];
+	});
+}
+
 type CallerKind = 'repository' | 'external';
 
 const introduction = {
@@ -116,6 +143,12 @@ const startFields = {
 	title: v.pipe(
 		v.optional(v.pipe(v.string(), v.maxLength(80))),
 		v.description('A short name for the task, shown in the workspace list.')
+	),
+	preset: v.pipe(
+		v.optional(v.pipe(v.string(), v.regex(CONFIG_NAME, 'That is not the name of an agent'))),
+		v.description(
+			'One of the repository’s preconfigured agents, by name (list_presets). It decides agent, model and effort, so give none of those with it.'
+		)
 	)
 };
 const worktreeMode = v.optional(v.picklist(WORKTREE_MODES), 'own');
@@ -167,11 +200,11 @@ const tools = {
 				kind === 'external'
 					? `The agent defaults to ${agents.harnesses()?.[0]?.agent ?? AGENTS[0]} and its provider settings. You may have up to ${agents.limits.children} direct children running at once.`
 					: `The agent defaults to your kind when available and inherits your model and compatible effort. A different kind uses its provider defaults. The maximum nesting depth is ${agents.limits.depth}. You may have up to ${agents.limits.children} direct children running at once.`,
-				'To choose a model or effort, call list_models for what is on offer.'
+				'Where the repository has a preconfigured agent that fits the task (list_presets), pass its name as preset rather than choosing agent, model and effort. Otherwise, to choose a model or effort, call list_models for what is on offer.'
 			].join('\n\n'),
 		input: startInput,
 		catalogInput: startCatalogInput,
-		run: (
+		run: async (
 			agents: Agents,
 			caller: string,
 			input: {
@@ -184,8 +217,36 @@ const tools = {
 				model?: string;
 				effort?: string;
 				title?: string;
+				preset?: string;
 			}
-		) => agents.start(caller, input, agents.harnesses())
+		) => {
+			const { preset: name, ...rest } = input;
+			if (name === undefined) return agents.start(caller, rest, agents.harnesses());
+			const repoId = agents.repositoryFor(caller, input);
+			const { presets, problem } = await agents.presets(repoId, input.base);
+			const preset =
+				presets.find((one) => one.name === name) ??
+				error(
+					404,
+					problem ??
+						(presets.length > 0
+							? `There is no agent ${name}; the repository has ${presets.map((one) => one.name).join(', ')}`
+							: `There is no agent ${name}: the repository has none`)
+				);
+			return agents.start(caller, { ...rest, preset }, agents.harnesses());
+		}
+	},
+	list_presets: {
+		description:
+			'List a repository’s preconfigured agents: each with its name (pass it to start_agent as preset), label, description (when to use it), agent, model and effort. Prefer one of these over choosing a model when it fits the task. Omit repository for your own.',
+		input: v.strictObject({ repository: v.optional(repositoryId) }),
+		run: async (agents: Agents, caller: string, input: { repository?: string }) => {
+			const { presets, problem } = await agents.presets(agents.repositoryFor(caller, input));
+			return {
+				presets: presets.map(({ instructions: _, ...preset }) => preset),
+				...(problem && { problem })
+			};
+		}
 	},
 	list_models: {
 		description:
@@ -415,8 +476,9 @@ const tools = {
 		description: `Read this workspace's ${CONFIG_FILE} the way Geordi does, and say which file applies, what it sets (including task defaults in the Tasks panel), and any problem in the workspace file. A parse error in the fallback file on the base branch is reported as no applicable file. Call this after changing the file.`,
 		input: v.strictObject({}),
 		run: async (agents: Agents, caller: string) => {
-			const { tasks, source, file, problem, ports, setup, teardown, sections } =
+			const { tasks, source, file, problem, ports, setup, teardown, sections, presets } =
 				await agents.configuration(caller);
+			const agentProblems = presetProblems(presets ?? [], agents.harnesses());
 			const commands = [
 				...tasks.filter((task) => task.command !== null),
 				...(setup ? [setup] : []),
@@ -443,6 +505,14 @@ const tools = {
 				setup: setup?.command ?? null,
 				teardown: teardown?.command ?? null,
 				...(sections?.length && { sections }),
+				...(presets?.length && {
+					agents: presets.map(({ instructions, agent, ...preset }) => ({
+						...preset,
+						provider: agent,
+						instructions: instructions ? `${instructions.length} characters` : null
+					}))
+				}),
+				...(agentProblems?.length && { agent_problems: agentProblems }),
 				...(commands.some((command) => !command.approved) && {
 					note: 'Nobody has agreed to run some of these commands yet. The person is shown them and asked before they first run; you cannot agree on their behalf.'
 				})

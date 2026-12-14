@@ -34,6 +34,18 @@
 	<Select label="Size" options={sizes} bind:value={size} />
 </Story>
 
+<!-- headings while the list is in its own order; a search lists by match -->
+<Story name="Grouped options" asChild>
+	<Select
+		label="Size"
+		options={[
+			...sizes.map((option) => ({ ...option, group: 'Standard' })),
+			{ value: 'XXL', label: 'Extra extra large', group: 'Special' }
+		]}
+		bind:value={size}
+	/>
+</Story>
+
 <Story name="Anything typed may be chosen" asChild>
 	<Select
 		label="Size"

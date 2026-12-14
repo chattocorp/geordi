@@ -43,6 +43,20 @@ export default defineConfig({
 				}
 			},
 			{
+				// What only runs in a browser: runes' effects, components' modules (`*.svelte.spec.ts`).
+				extends: './vite.config.ts',
+				test: {
+					name: 'client',
+					include: ['src/**/*.svelte.{test,spec}.{js,ts}'],
+					browser: {
+						enabled: true,
+						headless: true,
+						provider: playwright({ launchOptions: { args: ['--disable-audio-output'] } }),
+						instances: [{ browser: 'chromium' }]
+					}
+				}
+			},
+			{
 				// Every story is also a test: it must render (in a real browser) without errors.
 				extends: true,
 				// Prebundle lazy imports so a cold cache cannot reload stories during a test.

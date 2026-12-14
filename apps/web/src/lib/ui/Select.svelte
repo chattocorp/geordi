@@ -4,6 +4,8 @@
 		label: string;
 		/** Other words to find it by, not shown. */
 		keywords?: string;
+		/** The heading it is listed under, with the options before it that have the same. */
+		group?: string;
 	};
 </script>
 
@@ -201,6 +203,10 @@
 	</label>
 	<div id="{id}-list" role="listbox" aria-label={label} class="scroller max-h-72 py-1">
 		{#each matches as { item, indices }, index (item.value)}
+			<!-- headings while the list is in its order: a search orders it by match -->
+			{#if item.group && !query.trim() && item.group !== matches[index - 1]?.item.group}
+				<p class="px-2 pt-2 pb-1 label" role="presentation">{item.group}</p>
+			{/if}
 			<button
 				type="button"
 				role="option"
