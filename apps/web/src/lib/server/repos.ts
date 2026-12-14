@@ -13,8 +13,8 @@ export type RepoEvent =
 	| { type: 'repo.removed'; stream: `repo:${string}`; data: { id: string } }
 	/**
 	 * A person moved the repository in the sidebar: right above `before`, or to the end of
-	 * the list where that is `null`. No longer written (the sidebar lists repositories by
-	 * name); read, so that lists elsewhere keep the order they had.
+	 * the list where that is `null`. The sidebar now saves its order in the browser.
+	 * Replay old moves so lists elsewhere keep the order they had.
 	 */
 	| {
 			type: 'repo.moved';

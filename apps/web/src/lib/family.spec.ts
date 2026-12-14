@@ -3,6 +3,7 @@ import {
 	goalsOf,
 	stackRails,
 	type SidebarPull,
+	moveSidebarRepo,
 	moveSidebarWorkspace,
 	nested,
 	nextUnread,
@@ -157,6 +158,21 @@ describe('sidebarRows', () => {
 		expect(rows()).toEqual([
 			['two', ['independent']],
 			['one', ['lead', 'child', 'later']]
+		]);
+	});
+
+	it('moves whole repository groups and keeps hidden repositories in the saved order', () => {
+		const all = [...repos, { id: 'hidden', name: 'Banana' }];
+		const repoOrder = moveSidebarRepo(all, [], 'one', 'two', false);
+		expect(repoOrder).toEqual(['one', 'two', 'hidden']);
+		expect(rows({ repoOrder })).toEqual([
+			['one', ['lead', 'child', 'later']],
+			['two', ['independent']]
+		]);
+		expect(moveSidebarRepo(all, repoOrder, 'one', 'hidden', true)).toEqual([
+			'two',
+			'hidden',
+			'one'
 		]);
 	});
 

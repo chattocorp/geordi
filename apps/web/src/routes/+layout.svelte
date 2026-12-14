@@ -100,6 +100,7 @@
 	const clampWidth = (width: number) => Math.round(Math.min(maxWidth, Math.max(240, width)));
 	/** What the sidebar has folded away: also what the previous and next workspace skip. */
 	const folded = persisted<string[]>('geordi:folded', []);
+	const repoOrder = persisted<string[]>('geordi:repo-order', []);
 	const workspaceOrder = persisted<string[]>('geordi:workspace-order', []);
 	/** The repository the sidebar shows alone, if any: also all the previous and next workspace go to. */
 	const focus = persisted<string | null>('geordi:focus', null);
@@ -113,6 +114,7 @@
 			showSnoozed: showSnoozed.current,
 			focus: focus.current,
 			order: workspaceOrder.current,
+			repoOrder: repoOrder.current,
 			viewed
 		});
 		// the goals, and the workspaces at work under each, as the sidebar shows them (FDR-024)
@@ -272,6 +274,7 @@
 					nav={nav.current}
 					path={page.url.pathname}
 					{folded}
+					bind:repoOrder={() => repoOrder.current, (next) => (repoOrder.current = next)}
 					bind:order={() => workspaceOrder.current, (next) => (workspaceOrder.current = next)}
 					{focus}
 					bind:showSnoozed={() => showSnoozed.current, (value) => (showSnoozed.current = value)}

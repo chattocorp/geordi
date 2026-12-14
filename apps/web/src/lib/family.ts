@@ -171,7 +171,17 @@ export function moveSidebarWorkspace(
 		workspaces.filter((workspace) => keyOf(workspace) === key),
 		order
 	).map(({ id }) => id);
-	if (!siblings.includes(to)) return order;
+	return moveSibling(siblings, order, from, to, after);
+}
+
+function moveSibling(
+	siblings: string[],
+	order: string[],
+	from: string,
+	to: string,
+	after: boolean
+) {
+	if (from === to || !siblings.includes(from) || !siblings.includes(to)) return order;
 	const previous = siblings.indexOf(from);
 	siblings.splice(previous, 1);
 	const next = siblings.indexOf(to) + Number(after);
@@ -181,26 +191,50 @@ export function moveSidebarWorkspace(
 	return [...order.filter((id) => !moved.has(id)), ...siblings];
 }
 
+type SidebarRepo = { id: string; name: string };
+
+function compareRepos(names: Map<string, string>, order: readonly string[]) {
+	const positions = new Map(order.map((id, index) => [id, index]));
+	return (a: string, b: string) =>
+		(positions.get(a) ?? order.length) - (positions.get(b) ?? order.length) ||
+		(names.get(a) ?? a).localeCompare(names.get(b) ?? b, undefined, { sensitivity: 'base' });
+}
+
+/** Keep the positions of repositories hidden by the current filters. */
+export function moveSidebarRepo(
+	repos: SidebarRepo[],
+	order: string[],
+	from: string,
+	to: string,
+	after: boolean
+) {
+	const names = new Map(repos.map(({ id, name }) => [id, name]));
+	return moveSibling([...names.keys()].sort(compareRepos(names, order)), order, from, to, after);
+}
+
 /** List each workspace under its supervisor, in the repository group of the root workspace. */
 export function sidebarRows<T extends SidebarWorkspace>(
 	workspaces: T[],
-	repos: { id: string; name: string }[],
+	repos: SidebarRepo[],
 	{
 		showSnoozed = true,
 		focus = null,
 		folded = [],
 		viewed = null,
+		repoOrder = [],
 		order = []
 	}: {
 		showSnoozed?: boolean;
 		focus?: string | null;
 		folded?: readonly string[];
 		viewed?: string | null;
+		repoOrder?: readonly string[];
 		order?: readonly string[];
 	} = {}
 ) {
 	const byId = new Map(workspaces.map((workspace) => [workspace.id, workspace]));
 	const names = new Map(repos.map(({ id, name }) => [id, name]));
+	const compare = compareRepos(names, repoOrder);
 	const lines = new Map(workspaces.map(({ id }) => [id, lineOf(byId, id)]));
 	const withAncestors = (entries: T[]) =>
 		new Set(entries.flatMap(({ id }) => lines.get(id)!.map((each) => each.id)));
@@ -223,11 +257,7 @@ export function sidebarRows<T extends SidebarWorkspace>(
 			repoId,
 			rows: unfolded(nested(inSidebarOrder(entries, order)), folded)
 		}))
-		.sort((a, b) =>
-			(names.get(a.repoId) ?? a.repoId).localeCompare(names.get(b.repoId) ?? b.repoId, undefined, {
-				sensitivity: 'base'
-			})
-		);
+		.sort((a, b) => compare(a.repoId, b.repoId));
 }
 
 /** A workspace's pull request, as the sidebar knows it (FDR-024). */
