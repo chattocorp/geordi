@@ -2,4 +2,4 @@
 type: highlight
 ---
 
-The sidebar lists goals with their pull requests instead of trees of agents.
+You can follow stacked pull requests in the sidebar, grouped by goal and listed in merge order.
