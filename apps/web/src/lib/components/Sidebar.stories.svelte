@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { expect, fireEvent, waitFor, within } from 'storybook/test';
+	import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test';
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import type { WorkspaceStanding } from '@geordi/ui/actions';
 	import type { Navigation } from '#lib/server/views.ts';
@@ -178,7 +178,7 @@
 	 */
 	const goals: Navigation = {
 		...nav,
-		repos: [repo('chatto', 'chatto', 6)],
+		repos: [repo('chatto', 'chatto', 15)],
 		workspaces: [
 			workspace('plan', 'Forum rooms', {
 				repoId: 'chatto',
@@ -213,6 +213,18 @@
 				standing: ready,
 				pull: pullOf('4018', 'Forum settings page', 'forum-settings', 'room-views')
 			}),
+			workspace('search', 'Room search', {
+				repoId: 'chatto',
+				parentId: 'plan',
+				delegated: true,
+				pull: pullOf('4019', 'Room search', 'room-search', 'room-views')
+			}),
+			workspace('api', 'Reply API', {
+				repoId: 'chatto',
+				parentId: 'backend',
+				delegated: true,
+				pull: pullOf('4017', 'Reply API', 'reply-api', 'forum-backend')
+			}),
 			workspace('frontend', 'Forum rooms frontend', {
 				repoId: 'chatto',
 				parentId: 'backend',
@@ -245,6 +257,24 @@
 				parentId: 'moderation',
 				delegated: true,
 				pull: pullOf('3981', 'Bans', 'bans', 'main')
+			}),
+			workspace('appeals', 'Ban appeals', {
+				repoId: 'chatto',
+				parentId: 'moderation',
+				delegated: true,
+				pull: pullOf('3982', 'Ban appeals', 'appeals', 'bans')
+			}),
+			workspace('review', 'Review appeals', {
+				repoId: 'chatto',
+				parentId: 'moderation',
+				delegated: true,
+				pull: pullOf('3983', 'Review appeals', 'review', 'appeals')
+			}),
+			workspace('guidelines', 'Community guidelines', {
+				repoId: 'chatto',
+				parentId: 'moderation',
+				delegated: true,
+				pull: pullOf('3984', 'Community guidelines', 'guidelines', 'main')
 			})
 		]
 	};
@@ -337,14 +367,16 @@
 			// merged on its own: first, as it landed
 			'Thread titles',
 			'Forum rooms backend',
-			// built on the same pull request as the one above: it stands apart
+			'Reply API',
+			// siblings follow the complete first branch
 			'Forum settings',
+			'Room search',
 			'Forum rooms frontend'
 		].map((title) => canvas.getByText(title));
 		for (const [above, below] of titles.slice(1).map((title, index) => [titles[index], title]))
 			await expect(above.compareDocumentPosition(below)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 		const left = (title: HTMLElement) => title.closest('li')!.getBoundingClientRect().left;
-		await expect(left(titles[4])).toBe(left(titles[1]));
+		for (const title of titles.slice(2)) await expect(left(title)).toBe(left(titles[1]));
 		await expect(left(titles[1])).toBeGreaterThan(left(titles[0]));
 		// its pull request's number is a pill on its row
 		await expect(titles[1].closest('li')).toContainElement(canvas.getByText('#4012'));
@@ -361,10 +393,98 @@
 		await expect(canvas.getByText('#3990')).toBeVisible();
 		await expect(canvas.queryByText('Rename the event log')).toBeNull();
 		// one without sums up the pull requests under it
-		await expect(canvas.getByText('1 of 2 merged')).toBeInTheDocument();
+		await expect(canvas.getByText('1 of 5 merged')).toBeInTheDocument();
+		const rails = (title: string) =>
+			Array.from(
+				canvas.getByText(title).closest('li')!.querySelectorAll('[data-stack-rail]'),
+				(line) => line.getAttribute('data-stack-rail')
+			);
+		await expect(titles.map((title) => rails(title.textContent!))).toEqual([
+			['start', 'start'],
+			['through', 'through'],
+			['middle', 'through'],
+			['end', 'through'],
+			['fork'],
+			['end'],
+			[]
+		]);
+		await expect(
+			['Bans', 'Ban appeals', 'Review appeals', 'Community guidelines'].map(rails)
+		).toEqual([['start'], ['middle'], ['end'], []]);
+		await expect(rails('Event Log → Audit Log')).toEqual(['start']);
+		await expect(rails('Audit log view')).toEqual(['end']);
+		const fork = canvasElement.querySelector('[data-stack-rail="fork"]')!;
+		await expect(getComputedStyle(fork.firstElementChild!).borderBottomColor).toBe(
+			getComputedStyle(fork).borderInlineStartColor
+		);
+		// The shared lane passes Forum settings without lighting its elbow.
+		const trace = () =>
+			Array.from(canvasElement.querySelectorAll('[data-stack-trace]'), (line) =>
+				line.getAttribute('data-stack-trace')
+			);
+		const search = canvas.getByText('Room search').closest('li')!;
+		await fireEvent.mouseEnter(search);
+		await waitFor(() =>
+			expect(trace()).toEqual(['start', 'through', 'through', 'through', 'through', 'end'])
+		);
+		await fireEvent.mouseLeave(search);
+		await waitFor(() => expect(trace()).toEqual([]));
+		await fireEvent.click(canvas.getByRole('button', { name: 'Collapse Event Log → Audit Log' }));
+		await waitFor(() => expect(rails('Event Log → Audit Log')).toEqual([]));
+		await fireEvent.click(canvas.getByRole('button', { name: 'Expand Event Log → Audit Log' }));
+		await waitFor(() => expect(rails('Event Log → Audit Log')).toEqual(['start']));
 	}}
 >
 	{@render frame(goals, '/workspaces/backend')}
+</Story>
+
+<Story
+	name="Goal based on a child pull request"
+	asChild
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const goal = canvas.getByText('Publish API').closest('a')!;
+		const consumer = canvas.getByText('Client SDK').closest('a')!;
+		const trace = () => canvasElement.querySelectorAll('[data-stack-trace]');
+		await expect(goal).toHaveAccessibleDescription('Builds on pull request #10');
+		await expect(consumer).toHaveAccessibleDescription('Builds on pull request #11');
+		await fireEvent.mouseEnter(consumer.closest('li')!);
+		await waitFor(() => expect(trace()).toHaveLength(5));
+		await fireEvent.click(canvas.getByRole('button', { name: 'Collapse Publish API' }));
+		await waitFor(() => expect(canvas.queryByText('Client SDK')).toBeNull());
+		await expect(canvasElement.querySelector('[data-stack-rail]')).toBeNull();
+		await fireEvent.click(canvas.getByRole('button', { name: 'Expand Publish API' }));
+		await waitFor(() => expect(canvas.getByText('Client SDK')).toBeVisible());
+		await expect(trace()).toHaveLength(0);
+		await userEvent.keyboard('{Tab}');
+		goal.focus();
+		await waitFor(() => expect(trace()).toHaveLength(2));
+		await userEvent.keyboard('{ArrowDown}');
+		await waitFor(() => expect(trace()).toHaveLength(0));
+		await userEvent.keyboard('{ArrowDown}');
+		await waitFor(() => expect(trace()).toHaveLength(5));
+		canvas.getByText('Client SDK').closest('a')!.blur();
+		await waitFor(() => expect(trace()).toHaveLength(0));
+	}}
+>
+	{@render frame(
+		{
+			...nav,
+			repos: [repo('geordi', 'geordi', 3)],
+			workspaces: [
+				workspace('api', 'Publish API', { pull: pullOf('11', 'Publish API', 'api', 'schema') }),
+				workspace('schema', 'Data model', {
+					parentId: 'api',
+					pull: pullOf('10', 'Data model', 'schema', 'main')
+				}),
+				workspace('client', 'Client SDK', {
+					parentId: 'api',
+					pull: pullOf('12', 'Client SDK', 'client', 'api')
+				})
+			]
+		},
+		'/workspaces/api'
+	)}
 </Story>
 
 <Story

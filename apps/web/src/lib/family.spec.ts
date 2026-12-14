@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	goalsOf,
+	stackRails,
 	type SidebarPull,
 	moveSidebarWorkspace,
 	nested,
@@ -273,7 +274,7 @@ describe('goalsOf', () => {
 		]);
 	});
 
-	it('lists a stack bottom up; of two built on the same one, the older carries it on', () => {
+	it('keeps each branch together before the next sibling and independent pulls', () => {
 		expect(
 			work([
 				item('plan', null, pull('10', 'base', 'main')),
@@ -282,7 +283,101 @@ describe('goalsOf', () => {
 				item('api', 'plan', pull('13', 'api', 'backend')),
 				item('docs', 'plan', pull('20', 'docs', 'main'))
 			])
-		).toEqual([['plan', ['#10@plan', '#11@backend', '#13@api', '#20@docs', '#12@settings']]]);
+		).toEqual([['plan', ['#10@plan', '#11@backend', '#13@api', '#12@settings', '#20@docs']]]);
+	});
+
+	it('links all branches of a stack in the same repository and follows a changed base', () => {
+		const links = (base: string) => {
+			const [{ work }] = goalsOf(
+				nested([
+					item('plan', null, pull('10', 'base', 'main')),
+					item('backend', 'plan', pull('11', 'backend', base)),
+					item('frontend', 'plan', pull('12', 'frontend', 'backend')),
+					item('fork', 'plan', pull('13', 'fork', 'backend')),
+					{ ...item('other', 'plan', pull('14', 'other', 'frontend')), repoId: 'other' },
+					item('draft', 'plan')
+				])
+			);
+			return work.flatMap(({ workspace, stackBaseId }) =>
+				stackBaseId ? [[stackBaseId, workspace.id]] : []
+			);
+		};
+		expect(links('base')).toEqual([
+			['plan', 'backend'],
+			['backend', 'frontend'],
+			['backend', 'fork']
+		]);
+		expect(links('main')).toEqual([
+			['backend', 'frontend'],
+			['backend', 'fork']
+		]);
+	});
+
+	it('traces through the pinned goal to a base below it, including earlier dependencies', () => {
+		const [{ goal, work }] = goalsOf(
+			nested([
+				item('plan', null, pull('3', 'plan', 'base')),
+				item('core', 'plan', pull('1', 'core', 'main')),
+				item('base', 'plan', pull('2', 'base', 'core')),
+				item('next', 'plan', pull('4', 'next', 'plan'))
+			])
+		);
+		const { rows, rails, trace, description } = stackRails(goal, work);
+		expect(rows.map((row) => row.workspace.id)).toEqual(['core', 'base', 'next']);
+		expect(rails.map((line) => line.join('|'))).toEqual([
+			'|start|start',
+			'start|through|through',
+			'end|through|end',
+			'|end'
+		]);
+		expect(description('plan')).toBe('Builds on pull request #2');
+		expect(description('next')).toBe('Builds on pull request #3');
+		expect(description('core')).toBeUndefined();
+		expect(trace('next')).toEqual(rails);
+		expect(trace('plan').map((line) => line.join('|'))).toEqual([
+			'||start',
+			'start||through',
+			'end||end'
+		]);
+	});
+
+	it('keeps nested forks separate and reuses a lane for siblings', () => {
+		const [{ goal, work }] = goalsOf(
+			nested([
+				item('plan', null),
+				item('a', 'plan', pull('1', 'a', 'main')),
+				item('b', 'plan', pull('2', 'b', 'a')),
+				item('c', 'plan', pull('3', 'c', 'b')),
+				item('d', 'plan', pull('4', 'd', 'b')),
+				item('e', 'plan', pull('5', 'e', 'a')),
+				item('f', 'plan', pull('6', 'f', 'a')),
+				item('other', 'plan', pull('7', 'other', 'main'))
+			])
+		);
+		const { rails, trace } = stackRails(goal, work);
+		expect(rails.map((line) => line.join('|'))).toEqual([
+			'',
+			'start||start',
+			'middle|start|through',
+			'end|through|through',
+			'|end|through',
+			'||fork',
+			'||end',
+			''
+		]);
+		expect(
+			trace('d')
+				.map((line) => line.join('|'))
+				.slice(1)
+		).toEqual(['start', 'end|start', '|through', '|end']);
+		expect(
+			trace('f')
+				.map((line) => line.join('|'))
+				.slice(1)
+		).toEqual(['||start', '||through', '||through', '||through', '||through', '||end']);
+		expect(trace('e')[5][2]).toBe('end');
+		expect(trace('b')[2][0]).toBe('end');
+		expect(trace('other')).toEqual([]);
 	});
 
 	it('is one line where a goal has no workspaces below it', () => {

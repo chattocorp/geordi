@@ -14,6 +14,7 @@
 	 */
 	let {
 		title,
+		description,
 		icon,
 		beforeTitle,
 		picture,
@@ -26,6 +27,7 @@
 		class: extraClass
 	}: {
 		title: string;
+		description?: string;
 		icon?: Snippet;
 		/** What appears between the sign and title. */
 		beforeTitle?: Snippet;
@@ -42,6 +44,8 @@
 		wrap?: boolean;
 		class?: string;
 	} = $props();
+
+	const descriptionId = $props.id();
 
 	/** A heading's sign takes its colour; a row's sign is muted beside its title. */
 	const heading = $derived(!!fold && !href);
@@ -107,6 +111,7 @@
 		{href}
 		class={labelClass}
 		draggable="false"
+		aria-describedby={description ? descriptionId : undefined}
 		aria-current={current ? 'page' : undefined}
 		title={hint}
 	>
@@ -126,6 +131,7 @@
 			onclick={fold.toggle}
 		></button>
 	{/if}
+	{#if description}<span id={descriptionId} hidden>{description}</span>{/if}
 {:else if fold}
 	<!-- named by what it says (its title, and what still shows when folded, such as a task at
 	     work); whether it is open, `aria-expanded` says -->

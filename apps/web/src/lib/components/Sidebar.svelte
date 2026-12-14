@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import type { Attachment } from 'svelte/attachments';
 	import { resolve } from '$app/paths';
 	import { cubicOut } from 'svelte/easing';
 	import { prefersReducedMotion } from 'svelte/motion';
@@ -28,6 +29,8 @@
 		groupKey,
 		moveSidebarWorkspace,
 		sidebarRows,
+		stackRails,
+		type RailSegment,
 		type WorkRow
 	} from '#lib/family.ts';
 	import { hint } from '@geordi/ui/keys';
@@ -79,6 +82,8 @@
 			? folded.current.filter((other) => other !== key)
 			: [...folded.current, key]);
 
+	let hovered = $state<string>();
+	let focused = $state<string>();
 	let dragging = $state<string>();
 	let dropTarget = $state<{ id: string; after: boolean }>();
 
@@ -155,12 +160,37 @@
 		};
 	}
 
-	/** The rows under a goal: the workspaces below it (its own pull request is on its row). */
-	const below = (goal: Item, work: WorkRow<Item>[]) => work.filter((row) => row.workspace !== goal);
-
-	/** The rows under a goal that show: none while it is folded. */
-	const shownWork = (goal: Item, work: WorkRow<Item>[]) =>
-		folded.current.includes(goal.id) ? [] : below(goal, work);
+	/** A removed row may never receive mouseleave or focusout. */
+	function trackRow(id: string): Attachment<HTMLElement> {
+		return (node) => {
+			const controller = new AbortController();
+			const { signal } = controller;
+			const leave = () => {
+				if (hovered === id) hovered = undefined;
+			};
+			const blur = () => {
+				if (focused === id) focused = undefined;
+			};
+			node.addEventListener('mouseenter', () => (hovered = id), { signal });
+			node.addEventListener('mouseleave', leave, { signal });
+			node.addEventListener(
+				'focusin',
+				(event) => {
+					if (event.target instanceof Element && event.target.matches(':focus-visible')) {
+						hovered = undefined;
+						focused = id;
+					}
+				},
+				{ signal }
+			);
+			node.addEventListener('focusout', blur, { signal });
+			return () => {
+				controller.abort();
+				leave();
+				blur();
+			};
+		};
+	}
 
 	/** The colour of what to do next, from how the workspace stands: as in its ribbon. */
 	const actionTone = (standing: WorkspaceStanding | null): MenuTone =>
@@ -442,12 +472,17 @@
 								.filter((goal) => !beingArchived.has(goal.id))}
 							<ul class="space-y-px">
 								{#each goals as { goal, work } (goal.id)}
+									{@const { rows, rails, trace, description } = stackRails(goal, work)}
+									{@const collapsed = folded.current.includes(goal.id)}
+									{@const pathToBase = trace(hovered ?? focused)}
+									{@const lanes = Math.max(...rails.map((line) => line.length))}
 									<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 									<li
 										class={['relative', dragging === goal.id && 'opacity-60']}
 										style:margin-inline-start="calc(var(--spacing) * 4)"
 										transition:slide={motion()}
 										onkeydown={rowKeys}
+										{@attach trackRow(goal.id)}
 										draggable={siblings.length > 1 && !beingArchived.has(goal.id)}
 										ondragstart={(event) => startDrag(event, goal)}
 										ondragend={endDrag}
@@ -471,8 +506,11 @@
 											beingArchived.has(goal.id) ? [] : workspaceMenu(goal, siblings)
 										)}
 									>
-										{@render goalRow(goal, work)}
-										{#if dropTarget?.id === goal.id && !(dropTarget.after && shownWork(goal, work).length)}
+										{@render goalRow(goal, work, rows.length, collapsed, description(goal.id))}
+										{#if !collapsed}
+											{@render rail(rails[0], lanes, pathToBase[0], true)}
+										{/if}
+										{#if dropTarget?.id === goal.id && !(dropTarget.after && !collapsed && rows.length)}
 											<span
 												aria-hidden="true"
 												class={[
@@ -482,39 +520,46 @@
 											></span>
 										{/if}
 									</li>
-									{#each shownWork(goal, work) as row, index (row.workspace.id)}
-										{@const last = index === below(goal, work).length - 1}
-										<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-										<li
-											class="relative"
-											style:margin-inline-start="calc(var(--spacing) * 8)"
-											transition:slide={motion()}
-											onkeydown={rowKeys}
-											ondragover={(event) => {
-												// a drop on a goal's work lands after the goal, and all of it
-												const target = dragPosition(event, siblings, goal);
-												dropTarget = target && { ...target, after: true };
-												if (dropTarget && event.dataTransfer)
-													event.dataTransfer.dropEffect = 'move';
-											}}
-											ondrop={(event) => {
-												const target = dragPosition(event, siblings, goal);
-												if (target && dragging) moveWorkspace(dragging, goal.id, true);
-												endDrag();
-											}}
-											{@attach contextMenu(() =>
-												beingArchived.has(row.workspace.id) ? [] : workspaceMenu(row.workspace, [])
-											)}
-										>
-											{@render workRow(row)}
-											{#if last && dropTarget?.id === goal.id && dropTarget.after}
-												<span
-													aria-hidden="true"
-													class="pointer-events-none absolute start-0 end-0 -bottom-px z-10 h-0.5 rounded-full bg-accent"
-												></span>
-											{/if}
-										</li>
-									{/each}
+									<!-- Fold the group as one so child transitions cannot outlive the goal’s rail. -->
+									{#if !collapsed}
+										{#each rows as row, index (row.workspace.id)}
+											{@const last = index === rows.length - 1}
+											<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+											<li
+												class="relative"
+												style:margin-inline-start="calc(var(--spacing) * 8)"
+												transition:slide={motion()}
+												{@attach trackRow(row.workspace.id)}
+												onkeydown={rowKeys}
+												ondragover={(event) => {
+													// a drop on a goal's work lands after the goal, and all of it
+													const target = dragPosition(event, siblings, goal);
+													dropTarget = target && { ...target, after: true };
+													if (dropTarget && event.dataTransfer)
+														event.dataTransfer.dropEffect = 'move';
+												}}
+												ondrop={(event) => {
+													const target = dragPosition(event, siblings, goal);
+													if (target && dragging) moveWorkspace(dragging, goal.id, true);
+													endDrag();
+												}}
+												{@attach contextMenu(() =>
+													beingArchived.has(row.workspace.id)
+														? []
+														: workspaceMenu(row.workspace, [])
+												)}
+											>
+												{@render workRow(row, description(row.workspace.id))}
+												{@render rail(rails[index + 1], lanes, pathToBase[index + 1])}
+												{#if last && dropTarget?.id === goal.id && dropTarget.after}
+													<span
+														aria-hidden="true"
+														class="pointer-events-none absolute start-0 end-0 -bottom-px z-10 h-0.5 rounded-full bg-accent"
+													></span>
+												{/if}
+											</li>
+										{/each}
+									{/if}
 								{/each}
 							</ul>
 						{/if}
@@ -545,9 +590,46 @@
 	</nav>
 </div>
 
-{#snippet goalRow(goal: Item, work: WorkRow<Item>[])}
-	{@const rows = below(goal, work)}
-	{@const isFolded = rows.length > 0 && folded.current.includes(goal.id)}
+<!-- Fit even nested forks into the existing gutter. A goal sits one indent closer. -->
+{#snippet rail(segments: RailSegment[], lanes: number, highlight?: RailSegment[], goal = false)}
+	{#each [segments, highlight] as line, active (active)}
+		{#each line ?? [] as segment, lane (lane)}
+			{#if segment}
+				{@const offset = lane * Math.min(1.5, 4 / Math.max(1, lanes - 1))}
+				<span
+					aria-hidden="true"
+					data-stack-rail={active ? undefined : segment}
+					data-stack-trace={active ? segment : undefined}
+					style:width={`calc(var(--spacing) * ${(goal ? 1 : 3) + offset})`}
+					style:inset-inline-start={`calc(var(--spacing) * ${(goal ? 1 : -3) - offset})`}
+					class={[
+						'pointer-events-none absolute border-s',
+						active ? 'border-ink' : 'border-faint dark:border-line',
+						segment === 'start' ? 'top-1/2 rounded-ss-control border-t' : 'top-0',
+						segment === 'end' ? 'bottom-1/2 -mb-px border-b' : '-bottom-px',
+						segment === 'end' && segments[lane] !== 'middle' && 'rounded-es-control'
+					]}
+				>
+					{#if segment === 'fork'}
+						<span
+							class="absolute -start-px end-0 bottom-1/2 -mb-px h-2 rounded-es-control border-s border-b border-inherit"
+						></span>
+					{:else if segment === 'middle'}
+						<span class="absolute inset-x-0 top-1/2 border-t border-inherit"></span>
+					{/if}
+				</span>
+			{/if}
+		{/each}
+	{/each}
+{/snippet}
+
+{#snippet goalRow(
+	goal: Item,
+	work: WorkRow<Item>[],
+	count: number,
+	isFolded: boolean,
+	description?: string
+)}
 	{@const busy = working(goal)}
 	{@const asking = isFolded ? asker(goal) : goal.outcome === 'asking' && goal}
 	{#snippet icon()}
@@ -557,9 +639,8 @@
 		title: goal.title,
 		icon,
 		pull: goal.pull ?? undefined,
-		fold: rows.length
-			? { count: rows.length, folded: isFolded, toggle: () => toggleFolded(goal.id) }
-			: undefined,
+		description,
+		fold: count ? { count, folded: isFolded, toggle: () => toggleFolded(goal.id) } : undefined,
 		asking: asking ? resolve('/workspaces/[id]', { id: asking.id }) : false,
 		working: goal.working || (isFolded && busy),
 		standing: work.length ? goalStanding(goal, work) : goal.standing,
@@ -568,7 +649,7 @@
 	})}
 {/snippet}
 
-{#snippet workRow({ workspace, pull }: WorkRow<Item>)}
+{#snippet workRow({ workspace, pull }: WorkRow<Item>, description?: string)}
 	<!-- a workspace, with its pull request's number and how it stands at its end -->
 	{#snippet icon()}
 		<!-- the repository its worktree is in -->
@@ -576,6 +657,7 @@
 	{/snippet}
 	{@render row(workspace, {
 		title: workspace.title,
+		description,
 		icon,
 		pull,
 		asking: workspace.outcome === 'asking',
@@ -590,6 +672,7 @@
 	workspace: Item,
 	shown: {
 		title: string;
+		description?: string;
 		icon: string | Snippet;
 		pull?: WorkRow<Item>['pull'];
 		fold?: { count: number; folded: boolean; toggle(): void };
@@ -638,6 +721,7 @@
 	>
 		<WorkspaceRow
 			title={shown.title}
+			description={shown.description}
 			href={resolve('/workspaces/[id]', { id: workspace.id })}
 			icon={shown.icon}
 			beforeStanding={shown.pull && pullNumber}

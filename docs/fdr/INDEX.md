@@ -24,6 +24,6 @@
 | [FDR-020](FDR-020-runnable-shell-blocks.md)               | Run shell blocks from agent replies                              | Active    | 2026-11-28    |
 | [FDR-021](FDR-021-workspace-scratchpad.md)                | The workspace scratchpad                                         | Active    | 2026-12-10    |
 | [FDR-023](FDR-023-diff-review.md)                         | Reviewing a workspace's changes                                  | Active    | 2026-12-05    |
-| [FDR-024](FDR-024-goals.md)                               | Goals with pull requests                                         | Active    | 2026-12-07    |
+| [FDR-024](FDR-024-goals.md)                               | Goals with pull requests                                         | Active    | 2026-12-14    |
 | [FDR-025](FDR-025-pull-requests-as-the-contract.md)       | Pull requests as the contract between agents                     | Planned   | 2026-12-07    |
 | [FDR-026](FDR-026-preconfigured-agents.md)                | Preconfigured agents                                             | Planned   | 2026-12-11    |
