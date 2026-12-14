@@ -3,7 +3,8 @@
 	import type { Snippet } from 'svelte';
 	import type { HTMLFormAttributes, HTMLInputAttributes } from 'svelte/elements';
 	import { createAttachmentKey, type Attachment } from 'svelte/attachments';
-	import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from '@geordi/protocol';
+	import { IMAGE_TYPES, MAX_IMAGES } from '@geordi/protocol';
+	import { imageForUpload } from '#lib/message-image.ts';
 	import ImageAttachments from '#lib/ui/ImageAttachments.svelte';
 
 	let {
@@ -44,14 +45,17 @@
 			imageProblem = `Add up to ${MAX_IMAGES} images per message`;
 			return;
 		}
-		if (files.some((file) => !isImage(file) || !file.size || file.size > MAX_IMAGE_BYTES)) {
-			imageProblem = 'Choose PNG, JPEG, WebP or GIF images, at most 5 MB each';
+		if (files.some((file) => !isImage(file) || !file.size)) {
+			imageProblem = 'Choose PNG, JPEG, WebP or GIF images';
 			return;
 		}
 		uploading = true;
 		try {
 			for (const file of files) {
-				const response = await fetch(resolve('/images'), { method: 'POST', body: file });
+				const response = await fetch(resolve('/images'), {
+					method: 'POST',
+					body: await imageForUpload(file)
+				});
 				if (!response.ok) throw new Error(`Could not add ${file.name}. Try again.`);
 				const { id } = (await response.json()) as { id: string };
 				images = [...images, id];
