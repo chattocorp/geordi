@@ -12,7 +12,8 @@
 	const id = $props.id();
 </script>
 
-<!-- focusable, so that keyboards reach the tip -->
+<!-- Keyboard users need focus to read the description. The label has no action to activate. -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <span class="group/tip inline-flex" tabindex="0" aria-describedby={id} style:anchor-name="--{id}">
 	{@render children()}
 	<span
