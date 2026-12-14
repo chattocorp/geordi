@@ -1,7 +1,7 @@
 # FDR-026: Preconfigured agents
 
-**Status:** Planned
-**Last reviewed:** 2026-12-11
+**Status:** Active
+**Last reviewed:** 2026-12-14
 
 ## Overview
 
@@ -16,12 +16,12 @@ A repository can describe the agents that work on it: a reviewer, a docs writer,
 - The agent's instructions are added to the agent's system prompt, after Geordi's own instructions. They describe the role; the task is still what the person writes in the composer.
 - A workspace remembers which agent it was started as, and shows its label where it shows the model. In the reply box, model and effort can still be changed for later turns (FDR-004); the role stays.
 - Instructions take effect when the agent's session is created or resumed. A running conversation keeps the role it started with when the file changes.
-- The browser remembers the last choice, agent or model, as it does today. A remembered agent that is no longer on offer falls back to the first model.
+- The browser remembers the last choice, agent or model, as it does today. If the remembered agent is unavailable, the composer uses the saved model for the provider when possible. Otherwise it uses the usual model defaults.
 
 ### For coordinating agents (FDR-002)
 
 - `list_presets` lists a repository's agents (the caller's own by default, or any it may start agents in) with their name, label, description, provider, model and effort. It reads the file as it is now.
-- `start_agent` takes `preset`, the name of one of the target repository's agents, beside the prompt. A name that isn't on offer is refused with the names that are. A model or effort given with a preset is refused as well: the agent decides those.
+- `start_agent` takes `preset`, the name of one of the target repository's agents, beside the prompt. A name that isn't on offer is refused with the names that are. The caller cannot specify a provider, model or effort alongside a preset.
 - When an agent's repository has agents, Geordi's instructions to it list them, by name and description, and ask it to prefer one that fits when it delegates. Like the rest of those instructions, the list is what it was when the session began; `list_presets` has the current one.
 
 ## Design Decisions
