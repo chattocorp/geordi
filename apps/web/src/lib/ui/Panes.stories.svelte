@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { expect, fireEvent, waitFor, within } from 'storybook/test';
+	import { expect, fireEvent, fn, waitFor, within } from 'storybook/test';
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import {
 		close,
@@ -14,10 +14,12 @@
 	import RunTools from '@geordi/ui/RunTools.svelte';
 	import type { Task } from '@geordi/protocol';
 	import Scratchpad from '#lib/components/workspace/Scratchpad.svelte';
+	import TaskHint from '#lib/components/workspace/TaskHint.svelte';
 	import Panes from './Panes.svelte';
 
 	const { Story } = defineMeta({ title: 'UI/Panes', component: Panes });
 
+	const ask = fn(async () => {});
 	const start = singleGroup(['One', 'Two', 'Three']);
 	const split = move(start, 'Three', groupsOf(start)[0].id, 'right');
 	const notesText = '## Next steps\n\n- [ ] Check the preview';
@@ -325,8 +327,16 @@
 	</div>
 </Story>
 
-<Story name="Empty" asChild>
-	<div class="flex h-48 overflow-hidden card">
+<Story
+	name="Empty"
+	asChild
+	globals={{ theme: 'dark' }}
+	play={async ({ canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole('button', { name: 'Ask agent to set up tasks' }));
+		await expect(ask).toHaveBeenCalledWith(expect.stringContaining('.geordi.yml'));
+	}}
+>
+	<div class="flex h-48 w-120 sheet-quiet overflow-hidden">
 		<Panes
 			layout={nothing}
 			onchange={(next) => (nothing = next)}
@@ -336,7 +346,7 @@
 			newLabel="New terminal"
 			newIcon="icon-[lucide--square-terminal]"
 		>
-			{#snippet empty()}No terminal open. Start one from the bar.{/snippet}
+			{#snippet empty()}<TaskHint {ask} />{/snippet}
 		</Panes>
 	</div>
 </Story>
