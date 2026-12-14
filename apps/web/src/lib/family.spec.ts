@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	goalsOf,
+	stackRails,
 	type SidebarPull,
 	moveSidebarWorkspace,
 	nested,
@@ -273,7 +274,7 @@ describe('goalsOf', () => {
 		]);
 	});
 
-	it('lists a stack bottom up; of two built on the same one, the older carries it on', () => {
+	it('keeps each branch together before the next sibling and independent pulls', () => {
 		expect(
 			work([
 				item('plan', null, pull('10', 'base', 'main')),
@@ -282,10 +283,10 @@ describe('goalsOf', () => {
 				item('api', 'plan', pull('13', 'api', 'backend')),
 				item('docs', 'plan', pull('20', 'docs', 'main'))
 			])
-		).toEqual([['plan', ['#10@plan', '#11@backend', '#13@api', '#20@docs', '#12@settings']]]);
+		).toEqual([['plan', ['#10@plan', '#11@backend', '#13@api', '#12@settings', '#20@docs']]]);
 	});
 
-	it('links only the continuing stack in the same repository and follows a changed base', () => {
+	it('links all branches of a stack in the same repository and follows a changed base', () => {
 		const links = (base: string) => {
 			const [{ work }] = goalsOf(
 				nested([
@@ -303,9 +304,39 @@ describe('goalsOf', () => {
 		};
 		expect(links('base')).toEqual([
 			['plan', 'backend'],
-			['backend', 'frontend']
+			['backend', 'frontend'],
+			['backend', 'fork']
 		]);
-		expect(links('main')).toEqual([['backend', 'frontend']]);
+		expect(links('main')).toEqual([
+			['backend', 'frontend'],
+			['backend', 'fork']
+		]);
+	});
+
+	it('keeps nested forks separate and reuses a lane for siblings', () => {
+		const [{ goal, work }] = goalsOf(
+			nested([
+				item('plan', null),
+				item('a', 'plan', pull('1', 'a', 'main')),
+				item('b', 'plan', pull('2', 'b', 'a')),
+				item('c', 'plan', pull('3', 'c', 'b')),
+				item('d', 'plan', pull('4', 'd', 'b')),
+				item('e', 'plan', pull('5', 'e', 'a')),
+				item('f', 'plan', pull('6', 'f', 'a')),
+				item('other', 'plan', pull('7', 'other', 'main'))
+			])
+		);
+		const rails = stackRails(goal, work);
+		expect(rails.map((line) => line.join('|'))).toEqual([
+			'',
+			'start||start',
+			'middle|start|through',
+			'end|through|through',
+			'|end|through',
+			'||fork',
+			'||end',
+			''
+		]);
 	});
 
 	it('is one line where a goal has no workspaces below it', () => {

@@ -178,7 +178,7 @@
 	 */
 	const goals: Navigation = {
 		...nav,
-		repos: [repo('chatto', 'chatto', 13)],
+		repos: [repo('chatto', 'chatto', 15)],
 		workspaces: [
 			workspace('plan', 'Forum rooms', {
 				repoId: 'chatto',
@@ -212,6 +212,18 @@
 				delegated: true,
 				standing: ready,
 				pull: pullOf('4018', 'Forum settings page', 'forum-settings', 'room-views')
+			}),
+			workspace('search', 'Room search', {
+				repoId: 'chatto',
+				parentId: 'plan',
+				delegated: true,
+				pull: pullOf('4019', 'Room search', 'room-search', 'room-views')
+			}),
+			workspace('api', 'Reply API', {
+				repoId: 'chatto',
+				parentId: 'backend',
+				delegated: true,
+				pull: pullOf('4017', 'Reply API', 'reply-api', 'forum-backend')
 			}),
 			workspace('frontend', 'Forum rooms frontend', {
 				repoId: 'chatto',
@@ -355,14 +367,16 @@
 			// merged on its own: first, as it landed
 			'Thread titles',
 			'Forum rooms backend',
-			// built on the same pull request as the one above: it stands apart
+			'Reply API',
+			// siblings follow the complete first branch
 			'Forum settings',
+			'Room search',
 			'Forum rooms frontend'
 		].map((title) => canvas.getByText(title));
 		for (const [above, below] of titles.slice(1).map((title, index) => [titles[index], title]))
 			await expect(above.compareDocumentPosition(below)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 		const left = (title: HTMLElement) => title.closest('li')!.getBoundingClientRect().left;
-		await expect(left(titles[4])).toBe(left(titles[1]));
+		for (const title of titles.slice(2)) await expect(left(title)).toBe(left(titles[1]));
 		await expect(left(titles[1])).toBeGreaterThan(left(titles[0]));
 		// its pull request's number is a pill on its row
 		await expect(titles[1].closest('li')).toContainElement(canvas.getByText('#4012'));
@@ -380,21 +394,29 @@
 		await expect(canvas.queryByText('Rename the event log')).toBeNull();
 		// one without sums up the pull requests under it
 		await expect(canvas.getByText('1 of 5 merged')).toBeInTheDocument();
-		const rail = (title: string) =>
-			canvas
-				.getByText(title)
-				.closest('li')!
-				.querySelector('[data-stack-rail]')
-				?.getAttribute('data-stack-rail');
+		const rails = (title: string) =>
+			Array.from(
+				canvas.getByText(title).closest('li')!.querySelectorAll('[data-stack-rail]'),
+				(line) => line.getAttribute('data-stack-rail')
+			);
+		await expect(titles.map((title) => rails(title.textContent!))).toEqual([
+			['start', 'start'],
+			['through', 'through'],
+			['middle', 'through'],
+			['end', 'through'],
+			['fork'],
+			['end'],
+			[]
+		]);
 		await expect(
-			['Bans', 'Ban appeals', 'Review appeals', 'Community guidelines'].map(rail)
-		).toEqual(['start', 'middle', 'end', undefined]);
-		await expect(rail('Event Log → Audit Log')).toBe('start');
-		await expect(rail('Audit log view')).toBe('end');
+			['Bans', 'Ban appeals', 'Review appeals', 'Community guidelines'].map(rails)
+		).toEqual([['start'], ['middle'], ['end'], []]);
+		await expect(rails('Event Log → Audit Log')).toEqual(['start']);
+		await expect(rails('Audit log view')).toEqual(['end']);
 		await fireEvent.click(canvas.getByRole('button', { name: 'Collapse Event Log → Audit Log' }));
-		await waitFor(() => expect(rail('Event Log → Audit Log')).toBeUndefined());
+		await waitFor(() => expect(rails('Event Log → Audit Log')).toEqual([]));
 		await fireEvent.click(canvas.getByRole('button', { name: 'Expand Event Log → Audit Log' }));
-		await waitFor(() => expect(rail('Event Log → Audit Log')).toBe('start'));
+		await waitFor(() => expect(rails('Event Log → Audit Log')).toEqual(['start']));
 	}}
 >
 	{@render frame(goals, '/workspaces/backend')}

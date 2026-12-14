@@ -2,4 +2,4 @@
 type: feature
 ---
 
-A thin line in the sidebar connects stacked pull requests so you can tell them apart from independent ones.
+Thin lines in the sidebar connect stacked pull requests. When several pull requests build on the same one, the line branches so you can see which ones share a base.

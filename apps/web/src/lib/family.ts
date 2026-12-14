@@ -250,7 +250,7 @@ export type SidebarPull = {
 export type WorkRow<T> = {
 	workspace: T;
 	pull?: SidebarPull;
-	/** The preceding workspace in this linear stack, if any. */
+	/** The workspace whose branch this pull request targets within the goal. */
 	stackBaseId?: string;
 };
 
@@ -300,29 +300,25 @@ const newestFirst = <T extends GoalItem>(a: PullRow<T>, b: PullRow<T>) =>
 
 /**
  * Pull requests in the order their stacks merge, then those on their own, the newest first.
- * A pull request is on the one whose branch is its base, as the forge says. Where two are on
- * the same one, the older carries the stack on and the other starts a stack of its own.
+ * Visit each fork oldest first, keeping the whole branch together before the next sibling.
  */
 function stacked<T extends GoalItem>(rows: PullRow<T>[]): WorkRow<T>[] {
-	// a branch is its repository's: the same name elsewhere is another branch
 	const from = new Map(rows.map((row) => [`${row.workspace.repoId}\n${row.pull.branch}`, row]));
-	const next = new Map<PullRow<T>, PullRow<T>>();
-	for (const row of [...rows].sort((a, b) => -newestFirst(a, b))) {
-		const below = row.pull.base ? from.get(`${row.workspace.repoId}\n${row.pull.base}`) : undefined;
-		if (below && below !== row && !next.has(below)) next.set(below, row);
-	}
-	const above = new Set(next.values());
+	const children = Map.groupBy(rows, (row) => {
+		const base = row.pull.base && from.get(`${row.workspace.repoId}\n${row.pull.base}`);
+		return base && base !== row ? base : undefined;
+	});
 	const stacks: WorkRow<T>[] = [];
 	const seen = new Set<PullRow<T>>();
-	for (const bottom of rows.filter((row) => !above.has(row)).sort(newestFirst)) {
-		if (!next.has(bottom)) continue;
-		for (let row: PullRow<T> | undefined = bottom; row && !seen.has(row); row = next.get(row)) {
-			seen.add(row);
-			const upper = next.get(row);
-			if (upper) upper.stackBaseId = row.workspace.id;
-			stacks.push(row);
-		}
+	function visit(row: PullRow<T>, stackBaseId?: string) {
+		seen.add(row);
+		stacks.push({ ...row, stackBaseId });
+		for (const child of (children.get(row) ?? []).sort((a, b) => -newestFirst(a, b)))
+			visit(child, row.workspace.id);
 	}
+	// Every row has at most one base. A cycle has no root and stays unlinked.
+	for (const root of (children.get(undefined) ?? []).sort(newestFirst))
+		if (children.has(root)) visit(root);
 	// on their own: those merged come first, as they landed; the others after the stacks
 	const alone = rows.filter((row) => !seen.has(row));
 	const merged = alone.filter((row) => row.pull.state === 'merged');
@@ -333,4 +329,38 @@ function stacked<T extends GoalItem>(rows: PullRow<T>[]): WorkRow<T>[] {
 		...stacks,
 		...alone.filter((row) => !merged.includes(row)).sort(newestFirst)
 	];
+}
+
+export type RailSegment = 'start' | 'middle' | 'end' | 'through' | 'fork';
+
+/**
+ * One set of gutter lines per visible row, including the goal at index zero.
+ * Draw the first child on the inner rail. All its siblings share one outer rail.
+ * Working upwards lets each fork clear the branches already drawn inside it.
+ */
+export function stackRails<T extends { id: string }>(goal: T, rows: WorkRow<T>[]) {
+	const rails: RailSegment[][] = Array.from({ length: rows.length + 1 }, () => []);
+	const children = new Map<string, number[]>();
+	for (const [index, { stackBaseId }] of rows.entries()) {
+		if (!stackBaseId) continue;
+		const siblings = children.get(stackBaseId) ?? [];
+		siblings.push(index + 1);
+		children.set(stackBaseId, siblings);
+	}
+	function connect(start: number, ends: number[]) {
+		const end = ends.at(-1)!;
+		let lane = 0;
+		for (let i = start; i < end; i++) lane = Math.max(lane, rails[i].length);
+		rails[start][lane] = 'start';
+		for (let i = start + 1; i < end; i++) rails[i][lane] = 'through';
+		for (const i of ends.slice(0, -1)) rails[i][lane] = 'fork';
+		rails[end][lane] = rails[end][lane] === 'start' ? 'middle' : 'end';
+	}
+	for (let i = rows.length - 1; i >= 0; i--) {
+		const ends = children.get(i === 0 ? goal.id : rows[i - 1].workspace.id);
+		if (!ends) continue;
+		connect(i, [ends[0]]);
+		if (ends.length > 1) connect(i, ends.slice(1));
+	}
+	return rails;
 }

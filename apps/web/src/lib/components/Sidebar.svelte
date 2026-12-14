@@ -28,6 +28,8 @@
 		groupKey,
 		moveSidebarWorkspace,
 		sidebarRows,
+		stackRails,
+		type RailSegment,
 		type WorkRow
 	} from '#lib/family.ts';
 	import { hint } from '@geordi/ui/keys';
@@ -443,6 +445,8 @@
 							<ul class="space-y-px">
 								{#each goals as { goal, work } (goal.id)}
 									{@const rows = shownWork(goal, work)}
+									{@const rails = stackRails(goal, rows)}
+									{@const lanes = Math.max(...rails.map((line) => line.length))}
 									<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 									<li
 										class={['relative', dragging === goal.id && 'opacity-60']}
@@ -473,7 +477,7 @@
 										)}
 									>
 										{@render goalRow(goal, work)}
-										{@render rail(false, rows[0]?.stackBaseId === goal.id, true)}
+										{@render rail(rails[0], lanes, true)}
 										{#if dropTarget?.id === goal.id && !(dropTarget.after && rows.length)}
 											<span
 												aria-hidden="true"
@@ -486,7 +490,6 @@
 									</li>
 									{#each rows as row, index (row.workspace.id)}
 										{@const last = index === rows.length - 1}
-										{@const previous = rows[index - 1]?.workspace ?? goal}
 										<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 										<li
 											class="relative"
@@ -510,10 +513,7 @@
 											)}
 										>
 											{@render workRow(row)}
-											{@render rail(
-												row.stackBaseId === previous.id,
-												rows[index + 1]?.stackBaseId === row.workspace.id
-											)}
+											{@render rail(rails[index + 1], lanes)}
 											{#if last && dropTarget?.id === goal.id && dropTarget.after}
 												<span
 													aria-hidden="true"
@@ -552,24 +552,32 @@
 	</nav>
 </div>
 
-<!-- Join only adjacent rows. The goal sits one indent closer to the edge. -->
-{#snippet rail(above: boolean, below: boolean, goal = false)}
-	{#if above || below}
-		<span
-			aria-hidden="true"
-			data-stack-rail={above ? (below ? 'middle' : 'end') : 'start'}
-			class={[
-				'pointer-events-none absolute border-s border-faint',
-				goal ? 'start-1 w-1' : '-start-3 w-3',
-				above ? 'top-0' : 'top-1/2 rounded-ss-control border-t',
-				below ? '-bottom-px' : 'bottom-1/2 rounded-es-control border-b'
-			]}
-		>
-			{#if above && below}
-				<span class="absolute inset-x-0 top-1/2 border-t border-faint"></span>
-			{/if}
-		</span>
-	{/if}
+<!-- Fit even nested forks into the existing gutter. A goal sits one indent closer. -->
+{#snippet rail(segments: RailSegment[], lanes: number, goal = false)}
+	{#each segments as segment, lane (lane)}
+		{#if segment}
+			{@const offset = lane * Math.min(1.5, 4 / Math.max(1, lanes - 1))}
+			<span
+				aria-hidden="true"
+				data-stack-rail={segment}
+				style:width={`calc(var(--spacing) * ${(goal ? 1 : 3) + offset})`}
+				style:inset-inline-start={`calc(var(--spacing) * ${(goal ? 1 : -3) - offset})`}
+				class={[
+					'pointer-events-none absolute border-s border-faint',
+					segment === 'start' ? 'top-1/2 rounded-ss-control border-t' : 'top-0',
+					segment === 'end' ? 'bottom-1/2 rounded-es-control border-b' : '-bottom-px'
+				]}
+			>
+				{#if segment === 'fork'}
+					<span
+						class="absolute -start-px end-0 bottom-1/2 h-2 rounded-es-control border-s border-b border-faint"
+					></span>
+				{:else if segment === 'middle'}
+					<span class="absolute inset-x-0 top-1/2 border-t border-faint"></span>
+				{/if}
+			</span>
+		{/if}
+	{/each}
 {/snippet}
 
 {#snippet goalRow(goal: Item, work: WorkRow<Item>[])}
