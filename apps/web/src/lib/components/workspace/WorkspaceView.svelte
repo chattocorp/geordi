@@ -24,6 +24,7 @@
 		type WorkspaceStanding
 	} from '@geordi/ui/actions';
 	import { hint, pressed } from '@geordi/ui/keys';
+	import TaskHint from './TaskHint.svelte';
 	import WorkspaceHeading from './WorkspaceHeading.svelte';
 	import DiffViewedButton from './DiffViewedButton.svelte';
 	import MessageView from './MessageView.svelte';
@@ -1150,6 +1151,11 @@
 			)
 	);
 
+	async function askForTasks(text: string) {
+		await say({ workspaceId: id, text });
+		openConversation(id);
+	}
+
 	async function act(action: WorkspaceAction) {
 		// Geordi's to do where git can, the agent's where it takes judgement
 		if (action.id === 'merge-upstream' && action.prompt) update(action.prompt);
@@ -1882,6 +1888,11 @@
 								newIcon="icon-[lucide--square-terminal]"
 							>
 								{#snippet lead()}{@render foldButton('dock')}{/snippet}
+								{#snippet empty()}
+									{#if terminalsOpen && !configPending && !runnable}
+										<TaskHint ask={askForTasks} />
+									{/if}
+								{/snippet}
 							</Panes>
 						</div>
 					{/snippet}
