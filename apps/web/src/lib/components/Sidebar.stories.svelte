@@ -508,14 +508,15 @@
 		await expect(target.nextElementSibling).toBe(source);
 		await expect(order.current).toEqual([]);
 		await fireEvent.click(canvas.getByRole('button', { name: 'Collapse geordi' }));
-		await fireEvent.contextMenu(header);
-		await fireEvent.click(await canvas.findByRole('menuitem', { name: 'Move up' }));
+		await fireEvent.dragStart(header, { dataTransfer });
+		const before = { dataTransfer, clientY: target.getBoundingClientRect().top + 2 };
+		await fireEvent.dragOver(target, before);
+		await fireEvent.drop(target, before);
 		await expect(source.nextElementSibling).toBe(target);
 		await expect(canvas.getByRole('button', { name: 'Expand geordi' })).toBeVisible();
 	}}
 >
 	{@render frame(nav, '/workspaces/ready')}
-	<ContextMenu />
 </Story>
 
 <Story

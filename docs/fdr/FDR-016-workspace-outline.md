@@ -9,7 +9,7 @@ The sidebar lists workspaces by repository. Delegated workspaces appear under th
 
 ## Behavior
 
-- Repository groups start in alphabetical order. Drag a repository heading or use **Move up** or **Move down** in its context menu to move the whole group. New repositories follow the groups you arranged.
+- Repository groups start in alphabetical order. Drag a repository heading to move the whole group. New repositories follow the groups you arranged.
 - New workspaces come first among their siblings.
 - You can drag a workspace before or after a sibling, or use **Move workspace** in its context menu. Its descendants move with it. The browser remembers the order.
 - Each delegation tree appears in its root workspace's repository group, including child workspaces that use other repositories. Agents sharing a worktree appear as conversation tabs in its workspace (FDR-002).

@@ -98,27 +98,6 @@
 		if (nav) repoOrder = moveSidebarRepo(nav.repos, repoOrder, from, to, after);
 	}
 
-	function repoMenu(index: number): MenuItem[] {
-		if (groups.length < 2) return [];
-		const { repoId } = groups[index];
-		const previous = groups[index - 1];
-		const next = groups[index + 1];
-		return [
-			{
-				label: 'Move up',
-				icon: 'icon-[lucide--arrow-up]',
-				disabled: !previous,
-				onselect: () => previous && moveRepo(repoId, previous.repoId, false)
-			},
-			{
-				label: 'Move down',
-				icon: 'icon-[lucide--arrow-down]',
-				disabled: !next,
-				onselect: () => next && moveRepo(repoId, next.repoId, true)
-			}
-		];
-	}
-
 	function endRepoDrag() {
 		draggingRepo = undefined;
 		repoTarget = undefined;
@@ -471,7 +450,7 @@
 		<div class="scroller -mx-2 scroll-fade px-2" {@attach watchScrollEdges}>
 			<div aria-hidden="true"></div>
 			{#if nav}
-				{#each groups as { repoId, goals }, index (repoId)}
+				{#each groups as { repoId, goals } (repoId)}
 					{@const key = groupKey(repoId)}
 					{@const isFolded = folded.current.includes(key)}
 					{@const name = repoNames.get(repoId) ?? repoId}
@@ -505,7 +484,6 @@
 								event.dataTransfer.setData('application/x-geordi-repo', repoId);
 							}}
 							ondragend={endRepoDrag}
-							{@attach contextMenu(() => repoMenu(index))}
 						>
 							<RowLabel
 								title={name}
