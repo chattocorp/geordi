@@ -285,6 +285,29 @@ describe('goalsOf', () => {
 		).toEqual([['plan', ['#10@plan', '#11@backend', '#13@api', '#20@docs', '#12@settings']]]);
 	});
 
+	it('links only the continuing stack in the same repository and follows a changed base', () => {
+		const links = (base: string) => {
+			const [{ work }] = goalsOf(
+				nested([
+					item('plan', null, pull('10', 'base', 'main')),
+					item('backend', 'plan', pull('11', 'backend', base)),
+					item('frontend', 'plan', pull('12', 'frontend', 'backend')),
+					item('fork', 'plan', pull('13', 'fork', 'backend')),
+					{ ...item('other', 'plan', pull('14', 'other', 'frontend')), repoId: 'other' },
+					item('draft', 'plan')
+				])
+			);
+			return work.flatMap(({ workspace, stackBaseId }) =>
+				stackBaseId ? [[stackBaseId, workspace.id]] : []
+			);
+		};
+		expect(links('base')).toEqual([
+			['plan', 'backend'],
+			['backend', 'frontend']
+		]);
+		expect(links('main')).toEqual([['backend', 'frontend']]);
+	});
+
 	it('is one line where a goal has no workspaces below it', () => {
 		expect(work([item('solo', null, pull('1', 'solo', 'main')), item('bare', null)])).toEqual([
 			['solo', []],

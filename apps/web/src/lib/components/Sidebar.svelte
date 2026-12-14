@@ -442,6 +442,7 @@
 								.filter((goal) => !beingArchived.has(goal.id))}
 							<ul class="space-y-px">
 								{#each goals as { goal, work } (goal.id)}
+									{@const rows = shownWork(goal, work)}
 									<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 									<li
 										class={['relative', dragging === goal.id && 'opacity-60']}
@@ -472,7 +473,8 @@
 										)}
 									>
 										{@render goalRow(goal, work)}
-										{#if dropTarget?.id === goal.id && !(dropTarget.after && shownWork(goal, work).length)}
+										{@render rail(false, rows[0]?.stackBaseId === goal.id, true)}
+										{#if dropTarget?.id === goal.id && !(dropTarget.after && rows.length)}
 											<span
 												aria-hidden="true"
 												class={[
@@ -482,8 +484,9 @@
 											></span>
 										{/if}
 									</li>
-									{#each shownWork(goal, work) as row, index (row.workspace.id)}
-										{@const last = index === below(goal, work).length - 1}
+									{#each rows as row, index (row.workspace.id)}
+										{@const last = index === rows.length - 1}
+										{@const previous = rows[index - 1]?.workspace ?? goal}
 										<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 										<li
 											class="relative"
@@ -507,6 +510,10 @@
 											)}
 										>
 											{@render workRow(row)}
+											{@render rail(
+												row.stackBaseId === previous.id,
+												rows[index + 1]?.stackBaseId === row.workspace.id
+											)}
 											{#if last && dropTarget?.id === goal.id && dropTarget.after}
 												<span
 													aria-hidden="true"
@@ -544,6 +551,26 @@
 		</a>
 	</nav>
 </div>
+
+<!-- Join only adjacent rows. The goal sits one indent closer to the edge. -->
+{#snippet rail(above: boolean, below: boolean, goal = false)}
+	{#if above || below}
+		<span
+			aria-hidden="true"
+			data-stack-rail={above ? (below ? 'middle' : 'end') : 'start'}
+			class={[
+				'pointer-events-none absolute border-s border-faint',
+				goal ? 'start-1 w-1' : '-start-3 w-3',
+				above ? 'top-0' : 'top-1/2 rounded-ss-control border-t',
+				below ? '-bottom-px' : 'bottom-1/2 rounded-es-control border-b'
+			]}
+		>
+			{#if above && below}
+				<span class="absolute inset-x-0 top-1/2 border-t border-faint"></span>
+			{/if}
+		</span>
+	{/if}
+{/snippet}
 
 {#snippet goalRow(goal: Item, work: WorkRow<Item>[])}
 	{@const rows = below(goal, work)}

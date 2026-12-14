@@ -1,7 +1,7 @@
 # FDR-024: Goals with pull requests
 
 **Status:** Active
-**Last reviewed:** 2026-12-07
+**Last reviewed:** 2026-12-14
 
 ## Overview
 
@@ -20,7 +20,7 @@ The sidebar lists **goals**, each with the pull requests made for it. A goal is 
 - **Picking a row** opens its workspace; **picking its pull request's number** opens it at the pull request. **Picking the goal row** opens the root workspace. What can be done next (merging, say) is offered on the row it is about.
 - **Agents show as activity on their row**: the Spinner while the workspace works, also while an agent sharing its worktree (a reviewer) does.
 - **A row's standing** is its workspace's: how its branch and pull request stand, said at the row's end, once.
-- **Stacks** are listed from the bottom up, in the order they merge: a pull request whose base is another row's branch follows that row. Where two build on the same one, the older carries the stack on and the other stands apart. Nothing is drawn between them. The base is what the forge says it is: once the bottom merges and the forge moves the next pull request's base to `main`, the next one stands on its own.
+- **Stacks** are listed from the bottom up, in the order they merge: a pull request whose base is another row's branch follows that row. Where two build on the same one, the older carries the stack on and the other stands apart. A thin rail joins adjacent rows in the same stack. A goal with its own pull request can start the rail when the first row below it builds on that pull request. The base is what the forge says it is: once the bottom merges and the forge moves the next pull request's base to `main`, the next one stands on its own.
 - **Order under a goal:** merged pull requests that build on nothing here come first, as they landed; then the stacks; then the other pull requests, newest first; then the drafts.
 - **A goal row with a pull request of its own stands as that pull request does**, like any row. **One without sums up what is under it**: how many of its pull requests have merged ("1 of 3 merged"; a closed one doesn't count), unless something in the goal's own workspace needs the person first. Folded, it also shows a question waiting anywhere below it and the Spinner while any agent below it works.
 - **A goal with no workspace below it is one row**, with its pull request's number where it has one. Most goals are one workspace with one pull request.
@@ -47,11 +47,11 @@ The sidebar lists **goals**, each with the pull requests made for it. A goal is 
 **Why:** The order that matters to the person is the stack's: what merges first. Nesting by delegation put the frontend under the backend under the planner, although all three are steps of one feature. A row without a workspace (a pull request of an archived workspace, or of a branch left behind) had nothing good to open: the repository's page took the person out of the goal, and making a workspace for it on click grew into a feature of its own.
 **Tradeoff:** Where an agent started a sub-agent for a reason of its own, that reason isn't shown in the sidebar. A goal no longer shows the pull requests of workspaces archived under it; those are on the repository's pages.
 
-### 4. Stacks are an order, not a drawing
+### 4. A rail for current dependencies
 
-**Decision:** A stack is shown by the order of its rows, from each pull request's base branch as the forge reports it. No rail is drawn, and Geordi doesn't ask Git which merged pull request a branch builds on.
-**Why:** The forge moves the next pull request's base to `main` when the bottom merges, so a rail drawn from the base would vanish at the moment a stack matters most. Recovering the link from Git took the daemon fetching deleted branches, for one picture. Once the bottom has merged, its row says so, and the order still reads.
-**Tradeoff:** Which pull request builds on which isn't visible at a glance; the pull request itself says what it merges into.
+**Decision:** Draw a muted rail between consecutive rows when the next pull request targets the preceding branch in the same repository. Follow the existing merge order. Remove the connection when the forge reports a new base.
+**Why:** The rail distinguishes a stack from independent pull requests without taking space from workspace titles. The current base tells people which pull request to merge first.
+**Tradeoff:** The rail shows a single chain. It skips forks and gaps between related rows, and it does not preserve a history of merged branches.
 
 ### 5. A safety net at archive time
 

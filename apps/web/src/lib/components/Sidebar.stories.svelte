@@ -178,7 +178,7 @@
 	 */
 	const goals: Navigation = {
 		...nav,
-		repos: [repo('chatto', 'chatto', 6)],
+		repos: [repo('chatto', 'chatto', 13)],
 		workspaces: [
 			workspace('plan', 'Forum rooms', {
 				repoId: 'chatto',
@@ -245,6 +245,24 @@
 				parentId: 'moderation',
 				delegated: true,
 				pull: pullOf('3981', 'Bans', 'bans', 'main')
+			}),
+			workspace('appeals', 'Ban appeals', {
+				repoId: 'chatto',
+				parentId: 'moderation',
+				delegated: true,
+				pull: pullOf('3982', 'Ban appeals', 'appeals', 'bans')
+			}),
+			workspace('review', 'Review appeals', {
+				repoId: 'chatto',
+				parentId: 'moderation',
+				delegated: true,
+				pull: pullOf('3983', 'Review appeals', 'review', 'appeals')
+			}),
+			workspace('guidelines', 'Community guidelines', {
+				repoId: 'chatto',
+				parentId: 'moderation',
+				delegated: true,
+				pull: pullOf('3984', 'Community guidelines', 'guidelines', 'main')
 			})
 		]
 	};
@@ -361,7 +379,22 @@
 		await expect(canvas.getByText('#3990')).toBeVisible();
 		await expect(canvas.queryByText('Rename the event log')).toBeNull();
 		// one without sums up the pull requests under it
-		await expect(canvas.getByText('1 of 2 merged')).toBeInTheDocument();
+		await expect(canvas.getByText('1 of 5 merged')).toBeInTheDocument();
+		const rail = (title: string) =>
+			canvas
+				.getByText(title)
+				.closest('li')!
+				.querySelector('[data-stack-rail]')
+				?.getAttribute('data-stack-rail');
+		await expect(
+			['Bans', 'Ban appeals', 'Review appeals', 'Community guidelines'].map(rail)
+		).toEqual(['start', 'middle', 'end', undefined]);
+		await expect(rail('Event Log → Audit Log')).toBe('start');
+		await expect(rail('Audit log view')).toBe('end');
+		await fireEvent.click(canvas.getByRole('button', { name: 'Collapse Event Log → Audit Log' }));
+		await waitFor(() => expect(rail('Event Log → Audit Log')).toBeUndefined());
+		await fireEvent.click(canvas.getByRole('button', { name: 'Expand Event Log → Audit Log' }));
+		await waitFor(() => expect(rail('Event Log → Audit Log')).toBe('start'));
 	}}
 >
 	{@render frame(goals, '/workspaces/backend')}

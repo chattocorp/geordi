@@ -250,6 +250,8 @@ export type SidebarPull = {
 export type WorkRow<T> = {
 	workspace: T;
 	pull?: SidebarPull;
+	/** The preceding workspace in this linear stack, if any. */
+	stackBaseId?: string;
 };
 
 /** A goal: a workspace no other started, with the work done for it, as rows. */
@@ -316,6 +318,8 @@ function stacked<T extends GoalItem>(rows: PullRow<T>[]): WorkRow<T>[] {
 		if (!next.has(bottom)) continue;
 		for (let row: PullRow<T> | undefined = bottom; row && !seen.has(row); row = next.get(row)) {
 			seen.add(row);
+			const upper = next.get(row);
+			if (upper) upper.stackBaseId = row.workspace.id;
 			stacks.push(row);
 		}
 	}
