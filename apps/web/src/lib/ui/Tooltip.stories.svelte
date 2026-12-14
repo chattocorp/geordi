@@ -11,9 +11,14 @@
 	asChild
 	play={async ({ canvas }) => {
 		const tip = canvas.getByRole('tooltip', { hidden: true });
+		const label = canvas.getByText('2m 14s');
 		await expect(tip).not.toBeVisible();
 		await userEvent.tab();
+		await expect(label).toHaveFocus();
+		await expect(label).toHaveAccessibleDescription(/150k tokens/);
 		await waitFor(() => expect(tip).toBeVisible());
+		await userEvent.tab();
+		await waitFor(() => expect(tip).not.toBeVisible());
 	}}
 >
 	<div class="pt-16 text-xs text-muted">
