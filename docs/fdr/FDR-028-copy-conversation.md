@@ -14,7 +14,7 @@ You can give another agent the history of a discussion or take it to another app
 - The copy includes the title, message count and speakers in chronological order. It keeps sent messages, questions, answers and final replies, including code blocks and long passages. An image attachment gets a text placeholder.
 - Progress updates, tool calls, internal notes, drafts and queued messages stay out. A running turn contributes messages and questions already exchanged. Its final reply is available once the turn ends.
 - Paste in another composer to get one conversation pill. Write your instructions alongside it and send when ready. Cmd/Ctrl+Shift+V pastes the Markdown for editing.
-- Open a conversation pill in a workspace to read it in a file tab beside your draft. Switch between the chat preview and the Markdown source, or copy it again. Opening the same snapshot focuses its tab.
+- Open a conversation pill in a workspace to read it in a file tab in the main content area. Switch between the chat preview and the Markdown source, or copy it again. Opening the same snapshot focuses its tab.
 - The tab lasts for this workspace visit. Reopen it from the pill after a reload. Outside a workspace the preview opens in a dialog.
 - Other applications receive plain Markdown. Nothing is sent to another agent by copying.
 

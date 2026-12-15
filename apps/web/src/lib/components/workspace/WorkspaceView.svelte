@@ -805,7 +805,7 @@
 	}
 	/** Where a window belongs beside the main area, if it does. */
 	const homeOf = (tab: string): Area | undefined =>
-		tab === CHANGES || tab === PR || tab === CHANGESET || tab === SCRATCHPAD || snapshots.has(tab)
+		tab === CHANGES || tab === PR || tab === CHANGESET || tab === SCRATCHPAD
 			? 'side'
 			: tab === RUN || terminalOf(tab)
 				? 'dock'
@@ -832,9 +832,7 @@
 
 	/** Focus the tab where it is, or open the scratchpad beside the conversation. */
 	const showTab = (tab: string, diffPath = saved.diffPath) => {
-		const area =
-			areaOf(tab) ??
-			(workspace.worktree && (tab === SCRATCHPAD || snapshots.has(tab)) ? 'side' : 'main');
+		const area = areaOf(tab) ?? (tab === SCRATCHPAD ? 'side' : 'main');
 		if (area !== 'main' && !frame.current.open) toggleSide();
 		arrange({ [area]: open(layouts[area], tab, chatGroup) }, diffPath);
 	};
