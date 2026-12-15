@@ -1,6 +1,6 @@
 <script lang="ts">
 	import Button from './Button.svelte';
-	import type { Pill } from './pills.ts';
+	import { conversationLabel, type Pill } from './pills.ts';
 	let {
 		kind,
 		text,
@@ -16,19 +16,23 @@
 		file: 'icon-[lucide--file-text]',
 		folder: 'icon-[lucide--folder]',
 		text: 'icon-[lucide--text-quote]',
-		skill: 'icon-[lucide--zap]'
+		skill: 'icon-[lucide--zap]',
+		conversation: 'icon-[lucide--messages-square]'
 	};
 	const lines = $derived(text.split('\n').length);
+	const conversation = $derived(kind === 'conversation' ? conversationLabel(text) : undefined);
 	const label = $derived(
-		kind === 'text'
-			? `Pasted ${lines.toLocaleString('en-US')} ${lines === 1 ? 'line' : 'lines'}`
-			: kind === 'skill'
-				? text
-				: text
-						.replace(/^@?"|^@|"$/g, '')
-						.replace(/\/$/, '')
-						.split('/')
-						.pop() || text
+		kind === 'conversation'
+			? (conversation?.title ?? 'Conversation')
+			: kind === 'text'
+				? `Pasted ${lines.toLocaleString('en-US')} ${lines === 1 ? 'line' : 'lines'}`
+				: kind === 'skill'
+					? text
+					: text
+							.replace(/^@?"|^@|"$/g, '')
+							.replace(/\/$/, '')
+							.split('/')
+							.pop() || text
 	);
 	let dialog: HTMLDialogElement;
 	let draft = $state('');
@@ -49,14 +53,19 @@
 			selected && 'ring-2 ring-accent'
 		]}
 		data-kind={kind}
-		title={kind === 'text' ? label : text}
+		title={kind === 'conversation' || kind === 'text' ? label : text}
 		onclick={show}
 	>
 		<span class={[icons[kind], 'size-4 shrink-0 self-center']}></span><span
-			class={['truncate', kind !== 'text' && 'font-mono']}
+			class={[
+				'truncate',
+				kind === 'conversation' && 'max-w-48',
+				kind !== 'text' && kind !== 'conversation' && 'font-mono'
+			]}
 		>
 			{label}
 		</span>
+		{#if conversation}<span class="shrink-0 whitespace-nowrap">· {conversation.count}</span>{/if}
 	</button>
 	<dialog
 		bind:this={dialog}
@@ -103,6 +112,10 @@
 	.pill[data-kind='text'] {
 		--fill: var(--tint-1);
 		color: var(--tint-1-ink);
+	}
+	.pill[data-kind='conversation'] {
+		--fill: var(--tint-4);
+		color: var(--tint-4-ink);
 	}
 	.pill:hover {
 		box-shadow: inset 0 0 0 1lh var(--color-hover);

@@ -10,7 +10,14 @@ import {
 import { EditorView, Decoration, WidgetType, keymap } from '@codemirror/view';
 import { history, historyKeymap, invertedEffects, standardKeymap } from '@codemirror/commands';
 import PillButton from './Pill.svelte';
-import { offsetPills, pathLines, validPills, type Pill, type CheckPaths } from './pills.ts';
+import {
+	conversationLabel,
+	offsetPills,
+	pathLines,
+	validPills,
+	type Pill,
+	type CheckPaths
+} from './pills.ts';
 
 function mapped(pills: Pill[], changes: ChangeDesc) {
 	return pills.flatMap((p) => {
@@ -164,6 +171,10 @@ export function composerEditor(parent: HTMLElement, options: Options) {
 			} catch {
 				/* fall through to plain clipboard data */
 			}
+		}
+		if (conversationLabel(text)) {
+			insert(text, [{ kind: 'conversation', from: 0, to: text.length }]);
+			return true;
 		}
 		const paths = options.paths && pathLines(text);
 		const from = view.state.selection.main.from;

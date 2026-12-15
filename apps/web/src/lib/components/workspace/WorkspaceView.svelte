@@ -1335,6 +1335,11 @@
 	{:else if reviewer}
 		<ConversationTab
 			subagent="native"
+			source={() => ({
+				title: reviewer.child.title || 'Subagent',
+				parent: reviewer.parentName,
+				transcript: reviewer.child.items
+			})}
 			agent={reviewer.owner.agent}
 			title={reviewer.child.title || 'Subagent'}
 			running={reviewer.child.state === 'running'}
@@ -1342,6 +1347,11 @@
 	{:else if aideOf(tab)}
 		{@const aide = aideOf(tab)!}
 		<ConversationTab
+			source={() => ({
+				title: aide.title,
+				transcript: aide.transcript,
+				senders: { ...workspace.senders, [workspace.id]: workspace.title }
+			})}
 			agent={aide.agent}
 			title={aide.title}
 			subagent={aide.supervisor ? 'delegated' : undefined}
@@ -1350,6 +1360,11 @@
 		/>
 	{:else}
 		<ConversationTab
+			source={() => ({
+				title: workspace.title,
+				transcript: workspace.transcript,
+				senders: workspace.senders
+			})}
 			agent={workspace.agent}
 			subagent={workspace.supervisor ? 'delegated' : undefined}
 			{running}

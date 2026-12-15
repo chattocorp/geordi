@@ -1,5 +1,9 @@
 /** Offsets in the unabridged message (LF line endings). */
-export type Pill = { from: number; to: number; kind: 'file' | 'folder' | 'skill' | 'text' };
+export type Pill = {
+	from: number;
+	to: number;
+	kind: 'file' | 'folder' | 'skill' | 'text' | 'conversation';
+};
 export type CheckPaths = (paths: string[]) => PromiseLike<('file' | 'folder' | null)[]>;
 
 export function validPills(value: unknown, length: number): value is Pill[] {
@@ -9,7 +13,7 @@ export function validPills(value: unknown, length: number): value is Pill[] {
 		value.every((p) => {
 			if (
 				!p ||
-				!['file', 'folder', 'skill', 'text'].includes(p.kind) ||
+				!['file', 'folder', 'skill', 'text', 'conversation'].includes(p.kind) ||
 				!Number.isInteger(p.from) ||
 				!Number.isInteger(p.to) ||
 				p.from < end ||
@@ -44,4 +48,17 @@ export function pathLines(text: string) {
 	)
 		return;
 	return paths;
+}
+
+// Keep identification in the Markdown itself so it survives plain-text clipboards.
+export function conversationMarkdown(title: string, messages: string[]) {
+	const heading = title.replace(/[\r\n]+/g, ' ').trim() || 'Conversation';
+	const count = messages.length === 1 ? '1 message' : messages.length + ' messages';
+	return ['# ' + heading, '*Geordi conversation · ' + count + '*', ...messages].join('\n\n');
+}
+
+export function conversationLabel(text: string) {
+	const header =
+		/^# ([^\n]+)\n\n\*Geordi conversation · ([1-9]\d* messages?)\*\n\n## [^\n]+\n\n/.exec(text);
+	if (header) return { title: header[1], count: header[2] };
 }
