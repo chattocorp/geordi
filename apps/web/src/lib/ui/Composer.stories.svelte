@@ -718,3 +718,69 @@
 		</Composer>
 	</div>
 </Story>
+
+<Story
+	name="Pills in a sentence"
+	asChild
+	play={async ({ canvas }) => {
+		const editor = canvas.getByRole('textbox');
+		await canvas.findByRole('button', { name: 'Pasted 5,000 lines' });
+		await document.fonts.ready;
+		// Measure a copy so the baseline probes never become edits in CodeMirror.
+		const line = editor.querySelector('.cm-line')!.cloneNode(true) as HTMLElement;
+		line.style.whiteSpace = 'pre';
+		line.style.position = 'absolute';
+		editor.closest('.cm-editor')!.append(line);
+		function baseline(at: Element) {
+			const probe = document.createElement('span');
+			probe.style.display = 'inline-block';
+			at.append(probe);
+			return probe.getBoundingClientRect().top;
+		}
+		try {
+			const y = baseline(line);
+			const buttons = line.querySelectorAll('button[data-kind]');
+			expect(buttons.length).toBe(4);
+			for (const button of buttons) {
+				const rect = button.getBoundingClientRect();
+				const icon = button.firstElementChild!.getBoundingClientRect();
+				expect(Math.abs(baseline(button.lastElementChild!) - y)).toBeLessThan(0.5);
+				expect(Math.abs(icon.top + icon.height / 2 - rect.top - rect.height / 2)).toBeLessThan(0.5);
+				const widget = button.closest('[contenteditable="false"]')!;
+				expect(widget.getBoundingClientRect().width).toBeCloseTo(rect.width, 0);
+			}
+		} finally {
+			line.remove();
+		}
+		const scroller = editor.closest<HTMLElement>('.cm-scroller')!;
+		try {
+			scroller.style.width = '10rem';
+			expect(scroller.scrollWidth).toBe(scroller.clientWidth);
+		} finally {
+			scroller.style.removeProperty('width');
+		}
+	}}
+>
+	{@const log = Array(5000).fill('Build output').join('\n')}
+	{@const prefix = 'Review @main.ts in src/ with /check and inspect '}
+	<div class="mx-auto max-w-4xl">
+		<Composer
+			{form}
+			value={prefix + log + '.'}
+			pills={[
+				{ kind: 'file', from: 7, to: 15 },
+				{ kind: 'folder', from: 19, to: 23 },
+				{ kind: 'skill', from: 29, to: 35 },
+				{ kind: 'text', from: prefix.length, to: prefix.length + log.length }
+			]}
+			placeholder="Reply to the agent"
+		>
+			{#snippet footer()}<ComposerButton
+					class="ml-auto"
+					variant="primary"
+					icon="icon-[lucide--arrow-up]"
+					label="Send"
+				/>{/snippet}
+		</Composer>
+	</div>
+</Story>

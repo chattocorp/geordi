@@ -491,6 +491,8 @@
 		overflow: auto;
 	}
 	.composer-editor :global(.cm-content) {
+		/* Let a long file name truncate inside the line instead of widening the editor. */
+		min-width: 0;
 		padding: calc(var(--spacing) * 2) calc(var(--spacing) * 4);
 		min-height: calc(var(--rows) * 1lh + 1rem);
 		caret-color: currentColor;
