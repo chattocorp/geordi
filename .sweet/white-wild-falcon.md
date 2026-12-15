@@ -2,4 +2,4 @@
 type: polish
 ---
 
-Read copied conversations with message bubbles, agent names and formatted replies. You can copy the full Markdown from the preview.
+Open a copied conversation in a tab beside your draft. Switch between the formatted chat and its Markdown source, or copy the conversation again.

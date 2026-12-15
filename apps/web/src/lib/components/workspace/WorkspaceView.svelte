@@ -123,6 +123,10 @@
 	import Scratchpad from './Scratchpad.svelte';
 	import Conversation from './Conversation.svelte';
 	import { foreground } from '#lib/foreground.svelte.ts';
+	import FileView from './FileView.svelte';
+	import ConversationPreview from '@geordi/ui/ConversationPreview.svelte';
+	import MessageCopy from '@geordi/ui/MessageCopy.svelte';
+	import { previewConversations, type ConversationSnapshot } from '@geordi/ui/pills';
 	import SourceWindow from './SourceWindow.svelte';
 	import DiffWindow from './DiffWindow.svelte';
 	import { initWrapLines, type FileTools } from './window-tools.svelte.ts';
@@ -239,6 +243,16 @@
 	const SCRATCHPAD_ICON = 'icon-[lucide--notebook-pen]';
 	/** A conversation that has not begun: there is one at most. */
 	const DRAFT = 'draft';
+	// Only opaque tab IDs go in the saved layout. A snapshot belongs to this view.
+	const snapshots = new SvelteMap<string, ConversationSnapshot>();
+	function showSnapshot(snapshot: ConversationSnapshot) {
+		for (const [tab, existing] of snapshots) {
+			if (existing.text === snapshot.text) return showTab(tab);
+		}
+		const tab = 'snapshot:' + crypto.randomUUID();
+		snapshots.set(tab, snapshot);
+		showTab(tab);
+	}
 	const sourceOf = (tab: string) => (tab.startsWith('source:') ? tab.slice(7) : undefined);
 	const terminalOf = (tab: string) => (tab.startsWith('terminal:') ? tab.slice(9) : undefined);
 	/** An agent working alongside this workspace's own (`agent:<its workspace's ID>`). */
@@ -322,6 +336,7 @@
 	const exists = (tab: string) => {
 		const terminal = terminalOf(tab);
 		if (terminal) return workspace.terminals.includes(terminal) || starting.has(terminal);
+		if (snapshots.has(tab)) return true;
 		if (tab === COMBINED) return true;
 		if (tab === PULL_DIFF) return !!pickedPull && !!pullDiffPath;
 		if (tab === TURN) return !!selectedTurn;
@@ -700,6 +715,7 @@
 			const terminal = terminalOf(tab);
 			const source = sourceOf(tab);
 			if (source && !remaining.includes(tab)) citations.delete(source);
+			if (!remaining.includes(tab)) snapshots.delete(tab);
 			const aide = aideOf(tab);
 			// Its live workspace keeps the tab in place until archiving succeeds.
 			if (aide && !remaining.includes(tab)) {
@@ -789,7 +805,7 @@
 	}
 	/** Where a window belongs beside the main area, if it does. */
 	const homeOf = (tab: string): Area | undefined =>
-		tab === CHANGES || tab === PR || tab === CHANGESET || tab === SCRATCHPAD
+		tab === CHANGES || tab === PR || tab === CHANGESET || tab === SCRATCHPAD || snapshots.has(tab)
 			? 'side'
 			: tab === RUN || terminalOf(tab)
 				? 'dock'
@@ -816,7 +832,9 @@
 
 	/** Focus the tab where it is, or open the scratchpad beside the conversation. */
 	const showTab = (tab: string, diffPath = saved.diffPath) => {
-		const area = areaOf(tab) ?? (tab === SCRATCHPAD ? 'side' : 'main');
+		const area =
+			areaOf(tab) ??
+			(workspace.worktree && (tab === SCRATCHPAD || snapshots.has(tab)) ? 'side' : 'main');
 		if (area !== 'main' && !frame.current.open) toggleSide();
 		arrange({ [area]: open(layouts[area], tab, chatGroup) }, diffPath);
 	};
@@ -1271,9 +1289,13 @@
 {/snippet}
 
 {#snippet tab(tab: string)}
+	{@const snapshot = snapshots.get(tab)}
 	{@const reviewer = reviewers.get(tab)}
 	{@const path = tab === PULL_DIFF ? pullDiffPath : tab === 'diff' ? saved.diffPath : sourceOf(tab)}
-	{#if tab === COMBINED}
+	{#if snapshot}
+		<span class="icon-[lucide--messages-square] size-3.5 shrink-0"></span>
+		<span class="truncate" title={snapshot.title}>{snapshot.title}</span>
+	{:else if tab === COMBINED}
 		<span class="icon-[lucide--files] size-3.5 shrink-0"></span>
 		<span>Combined diff</span>
 		{#if pickedPull}<span class="text-muted">#{pickedPull}</span>{/if}
@@ -1380,6 +1402,8 @@
 		{#if conversation?.tokenUsage && (tab !== CHAT || workspace.aides.length || workspace.workspaceTokenUsage?.totalTokens !== conversation.tokenUsage.totalTokens)}
 			<TokenUsage usage={conversation.tokenUsage} label="Conversation tokens" />
 		{/if}
+		{@const snapshot = snapshots.get(tab)}
+		{#if snapshot}<MessageCopy text={snapshot.text} label="Copy conversation" />{/if}
 		<WindowTools tools={windowTools.get(tab) ?? []} wrap={wrapLines} />
 		{@const scope = tab === PULL_DIFF ? (pickedPull ?? undefined) : undefined}
 		{@const shownFile =
@@ -1411,7 +1435,16 @@
 	{@const path = tab === 'diff' ? saved.diffPath : undefined}
 	{@const terminal = terminalOf(tab)}
 	{@const source = sourceOf(tab)}
-	{#if tab === COMBINED}
+	{@const snapshot = snapshots.get(tab)}
+	{#if snapshot}
+		<FileView path="conversation.md" current={snapshot.text} ontools={toolsIn(tab)}>
+			{#snippet rendered()}
+				<div class="mx-auto flex max-w-3xl flex-col gap-6 wrap-anywhere">
+					<ConversationPreview text={snapshot.text} count={snapshot.count} />
+				</div>
+			{/snippet}
+		</FileView>
+	{:else if tab === COMBINED}
 		<div class="scroller space-y-2 p-3">
 			{#if reviewWarning}<Notice>{reviewWarning}</Notice>{/if}
 			{#if displayedChanges?.unavailable}
@@ -1686,7 +1719,10 @@
 	{/if}
 {/snippet}
 
-<main class="flex h-below-bar min-w-0 flex-col overflow-hidden md:h-dvh">
+<main
+	{@attach previewConversations(showSnapshot)}
+	class="flex h-below-bar min-w-0 flex-col overflow-hidden md:h-dvh"
+>
 	<TitleBar
 		contentWidth={ribbonPosition.current === 'pane' && frame.current.open ? columnWidth : undefined}
 	>

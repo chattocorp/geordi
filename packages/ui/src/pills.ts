@@ -62,3 +62,26 @@ export function conversationLabel(text: string) {
 		/^# ([^\n]+)\n\n\*Geordi conversation · ([1-9]\d* messages?)\*\n\n## [^\n]+\n\n/.exec(text);
 	if (header) return { title: header[1], count: header[2] };
 }
+
+export type ConversationSnapshot = { title: string; count: string; text: string };
+
+// Both the editor and rendered messages mount pills in separate Svelte roots.
+// Let the nearest workspace take the preview, if there is one.
+const previewEvent = 'geordi:preview-conversation';
+
+export function requestPreview(node: EventTarget, detail: ConversationSnapshot) {
+	return !node.dispatchEvent(
+		new CustomEvent(previewEvent, { bubbles: true, cancelable: true, detail })
+	);
+}
+
+export function previewConversations(open: (snapshot: ConversationSnapshot) => void) {
+	return (node: HTMLElement) => {
+		function preview(event: Event) {
+			event.preventDefault();
+			open((event as CustomEvent<ConversationSnapshot>).detail);
+		}
+		node.addEventListener(previewEvent, preview);
+		return () => node.removeEventListener(previewEvent, preview);
+	};
+}

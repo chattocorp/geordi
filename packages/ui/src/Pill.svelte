@@ -1,7 +1,7 @@
 <script lang="ts">
 	import MessageCopy from './MessageCopy.svelte';
 	import Button from './Button.svelte';
-	import { conversationLabel, type Pill } from './pills.ts';
+	import { conversationLabel, requestPreview, type Pill } from './pills.ts';
 	let {
 		kind,
 		text,
@@ -38,7 +38,8 @@
 	let dialog: HTMLDialogElement;
 	let draft = $state('');
 	let open = $state(false);
-	function show() {
+	function show(event: MouseEvent) {
+		if (conversation && requestPreview(event.currentTarget!, { ...conversation, text })) return;
 		draft = text;
 		open = true;
 		dialog.showModal();

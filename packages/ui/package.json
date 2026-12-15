@@ -10,6 +10,7 @@
 		"./Button.svelte": "./src/Button.svelte",
 		"./ButtonGroup.svelte": "./src/ButtonGroup.svelte",
 		"./Changes.svelte": "./src/Changes.svelte",
+		"./ConversationPreview.svelte": "./src/ConversationPreview.svelte",
 		"./Composer.svelte": "./src/Composer.svelte",
 		"./ComposerButton.svelte": "./src/ComposerButton.svelte",
 		"./DiffSection.svelte": "./src/DiffSection.svelte",
