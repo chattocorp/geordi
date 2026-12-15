@@ -1,3 +1,4 @@
+import type { Pill } from '@geordi/ui/pills';
 import type { SnoozedUntil } from '#lib/snooze.ts';
 import type { WorkspaceAction } from '@geordi/ui/actions';
 import { lineOf } from '#lib/family.ts';
@@ -73,6 +74,7 @@ export type WorkspacesEvent =
 				id: string;
 				text: string;
 				images?: string[];
+				pills?: Pill[];
 				senderName?: string;
 				queued?: boolean;
 				deliveryId?: string;
@@ -97,7 +99,7 @@ export type WorkspacesEvent =
 	| {
 			type: 'workspace.queued';
 			stream: WorkspaceStream;
-			data: { id: string; text: string; action?: ActionId; images?: string[] };
+			data: { id: string; text: string; action?: ActionId; images?: string[]; pills?: Pill[] };
 	  }
 	/** The workspace got a better name than the first line of its first message. */
 	| { type: 'workspace.titled'; stream: WorkspaceStream; data: { id: string; title: string } }
@@ -280,6 +282,7 @@ export type TranscriptItem =
 			kind: 'user';
 			text: string;
 			images?: string[];
+			pills?: Pill[];
 			at: string;
 			from?: string;
 			senderDetails?: SenderDetails;
@@ -363,6 +366,7 @@ export type Status = 'running' | 'idle';
  */
 export type Workspace = {
 	activeAction?: ActionId;
+	queuedPills?: Pill[][];
 	queuedActions?: (ActionId | null)[];
 	outputCursor?: string;
 	pendingMessages?: PendingMessage[];
@@ -672,6 +676,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			if (!restoring) workspace.transcript = [];
 			workspace.queue = [];
 			delete workspace.queuedActions;
+			delete workspace.queuedPills;
 			workspace.attachments.queue = [];
 			workspace.sentBy.queue = [];
 			workspace.sentBy.details = [];
@@ -681,6 +686,11 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			if (event.data.action || workspace.queuedActions) {
 				(workspace.queuedActions ??= Array(workspace.queue.length).fill(null)).push(
 					event.data.action ?? null
+				);
+			}
+			if (event.data.pills || workspace.queuedPills) {
+				(workspace.queuedPills ??= Array.from({ length: workspace.queue.length }, () => [])).push(
+					event.data.pills ?? []
 				);
 			}
 			workspace.queue.push(event.data.text);
@@ -693,6 +703,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		}
 		if (event.type === 'workspace.dequeued') {
 			workspace.queuedActions?.splice(event.data.index, 1);
+			workspace.queuedPills?.splice(event.data.index, 1);
 			workspace.queue.splice(event.data.index, 1);
 			workspace.attachments.queue.splice(event.data.index, 1);
 			workspace.sentBy.queue.splice(event.data.index, 1);
@@ -754,6 +765,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			workspace.activeAction = event.data.action;
 			if (event.data.queued) {
 				workspace.activeAction = workspace.queuedActions?.shift() ?? undefined;
+				workspace.queuedPills?.shift();
 				workspace.queue.shift();
 				workspace.attachments.queue.shift();
 				sender = workspace.sentBy.queue.shift() ?? null;
@@ -772,6 +784,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			append({
 				kind: 'user',
 				text: event.data.text,
+				...(event.data.pills?.length && { pills: event.data.pills }),
 				...(event.data.images?.length && { images: event.data.images }),
 				at,
 				...(from && { from }),

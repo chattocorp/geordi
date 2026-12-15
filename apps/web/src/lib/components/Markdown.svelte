@@ -1,4 +1,6 @@
 <script lang="ts">
+	import PillButton from '@geordi/ui/Pill.svelte';
+	import type { Pill } from '@geordi/ui/pills';
 	import type { Attachment } from 'svelte/attachments';
 	import { changedFiles } from '#lib/changedFiles.ts';
 	import { drawDiagrams } from '#lib/diagrams.ts';
@@ -11,6 +13,7 @@
 	/** `pictures` is where the pictures of the workspace this was written in are served. */
 	let {
 		text,
+		pills,
 		agentDirectives = false,
 		dimmed = false,
 		preserveLineBreaks = false,
@@ -19,6 +22,7 @@
 		documentPath
 	}: {
 		text: string;
+		pills?: Pill[];
 		agentDirectives?: boolean;
 		dimmed?: boolean;
 		preserveLineBreaks?: boolean;
@@ -34,6 +38,7 @@
 	const html = $derived(
 		renderMarkdown(text, {
 			canRun: !!onrun,
+			pills,
 			agentDirectives,
 			preserveLineBreaks,
 			documentPath,
@@ -44,6 +49,18 @@
 		})
 	);
 
+	$effect(() => {
+		void html;
+		if (!content || !pills?.length) return;
+		const references = pills;
+		const buttons = [...content.querySelectorAll<HTMLElement>('[data-pill]')].map(
+			(target, index) => {
+				const { kind, from, to } = references[index];
+				return mount(PillButton, { target, props: { kind, text: text.slice(from, to) } });
+			}
+		);
+		return () => buttons.forEach((button) => void unmount(button));
+	});
 	// Diagrams are drawn anew whenever the text changes: Pele takes a fraction of a millisecond
 	$effect(() => {
 		void html;

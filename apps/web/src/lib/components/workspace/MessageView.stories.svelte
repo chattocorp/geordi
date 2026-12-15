@@ -153,7 +153,7 @@
 		await waitFor(() => expect(bottom()).toBeLessThan(2));
 		// Submit before the browser delivers the pending upward scroll event.
 		scroller.scrollTop = 0;
-		text.form!.requestSubmit();
+		text.closest('form')!.requestSubmit();
 		await waitFor(() =>
 			expect(canvas.getByText('Run the tests again.', { selector: 'p' })).toBeVisible()
 		);
@@ -1244,5 +1244,27 @@
 				onstop={() => {}}
 			/>
 		</div>
+	</div>
+</Story>
+
+<Story
+	name="Sent and queued pills"
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole('button', { name: 'Pasted 5 lines' }));
+		await expect(canvas.getByRole('dialog')).toHaveTextContent('first');
+		await userEvent.click(canvas.getByRole('button', { name: 'Close' }));
+		await expect(canvas.getByRole('button', { name: 'main.ts' })).toBeVisible();
+	}}
+>
+	<div class="flex h-96 flex-col">
+		<MessageView
+			agent="codex"
+			blocks={[
+				{ kind: 'user', text: 'Log first\n2\n3\n4\n5', pills: [{ kind: 'text', from: 4, to: 17 }] }
+			]}
+			queue={['Check @src/main.ts']}
+			queuePills={[[{ kind: 'file', from: 6, to: 18 }]]}
+		/>
 	</div>
 </Story>

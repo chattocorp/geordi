@@ -1,3 +1,4 @@
+import type { Pill } from '@geordi/ui/pills';
 import { questionLabel } from '#lib/question-label.ts';
 import { promptTitle } from '#lib/prompt-title.ts';
 import { addUsage } from '#lib/tokens.ts';
@@ -106,6 +107,7 @@ type NewWorkspace = {
 	/** The repository's agent it is started as (FDR-026). */
 	preset?: PresetRef;
 	prompt: string;
+	pills?: Pill[];
 	images?: string[];
 };
 
@@ -426,10 +428,19 @@ export function createWorkspaces(
 		workspace: Workspace,
 		text: string,
 		actor: string | null,
-		from?: 'queued',
-		images: string[] = [],
-		action?: ActionId,
-		questionNotice?: { id: string; question: string }
+		{
+			from,
+			images = [],
+			action,
+			questionNotice,
+			pills = []
+		}: {
+			from?: 'queued';
+			images?: string[];
+			action?: ActionId;
+			questionNotice?: { id: string; question: string };
+			pills?: Pill[];
+		} = {}
 	) {
 		const { id } = workspace;
 		if (workspace.agent === 'opencode' && workspace.status !== 'idle' && !from) {
@@ -437,7 +448,13 @@ export function createWorkspaces(
 				{
 					type: 'workspace.queued',
 					stream: `workspace:${id}`,
-					data: { id, text, ...(images.length && { images }), ...(action && { action }) }
+					data: {
+						id,
+						text,
+						...(pills.length && { pills }),
+						...(images.length && { images }),
+						...(action && { action })
+					}
 				},
 				{ actor }
 			);
@@ -447,7 +464,10 @@ export function createWorkspaces(
 		const senderName = sender
 			? (access.name(sender) ?? projection.get().get(sender)?.title)
 			: undefined;
-		if (from === 'queued') images = workspace.attachments.queue[0];
+		if (from === 'queued') {
+			images = workspace.attachments.queue[0];
+			pills = workspace.queuedPills?.[0] ?? [];
+		}
 		const deliveryId = randomUUID();
 		const working = workspace.status === 'running';
 		const message: GeordiEvent = {
@@ -457,6 +477,7 @@ export function createWorkspaces(
 				id,
 				text,
 				deliveryId,
+				...(pills.length && { pills }),
 				...(action && { action }),
 				...(images.length && { images }),
 				...(from && { [from]: true }),
@@ -487,7 +508,7 @@ export function createWorkspaces(
 			workspace.queue.length &&
 			!archiving.has(workspace.id)
 		)
-			say(workspace, workspace.queue[0], null, 'queued');
+			say(workspace, workspace.queue[0], null, { from: 'queued' });
 	}
 
 	/**
@@ -608,6 +629,7 @@ export function createWorkspaces(
 	function create(
 		{
 			prompt,
+			pills,
 			images = [],
 			settings = {},
 			title: given,
@@ -649,7 +671,7 @@ export function createWorkspaces(
 		if (given && actor) retitle(id, given, actor);
 		// started with nothing to do, it waits to be told: its first turn is its first message
 		if (!prompt && !images.length) return id;
-		say(find(id), prompt, actor, undefined, images);
+		say(find(id), prompt, actor, { images, pills });
 		return id;
 	}
 
@@ -767,9 +789,11 @@ export function createWorkspaces(
 					item.kind === 'question' && item.open && item.route === 'parent' && !item.parentNotified
 			);
 			if (asked?.kind !== 'question') continue;
-			say(parent, questionNotice(child, asked), child.id, undefined, [], undefined, {
-				id: child.id,
-				question: asked.id
+			say(parent, questionNotice(child, asked), child.id, {
+				questionNotice: {
+					id: child.id,
+					question: asked.id
+				}
 			});
 			return;
 		}
@@ -1170,7 +1194,7 @@ export function createWorkspaces(
 				if (workspace.queue.length === 0) return say(workspace, text, callerId);
 				// messages are waiting (its last turn failed): this one joins them, and sets them off
 				store.append({ type: 'workspace.queued', stream, data }, { actor: callerId });
-				return say(workspace, workspace.queue[0], null, 'queued');
+				return say(workspace, workspace.queue[0], null, { from: 'queued' });
 			}
 			if (!(interrupt ?? delegated))
 				return void store.append({ type: 'workspace.queued', stream, data }, { actor: callerId });
@@ -1384,8 +1408,11 @@ export function createWorkspaces(
 				settings,
 				preset,
 				prompt = '',
+				pills,
 				images = []
-			}: Partial<Pick<NewWorkspace, 'agent' | 'settings' | 'preset' | 'prompt' | 'images'>> = {},
+			}: Partial<
+				Pick<NewWorkspace, 'agent' | 'settings' | 'preset' | 'prompt' | 'images' | 'pills'>
+			> = {},
 			actor: string | null = null
 		): string {
 			const workspace = find(id);
@@ -1398,6 +1425,7 @@ export function createWorkspaces(
 					settings: settings ?? owner.settings,
 					...(preset && { preset }),
 					prompt,
+					pills,
 					images,
 					worktreeId: owner.worktreeId,
 					...(owner.base && { base: owner.base })
@@ -1427,7 +1455,8 @@ export function createWorkspaces(
 			text: string,
 			actor: string | null = null,
 			images: string[] = [],
-			action?: ActionId
+			action?: ActionId,
+			pills: Pill[] = []
 		) {
 			imageStore.resolve(images);
 			const workspace = find(id);
@@ -1435,31 +1464,44 @@ export function createWorkspaces(
 			refuseHeld(id);
 			nameAfter(workspace, text);
 			if (workspace.status === 'idle' && workspace.queue.length === 0)
-				return say(workspace, text, actor, undefined, images, action);
+				return say(workspace, text, actor, { images, action, pills });
 			store.append(
 				{
 					type: 'workspace.queued',
 					stream: `workspace:${id}`,
-					data: { id, text, ...(action && { action }), ...(images.length && { images }) }
+					data: {
+						id,
+						text,
+						...(pills.length && { pills }),
+						...(action && { action }),
+						...(images.length && { images })
+					}
 				},
 				{ actor }
 			);
 			// idle with messages waiting: the turn before failed, and this is the nudge to go on
-			if (workspace.status === 'idle') say(workspace, workspace.queue[0], actor, 'queued');
+			if (workspace.status === 'idle')
+				say(workspace, workspace.queue[0], actor, { from: 'queued' });
 		},
 
 		/**
 		 * Says something to the workspace's agent now: if it is working, that steers it, in
 		 * the middle of what it is doing (ADR-010). Waiting messages keep waiting.
 		 */
-		steer(id: string, text: string, actor: string | null = null, images: string[] = []) {
+		steer(
+			id: string,
+			text: string,
+			actor: string | null = null,
+			images: string[] = [],
+			pills: Pill[] = []
+		) {
 			imageStore.resolve(images);
 			const workspace = find(id);
 			if (workspace.archivedAt) error(409, 'This workspace is archived');
 			refuseHeld(id);
 
 			nameAfter(workspace, text);
-			say(workspace, text, actor, undefined, images);
+			say(workspace, text, actor, { images, pills });
 		},
 
 		answer,

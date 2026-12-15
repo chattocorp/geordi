@@ -7,6 +7,7 @@
 
 	let {
 		value = $bindable(''),
+		pills = $bindable([]),
 		running = false,
 		canSteer = true,
 		waiting = false,
@@ -37,10 +38,10 @@
 	 * Enter says it now (steering the agent if it is working); with Cmd or Ctrl it waits for
 	 * the agent to finish. Each is one of the form's submit buttons, pressed for the user.
 	 */
-	function keys(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) {
+	function keys(event: KeyboardEvent) {
 		if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
 		event.preventDefault();
-		const { form } = event.currentTarget;
+		const form = (event.target as Element).closest('form');
 		const mode = running && (!canSteer || pressed(event, 'queue')) ? 'queue' : 'steer';
 		form?.requestSubmit(form.querySelector<HTMLButtonElement>(`button[value=${mode}]`));
 	}
@@ -49,6 +50,7 @@
 <Composer
 	{...props}
 	bind:value
+	bind:pills
 	rows={2}
 	live={running && !waiting}
 	onkeydown={keys}

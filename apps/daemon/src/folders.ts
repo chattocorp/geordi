@@ -1,3 +1,6 @@
+import { stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
@@ -74,4 +77,15 @@ function launch(command: string, args: string[]) {
 	spawn(command, args, { detached: true, stdio: 'ignore' })
 		.on('error', (error) => console.warn(`could not open ${args.at(-1)}: ${error.message}`))
 		.unref();
+}
+
+/** Only for a person's paste. Never resolve paths from agent output outside the worktree. */
+export function composerPaths(root: string, paths: string[]) {
+	return Promise.all(
+		paths.slice(0, MAX_PATHS).map(async (path) => {
+			const at = path.startsWith('~/') ? resolve(homedir(), path.slice(2)) : resolve(root, path);
+			const info = await stat(at).catch(() => null);
+			return info?.isFile() ? ('file' as const) : info?.isDirectory() ? ('folder' as const) : null;
+		})
+	);
 }

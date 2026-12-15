@@ -11,6 +11,7 @@
 		disabled = false,
 		allowEmpty = false,
 		images = $bindable([]),
+		pills = $bindable([]),
 		...props
 	}: Omit<ComponentProps<typeof Composer>, 'attachments' | 'onpaste'> & {
 		imageField: HTMLInputAttributes;
@@ -22,6 +23,12 @@
 
 <WithMessageImages {allowEmpty} {form} {imageField} bind:images {disabled}>
 	{#snippet children(imageProps, hasImages)}
-		<Composer {...props} {...imageProps} {disabled} suggestion={hasImages ? null : suggestion} />
+		<Composer
+			bind:pills
+			{...props}
+			{...imageProps}
+			{disabled}
+			suggestion={hasImages ? null : suggestion}
+		/>
 	{/snippet}
 </WithMessageImages>

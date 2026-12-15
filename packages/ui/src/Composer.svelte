@@ -9,6 +9,9 @@
 
 <script lang="ts">
 	import type { FileMatch } from '@geordi/protocol';
+	import { untrack } from 'svelte';
+	import { composerEditor } from './composer-editor.ts';
+	import { offsetPills, type Pill, type CheckPaths } from './pills.ts';
 	import type { Attachment } from 'svelte/attachments';
 	import type { HTMLFormAttributes, HTMLTextareaAttributes } from 'svelte/elements';
 	import Button from './Button.svelte';
@@ -40,12 +43,14 @@
 		/** A suggested reply to send or edit inside an empty composer. */
 		suggestion?: string | null;
 		/** Replaces what keys do in the text. By default, Enter submits. */
-		onkeydown?: (event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) => void;
+		onkeydown?: (event: KeyboardEvent) => void;
 		/**
-		 * What the text can begin with: offered while it is a `/` and a word, filtered by that
+		 * Available commands and skills, offered after a `/` and filtered by the current
 		 * word. Arrow keys and Enter (or Tab) choose one, Escape puts them away.
 		 */
 		completions?: Completion[];
+		pills?: Pill[];
+		paths?: CheckPaths;
 		files?: (query: string) => PromiseLike<FileMatch[]>;
 		/** What the completions are, for those who can't see them: "Commands". */
 		completionsLabel?: string;
@@ -69,6 +74,8 @@
 		disabled = false,
 		onkeydown = submitOnEnter,
 		completions = [],
+		pills = $bindable([]),
+		paths,
 		files,
 		completionsLabel = 'Completions',
 		problems = [],
@@ -82,59 +89,109 @@
 	}: Props = $props();
 
 	const id = $props.id();
-	let text: HTMLTextAreaElement | undefined;
-	/** The text as it was last written, and whether it is being written in. */
+	// Keep the native field for remote form bindings, validation and reset.
+	let text = $state<HTMLTextAreaElement>()!;
+	let editor = $state.raw<ReturnType<typeof composerEditor>>();
 	let typed = $state('');
 	let caret = $state(-1);
 	let writing = $state(false);
-	// A remote form can reattach its text field while the submission is pending.
 	let submitted = $state(false);
-	const focus: Attachment<HTMLTextAreaElement> = (node) => {
-		text = node;
-		if (focused) node.focus();
-		// (listened to, not set as props: a remote form field has handlers of its own)
-		const read = () => {
-			typed = node.value;
-			caret = node.selectionStart === node.selectionEnd ? node.selectionStart : -1;
-			writing = document.activeElement === node;
-		};
-		const away = () => (writing = false);
-		const clearTyped = () => (typed = '');
-		const sent = () => {
-			clearTyped();
-			submitted = true;
-		};
-		const form = node.form;
-		// A pending submission disables the field and the browser drops focus.
-		$effect(() => {
-			if (!submitted || disabled) return;
-			submitted = false;
-			if (document.activeElement === document.body || form?.contains(document.activeElement)) {
-				node.focus({ preventScroll: true });
-			}
+	const attach: Attachment<HTMLDivElement> = (node) =>
+		untrack(() => {
+			const instance = composerEditor(node, {
+				keydown,
+				paste: (event) => onpaste?.(event),
+				get paths() {
+					return paths;
+				},
+				change(words, next) {
+					typed = words;
+					pills = next;
+					text.value = words;
+					text.dispatchEvent(new Event('input', { bubbles: true }));
+				},
+				cursor(pos, active) {
+					caret = pos;
+					writing = active;
+				}
+			});
+			editor = instance;
+			const form = node.closest('form')!;
+			const sent = () => (submitted = true);
+			const reset = () => {
+				pills = [];
+				typed = '';
+				if (!field) value = '';
+				instance.reset('', []);
+			};
+			const dropped = (event: CustomEvent<{ text: string; pills: Pill[] }>) => {
+				const { from, to } = instance.view.state.selection.main;
+				const doc = instance.view.state.doc;
+				const before = from && !/\s/.test(doc.sliceString(from - 1, from)) ? ' ' : '';
+				const after = to < doc.length && !/\s/.test(doc.sliceString(to, to + 1)) ? ' ' : '';
+				instance.insert(
+					before + event.detail.text + after,
+					offsetPills(event.detail.pills, before.length)
+				);
+			};
+			form.addEventListener('composerpaths', dropped as EventListener);
+			form.addEventListener('submit', sent);
+			form.addEventListener('reset', reset);
+			if (focused) instance.view.focus();
+			return () => {
+				form.removeEventListener('composerpaths', dropped as EventListener);
+				form.removeEventListener('submit', sent);
+				form.removeEventListener('reset', reset);
+				instance.destroy();
+			};
 		});
-		node.addEventListener('selectionchange', read);
-		node.addEventListener('input', read);
-		node.addEventListener('focus', read);
-		node.addEventListener('blur', away);
-		form?.addEventListener('submit', sent);
-		form?.addEventListener('reset', clearTyped);
-		return () => {
-			node.removeEventListener('selectionchange', read);
-			node.removeEventListener('input', read);
-			node.removeEventListener('focus', read);
-			node.removeEventListener('blur', away);
-			form?.removeEventListener('submit', sent);
-			form?.removeEventListener('reset', clearTyped);
+	$effect(() => {
+		const words = String((field ? field.value : value) ?? '').replace(/\r\n?/g, '\n');
+		const instance = editor;
+		const current = pills;
+		untrack(() => {
+			typed = words;
+			instance?.reset(words, current);
+		});
+	});
+	$effect(() => {
+		const instance = editor;
+		const combo = !!(files || completions.length);
+		const attrs: Record<string, string> = {
+			id,
+			role: combo ? 'combobox' : 'textbox',
+			'aria-label': label || placeholder,
+			'aria-multiline': 'true',
+			'aria-disabled': String(disabled),
+			placeholder: offered ? '' : placeholder
 		};
-	};
+		if (combo) {
+			attrs['aria-autocomplete'] = 'list';
+			attrs['aria-expanded'] = String(shown.length > 0);
+			if (shown.length) {
+				attrs['aria-controls'] = listId;
+				if (!loadingFiles) attrs['aria-activedescendant'] = listId + '-' + active;
+			}
+		}
+		const blocked = disabled;
+		untrack(() => instance?.configure(attrs, blocked));
+	});
+	$effect(() => {
+		if (!submitted || disabled || !editor) return;
+		submitted = false;
+		if (document.activeElement === document.body || text.form?.contains(document.activeElement))
+			editor.view.focus();
+	});
 
 	/** The text the completions were put away for, with Escape: until it is another. */
 	let dismissed = $state<string>();
 	let active = $state(0);
-	const query = $derived(
-		completions.length && writing && typed !== dismissed ? completionQuery(typed) : null
+	const slash = $derived(
+		completions.length && writing && typed !== dismissed && caret >= 0
+			? /(?:^|\s)(\/[^\s/]*)$/.exec(typed.slice(0, caret))?.[1]
+			: undefined
 	);
+	const query = $derived(slash ? completionQuery(slash) : null);
 	const mention = $derived(
 		files && writing && typed !== dismissed && caret >= 0 ? fileMention(typed, caret) : null
 	);
@@ -208,35 +265,30 @@
 			document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: 'nearest' });
 	});
 
-	/** Puts `words` into the box as if typed, the cursor after them. */
-	function write(words: string) {
-		if (!text) return;
-		text.value = words;
-		// whoever follows the text (a bound value, a form field) hears of it
-		text.dispatchEvent(new Event('input', { bubbles: true }));
-		text.focus();
-		text.setSelectionRange(words.length, words.length);
-	}
 	function complete(completion: Completion) {
-		if (!mention || !text) return write(completion.text + ' ');
+		if (!mention) {
+			if (slash)
+				editor?.complete(
+					caret - slash.length,
+					caret + /^\S*/.exec(typed.slice(caret))![0].length,
+					completion.text,
+					'skill'
+				);
+			return;
+		}
 		const path = /\s/.test(completion.text) ? JSON.stringify(completion.text) : completion.text;
-		const suffix = typed.slice(mention.end);
-		const insert = '@' + path + (/^\s/.test(suffix) ? '' : ' ');
-		text.setRangeText(insert, mention.start, mention.end, 'end');
-		if (/^\s/.test(suffix)) text.setSelectionRange(text.selectionEnd + 1, text.selectionEnd + 1);
-		text.dispatchEvent(new Event('input', { bubbles: true }));
+		editor?.complete(mention.start, mention.end, '@' + path, 'file');
 	}
-
 	let available = $derived(suggestion);
 	const offered = $derived(!disabled && !(field ? field.value : value) ? available : null);
 
 	function takeSuggestion(words: string, send: boolean) {
 		available = null;
-		write(words);
+		editor?.insert(words, []);
 		if (send) text?.form?.requestSubmit();
 	}
 
-	function keydown(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) {
+	function keydown(event: KeyboardEvent) {
 		const plainKey = !event.isComposing && !event.altKey && !event.metaKey && !event.ctrlKey;
 		if (offered && plainKey && event.key === 'Tab' && !event.shiftKey) {
 			event.preventDefault();
@@ -276,49 +328,7 @@
 		onkeydown(event);
 	}
 	// what is chosen in it (an agent, a model) is chosen for the text: back to writing it
-	setContext(TEXT, () => text?.focus());
-
-	const textarea = {
-		id,
-		get rows() {
-			return rows;
-		},
-		// it grows with its text (`field-sizing`), from `rows` lines (and its padding) up to a limit
-		get style() {
-			return `min-height: calc(${rows}lh + 1rem)`;
-		},
-		get placeholder() {
-			return offered ? '' : placeholder;
-		},
-		get disabled() {
-			return disabled;
-		},
-		get 'aria-label'() {
-			return label ? undefined : placeholder;
-		},
-		get onpaste() {
-			return onpaste;
-		},
-		onkeydown: keydown,
-		// with completions, the text is a combobox: what it offers is a list beside it
-		get role() {
-			return files || completions.length ? 'combobox' : undefined;
-		},
-		get 'aria-autocomplete'() {
-			return files || completions.length ? ('list' as const) : undefined;
-		},
-		get 'aria-expanded'() {
-			return files || completions.length ? shown.length > 0 : undefined;
-		},
-		get 'aria-controls'() {
-			return shown.length ? listId : undefined;
-		},
-		get 'aria-activedescendant'() {
-			return shown.length && !loadingFiles ? `${listId}-${active}` : undefined;
-		},
-		class:
-			'col-start-1 row-start-1 block max-h-80 w-full resize-none field-sizing-content bg-transparent px-4 py-2 placeholder:text-faint focus-visible:outline-none disabled:cursor-not-allowed'
-	};
+	setContext(TEXT, () => editor?.view.focus());
 </script>
 
 {#snippet highlighted(parts: NonNullable<Completion['file']>['name'])}
@@ -453,10 +463,15 @@
 				</div>
 			{/if}
 			{#if field}
-				<textarea {...field} {...textarea} {@attach focus}></textarea>
+				<textarea hidden {...field} bind:this={text}></textarea>
 			{:else}
-				<textarea bind:value {...textarea} {@attach focus}></textarea>
+				<textarea hidden bind:value bind:this={text}></textarea>
 			{/if}
+			<div
+				class="composer-editor col-start-1 row-start-1 min-w-0"
+				style:--rows={rows}
+				{@attach attach}
+			></div>
 		</div>
 		{#each problems as problem (problem)}
 			<p class="px-4 text-sm text-danger">{problem}</p>
@@ -464,3 +479,29 @@
 		<div class="flex flex-wrap items-center gap-2 px-3 pt-1 pb-3">{@render footer()}</div>
 	</fieldset>
 </form>
+
+<style>
+	.composer-editor :global(.cm-editor) {
+		outline: none;
+		height: 100%;
+	}
+	.composer-editor :global(.cm-scroller) {
+		font: inherit;
+		max-height: calc(var(--spacing) * 80);
+		overflow: auto;
+	}
+	.composer-editor :global(.cm-content) {
+		padding: calc(var(--spacing) * 2) calc(var(--spacing) * 4);
+		min-height: calc(var(--rows) * 1lh + 1rem);
+		caret-color: currentColor;
+	}
+	.composer-editor :global(.cm-line) {
+		padding: 0;
+	}
+	.composer-editor :global(.cm-content:has(> .cm-line:only-child > br:only-child))::before {
+		content: attr(placeholder);
+		color: var(--color-faint);
+		position: absolute;
+		pointer-events: none;
+	}
+</style>

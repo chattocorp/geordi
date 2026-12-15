@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { folderIn, sortPaths } from './folders.ts';
+import { composerPaths, folderIn, sortPaths } from './folders.ts';
 import type { Worktree } from './worktree.ts';
 
 describe('folderIn', () => {
@@ -14,6 +14,11 @@ describe('folderIn', () => {
 	symlinkSync(outside, join(path, 'elsewhere'));
 	const worktree = { path, branch: 'b', adminDir: '', commonDir: '' } satisfies Worktree;
 
+	it('classifies pasted paths separately from worktree links', async () => {
+		expect(
+			await composerPaths(path, ['./assets/readme.md', 'assets/audio', outside, '~/', 'missing'])
+		).toEqual(['file', 'folder', 'folder', 'folder', null]);
+	});
 	it('finds directories in the worktree, and the worktree itself', () => {
 		expect(folderIn(worktree, 'assets/audio')).toBe(join(path, 'assets/audio'));
 		expect(folderIn(worktree, '.')).toBe(path);

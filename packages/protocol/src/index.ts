@@ -17,7 +17,7 @@ import type { Sound } from './sounds.ts';
  * The daemon connects to the forge over a WebSocket; each frame is one JSON message.
  * Both sides authenticate before anything else is exchanged (see `./auth.ts`). See ADR-002.
  */
-export const PROTOCOL_VERSION = 49;
+export const PROTOCOL_VERSION = 50;
 /** A first search can include a cold scan of a large checkout. */
 export const FILE_SEARCH_TIMEOUT_MS = 120_000;
 
@@ -682,6 +682,7 @@ export type DaemonRequest =
 	 * git can do that by itself: nothing uncommitted, no agent at work, no conflicts.
 	 */
 	| ({ kind: 'updateWorktree' } & WorktreeRef)
+	| ({ kind: 'composerPaths'; paths: string[] } & (WorktreeRef | { repoPath: string }))
 	/** Up to forty ranked paths with highlight positions for the composer. */
 	| ({ kind: 'findFiles'; query: string } & (WorktreeRef | { repoPath: string }))
 	/** Where a repository's `origin` remote points, for the forge to ask upstream (ADR-018). */
@@ -715,6 +716,7 @@ export type DaemonResults = {
 	jobPort: PortConflict | null;
 	config: RepoConfig;
 	release: ReleasePlan | null;
+	composerPaths: ('file' | 'folder' | null)[];
 	findFiles: FileMatch[];
 	editReleaseNote: null;
 	/** The text of the scratchpad, or `null` if there is no readable file. */

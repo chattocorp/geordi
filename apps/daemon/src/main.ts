@@ -8,7 +8,7 @@ import { pruneFileCheckpoints } from './file-index-cache.ts';
 import { createFileSearch } from './file-search.ts';
 import { git, originOf } from './git.ts';
 import { repoIcon, withIcons } from './icon.ts';
-import { folderIn, openFolder, revealFile, sortPaths } from './folders.ts';
+import { folderIn, openFolder, revealFile, sortPaths, composerPaths } from './folders.ts';
 import { pictureFile, readPicture } from './picture.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -585,6 +585,13 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 	}
 	if (request.kind === 'terminalActivity') return hasTerminalActivity(request.workspaceId);
 	if (request.kind === 'scrollback') return scrollbackOf(request.terminalId);
+	if (request.kind === 'composerPaths') {
+		const root =
+			'worktreeId' in request
+				? (await locateWorktree(worktreesDir, request)).path
+				: request.repoPath;
+		return composerPaths(root, request.paths);
+	}
 	if (request.kind === 'findFiles') {
 		const { repoPath, query } = request;
 		if ('worktreeId' in request) {

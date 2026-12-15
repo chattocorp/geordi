@@ -1,3 +1,4 @@
+import type { Pill } from '@geordi/ui/pills';
 import { codeComment } from './agent-directives.ts';
 import { runsAsShown } from '@geordi/protocol';
 import MarkdownIt, { type Token } from 'markdown-it';
@@ -315,6 +316,7 @@ md.renderer.rules.code_inline = (tokens, index, options, env, self) => {
 };
 
 type Options = {
+	pills?: Pill[];
 	canRun?: boolean;
 	agentDirectives?: boolean;
 	documentPath?: string;
@@ -332,8 +334,26 @@ type Options = {
 	workspaces?: WorkspaceLinks;
 };
 
-export const renderMarkdown = (text: string, options: Options = {}): string =>
-	md.render(text, options);
+// Render the surrounding Markdown without interpreting pasted text as markup.
+// Only make a slot inside an escaped text token, never inside an HTML attribute.
+const slot = '<span data-pill></span>';
+const renderText = md.renderer.rules.text!;
+md.renderer.rules.text = (tokens, index, options, env, self) => {
+	const html = renderText(tokens, index, options, env, self);
+	return (env as Options | undefined)?.pills?.length ? html.replaceAll('\uFFFC', slot) : html;
+};
+
+export function renderMarkdown(text: string, options: Options = {}): string {
+	const { pills } = options;
+	if (!pills?.length) return md.render(text, options);
+	const parts = pills.map((p, i) => text.slice(pills[i - 1]?.to ?? 0, p.from));
+	parts.push(text.slice(pills[pills.length - 1].to));
+	const source = parts.join('\uFFFC');
+	const html = md.render(source, options);
+	if (html.split(slot).length === parts.length && !html.includes('\uFFFC')) return html;
+	// A pill inside a code fence or link destination is not ordinary Markdown text.
+	return '<p class="whitespace-pre-wrap">' + parts.map(escapeHtml).join(slot) + '</p>';
+}
 
 /**
  * The file among `changed` that `code` names, if any: as a path in the worktree (`root`),

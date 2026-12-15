@@ -61,11 +61,16 @@
 		"./paths": "./src/paths.ts",
 		"./tools": "./src/tools.ts",
 		"./sections": "./src/sections.ts",
-		"./tree": "./src/tree.ts"
+		"./tree": "./src/tree.ts",
+		"./pills": "./src/pills.ts",
+		"./Pill.svelte": "./src/Pill.svelte"
 	},
 	"dependencies": {
 		"@geordi/protocol": "workspace:*",
-		"@pierre/diffs": "catalog:"
+		"@pierre/diffs": "catalog:",
+		"@codemirror/view": "catalog:",
+		"@codemirror/state": "catalog:",
+		"@codemirror/commands": "catalog:"
 	},
 	"peerDependencies": {
 		"svelte": "^5.57.2"
