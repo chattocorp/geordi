@@ -212,6 +212,15 @@
 	function rowForBlock(index: number) {
 		return rows.findIndex((row) => row.kind === 'block' && row.index === index);
 	}
+	// Let Virtua estimate row heights from the initial viewport before pinning a long reply.
+	let hasScrolled = $state(false);
+	// Keep the newest reply measured even when it grows outside the visible range.
+	// A jump to the bottom can otherwise land in empty space until the next scroll event.
+	const replyRow = $derived(
+		hasScrolled
+			? rows.findLastIndex((row) => row.kind === 'block' && row.block.kind === 'agent')
+			: -1
+	);
 	let list: VirtualizerHandle | undefined = $state();
 	// A fresh view, including a workspace switch, starts at the latest message.
 	onMount(toLatest);
@@ -243,6 +252,7 @@
 
 	function scrolled(offset: number) {
 		if (!list) return;
+		hasScrolled = true;
 		const atBottom = list.getScrollSize() - offset - list.getViewportSize() < 80;
 		// Size measurements can move the bottom away. Only scrolling upwards stops following.
 		if (offset < previousOffset && !atBottom) following = false;
@@ -469,6 +479,7 @@
 	<Virtualizer
 		bind:this={list}
 		data={rows}
+		keepMounted={replyRow >= 0 ? [replyRow] : undefined}
 		as="ol"
 		item="li"
 		onscroll={scrolled}
