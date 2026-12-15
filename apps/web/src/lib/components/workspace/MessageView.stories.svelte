@@ -1246,3 +1246,45 @@
 		</div>
 	</div>
 </Story>
+
+<Story
+	name="Long agent reply"
+	asChild
+	play={async ({ canvasElement, canvas }) => {
+		const scroller = canvasElement.querySelector<HTMLElement>('.scroller')!;
+		await waitFor(() => {
+			expect(canvas.getByText('Reply 499')).toBeVisible();
+			expect(getComputedStyle(scroller.querySelector('ol')!).pointerEvents).toBe('auto');
+		});
+		scroller.scrollTop = 0;
+		const jump = await canvas.findByRole('button', { name: 'Jump to latest' });
+		const before = scroller.scrollHeight;
+		await userEvent.click(canvas.getByRole('button', { name: 'Grow reply' }));
+		await waitFor(() =>
+			expect(scroller.scrollHeight).toBeGreaterThan(before + scroller.clientHeight)
+		);
+		expect(scroller.scrollTop).toBe(0);
+		// Check the first view, before the browser delivers another scroll event.
+		jump.click();
+		const end = canvas.getByText('All checks passed.');
+		expect(end).toBeVisible();
+		const viewport = scroller.getBoundingClientRect();
+		expect(end.getBoundingClientRect().top).toBeGreaterThan(viewport.top);
+		expect(end.getBoundingClientRect().bottom).toBeLessThanOrEqual(viewport.bottom);
+	}}
+>
+	<div class="space-y-3">
+		<Button
+			onclick={() => {
+				const checks = Array.from({ length: 100 }, (_, i) => `Check ${i + 1} passed.`);
+				const text = [...checks, 'All checks passed.'].join('\n\n');
+				blocks = [...history.slice(0, -1), { kind: 'agent', parts: [{ kind: 'text', text }] }];
+			}}
+		>
+			Grow reply
+		</Button>
+		<div class="flex h-96 flex-col overflow-hidden card">
+			<MessageView {blocks} agent="codex" showJump running />
+		</div>
+	</div>
+</Story>
