@@ -68,6 +68,17 @@ it, perhaps you.
 - **Geordi is opinionated.** One good, fixed way of doing something beats a configurable
   one. Don't add freedom (movable panels, options, modes) unless it earns its place; when
   in doubt, decide for the user.
+- **Reuse existing interactions before designing new ones.** Before you build or redesign
+  a feature, start with what the person wants to do. Question where the current UI puts
+  that task, even when the request is about how it looks.
+  - Find where people do similar work in Geordi. Trace the whole workflow, including
+    the tabs, panes and components it uses and what stays available while they work.
+  - Prefer extending an existing interaction. Before adding a dialog, popup, viewer,
+    editor or way to navigate, explain why the existing options cannot serve the task.
+  - Verify the feature in the full workspace, including what the person does immediately
+    before and after using it.
+  - During review, ask **If we were building this from scratch today, knowing what Geordi
+    already provides, would we build it this way?**
 - **A calm, readable UI comes first.** The priority in everything people see is a calm
   interface that is easy to read, with great typography and great UX/UI. When a change
   makes the screen busier, harder to read or rougher to use, it is the wrong change, however
