@@ -18,12 +18,18 @@ catalogs:
     '@pierre/diffs':
       specifier: ^1.6.4
       version: 1.6.4
+    '@types/markdown-it':
+      specifier: ^14.2.0
+      version: 14.2.0
     '@types/node':
       specifier: ^24.19.2
       version: 24.19.2
     '@vitest/browser-playwright':
       specifier: ^4.1.12
       version: 4.1.12
+    markdown-it:
+      specifier: ^15.0.3
+      version: 15.0.3
     playwright:
       specifier: ^1.65.1
       version: 1.65.1
@@ -248,7 +254,7 @@ importers:
         specifier: ^4.3.5
         version: 4.3.5(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
       '@types/markdown-it':
-        specifier: ^14.2.0
+        specifier: 'catalog:'
         version: 14.2.0
       '@types/node':
         specifier: 'catalog:'
@@ -272,7 +278,7 @@ importers:
         specifier: ^6.0.0
         version: 6.0.0
       markdown-it:
-        specifier: ^15.0.3
+        specifier: 'catalog:'
         version: 15.0.3
       pele:
         specifier: ^1.13.0
@@ -397,10 +403,16 @@ importers:
       '@pierre/diffs':
         specifier: 'catalog:'
         version: 1.6.4(@shikijs/themes@4.6.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      markdown-it:
+        specifier: 'catalog:'
+        version: 15.0.3
       svelte:
         specifier: ^5.57.2
         version: 5.59.0(@typescript-eslint/types@8.73.0)
     devDependencies:
+      '@types/markdown-it':
+        specifier: 'catalog:'
+        version: 14.2.0
       svelte-check:
         specifier: ^4.7.8
         version: 4.7.8(picomatch@4.0.7)(svelte@5.59.0(@typescript-eslint/types@8.73.0))(typescript@6.0.3)

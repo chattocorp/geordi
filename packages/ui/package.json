@@ -66,6 +66,7 @@
 		"./Pill.svelte": "./src/Pill.svelte"
 	},
 	"dependencies": {
+		"markdown-it": "catalog:",
 		"@geordi/protocol": "workspace:*",
 		"@pierre/diffs": "catalog:",
 		"@codemirror/view": "catalog:",
@@ -79,6 +80,7 @@
 		"check": "svelte-check --tsconfig ./tsconfig.json"
 	},
 	"devDependencies": {
+		"@types/markdown-it": "catalog:",
 		"svelte-check": "^4.7.8",
 		"typescript": "catalog:"
 	}

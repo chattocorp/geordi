@@ -1,4 +1,5 @@
 <script lang="ts">
+	import MessageCopy from './MessageCopy.svelte';
 	import Button from './Button.svelte';
 	import { conversationLabel, type Pill } from './pills.ts';
 	let {
@@ -71,9 +72,41 @@
 		bind:this={dialog}
 		aria-label={label}
 		onclose={() => (open = false)}
-		class="m-auto w-5/6 max-w-2xl card-float p-4 text-ink backdrop:bg-ink/20"
+		class={[
+			'm-auto card-float whitespace-normal text-ink backdrop:bg-ink/20',
+			conversation
+				? 'max-h-5/6 w-full max-w-3xl overflow-hidden p-0 text-left font-sans text-base font-normal wrap-anywhere open:flex open:flex-col'
+				: 'w-5/6 max-w-2xl p-4'
+		]}
 	>
-		{#if open}
+		{#if open && conversation}
+			<header class="flex items-center gap-3 px-5 py-4">
+				<span class="icon-[lucide--messages-square] size-5 shrink-0 text-muted"></span>
+				<h3 class="min-w-0 truncate heading" title={label}>{label}</h3>
+				<span class="shrink-0 text-sm text-muted">{conversation.count}</span>
+				<div class="ml-auto tools">
+					<MessageCopy {text} label="Copy conversation" />
+					<Button
+						variant="ghost"
+						size="sm"
+						icon="icon-[lucide--x]"
+						label="Close"
+						onclick={() => dialog.close()}
+					/>
+				</div>
+			</header>
+			<div
+				class="mx-2 mb-2 flex min-h-0 flex-col gap-6 overflow-y-auto overscroll-contain rounded-card bg-bg p-5 select-text"
+			>
+				{#await import('./ConversationPreview.svelte')}
+					<p class="text-muted">Loading conversation…</p>
+				{:then preview}
+					<preview.default {text} count={conversation.count} />
+				{:catch}
+					<pre class="code whitespace-pre-wrap">{text}</pre>
+				{/await}
+			</div>
+		{:else if open}
 			<h3 class="mb-3 heading wrap-anywhere">{label}</h3>
 			{#if edit && kind === 'text'}
 				<textarea class="h-80 w-full input code" aria-label="Pasted text" bind:value={draft}

@@ -62,7 +62,19 @@
 		const pill = await canvas.findByRole('button', { name: 'Parser review · 2 messages' });
 		expect(editor.closest('form')!.querySelector('textarea')).toHaveValue(text);
 		await user.click(pill);
-		expect(canvas.getByRole('dialog')).toHaveTextContent('Check the input formats.');
+		const dialog = canvas.getByRole('dialog');
+		const preview = within(dialog);
+		expect(await preview.findByRole('group', { name: 'You' })).toHaveTextContent(
+			'Check the input formats.'
+		);
+		expect(preview.getByRole('heading', { name: 'Claude Code' })).toBeVisible();
+		expect(preview.getByRole('heading', { name: 'Examples' })).toBeVisible();
+		expect(dialog.querySelector('code')).toHaveTextContent('parse(input)');
+		expect(dialog.querySelector('img')).toBeNull();
+		expect(dialog).not.toHaveTextContent('Geordi conversation');
+		await navigator.clipboard.writeText('');
+		await user.click(preview.getByRole('button', { name: 'Copy conversation' }));
+		expect(await navigator.clipboard.readText()).toBe(text);
 		await user.click(canvas.getByRole('button', { name: 'Close' }));
 	}}
 >
@@ -85,7 +97,11 @@
 
 							transcript: [
 								{ kind: 'user', text: 'Check the input formats.', at: '' },
-								{ kind: 'text', text: 'The parser accepts both formats.', at: '' },
+								{
+									kind: 'text',
+									text: 'The parser accepts both formats.\n\n## Examples\n\nTry `parse(input)`.\n\n![Example](https://example.invalid/image.png)',
+									at: ''
+								},
 								{ kind: 'turn', at: '' }
 							]
 						})}
