@@ -20,7 +20,7 @@ import * as v from 'valibot';
 import { actionsFor, standingOf } from '@geordi/ui/actions';
 import type { createJobs } from './jobs.ts';
 import { isExternal } from './agent-access.ts';
-import { MAX_NAMES, type createWorkspaces } from './workspaces.ts';
+import type { createWorkspaces } from './workspaces.ts';
 
 /**
  * Geordi's agent API (ADR-004, FDR-002) as a Model Context Protocol server: the tools that
@@ -258,14 +258,15 @@ const tools = {
 		run: (agents: Agents) => offersOf(agents.harnesses())
 	},
 	name_workspace: {
-		description: `Give your workspace a short name (a few words, no quotes or full stop) when you know what the work is. Rename it only if the task changes. You may name it up to ${MAX_NAMES} times. A name chosen by the person takes precedence. Returns the saved title.`,
+		description:
+			'Give your workspace a short task name once per pull request. Keep the name if the person chose it or the agent that started you supplied it for this pull request. Returns the saved title.',
 		input: v.strictObject({ title: v.pipe(v.string(), v.minLength(1), v.maxLength(80)) }),
 		run: (agents: Agents, caller: string, input: { title: string }) =>
 			agents.name(caller, input.title)
 	},
 	continue_workspace: {
 		description:
-			'Start new work in your own workspace after its pull request merged or closed. Wait for other agents in this worktree to finish. Compatible local edits come along. Re-read files and use the returned baseRef and baseSha for comparisons, since the current session environment may still refer to the old branch.',
+			'Start new work in your own workspace after its pull request merged or closed. Wait for other agents in this worktree to finish. Compatible local edits come along. Re-read files and use the returned baseRef and baseSha for comparisons, since the current session environment may still refer to the old branch. After continuing, use name_workspace once to name the new work unless the person chose the name.',
 		input: v.strictObject({}),
 		run: (agents: Agents, caller: string) => agents.continueWorkspace(caller)
 	},

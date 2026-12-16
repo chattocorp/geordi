@@ -415,6 +415,7 @@ describe('workspaces', () => {
 
 		workspaces.send(id, 'Now the next thing');
 		const turn = sent.at(-1) as Extract<ForgeMessage, { type: 'agent.message' }>;
+		expect(turn.prompt).toContain('name_workspace');
 		expect(turn.prompt).toMatch(
 			/^\(A note from Geordi.*geordi\/abc-2[\s\S]*\n\nNow the next thing$/
 		);
@@ -1289,10 +1290,10 @@ describe('titles', () => {
 
 		workspaces.record(id, { kind: 'title', title: 'Fix Safari login' });
 		expect(workspaces.get(id)).toMatchObject({ title: 'Fix Safari login', named: false });
-		// a later one replaces it, even between turns
+		// Later session updates cannot displace the first title.
 		workspaces.record(id, { kind: 'turn.completed' });
 		workspaces.record(id, { kind: 'title', title: 'Safari login cookies' });
-		expect(workspaces.get(id).title).toBe('Safari login cookies');
+		expect(workspaces.get(id).title).toBe('Fix Safari login');
 
 		// its agent names it: that holds, whatever its session is called later
 		workspaces.agents.name(id, 'Safari login cookie fix');
@@ -1301,11 +1302,48 @@ describe('titles', () => {
 		expect(createWorkspaces(store, repos, dispatch).get(id).title).toBe('Safari login cookie fix');
 	});
 
+	it('allows one new name after Continue, even across replay', () => {
+		const { store, repos, dispatch, workspaces, create } = setup();
+		const id = create('Investigate the failing import');
+		workspaces.record(id, { kind: 'worktree', path: '/wt', branch: 'old' });
+		workspaces.agents.name(id, 'FF-185');
+		workspaces.onBranch(id, 'fix/import');
+		expect(() => workspaces.agents.name(id, 'Worker XYZ idle')).toThrow();
+		workspaces.continued(id, 'next');
+		const replayed = createWorkspaces(store, repos, dispatch);
+		replayed.record(id, { kind: 'title', title: 'Session update' });
+		expect(replayed.get(id).title).toBe('FF-185');
+		expect(replayed.agents.name(id, 'FF-186')).toEqual({ title: 'FF-186' });
+		expect(() => replayed.agents.name(id, 'Another name')).toThrow();
+	});
+
+	it('remembers an agent confirming the prompt title across replay', () => {
+		const { store, repos, dispatch, workspaces, create } = setup();
+		const id = create('FF-185');
+		workspaces.agents.name(id, 'FF-185');
+		const replayed = createWorkspaces(store, repos, dispatch);
+		replayed.record(id, { kind: 'title', title: 'Import debugging' });
+		expect(replayed.get(id)).toMatchObject({ title: 'FF-185', named: true });
+	});
+
+	it('omits the naming reminder if the person names the new work before the next turn', () => {
+		const { workspaces, sent, create } = setup();
+		const id = create('First task');
+		workspaces.record(id, { kind: 'turn.completed' });
+		workspaces.continued(id, 'next');
+		workspaces.rename(id, 'FF-186');
+		workspaces.send(id, 'Next task');
+		const turn = sent.at(-1) as Extract<ForgeMessage, { type: 'agent.message' }>;
+		expect(turn.prompt).toContain('new branch');
+		expect(turn.prompt).not.toContain('name_workspace');
+	});
+
 	it('keeps a manually confirmed name through agent updates and replay', () => {
 		const { store, repos, dispatch, workspaces, create } = setup();
 		const id = create('Do the thing');
 		workspaces.agents.name(id, 'Investigate login');
 		workspaces.rename(id, 'Investigate login');
+		workspaces.continued(id, 'next');
 		const replayed = createWorkspaces(store, repos, dispatch);
 		expect(() => replayed.agents.name(id, 'Agent rename')).toThrow();
 		replayed.record(id, { kind: 'title', title: 'Session rename' });

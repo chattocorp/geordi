@@ -95,8 +95,6 @@ export type Dispatch = (message: ForgeMessage) => boolean;
 /** What a workspace is called until it is told what to do, or named. */
 export const UNTITLED = 'New workspace';
 
-/** How often an agent may name its own workspace. */
-export const MAX_NAMES = 3;
 /** How much of an agent's reply its parent is told when its turn ends; the rest is read. */
 const MAX_NOTICE = 10000;
 
@@ -413,7 +411,6 @@ export function createWorkspaces(
 				parent: (workspace.parentId && projection.get().get(workspace.parentId)) || null,
 				sharesWorktree: workspace.worktreeId !== workspace.id,
 				named: workspace.named,
-				manuallyNamed: workspace.manuallyNamed,
 				mayDelegate: depthOf(workspace) < limits.depth
 			}),
 			...(workspace.preset && { preset: workspace.preset.name }),
@@ -583,7 +580,14 @@ export function createWorkspaces(
 			.replace(/^["'“‘]+|["'”’.]+$/g, '')
 			.slice(0, 80)
 			.trim();
-		if (!clean || clean === find(id).title) return;
+		if (!clean) {
+			if (actor === id)
+				error(400, 'Enter a workspace name that contains more than spaces, quotes or periods.');
+			return;
+		}
+		const workspace = find(id);
+		// Choosing the current title still protects it from later session updates.
+		if (!actor && clean === workspace.title) return;
 		store.append(
 			{ type: 'workspace.titled', stream: `workspace:${id}`, data: { id, title: clean } },
 			{ actor }
@@ -606,14 +610,12 @@ export function createWorkspaces(
 	}
 
 	/**
-	 * The title the agent gives its session (FDR-001). It names the workspace until someone
-	 * names it on purpose, a person or the agent itself (`name_workspace`). A later one
-	 * replaces it: agents title a session once, and again only when it is renamed. A
-	 * title that merely repeats the start of something the agent was told is none: Codex
+	 * The first useful session title stands in until someone names the workspace (FDR-001).
+	 * A title that merely repeats the start of something the agent was told is none: Codex
 	 * says the prompt back until it has made one, and Claude does where it could not.
 	 */
 	function titleFromAgent(workspace: Workspace, title: string) {
-		if (workspace.named) return;
+		if (workspace.named || workspace.sessionTitleUsed) return;
 		const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
 		const said = flat(title).replace(/…$/, '').trimEnd();
 		const echo = workspace.transcript.some(
@@ -970,19 +972,13 @@ export function createWorkspaces(
 			};
 		},
 
-		/**
-		 * Names the caller's own workspace, so that people can tell it from the others. A few
-		 * times at most: a name that keeps changing is no name.
-		 */
+		/** A caller or the agent can choose one name per pull request. */
 		name(callerId: string, title: string) {
-			if (find(callerId).manuallyNamed) error(409, 'The person chose this workspace name.');
-			const mine = store
-				.readStream(`workspace:${callerId}`)
-				.filter((event) => event.type === 'workspace.titled' && event.actor === callerId);
-			if (mine.length >= MAX_NAMES)
-				error(429, `You have named this workspace ${MAX_NAMES} times already; it keeps its name`);
+			const workspace = find(callerId);
+			if (workspace.manuallyNamed) error(409, 'The person chose this workspace name.');
+			if (workspace.named) error(409, 'This workspace already has a name for this pull request.');
 			retitle(callerId, title, callerId);
-			return { title: find(callerId).title };
+			return { title: workspace.title };
 		},
 
 		/**

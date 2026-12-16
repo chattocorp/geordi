@@ -12,7 +12,6 @@ export function instructionsFor(workspace: {
 	sharesWorktree: boolean;
 	/** Whether it was given a name on purpose already. */
 	named: boolean;
-	manuallyNamed?: boolean;
 	/** Whether it may start agents itself: not when it is nested as deep as agents may go. */
 	mayDelegate: boolean;
 }): string {
@@ -57,10 +56,9 @@ export function instructionsFor(workspace: {
 		workspace.mayDelegate
 			? `To hand work to another agent, use the tools of the \`geordi\` MCP server: \`start_agent\`, then \`wait_for_agent\`. The agent has its own conversation, which the person can see, write to and stop. When it ends a turn you were not waiting for, Geordi tells you in a message with its reply, so you can end your turn instead of waiting. ${REPORTS} Prefer it to your own built-in subagents for anything more than a quick lookup. ${CHOOSING_MODEL} ${CHILD_QUESTIONS}`
 			: 'You cannot start further agents from here.',
-		// one that was started with a name has it from whoever knows what it is for
-		workspace.manuallyNamed || (parent && workspace.named)
+		workspace.named
 			? ''
-			: 'Early on, give this workspace a short name (a few words) with the `name_workspace` tool of the `geordi` MCP server; rename it only if the work turns out to be about something else.',
+			: 'Early on, use the `name_workspace` tool of the `geordi` MCP server to give this workspace a short name for the task. You can name it once per pull request.',
 		'Your work is measured against a base, the same one the person sees your changes against: `$GEORDI_BASE_REF` names it as Git does (`origin/main`), and `$GEORDI_BASE_SHA` is the commit on it your work started from. Diff and review against those, never against a local branch that may have fallen behind.',
 		'For a preview, call `list_tasks` on the Geordi MCP server: reuse a running task, or start one with `run_task`. When you finish, stop what you started with `stop_task` (dependents first), unless someone else uses it or the person wants it kept. Stop any server you started yourself, too.',
 		"This workspace has ports of its own: each port the repository's tasks name is in `$GEORDI_PORT_<NAME>`, and `$GEORDI_PORTS` spare ones start at `$GEORDI_PORT`. Listen on a spare one rather than a default like 3000 or 5173; if a command can't be moved, say so and run it as it is.",
