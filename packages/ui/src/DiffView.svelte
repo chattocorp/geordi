@@ -123,6 +123,8 @@
 				// the same themes as code in agent output (see markdown.ts)
 				theme: { light: 'github-light', dark: 'github-dark-dimmed' },
 				themeType: isDark() ? 'dark' : 'light',
+				// Shiki's JavaScript engine can backtrack indefinitely on Go struct comments.
+				preferredHighlighter: 'shiki-wasm',
 				diffStyle: 'unified',
 				overflow: wrap ? 'wrap' : 'scroll',
 				// the window's tab already names the file
