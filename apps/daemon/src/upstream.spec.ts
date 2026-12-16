@@ -396,6 +396,24 @@ describe('upstream', () => {
 		return github;
 	}
 
+	it('checks the current branch for a settled pull request each time an agent continues', async () => {
+		const { pullForContinue } = await configured();
+		const github = fakeGitHub();
+		const { worktree, ref } = await workspace('git@github.com:acme/widgets.git');
+		const check = () => pullForContinue(worktree, ref.repoPath);
+		try {
+			await expect(check()).rejects.toThrow('merged or closed');
+			github.pulls.push({ number: 42, state: 'merged', updatedAt: '2026-11-18T10:00:00Z' });
+			await expect(check()).resolves.toMatchObject({ state: 'merged' });
+			github.pulls.push({ number: 43, state: 'open', updatedAt: '2026-11-19T10:00:00Z' });
+			await expect(check()).rejects.toThrow('merged or closed');
+			github.pulls[1].state = 'closed';
+			await expect(check()).resolves.toMatchObject({ state: 'closed', number: '43' });
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it('follows a branch through the listing of recent pull requests, asking nothing twice', async () => {
 		const { upstream: read } = await configured();
 		const github = fakeGitHub();

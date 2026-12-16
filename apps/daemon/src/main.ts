@@ -81,6 +81,7 @@ import { worktreeSessions } from './worktree-sessions.ts';
 import { update } from './update.ts';
 import {
 	cachedPull,
+	pullForContinue,
 	markReady,
 	mergePull,
 	setAutoMerge,
@@ -655,32 +656,34 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 	if (request.kind === 'continueWorktree') {
 		const { repoPath, worktreeId } = request;
 		const worktree = await locateWorktree(worktreesDir, request);
+		const previous = branchOf(worktree);
+		const busy = () => workingIn(worktree.path, request.byAgent ? worktreeId : undefined);
 		const requireIdle = () => {
-			if (workingIn(worktree.path)) throw new Error('Its agent is still at work');
+			if (branchOf(worktree) !== previous) throw new Error('The branch changed during Continue');
+			if (busy()) throw new Error('Its agent is still at work');
 		};
 		requireIdle();
 
-		// from where the upstream stands now, as a new workspace would
+		const pull = request.byAgent
+			? await pullForContinue(worktree, repoPath)
+			: cachedPull(worktreeId, previous);
 		const problem = await fetchUpstream(repoPath);
+		if (problem && request.byAgent) throw new Error(problem);
 		if (problem) console.warn(`could not fetch ${repoPath}: ${problem}`);
 		// what is uncommitted comes along, where the new branch has the same files underneath
 		const carried = (await uncommittedFiles(worktree)).length > 0;
 		requireIdle();
-		const branch = await continueOn(
-			worktree,
-			repoPath,
-			requireIdle,
-			request.base,
-			cachedPull(worktreeId, branchOf(worktree))
-		).catch((error) => {
-			if (!carried || workingIn(worktree.path)) throw error;
-			throw new Error(
-				'Its uncommitted changes do not fit onto the latest main branch: commit or discard them first',
-				{ cause: error }
-			);
-		});
+		const result = await continueOn(worktree, repoPath, requireIdle, request.base, pull).catch(
+			(error) => {
+				if (!carried || busy() || branchOf(worktree) !== previous) throw error;
+				throw new Error(
+					'Its uncommitted changes do not fit onto the latest main branch: commit or discard them first',
+					{ cause: error }
+				);
+			}
+		);
 		sendLive({ type: 'worktree.changed', worktreeId });
-		return { branch };
+		return result;
 	}
 	if (request.kind === 'prepareWorktree') {
 		if (!hasCheckout(request.repoPath))

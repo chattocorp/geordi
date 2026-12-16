@@ -310,7 +310,11 @@ describe('ensureWorktree', () => {
 		run(upstream, 'commit', '-qm', 'landed upstream');
 		await fetchUpstream(repoPath);
 
-		expect(await continueOn(worktree, repoPath)).toBe('geordi/12345678-2');
+		expect(await continueOn(worktree, repoPath)).toEqual({
+			branch: 'geordi/12345678-2',
+			baseRef: 'origin/' + run(upstream, 'branch', '--show-current'),
+			baseSha: run(upstream, 'rev-parse', 'HEAD')
+		});
 		// on the new branch, with the upstream's files and none of its own old ones
 		expect(run(worktree.path, 'branch', '--show-current')).toBe('geordi/12345678-2');
 		expect(run(worktree.path, 'rev-parse', 'HEAD')).toBe(run(upstream, 'rev-parse', 'HEAD'));
@@ -1076,7 +1080,7 @@ describe('Continue checkout', () => {
 		expect(run(worktree.path, 'check-ignore', '--', file)).toBe(file);
 		expect(await uncommittedFiles(worktree)).toEqual([]);
 
-		const branch = await continueOn(worktree, repoPath);
+		const { branch } = await continueOn(worktree, repoPath);
 		expect(branchOf(worktree)).toBe(branch);
 		expect(readFileSync(local, 'utf8')).toBe('from the target\n');
 		expect(run(worktree.path, 'show', ':' + file)).toBe('from the target');
@@ -1099,7 +1103,7 @@ it('carries uncommitted changes onto the new branch, or moves nothing where they
 	// work begun after the branch landed: an edit, and a new file
 	writeFileSync(join(worktree.path, 'shared.txt'), 'edited since\n');
 	writeFileSync(join(worktree.path, 'new.txt'), 'new\n');
-	const branch = await continueOn(worktree, repoPath);
+	const { branch } = await continueOn(worktree, repoPath);
 	expect(run(repoPath, 'branch', '--list', worktree.branch)).toBe('');
 	expect(branchOf(worktree)).toBe(branch);
 	expect(readFileSync(join(worktree.path, 'shared.txt'), 'utf8')).toBe('edited since\n');
@@ -1126,7 +1130,7 @@ it('abandons a continuation if a turn starts while the branch is being made', as
 		})
 	).rejects.toThrow('Its agent is still at work');
 	expect(branchOf(worktree)).toBe(worktree.branch);
-	expect(await continueOn(worktree, repoPath)).toBe(worktree.branch + '-2');
+	expect((await continueOn(worktree, repoPath)).branch).toBe(worktree.branch + '-2');
 });
 
 it('runs Git once for a burst of identical changes requests and reads again afterward', async () => {

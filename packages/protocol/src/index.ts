@@ -613,10 +613,10 @@ export type DaemonRequest =
 	| ({ kind: 'jobPort'; job: string; confirmation?: string } & WorktreeRef)
 	/**
 	 * Has the workspace carry on with new work (FDR-001): fetches, and moves its worktree to
-	 * a new branch off where work in the repository starts. Refused while it has uncommitted
-	 * changes. Answers with the new branch.
+	 * a new branch off where work in the repository starts. Carries compatible edits. Only the
+	 * owner agent may continue during its turn, after its pull request merged or closed.
 	 */
-	| ({ kind: 'continueWorktree' } & WorktreeRef)
+	| ({ kind: 'continueWorktree'; byAgent?: boolean } & WorktreeRef)
 	/**
 	 * Makes sure the workspace's worktree is there, without a turn to make it for: a
 	 * workspace started without anything to do yet, or one whose worktree was removed
@@ -710,7 +710,7 @@ export type DaemonResults = {
 	/** The branch the worktree was on, as with `changes`; `null` if it was not there or on none. */
 	removeWorktree: { branch: string | null };
 	prepareWorktree: { path: string; branch: string };
-	continueWorktree: { branch: string };
+	continueWorktree: { branch: string; baseRef: string; baseSha: string };
 	approveRun: null;
 	portReady: boolean;
 	jobPort: PortConflict | null;

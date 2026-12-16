@@ -214,9 +214,10 @@ export async function continueWorkspace(id: string, actor: string | null = null)
 	const workspace = workspaces().summary(id);
 	if (workspace.archivedAt) error(409, 'This workspace is archived');
 	if (!workspace.worktree) error(409, 'This workspace has no worktree yet');
-	// everyone in that directory is moved along: none of them may be in the middle of something
+	if (actor !== null && (actor !== id || workspace.worktreeId !== id))
+		error(409, 'Only the agent that owns this worktree can continue it');
 	const sharing = workspaces().sharing(id);
-	const busy = sharing.find((other) => other.status === 'running');
+	const busy = sharing.find((other) => other.id !== actor && other.status === 'running');
 	if (busy) error(409, `Stop the agent in “${busy.title}” first`);
 
 	// nobody in it is given anything to do until it is on its new branch, and told so
@@ -225,20 +226,21 @@ export async function continueWorkspace(id: string, actor: string | null = null)
 		'moving to a new branch'
 	);
 	try {
-		let branch;
+		let result;
 		try {
-			({ branch } = await hub().request(
-				{ kind: 'continueWorktree', ...workspaces().ref(id) },
+			result = await hub().request(
+				{ kind: 'continueWorktree', ...workspaces().ref(id), byAgent: actor !== null },
 				90_000
-			));
+			);
 		} catch (cause) {
 			error(422, cause instanceof Error ? cause.message : String(cause));
 		}
-		workspaces().continued(id, branch, actor);
+		workspaces().continued(id, result.branch, actor);
+		void standings().look(workspace.worktreeId, { fresh: true, announce: true });
+		return result;
 	} finally {
 		release();
 	}
-	void standings().look(workspace.worktreeId, { fresh: true, announce: true });
 }
 
 /**

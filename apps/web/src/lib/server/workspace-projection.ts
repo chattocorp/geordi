@@ -641,7 +641,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			for (const other of workspaces.values()) {
 				if (other.worktreeId !== workspace.worktreeId) continue;
 				other.base = null;
-				other.briefing = continuedBriefing(branch);
+				other.briefing = other.id === actor ? null : continuedBriefing(branch);
 			}
 			const owner = workspaces.get(workspace.worktreeId);
 			if (owner?.worktree) owner.worktree = { ...owner.worktree, branch };

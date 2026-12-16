@@ -238,6 +238,16 @@ async function locate(worktree: Worktree, repoPath: string) {
 	return { remote, ...parsed, branch, head };
 }
 
+// A branch change needs a direct answer, even when the sidebar can use a cached one.
+export async function pullForContinue(worktree: Worktree, repoPath: string) {
+	const source = await locate(worktree, repoPath);
+	const pull = source && (await findPull(source.provider, source.repo, source.branch));
+	if (!source || !pull || (pull.state !== 'merged' && pull.state !== 'closed'))
+		throw new Error('Continue requires a merged or closed pull request on the current branch');
+	if (headOf(worktree) !== source.head) throw new Error('The branch changed during Continue');
+	return summarise(pull);
+}
+
 type Cached = {
 	/** A change was made here (a merge, auto-merge, ready for review): read it again. */
 	invalidated?: boolean;

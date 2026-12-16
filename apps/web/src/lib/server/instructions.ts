@@ -72,9 +72,9 @@ export function instructionsFor(workspace: {
 
 /** A workspace has one branch and at most its pull request (FDR-024). */
 const ONE_BRANCH =
-	'Keep to this one branch: renaming it is fine, switching to another is not. Geordi shows one branch and its pull request per workspace.';
+	'Keep to this one branch: renaming it is fine, switching to another is not. Geordi shows one branch and its pull request per workspace. When asked to start new work here after the pull request merged or closed, call `continue_workspace` before editing. Wait for other agents in this worktree to finish first. Read the files afresh and use the returned baseRef and baseSha in place of the old environment values.';
 const STACKING =
-	'For a further pull request, such as the next in a stack, start a new workspace with `start_agent`, `worktree` set to `own` and `base` set to the branch it builds on, rather than switching branches here.';
+	'For a parallel or stacked pull request, start a new workspace with `start_agent`, `worktree` set to `own` and `base` set to the branch it builds on, rather than switching branches here.';
 const CROSS_REPOSITORY_PULL_REQUESTS =
 	'A pull request in another repository listed by `list_repositories` must be made from a Geordi subworkspace in that repository, from the start, so that the person can review it there.';
 const CROSS_REPOSITORY_DELEGATION =

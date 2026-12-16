@@ -2,6 +2,7 @@ import { error, json } from '@sveltejs/kit';
 import {
 	archiveWorkspace,
 	changeBase,
+	continueWorkspace,
 	hub,
 	jobs,
 	repos,
@@ -44,6 +45,7 @@ export const POST: RequestHandler = async ({ request }) => {
 			return { changes: known.changes, upstream: known.upstream };
 		},
 		harnesses: () => hub().harnesses(),
+		continueWorkspace: (id: string) => continueWorkspace(id, id),
 		setBase: (id: string, base: string | null) => changeBase(id, base, id),
 		presets: (repoId: string, base?: string) =>
 			hub()

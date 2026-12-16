@@ -9,6 +9,7 @@ import {
 	SETTING,
 	WORKTREE_MODES,
 	type Changes,
+	type DaemonResults,
 	type Harness,
 	type Preset,
 	type RepoConfig,
@@ -37,6 +38,8 @@ type Agents = ReturnType<typeof createWorkspaces>['agents'] & {
 	standing(worktreeId: string): Promise<{ changes: Changes; upstream: Upstream | null }>;
 	/** The models and effort levels on offer, per agent; `null` while no daemon is connected. */
 	harnesses(): Harness[] | null;
+	/** Moves the caller's own worktree onto a fresh branch. */
+	continueWorkspace(caller: string): Promise<DaemonResults['continueWorktree']>;
 	/** Measures the caller's work against another branch (`null`: the repository's main one). */
 	setBase(caller: string, base: string | null): Promise<void>;
 	/** The repository's agents (FDR-026) for a new workspace off `base`, as a daemon reads them. */
@@ -259,6 +262,12 @@ const tools = {
 		input: v.strictObject({ title: v.pipe(v.string(), v.minLength(1), v.maxLength(80)) }),
 		run: (agents: Agents, caller: string, input: { title: string }) =>
 			agents.name(caller, input.title)
+	},
+	continue_workspace: {
+		description:
+			'Start new work in your own workspace after its pull request merged or closed. Wait for other agents in this worktree to finish. Compatible local edits come along. Re-read files and use the returned baseRef and baseSha for comparisons, since the current session environment may still refer to the old branch.',
+		input: v.strictObject({}),
+		run: (agents: Agents, caller: string) => agents.continueWorkspace(caller)
 	},
 	set_base: {
 		description:
@@ -605,6 +614,7 @@ const content = (text: string, isError = false) => ({ content: [{ type: 'text', 
 
 /** What only an agent in a workspace can use: it is about that workspace. */
 const workspaceTools = new Set([
+	'continue_workspace',
 	'set_base',
 	'configuration_reference',
 	'check_configuration',
