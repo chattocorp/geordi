@@ -3,6 +3,7 @@ import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { TableKit } from '@tiptap/extension-table';
 import { Placeholder } from '@tiptap/extensions';
 import { Markdown } from '@tiptap/markdown';
+import { type Selection, TextSelection, type Transaction } from '@tiptap/pm/state';
 import { StarterKit } from '@tiptap/starter-kit';
 
 const markdownShortcuts = Extension.create({
@@ -97,11 +98,34 @@ export function createMarkdownEditor(parent: HTMLElement, options: MarkdownEdito
 		set(value: string) {
 			if (value === source) return;
 			source = value;
-			editor.commands.setContent(value, { contentType: 'markdown', emitUpdate: false });
+			editor
+				.chain()
+				.setContent(value, { contentType: 'markdown', emitUpdate: false })
+				.command(({ tr }) => {
+					restoreSelection(tr, editor.state.selection);
+					return true;
+				})
+				.run();
 		},
 		setReadonly(readonly: boolean) {
 			editor.setEditable(!readonly, false);
 		},
 		destroy: () => editor.destroy()
 	};
+}
+
+// setContent replaces the whole document. Keep positions in the unchanged prefix
+// and suffix relative to their respective ends. Inside the edit, clamp to its end.
+function restoreSelection(tr: Transaction, selection: Selection) {
+	if (!(selection instanceof TextSelection)) return;
+	const before = tr.before.content;
+	const after = tr.doc.content;
+	const start = before.findDiffStart(after);
+	const end = before.findDiffEnd(after);
+	function resolve(pos: number) {
+		if (start === null || !end || pos <= start) return tr.doc.resolve(pos);
+		if (pos >= end.a) return tr.doc.resolve(pos + end.b - end.a);
+		return tr.doc.resolve(Math.min(pos, end.b));
+	}
+	tr.setSelection(TextSelection.between(resolve(selection.anchor), resolve(selection.head)));
 }

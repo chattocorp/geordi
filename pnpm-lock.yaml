@@ -250,6 +250,9 @@ importers:
       '@tiptap/markdown':
         specifier: 3.35.2
         version: 3.35.2(@tiptap/core@3.35.2(@tiptap/pm@3.35.2))(@tiptap/pm@3.35.2)
+      '@tiptap/pm':
+        specifier: 3.35.2
+        version: 3.35.2
       '@tiptap/starter-kit':
         specifier: 3.35.2
         version: 3.35.2

@@ -60,3 +60,32 @@ test('pastes Markdown at the caret and imports tables', async () => {
 	paste('| A | B |\n| --- | --- |\n| 1 | 2 |');
 	expect(parent.querySelector('td')?.textContent).toBe('1');
 });
+
+test('keeps typing at the caret when an agent appends notes', async () => {
+	const { parent, editor, onchange } = mount('One two');
+	await userEvent.click(parent.querySelector('p')!);
+	await userEvent.keyboard('{End}{ArrowLeft>4}');
+	await expect.poll(() => document.getSelection()?.anchorOffset).toBe(3);
+	editor.set('One two\n\nAgent notes');
+	expect(onchange).not.toHaveBeenCalled();
+	await userEvent.keyboard('!');
+	expect(parent.querySelector('p')?.textContent).toBe('One! two');
+});
+
+test('keeps a selection when an agent inserts a heading above it', async () => {
+	const { parent, editor } = mount('One two');
+	await userEvent.click(parent.querySelector('p')!);
+	await userEvent.keyboard('{End}{Shift>}{ArrowLeft>3}{/Shift}');
+	editor.set('## Plan\n\nOne two');
+	await userEvent.keyboard('three');
+	expect(parent.querySelector('p')?.textContent).toBe('One three');
+});
+
+test('keeps a valid caret when the edited paragraph disappears', async () => {
+	const { parent, editor, onchange } = mount('Start\n\nRemoved paragraph');
+	await userEvent.click(parent.querySelector('p:last-child')!);
+	editor.set('Start');
+	expect(onchange).not.toHaveBeenCalled();
+	await userEvent.keyboard('!');
+	expect(parent.textContent).toBe('Start!');
+});
