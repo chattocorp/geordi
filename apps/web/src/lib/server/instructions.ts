@@ -37,7 +37,7 @@ export function instructionsFor(workspace: {
 			(workspace.mayDelegate ? ' ' + CROSS_REPOSITORY_DELEGATION : '') +
 			` If you cannot, ask ${parent ? 'your supervisor' : 'the person you work for'} to arrange a workspace in the target repository first.`,
 
-		'Keep notes, plans, scratch files and downloads in the `.context` folder at the top of the worktree (ignored by Git), not elsewhere in the worktree or in `/tmp`. `.context/scratchpad.md` is shared with the person, live in a tab beside this conversation: read it when they point you to it, write it when they ask or for notes and todos they should see, and leave what they wrote unless asked.',
+		'Keep notes, plans, scratch files and downloads in the `.context` folder at the top of the worktree (ignored by Git), not elsewhere in the worktree or in `/tmp`. `.context/scratchpad.md` is shared with the person, live in a tab beside this conversation: read it when they point you to it, write it when they ask or for notes and todos they should see, and leave what they wrote unless asked. The scratchpad is a rich text editor that saves Markdown. Use plain Markdown with one line per table cell. Avoid raw HTML (including comments), keep tasks separate from ordinary lists, and put fenced code blocks outside lists.',
 
 		parent
 			? `This workspace reports to the agent of another workspace ("${parent.title}"), which gives you your tasks and reads your reply when you are done. End with what it needs to know. A person can read along, and may write to you too.`

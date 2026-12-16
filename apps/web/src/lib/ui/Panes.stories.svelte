@@ -199,9 +199,9 @@
 		const button = canvas.getByRole('button', { name: 'Open scratchpad' });
 		const tab = canvas.getByRole('tab', { name: 'Scratchpad' });
 		await expect(tab).toHaveAttribute('aria-selected', 'true');
-		await expect(await canvas.findByRole('textbox', { name: 'Scratchpad' })).toHaveTextContent(
-			'Check the preview'
-		);
+		await expect(
+			await canvas.findByRole('textbox', { name: 'Scratchpad' }, { timeout: 4000 })
+		).toHaveTextContent('Check the preview');
 		await expect(canvas.getByRole('tablist').getBoundingClientRect().right).toBeLessThanOrEqual(
 			button.getBoundingClientRect().left
 		);

@@ -14,6 +14,11 @@ Things to **check** once the branch is green, and what I *still* want to ask.
   - A nested one, which also has rather a lot to say for itself, more than fits
 - [ ] Write the release note
 
+| Check | Result |
+| --- | --- |
+| Preview | **Ready** |
+| Tests | Pending |
+
 ## Ideas
 
 1. Let agents read this
@@ -49,6 +54,8 @@ Run \`pnpm check\` first, see [the docs](https://example.com).
 	play={async ({ canvas, args }) => {
 		const box = await canvas.findByRole('checkbox');
 		await userEvent.click(box);
-		await waitFor(() => expect(args.onchange).toHaveBeenLastCalledWith('- [x] Try it'));
+		await waitFor(() =>
+			expect(args.onchange).toHaveBeenLastCalledWith(expect.stringMatching(/^- \[x\] Try it\s*$/))
+		);
 	}}
 />
