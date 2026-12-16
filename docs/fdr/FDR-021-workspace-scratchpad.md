@@ -2,7 +2,7 @@
 
 **Status:** Active
 
-**Last reviewed:** 2026-12-10
+**Last reviewed:** 2026-12-16
 
 ## Overview
 
@@ -12,7 +12,7 @@ Every workspace has a scratchpad: a page of Markdown beside the conversation, fo
 
 - New workspaces show Changes first. When a scratchpad file appears, the Scratchpad tab opens beside the conversation.
 - You can close the Scratchpad tab or drag it to another pane. An open tab stays in its pane when you return to the workspace. If you close it, it stays closed until you open it with the notepad button or the command palette. Those actions select the tab in its current pane if it is already open.
-- It is a Markdown editor. The text shows as it is typed, styled by what it means: headings and bold in a heavier weight, the marks Markdown is written with (`#`, `-`, `*`, backticks) faint, code in the code typeface, links in the accent's ink. Sizes do not change.
+- Edit formatted text directly. Markdown shortcuts turn text into headings, lists and code as you type. You can paste Markdown and edit tables in place. Tab moves between cells and adds a row at the end. Enter breaks a line inside a cell.
 - A list item that is longer than a line wraps beside its mark, not back under it, at every depth.
 - Enter carries a list on, and Backspace takes its mark away again. A task's `[ ]` shows as a checkbox, and a click ticks it.
 - What is typed is written to the file shortly after the last key, when the editor is left, and when the page is. The file is made with the first thing written.
@@ -21,7 +21,7 @@ Every workspace has a scratchpad: a page of Markdown beside the conversation, fo
 
 ## Design decisions
 
-1. **Markdown source, styled.** The editor (CodeMirror 6) shows the text itself, not a rendering of it. What is stored is exactly what was written, which keeps the way open for agents to read and write it. The cost is that marks stay visible.
+1. **One rich text editor.** You can read and edit the same formatted document, including tables, in a narrow pane. The agent still works with Markdown. Saving can change spacing and list markers, flatten HTML and discard comments. Agents are asked to use simple Markdown, keep tasks and ordinary lists separate and put code blocks outside lists.
 2. **A file, not events.** The scratchpad is `.context/scratchpad.md` in the worktree, read and written by the daemon, and never in the event log. An agent changes it with the tools it has for any file, and nothing has to be built for that. The forge learns of changes from the daemon's watch on the worktree (ADR-003) and sends the text with the workspace's view. The cost: the notes are gone once the workspace is archived, and there is no history of them.
 3. **The last write wins.** What was written to the file elsewhere shows in an open scratchpad, but never over what is being typed there and is not written yet; that is then written over the other's change. The editor also leaves out its own older texts when they come back from the file late.
 4. **Hierarchy without size.** Headings are heavier, not bigger: the design system's four sizes hold here too (ADR-005).

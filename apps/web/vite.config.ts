@@ -62,12 +62,12 @@ export default defineConfig({
 				// Prebundle lazy imports so a cold cache cannot reload stories during a test.
 				optimizeDeps: {
 					include: [
-						'@codemirror/commands',
-						'@codemirror/lang-markdown',
-						'@codemirror/language',
-						'@codemirror/state',
-						'@codemirror/view',
-						'@lezer/highlight',
+						'@tiptap/core',
+						'@tiptap/extension-list',
+						'@tiptap/extension-table',
+						'@tiptap/extensions',
+						'@tiptap/markdown',
+						'@tiptap/starter-kit',
 						'@pierre/diffs',
 						'@xterm/xterm',
 						'@xterm/addon-fit',

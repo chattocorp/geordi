@@ -809,6 +809,61 @@
 	}
 }
 
+/* Compact spacing for editable notes in the workspace pane. */
+.tiptap.prose {
+	p.is-editor-empty:first-child::before {
+		@apply pointer-events-none float-left h-0 text-faint;
+		content: attr(data-placeholder);
+	}
+	:is(p, ul, ol, blockquote, pre, table) {
+		@apply my-2;
+	}
+	:is(h1, h2, h3, h4, h5, h6) {
+		@apply mt-5 mb-2 text-base font-semibold;
+	}
+	> :first-child {
+		@apply mt-0;
+	}
+	:is(ul, ol) {
+		@apply pl-5;
+	}
+	li {
+		@apply my-0.5 pl-0;
+	}
+	li p,
+	li ul,
+	li ol {
+		@apply my-0;
+	}
+	ul[data-type='taskList'] {
+		@apply list-none pl-0;
+	}
+	ul[data-type='taskList'] > li {
+		@apply flex items-start gap-2;
+	}
+	li > div {
+		@apply min-w-0 flex-1;
+	}
+	li > label input {
+		@apply cursor-pointer accent-accent;
+	}
+	li[data-checked='true'] > div > p {
+		@apply text-muted line-through;
+	}
+	:is(th, td) {
+		@apply border border-line px-2 py-1 align-top text-sm wrap-anywhere;
+	}
+	th {
+		@apply bg-sunken font-semibold;
+	}
+	:is(th, td) p {
+		@apply m-0;
+	}
+	.selectedCell {
+		@apply bg-hover;
+	}
+}
+
 /*
  * Markdown in agent output: typography plugin, coloured by our tokens (works in both modes)
  * and held to our type scale: headings differ by weight, not size.
