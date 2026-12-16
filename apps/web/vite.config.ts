@@ -67,6 +67,7 @@ export default defineConfig({
 						'@tiptap/extension-table',
 						'@tiptap/extensions',
 						'@tiptap/markdown',
+						'@tiptap/pm/state',
 						'@tiptap/starter-kit',
 						'@pierre/diffs',
 						'@xterm/xterm',

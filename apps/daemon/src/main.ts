@@ -575,6 +575,17 @@ async function stopSessions(path: string) {
 }
 
 async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
+	if (request.kind === 'closeAgentSession') {
+		const { workspaceId } = request;
+		const session = sessions.get(workspaceId);
+		if (beginning.has(workspaceId) || session?.working() || session?.live().background?.length)
+			return false;
+		if (session) {
+			session.close();
+			await session.done;
+		}
+		return !sessions.has(workspaceId) && !beginning.has(workspaceId);
+	}
 	if (request.kind === 'validateAgentExecutables')
 		return { problem: agentExecutableProblem(request.executables) };
 	if (request.kind === 'turnFile')

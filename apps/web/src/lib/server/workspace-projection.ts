@@ -107,7 +107,7 @@ export type WorkspacesEvent =
 	| {
 			type: 'workspace.configured';
 			stream: WorkspaceStream;
-			data: { id: string; settings: AgentSettings };
+			data: { id: string; settings: AgentSettings; agent?: Agent };
 	  }
 	/**
 	 * The workspace carries on with new work: its worktree moved to a new branch, off where
@@ -306,7 +306,14 @@ export type TranscriptItem =
 	 * A turn ends here (`at`): when it began, where that is known, and what it used, where
 	 * its agent said.
 	 */
-	| { kind: 'turn'; diff?: TurnDiff; startedAt?: string; usage?: TurnUsage; at: string }
+	| {
+			kind: 'turn';
+			agent?: Agent;
+			diff?: TurnDiff;
+			startedAt?: string;
+			usage?: TurnUsage;
+			at: string;
+	  }
 	/**
 	 * Something the agent asked the person, which it waits to hear about. `answers` once it
 	 * was answered; no longer `open` once it was, or the turn ended without.
@@ -355,7 +362,12 @@ function updateAsking(workspace: Workspace) {
 	);
 }
 
-export type PendingMessage = { deliveryId: string; text: string; images: string[] };
+export type PendingMessage = {
+	historyEnd?: number;
+	deliveryId: string;
+	text: string;
+	images: string[];
+};
 
 export type Status = 'running' | 'idle';
 
@@ -414,6 +426,8 @@ export type Workspace = {
 	worktree: { path: string; branch: string } | null;
 	/** The agent CLI's session ID, for resuming the conversation. */
 	resumeId: string | null;
+	/** The next provider needs the conversation until it has a session of its own. */
+	needsHistory?: boolean;
 	/** Messages waiting for the agent to finish its turn, in the order they will be sent. */
 	queue: string[];
 	attachments: { queue: string[][] };
@@ -489,7 +503,10 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 	// All images ever attached, including messages withdrawn or still queued at archive.
 	const attachedImages = new Map<string, Set<string>>();
 	// Sender attribution on a later replay must reflect who existed at the time.
-	const born = new Map<string, { seq: number; parentId?: string; purgedTitle?: string }>();
+	const born = new Map<
+		string,
+		{ seq: number; parentId?: string; agent?: Agent; purgedTitle?: string }
+	>();
 	// Where people moved workspaces (FDR-016), for whose child a sender was at the time.
 	const parents = new Map<string, { seq: number; parentId: string | null }[]>();
 	function parentAt(id: string, seq: number) {
@@ -505,7 +522,12 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			const history = senderTurns.get(workspace.id) ?? [];
 			const previous = history.at(-1)?.details;
 			const { model, effort } = workspace.settings;
-			if (!previous || previous.model !== model || previous.effort !== effort) {
+			if (
+				!previous ||
+				previous.agent !== workspace.agent ||
+				previous.model !== model ||
+				previous.effort !== effort
+			) {
 				history.push({ seq, details: { agent: workspace.agent, model, effort } });
 				senderTurns.set(workspace.id, history);
 			}
@@ -633,6 +655,13 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			return;
 		}
 		if (event.type === 'workspace.configured') {
+			if (event.data.agent && event.data.agent !== workspace.agent) {
+				workspace.agent = event.data.agent;
+				workspace.resumeId = null;
+				workspace.needsHistory = true;
+				workspace.usage = null;
+				workspace.suggestion = null;
+			}
 			workspace.settings = event.data.settings;
 			return;
 		}
@@ -758,6 +787,8 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			if (event.data.deliveryId)
 				(workspace.pendingMessages ??= []).push({
 					deliveryId: event.data.deliveryId,
+					...(workspace.needsHistory &&
+						workspace.status === 'idle' && { historyEnd: transcript.length }),
 					text: workspace.branchToAnnounce
 						? continuedBriefing(workspace.branchToAnnounce, workspace.named) +
 							'\n\n' +
@@ -819,6 +850,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			}
 			case 'resume':
 				workspace.resumeId = output.id;
+				delete workspace.needsHistory;
 				break;
 			case 'text':
 				append({ kind: 'text', text: output.text, at });
@@ -919,6 +951,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				} else workspace.lastTurn = 'completed';
 				append({
 					kind: 'turn',
+					agent: workspace.agent,
 					...(workspace.turnStartedAt && { startedAt: workspace.turnStartedAt }),
 					...(output.usage && { usage: output.usage }),
 					...(output.diff && { diff: output.diff }),
@@ -990,7 +1023,11 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 					continue;
 				}
 				if (current.type === 'workspace.created') {
-					born.set(current.data.id, { seq: event.seq, parentId: current.data.parentId });
+					born.set(current.data.id, {
+						seq: event.seq,
+						parentId: current.data.parentId,
+						agent: current.data.agent
+					});
 					if (event.type === 'session.created') sessionStreams.set(current.data.id, event.stream);
 				}
 				if (
@@ -1017,7 +1054,10 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 	function transcriptOf(workspace: Workspace, before = Infinity): TranscriptItem[] {
 		if (!workspace.archivedAt) return workspace.transcript;
 		const { id, repoId, agent, title } = workspace;
-		const restored = initialWorkspace({ id, repoId, agent, title }, workspace.createdAt);
+		const restored = initialWorkspace(
+			{ id, repoId, agent: born.get(id)?.agent ?? agent, title },
+			workspace.createdAt
+		);
 		const copy = new Map([[id, restored]]);
 		const steering = new Map<string, string | null>();
 		const createdAtSeq = born.get(id)!.seq;

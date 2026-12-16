@@ -1,5 +1,5 @@
 import { addUsage } from './tokens.ts';
-import type { TurnDiff, TurnUsage } from '@geordi/protocol';
+import type { Agent, TurnDiff, TurnUsage } from '@geordi/protocol';
 import type { SubagentItem, TranscriptItem } from '#lib/server/workspaces.ts';
 
 import { isBrowserCompletion } from './agent-directives.ts';
@@ -32,6 +32,7 @@ export type Block =
 	 */
 	| {
 			kind: 'agent';
+			provider?: Agent;
 			parts: Part[];
 			changes?: TurnChanges;
 			usage?: TurnUsage;
@@ -117,6 +118,7 @@ export function toBlocks(transcript: TranscriptItem[] | SubagentItem['items']): 
 			if (item.diff && (agent?.kind !== 'agent' || agent.changes))
 				blocks.push((agent = { kind: 'agent', parts: [] }));
 			if (agent?.kind !== 'agent') continue;
+			if (item.agent) agent.provider = item.agent;
 			agent.endedAt = item.at;
 			if (item.diff) agent.changes = { number: turnNumber, diff: item.diff };
 			if (item.usage) agent.usage = addUsage(agent.usage, item.usage);

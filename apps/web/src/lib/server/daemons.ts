@@ -276,6 +276,10 @@ export function createHub(port: number, token: string, handlers: Handlers) {
 			return send({ type: 'agent.stopTask', workspaceId, stopId });
 		},
 		background: (id: string) => background.get(id) ?? [],
+		clearProvider(id: string) {
+			if (sessionModels.delete(id)) for (const listener of sessionListeners) listener(id);
+			if (commands.delete(id)) for (const listener of commandListeners) listener(id);
+		},
 		sessionModel: (id: string) => sessionModels.get(id),
 		/** Calls `listener` when session data in the workspace view changes. */
 		followSession(listener: (workspaceId: string) => void) {

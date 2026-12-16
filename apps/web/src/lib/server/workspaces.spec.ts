@@ -249,6 +249,7 @@ describe('workspaces', () => {
 		expect(transcript[2]).toMatchObject({ kind: 'turn', usage, startedAt: transcript[0].at });
 		expect(transcript[7]).toEqual({
 			kind: 'turn',
+			agent: 'claude',
 			startedAt: transcript[6].at,
 			at: expect.any(String)
 		});
@@ -444,6 +445,32 @@ describe('workspaces', () => {
 		expect(replayed.preferences.get()).toEqual({ identifyClaude: true });
 		replayed.preferences.set({ identifyClaude: false });
 		expect(replayed.preferences.get()).toEqual({ identifyClaude: false });
+	});
+
+	it('starts a new provider with recent history once, even across a forge restart', () => {
+		const { workspaces, sent, create, store, repos, dispatch } = setup();
+		const id = create('Fix the bug');
+		acknowledgePrompt(workspaces, sent.at(-1));
+		workspaces.record(id, { kind: 'resume', id: 'claude-session' });
+		workspaces.configure(id, { permissionMode: 'auto', effort: 'high' });
+		expect(() => workspaces.configure(id, {}, null, 'codex')).toThrow();
+		workspaces.record(id, { kind: 'text', text: 'Fixed the parser.' });
+		workspaces.record(id, { kind: 'turn.completed' });
+		workspaces.configure(id, { model: 'gpt' }, null, 'codex');
+		const restarted = createWorkspaces(store, repos, dispatch);
+		restarted.send(id, 'Test it');
+		expect(sent.at(-1)).toMatchObject({
+			agent: 'codex',
+			resumeId: null,
+			settings: { model: 'gpt', permissionMode: 'auto' },
+			prompt: expect.stringMatching(/Fix the bug.*Fixed the parser.*Test it$/s)
+		});
+		expect(restarted.get(id).transcript.at(-1)).toMatchObject({ kind: 'user', text: 'Test it' });
+		acknowledgePrompt(restarted, sent.at(-1));
+		restarted.record(id, { kind: 'resume', id: 'codex-session' });
+		restarted.record(id, { kind: 'turn.completed' });
+		restarted.send(id, 'Continue');
+		expect(sent.at(-1)).toMatchObject({ resumeId: 'codex-session', prompt: 'Continue' });
 	});
 
 	it('runs the next turn with the model and effort chosen since', () => {

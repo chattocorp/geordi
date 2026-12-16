@@ -1,3 +1,4 @@
+import { agentName } from '@geordi/ui/agents';
 import { conversationMarkdown } from '@geordi/ui/pills';
 import { isBrowserCompletion } from './agent-directives.ts';
 import { childReport } from './transcript.ts';
@@ -58,7 +59,7 @@ export function copyText({
 				reply = '';
 				break;
 			case 'turn':
-				add(speaker, reply);
+				add(item.agent ? agentName[item.agent] : speaker, reply);
 				reply = '';
 				break;
 			case 'message':

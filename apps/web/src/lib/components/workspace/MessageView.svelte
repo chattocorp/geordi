@@ -580,7 +580,7 @@
 							{@const ending = live
 								? undefined
 								: { reply: block, latest: row.index === latestReply }}
-							<AgentMessage {agent}>
+							<AgentMessage agent={block.provider ?? agent}>
 								{#each block.parts as part, j (j)}
 									{@render agentPart(
 										part,
