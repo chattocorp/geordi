@@ -10,6 +10,9 @@
 
 	const { Story } = defineMeta({ title: 'UI/Composer', component: Composer });
 
+	const passage = (count: number) =>
+		Array.from({ length: count }, (_, i) => `Line ${i + 1}`).join('\n');
+
 	const slowFiles = fn(async (query: string) => [{ path: query + '.ts', indices: [0] }]);
 
 	let prompt = $state('');
@@ -619,9 +622,9 @@
 		await canvas.findByRole('button', { name: 'app.ts' });
 		await canvas.findByRole('button', { name: 'lib' });
 		await userEvent.keyboard(' with ');
-		const lines = 'one\ntwo\nthree\nfour\nfive';
+		const lines = passage(20);
 		paste(lines);
-		const pill = await canvas.findByRole('button', { name: 'Pasted 5 lines' });
+		const pill = await canvas.findByRole('button', { name: 'Pasted 20 lines' });
 		await expect(field).toHaveValue('Use /review src/app.ts\nsrc/lib with ' + lines);
 		await userEvent.click(pill);
 		const preview = await canvas.findByRole('textbox', { name: 'Pasted text' });
@@ -685,6 +688,9 @@
 		await canvas.findByRole('button', { name: 'notes.md' });
 		paste('README.md\nmissing.txt');
 		await userEvent.keyboard(' ');
+		paste(passage(19));
+		await expect(editor).toHaveTextContent('Line 19');
+		await userEvent.keyboard(' ');
 		editor.dispatchEvent(
 			new KeyboardEvent('keydown', {
 				code: 'KeyV',
@@ -694,10 +700,10 @@
 				bubbles: true
 			})
 		);
-		paste('one\ntwo\nthree\nfour\nfive');
-		await expect(editor).toHaveTextContent('five');
+		paste(passage(20));
+		await expect(editor).toHaveTextContent('Line 20');
 		await expect(editor).toHaveTextContent('missing.txt');
-		await expect(canvas.queryByRole('button', { name: 'Pasted 5 lines' })).toBeNull();
+		await expect(canvas.queryByRole('button', { name: 'Pasted 20 lines' })).toBeNull();
 	}}
 >
 	<div class="mx-auto max-w-2xl">

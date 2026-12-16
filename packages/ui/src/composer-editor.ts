@@ -179,7 +179,7 @@ export function composerEditor(parent: HTMLElement, options: Options) {
 		const paths = options.paths && pathLines(text);
 		const from = view.state.selection.main.from;
 		const fallback: Pill[] =
-			text.split('\n').length >= 5 ? [{ kind: 'text', from: 0, to: text.length }] : [];
+			text.split('\n').length >= 20 ? [{ kind: 'text', from: 0, to: text.length }] : [];
 		insert(text, fallback);
 		if (paths && options.paths) void resolvePaths(paths, options.paths, text, from);
 		return true;
