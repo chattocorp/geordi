@@ -376,9 +376,11 @@ export type Workspace = {
 	repoId: string;
 	worktreeParent?: string;
 	title: string;
-	/** Whether someone gave it its title on purpose (its agent, or the agent that started it). */
+	/** Whether someone chose a name for the current pull request. */
 	named: boolean;
 	manuallyNamed?: boolean;
+	/** Session titles can replace the initial prompt only once. */
+	sessionTitleUsed?: boolean;
 	agent: Agent;
 	/** The agent settings for its next turn. */
 	settings: AgentSettings;
@@ -415,11 +417,8 @@ export type Workspace = {
 	/** Messages waiting for the agent to finish its turn, in the order they will be sent. */
 	queue: string[];
 	attachments: { queue: string[][] };
-	/**
-	 * Something the agent has to be told before anything else, with its next message: what
-	 * happened to its workspace since it last looked.
-	 */
-	briefing: string | null;
+	/** The new branch to brief the agent about with its next message. */
+	branchToAnnounce: string | null;
 	/** Who sent the messages that wait, in step with `queue`: workspace IDs, `null` for people. */
 	sentBy: { queue: (string | null)[]; details: (SenderDetails | null)[] };
 	/** Children that have sent this workspace a message, including queued messages. */
@@ -460,7 +459,7 @@ function initialWorkspace(
 		queue: [],
 		attachments: { queue: [] },
 		sentBy: { queue: [], details: [] },
-		briefing: null,
+		branchToAnnounce: null,
 		archivedAt: null,
 		snoozedUntil: null,
 		locked: false,
@@ -471,8 +470,8 @@ function initialWorkspace(
 }
 
 /** What an agent is told, with its next message, after its workspace was continued. */
-const continuedBriefing = (branch: string) =>
-	`(A note from Geordi, not from the person: since your last turn, this workspace was continued. Its working directory is now on a new branch, \`${branch}\`, which starts from the latest state of the repository's main branch. What you did before is not on it unless it was merged; your earlier branch still exists. Look at the files as they are now before you rely on what you remember of them.)`;
+const continuedBriefing = (branch: string, named: boolean) =>
+	`(A note from Geordi, not from the person: since your last turn, this workspace was continued. Its working directory is now on a new branch, \`${branch}\`, which starts from the latest state of the repository's main branch. What you did before is not on it unless it was merged; your earlier branch still exists. Look at the files as they are now before you rely on what you remember of them.${named ? '' : ' Use name_workspace once to name the new work.'})`;
 
 /**
  * The workspaces projection. Mutates in place (O(1) per event during replay); whoever hands
@@ -628,6 +627,8 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			workspace.title = event.data.title;
 			// a title someone chose, as opposed to one its agent's session goes by
 			if (actor) workspace.named = true;
+			// A prompt title for an empty workspace arrives before its first message.
+			else if (transcript.length) workspace.sessionTitleUsed = true;
 			if (actor === 'person') workspace.manuallyNamed = true;
 			return;
 		}
@@ -641,7 +642,10 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			for (const other of workspaces.values()) {
 				if (other.worktreeId !== workspace.worktreeId) continue;
 				other.base = null;
-				other.briefing = other.id === actor ? null : continuedBriefing(branch);
+				// Keep the old title until the agent names the new work.
+				other.named = !!other.manuallyNamed;
+				other.sessionTitleUsed = true;
+				other.branchToAnnounce = other.id === actor ? null : branch;
 			}
 			const owner = workspaces.get(workspace.worktreeId);
 			if (owner?.worktree) owner.worktree = { ...owner.worktree, branch };
@@ -754,8 +758,10 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			if (event.data.deliveryId)
 				(workspace.pendingMessages ??= []).push({
 					deliveryId: event.data.deliveryId,
-					text: workspace.briefing
-						? workspace.briefing + '\n\n' + event.data.text
+					text: workspace.branchToAnnounce
+						? continuedBriefing(workspace.branchToAnnounce, workspace.named) +
+							'\n\n' +
+							event.data.text
 						: event.data.text,
 					images: event.data.images ?? []
 				});
@@ -775,7 +781,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				steering.delete(workspace.id);
 			}
 			beginTurn(workspace, at, seq, restoring);
-			workspace.briefing = null; // it went out with this message
+			workspace.branchToAnnounce = null; // it went out with this message
 			// an agent's word is marked as such; a person's is the rule
 			const from = byAgent(sender) ? sender : undefined;
 			const senderDetails = event.data.queued ? queuedDetails : detailsAt(sender, seq);

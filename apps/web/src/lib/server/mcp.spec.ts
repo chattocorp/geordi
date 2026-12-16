@@ -247,17 +247,21 @@ describe('setting the base', () => {
 });
 
 describe('naming workspaces', () => {
-	it('lets an agent name its own workspace, a few times at most', async () => {
+	it('rejects an empty cleaned title without using the naming opportunity', async () => {
+		const { call } = setup();
+		expect((await call('name_workspace', { title: ' "..." ' })).error).toMatch(/workspace name/);
+		expect(await call('name_workspace', { title: 'FF-185' })).toEqual({ title: 'FF-185' });
+	});
+
+	it('lets an agent name its own workspace, once per pull request', async () => {
 		const { workspaces, caller, call } = setup();
 		expect(await call('name_workspace', { title: '  "Speed up the test suite."  ' })).toEqual({
 			title: 'Speed up the test suite'
 		});
 		expect(workspaces.get(caller)).toMatchObject({ title: 'Speed up the test suite', named: true });
 
-		await call('name_workspace', { title: 'Second thoughts' });
-		await call('name_workspace', { title: 'Third time lucky' });
-		expect((await call('name_workspace', { title: 'And again' })).error).toMatch(/keeps its name/);
-		expect(workspaces.get(caller).title).toBe('Third time lucky');
+		expect((await call('name_workspace', { title: 'Second thoughts' })).error).toMatch(/already/);
+		expect(workspaces.get(caller).title).toBe('Speed up the test suite');
 	});
 
 	it('lets an agent name the agents it starts', async () => {
@@ -268,6 +272,11 @@ describe('naming workspaces', () => {
 			title: 'Find slow fixtures'
 		});
 		expect(workspaces.get(named.id)).toMatchObject({ title: 'Find slow fixtures', named: true });
+		expect(() => workspaces.agents.name(named.id, 'Another name')).toThrow();
+		workspaces.continued(named.id, 'next', named.id);
+		expect(workspaces.agents.name(named.id, 'Speed up fixtures')).toEqual({
+			title: 'Speed up fixtures'
+		});
 
 		// without one, it is named after its task, until someone knows better
 		const unnamed = await call('start_agent', { prompt: 'Review the changes' });
@@ -497,6 +506,9 @@ describe('the agent API as an MCP server', () => {
 		const { tools } = (await rpc('tools/list')).result as {
 			tools: { name: string; inputSchema: Record<string, unknown> }[];
 		};
+		expect(tools.find((tool) => tool.name === 'continue_workspace')).toMatchObject({
+			description: expect.stringContaining('name_workspace')
+		});
 		expect(tools.map((tool) => tool.name)).toEqual([
 			'start_agent',
 			'list_presets',
