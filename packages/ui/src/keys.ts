@@ -164,11 +164,11 @@ export const shortcutGroups = () =>
 		([, shortcut]) => shortcut.group
 	);
 
-/** Textarea keydown handler: Enter submits the form, Shift+Enter inserts a newline. */
-export function submitOnEnter(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) {
+/** Composer keydown handler: Enter submits the form, Shift+Enter inserts a newline. */
+export function submitOnEnter(event: KeyboardEvent) {
 	if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
 	event.preventDefault();
-	event.currentTarget.form?.requestSubmit();
+	(event.target as Element).closest('form')?.requestSubmit();
 }
 
 /** The model, effort and branch shortcuts, for the composer in use: with several on screen, the one typed in. */

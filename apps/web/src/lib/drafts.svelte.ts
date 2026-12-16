@@ -1,17 +1,18 @@
+import type { Pill } from '@geordi/ui/pills';
 import { untrack } from 'svelte';
 
 /** A field of a remote form, as far as a draft needs it. */
 type Field = { value(): unknown; set(value: string): void };
 
 /** What is written and attached, and not sent yet. Images are uploaded ones, by ID. */
-type Saved = { text: string; images: string[] };
+type Saved = { pills?: Pill[]; text: string; images: string[] };
 
 const prefix = 'geordi:draft:';
 
 function read(key: string): Saved {
 	try {
 		const saved = JSON.parse(sessionStorage.getItem(prefix + key) ?? 'null');
-		return { text: saved?.text ?? '', images: saved?.images ?? [] };
+		return { pills: saved?.pills, text: saved?.text ?? '', images: saved?.images ?? [] };
 	} catch {
 		return { text: '', images: [] };
 	}
@@ -36,6 +37,7 @@ function write(key: string, saved: Saved) {
  * Call during component setup.
  */
 export function draft(key: () => string, field: () => Field, initial = () => '') {
+	let pills = $state.raw<Pill[]>([]);
 	let images = $state.raw<string[]>([]);
 
 	// what was left here last time comes back; text unless the field holds something already
@@ -47,15 +49,22 @@ export function draft(key: () => string, field: () => Field, initial = () => '')
 			const text = saved.text || initial();
 			if (text && !f.value()) f.set(text);
 			images = saved.images;
+			pills = saved.pills ?? [];
 		});
 	});
 
 	$effect(() => {
 		const text = field().value();
-		write(key(), { text: typeof text === 'string' ? text : '', images });
+		write(key(), { pills, text: typeof text === 'string' ? text : '', images });
 	});
 
 	return {
+		get pills() {
+			return pills;
+		},
+		set pills(next: Pill[]) {
+			pills = next;
+		},
 		get images() {
 			return images;
 		},

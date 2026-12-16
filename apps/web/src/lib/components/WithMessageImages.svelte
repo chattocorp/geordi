@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Pill } from '@geordi/ui/pills';
 	import { resolve } from '$app/paths';
 	import type { Snippet } from 'svelte';
 	import type { HTMLFormAttributes, HTMLInputAttributes } from 'svelte/elements';
@@ -75,28 +76,36 @@
 			window as { geordiDesktop?: { pathOf?: (file: File) => string | null } }
 		).geordiDesktop?.pathOf?.(file) ?? null;
 
-	/** Types the paths of dropped files into the text, where its cursor is. */
-	function insertPaths(paths: string[]) {
-		if (!text || !paths.length) return;
-		const { selectionStart: start, selectionEnd: end, value } = text;
-		const before = start > 0 && !/\s/.test(value[start - 1]) ? ' ' : '';
-		const after = end < value.length && !/\s/.test(value[end]) ? ' ' : '';
-		// (quoted where they have spaces, so that several stay apart)
-		const named = paths.map((path) => (/\s/.test(path) ? `"${path}"` : path));
-		text.setRangeText(before + named.join(' ') + after, start, end, 'end');
-		text.dispatchEvent(new Event('input', { bubbles: true })); // (so bindings and fields see it)
+	function receive(data: DataTransfer) {
+		const files = [...data.files];
+		const pills: Pill[] = [];
+		let words = '';
+		for (const item of data.items) {
+			if (item.kind !== 'file' || item.type.startsWith('image/')) continue;
+			const file = item.getAsFile();
+			const path = file && pathOf(file);
+			if (!path) continue;
+			if (words) words += ' ';
+			const from = words.length;
+			words += /\s/.test(path) ? JSON.stringify(path) : path;
+			pills.push({
+				from,
+				to: words.length,
+				kind: item.webkitGetAsEntry?.()?.isDirectory ? 'folder' : 'file'
+			});
+		}
+		if (words)
+			text?.form?.dispatchEvent(
+				new CustomEvent('composerpaths', { detail: { text: words, pills } })
+			);
+		const images = files.filter((file) => file.type.startsWith('image/'));
+		if (images.length) void addImages(images);
+		return !!words || !!images.length;
 	}
-
 	function paste(event: ClipboardEvent) {
-		if (disabled || uploading) return;
-		const files = [...(event.clipboardData?.items ?? [])]
-			.filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
-			.flatMap((item) => item.getAsFile() ?? []);
-		if (!files.length) return; // ordinary text pastes keep their normal behavior
-		event.preventDefault();
-		void addImages(files);
+		if (disabled || uploading || !event.clipboardData) return;
+		if (receive(event.clipboardData)) event.preventDefault();
 	}
-
 	const manageImages: Attachment<HTMLFormElement> = (node) => {
 		text = node.querySelector('textarea');
 		const reset = () => {
@@ -132,31 +141,25 @@
 		const drop = (event: DragEvent) => {
 			depth = 0;
 			dropping = false;
-			let files = [...(event.dataTransfer?.files ?? [])];
-			if (!files.length) return; // dropped text goes into the text as usual
+			if (!event.dataTransfer?.files.length) return;
 			event.preventDefault();
-			// other files are named by their path, where the app can tell it
-			const paths = files.filter((file) => !isImage(file)).map(pathOf);
-			if (paths.every((path) => path !== null)) {
-				insertPaths(paths);
-				files = files.filter(isImage);
-			}
-			void addImages(files);
-			text?.focus();
+			if (disabled || uploading) return;
+			if (!receive(event.dataTransfer)) imageProblem = 'Drop images here or paste a file path';
+			node.querySelector<HTMLElement>('.cm-content')?.focus();
 		};
 		node.addEventListener('submit', submit, true);
 		node.addEventListener('reset', reset);
 		node.addEventListener('dragenter', enter);
 		node.addEventListener('dragover', over);
 		node.addEventListener('dragleave', leave);
-		node.addEventListener('drop', drop);
+		node.addEventListener('drop', drop, true);
 		return () => {
 			node.removeEventListener('submit', submit, true);
 			node.removeEventListener('reset', reset);
 			node.removeEventListener('dragenter', enter);
 			node.removeEventListener('dragover', over);
 			node.removeEventListener('dragleave', leave);
-			node.removeEventListener('drop', drop);
+			node.removeEventListener('drop', drop, true);
 		};
 	};
 </script>

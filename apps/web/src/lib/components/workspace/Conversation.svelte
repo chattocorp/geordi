@@ -14,6 +14,7 @@
 	import type { Navigation, WorkspaceUpdate } from '#lib/server/views.ts';
 	import {
 		findFiles,
+		composerPaths,
 		configureWorkspace,
 		answerQuestion,
 		removeQueued,
@@ -77,7 +78,7 @@
 
 	$effect(() => {
 		if ((!autofocus && !refocus) || !reply) return;
-		reply.querySelector<HTMLElement>('textarea')?.focus();
+		reply.querySelector<HTMLElement>('.cm-content')?.focus();
 		refocus = false;
 		onautofocus?.();
 	});
@@ -208,6 +209,7 @@
 			queueDetails={workspace.sentBy.details}
 			queue={workspace.queue}
 			queueImages={workspace.attachments.queue}
+			queuePills={workspace.queuedPills}
 			onremove={(index, text, images) =>
 				removeQueued({ workspaceId: workspace.id, index, text, images })}
 			onanswer={(question, answers) =>
@@ -269,6 +271,8 @@
 						{/snippet}
 						<ReplyComposer
 							canSteer={workspace.agent !== 'opencode'}
+							bind:pills={written.pills}
+							paths={(paths) => composerPaths({ workspaceId: workspace.id, paths })}
 							files={searchFiles}
 							{...imageProps}
 							{attachments}
@@ -293,6 +297,10 @@
 							].map((problem) => problem.message)}
 						>
 							{#snippet header()}
+								<input
+									{...form.fields.pills.as('hidden', '[]')}
+									value={JSON.stringify(written.pills)}
+								/>
 								<input {...form.fields.workspaceId.as('hidden', workspace.id)} />
 							{/snippet}
 							{#snippet options()}

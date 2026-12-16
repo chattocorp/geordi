@@ -2605,3 +2605,25 @@ describe('purging archived workspaces', () => {
 		kept.close();
 	});
 });
+
+it('keeps pills on queued and delivered messages across replay and delivers plain text', () => {
+	const { workspaces, repo, sent, store, repos, dispatch } = setup();
+	const prompt = 'Use /review';
+	const pills = [{ kind: 'skill' as const, from: 4, to: 11 }];
+	const id = workspaces.create({ repoId: repo.id, agent: 'claude', prompt, pills });
+	acknowledgePrompt(workspaces, sent.at(-1));
+	workspaces.record(id, { kind: 'turn.started' });
+	workspaces.send(id, 'Earlier');
+	workspaces.send(id, prompt, null, [], undefined, pills);
+	expect(workspaces.get(id).queuedPills).toEqual([[], pills]);
+	workspaces.dequeue(id, 0, 'Earlier');
+	workspaces.record(id, { kind: 'turn.completed' });
+	expect(sent.at(-1)).toMatchObject({ type: 'agent.message', prompt });
+	expect(sent.at(-1)).not.toHaveProperty('pills');
+	const replay = createWorkspaces(store, repos, dispatch).get(id);
+	expect(replay.transcript.filter((item) => item.kind === 'user')).toMatchObject([
+		{ text: prompt, pills },
+		{ text: prompt, pills }
+	]);
+	expect(replay.queue).toEqual([]);
+});

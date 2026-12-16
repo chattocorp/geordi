@@ -10,6 +10,7 @@
 		"./Button.svelte": "./src/Button.svelte",
 		"./ButtonGroup.svelte": "./src/ButtonGroup.svelte",
 		"./Changes.svelte": "./src/Changes.svelte",
+		"./ConversationPreview.svelte": "./src/ConversationPreview.svelte",
 		"./Composer.svelte": "./src/Composer.svelte",
 		"./ComposerButton.svelte": "./src/ComposerButton.svelte",
 		"./DiffSection.svelte": "./src/DiffSection.svelte",
@@ -61,11 +62,17 @@
 		"./paths": "./src/paths.ts",
 		"./tools": "./src/tools.ts",
 		"./sections": "./src/sections.ts",
-		"./tree": "./src/tree.ts"
+		"./tree": "./src/tree.ts",
+		"./pills": "./src/pills.ts",
+		"./Pill.svelte": "./src/Pill.svelte"
 	},
 	"dependencies": {
+		"markdown-it": "catalog:",
 		"@geordi/protocol": "workspace:*",
-		"@pierre/diffs": "catalog:"
+		"@pierre/diffs": "catalog:",
+		"@codemirror/view": "catalog:",
+		"@codemirror/state": "catalog:",
+		"@codemirror/commands": "catalog:"
 	},
 	"peerDependencies": {
 		"svelte": "^5.57.2"
@@ -74,6 +81,7 @@
 		"check": "svelte-check --tsconfig ./tsconfig.json"
 	},
 	"devDependencies": {
+		"@types/markdown-it": "catalog:",
 		"svelte-check": "^4.7.8",
 		"typescript": "catalog:"
 	}

@@ -2,7 +2,7 @@
 	import type { FileContent } from '@geordi/protocol';
 	import { untrack } from 'svelte';
 	import DiffView from '@geordi/ui/DiffView.svelte';
-	import type { ComponentProps } from 'svelte';
+	import type { ComponentProps, Snippet } from 'svelte';
 	import Loading from '@geordi/ui/Loading.svelte';
 	import Markdown from '../Markdown.svelte';
 	import ImageViewer from '#lib/ui/ImageViewer.svelte';
@@ -13,6 +13,7 @@
 	let {
 		path,
 		current,
+		rendered,
 		old,
 		line,
 		pictures,
@@ -22,6 +23,8 @@
 	}: {
 		path: string;
 		current: FileContent | null;
+		/** A specialised preview for a text document. Source still shows the original. */
+		rendered?: Snippet;
 		old?: FileContent | null;
 		line?: number;
 		pictures?: string;
@@ -91,7 +94,7 @@
 	);
 	const sounds = $derived(versions?.some((version) => version.preview?.sound));
 	const markdown = $derived(typeof file === 'string' && /\.(md|markdown|mdown|mkd)$/i.test(path));
-	const rich = $derived(Boolean(shown || markdown));
+	const rich = $derived(Boolean(rendered || shown || markdown));
 	/** How long each version of a changed sound is: both are drawn on the longer one's scale. */
 	let durations = $state([0, 0]);
 	let expanded = $state<string>();
@@ -199,7 +202,9 @@
 	</div>
 {:else if rich && (mode === 'rendered' || typeof file !== 'string')}
 	<div class="scroller p-5" class:flex={shown?.sound}>
-		{#if shown}
+		{#if rendered}
+			{@render rendered()}
+		{:else if shown}
 			{@render show(shown)}
 		{:else if typeof file === 'string'}
 			<div class="mx-auto max-w-prose"><Markdown text={file} documentPath={path} {pictures} /></div>

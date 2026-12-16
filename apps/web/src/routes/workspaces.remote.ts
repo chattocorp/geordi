@@ -1,3 +1,4 @@
+import { validPills, offsetPills } from '@geordi/ui/pills';
 import { ACTION_IDS } from '@geordi/ui/actions';
 import * as v from 'valibot';
 import { error, redirect } from '@sveltejs/kit';
@@ -43,6 +44,15 @@ const json = v.pipe(
 	})
 );
 
+// A native form submits CRLF. Composer offsets count LF as one character.
+const words = v.pipe(
+	v.string(),
+	v.transform((value) => value.replace(/\r\n?/g, '\n'))
+);
+function messageParts(text: string, metadata: unknown) {
+	const pills = validPills(metadata, text.length) ? metadata : [];
+	return { text: pills.length ? text : text.trim(), pills };
+}
 const imageIds = v.pipe(json, v.array(v.pipe(v.string(), v.uuid())), v.maxLength(MAX_IMAGES));
 
 const text = v.pipe(v.string(), v.trim(), v.nonEmpty('Write something first'));
@@ -71,6 +81,7 @@ export const createWorkspace = form(
 	v.object({
 		repoId: v.pipe(v.string(), v.minLength(1, 'Pick a repository to work in')),
 		images: imageIds,
+		pills: json,
 		agent: v.picklist(AGENTS),
 		...agentSettings,
 		/** One of the repository's agents (FDR-026), by name; empty for none. */
@@ -81,7 +92,7 @@ export const createWorkspace = form(
 		/** What that agent is called, to be shown with the workspace. */
 		presetLabel: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(100)), ''),
 		/** May be empty: the workspace is then there to be told what to do, and has its worktree. */
-		prompt: v.optional(v.pipe(v.string(), v.trim()), ''),
+		prompt: v.optional(words, ''),
 		/** The branch its worktree starts from; empty for where work in the repository starts. */
 		base: v.optional(v.pipe(v.string(), v.trim()), ''),
 		/**
@@ -99,8 +110,12 @@ export const createWorkspace = form(
 		base,
 		preset: name,
 		presetLabel,
-		...data
+		prompt,
+		pills,
+		...rest
 	}) => {
+		const parts = messageParts(prompt, pills);
+		const data = { ...rest, prompt: parts.text, pills: parts.pills };
 		const preset = name ? { preset: { name, label: presetLabel || name } } : {};
 		const offered = hub().harnesses();
 		if (offered && !offered.some((h) => h.agent === data.agent))
@@ -135,24 +150,28 @@ export const sendMessage = form(
 	v.pipe(
 		v.object({
 			workspaceId: v.string(),
-			text: v.pipe(v.string(), v.trim()),
+			text: words,
 			images: imageIds,
+			pills: json,
 			/** Comments on the workspace's changes, sent ahead of the text (FDR-023). */
 			review: v.pipe(json, v.array(reviewComment), v.maxLength(MAX_COMMENTS)),
 			mode: v.optional(v.picklist(['steer', 'queue']), 'steer')
 		}),
 		v.forward(
 			v.check(
-				(message) => !!message.text || message.images.length > 0 || message.review.length > 0,
+				(message) =>
+					!!message.text.trim() || message.images.length > 0 || message.review.length > 0,
 				'Write something or add an image first'
 			),
 			['text']
 		)
 	),
-	({ workspaceId, text: written, mode, images, review }) => {
+	({ workspaceId, text: raw, pills: metadata, mode, images, review }) => {
+		const { text: written, pills } = messageParts(raw, metadata);
 		const text = reviewMessage(review, written);
-		if (mode === 'queue') workspaces().send(workspaceId, text, null, images);
-		else workspaces().steer(workspaceId, text, null, images);
+		const shifted = offsetPills(pills, text.length - written.length);
+		if (mode === 'queue') workspaces().send(workspaceId, text, null, images, undefined, shifted);
+		else workspaces().steer(workspaceId, text, null, images, shifted);
 	}
 );
 
@@ -449,6 +468,21 @@ export const stopAgent = command(v.string(), (id) => workspaces().stop(id));
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+const pastedPaths = v.pipe(v.array(v.pipe(v.string(), v.maxLength(4096))), v.maxLength(100));
+export const composerPaths = command(
+	v.union([
+		v.object({ workspaceId: v.string(), paths: pastedPaths }),
+		v.object({ repoId: v.string(), paths: pastedPaths })
+	]),
+	(scope) =>
+		hub().request({
+			kind: 'composerPaths',
+			paths: scope.paths,
+			...('workspaceId' in scope
+				? workspaces().ref(scope.workspaceId)
+				: { repoPath: repos().get(scope.repoId).path })
+		})
+);
 // A worktree can change between keystrokes. Each search needs a fresh daemon response.
 export const findFiles = command(
 	v.union([

@@ -85,7 +85,10 @@
 					new DragEvent('drop', { dataTransfer: other, bubbles: true, cancelable: true })
 				);
 				await canvas.findByRole('img', { name: 'Attached image 1' });
-				expect(textarea).toHaveValue('Read /Users/me/notes.md "/Users/me/my plan.txt"');
+				expect(canvas.getByRole('button', { name: 'notes.md' })).toBeVisible();
+				expect(element.querySelector('textarea')).toHaveValue(
+					'Read /Users/me/notes.md "/Users/me/my plan.txt"'
+				);
 				element.reset();
 			} finally {
 				delete desktop.geordiDesktop;

@@ -235,13 +235,13 @@
 			'/code-review'
 		]);
 		await userEvent.keyboard('{ArrowDown}{Enter}');
-		await expect(text).toHaveValue('/code-review ');
+		await expect(text.closest('form')!.querySelector('textarea')).toHaveValue('/code-review ');
 		await expect(canvas.queryByRole('listbox')).toBeNull();
 		await userEvent.clear(text);
 		await userEvent.type(text, '/c');
 		await userEvent.keyboard('{Escape}');
 		await expect(canvas.queryByRole('listbox')).toBeNull();
-		await userEvent.type(text, 'o');
+		await userEvent.type(text, 'o', { skipClick: true });
 		await expect(canvas.getAllByRole('option')).toHaveLength(3);
 	}}
 >
@@ -328,7 +328,7 @@
 			text.getBoundingClientRect().top
 		);
 		await expect(send.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-			text.getBoundingClientRect().bottom
+			text.closest('.composer-editor')!.getBoundingClientRect().bottom
 		);
 	}}
 >
@@ -424,7 +424,9 @@
 		await expect(text).toHaveFocus();
 		await userEvent.tab();
 		await expect(text).toHaveFocus();
-		await expect(text).toHaveValue('Run the tests again.');
+		await expect(text.closest('form')!.querySelector('textarea')).toHaveValue(
+			'Run the tests again.'
+		);
 		await expect(sentSuggestion).not.toHaveBeenCalled();
 		await expect(offer()).toBeNull();
 		await userEvent.clear(text);
@@ -448,7 +450,9 @@
 		await userEvent.click(edit);
 		const text = canvas.getByRole('combobox');
 		await expect(text).toHaveFocus();
-		await expect(text).toHaveValue('Run the tests again.');
+		await expect(text.closest('form')!.querySelector('textarea')).toHaveValue(
+			'Run the tests again.'
+		);
 		await expect(sentSuggestion).not.toHaveBeenCalled();
 		await expect(canvas.queryByRole('group', { name: 'Suggested reply' })).toBeNull();
 	}}
@@ -494,7 +498,9 @@
 			canvas.getByRole('option', { name: 'src/workspace/components/Composer.svelte' })
 		).toBeVisible();
 		await userEvent.keyboard('{Enter}');
-		await expect(text).toHaveValue('Review @src/ui/Composer.svelte ');
+		await expect(text.closest('form')!.querySelector('textarea')).toHaveValue(
+			'Review @src/ui/Composer.svelte '
+		);
 		await userEvent.clear(text);
 		await userEvent.type(text, '@msgcomp');
 		const fuzzy = await canvas.findByRole('option', {
@@ -507,7 +513,9 @@
 			'Comp'
 		]);
 		await userEvent.keyboard('{Tab}');
-		await expect(text).toHaveValue('@src/components/MessageComposer.svelte ');
+		await expect(text.closest('form')!.querySelector('textarea')).toHaveValue(
+			'@src/components/MessageComposer.svelte '
+		);
 		await userEvent.clear(text);
 		await userEvent.type(text, '@ui/Composer.');
 		await expect(
@@ -523,7 +531,9 @@
 		await userEvent.keyboard('{ArrowLeft>5/}');
 		await canvas.findByRole('listbox', { name: 'Repository files' });
 		await userEvent.keyboard('{Tab}');
-		await expect(text).toHaveValue('Check @src/ui/Composer.svelte next');
+		await expect(text.closest('form')!.querySelector('textarea')).toHaveValue(
+			'Check @src/ui/Composer.svelte next'
+		);
 	}}
 >
 	<div class="mx-auto mt-64 max-w-2xl">
@@ -564,12 +574,12 @@
 		const first = await canvas.findByRole('option', { name: 'a.ts' });
 		slowFiles.mockImplementationOnce(() => pending.promise);
 		try {
-			await userEvent.type(text, 'b');
+			await userEvent.type(text, 'b', { skipClick: true });
 			await expect(first).toBeVisible();
 			await expect(first).toHaveAttribute('aria-disabled', 'true');
 			await expect(first.querySelector('.icon-\\[lucide--corner-down-left\\]')).toBeVisible();
 			await userEvent.click(first);
-			await expect(text).toHaveValue('@ab');
+			await expect(text.closest('form')!.querySelector('textarea')).toHaveValue('@ab');
 			await userEvent.keyboard('{Enter}');
 			await expect(sentSuggestion).toHaveBeenCalledWith('@ab');
 			await userEvent.clear(text);
@@ -587,6 +597,190 @@
 			{#snippet footer()}<ComposerButton type="submit" variant="primary" class="ml-auto">
 					Send
 				</ComposerButton>{/snippet}
+		</Composer>
+	</div>
+</Story>
+
+<Story
+	name="Inline pills"
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		const editor = canvas.getByRole('combobox');
+		const field = editor.closest('form')!.querySelector('textarea')!;
+		const paste = (text: string, data = new DataTransfer()) => {
+			data.setData('text/plain', text);
+			editor.dispatchEvent(
+				new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })
+			);
+		};
+		await userEvent.type(editor, 'Use /rev{Tab}');
+		await canvas.findByRole('button', { name: '/review' });
+		paste('src/app.ts\nsrc/lib');
+		await canvas.findByRole('button', { name: 'app.ts' });
+		await canvas.findByRole('button', { name: 'lib' });
+		await userEvent.keyboard(' with ');
+		const lines = 'one\ntwo\nthree\nfour\nfive';
+		paste(lines);
+		const pill = await canvas.findByRole('button', { name: 'Pasted 5 lines' });
+		await expect(field).toHaveValue('Use /review src/app.ts\nsrc/lib with ' + lines);
+		await userEvent.click(pill);
+		const preview = await canvas.findByRole('textbox', { name: 'Pasted text' });
+		await expect(preview).toHaveValue(lines);
+		await userEvent.clear(preview);
+		await userEvent.type(preview, 'Adjusted');
+		await userEvent.click(canvas.getByRole('button', { name: 'Apply' }));
+		await canvas.findByRole('button', { name: 'Pasted 1 line' });
+		await userEvent.keyboard('{Backspace}');
+		await expect(field.value.endsWith('Adjusted')).toBe(true);
+		await userEvent.keyboard('{Backspace}');
+		await expect(field.value.endsWith(' with ')).toBe(true);
+		await userEvent.keyboard(
+			/Mac/.test(navigator.platform) ? '{Meta>}z{/Meta}' : '{Control>}z{/Control}'
+		);
+		await canvas.findByRole('button', { name: 'Pasted 1 line' });
+		await userEvent.keyboard(
+			/Mac/.test(navigator.platform) ? '{Meta>}a{/Meta}' : '{Control>}a{/Control}'
+		);
+		const data = new DataTransfer();
+		editor.dispatchEvent(
+			new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true })
+		);
+		expect(data.getData('text/plain')).toBe(field.value);
+		paste(data.getData('text/plain'), data);
+		await canvas.findByRole('button', { name: 'Pasted 1 line' });
+	}}
+>
+	<div class="mx-auto max-w-2xl pt-32">
+		<Composer
+			{form}
+			completions={commands}
+			paths={async () => ['file', 'folder']}
+			placeholder="Reply to the agent"
+		>
+			{#snippet footer()}<ComposerButton
+					class="ml-auto"
+					variant="primary"
+					icon="icon-[lucide--arrow-up]"
+					label="Send"
+				/>{/snippet}
+		</Composer>
+	</div>
+</Story>
+
+<Story
+	name="Paste while writing"
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		const editor = canvas.getByRole('textbox');
+		const paste = (value: string) => {
+			const clipboardData = new DataTransfer();
+			clipboardData.setData('text/plain', value);
+			editor.dispatchEvent(
+				new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true })
+			);
+		};
+		await userEvent.click(editor);
+		paste('notes.md');
+		await userEvent.keyboard(' and ');
+		await canvas.findByRole('button', { name: 'notes.md' });
+		paste('README.md\nmissing.txt');
+		await userEvent.keyboard(' ');
+		editor.dispatchEvent(
+			new KeyboardEvent('keydown', {
+				code: 'KeyV',
+				key: 'V',
+				shiftKey: true,
+				ctrlKey: true,
+				bubbles: true
+			})
+		);
+		paste('one\ntwo\nthree\nfour\nfive');
+		await expect(editor).toHaveTextContent('five');
+		await expect(editor).toHaveTextContent('missing.txt');
+		await expect(canvas.queryByRole('button', { name: 'Pasted 5 lines' })).toBeNull();
+	}}
+>
+	<div class="mx-auto max-w-2xl">
+		<Composer
+			{form}
+			paths={async (paths) => {
+				await new Promise((r) => setTimeout(r, 150));
+				return paths.map((p) => (p === 'missing.txt' ? null : 'file'));
+			}}
+			placeholder="Reply to the agent"
+		>
+			{#snippet footer()}<ComposerButton
+					class="ml-auto"
+					variant="primary"
+					icon="icon-[lucide--arrow-up]"
+					label="Send"
+				/>{/snippet}
+		</Composer>
+	</div>
+</Story>
+
+<Story
+	name="Pills in a sentence"
+	asChild
+	play={async ({ canvas }) => {
+		const editor = canvas.getByRole('textbox');
+		await canvas.findByRole('button', { name: 'Pasted 5,000 lines' });
+		await document.fonts.ready;
+		// Measure a copy so the baseline probes never become edits in CodeMirror.
+		const line = editor.querySelector('.cm-line')!.cloneNode(true) as HTMLElement;
+		line.style.whiteSpace = 'pre';
+		line.style.position = 'absolute';
+		editor.closest('.cm-editor')!.append(line);
+		function baseline(at: Element) {
+			const probe = document.createElement('span');
+			probe.style.display = 'inline-block';
+			at.append(probe);
+			return probe.getBoundingClientRect().top;
+		}
+		try {
+			const y = baseline(line);
+			const buttons = line.querySelectorAll('button[data-kind]');
+			expect(buttons.length).toBe(4);
+			for (const button of buttons) {
+				const rect = button.getBoundingClientRect();
+				const icon = button.firstElementChild!.getBoundingClientRect();
+				expect(Math.abs(baseline(button.lastElementChild!) - y)).toBeLessThan(0.5);
+				expect(Math.abs(icon.top + icon.height / 2 - rect.top - rect.height / 2)).toBeLessThan(0.5);
+				const widget = button.closest('[contenteditable="false"]')!;
+				expect(widget.getBoundingClientRect().width).toBeCloseTo(rect.width, 0);
+			}
+		} finally {
+			line.remove();
+		}
+		const scroller = editor.closest<HTMLElement>('.cm-scroller')!;
+		try {
+			scroller.style.width = '10rem';
+			expect(scroller.scrollWidth).toBe(scroller.clientWidth);
+		} finally {
+			scroller.style.removeProperty('width');
+		}
+	}}
+>
+	{@const log = Array(5000).fill('Build output').join('\n')}
+	{@const prefix = 'Review @main.ts in src/ with /check and inspect '}
+	<div class="mx-auto max-w-4xl">
+		<Composer
+			{form}
+			value={prefix + log + '.'}
+			pills={[
+				{ kind: 'file', from: 7, to: 15 },
+				{ kind: 'folder', from: 19, to: 23 },
+				{ kind: 'skill', from: 29, to: 35 },
+				{ kind: 'text', from: prefix.length, to: prefix.length + log.length }
+			]}
+			placeholder="Reply to the agent"
+		>
+			{#snippet footer()}<ComposerButton
+					class="ml-auto"
+					variant="primary"
+					icon="icon-[lucide--arrow-up]"
+					label="Send"
+				/>{/snippet}
 		</Composer>
 	</div>
 </Story>

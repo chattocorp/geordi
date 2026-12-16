@@ -19,7 +19,12 @@
 	import { follow } from '#lib/live.svelte.ts';
 	import type { Navigation } from '#lib/server/views.ts';
 	import type { Limits } from '#lib/server/limits.ts';
-	import { createWorkspace, findFiles, listPresets } from '../../../routes/workspaces.remote';
+	import {
+		createWorkspace,
+		findFiles,
+		composerPaths,
+		listPresets
+	} from '../../../routes/workspaces.remote';
 	import { repositoryPresets } from './presets.svelte.ts';
 	import HarnessPicker, { resolveChoice, type HarnessChoice } from './HarnessPicker.svelte';
 
@@ -133,6 +138,9 @@
 {:else}
 	<MessageComposer
 		allowEmpty
+		bind:pills={written.pills}
+		paths={(paths) =>
+			composerPaths(alongside ? { workspaceId: alongside, paths } : { repoId: repo.id, paths })}
 		files={searchFiles}
 		bind:images={written.images}
 		imageField={images.as('hidden', '[]')}
@@ -153,6 +161,7 @@
 		)}
 	>
 		{#snippet header()}
+			<input {...fields.pills.as('hidden', '[]')} value={JSON.stringify(written.pills)} />
 			<input {...fields.repoId.as('hidden', repo?.id ?? '')} />
 			{#if alongside}<input {...fields.alongside.as('hidden', alongside)} />
 			{:else}<input {...fields.base.as('hidden', base)} />{/if}

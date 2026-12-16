@@ -264,3 +264,15 @@ describe('runnable code blocks', () => {
 		expect(renderMarkdown(source, options)).not.toContain('data-run');
 	});
 });
+
+it('preserves Markdown around pills and keeps their contents out of the HTML', () => {
+	const body = '![picture](./test.png)';
+	for (const prefix of ['**Check** ', '```\n']) {
+		const html = renderMarkdown(prefix + body, {
+			pills: [{ from: prefix.length, to: prefix.length + body.length, kind: 'text' }]
+		});
+		expect(html).toContain('<span data-pill></span>');
+		expect(html).not.toContain('test.png');
+		if (prefix.startsWith('*')) expect(html).toContain('<strong>Check</strong>');
+	}
+});

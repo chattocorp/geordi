@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Pill } from '@geordi/ui/pills';
 	import { watchScrollEdges } from '#lib/ui/scroll-edges.ts';
 	import { resolve } from '$app/paths';
 	import { onDestroy, onMount, tick, untrack } from 'svelte';
@@ -49,6 +50,7 @@
 		parentAgent,
 		queue = [],
 		queueImages = [],
+		queuePills = [],
 		onrun,
 		onopenturn,
 		onopensubagent,
@@ -74,6 +76,7 @@
 		parentAgent?: { name: string; open: () => void };
 		queue?: string[];
 		queueImages?: string[][];
+		queuePills?: Pill[][];
 		onrun?: (command: string) => void;
 		onopenturn?: (changes: TurnChanges) => void;
 		onopensubagent?: (id: string) => void;
@@ -518,7 +521,12 @@
 						{#if block.kind === 'user'}
 							{@const title = (block.from && senders?.[block.from]) || block.senderName}
 							{#snippet body()}
-								{#if block.text}<Markdown preserveLineBreaks text={block.text} {pictures} />{/if}
+								{#if block.text}<Markdown
+										preserveLineBreaks
+										text={block.text}
+										pills={block.pills}
+										{pictures}
+									/>{/if}
 								<MessageImages images={block.images} />
 							{/snippet}
 							{#if incoming}
@@ -597,7 +605,13 @@
 					{@const { text, index, images } = row}
 					<div class="ml-auto message ring-1 ring-line">
 						<p class="label">Queued</p>
-						{#if text}<Markdown preserveLineBreaks {text} {pictures} dimmed />{/if}
+						{#if text}<Markdown
+								preserveLineBreaks
+								{text}
+								pills={queuePills[index]}
+								{pictures}
+								dimmed
+							/>{/if}
 						<MessageImages {images} />
 					</div>
 					<div class="mt-1 flex items-center justify-end gap-1">

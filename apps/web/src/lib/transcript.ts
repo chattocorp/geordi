@@ -21,7 +21,7 @@ export type Part =
 export type Block =
 	| (Pick<
 			Extract<TranscriptItem, { kind: 'user' }>,
-			'kind' | 'text' | 'from' | 'images' | 'senderName' | 'senderDetails'
+			'kind' | 'text' | 'from' | 'pills' | 'images' | 'senderName' | 'senderDetails'
 	  > & {
 			delegated?: boolean;
 			report?: 'finished' | 'stopped';
@@ -101,6 +101,7 @@ export function toBlocks(transcript: TranscriptItem[] | SubagentItem['items']): 
 				kind: 'user',
 				text: item.text,
 				...childReport(item),
+				...(item.pills?.length && { pills: item.pills }),
 				...(item.images?.length && { images: item.images }),
 				...(item.from && { from: item.from }),
 				...(item.senderDetails && { senderDetails: item.senderDetails }),

@@ -14,10 +14,25 @@
 
 <script lang="ts">
 	import type { ComponentProps } from 'svelte';
+	import ConversationPreview from '@geordi/ui/ConversationPreview.svelte';
+	import Panes from '#lib/ui/Panes.svelte';
+	import { open, singleGroup, type Layout } from '#lib/layout.ts';
+	import Pill from '@geordi/ui/Pill.svelte';
+	import {
+		conversationMarkdown,
+		previewConversations,
+		type ConversationSnapshot
+	} from '@geordi/ui/pills';
 	import WindowTools from './WindowTools.svelte';
 	import type { FileTools, OnTools } from './window-tools.svelte.ts';
 
 	// as in a workspace: the file's tools in the bar above it
+	let layout = $state.raw<Layout>(singleGroup(['chat']));
+	function showSnapshot(value: ConversationSnapshot) {
+		snapshot = value;
+		layout = open(layout, 'snapshot');
+	}
+	let snapshot = $state.raw<ConversationSnapshot>();
 	let files = $state.raw<FileTools[]>([]);
 	const wrap = $state({ current: false });
 	const ontools: OnTools = (tools) => {
@@ -202,3 +217,52 @@
 		await expect(canvas.queryByRole('button', { name: 'Wrap lines' })).toBeNull();
 	}}
 />
+
+<Story
+	name="Conversation snapshot"
+	asChild
+	play={async ({ canvas, canvasElement, userEvent }) => {
+		await userEvent.click(canvas.getByRole('button', { name: 'Parser review · 2 messages' }));
+		await waitFor(() =>
+			expect(canvas.getByRole('tab', { name: 'Parser review', selected: true })).toBeVisible()
+		);
+		await expect(canvas.queryByRole('dialog')).toBeNull();
+		await expect(canvas.getByRole('group', { name: 'You' })).toHaveTextContent('Check the input.');
+		await expect(canvas.getByRole('heading', { name: 'Codex' })).toBeVisible();
+		await userEvent.click(canvas.getByRole('radio', { name: 'Source' }));
+		await waitFor(() => expect(canvasElement.querySelector('pre')).toHaveTextContent('## Codex'));
+		await expect(canvas.getByRole('button', { name: 'Wrap lines' })).toBeVisible();
+		await userEvent.click(canvas.getByRole('radio', { name: 'Preview' }));
+		await expect(canvas.getByRole('heading', { name: 'Codex' })).toBeVisible();
+		await userEvent.click(canvas.getByRole('tab', { name: 'Conversation' }));
+		await expect(canvas.getByRole('button', { name: 'Parser review · 2 messages' })).toBeVisible();
+	}}
+>
+	<div class="flex h-96 sheet" {@attach previewConversations(showSnapshot)}>
+		<Panes {layout} onchange={(next) => (layout = next)} closable={(id) => id !== 'chat'}>
+			{#snippet tab(id)}{id === 'chat' ? 'Conversation' : snapshot?.title}{/snippet}
+			{#snippet tools(group)}
+				{#if group.active === 'snapshot'}<WindowTools tools={files} {wrap} />{/if}
+			{/snippet}
+			{#snippet window(id)}
+				{#if id === 'chat'}
+					<div class="p-5">
+						<Pill
+							kind="conversation"
+							text={conversationMarkdown('Parser review', [
+								'## You\n\nCheck the input.',
+								'## Codex\n\nThe parser accepts **both** formats.'
+							])}
+						/>
+					</div>
+				{:else if snapshot}
+					<FileView path="conversation.md" current={snapshot.text} {ontools} wrap={wrap.current}>
+						{#snippet rendered()}
+							{#if snapshot}<ConversationPreview text={snapshot.text} count={snapshot.count} />{/if}
+						{/snippet}
+					</FileView>
+				{/if}
+			{/snippet}
+		</Panes>
+	</div>
+</Story>
