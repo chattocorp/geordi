@@ -384,6 +384,21 @@ describe('workspaces', () => {
 		expect(store.readAll()).toHaveLength(events);
 	});
 
+	it('records an agent continuing during its turn without repeating the briefing next turn', () => {
+		const { workspaces, store, create, sent } = setup();
+		const id = create('Fix the bug');
+		workspaces.record(id, { kind: 'worktree', path: '/wt/abc', branch: 'old' });
+		workspaces.continued(id, 'next', id);
+		expect(store.readStream(`workspace:${id}`).at(-1)).toMatchObject({
+			type: 'workspace.continued',
+			actor: id
+		});
+		expect(workspaces.get(id).status).toBe('running');
+		workspaces.record(id, { kind: 'turn.completed' });
+		workspaces.send(id, 'Review it');
+		expect(sent.at(-1)).toMatchObject({ prompt: 'Review it' });
+	});
+
 	it('carries on in a workspace on a new branch, and tells its agent with the next message', () => {
 		const { workspaces, sent, create } = setup();
 		const id = create('Fix the bug');

@@ -15,6 +15,8 @@ it('guards a shared directory until the last agent there is idle', () => {
 
 	expect(sessionsIn('/shared')).toEqual([owner, aide]);
 	expect(workingIn('/shared')).toBe(true);
+	expect(workingIn('/shared', 'owner')).toBe(true);
+	expect(workingIn('/shared', 'aide')).toBe(false);
 	aideWorking = false;
 	expect(workingIn('/shared')).toBe(false);
 });
@@ -24,6 +26,7 @@ it('guards the directory while an aide is starting, before it has a session', ()
 	const { workingIn } = worktreeSessions(new Map(), beginning);
 
 	expect(workingIn('/shared')).toBe(true);
+	expect(workingIn('/shared', 'owner')).toBe(true);
 	expect(workingIn('/other')).toBe(false);
 	beginning.delete('aide');
 	expect(workingIn('/shared')).toBe(false);

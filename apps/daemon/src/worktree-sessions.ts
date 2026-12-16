@@ -6,8 +6,10 @@ export function worktreeSessions<S extends InDirectory>(
 	beginning: ReadonlyMap<string, { cwd: string }>
 ) {
 	const sessionsIn = (cwd: string) => [...sessions.values()].filter((s) => s.options.cwd === cwd);
-	const workingIn = (cwd: string) =>
+	const workingIn = (cwd: string, except?: string) =>
 		[...beginning.values()].some((turn) => turn.cwd === cwd) ||
-		sessionsIn(cwd).some((session) => session.working());
+		[...sessions].some(
+			([id, session]) => id !== except && session.options.cwd === cwd && session.working()
+		);
 	return { sessionsIn, workingIn };
 }

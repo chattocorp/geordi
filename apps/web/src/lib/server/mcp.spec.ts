@@ -105,6 +105,11 @@ function setup() {
 			return standing;
 		},
 		harnesses: () => offered.current,
+		continueWorkspace: vi.fn(async () => ({
+			branch: 'next',
+			baseRef: 'origin/main',
+			baseSha: 'abc'
+		})),
 		// a daemon would say first whether there is such a branch
 		setBase: async (id: string, base: string | null) => workspaces.setBase(id, base, id),
 		presets: vi.fn<
@@ -199,6 +204,18 @@ describe('preconfigured agents (FDR-026)', () => {
 			(await call('start_agent', { prompt: 'x', preset: 'reviewer', model: 'opus' })).error
 		).toMatch(/decides agent, model and effort/);
 	});
+});
+
+it('continues only the authenticated workspace and reports the new comparison base', async () => {
+	const { call, caller, agents } = setup();
+	expect((await call('continue_workspace', { workspace_id: 'other' })).error).toBeTruthy();
+	expect(agents.continueWorkspace).not.toHaveBeenCalled();
+	expect(await call('continue_workspace')).toEqual({
+		branch: 'next',
+		baseRef: 'origin/main',
+		baseSha: 'abc'
+	});
+	expect(agents.continueWorkspace).toHaveBeenCalledWith(caller);
 });
 
 describe('setting the base', () => {
@@ -485,6 +502,7 @@ describe('the agent API as an MCP server', () => {
 			'list_presets',
 			'list_models',
 			'name_workspace',
+			'continue_workspace',
 			'set_base',
 			'wait_for_agent',
 			'list_agents',
@@ -529,7 +547,7 @@ describe('the agent API as an MCP server', () => {
 		};
 		const repoTools = await catalog(caller);
 		const clientTools = await catalog(external);
-		for (const name of ['list_tasks', 'run_task', 'stop_task']) {
+		for (const name of ['list_tasks', 'run_task', 'stop_task', 'continue_workspace']) {
 			expect(clientTools).not.toHaveProperty(name);
 		}
 		expect(repoTools.start_agent.inputSchema.properties).toHaveProperty('repository');

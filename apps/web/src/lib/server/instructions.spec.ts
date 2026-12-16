@@ -65,6 +65,9 @@ describe('instructionsFor', () => {
 		expect(leaf).not.toContain('start_agent');
 		const shared = instructionsFor({ ...own, sharesWorktree: true });
 		expect(shared).not.toContain('Keep to this one branch');
+		expect(shared).not.toContain('continue_workspace');
+		expect(leaf).toContain('continue_workspace');
+		expect(text).toContain('continue_workspace');
 	});
 
 	it('tells an agent that an agent started who it works for', () => {

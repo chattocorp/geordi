@@ -358,7 +358,7 @@ export async function continueOn(
 	requireIdle = () => {},
 	base?: string,
 	pull?: PullRequest | null
-): Promise<string> {
+) {
 	verifyLinks(worktree);
 	const previous = await branchBeforeCleanup(repoPath, worktree);
 	// named after the worktree, like its first branch, and numbered
@@ -371,8 +371,9 @@ export async function continueOn(
 	}
 
 	const start = await startOf(repoPath);
+	const baseSha = (await git(repoPath, ['rev-parse', '--verify', start])).trim();
 	requireIdle();
-	await git(repoPath, ['branch', '--no-track', branch, start]);
+	await git(repoPath, ['branch', '--no-track', branch, baseSha]);
 	try {
 		requireIdle();
 		await gitIn(worktree, 'read-tree', '-m', '-u', headOf(worktree), branchRef(branch));
@@ -398,7 +399,7 @@ export async function continueOn(
 	}
 	renameSync(fresh, head);
 	await cleanMergedBranch(repoPath, previous, { base, pull });
-	return branch;
+	return { branch, baseRef: start.replace(/^refs\/remotes\//, ''), baseSha };
 }
 
 /**
