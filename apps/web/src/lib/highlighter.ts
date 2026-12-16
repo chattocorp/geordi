@@ -1,9 +1,10 @@
 import { createHighlighterCore } from 'shiki/core';
-import { createJavaScriptRegexEngine } from 'shiki/engine/javascript';
+import { createOnigurumaEngine } from 'shiki/engine/oniguruma';
 
 /** Code is coloured by both themes at once; `layout.css` picks the one for the current mode. */
 export const highlighter = await createHighlighterCore({
-	engine: createJavaScriptRegexEngine(),
+	// Use the same engine as DiffView. Go struct comments can stall the JS engine.
+	engine: createOnigurumaEngine(import('shiki/wasm')),
 	themes: [import('shiki/themes/github-light.mjs'), import('shiki/themes/github-dark-dimmed.mjs')],
 	langs: [
 		import('shiki/langs/bash.mjs'),

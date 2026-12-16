@@ -5,6 +5,13 @@
 	import { tone } from '#lib/ui/tone.ts';
 	import logo from '#lib/assets/favicon.svg?raw';
 
+	// Empty braces followed by prose in a struct comment stall the JavaScript regex engine.
+	const goSource = `type Options struct {
+	// Use {}. This is a comment with several words after the empty braces.
+	Data string
+}
+`;
+
 	/** A PNG of one red pixel. */
 	const dot =
 		'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==';
@@ -181,6 +188,20 @@
 	}}
 	play={async ({ canvasElement }) => {
 		await expect(getComputedStyle(canvasElement.querySelector('pre')!).whiteSpace).toBe('pre-wrap');
+	}}
+/>
+
+<Story
+	name="Go struct with braces in a comment"
+	args={{ path: 'options.go', old: goSource, current: goSource.replace('Data', 'Name') }}
+	play={async ({ canvasElement }) => {
+		const { getHighlighterType } = await import('@pierre/diffs');
+		await waitFor(() => {
+			expect(getHighlighterType()).toBe('shiki-wasm');
+			expect(
+				canvasElement.querySelector('diffs-container')?.shadowRoot?.querySelector('pre')
+			).toHaveTextContent('Name');
+		});
 	}}
 />
 
