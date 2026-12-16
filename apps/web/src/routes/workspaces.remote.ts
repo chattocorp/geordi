@@ -72,9 +72,31 @@ export const renameWorkspace = command(
 export const configureWorkspace = command(
 	v.object({
 		workspaceId: v.string(),
+		agent: v.picklist(AGENTS),
+		from: v.picklist(AGENTS),
 		...agentSettings
 	}),
-	({ workspaceId, ...settings }) => workspaces().configure(workspaceId, settings)
+	async ({ workspaceId, agent, from, ...settings }) => {
+		const domain = workspaces();
+		const current = domain.summary(workspaceId);
+		if (current.agent !== from) error(409, 'The provider changed. Please select the model again.');
+		if (agent !== from) {
+			if (
+				current.status !== 'idle' ||
+				current.archivedAt ||
+				!hub()
+					.harnesses()
+					?.some((h) => h.agent === agent)
+			)
+				error(409, 'Cannot switch providers now.');
+			const closed = await hub().request({ kind: 'closeAgentSession', workspaceId });
+			const latest = domain.summary(workspaceId);
+			if (!closed || latest.agent !== from || latest.outputCursor !== current.outputCursor)
+				error(409, 'Wait for the agent and its background tasks to finish.');
+			hub().clearProvider(workspaceId);
+		}
+		domain.configure(workspaceId, settings, null, agent);
+	}
 );
 
 export const createWorkspace = form(

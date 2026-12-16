@@ -109,25 +109,43 @@
 		() => form.fields.text
 	);
 
-	// The agent of a conversation is who it is; which of its models answers next, and how hard
-	// it thinks, can be chosen with every message (FDR-004). Only this agent's are on offer.
 	const offered = follow<Navigation>('navigation');
 	const harnesses = $derived(
-		offered.current?.harnesses?.filter((harness) => harness.agent === workspace.agent)
+		offered.current?.harnesses?.filter(
+			(h) =>
+				h.agent === workspace.agent ||
+				(workspace.status === 'idle' && !workspace.background?.length)
+		)
 	);
+	let configurationProblem = $state('');
 	const choice = $derived.by((): HarnessChoice => {
 		const { model } = workspace.settings;
-		const listed = harnesses?.[0]?.models.some((known) => known.id === model);
+		const listed = harnesses
+			?.find((h) => h.agent === workspace.agent)
+			?.models.some((known) => known.id === model);
 		return {
 			agent: workspace.agent,
 			settings: { [workspace.agent]: { ...workspace.settings, named: !!model && !listed } }
 		};
 	});
-	const configure = (next: HarnessChoice) => {
+	const configure = async (next: HarnessChoice) => {
 		if (!harnesses?.length) return;
-		const { model, permissionMode } = next.settings[workspace.agent] ?? {};
+		const { model, permissionMode } = next.settings[next.agent] ?? {};
 		const { effort } = resolveChoice(harnesses, next, workspace.sessionModel);
-		return configureWorkspace({ workspaceId: workspace.id, model, effort, permissionMode });
+		configurationProblem = '';
+		try {
+			await configureWorkspace({
+				workspaceId: workspace.id,
+				from: workspace.agent,
+				agent: next.agent,
+				model,
+				effort,
+				permissionMode
+			});
+		} catch {
+			configurationProblem =
+				'Could not change the model. Check the daemon connection and wait for background tasks to finish.';
+		}
 	};
 
 	// the model that answers next, by its name, for the limits that hold for it alone (`Week (Opus)`)
@@ -291,6 +309,7 @@
 								: null}
 							field={form.fields.text.as('text')}
 							problems={[
+								...(configurationProblem ? [{ message: configurationProblem }] : []),
 								...(form.fields.text.issues() ?? []),
 								...(form.fields.images.issues() ?? []),
 								...(form.fields.review.issues() ?? [])
@@ -310,6 +329,7 @@
 										sessionModel={workspace.sessionModel}
 										limits={limits.current}
 										startedAs={workspace.preset?.label}
+										confirmProvider
 										onchange={configure}
 									/>{/if}
 							{/snippet}

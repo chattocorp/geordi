@@ -583,6 +583,7 @@ export type PortConflict = {
 };
 
 export type DaemonRequest =
+	| { kind: 'closeAgentSession'; workspaceId: string }
 	| { kind: 'validateAgentExecutables'; executables: AgentExecutables }
 	/** What changed since the workspace branched off, and whether it is committed and pushed. */
 	| ({ kind: 'changes' } & WorktreeRef)
@@ -705,6 +706,7 @@ export type RepoOrigin = { url: string | null; problem?: string };
 export type FileMatch = { path: string; indices: number[] };
 
 export type DaemonResults = {
+	closeAgentSession: boolean;
 	validateAgentExecutables: { problem: string | null };
 	changes: Changes;
 	/** The branch the worktree was on, as with `changes`; `null` if it was not there or on none. */
