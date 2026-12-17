@@ -45,6 +45,7 @@
 	import TeamWork, { type LoadStats } from './TeamWork.svelte';
 	import TeamAvatar from './TeamAvatar.svelte';
 	import TeamMessages from './TeamMessages.svelte';
+	import TeamThoughts from './TeamThoughts.svelte';
 	import TeamRoster from './TeamRoster.svelte';
 	import type { WorktreeChanges } from '#lib/server/views.ts';
 	let {
@@ -496,44 +497,47 @@
 						<div
 							role="group"
 							aria-label="Team members"
+							style:anchor-name="--{prefix}-row"
 							class="scrollbar-none flex justify-center-safe overflow-x-auto px-2 pt-2 pb-1.5"
 						>
-							{#each chat.members as agent (agent.id)}
-								{@const active = sessionsOf(agent).filter(isWorking)}
-								{#if active.length > 1}
-									<button
-										type="button"
-										class="relative item h-10 w-11 min-w-9 justify-center"
-										aria-haspopup="menu"
-										aria-label={agent.name + ', ' + active.length + ' active worktrees'}
-										title={agent.name}
-										onclick={(event) => chooseSession(event.currentTarget, active)}
-									>
-										<TeamAvatar name={agent.name} compact desk working />
-										<span
-											class="absolute -top-1.5 -right-1 flex rounded-full bg-bg *:px-1.5 *:py-0"
+							<TeamThoughts members={chat.members} within="{prefix}-row">
+								{#snippet children(agent, trigger)}
+									{@const active = sessionsOf(agent).filter(isWorking)}
+									{#if active.length > 1}
+										<button
+											{...trigger}
+											type="button"
+											class="relative item w-full justify-center"
+											aria-haspopup="menu"
+											aria-label={agent.name + ', ' + active.length + ' active worktrees'}
+											onclick={(event) => chooseSession(event.currentTarget, active)}
 										>
-											<Badge tone="accent">{active.length}</Badge>
-										</span>
-									</button>
-								{:else}
-									{@const session = active[0] ?? sessionHere(agent)}
-									<a
-										class={[
-											'item h-10 w-11 min-w-9 justify-center motion-safe:transition-opacity motion-safe:duration-200',
-											!active.length && 'opacity-35 hover:opacity-100 focus-visible:opacity-100'
-										]}
-										href={resolve(`/workspaces/[id]${activityQuery(session)}`, {
-											id: session.worktreeId
-										})}
-										onclick={(event) => inspect(event, sessionId(session))}
-										aria-label={'Open conversation with ' + agent.name}
-										title={active.length ? agent.name + ' · Working' : agent.name}
-									>
-										<TeamAvatar name={agent.name} compact desk working={active.length > 0} />
-									</a>
-								{/if}
-							{/each}
+											<TeamAvatar name={agent.name} compact desk working />
+											<span
+												class="absolute -top-1.5 -right-1 flex rounded-full bg-bg *:px-1.5 *:py-0"
+											>
+												<Badge tone="accent">{active.length}</Badge>
+											</span>
+										</button>
+									{:else}
+										{@const session = active[0] ?? sessionHere(agent)}
+										<a
+											{...trigger}
+											class={[
+												'item w-full justify-center motion-safe:transition-opacity motion-safe:duration-200',
+												!active.length && 'opacity-35 hover:opacity-100 focus-visible:opacity-100'
+											]}
+											href={resolve(`/workspaces/[id]${activityQuery(session)}`, {
+												id: session.worktreeId
+											})}
+											onclick={(event) => inspect(event, sessionId(session))}
+											aria-label={'Open conversation with ' + agent.name}
+										>
+											<TeamAvatar name={agent.name} compact desk working={active.length > 0} />
+										</a>
+									{/if}
+								{/snippet}
+							</TeamThoughts>
 						</div>
 						<TeamComposer
 							bind:this={composer}

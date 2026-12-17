@@ -1,15 +1,13 @@
 <script lang="ts">
-	import { onDestroy, type ComponentProps } from 'svelte';
+	import type { ComponentProps } from 'svelte';
 	import AgentAvatar from '@geordi/ui/AgentAvatar.svelte';
 	import { agentName, duration } from '#lib/format.ts';
 	import PaneTabs from '@geordi/ui/PaneTabs.svelte';
 	import { resolve } from '$app/paths';
 	import Spinner from '@geordi/ui/Spinner.svelte';
-	import type { WorkspaceLive } from '#lib/server/views.ts';
-	import Tooltip from '#lib/ui/Tooltip.svelte';
+	import TeamThoughts from './TeamThoughts.svelte';
 	import TeamAvatar from './TeamAvatar.svelte';
-	import { activityQuery, isWorking, sessionId } from './team-work.ts';
-	type Member = NonNullable<WorkspaceLive['chat']>['members'][number];
+	import { activityQuery, isWorking, sessionId, type Member } from './team-work.ts';
 	let {
 		fold,
 		id,
@@ -32,29 +30,6 @@
 		const timer = setInterval(() => (now = Date.now()), 1000);
 		return () => clearInterval(timer);
 	});
-
-	// Tool calls refresh the roster much more often than an agent posts a note.
-	// Only a new note should bring the bubble back.
-	let notes: Record<string, string> = {};
-	let timeout: ReturnType<typeof setTimeout>;
-	let latest = $state<string>();
-	let hovered = $state<string>();
-	let focused = $state<string>();
-	const showing = $derived(hovered ?? focused ?? latest);
-	$effect(() => {
-		const next: Record<string, string> = {};
-		for (const m of members) {
-			const note = isWorking(m) && m.activity?.note;
-			if (!note) continue;
-			next[m.id] = note;
-			if (notes[m.id] === note) continue;
-			latest = m.id;
-			clearTimeout(timeout);
-			timeout = setTimeout(() => (latest = undefined), 7000);
-		}
-		notes = next;
-	});
-	onDestroy(() => clearTimeout(timeout));
 </script>
 
 <section class="@container flex min-h-0 flex-1 flex-col">
@@ -71,27 +46,12 @@
 			fold?.folded && 'hidden'
 		]}
 	>
-		{#each members as m, index (m.id)}
-			{@const working = isWorking(m)}
-			{@const live = working ? m.activity : undefined}
-			{@const tool = live?.tool}
-			{@const tipId = prefix + '-note-' + index}
-			{@const provider = agentName[m.agent]}
-			{@const reading = hovered === m.id || focused === m.id}
-			{@const open = showing === m.id && (reading || !!live?.note)}
-			<div class={['min-w-0 rounded-control', working && 'bg-bg']}>
+		<TeamThoughts {members} within="{prefix}-panel" foldable={!!fold}>
+			{#snippet children(m, trigger)}
+				{@const working = isWorking(m)}
+				{@const tool = working ? m.activity?.tool : undefined}
 				<a
-					style:anchor-name={'--' + tipId}
-					aria-describedby={tipId}
-					onmouseenter={() => (hovered = m.id)}
-					onmouseleave={() => (hovered = undefined)}
-					onfocus={(event) => {
-						if (event.currentTarget.matches(':focus-visible')) focused = m.id;
-					}}
-					onblur={() => (focused = undefined)}
-					onkeydown={(event) => {
-						if (event.key === 'Escape') hovered = focused = latest = undefined;
-					}}
+					{...trigger}
 					onclick={(event) => inspect(event, m.id)}
 					href={resolve(`/workspaces/[id]${activityQuery(m)}`, { id: m.worktreeId })}
 					class={[
@@ -148,76 +108,45 @@
 							</time>
 						{:else}
 							<AgentAvatar agent={m.agent} bare="muted" />
-							<span class="truncate">{m.model ?? provider}</span>
+							<span class="truncate">{m.model ?? agentName[m.agent]}</span>
 						{/if}
 					</span>
-					{#if live?.note}
-						<svg
-							class={[
-								'absolute top-0 left-1/2 h-4 w-6 fill-surface drop-shadow-sm motion-safe:transition-opacity',
-								index === 0 && fold && 'ml-3',
-								!open && 'opacity-0'
-							]}
-							viewBox="0 0 24 16"
-							aria-hidden="true"
-						>
-							<circle cx="18" cy="4.5" r="4.5" />
-							<circle cx="7" cy="13" r="2.75" />
-						</svg>
-					{/if}
 				</a>
-				<Tooltip
-					control={{
-						id: tipId,
-						open,
-						within: prefix + '-panel',
-						class: fold ? 'my-1 mr-2 ml-24' : 'my-1 mr-2 ml-16'
-					}}
-				>
-					{#snippet tip()}
-						<span class="block max-w-60 space-y-1 leading-tight wrap-anywhere">
-							{#if live?.note}
-								<span class={['text-prose italic', reading ? 'block' : 'line-clamp-4']}>
-									{live.note}
-								</span>
-							{/if}
-							{#if reading || !live?.note}
-								<span class="block font-semibold">{m.name}</span>
-								<span class="line-clamp-3 text-muted">
-									{[provider, m.model, m.description].filter(Boolean).join(' · ')}
-								</span>
-								{#if m.asking}
-									<span class="block">Waiting for an answer</span>
-								{:else if tool}
-									<span class="block">
-										{tool.label}{#if m.turnStartedAt}
-											· {duration(now - Date.parse(m.turnStartedAt))}{/if}
-									</span>
-									{#if live && live.count > 1}<span class="block text-muted">
-											{live.count} tool calls this turn
-										</span>{/if}
-								{/if}
-								{#if m.backgroundCount}
-									<span class="block">
-										{m.backgroundCount} background {m.backgroundCount === 1 ? 'task' : 'tasks'}
-									</span>
-								{/if}
-								{#if m.sessions}
-									{@const active = m.sessions.filter(isWorking).length}
-									<span class="flex items-center gap-1">
-										<span class="icon-[lucide--git-branch] size-3.5 shrink-0"></span>
-										{m.sessions.length} worktrees{#if active > 1}
-											· {active} active{/if}
-									</span>
-									<span class="line-clamp-3 text-muted">
-										{m.sessions.map((s) => s.branch ?? s.worktreeId).join(', ')}
-									</span>
-								{/if}
-							{/if}
-						</span>
-					{/snippet}
-				</Tooltip>
-			</div>
-		{/each}
+			{/snippet}
+			{#snippet details(m)}
+				{@const live = isWorking(m) ? m.activity : undefined}
+				{@const tool = live?.tool}
+				<span class="line-clamp-3 text-muted">
+					{[agentName[m.agent], m.model, m.description].filter(Boolean).join(' · ')}
+				</span>
+				{#if m.asking}
+					<span class="block">Waiting for an answer</span>
+				{:else if tool}
+					<span class="block">
+						{tool.label}{#if m.turnStartedAt}
+							· {duration(now - Date.parse(m.turnStartedAt))}{/if}
+					</span>
+					{#if live && live.count > 1}<span class="block text-muted">
+							{live.count} tool calls this turn
+						</span>{/if}
+				{/if}
+				{#if m.backgroundCount}
+					<span class="block">
+						{m.backgroundCount} background {m.backgroundCount === 1 ? 'task' : 'tasks'}
+					</span>
+				{/if}
+				{#if m.sessions}
+					{@const active = m.sessions.filter(isWorking).length}
+					<span class="flex items-center gap-1">
+						<span class="icon-[lucide--git-branch] size-3.5 shrink-0"></span>
+						{m.sessions.length} worktrees{#if active > 1}
+							· {active} active{/if}
+					</span>
+					<span class="line-clamp-3 text-muted">
+						{m.sessions.map((s) => s.branch ?? s.worktreeId).join(', ')}
+					</span>
+				{/if}
+			{/snippet}
+		</TeamThoughts>
 	</div>
 </section>

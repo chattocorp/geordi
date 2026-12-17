@@ -408,6 +408,7 @@
 		}
 	};
 	const activeTeam = $state(structuredClone(parallel.chat.members));
+	const thinking = $state(structuredClone(parallel.chat.members));
 	const inProgress: ComponentProps<typeof TeamChat>['chat'] = {
 		...parallel.chat,
 		pullDetails: { '4050': checking, '4042': failing },
@@ -805,6 +806,62 @@
 		]}
 	/>
 {/snippet}
+
+<Story
+	name="Thoughts above the composer"
+	asChild
+	play={async ({ canvas }) => {
+		const user = userEvent.setup();
+		const row = canvas.getByRole('group', { name: 'Team members' });
+		const avatars = within(row);
+		const developer = avatars.getByRole('button', { name: 'Developer, 2 active worktrees' });
+		const reviewer = avatars.getByRole('link', { name: 'Open conversation with Reviewer' });
+		const editor = canvas.getByRole('combobox', { name: 'Message' });
+		const top = editor.getBoundingClientRect().top;
+		const [, dev, review] = thinking;
+		review.activity = undefined;
+		const first = 'I’m checking the invite form against the validation rules.';
+		const second = 'I found a test for private rooms. I’ll try it with an empty name.';
+		const bubble = (note: string) => avatars.getByText(note).closest('[role=tooltip]')!;
+		dev.activity = { note: first, count: 1, tool: undefined };
+		await waitFor(() => expect(bubble(first)).toBeVisible());
+		await expect(developer).toHaveAccessibleDescription(/invite form/);
+		await expect(bubble(first).getBoundingClientRect().bottom).toBeLessThan(
+			developer.getBoundingClientRect().top
+		);
+		await expect(bubble(first)).toHaveStyle({ pointerEvents: 'none' });
+		await expect(editor).toHaveFocus();
+		review.activity = { note: second, count: 1, tool: undefined };
+		await waitFor(() => expect(bubble(first)).not.toBeVisible());
+		await waitFor(() => expect(bubble(second)).toBeVisible());
+		await expect(reviewer).toHaveAccessibleDescription(/private rooms/);
+		await expect(editor.getBoundingClientRect().top).toBe(top);
+		await expect(canvas.getByRole('log')).not.toHaveTextContent(second);
+		await user.hover(developer);
+		await waitFor(() => expect(bubble(first)).toBeVisible());
+		await user.unhover(developer);
+		reviewer.focus();
+		await user.keyboard('{Escape}');
+		await waitFor(() => expect(bubble(second)).not.toBeVisible());
+		review.activity.count++;
+		await tick();
+		await expect(bubble(second)).not.toBeVisible();
+		await user.tab({ shift: true });
+		await expect(developer).toHaveFocus();
+		await waitFor(() => expect(bubble(first)).toBeVisible());
+		await user.click(editor);
+		const update = 'I’ll add an assertion for the placeholder.';
+		dev.activity.note = update;
+		await waitFor(() => expect(bubble(update)).toBeVisible());
+		await expect(editor).toHaveFocus();
+	}}
+>
+	<TeamChat
+		{...activeRooms}
+		chat={{ ...activeRooms.chat, members: thinking }}
+		agentPane={parallelPane}
+	/>
+</Story>
 
 <Story
 	name="Active agents"
@@ -1386,7 +1443,7 @@
 		const offer = () => canvas.queryByRole('button', { name: followUp });
 		const row = canvas.getByRole('group', { name: 'Team members' });
 		const agents = within(row).getAllByRole('link');
-		const working = () => within(row).queryAllByRole('link', { description: /· Working$/ });
+		const working = () => within(row).queryAllByRole('link', { description: /\bWorking\b/ });
 		await expect(editor).toHaveFocus();
 		await expect(form).toHaveAttribute('data-live');
 		await expect(agents).toHaveLength(3);
