@@ -4,33 +4,29 @@
 	import { fileTree, treeRows } from '@geordi/ui/tree';
 	import type { RepoSection } from '@geordi/protocol';
 	import { isViewed, setViewed } from '#lib/viewed.svelte.ts';
-
-	type File = { path: string; version?: string };
+	import { loadingFile, type Comparison } from './comparison.ts';
 	let {
-		workspaceId,
-		file,
-		files = [],
-		pull,
-		loading,
+		comparison,
+		path,
 		sections = [],
 		view = 'list',
 		onopen
 	}: {
-		workspaceId: string;
-		file: File;
-		files?: readonly File[];
-		pull?: string;
-		loading?: boolean;
+		comparison: Comparison;
+		path: string;
 		sections?: RepoSection[];
 		view?: 'list' | 'tree';
 		onopen: (path: string) => void;
 	} = $props();
 
-	const viewed = $derived(isViewed(workspaceId, file, pull));
+	const { reviewId, number: pull, files = [] } = $derived(comparison);
+	const file = $derived(files.find((f) => f.path === path));
+	const viewed = $derived(file && isViewed(reviewId, file, pull));
 
 	function toggleViewed() {
+		if (!file) return;
 		const mark = !viewed;
-		setViewed(workspaceId, file, mark, pull);
+		setViewed(reviewId, file, mark, pull);
 		if (!mark) return;
 		// Follow the Changes pane's order, including files inside folded groups.
 		const ordered = bySection(files, sections).flatMap(({ files }) =>
@@ -40,23 +36,23 @@
 						row.kind === 'file' ? [row.file] : []
 					)
 		);
-		const current = ordered.findIndex(({ path }) => path === file.path);
+		const current = ordered.findIndex((f) => f.path === path);
 		const remaining = [...ordered.slice(current + 1), ...ordered.slice(0, Math.max(current, 0))];
 		const next = remaining.find(
-			(candidate) => candidate.version && !isViewed(workspaceId, candidate, pull)
+			(candidate) => candidate.version && !isViewed(reviewId, candidate, pull)
 		);
 		if (next) onopen(next.path);
 	}
 </script>
 
-{#if file.version}
+{#if file?.version}
 	<Button
 		variant="ghost"
 		size="sm"
 		icon={viewed ? 'icon-[lucide--square-check-big]' : 'icon-[lucide--square]'}
 		label="Viewed"
 		aria-pressed={viewed}
-		disabled={loading}
+		disabled={loadingFile(comparison, path)}
 		onclick={toggleViewed}
 	/>
 {/if}

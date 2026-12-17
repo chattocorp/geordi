@@ -9,6 +9,7 @@ export type Completion = {
 	/** What is to follow it, if anything. */
 	hint?: string;
 	file?: { name: ReturnType<typeof fuzzySegments>; directory: ReturnType<typeof fuzzySegments> };
+	recipientId?: string;
 };
 
 /**
@@ -40,9 +41,9 @@ export function matching<T extends Completion>(completions: T[], query: string):
 }
 
 /** The @ token under a collapsed caret, including the part after the caret. */
-export function fileMention(text: string, caret: number) {
-	const match = /(?:^|\s)@([^\s@]+)$/.exec(text.slice(0, caret));
-	if (!match) return null;
+export function fileMention(text: string, caret: number, allowEmpty = false) {
+	const match = /(?:^|\s)@([^\s@]*)$/.exec(text.slice(0, caret));
+	if (!match || (!allowEmpty && !match[1])) return null;
 	const query = match[1];
 	return {
 		query,

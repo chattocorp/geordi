@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Pill } from '@geordi/ui/pills';
+	import { insertInComposer, type Pill } from '@geordi/ui/pills';
 	import { resolve } from '$app/paths';
 	import type { Snippet } from 'svelte';
 	import type { HTMLFormAttributes, HTMLInputAttributes } from 'svelte/elements';
@@ -94,10 +94,7 @@
 				kind: item.webkitGetAsEntry?.()?.isDirectory ? 'folder' : 'file'
 			});
 		}
-		if (words)
-			text?.form?.dispatchEvent(
-				new CustomEvent('composerpaths', { detail: { text: words, pills } })
-			);
+		if (words && text?.form) insertInComposer(text.form, words, pills);
 		const images = files.filter((file) => file.type.startsWith('image/'));
 		if (images.length) void addImages(images);
 		return !!words || !!images.length;

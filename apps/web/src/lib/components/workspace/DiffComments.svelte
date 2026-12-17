@@ -1,3 +1,15 @@
+<script module lang="ts">
+	import type { ReviewComment as Comment } from '#lib/review.ts';
+
+	/** Team chat keeps its own draft, separate from the conversation in this checkout. */
+	export type CommentDraft = {
+		comments: Comment[];
+		add: (comment: Omit<Comment, 'id'>, version?: string | number) => void;
+		edit: (id: string, body: string) => void;
+		remove: (id: string) => void;
+	};
+</script>
+
 <script lang="ts">
 	import type { ComponentProps, Snippet } from 'svelte';
 	import type DiffView from '@geordi/ui/DiffView.svelte';
@@ -24,6 +36,8 @@
 		pull,
 		pullBranch,
 		patch,
+		draft,
+		version,
 		focusDraft = true,
 		children
 	}: {
@@ -33,18 +47,22 @@
 		pullBranch?: string;
 		/** A PR's patch, or null when its original lines are no longer available. */
 		patch?: FileDiffMetadata | null;
+		draft?: CommentDraft;
+		version?: string | number;
 		focusDraft?: boolean;
 		children: Snippet<[Comments]>;
 	} = $props();
 
 	// Comments on its lines (FDR-023): those written and not sent, and the one being written.
 	const comments = $derived(
-		draftComments(workspaceId).filter((comment) => comment.path === path && comment.pull === pull)
+		(draft?.comments ?? draftComments(workspaceId)).filter(
+			(comment) => comment.path === path && comment.pull === pull
+		)
 	);
 	const unplaced = $derived(
 		patch === undefined ? [] : comments.filter((comment) => !patch || !quote(patch, comment.range))
 	);
-	let writing = $state.raw<{ range: LineRange; quote: string }>();
+	let writing = $state.raw<{ range: LineRange; quote: string; version?: string | number }>();
 	let editing = $state<string>();
 	const NEW = 'new';
 	/** Under the last line of the range. */
@@ -62,11 +80,13 @@
 
 {#snippet comment(key: string, diff?: FileDiffMetadata)}
 	{#if key === NEW && writing}
-		{@const { range, quote: lines } = writing}
+		{@const { range, quote: lines, version: original } = writing}
 		<ReviewComment
 			editing
 			onsave={(body) => {
-				addComment(workspaceId, { path, pull, pullBranch, range, quote: lines, body });
+				const entry = { path, pull, pullBranch, range, quote: lines, body };
+				if (draft) draft.add(entry, original);
+				else addComment(workspaceId, entry);
 				writing = undefined;
 			}}
 			oncancel={() => (writing = undefined)}
@@ -83,12 +103,13 @@
 					if (commentToShow.id === key) commentToShow.id = undefined;
 				}}
 				onsave={(body) => {
-					editComment(workspaceId, key, body);
+					if (draft) draft.edit(key, body);
+					else editComment(workspaceId, key, body);
 					editing = undefined;
 				}}
 				oncancel={() => (editing = undefined)}
 				onedit={() => (editing = key)}
-				onremove={() => dropComments(workspaceId, [key])}
+				onremove={() => (draft ? draft.remove(key) : dropComments(workspaceId, [key]))}
 			/>
 		{/if}
 	{/if}
@@ -101,7 +122,7 @@
 	onselect: (picked, diff) => {
 		const range = inOrder(diff, picked);
 		const lines = range && quote(diff, range);
-		if (range && lines) writing = { range, quote: lines };
+		if (range && lines) writing = { range, quote: lines, version };
 	}
 })}
 

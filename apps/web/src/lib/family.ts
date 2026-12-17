@@ -68,16 +68,17 @@ export function nested<T extends { id: string; parentId: string | null }>(all: T
  * around stands for itself.
  */
 export function withAides<T extends { id: string; worktreeId: string }>(
-	all: T[]
+	all: T[],
+	owner: (workspace: T) => string = (w) => w.worktreeId
 ): { workspace: T; aides: T[] }[] {
 	const ids = new Set(all.map((workspace) => workspace.id));
 	const alongside = (workspace: T) =>
-		workspace.worktreeId !== workspace.id && ids.has(workspace.worktreeId);
+		owner(workspace) !== workspace.id && ids.has(owner(workspace));
 	return all
 		.filter((workspace) => !alongside(workspace))
 		.map((workspace) => ({
 			workspace,
-			aides: all.filter((other) => alongside(other) && other.worktreeId === workspace.id).reverse()
+			aides: all.filter((other) => alongside(other) && owner(other) === workspace.id).reverse()
 		}));
 }
 

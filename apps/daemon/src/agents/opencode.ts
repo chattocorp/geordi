@@ -12,8 +12,7 @@ import {
 	type SetSessionConfigOptionResponse,
 	type ContentBlock
 } from '@agentclientprotocol/sdk/unstable';
-import type { MessageImage } from '@geordi/protocol';
-import type { HostEvent } from '../host.ts';
+import type { HostEvent, Said } from '../host.ts';
 import { API_SERVER, truncate, type SessionOptions } from './adapter.ts';
 import { sessionQuestions } from './questions.ts';
 import { ToolInfos } from './tool-info.ts';
@@ -206,7 +205,7 @@ export function connectOpenCode(
 			initialized = true;
 			reportModel(config);
 		},
-		async message(message: string, images: MessageImage[]) {
+		async message({ prompt: message, images = [] }: Said) {
 			const prompt: ContentBlock[] = images.map((i) => ({
 				type: 'image',
 				mimeType: i.mediaType,

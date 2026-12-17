@@ -35,7 +35,7 @@
 							.split('/')
 							.pop() || text
 	);
-	let dialog: HTMLDialogElement;
+	let dialog = $state<HTMLDialogElement>()!;
 	let draft = $state('');
 	let open = $state(false);
 	function show(event: MouseEvent) {
@@ -47,91 +47,108 @@
 </script>
 
 <!-- Keep the gap between the button and dialog out of pre-wrapped text. -->
-<span class="inline-flex max-w-full align-baseline">
+{#if kind === 'recipient'}
 	<button
 		type="button"
 		class={[
-			'pill inline-flex max-w-full items-baseline gap-1 rounded-control px-1.5 text-sm',
+			'inline-flex max-w-full items-center gap-1 badge tone-accent align-baseline text-sm hover:bg-current/20',
 			selected && 'ring-2 ring-accent'
 		]}
 		data-kind={kind}
-		title={kind === 'conversation' || kind === 'text' ? label : text}
-		onclick={show}
+		aria-label={'Remove ' + text}
+		title={'Remove ' + text}
+		onclick={() => edit?.('')}
 	>
-		<span class={[icons[kind], 'size-4 shrink-0 self-center']}></span><span
+		<span class="truncate">{text}</span>
+		<span aria-hidden="true" class="icon-[lucide--x] size-3 shrink-0"></span>
+	</button>
+{:else}
+	<span class="inline-flex max-w-full align-baseline">
+		<button
+			type="button"
 			class={[
-				'truncate',
-				kind === 'conversation' && 'max-w-48',
-				kind !== 'text' && kind !== 'conversation' && 'font-mono'
+				'pill inline-flex max-w-full items-baseline gap-1 rounded-control px-1.5 text-sm',
+				selected && 'ring-2 ring-accent'
+			]}
+			data-kind={kind}
+			title={kind === 'conversation' || kind === 'text' ? label : text}
+			onclick={show}
+		>
+			<span class={[icons[kind], 'size-4 shrink-0 self-center']}></span><span
+				class={[
+					'truncate',
+					kind === 'conversation' && 'max-w-48',
+					kind !== 'text' && kind !== 'conversation' && 'font-mono'
+				]}
+			>
+				{label}
+			</span>
+			{#if conversation}<span class="shrink-0 whitespace-nowrap">· {conversation.count}</span>{/if}
+		</button>
+		<dialog
+			bind:this={dialog}
+			aria-label={label}
+			onclose={() => (open = false)}
+			class={[
+				'm-auto card-float whitespace-normal text-ink backdrop:bg-ink/20',
+				conversation
+					? 'max-h-5/6 w-full max-w-3xl overflow-hidden p-0 text-left font-sans text-base font-normal wrap-anywhere open:flex open:flex-col'
+					: 'w-5/6 max-w-2xl p-4'
 			]}
 		>
-			{label}
-		</span>
-		{#if conversation}<span class="shrink-0 whitespace-nowrap">· {conversation.count}</span>{/if}
-	</button>
-	<dialog
-		bind:this={dialog}
-		aria-label={label}
-		onclose={() => (open = false)}
-		class={[
-			'm-auto card-float whitespace-normal text-ink backdrop:bg-ink/20',
-			conversation
-				? 'max-h-5/6 w-full max-w-3xl overflow-hidden p-0 text-left font-sans text-base font-normal wrap-anywhere open:flex open:flex-col'
-				: 'w-5/6 max-w-2xl p-4'
-		]}
-	>
-		{#if open && conversation}
-			<header class="flex items-center gap-3 px-5 py-4">
-				<span class="icon-[lucide--messages-square] size-5 shrink-0 text-muted"></span>
-				<h3 class="min-w-0 truncate heading" title={label}>{label}</h3>
-				<span class="shrink-0 text-sm text-muted">{conversation.count}</span>
-				<div class="ml-auto tools">
-					<MessageCopy {text} label="Copy conversation" />
-					<Button
-						variant="ghost"
-						size="sm"
-						icon="icon-[lucide--x]"
-						label="Close"
-						onclick={() => dialog.close()}
-					/>
+			{#if open && conversation}
+				<header class="flex items-center gap-3 px-5 py-4">
+					<span class="icon-[lucide--messages-square] size-5 shrink-0 text-muted"></span>
+					<h3 class="min-w-0 truncate heading" title={label}>{label}</h3>
+					<span class="shrink-0 text-sm text-muted">{conversation.count}</span>
+					<div class="ml-auto tools">
+						<MessageCopy {text} label="Copy conversation" />
+						<Button
+							variant="ghost"
+							size="sm"
+							icon="icon-[lucide--x]"
+							label="Close"
+							onclick={() => dialog.close()}
+						/>
+					</div>
+				</header>
+				<div
+					class="mx-2 mb-2 flex min-h-0 flex-col gap-6 overflow-y-auto overscroll-contain rounded-card bg-bg p-5 select-text"
+				>
+					{#await import('./ConversationPreview.svelte')}
+						<p class="text-muted">Loading conversation…</p>
+					{:then preview}
+						<preview.default {text} count={conversation.count} />
+					{:catch}
+						<pre class="code whitespace-pre-wrap">{text}</pre>
+					{/await}
 				</div>
-			</header>
-			<div
-				class="mx-2 mb-2 flex min-h-0 flex-col gap-6 overflow-y-auto overscroll-contain rounded-card bg-bg p-5 select-text"
-			>
-				{#await import('./ConversationPreview.svelte')}
-					<p class="text-muted">Loading conversation…</p>
-				{:then preview}
-					<preview.default {text} count={conversation.count} />
-				{:catch}
-					<pre class="code whitespace-pre-wrap">{text}</pre>
-				{/await}
-			</div>
-		{:else if open}
-			<h3 class="mb-3 heading wrap-anywhere">{label}</h3>
-			{#if edit && kind === 'text'}
-				<textarea class="h-80 w-full input code" aria-label="Pasted text" bind:value={draft}
-				></textarea>
-			{:else}
-				<pre class="max-h-80 overflow-auto code wrap-anywhere whitespace-pre-wrap">{text}</pre>
+			{:else if open}
+				<h3 class="mb-3 heading wrap-anywhere">{label}</h3>
+				{#if edit && kind === 'text'}
+					<textarea class="h-80 w-full input code" aria-label="Pasted text" bind:value={draft}
+					></textarea>
+				{:else}
+					<pre class="max-h-80 overflow-auto code wrap-anywhere whitespace-pre-wrap">{text}</pre>
+				{/if}
+				<div class="mt-4 flex justify-end gap-2">
+					<Button onclick={() => dialog.close()}>
+						{edit && kind === 'text' ? 'Cancel' : 'Close'}
+					</Button>
+					{#if edit && kind === 'text'}<Button
+							variant="primary"
+							onclick={() => {
+								dialog.close();
+								edit?.(draft);
+							}}
+						>
+							Apply
+						</Button>{/if}
+				</div>
 			{/if}
-			<div class="mt-4 flex justify-end gap-2">
-				<Button onclick={() => dialog.close()}>
-					{edit && kind === 'text' ? 'Cancel' : 'Close'}
-				</Button>
-				{#if edit && kind === 'text'}<Button
-						variant="primary"
-						onclick={() => {
-							dialog.close();
-							edit?.(draft);
-						}}
-					>
-						Apply
-					</Button>{/if}
-			</div>
-		{/if}
-	</dialog>
-</span>
+		</dialog>
+	</span>
+{/if}
 
 <style>
 	.pill {

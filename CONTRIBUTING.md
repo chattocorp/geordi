@@ -37,6 +37,8 @@ ports. The setup script installs dependencies when the worktree is made.
   the worktree's `.data/`, apart from the installed app's `~/.geordi`. It starts empty:
   register a repository in it to begin.
 - **Open → Storybook** shows the components.
+- **Run → Tests** runs `pnpm test` in the workspace. On macOS, use this job when the
+  agent runs in a sandbox. The daemon tests need `ps` and must start their own sandbox.
 - The web server reloads frontend changes; the daemon restarts when its source changes.
   Use the **Run** menu to stop and start jobs, for example to test reconnecting.
 - Stop test agents before you discard a test copy: agent turns can outlive their daemon,

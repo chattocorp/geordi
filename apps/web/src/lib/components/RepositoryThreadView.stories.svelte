@@ -42,7 +42,8 @@
 				draft: false,
 				base: 'main',
 				checks: { state: 'failure', total: 3, failed: 1, url: null },
-				review: 'changes_requested'
+				review: 'changes_requested',
+				stats: { additions: 48, deletions: 12, files: 3, commits: 2 }
 			},
 			reviewers: [
 				{ login: 'carol', state: 'changes_requested' },
@@ -52,8 +53,7 @@
 				{ name: 'lint', state: 'success' },
 				{ name: 'test (chromium)', state: 'failure', url: 'https://ci.example/1' },
 				{ name: 'check', state: 'success' }
-			],
-			stats: { additions: 48, deletions: 12, files: 3, commits: 2 }
+			]
 		},
 		conversation: [
 			{ kind: 'comment', author: 'bob', at: ago(20), body: 'Does this also happen in the dock?' },

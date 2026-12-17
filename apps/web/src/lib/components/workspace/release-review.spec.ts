@@ -1,10 +1,52 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { enableWithReview, mergeWithReview, releaseReview } from './release-review.svelte.ts';
-import { pullActionPending, runPullAction } from './review.svelte.ts';
-import { mergePull, setAutoMerge } from '../../../routes/workspaces.remote';
+import { pullActionPending, reviewProblems, runPullAction } from './review.svelte.ts';
+import { mergePull, say, setAutoMerge, updateWorkspace } from '../../../routes/workspaces.remote';
 
-vi.mock('../../../routes/workspaces.remote', () => ({ mergePull: vi.fn(), setAutoMerge: vi.fn() }));
+vi.mock('../../../routes/workspaces.remote', () => ({
+	mergePull: vi.fn(),
+	setAutoMerge: vi.fn(),
+	say: vi.fn(),
+	updateWorkspace: vi.fn()
+}));
 beforeEach(() => vi.clearAllMocks());
+
+it('sends the displayed PR with fixes and Sync, ignoring repeated clicks', async () => {
+	const fix = {
+		id: 'fix-checks',
+		label: 'Fix errors',
+		prompt: 'Fix the checks on #42.',
+		icon: ''
+	} as const;
+	const pull = { number: '42', branch: 'rooms', revision: 'head' };
+	const request = runPullAction('owner', fix, pull);
+	await runPullAction('owner', fix, pull);
+	await request;
+	expect(say).toHaveBeenCalledExactlyOnceWith({
+		workspaceId: 'owner',
+		text: fix.prompt,
+		action: 'fix-checks',
+		pull
+	});
+	vi.mocked(updateWorkspace).mockRejectedValueOnce(new Error('Checkout unavailable'));
+	await runPullAction(
+		'other',
+		{
+			id: 'merge-upstream',
+			label: 'Sync',
+			prompt: 'Sync this branch.',
+			icon: ''
+		},
+		pull
+	);
+	expect(updateWorkspace).toHaveBeenCalledExactlyOnceWith({
+		workspaceId: 'other',
+		prompt: 'Sync this branch.',
+		pull
+	});
+	expect(reviewProblems.other).toContain('Checkout unavailable');
+	expect(reviewProblems.owner).toBeUndefined();
+});
 
 it('drops a canceled review and ignores repeat clicks on the pending merge', async () => {
 	vi.mocked(mergePull).mockResolvedValueOnce({

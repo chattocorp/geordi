@@ -33,6 +33,37 @@ md.renderer.rules.table_close = (tokens, index, options, _env, renderer) =>
 
 const { escapeHtml } = md.utils;
 
+// Only explicit recipients are pings. Match their display names in prose after
+// Markdown has separated code, links (including automatic links) and images.
+md.core.ruler.push('team_mentions', (state) => {
+	const { mentions } = state.env as Options;
+	if (!mentions?.names.length || !state.src.includes('@')) return;
+	const names = [...mentions.names].sort((a, b) => b.length - a.length).map(RegExp.escape);
+	const ping = new RegExp(
+		String.raw`(?<![\p{L}\p{M}\p{N}_@/])(@(?:${names.join('|')}))(?![\p{L}\p{M}\p{N}_@/-]|\.[\p{L}\p{N}])`,
+		'u'
+	);
+	for (const block of state.tokens) {
+		if (!block.children) continue;
+		let inLink = false;
+		block.children = block.children.flatMap((token) => {
+			if (token.type === 'link_open') inLink = true;
+			if (token.type === 'link_close') inLink = false;
+			if (inLink || token.type !== 'text' || !token.content.includes('@')) return token;
+			return token.content.split(ping).map((part, i) => {
+				const mention = i % 2 === 1;
+				if (mention) mentions.inline.add(part.slice(1));
+				const piece = new state.Token(mention ? 'team_mention' : 'text', '', 0);
+				piece.content = part;
+				return piece;
+			});
+		});
+	}
+});
+
+md.renderer.rules.team_mention = (tokens, index) =>
+	`<span class="badge tone-accent text-sm box-decoration-clone">${escapeHtml(tokens[index].content)}</span>`;
+
 // A block rule leaves fenced and inline code examples to Markdown.
 md.block.ruler.before(
 	'paragraph',
@@ -317,6 +348,8 @@ md.renderer.rules.code_inline = (tokens, index, options, env, self) => {
 
 type Options = {
 	pills?: Pill[];
+	/** Record matches so a message header can show only recipients absent from the text. */
+	mentions?: { names: string[]; inline: Set<string> };
 	canRun?: boolean;
 	agentDirectives?: boolean;
 	documentPath?: string;

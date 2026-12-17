@@ -5,7 +5,7 @@
 	import Loading from '@geordi/ui/Loading.svelte';
 	import type { FileDiffMetadata } from '@pierre/diffs';
 	import { getWrapLines, type OnTools } from './window-tools.svelte.ts';
-	import DiffComments from './DiffComments.svelte';
+	import DiffComments, { type CommentDraft } from './DiffComments.svelte';
 
 	let {
 		workspaceId,
@@ -13,27 +13,20 @@
 		pullBranch,
 		file,
 		ontools,
-		lazy = false
+		discussion,
+		focusDraft = true
 	}: {
 		workspaceId: string;
 		pull: string;
 		pullBranch?: string;
 		file: PullFile;
 		ontools?: OnTools;
-		lazy?: boolean;
+		discussion?: CommentDraft;
+		focusDraft?: boolean;
 	} = $props();
 	const lines = getWrapLines();
-	let reached = $state(false);
-	function observe(node: HTMLElement) {
-		const observer = new IntersectionObserver(([entry]) => {
-			if (entry.isIntersecting) reached = true;
-		});
-		observer.observe(node);
-		return () => observer.disconnect();
-	}
 	let parsed = $state.raw<FileDiffMetadata | null>();
 	$effect(() => {
-		if (lazy && !reached) return;
 		const { patch, path } = file;
 		parsed = patch ? undefined : null;
 		if (!patch) return;
@@ -60,9 +53,7 @@
 	});
 </script>
 
-{#if lazy && !reached}
-	<p class="p-5 text-sm text-muted" {@attach observe}>Loading the diff…</p>
-{:else if parsed === undefined}
+{#if parsed === undefined}
 	<Loading label="Loading the diff…" />
 {:else}
 	<DiffComments
@@ -71,11 +62,18 @@
 		{pullBranch}
 		path={file.path}
 		patch={parsed}
-		focusDraft={!lazy}
+		draft={discussion}
+		version={file.version}
+		{focusDraft}
 	>
 		{#snippet children(comments)}
 			{#if parsed}
-				<DiffView path={file.path} patch={parsed} wrap={lines.current} {...comments} />
+				<DiffView
+					path={file.path}
+					patch={parsed}
+					wrap={discussion ? true : lines.current}
+					{...comments}
+				/>
 			{:else}
 				<p class="p-5 text-sm text-muted">
 					{file.binary

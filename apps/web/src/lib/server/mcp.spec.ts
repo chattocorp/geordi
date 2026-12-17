@@ -91,6 +91,12 @@ function setup() {
 				problem: null
 			})),
 			run: vi.fn(async () => [{ name: 'web' }]),
+			wait: vi.fn(async () => ({
+				name: 'web',
+				status: 'finished' as const,
+				exitCode: 0,
+				output: 'Done'
+			})),
 			stop: vi.fn(async () => {})
 		},
 		archive: async (actor: string, id: string) => {
@@ -489,9 +495,38 @@ describe('the agent API as an MCP server', () => {
 		expect(agents.jobs.list).toHaveBeenCalledWith(caller);
 		expect(await act('run_task', { name: 'web' })).toEqual({ name: 'web' });
 		expect(agents.jobs.run).toHaveBeenCalledWith(caller, ['web'], { web: 'pnpm dev' });
+		expect(await act('wait_for_task', { name: 'web' })).toEqual({
+			name: 'web',
+			status: 'finished',
+			exitCode: 0,
+			output: 'Done'
+		});
+		expect(agents.jobs.wait).toHaveBeenCalledWith(caller, 'web', 45_000);
 		expect(await act('stop_task', { name: 'setup' })).toHaveProperty('error');
 		expect(await act('stop_task', { name: 'web' })).toEqual({ stopped: 'web' });
 		expect(agents.jobs.stop).toHaveBeenCalledWith(caller, 'web');
+	});
+
+	it('bounds task waits and only accepts a task name and timeout', async () => {
+		const { agents, call, caller } = setup();
+		for (const [seconds, ms] of [
+			[0, 0],
+			[1.5, 1500],
+			[600, 45000]
+		]) {
+			await call('wait_for_task', { name: 'web', timeout_seconds: seconds });
+			expect(agents.jobs.wait).toHaveBeenLastCalledWith(caller, 'web', ms);
+		}
+		for (const invalid of [
+			{},
+			{ name: 'web', workspace_id: 'other' },
+			{ name: 'web', timeout_seconds: -1 },
+			{ name: 'web', timeout_seconds: 601 }
+		]) {
+			expect(await call('wait_for_task', invalid)).toHaveProperty('error');
+		}
+		expect(agents.jobs.wait).toHaveBeenCalledTimes(3);
+		expect(agents.jobs.run).not.toHaveBeenCalled();
 	});
 
 	it('introduces itself and lists its tools with JSON schemas', async () => {
@@ -527,6 +562,7 @@ describe('the agent API as an MCP server', () => {
 			'archive_agent',
 			'list_tasks',
 			'run_task',
+			'wait_for_task',
 			'stop_task',
 			'configuration_reference',
 			'check_configuration',
@@ -559,7 +595,13 @@ describe('the agent API as an MCP server', () => {
 		};
 		const repoTools = await catalog(caller);
 		const clientTools = await catalog(external);
-		for (const name of ['list_tasks', 'run_task', 'stop_task', 'continue_workspace']) {
+		for (const name of [
+			'list_tasks',
+			'run_task',
+			'wait_for_task',
+			'stop_task',
+			'continue_workspace'
+		]) {
 			expect(clientTools).not.toHaveProperty(name);
 		}
 		expect(repoTools.start_agent.inputSchema.properties).toHaveProperty('repository');
@@ -920,6 +962,9 @@ describe('installation-wide workspace access', () => {
 		const { result } = (await rpcAs(actor)('tools/list')) as {
 			result: { tools: { name: string }[] };
 		};
+		expect(await call('wait_for_task', { name: 'web' })).toEqual({
+			error: 'Unknown tool: wait_for_task'
+		});
 		expect(result.tools.map((tool) => tool.name)).not.toEqual(
 			expect.arrayContaining(['name_workspace'])
 		);
@@ -1073,4 +1118,134 @@ it('forgets a removed repository for good, though its ID is used again', () => {
 	repos.remove(repoId);
 	expect(repos.register(path).id).toBe(repoId);
 	expect(workspaces.access.reaches(actor, repoId)).toBe(false);
+});
+
+function setupTeam() {
+	const context = setup();
+	const { workspaces, caller } = context;
+	workspaces.preferences.set({ teamChat: true });
+	const repoId = workspaces.summary(caller).repoId;
+	const lead = workspaces.create({
+		teamChat: true,
+		repoId,
+		agent: 'claude',
+		roster: [
+			{ name: 'lead', label: 'Lead', description: 'Plans work', agent: 'claude' },
+			{ name: 'reviewer', label: 'Reviewer', description: 'Reviews work', agent: 'codex' }
+		],
+		prompt: 'Hello'
+	});
+	const peer = workspaces.teamChat(lead)!.members[1].id;
+	return { ...context, repoId, lead, peer };
+}
+
+it('keeps assignments in the team, including calls from other sessions and older clients', async () => {
+	const { workspaces, store, repos, agents, callAs, repoId, lead, peer } = setupTeam();
+	const other = repos.register(gitRepository());
+	const { worktreeId } = await callAs(lead)('post_message', {
+		text: 'Check the release',
+		mentions: [peer],
+		worktree: 'own'
+	});
+	const before = store.readAll().length;
+	for (const target of [
+		{},
+		{ worktree: 'shared' },
+		{ repository: repoId, worktree: 'own' },
+		{ workspace: lead },
+		{ workspace: peer, repository: other.id },
+		{ preset: 'reviewer' },
+		{ preset: 'reviewer', workspace: worktreeId, repository: other.id }
+	]) {
+		const result = await callAs(lead)('start_agent', { prompt: 'Review', ...target });
+		expect(result.error).toMatch(/another repository.*post_message/);
+	}
+	for (const caller of [peer, worktreeId]) {
+		expect((await callAs(caller)('start_agent', { prompt: 'Help' })).error).toMatch(/post_message/);
+	}
+	expect(agents.presets).not.toHaveBeenCalled();
+	expect(store.readAll()).toHaveLength(before);
+	expect(workspaces.teamChat(lead)?.members.map((m) => m.name)).toEqual(['Lead', 'Reviewer']);
+	await callAs(lead)('list_presets');
+	expect(agents.presets).toHaveBeenCalledWith(repoId);
+});
+
+it('lets the team lead start and supervise a separate workspace in another repository', async () => {
+	const { workspaces, repos, store, agents, presets, callAs, lead } = setupTeam();
+	const call = callAs(lead);
+	const repo = repos.register(gitRepository());
+	expect(await call('list_repositories')).toContainEqual(expect.objectContaining({ id: repo.id }));
+	presets.current = [
+		{ name: 'reviewer', label: 'Reviewer', agent: 'codex', description: 'Review' }
+	];
+	const task = { prompt: 'Review the client', repository: repo.id };
+	expect((await call('start_agent', { ...task, worktree: 'shared' })).error).toMatch(/shared/);
+	const child = await call('start_agent', { ...task, preset: 'reviewer', base: 'release' });
+	expect(agents.presets).toHaveBeenCalledWith(repo.id, 'release');
+	expect(child).toMatchObject({ parentId: lead, sharesWorktree: false, agent: 'codex' });
+	expect(workspaces.get(child.id)).toMatchObject({
+		repoId: repo.id,
+		worktreeId: child.id,
+		base: 'release'
+	});
+	workspaces.record(child.id, { kind: 'text', text: 'Ready' });
+	workspaces.record(child.id, { kind: 'turn.completed' });
+	expect(await call('wait_for_agent', { workspace_id: child.id })).toMatchObject({
+		status: 'idle',
+		reply: 'Ready'
+	});
+	const replay = createWorkspaces(store, repos, () => true);
+	expect(replay.agents.get(lead, child.id).parentId).toBe(lead);
+	expect(replay.agents.inTeam(child.id)).toBe(false);
+	expect(replay.teamChat(lead)?.members).toHaveLength(2);
+});
+
+it('serves the team tool catalogue and posts a public answer', async () => {
+	const { lead: id, peer, caller, rpcAs, callAs } = setupTeam();
+	const { tools } = (await rpcAs(id)('tools/list')).result as {
+		tools: {
+			name: string;
+			description: string;
+			inputSchema: { required?: string[]; properties: Record<string, unknown> };
+		}[];
+	};
+	expect(tools.map((t) => t.name)).toEqual(expect.arrayContaining(['post_message', 'read_chat']));
+	const start = tools.find((t) => t.name === 'start_agent')!;
+	expect(start.description).toMatch(/only for another repository.*use post_message/);
+	expect(start.inputSchema.required).toContain('repository');
+	expect(start.inputSchema.properties.worktree).toMatchObject({ const: 'own' });
+	expect(start.inputSchema.properties).not.toHaveProperty('workspace');
+	expect(await callAs(id)('post_message', { text: 'Hello again' })).toEqual({
+		posted: true,
+		pinged: []
+	});
+	expect((await callAs(id)('read_chat')).messages.at(-1)).toMatchObject({
+		author: id,
+		text: 'Hello again'
+	});
+	const url = 'https://github.com/acme/demo/pull/42';
+	await callAs(id)('post_message', { text: 'Opened ' + url, created_pulls: [url] });
+	expect((await callAs(id)('read_chat')).messages.at(-1)).toMatchObject({
+		author: id,
+		createdPulls: [url]
+	});
+	const handoff = { text: 'Review the worktree and run tests', mentions: [peer] };
+	for (const summary of ['   ', 'first\nsecond', 'a'.repeat(141)])
+		expect(await callAs(id)('post_message', { ...handoff, summary })).toHaveProperty('error');
+	await callAs(id)('post_message', { ...handoff, summary: '  Check the changes  ' });
+	expect((await callAs(peer)('read_chat')).messages.at(-1)).toMatchObject({
+		...handoff,
+		author: id,
+		summary: 'Check the changes'
+	});
+	const second = await callAs(id)('post_message', { ...handoff, worktree: 'own', base: 'topic' });
+	expect(second).toMatchObject({ posted: true, worktreeId: expect.any(String) });
+	const again = await callAs(id)('post_message', { ...handoff, worktree: second.worktreeId });
+	expect(again.sessions).toEqual(second.sessions);
+	expect(await callAs(second.sessions[0])('read_chat')).toMatchObject({
+		you: peer,
+		worktreeId: second.worktreeId,
+		sessionId: second.sessions[0]
+	});
+	expect(await callAs(caller)('read_chat')).toHaveProperty('error');
 });

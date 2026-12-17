@@ -1,8 +1,11 @@
+import { pendingFiles, teamWork } from './team-work.ts';
+import { teamStanding } from './team-standing.ts';
 import { actionsFor, PUBLISHING, standingOf } from '@geordi/ui/actions';
 import { error } from '@sveltejs/kit';
 import { safeParse } from 'valibot';
 import { outcome } from '#lib/attention.ts';
 import { effectiveSnooze, withAides } from '#lib/family.ts';
+import { pullRevision } from '#lib/review.ts';
 import {
 	hub,
 	jobs,
@@ -17,7 +20,12 @@ import {
 } from './app.ts';
 import { listRequest } from './repository-lists.ts';
 import type { GeordiEvent } from './events/index.ts';
-import { UNTITLED, type TranscriptFollower, type Workspace } from './workspaces.ts';
+import {
+	UNTITLED,
+	type TranscriptFollower,
+	type Workspace,
+	type WorkspaceSummary
+} from './workspaces.ts';
 
 /**
  * What pages show that is live, each as something to read now and again whenever it may
@@ -30,6 +38,42 @@ export type View<T> = {
 	affects?: (event: GeordiEvent) => boolean;
 	also?: (changed: () => void) => () => void;
 };
+
+// Team summaries need the live count. Task details stay in the session's conversation.
+const backgroundCount = (id: string) => hub().background(id).length;
+
+/** Regular workspaces have one checkout and can act directly on its branch. */
+function workspaceStanding(workspace: WorkspaceSummary, working: boolean) {
+	const { changes, upstream } = standings().get(workspace.worktreeId) ?? {
+		changes: null,
+		upstream: null
+	};
+	const state = {
+		changes,
+		upstream,
+		failed: workspace.lastTurn === 'failed',
+		child: !!workspace.parentId,
+		locked: workspace.locked
+	};
+	const pull = upstream?.pull;
+	return {
+		standing: standingOf(state),
+		actions: actionsFor(state).filter((action) => !working || !PUBLISHING.includes(action.id)),
+		branch: workspace.worktree?.branch ?? null,
+		pull:
+			pull && pull.state !== 'unknown'
+				? {
+						number: pull.number,
+						url: pull.url,
+						title: pull.title,
+						state: pull.state,
+						branch: upstream.branch,
+						base: pull.base,
+						...(pull.mergedAt && { mergedAt: pull.mergedAt })
+					}
+				: null
+	};
+}
 
 /**
  * Everything that every page needs. What the sidebar shows: repositories, and the
@@ -48,32 +92,37 @@ export const navigation = () => {
 			const now = Date.now();
 			let nextWake = Infinity;
 			const harnesses = hub().harnesses();
-			const ownerOf = new Map(all.map((workspace) => [workspace.id, workspace.worktreeId]));
 			const byId = new Map(all.map((workspace) => [workspace.id, workspace]));
 			const operations = new Map(
 				Array.from(hub().operations(), ({ worktreeId, action }) => [worktreeId, action])
 			);
-			const listed = withAides(all).map(({ workspace, aides }) => {
-				const { id, title, repoId, parentId, status, worktree } = workspace;
+			const rowOf = (w: WorkspaceSummary) => w.team?.root ?? w.worktreeId;
+			const listed = withAides(all, rowOf).map(({ workspace, aides }) => {
+				const { id, title, repoId, parentId, status } = workspace;
 				const sidebarPosition = positions?.get(id);
-				const busy = [workspace, ...aides].filter((w) => w.status === 'running');
+				const members = [workspace, ...aides];
+				const busy = members.filter(
+					(w) => w.status === 'running' || (w.team && backgroundCount(w.id) > 0)
+				);
+				const rest = outcome(members);
 				const working = busy.length > 0;
 				const waiting = working && !harnesses && busy.every((w) => w.pendingDelivery);
-				// how its work stands, as far as is known: asked about in the background
-				const known = standings().get(workspace.worktreeId) ?? { changes: null, upstream: null };
-				const { upstream } = known;
+				const trees = workspace.team ? members.filter((w) => w.worktreeId === w.id) : [workspace];
 				const activeAction =
-					operations.get(workspace.worktreeId) ??
+					trees.map((tree) => operations.get(tree.worktreeId)).find(Boolean) ??
 					busy.find(
 						(member) =>
 							!member.asking && !(member.pendingDelivery && !harnesses) && member.activeAction
 					)?.activeAction;
-				const state = {
-					...known,
-					failed: workspace.lastTurn === 'failed',
-					child: !!parentId,
-					locked: workspace.locked
-				};
+				const team =
+					workspace.team &&
+					teamStanding(
+						trees.map((tree) => standings().state(tree.id)),
+						members.some((m) => m.locked),
+						rest === 'failed'
+					);
+				const parent = parentId && byId.get(parentId);
+				const parentRow = parent ? rowOf(parent) : null;
 				const snoozedUntil = effectiveSnooze(byId, id, now);
 				if (typeof snoozedUntil === 'number') nextWake = Math.min(nextWake, snoozedUntil);
 				return {
@@ -81,43 +130,29 @@ export const navigation = () => {
 					title,
 					repoId,
 					// one whose parent is gone stands for itself
-					parentId:
-						parentId && ownerOf.get(parentId) !== id ? (ownerOf.get(parentId) ?? null) : null,
+					parentId: parentRow === id ? null : parentRow,
 					...(workspace.agentStarted && parentId && byId.has(parentId) && { delegated: true }),
 					...(sidebarPosition !== undefined && { sidebarPosition }),
 					status,
 					working,
 					...(activeAction && { activeAction }),
 					...(waiting && { waiting: true }),
-					outcome: outcome([workspace, ...aides]),
-					standing: standingOf(state),
-					// what could happen next (FDR-003): offered in its context menu
-					actions: actionsFor(state).filter(
-						(action) => !working || !PUBLISHING.includes(action.id)
-					),
-					branch: worktree?.branch ?? null,
-					// its pull request: its row under its goal (FDR-024), and what agent output that
-					// names it links to (`workspace-links.ts`)
-					pull:
-						upstream?.pull && upstream.pull.state !== 'unknown'
-							? {
-									number: upstream.pull.number,
-									url: upstream.pull.url,
-									title: upstream.pull.title,
-									state: upstream.pull.state,
-									branch: upstream.branch,
-									base: upstream.pull.base,
-									...(upstream.pull.mergedAt && { mergedAt: upstream.pull.mergedAt })
-								}
-							: null,
+					outcome: working && rest === 'completed' ? null : rest,
+					...(team && { teamOpenPulls: team.teamOpenPulls }),
+					...(team
+						? {
+								standing: team.standing,
+								pull: team.pull,
+								branch: team.pull?.branch ?? null,
+								actions: working || activeAction ? [] : team.actions
+							}
+						: workspaceStanding(workspace, working)),
 					// put aside for later, by itself or with what started it
 					...(snoozedUntil !== null && { snoozedUntil }),
 					// kept from archiving until a person unlocks it (FDR-015)
 					...(workspace.locked && { locked: true }),
 					// when anything last happened in it, also in the agents working alongside
-					updatedAt: [workspace, ...aides]
-						.map((member) => member.updatedAt)
-						.reduce((a, b) => (a > b ? a : b))
+					updatedAt: members.map((member) => member.updatedAt).reduce((a, b) => (a > b ? a : b))
 				};
 			});
 			// A deadline can change the list without a workspace event.
@@ -151,7 +186,10 @@ export const navigation = () => {
 			const stops = [
 				standings().subscribe(notify),
 				hub().subscribe(notify),
-				hub().followOperations(notify)
+				hub().followOperations(notify),
+				hub().followSession((source) => {
+					if (workspaces().teamRoot(source)) notify();
+				})
 			];
 			return () => {
 				changed = undefined;
@@ -196,6 +234,7 @@ export const workspace = (id: string) => {
 			if (!event.stream.startsWith('workspace:') || !('id' in event.data)) return false;
 			const source = event.data.id;
 			if (source === id || transcripts.has(source)) return true;
+			if (workspaces().teamRoot(source) === id) return true;
 			if (
 				supervisorSources.has(source) &&
 				(event.type === 'workspace.archived' ||
@@ -270,6 +309,9 @@ export const workspace = (id: string) => {
 			}
 			return {
 				...workspace,
+				...(workspace.team?.root === id && {
+					chat: teamWork(workspaces().teamChat(id, backgroundCount)!, (key) => standings().get(key))
+				}),
 				supervisor: supervisorOf(workspace),
 				workspaceTokenUsage: workspaces().workspaceTokenUsage(id),
 				forwardedQuestions: workspaces().forwardedQuestions(id),
@@ -299,7 +341,16 @@ export const workspace = (id: string) => {
 			const relevant = (source: string) => {
 				if (source === id || transcripts.has(source)) changed();
 			};
-			const stopSession = hub().followSession(relevant);
+			const stopStandings =
+				workspaces().teamRoot(id) === id
+					? standings().subscribe((source) => {
+							if (workspaces().teamRoot(source) === id) changed();
+						})
+					: undefined;
+			const stopSession = hub().followSession((source) => {
+				if (workspaces().teamRoot(source) === id) changed();
+				else relevant(source);
+			});
 			const stopUsage = workspaces().followUsage(relevant);
 			notify = changed;
 			const stopJobs = jobs().subscribe((source) => {
@@ -309,6 +360,7 @@ export const workspace = (id: string) => {
 			return () => {
 				for (const follower of transcripts.values()) follower.close();
 				transcripts.clear();
+				stopStandings?.();
 				stopSession();
 				stopUsage();
 				notify = undefined;
@@ -414,10 +466,84 @@ const repoList = (key: string) => {
 };
 export type RepositoryListView = ReturnType<ReturnType<typeof repoList>['read']>;
 
+/** Follow one worktree's diff without sending its agent's transcript to the team chat. */
+const worktreeChanges = (id: string) =>
+	({
+		read: () => {
+			const state = watchers().state(id);
+			return {
+				id,
+				version: state?.version ?? 0,
+				branch: state?.changes?.branch,
+				sections: state?.config?.sections,
+				comparisonTarget: state?.changes?.comparisonTarget,
+				files: state?.changes?.files,
+				uncommittedFiles: state?.changes ? pendingFiles(state.changes) : undefined,
+				unpushedFiles:
+					state?.changes?.outgoing?.files.map(({ blobs: _blobs, ...file }) => file) ??
+					(state?.changes && !state.changes.unpushed ? [] : undefined),
+				unavailable: state?.missing ? 'This worktree is no longer available.' : state?.unavailable
+			};
+		},
+		also: (changed) => watchers().watch(id, changed),
+		affects: () => false
+	}) satisfies View<unknown>;
+export type WorktreeChanges = ReturnType<ReturnType<typeof worktreeChanges>['read']>;
+
+/** A visible PR card follows this checkout. No transcript, patches or PR body. */
+const pullActions = (id: string) =>
+	({
+		read: () => {
+			const state = standings().state(id);
+			if (!state || state.missing) return null;
+			const { changes, upstream } = state;
+			const pull = upstream?.pull;
+			if (
+				!changes?.branch ||
+				!upstream ||
+				pull?.state !== 'open' ||
+				(upstream.localBranch ?? upstream.branch) !== changes.branch ||
+				workspaces().worktreeOf(id) !== id
+			)
+				return null;
+			const agents = workspaces().sharing(id);
+			const owner = agents.find((agent) => agent.id === id);
+			if (!owner) return null;
+			const working = agents.some((agent) => agent.status === 'running');
+			const pending = agents
+				.flatMap((agent) => [agent.activeAction, ...(agent.queuedActions ?? [])])
+				.filter((action) => action != null);
+			const current = { changes, upstream, failed: owner.lastTurn === 'failed' };
+			return {
+				id,
+				number: pull.number,
+				branch: changes.branch,
+				revision: pullRevision(pull),
+				standing: standingOf(current),
+				actions: actionsFor(current).filter(
+					(action) => !working || !PUBLISHING.includes(action.id) || pending.includes(action.id)
+				),
+				pending,
+				unreachable: state.upstreamProblem
+			};
+		},
+		also: (changed) => watchers().watch(id, changed),
+		affects: (event) => {
+			if (event.type === 'workspace.purged') return true;
+			if (!event.stream.startsWith('workspace:') || !('id' in event.data)) return false;
+			if (event.type === 'workspace.output' && !event.data.event.kind.startsWith('turn.'))
+				return false;
+			return workspaces().worktreeOf(event.data.id) === id;
+		}
+	}) satisfies View<unknown>;
+export type PullActions = NonNullable<ReturnType<ReturnType<typeof pullActions>['read']>>;
+
 /** The views by the names browsers ask for them by. Each takes a key (an ID), or none. */
 export const views = {
 	navigation,
 	workspace,
+	worktreeChanges,
+	pullActions,
 	commands,
 	archive,
 	limits: usageLimits,

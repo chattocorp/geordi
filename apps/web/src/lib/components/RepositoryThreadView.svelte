@@ -327,8 +327,8 @@
 					{@render box('Reviewers', undefined, reviewersBox)}
 				{/if}
 
-				{#if pull?.stats && (pull.stats.additions !== undefined || pull.stats.files !== undefined)}
-					{@const stats = pull.stats}
+				{#if pull?.summary.stats && (pull.summary.stats.additions !== undefined || pull.summary.stats.files !== undefined)}
+					{@const stats = pull.summary.stats}
 					{#snippet changesBox()}
 						{#if stats.additions !== undefined && stats.deletions !== undefined}
 							<p class="font-medium tabular-nums">

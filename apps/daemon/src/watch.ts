@@ -1,6 +1,6 @@
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { Worker } from 'node:worker_threads';
-import type { WatchScope, WorktreeRef } from '@geordi/protocol';
+import type { WatchRef, WatchScope, WorktreeRef } from '@geordi/protocol';
 import { addFileScope, type FileChanges } from './file-index.ts';
 import type { WatchEvent, WatchRequest } from './watch-worker.ts';
 import { branchOf, type Worktree } from './worktree.ts';
@@ -93,6 +93,8 @@ export type Member = {
 	admin: string;
 	/** Whether someone has it open: then its files count, and all of the repository's Git state. */
 	files: boolean;
+	/** Team worktrees also look for linked checkouts in the same repository. */
+	includeLinked?: boolean;
 	report: (allNames?: boolean) => void;
 	names: (path?: string, staged?: boolean) => void;
 };
@@ -116,6 +118,11 @@ export function route(members: Iterable<Member>, name: string) {
 				member.names(undefined, true);
 				member.report();
 			} else if (name.startsWith(`${member.admin}/`)) member.report();
+			else if (
+				member.includeLinked &&
+				(rest.length === 1 || (rest.length === 2 && (rest[1] === 'gitdir' || rest[1] === 'HEAD')))
+			)
+				member.report();
 		} else if (top === 'refs') {
 			if (member.files || concerns(member.worktree, rest.join(sep))) member.report();
 		} else if (top === 'info') {
@@ -165,6 +172,7 @@ export function createWatches(
 	onNames?: (worktreeId: string, changes?: FileChanges) => void
 ) {
 	const wanted: Record<WatchScope, WorktreeRef[]> = { open: [], background: [] };
+	let linked = new Set<string>();
 	const held = new Map<string, WorktreeRef & { worktree: Worktree }>();
 
 	/** The repositories' Git directories being watched, by path. */
@@ -238,6 +246,9 @@ export function createWatches(
 			worktree,
 			admin: relative(worktree.commonDir, worktree.adminDir).split(sep).join('/'),
 			files: false,
+			get includeLinked() {
+				return linked.has(id);
+			},
 			report,
 			names
 		};
@@ -327,8 +338,10 @@ export function createWatches(
 			if (wanted.open.some((ref) => ref.worktreeId === id)) onChange(id);
 		},
 		/** Replaces one set of watched workspaces. */
-		set(worktrees: WorktreeRef[], scope: WatchScope = 'open') {
+		set(worktrees: WatchRef[], scope: WatchScope = 'open') {
 			wanted[scope] = worktrees;
+			if (scope === 'background')
+				linked = new Set(worktrees.filter((ref) => ref.includeLinked).map((ref) => ref.worktreeId));
 			apply();
 		},
 		/**
@@ -342,6 +355,7 @@ export function createWatches(
 			apply();
 		},
 		stop: () => {
+			linked.clear();
 			held.clear();
 			wanted.open = [];
 			wanted.background = [];

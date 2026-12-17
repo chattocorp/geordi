@@ -22,7 +22,7 @@ if (process.env.ENV_FILE) require('node:fs').writeFileSync(process.env.ENV_FILE,
 const id = 'cli-1';
 const update = (u) => out({method:'session/update',params:{sessionId:id,update:u}});
 const state = (state, extra) => update({sessionUpdate:'state_update',state,...extra});
-const text = (text) => update({sessionUpdate:'agent_message',messageId:'answer',content:[{type:'text',text}]});
+const text = (text,messageId='answer') => update({sessionUpdate:'agent_message',messageId,content:[{type:'text',text}]});
 const done = () => state('idle',{stopReason:'end_turn',background:[]});
 let slow = false;
 const configOptions=[{configId:'mode',category:'mode',name:'Mode',type:'select',currentValue:'bypassPermissions',options:[{value:'bypassPermissions',name:'Test'}]}];
@@ -30,7 +30,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line=
  const req=JSON.parse(line);
  const result=result=>out({id:req.id,result});
  switch(req.method){
- case 'initialize': return result({protocolVersion:2,info:{name:'fixture',version:'1'},capabilities:{},authMethods:[]});
+ case 'initialize': return result({protocolVersion:2,_meta:{steering:{supported:process.env.STEERING==='1'}},info:{name:'fixture',version:'1'},capabilities:{},authMethods:[]});
  case 'session/resume': if(req.params.sessionId==='unsaved')return out({id:req.id,error:{code:-32002,message:'Resource not found'}});
  case 'session/new': return result({sessionId:id,configOptions});
  case 'session/set_config_option': if(!process.env.REFUSE_MODE)configOptions[0].currentValue=req.params.value;return result({configOptions});
@@ -49,8 +49,36 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line=
   }
   return out({id:req.id,error:{code:-32602,message:'Cannot stop this task'}});
  case 'session/cancel': slow=false;return state('idle',{stopReason:'cancelled'});
+ case '_session/steering':
  case 'session/prompt': {
   const said=req.params.prompt[0].text;
+  if(said==='team work'){
+   state('running');result({messageId:String(req.id)});
+   text('Already writing','previous');
+   update({sessionUpdate:'session_info_update',title:'Ready to steer',updatedAt:'2026-11-18T21:18:40.805Z'});
+   return;
+  }
+  if(said.startsWith('Post immediately')){
+   if(said.endsWith('new turn')){
+    done();return result({outcome:'promptRequired'});
+   }
+   result(req.method==='_session/steering'?{outcome:'injected'}:{messageId:'follow'});
+   setTimeout(()=>{
+    if(!said.endsWith('final only')){
+     const chunk=(text)=>update({sessionUpdate:'agent_message_chunk',messageId:'status',content:{type:'text',text}});
+     const tool=(toolCallId)=>update({sessionUpdate:'tool_call_update',toolCallId,name:'shell',status:'in_progress'});
+     chunk(req.method);chunk(' '+said);
+     tool('first');text('Later');tool('second');
+    }
+    text('Final');done();
+   },20);
+   return;
+  }
+  if(said==='new turn'){
+   state('running');result({messageId:String(req.id)});text(said);
+   update({sessionUpdate:'tool_call_update',toolCallId:'new',name:'shell',status:'in_progress'});
+   return done();
+  }
   if(said==='which mode'){state('running');result({messageId:String(req.id)});text(configOptions[0].currentValue);return done();}
   if(said==='config'){state('running');result({messageId:String(req.id)});text(process.env.CODEX_CONFIG);return done();}
   if(said==='crash')process.exit(3);
@@ -287,6 +315,41 @@ function begin(
 }
 
 describe('a session', () => {
+	it.each(['claude', 'codex'] as const)(
+		'marks only the first new progress message after a Team Chat steer with %s',
+		async (agent) => {
+			const { session, kinds, events, ended } = begin('team work', {
+				launch: { ...meta({ STEERING: agent === 'codex' ? '1' : '0' }), agent }
+			});
+			await until(() => kinds().includes('title'));
+			session.say({ prompt: 'Status?', deliveryId: 'second', steeringHint: 'Post immediately' });
+			await ended(1);
+			const method = agent === 'codex' ? '_session/steering' : 'session/prompt';
+			expect(events.filter((e) => e.kind === 'text')).toEqual([
+				{ kind: 'text', text: 'Already writing' },
+				{ kind: 'text', text: method + ' Post immediately\n\nStatus?', steeredBy: 'second' },
+				{ kind: 'text', text: 'Later' },
+				{ kind: 'text', text: 'Final' }
+			]);
+		}
+	);
+
+	it.each(['final only', 'new turn'])(
+		'does not publish a Team Chat update when the steer ends with %s',
+		async (prompt) => {
+			const { session, kinds, events, ended } = begin('team work', {
+				launch: { ...meta({ STEERING: '1' }), agent: 'codex' }
+			});
+			await until(() => kinds().includes('title'));
+			session.say({ prompt, deliveryId: 'second', steeringHint: 'Post immediately' });
+			await ended(prompt === 'new turn' ? 2 : 1);
+			expect(events.filter((e) => e.kind === 'text')).toEqual([
+				{ kind: 'text', text: 'Already writing' },
+				{ kind: 'text', text: prompt === 'new turn' ? prompt : 'Final' }
+			]);
+		}
+	);
+
 	it('keeps the turn baseline while steered and delivers the patch after a disconnect', async () => {
 		const cwd = root();
 		const launch = meta();

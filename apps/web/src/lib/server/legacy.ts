@@ -199,6 +199,7 @@ export function createUpcaster() {
 
 			case 'workspace.message':
 			case 'workspace.undeliverable':
+			case 'workspace.posted':
 			case 'workspace.queued':
 			case 'workspace.dequeued':
 			case 'workspace.titled':

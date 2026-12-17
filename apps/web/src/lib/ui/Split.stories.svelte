@@ -10,6 +10,7 @@
 	let closed = $state(false);
 	let folded = $state<'a' | 'b' | null>(null);
 	let across = $state(0.6);
+	let narrow = $state(0.25);
 	let saved = $state(0.15);
 	let down = $state(0.5);
 </script>
@@ -32,6 +33,25 @@
 		<Split dir="column" bind:ratio={down}>
 			{#snippet a()}{@render pane('A')}{/snippet}
 			{#snippet b()}{@render pane('B')}{/snippet}
+		</Split>
+	</div>
+</Story>
+
+<Story
+	name="Narrow window with a saved position"
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		const divider = canvas.getByRole('separator');
+		const start = divider.getBoundingClientRect().left;
+		divider.focus();
+		await userEvent.keyboard('{ArrowRight}');
+		await expect(divider.getBoundingClientRect().left).toBeGreaterThan(start);
+	}}
+>
+	<div class="flex h-48 w-96 card">
+		<Split dir="row" bind:ratio={narrow} min={[160, 120]}>
+			{#snippet a()}{@render pane('Chat')}{/snippet}
+			{#snippet b()}{@render pane('Diff')}{/snippet}
 		</Split>
 	</div>
 </Story>

@@ -5,6 +5,7 @@ import {
 	checkForge,
 	milestoneItems,
 	pullFiles,
+	pullStats,
 	repositoryMilestones,
 	repositoryThread
 } from '@geordi/upstream';
@@ -65,21 +66,29 @@ async function remoteOf(id: string) {
 	return url;
 }
 
-/** The files and patches for this upstream PR. The revision distinguishes cached comparisons. */
-export const getPullFiles = query(
-	v.object({
-		id: v.string(),
-		number: v.pipe(v.string(), v.regex(/^\d{1,10}$/)),
-		revision: v.string()
-	}),
-	async ({ id, number, revision }) => {
-		try {
-			return await pullFiles(await remoteOf(id), number, revision);
-		} catch (cause) {
-			return { problem: problemOf(cause, 'Could not load the pull request changes.') };
-		}
+const comparison = v.object({
+	id: v.string(),
+	number: v.pipe(v.string(), v.regex(/^\d{1,10}$/)),
+	revision: v.string()
+});
+
+/** Fill gaps in the sidebar without fetching the diff for every visible pull request. */
+export const getPullStats = query(comparison, async ({ id, number, revision }) => {
+	try {
+		return (await pullStats(await remoteOf(id), number, revision)) ?? null;
+	} catch {
+		return null;
 	}
-);
+});
+
+/** The files and patches for this upstream PR. The revision distinguishes cached comparisons. */
+export const getPullFiles = query(comparison, async ({ id, number, revision }) => {
+	try {
+		return await pullFiles(await remoteOf(id), number, revision);
+	} catch (cause) {
+		return { problem: problemOf(cause, 'Could not load the pull request changes.') };
+	}
+});
 
 /** A repository's milestones, open ones first, read from its upstream forge. */
 export const getRepositoryMilestones = query(v.string(), async (id) => {

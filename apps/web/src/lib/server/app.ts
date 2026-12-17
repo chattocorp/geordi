@@ -21,6 +21,7 @@ import {
 } from '$app/env/private';
 import { archiveConcerns, type Standing } from '../archiving.ts';
 import { createArchiver } from './archive.ts';
+import { openTeamPulls } from './team-standing.ts';
 import { store } from './events/index.ts';
 import { loadSecret } from './secret.ts';
 import { createHub, daemonAdmission } from './daemons.ts';
@@ -69,7 +70,12 @@ const reason = (error: unknown) => (error instanceof Error ? error.message : Str
  */
 const changesOf = (ref: WorktreeRef) =>
 	hub()
-		.request({ kind: 'changes', ...ref })
+		.request({
+			kind: 'changes',
+			...ref,
+			includePending: !!workspaces().teamRoot(ref.worktreeId),
+			worktreeHints: workspaces().worktreeHints(ref.worktreeId)
+		})
 		.then((changes) => {
 			workspaces().onBranch(ref.worktreeId, changes.branch);
 			return changes;
@@ -171,7 +177,9 @@ export const standings = lazy(() => {
 				scope: 'background',
 				worktrees: ids.flatMap((id) => {
 					try {
-						return [workspaces().ref(id)];
+						return [
+							{ ...workspaces().ref(id), ...(workspaces().teamRoot(id) && { includeLinked: true }) }
+						];
 					} catch {
 						return [];
 					}
@@ -272,9 +280,9 @@ export async function changeBase(id: string, base: string | null, actor: string 
 /**
  * Brings the latest of the branch a workspace's work is based on into it (FDR-003). Where
  * there is nothing to decide (no agent at work in it, local edits can be preserved, no conflicts),
- * the daemon does it with git, at once. Otherwise the agent is asked to, with `prompt`.
+ * the daemon does it with git, at once. Returns false when an agent needs to take over.
  */
-export async function updateWorkspace(id: string, prompt: string) {
+export async function tryUpdateWorkspace(id: string) {
 	const idle = workspaces()
 		.sharing(id)
 		.every((other) => other.status !== 'running');
@@ -283,13 +291,13 @@ export async function updateWorkspace(id: string, prompt: string) {
 			const ref = workspaces().ref(id);
 			if (await hub().request({ kind: 'updateWorktree', ...ref }, 90_000)) {
 				void standings().look(ref.worktreeId);
-				return;
+				return true;
 			}
 		} catch (cause) {
 			// no daemon, no worktree: the agent's turn says what is wrong
 			console.warn(`[update] ${cause instanceof Error ? cause.message : String(cause)}`);
 		}
-	workspaces().send(id, prompt, null, [], 'merge-upstream');
+	return false;
 }
 
 /**
@@ -357,7 +365,13 @@ export const hub: () => ReturnType<typeof createHub> = lazy(() =>
 			limits().note(workspaces().summary(workspaceId).agent, known, at),
 		onMessage: (message) => {
 			if (message.type === 'workspace.event') {
-				workspaces().record(message.workspaceId, message.event, message.cursor);
+				const domain = workspaces();
+				const owner =
+					message.event.kind === 'tool.result' && domain.worktreeOf(message.workspaceId);
+				const before = owner && domain.worktreeHints(owner);
+				domain.record(message.workspaceId, message.event, message.cursor);
+				// A checkout elsewhere need not touch a single file we watch.
+				if (owner && domain.worktreeHints(owner) !== before) void standings().look(owner);
 				if (message.event.kind === 'turn.completed' || message.event.kind === 'turn.failed')
 					upstreamMayHaveChanged(message.workspaceId);
 			} else if (message.type === 'terminal.output')
@@ -429,6 +443,16 @@ export const repositoryLists = lazy(() =>
 	})
 );
 
+async function checkTeamWorktree(id: string) {
+	const known = await standings()
+		.forTeamArchive(id)
+		.catch((cause) => error(503, reason(cause)));
+	const [open] = openTeamPulls(known.upstream);
+	if (open)
+		error(409, `Close or merge pull request #${open.number} before archiving this team chat.`);
+	return known;
+}
+
 /** Check every workspace affected by the archive, including agents sharing a worktree. */
 export async function concernsAboutArchiving(id: string) {
 	const family = [id, ...workspaces().descendants(id)].map(workspaces().summary);
@@ -437,12 +461,15 @@ export async function concernsAboutArchiving(id: string) {
 		family.map(async (workspace) => {
 			let standing: Standing = { changes: null };
 			if (workspace.worktree && workspace.worktreeId === workspace.id) {
-				await standings().look(workspace.id, { fresh: true });
-				const known = standings().state(workspace.id);
-				if (known && !known.missing) {
-					if (!known.changes) throw new Error(known.unavailable ?? 'No daemon could say');
-					// where the forge cannot be asked, what was last known of the pull request
-					standing = { changes: known.changes, upstream: known.upstream };
+				if (workspace.team) standing = await checkTeamWorktree(workspace.id);
+				else {
+					await standings().look(workspace.id, { fresh: true });
+					const known = standings().state(workspace.id);
+					if (known && !known.missing) {
+						if (!known.changes) throw new Error(known.unavailable ?? 'No daemon could say');
+						// where the forge cannot be asked, what was last known of the pull request
+						standing = { changes: known.changes, upstream: known.upstream };
+					}
 				}
 			}
 			const concerns = archiveConcerns(standing);
@@ -486,6 +513,7 @@ export const archiveWorkspace = (
 ) =>
 	createArchiver({
 		workspaces: workspaces(),
+		checkTeamWorktree,
 		closeTerminals: (workspaceId) => terminals().closeAll(workspaceId),
 		// with the repository's teardown script first, which may take a while
 		removeWorktree: async (ref, force, teardown) => {

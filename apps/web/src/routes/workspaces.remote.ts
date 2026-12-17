@@ -26,11 +26,12 @@ import {
 	releasePurgedTurnRefs,
 	standings,
 	terminals,
-	updateWorkspace as update,
 	upstreamMayHaveChanged,
 	workspaces
 } from '#lib/server/app.ts';
 import { MAX_COMMENTS, reviewComment, reviewMessage } from '#lib/review.ts';
+import { requestWorkspaceAction } from '#lib/server/workspace-actions.ts';
+import { teamWork } from '#lib/server/team-work.ts';
 
 /** A form field holding JSON, as the hidden fields of the composer do: `[]` when empty. */
 const json = v.pipe(
@@ -99,6 +100,49 @@ export const configureWorkspace = command(
 	}
 );
 
+export const postToTeam = command(
+	v.object({
+		id: v.string(),
+		text: v.pipe(v.string(), v.maxLength(32000)),
+		mentions: v.array(v.string()),
+		images: v.optional(v.pipe(v.array(v.pipe(v.string(), v.uuid())), v.maxLength(MAX_IMAGES))),
+		pills: v.optional(v.unknown()),
+		reference: v.optional(
+			v.union([
+				v.object({
+					pull: v.pipe(v.string(), v.regex(/^\d+$/)),
+					worktreeId: v.optional(v.string()),
+					path: v.optional(v.string())
+				}),
+				v.object({
+					worktree: v.string(),
+					branch: v.string(),
+					scope: v.optional(v.picklist(['uncommitted', 'unpushed'])),
+					path: v.optional(v.string())
+				})
+			])
+		)
+	}),
+	({ id, text, mentions, images, pills, reference }) => {
+		const parts = messageParts(text, pills);
+		const domain = workspaces();
+		// Resolve the current head in the forge. A draft can outlive a checkout.
+		let worktree: string | undefined;
+		if (reference && 'pull' in reference) {
+			const chat = domain.teamChat(id);
+			if (chat) {
+				const { pulls } = teamWork(chat, (key) => standings().get(key));
+				worktree = pulls.find((p) => p.number === reference.pull)?.worktreeId;
+			}
+		}
+		return domain.postToTeam(id, parts.text, mentions, {
+			worktree,
+			images,
+			pills: parts.pills,
+			reference
+		});
+	}
+);
 export const createWorkspace = form(
 	v.object({
 		repoId: v.pipe(v.string(), v.minLength(1, 'Pick a repository to work in')),
@@ -117,16 +161,18 @@ export const createWorkspace = form(
 		prompt: v.optional(words, ''),
 		/** The branch its worktree starts from; empty for where work in the repository starts. */
 		base: v.optional(v.pipe(v.string(), v.trim()), ''),
+		mode: v.optional(v.picklist(['workspace', 'team'])),
 		/**
 		 * A workspace to start this in instead, as another conversation in it, with an agent
 		 * working in its directory (FDR-002).
 		 */
 		alongside: v.optional(v.string())
 	}),
-	({
+	async ({
 		model,
 		effort,
 		permissionMode,
+		mode,
 		alongside,
 		repoId,
 		base,
@@ -149,7 +195,23 @@ export const createWorkspace = form(
 			const owner = workspaces().summary(id).worktreeId;
 			redirect(303, `/workspaces/${owner}?agent=${id}`);
 		}
+		const teamChat = mode === 'team';
+		if (teamChat && !workspaces().preferences.get().teamChat)
+			error(409, 'Team Chat is disabled in Settings.');
+		const configured = teamChat
+			? await hub().request({
+					kind: 'presets',
+					repoPath: repos().get(repoId).path,
+					...(base && { base })
+				})
+			: null;
+		if (configured?.problem) error(400, configured.problem);
+		const roster = configured?.presets.filter((p) => offered?.some((h) => h.agent === p.agent));
+		if (configured?.presets.length && !roster?.length)
+			error(409, 'No provider for this team is available');
 		const id = workspaces().create({
+			roster,
+			teamChat,
 			...data,
 			repoId,
 			settings,
@@ -197,10 +259,22 @@ export const sendMessage = form(
 	}
 );
 
+const ribbonPull = v.optional(
+	v.object({ number: v.string(), branch: v.string(), revision: v.string() })
+);
+
 /** Says something to the workspace's agent without a form: what the workspace's actions do. */
 export const say = command(
-	v.object({ workspaceId: v.string(), text, action: v.optional(v.picklist(ACTION_IDS)) }),
-	({ workspaceId, text, action }) => workspaces().send(workspaceId, text, null, [], action)
+	v.object({
+		workspaceId: v.string(),
+		text,
+		action: v.optional(v.picklist(ACTION_IDS)),
+		pull: ribbonPull
+	}),
+	({ workspaceId, text, action, pull }) =>
+		action
+			? requestWorkspaceAction(workspaceId, text, action, pull)
+			: workspaces().send(workspaceId, text)
 );
 
 export const restoreWorkspace = command(v.string(), async (id) => {
@@ -345,8 +419,9 @@ export const markReady = command(
  * itself where git can; where it takes judgement, the agent is asked to, with `prompt`.
  */
 export const updateWorkspace = command(
-	v.object({ workspaceId: v.string(), prompt: text }),
-	({ workspaceId, prompt }) => update(workspaceId, prompt)
+	v.object({ workspaceId: v.string(), prompt: text, pull: ribbonPull }),
+	({ workspaceId, prompt, pull }) =>
+		requestWorkspaceAction(workspaceId, prompt, 'merge-upstream', pull)
 );
 
 /** A job's name, and each job's command as the person asking saw it (FDR-006). */
@@ -550,10 +625,31 @@ export const setBase = command(
 
 /** Both versions of a changed file, for the diff viewer. */
 export const getDiff = query(
-	v.object({ workspaceId: v.string(), path: v.string() }),
-	async ({ workspaceId, path }): Promise<FileVersions> => {
+	v.object({
+		workspaceId: v.string(),
+		path: v.string(),
+		scope: v.optional(v.picklist(['uncommitted', 'unpushed']))
+	}),
+	async ({ workspaceId, path, scope }): Promise<FileVersions> => {
 		try {
-			return await hub().request({ kind: 'diff', path, ...workspaces().ref(workspaceId) });
+			const ref = workspaces().ref(workspaceId);
+			if (scope === 'unpushed') {
+				// Read the same two Git objects the daemon counted. The browser only supplies a path.
+				const files = standings().state(ref.worktreeId)?.changes?.outgoing?.files;
+				const blobs = files?.find((file) => file.path === path)?.blobs;
+				if (!blobs) return { unavailable: 'This file has no unpushed changes.' };
+				return (
+					(await hub().request({ kind: 'turnFile', repoPath: ref.repoPath, blobs })) ?? {
+						unavailable: 'This file is binary, too large or no longer available.'
+					}
+				);
+			}
+			return await hub().request({
+				kind: 'diff',
+				path,
+				uncommitted: scope === 'uncommitted',
+				...ref
+			});
 		} catch (error) {
 			return { unavailable: `Could not load the file: ${message(error)}` };
 		}

@@ -16,6 +16,7 @@ describe('instructionsFor', () => {
 		expect(text).toContain('`configuration_reference`');
 		expect(text).toContain('`list_tasks`');
 		expect(text).toContain('`run_task`');
+		expect(text).toContain('`wait_for_task`');
 		expect(text).toContain('`stop_task`');
 		expect(text).toContain('`$GEORDI_PORT`');
 		expect(text).toContain('do as they ask');
@@ -44,6 +45,14 @@ describe('instructionsFor', () => {
 		expect(text).toContain('`start_agent`, `repository` set to its ID');
 		expect(text).toContain('`worktree` set to `own`');
 		expect(text).toContain('link to it in your reply');
+	});
+
+	it('uses the existing team for local work and delegates to other repositories', () => {
+		const text = instructionsFor({ ...own, teamName: 'Coordinator' });
+		expect(text).toContain('post_message to one existing teammate with worktree "own"');
+		expect(text).toContain('Use start_agent only for another repository');
+		expect(text).toContain('`start_agent`, `repository` set to its ID');
+		expect(text).not.toContain('start the reviewer there');
 	});
 
 	it('routes a blocked cross-repository handoff to the supervisor or the person', () => {

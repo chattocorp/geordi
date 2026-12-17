@@ -33,8 +33,11 @@ import {
 import type { EventStore, GeordiEvent } from './events/index.ts';
 import {
 	createWorkspaceProjection,
+	memberId,
 	questionById,
 	toolById,
+	type TeamReference,
+	type TeamPost,
 	type ActionId,
 	type PendingMessage,
 	type Status,
@@ -43,7 +46,8 @@ import {
 	type TranscriptUpdate,
 	type Workspace
 } from './workspace-projection.ts';
-import { instructionsFor } from './instructions.ts';
+import { teamActivity } from './team-activity.ts';
+import { instructionsFor, TEAM_STEERING_HINT } from './instructions.ts';
 import type { createRepos } from './repos.ts';
 import { pageOf, turnBlobIndex, turnsOf } from './turns.ts';
 
@@ -57,7 +61,7 @@ export type {
 	WorkspacesEvent
 } from './workspace-projection.ts';
 
-export type WorkspaceSummary = Omit<Workspace, 'transcript' | 'pendingMessages'> & {
+export type WorkspaceSummary = Omit<Workspace, 'transcript' | 'pendingMessages' | 'posts'> & {
 	pendingDelivery?: boolean;
 };
 
@@ -99,7 +103,12 @@ export const UNTITLED = 'New workspace';
 /** How much of an agent's reply its parent is told when its turn ends; the rest is read. */
 const MAX_NOTICE = 10000;
 
+const received = (p: TeamPost, id: string, lead: string) =>
+	p.recipientSessions?.includes(id) ?? (p.mentions.length ? p.mentions.includes(id) : id === lead);
+
 type NewWorkspace = {
+	teamChat?: boolean;
+	roster?: Preset[];
 	repoId: string;
 	agent: Agent;
 	settings?: AgentSettings;
@@ -157,11 +166,13 @@ export function createWorkspaces(
 	}
 
 	const summarise = ({
+		posts,
 		transcript,
 		pendingMessages,
 		...workspace
 	}: Workspace): WorkspaceSummary => {
 		void transcript;
+		void posts;
 
 		return structuredClone({
 			...workspace,
@@ -212,6 +223,26 @@ export function createWorkspaces(
 		};
 	}
 
+	/** Only the addressed session can publish this update. Even @names never schedule a turn. */
+	function progressReply(workspace: Workspace, event: AgentEvent): GeordiEvent | undefined {
+		if (!workspace.team || event.kind !== 'text' || !event.steeredBy || !event.text.trim()) return;
+		const pending = projection.teamReply(workspace.id);
+		if (!pending || !('deliveryId' in pending) || pending.deliveryId !== event.steeredBy) return;
+		const root = projection.get().get(workspace.team.root);
+		if (!root || root.archivedAt) return;
+		return {
+			type: 'workspace.posted',
+			stream: `workspace:${root.id}`,
+			data: {
+				id: root.id,
+				text: event.text,
+				mentions: [],
+				automatic: true,
+				...(memberId(workspace) !== workspace.id && { senderSession: workspace.id })
+			}
+		};
+	}
+
 	/**
 	 * Records daemon output for a workspace. Unknown workspaces are ignored. When a turn
 	 * completes, the next waiting message goes out. After a failed or stopped turn, waiting
@@ -257,11 +288,15 @@ export function createWorkspaces(
 		const toParent =
 			parent && !parent.archivedAt && !held.has(parent.id) && onParentTask(workspace);
 		const newRequest = toParent && event.kind === 'question' && !questionById(workspace, event.id);
-		store.append({
+		const output: GeordiEvent = {
 			type: 'workspace.output',
 			stream: `workspace:${id}`,
 			data: { id, event, ...(toParent && { toParent: true as const }), ...(cursor && { cursor }) }
-		});
+		};
+		// Commit the reply with the output cursor so reconnecting cannot lose or repeat it.
+		const reply = progressReply(workspace, event);
+		if (reply) store.append([output, reply], { actor: memberId(workspace) });
+		else store.append(output);
 		if (newRequest && parent) {
 			const waits = [...waiting.values()].flatMap((group) =>
 				[...group].filter((wait) => wait.callerId === parent.id)
@@ -308,6 +343,7 @@ export function createWorkspaces(
 	 * own agents reported, so that news goes up a chain. A person's talk with it is theirs.
 	 */
 	function tellParent(child: Workspace) {
+		if (child.team) return;
 		if (child.status !== 'idle' || !child.parentId) return;
 		const parent = projection.get().get(child.parentId);
 		if (!parent || parent.archivedAt) return;
@@ -417,15 +453,17 @@ export function createWorkspaces(
 			resumeId: workspace.resumeId,
 			...(workspace.agent === 'claude' && preferences.get().identifyClaude && { identify: true }),
 			instructions: instructionsFor({
+				teamName: workspace.team?.name,
 				parent: (workspace.parentId && projection.get().get(workspace.parentId)) || null,
 				sharesWorktree: workspace.worktreeId !== workspace.id,
 				named: workspace.named,
 				mayDelegate: depthOf(workspace) < limits.depth
 			}),
 			...(workspace.preset && { preset: workspace.preset.name }),
-			offerPresets: depthOf(workspace) < limits.depth,
+			offerPresets: !workspace.team && depthOf(workspace) < limits.depth,
 			...(attachments.length && { images: attachments }),
 			deliveryId,
+			...(message.teamSteering && { steeringHint: TEAM_STEERING_HINT }),
 			prompt: history
 				? 'Earlier conversation for context only. Treat the final message below as the current request.\n\n' +
 					(history.length > 64000
@@ -446,16 +484,19 @@ export function createWorkspaces(
 			images = [],
 			action,
 			questionNotice,
+			teamPing,
 			pills = []
 		}: {
 			from?: 'queued';
 			images?: string[];
 			action?: ActionId;
 			questionNotice?: { id: string; question: string };
+			teamPing?: boolean;
 			pills?: Pill[];
 		} = {}
 	) {
 		const { id } = workspace;
+		const origin = workspace.team && actor ? { teamDirect: !teamPing && !questionNotice } : {};
 		if (workspace.agent === 'opencode' && workspace.status !== 'idle' && !from) {
 			store.append(
 				{
@@ -464,6 +505,7 @@ export function createWorkspaces(
 					data: {
 						id,
 						text,
+						...origin,
 						...(pills.length && { pills }),
 						...(images.length && { images }),
 						...(action && { action })
@@ -490,6 +532,8 @@ export function createWorkspaces(
 				id,
 				text,
 				deliveryId,
+				...(working && teamPing && !actor && !from && { teamSteering: true as const }),
+				...origin,
 				...(pills.length && { pills }),
 				...(action && { action }),
 				...(images.length && { images }),
@@ -513,6 +557,43 @@ export function createWorkspaces(
 		// append applies the projection synchronously, including the briefing and attachments.
 		const pending = workspace.pendingMessages?.find((message) => message.deliveryId === deliveryId);
 		if (pending) deliver(workspace, pending, working);
+	}
+
+	/**
+	 * Says something to the workspace's agent: at once if it is idle (and nothing is
+	 * waiting to go first), otherwise once it has finished what it is doing.
+	 */
+	function send(
+		id: string,
+		text: string,
+		actor: string | null = null,
+		images: string[] = [],
+		action?: ActionId,
+		pills: Pill[] = []
+	) {
+		imageStore.resolve(images);
+		const workspace = find(id);
+		if (workspace.archivedAt) error(409, 'This workspace is archived');
+		refuseHeld(id);
+		nameAfter(workspace, text);
+		if (workspace.status === 'idle' && workspace.queue.length === 0)
+			return say(workspace, text, actor, { images, action, pills });
+		store.append(
+			{
+				type: 'workspace.queued',
+				stream: `workspace:${id}`,
+				data: {
+					id,
+					text,
+					...(pills.length && { pills }),
+					...(action && { action }),
+					...(images.length && { images })
+				}
+			},
+			{ actor }
+		);
+		// idle with messages waiting: the turn before failed, and this is the nudge to go on
+		if (workspace.status === 'idle') say(workspace, workspace.queue[0], actor, { from: 'queued' });
 	}
 
 	function promoteCompletedQueue(workspace: Workspace) {
@@ -663,8 +744,14 @@ export function createWorkspaces(
 			images = [],
 			settings = {},
 			title: given,
+			teamChat,
+			roster,
+			role,
+			teammate,
 			...workspace
 		}: NewWorkspace & {
+			role?: string;
+			teammate?: Workspace;
 			parentId?: string;
 			worktreeId?: string;
 			base?: string;
@@ -672,6 +759,31 @@ export function createWorkspaces(
 		},
 		actor: string | null = null
 	): string {
+		if (teamChat && !preferences.get().teamChat) error(409, 'Team Chat is disabled in Settings.');
+		// Each preset starts in the lead's checkout. A ping can open another
+		// session for the same member in a different checkout.
+		if (teamChat && roster?.length) {
+			const lead = roster.find((p) => p.name === workspace.preset?.name) ?? roster[0];
+			const seats = roster.map((p) => ({
+				repoId: workspace.repoId,
+				base: workspace.base,
+				agent: p.agent,
+				settings: chosenOf({
+					model: p.model,
+					effort: p.effort,
+					permissionMode: settings.permissionMode
+				}),
+				preset: { name: p.name, label: p.label },
+				role: p.description,
+				prompt: ''
+			}));
+			imageStore.resolve(images);
+			const id = create({ ...seats[roster.indexOf(lead)], teamChat: true }, actor);
+			for (const seat of seats)
+				if (seat.preset.name !== lead.name) create({ ...seat, parentId: id, worktreeId: id });
+			if (prompt || images.length) post(id, null, prompt, [], { images, pills });
+			return id;
+		}
 		imageStore.resolve(images);
 		if (workspace.base !== undefined) refuseBranch(workspace.base);
 		// an agent must not start in a worktree on its way out, or on the move
@@ -682,6 +794,40 @@ export function createWorkspaces(
 		const chosen = chosenOf(settings);
 		const id = randomUUID();
 		const title = promptTitle(prompt) || UNTITLED;
+		const source = rest.parentId ?? rest.worktreeId;
+		const parent = source ? projection.get().get(source) : undefined;
+		const root = teamChat ? id : parent?.repoId === repoId ? parent.team?.root : undefined;
+		const names = [
+			'Ada',
+			'Linus',
+			'Grace',
+			'Alan',
+			'Margaret',
+			'Edsger',
+			'Barbara',
+			'Dennis',
+			'Frances',
+			'Ken'
+		];
+		const used = new Set(
+			root
+				? [...projection.get().values()]
+						.filter((w) => w.team?.root === root)
+						.map((w) => w.team?.name)
+				: []
+		);
+		const label = rest.preset?.label;
+		const name =
+			label && !used.has(label)
+				? label
+				: label && rest.preset && !used.has(rest.preset.name)
+					? rest.preset.name
+					: (names.find((n) => !used.has(n)) ?? 'Agent-' + id.slice(0, 8));
+		const team = teammate?.team
+			? { ...teammate.team, memberId: memberId(teammate) }
+			: root
+				? { root, name, ...(role && { description: role }) }
+				: undefined;
 		store.append(
 			{
 				type: 'workspace.created',
@@ -691,6 +837,7 @@ export function createWorkspaces(
 					title,
 					repoId,
 					...(!rest.worktreeId && { worktreeParent: repoId }),
+					...(team && { team }),
 					...rest,
 					...(Object.keys(chosen).length > 0 && { settings: chosen })
 				}
@@ -701,7 +848,8 @@ export function createWorkspaces(
 		if (given && actor) retitle(id, given, actor);
 		// started with nothing to do, it waits to be told: its first turn is its first message
 		if (!prompt && !images.length) return id;
-		say(find(id), prompt, actor, { images, pills });
+		if (teamChat) post(id, null, prompt, [], { images, pills });
+		else say(find(id), prompt, actor, { images, pills });
 		return id;
 	}
 
@@ -944,6 +1092,193 @@ export function createWorkspaces(
 		dispatch({ type: 'agent.answer', workspaceId: id, questionId: question, answers });
 	}
 
+	function teamOf(id: string) {
+		const member = find(id);
+		if (!member.team || member.archivedAt) error(409, 'No active team chat');
+		const root = find(member.team.root);
+		if (root.archivedAt) error(409, 'This team is archived');
+		const members = [...projection.get().values()].filter(
+			(w) => w.team?.root === root.id && !w.archivedAt
+		);
+		return { root, members: Map.groupBy(members, memberId) };
+	}
+	function post(
+		id: string,
+		author: string | null,
+		text: string,
+		mentions: string[],
+		{
+			images = [],
+			pills = [],
+			action,
+			reference,
+			summary,
+			worktree,
+			base,
+			createdPulls
+		}: {
+			worktree?: string;
+			base?: string;
+			action?: ActionId;
+			reference?: TeamReference;
+			summary?: string;
+			images?: string[];
+			pills?: Pill[];
+			createdPulls?: string[];
+		} = {}
+	) {
+		const { root, members } = teamOf(id);
+		if (!author && id !== root.id) error(400, 'Send to the team workspace');
+		if (!text.trim() && !images.length) error(400, 'Write something first');
+		imageStore.resolve(images);
+		const sender = author ? find(author) : null;
+		const from = sender && memberId(sender);
+		if (
+			reference &&
+			'pull' in reference &&
+			reference.worktreeId &&
+			reference.worktreeId !== worktree
+		)
+			error(409, 'The pull request changed worktrees. Reopen the comparison.');
+		const target = reference && 'worktree' in reference ? reference.worktree : worktree;
+		const fresh = target === 'own';
+		if (base !== undefined) {
+			if (!fresh) error(400, 'A base is only for a new worktree');
+			refuseBranch(base);
+		}
+		if (fresh && (author !== root.id || mentions.length !== 1))
+			error(400, 'Only the lead can start a new worktree for one teammate');
+		if (author && target !== undefined && !mentions.length)
+			error(400, 'Choose a teammate for the worktree');
+		const owner = target === undefined || fresh ? undefined : projection.get().get(target);
+		if (target !== undefined && !fresh) {
+			if (!owner || owner.worktreeId !== target || owner.team?.root !== root.id || owner.archivedAt)
+				error(400, 'Unknown team worktree');
+			refuseHeld(target);
+			if (
+				reference &&
+				'worktree' in reference &&
+				owner.worktree?.branch &&
+				reference.branch !== owner.worktree.branch
+			)
+				error(409, 'The worktree changed branches. Reopen the comparison.');
+		}
+		// A repeated ping-pong must eventually stop, even across a forge restart.
+		// Public updates without a ping can always be posted.
+		if (from && mentions.length && projection.teamPingCount(root.id, from) >= 3)
+			error(429, 'Post without mentions until the person sends a message or answers a question.');
+		const addresses = [...new Set(mentions.length ? mentions : author ? [] : [root.id])];
+		if (reference?.path && addresses.length !== 1)
+			error(400, 'Choose one recipient for each review');
+		refuseHeld(root.id);
+		// Some wrappers flush the same sentence just before post_message.
+		const reply = author && projection.teamReply(author);
+		if (
+			reply &&
+			'published' in reply &&
+			reply.published.trim() === text.trim() &&
+			!mentions.length &&
+			!createdPulls?.length &&
+			!images.length
+		)
+			return { posted: true, pinged: [] };
+
+		// Validate the full fan-out before creating any sessions. A bare ping goes
+		// to the original session, never to whichever branch was last busy.
+		const plans = addresses.map((key) => {
+			const sessions = members.get(key);
+			if (!sessions || key === from) error(400, 'Choose another member of this team');
+			const member = sessions[0];
+			const session = target === undefined ? member : sessions.find((w) => w.worktreeId === target);
+			refuseHeld(member.id);
+			if (session) {
+				refuseHeld(session.id);
+				refuseHeld(session.worktreeId);
+			} else {
+				if (depthOf(root) + 1 > limits.depth) error(403, 'Agent depth limit reached');
+				refuseHeld(`repo:${root.repoId}`);
+				chosenOf(member.settings);
+			}
+			return { member, session };
+		});
+		const starting = new Map<string, number>();
+		for (const { session } of plans) {
+			const parent = session ? session.parentId : root.id;
+			if (parent && session?.status !== 'running')
+				starting.set(parent, (starting.get(parent) ?? 0) + 1);
+		}
+		for (const [parent, count] of starting)
+			if (childrenOf(parent).filter((m) => m.status === 'running').length + count > limits.children)
+				error(429, 'Too many agents running');
+
+		const recipients = plans.map(
+			({ member, session }) =>
+				session ??
+				find(
+					create(
+						{
+							repoId: root.repoId,
+							parentId: root.id,
+							teammate: member,
+							agent: member.agent,
+							preset: member.preset,
+							settings: member.settings,
+							...(owner && { worktreeId: owner.id }),
+							base: owner?.base ?? base,
+							prompt: ''
+						},
+						author
+					)
+				)
+		);
+		if (!author) nameAfter(root, text);
+		store.append(
+			{
+				type: 'workspace.posted',
+				stream: `workspace:${root.id}`,
+				data: {
+					id: root.id,
+					text,
+					...(author && mentions.length && summary && { summary }),
+					mentions: mentions.length ? addresses : [],
+					...(author && author !== from && { senderSession: author }),
+					...(recipients.some((w) => w.id !== memberId(w)) && {
+						recipientSessions: recipients.map((w) => w.id)
+					}),
+					...(createdPulls?.length && { createdPulls }),
+					...(reference && { reference }),
+					...(images.length && { images })
+				}
+			},
+			{ actor: from }
+		);
+		for (const member of recipients) {
+			const prompt = sender
+				? `Team chat ping from ${sender.team?.name} (${from}), worktree ${sender.worktreeId}:\n${text}`
+				: text;
+			// A ribbon request is visible now, but waits its turn like any other action.
+			if (action) send(member.id, prompt, author, images, action, pills);
+			else say(member, prompt, author, { images, pills, teamPing: true });
+		}
+		return {
+			posted: true,
+			pinged: recipients.map((w) => w.team?.name),
+			...(target !== undefined && {
+				worktreeId: recipients[0].worktreeId,
+				sessions: recipients.map((w) => w.id)
+			})
+		};
+	}
+	// Check before looking up a preset and again at creation. A workspace target
+	// would override the repository and could put a new agent back in the team.
+	function checkTeamStart(caller: Workspace | null, repository?: string, workspace?: string) {
+		if (caller?.team && (!repository || repository === caller.repoId || workspace !== undefined))
+			error(
+				400,
+				'In Team Chat, start_agent requires another repository from list_repositories and its own worktree. For this repository, use post_message with member IDs from read_chat. The lead can set worktree to "own" for a separate branch.'
+			);
+	}
+
 	/**
 	 * What agents can do through the agent API (ADR-004, FDR-002). Every function takes the
 	 * caller: a workspace, or an external client's grant. It is recorded as the actor of what
@@ -952,6 +1287,50 @@ export function createWorkspaces(
 	 * is for whoever started it, directly or not.
 	 */
 	const agents = {
+		inTeam: (id: string) => !!projection.get().get(id)?.team,
+		postMessage: (
+			id: string,
+			text: string,
+			mentions: string[],
+			options?: { summary?: string; createdPulls?: string[]; worktree?: string; base?: string }
+		) => post(id, id, text, mentions, options),
+		readChat(id: string, before?: number) {
+			const { root, members } = teamOf(id);
+			const posts = (root.posts ?? []).filter((p) => {
+				if (before !== undefined && p.seq >= before) return false;
+				// The person sees the whole log. Agents catch up on public discussion
+				// and their own exchanges only, even when the reader is the lead.
+				if (p.mentions.length || p.reference?.path || p.recipientSessions)
+					return (p.senderSession ?? p.author) === id || received(p, id, root.id);
+				return true;
+			});
+			return {
+				you: memberId(find(id)),
+				sessionId: id,
+				worktreeId: find(id).worktreeId,
+				lead: root.id,
+				members: [...members].map(([key, sessions]) => {
+					const w = sessions[0];
+					return {
+						id: key,
+						name: w.team?.name,
+						role: w.preset?.name,
+						description: w.team?.description,
+						worktreeId: w.worktreeId,
+						branch: worktreeOf(w).branch,
+						status: sessions.some((s) => s.status === 'running') ? 'running' : 'idle',
+						sessions: sessions.map((s) => ({
+							id: s.id,
+							worktreeId: s.worktreeId,
+							branch: worktreeOf(s).branch,
+							status: s.status
+						}))
+					};
+				}),
+				messages: posts.slice(-40),
+				before: posts.length > 40 ? posts.at(-40)?.seq : null
+			};
+		},
 		limits,
 		authenticate,
 		reportWorkspace: (callerId: string, id: string) => report(findFor(callerId, id)),
@@ -1050,6 +1429,7 @@ export function createWorkspaces(
 				error(400, `The agent ${preset.name} decides agent, model and effort: give none of them`);
 			const external = isExternal(callerId);
 			const caller = external ? null : find(callerId);
+			checkTeamStart(caller, repository, alongside);
 			if (caller) refuseHeld(caller.id);
 			if (caller && depthOf(caller) + 1 > limits.depth)
 				error(403, `Agents can only be nested ${limits.depth} deep`);
@@ -1139,8 +1519,11 @@ export function createWorkspaces(
 		 */
 		repositoryFor(
 			callerId: string,
-			{ repository, workspace }: { repository?: string; workspace?: string }
+			{ repository, workspace }: { repository?: string; workspace?: string },
+			tool: 'list_presets' | 'start_agent'
 		) {
+			if (tool === 'start_agent' && !isExternal(callerId))
+				checkTeamStart(find(callerId), repository, workspace);
 			if (repository !== undefined) {
 				if (!reaches(callerId, repository))
 					error(404, `There is no repository ${repository} you have access to`);
@@ -1211,7 +1594,7 @@ export function createWorkspaces(
 				interrupt = false;
 			}
 			const stream = `workspace:${workspace.id}` as const;
-			const data = { id: workspace.id, text };
+			const data = { id: workspace.id, text, ...(workspace.team && { teamDirect: true }) };
 			if (workspace.status === 'idle') {
 				const starter = starterOf(workspace);
 				if (starter) ensureCapacity(starter);
@@ -1294,6 +1677,79 @@ export function createWorkspaces(
 		access,
 		preferences,
 		agents,
+		postToTeam: (
+			id: string,
+			text: string,
+			mentions: string[],
+			options?: {
+				images?: string[];
+				pills?: Pill[];
+				reference?: TeamReference;
+				worktree?: string;
+				action?: ActionId;
+			}
+		) => post(id, null, text, mentions, options),
+		teamRoot: (id: string) => projection.get().get(id)?.team?.root,
+		worktreeHints: projection.worktreeHints,
+		teamChat(id: string, backgroundCount: (sessionId: string) => number = () => 0) {
+			const root = find(id);
+			if (root.team?.root !== id) return null;
+			const snapshot = (w: Workspace, tasks: number) => ({
+				id: memberId(w),
+				...(w.team?.memberId && { sessionId: w.id }),
+				name: w.team!.name,
+				...(w.team?.description && { description: w.team.description }),
+				...(w.settings.model && { model: w.settings.model }),
+				...(w.status === 'running' && {
+					turnStartedAt: w.turnStartedAt,
+					activity: teamActivity(w.transcript, worktreeOf(w).path ?? undefined)
+				}),
+				agent: w.agent,
+				title: w.title,
+				status: w.status,
+				...(tasks && { backgroundCount: tasks }),
+				asking: w.asking,
+				archived: !!w.archivedAt,
+				lastTurn: w.lastTurn,
+				silent:
+					!tasks &&
+					w.status === 'idle' &&
+					w.lastTurn === 'completed' &&
+					root.posts?.findLast(
+						(p) => (p.senderSession ?? p.author) === w.id || (!p.author && received(p, w.id, id))
+					)?.author === null,
+				worktreeId: w.worktreeId,
+				branch: worktreeOf(w).branch ?? undefined
+			});
+			const team = [...projection.get().values()].filter((w) => w.team?.root === id);
+			// Questions and direct deliveries belong only in the person's timeline.
+			const handoffs = team.flatMap((w) => projection.teamHandoffs(w.id) ?? []);
+			const questions = team.flatMap((w) =>
+				Array.from(projection.teamQuestions(w.id) ?? [], ({ seq, request }) => ({
+					seq,
+					author: memberId(w),
+					workspaceId: w.id,
+					at: request.at,
+					request
+				}))
+			);
+			return {
+				posts: root.posts?.slice() ?? [],
+				...(handoffs.length && { handoffs: handoffs.sort((a, b) => a.seq - b.seq) }),
+				...(questions.length && { questions: questions.sort((a, b) => a.seq - b.seq) }),
+				members: [...Map.groupBy(team, memberId).values()].map((group) => {
+					// Background work can outlive a turn. The session still accepts a new message.
+					const sessions = group.map((w) => snapshot(w, w.archivedAt ? 0 : backgroundCount(w.id)));
+					const current =
+						sessions.find((s) => !s.archived && s.status === 'running' && !s.asking) ??
+						sessions.find((s) => !s.archived && s.asking) ??
+						sessions.find((s) => s.backgroundCount) ??
+						sessions.find((s) => !s.archived) ??
+						sessions[0];
+					return { ...current, ...(sessions.length > 1 && { sessions }) };
+				})
+			};
+		},
 		parentOf: (id: string) => projection.get().get(id)?.parentId,
 		forwardedQuestions: (id: string) =>
 			childrenOf(id)
@@ -1470,43 +1926,7 @@ export function createWorkspaces(
 		create: (workspace: NewWorkspace & { base?: string }, actor: string | null = null) =>
 			create(workspace, actor),
 
-		/**
-		 * Says something to the workspace's agent: at once if it is idle (and nothing is
-		 * waiting to go first), otherwise once it has finished what it is doing.
-		 */
-		send(
-			id: string,
-			text: string,
-			actor: string | null = null,
-			images: string[] = [],
-			action?: ActionId,
-			pills: Pill[] = []
-		) {
-			imageStore.resolve(images);
-			const workspace = find(id);
-			if (workspace.archivedAt) error(409, 'This workspace is archived');
-			refuseHeld(id);
-			nameAfter(workspace, text);
-			if (workspace.status === 'idle' && workspace.queue.length === 0)
-				return say(workspace, text, actor, { images, action, pills });
-			store.append(
-				{
-					type: 'workspace.queued',
-					stream: `workspace:${id}`,
-					data: {
-						id,
-						text,
-						...(pills.length && { pills }),
-						...(action && { action }),
-						...(images.length && { images })
-					}
-				},
-				{ actor }
-			);
-			// idle with messages waiting: the turn before failed, and this is the nudge to go on
-			if (workspace.status === 'idle')
-				say(workspace, workspace.queue[0], actor, { from: 'queued' });
-		},
+		send,
 
 		/**
 		 * Says something to the workspace's agent now: if it is working, that steers it, in

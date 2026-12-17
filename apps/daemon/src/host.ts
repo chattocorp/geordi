@@ -40,7 +40,7 @@ import type {
 	AgentEvent,
 	BackgroundTask,
 	ContextUsage,
-	MessageImage,
+	ForgeMessage,
 	SessionModel,
 	UsageLimit
 } from '@geordi/protocol';
@@ -72,10 +72,15 @@ export type Meta = {
 	apiToken?: string;
 };
 
+export type Said = Pick<
+	Extract<ForgeMessage, { type: 'agent.message' }>,
+	'deliveryId' | 'prompt' | 'images' | 'steeringHint'
+>;
+
 /** What a daemon tells a session. */
 export type Command =
 	/** Something to say to the agent: it starts a turn, or steers the one under way. */
-	| { type: 'message'; deliveryId?: string; prompt: string; images?: MessageImage[] }
+	| ({ type: 'message' } & Said)
 	/** Stops the turn under way; the CLI goes on running. */
 	| { type: 'interrupt' }
 	| { type: 'stopTask'; stopId: string }
@@ -256,7 +261,7 @@ function obey(command: Command) {
 			if (command.deliveryId) emit({ kind: 'message.received', id: command.deliveryId });
 			emit({ kind: 'turn.started' }); // told now, rather than when the CLI gets round to it
 			if (missing) return failed(missing);
-			void ready.then(() => dialogue.message(command.prompt, command.images ?? [])).catch(failed);
+			void ready.then(() => dialogue.message(command)).catch(failed);
 			return;
 		case 'stopTask':
 			void dialogue.stopTask(command.stopId);

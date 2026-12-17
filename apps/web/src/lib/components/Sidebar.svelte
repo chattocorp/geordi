@@ -169,7 +169,7 @@
 	 */
 	function goalStanding(goal: Item, work: WorkRow<Item>[]): WorkspaceStanding | null {
 		const own = goal.standing;
-		if (goal.pull) return own;
+		if (goal.teamOpenPulls !== undefined || goal.pull) return own;
 		if (own && (own.tone === 'danger' || own.tone === 'accent') && !own.merged) return own;
 		const kept = work.flatMap(({ pull }) => (pull && pull.state !== 'closed' ? [pull] : []));
 		if (!kept.length) return own;
@@ -307,12 +307,16 @@
 						}
 					]),
 			'separator',
-			{
-				label: 'Continue on a new branch',
-				icon: 'icon-[lucide--git-branch-plus]',
-				disabled: busy,
-				onselect: () => continueFromAfar(workspace)
-			},
+			...(workspace.teamOpenPulls !== undefined
+				? []
+				: [
+						{
+							label: 'Continue on a new branch',
+							icon: 'icon-[lucide--git-branch-plus]',
+							disabled: busy,
+							onselect: () => continueFromAfar(workspace)
+						}
+					]),
 			{
 				label: 'Stop agent',
 				icon: 'icon-[lucide--square]',
@@ -342,7 +346,7 @@
 				onselect: () => lockWorkspace({ workspaceId: workspace.id, locked: !workspace.locked })
 			},
 			// a locked workspace can't be archived (FDR-015)
-			...(workspace.locked
+			...(workspace.locked || workspace.teamOpenPulls
 				? []
 				: [
 						{
@@ -746,13 +750,21 @@
 	}
 )}
 	{#snippet pullNumber()}
-		<!-- its pull request, by number, before how it stands: opens the workspace at it -->
-		<Badge
-			href={`${resolve('/workspaces/[id]', { id: workspace.id })}?tab=pr`}
-			title="Show the pull request"
-		>
-			#{shown.pull?.number}
-		</Badge>
+		{@const href = resolve('/workspaces/[id]', { id: workspace.id })}
+		{#if workspace.teamOpenPulls && workspace.teamOpenPulls > 1}
+			<Badge href={`${href}?work=all`} title="Show the team's work">
+				{workspace.teamOpenPulls} PRs
+			</Badge>
+		{:else if shown.pull}
+			<Badge
+				href={workspace.teamOpenPulls
+					? `${href}?work=${encodeURIComponent(shown.pull.number)}`
+					: `${href}?tab=pr`}
+				title="Show the pull request"
+			>
+				#{shown.pull.number}
+			</Badge>
+		{/if}
 	{/snippet}
 	{@const current = path === `/workspaces/${workspace.id}`}
 	{@const leaving = beingArchived.has(workspace.id)}
@@ -786,7 +798,7 @@
 			description={shown.description}
 			href={resolve('/workspaces/[id]', { id: workspace.id })}
 			icon={shown.icon}
-			beforeStanding={shown.pull && pullNumber}
+			beforeStanding={shown.pull || workspace.teamOpenPulls ? pullNumber : undefined}
 			{current}
 			{leaving}
 			unread={unread.has(workspace.id)}

@@ -11,6 +11,7 @@ export {
 } from './images.ts';
 import type { MessageImage, Picture } from './images.ts';
 export { SOUND_TYPES, soundTypeOf, type Sound, type SoundType } from './sounds.ts';
+export { terminalText } from './terminal.ts';
 import type { Sound } from './sounds.ts';
 /**
  * Messages exchanged between the forge (apps/web) and daemons (apps/daemon).
@@ -153,6 +154,10 @@ export type FileChange = {
 
 /** Which of the forge's lists of worktrees to watch a `watch` message replaces. */
 export type WatchScope = 'open' | 'background';
+export type WatchRef = WorktreeRef & { includeLinked?: boolean };
+
+/** A literal destination in an agent's worktree command. Never a path to open. */
+export type WorktreeHint = { path: string; branch?: string };
 
 /** What a workspace has changed, and how far that has got. */
 export type Changes = {
@@ -167,8 +172,17 @@ export type Changes = {
 	files: FileChange[];
 	/** How many files have changes that are not committed yet. */
 	uncommitted: number;
+	/** Changes since the worktree's last commit, when requested and the base differs from HEAD. */
+	uncommittedFiles?: FileChange[];
 	/** How many commits are not on the remote branch yet; `null` if the branch isn't there at all. */
 	unpushed: number | null;
+	/** Net changes in local commits. Before the first push these start at the branch's fork point. */
+	outgoing?: {
+		commits: number;
+		/** Whether the commit comparison starts at the same commit as the worktree diff. */
+		fromFork?: boolean;
+		files: (FileChange & { blobs: TurnBlobs })[];
+	};
 	/**
 	 * Whether the branch's own commits are all in the branch it started from by now: its
 	 * work was merged there (by the agent that started this one, say), and nothing differs
@@ -185,6 +199,10 @@ export type Changes = {
 	 * repository's main branch or the workspace's base. Absent where there are none.
 	 */
 	branches?: string[];
+	/** Linked checkouts confirmed by Git. Geordi does not own these directories. */
+	extraWorktrees?: { path: string; branch: string | null; upstream?: string }[];
+	/** Other candidate PR heads, including worktrees already removed by the agent. */
+	extraBranches?: string[];
 	/**
 	 * The host of the `origin` remote, where it is on a forge Geordi has no provider for (a
 	 * self-hosted Gitea without `FORGES_*` variables, say): no pull requests from here.
@@ -220,6 +238,8 @@ export type PullCheck = {
 
 /** A pull request (or merge request, or whatever the forge calls it) for a workspace's branch. */
 export type PullRequest = {
+	/** Published comparison, independent of the local worktree. Forges can omit individual counts. */
+	stats?: { files?: number; additions?: number; deletions?: number; commits?: number };
 	body?: string;
 	number: string;
 	title: string;
@@ -586,7 +606,7 @@ export type DaemonRequest =
 	| { kind: 'closeAgentSession'; workspaceId: string }
 	| { kind: 'validateAgentExecutables'; executables: AgentExecutables }
 	/** What changed since the workspace branched off, and whether it is committed and pushed. */
-	| ({ kind: 'changes' } & WorktreeRef)
+	| ({ kind: 'changes'; includePending?: boolean; worktreeHints?: WorktreeHint[] } & WorktreeRef)
 	/**
 	 * Removes the worktree (the branch stays). Refuses if it has uncommitted or untracked
 	 * files, unless `force` says to discard them. With `teardown`, runs the repository's
@@ -645,7 +665,7 @@ export type DaemonRequest =
 	/** Both versions of one of those files. */
 	| { kind: 'turnFile'; repoPath: string; blobs: TurnBlobs }
 	| { kind: 'releaseTurnRefs'; repoPath: string; workspaceIds: string[] }
-	| ({ kind: 'diff'; path: string } & WorktreeRef)
+	| ({ kind: 'diff'; path: string; uncommitted?: boolean } & WorktreeRef)
 	/** Which of these worktree-relative paths are files in the worktree, and which directories. */
 	| ({ kind: 'paths'; paths: string[] } & WorktreeRef)
 	/** Opens a directory in the worktree in the file manager of the daemon's machine (Finder). */
@@ -694,9 +714,9 @@ export type DaemonRequest =
 	| { kind: 'repoIcon'; repoPath: string }
 	/** The branches a new worktree may start from, the most recently committed to first. */
 	| { kind: 'branches'; repoPath: string }
-	/** A running terminal's recent output, to catch a new viewer up. */
 	| { kind: 'terminalActivity'; workspaceId: string }
-	| { kind: 'scrollback'; terminalId: string };
+	/** A viewer needs all available output. An agent only needs the last few lines. */
+	| { kind: 'scrollback'; terminalId: string; tailChars?: number };
 
 /**
  * A repository's `origin` remote: its URL, or `null` where it has none. `problem`: why
@@ -748,11 +768,11 @@ export type DaemonResults = {
 	setAutoMerge: null | ReleaseReview;
 	/** `false` if it was left alone: bringing it up to date takes an agent's judgement. */
 	updateWorktree: boolean;
+	terminalActivity: boolean;
 	/**
 	 * `end` is the terminal's output position after `data`: output with a lower `offset` is
 	 * already part of it. `null` if the terminal isn't running.
 	 */
-	terminalActivity: boolean;
 	scrollback: { data: string; end: number } | null;
 };
 
@@ -914,7 +934,8 @@ export type AgentEvent =
 	| { kind: 'worktree'; path: string; branch: string }
 	/** The agent CLI's own session ID, needed to resume the conversation in the next turn. */
 	| { kind: 'resume'; id: string }
-	| { kind: 'text'; text: string }
+	/** The first new progress message after a Team Chat steer can name its delivery. */
+	| { kind: 'text'; text: string; steeredBy?: string }
 	/** A complete snapshot, or null when the wrapper withdraws this plan. */
 	| { kind: 'plan'; id: string; plan: AgentPlan | null }
 	/**
@@ -1003,6 +1024,8 @@ export type ForgeMessage =
 			offerPresets?: boolean;
 			prompt: string;
 			deliveryId?: string;
+			/** Team Chat reminder for a live injection only. Never part of the stored user text. */
+			steeringHint?: string;
 			images?: MessageImage[];
 	  } & WorktreeRef)
 	/** Stops what the agent is doing. Its CLI goes on running, to be told what to do instead. */
@@ -1017,7 +1040,7 @@ export type ForgeMessage =
 	 * (`background`), all of them: the daemon watches their files and reports changes, and
 	 * stops watching any that are listed in neither.
 	 */
-	| { type: 'watch'; worktrees: WorktreeRef[]; scope?: WatchScope }
+	| { type: 'watch'; worktrees: WatchRef[]; scope?: WatchScope }
 	/**
 	 * Starts a shell in the workspace's directory. A workspace can have several terminals.
 	 * With `run`, it runs one of the repository's jobs instead (or, as job `setup`, its setup

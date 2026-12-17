@@ -49,6 +49,9 @@
 		 * word. Arrow keys and Enter (or Tab) choose one, Escape puts them away.
 		 */
 		completions?: Completion[];
+		/** Only explicit choices create recipient pills. */
+		recipients?: (Completion & { recipientId: string })[];
+		recipientIcon?: Snippet<[name: string]>;
 		pills?: Pill[];
 		paths?: CheckPaths;
 		files?: (query: string) => PromiseLike<FileMatch[]>;
@@ -74,6 +77,8 @@
 		disabled = false,
 		onkeydown = submitOnEnter,
 		completions = [],
+		recipients = [],
+		recipientIcon,
 		pills = $bindable([]),
 		paths,
 		files,
@@ -134,12 +139,12 @@
 					offsetPills(event.detail.pills, before.length)
 				);
 			};
-			form.addEventListener('composerpaths', dropped as EventListener);
+			form.addEventListener('composerinsert', dropped as EventListener);
 			form.addEventListener('submit', sent);
 			form.addEventListener('reset', reset);
 			if (focused) instance.view.focus();
 			return () => {
-				form.removeEventListener('composerpaths', dropped as EventListener);
+				form.removeEventListener('composerinsert', dropped as EventListener);
 				form.removeEventListener('submit', sent);
 				form.removeEventListener('reset', reset);
 				instance.destroy();
@@ -156,7 +161,7 @@
 	});
 	$effect(() => {
 		const instance = editor;
-		const combo = !!(files || completions.length);
+		const combo = !!(files || completions.length || recipients.length);
 		const attrs: Record<string, string> = {
 			id,
 			role: combo ? 'combobox' : 'textbox',
@@ -170,7 +175,7 @@
 			attrs['aria-expanded'] = String(shown.length > 0);
 			if (shown.length) {
 				attrs['aria-controls'] = listId;
-				if (!loadingFiles) attrs['aria-activedescendant'] = listId + '-' + active;
+				if (!waiting) attrs['aria-activedescendant'] = listId + '-' + active;
 			}
 		}
 		const blocked = disabled;
@@ -192,16 +197,27 @@
 			: undefined
 	);
 	const query = $derived(slash ? completionQuery(slash) : null);
-	const mention = $derived(
-		files && writing && typed !== dismissed && caret >= 0 ? fileMention(typed, caret) : null
-	);
+	const hasTeam = $derived(recipients.length > 0);
+	const mention = $derived.by(() => {
+		if ((!files && !hasTeam) || !writing || typed === dismissed || caret < 0) return null;
+		const token = fileMention(typed, caret, hasTeam);
+		// Editing beside a pill must never complete over it.
+		if (!token || pills.some((p) => p.from < token.end && p.to > token.start)) return null;
+		return token;
+	});
 	let fileResults = $state.raw<Completion[]>([]);
 	let resultsFrom: typeof files;
 	let loadingFiles = $state(false);
 	let showFileProgress = $state(false);
 	let fileError = $state(false);
 	let previous = Promise.resolve();
-	const fileQuery = $derived(mention?.query);
+	const people = $derived(
+		mention && !mention.query.includes('/') && !mention.query.startsWith('.')
+			? matching(recipients, mention.query)
+			: []
+	);
+	const fileQuery = $derived(mention?.query || undefined);
+	const waiting = $derived(loadingFiles && !people.length);
 	$effect(() => {
 		const search = files;
 		const wanted = fileQuery;
@@ -221,12 +237,12 @@
 				try {
 					const matches = await search(wanted);
 					if (current) {
-						const selected = active > 0 ? fileResults[active]?.text : undefined;
+						const selected = active > 0 ? shown[active]?.text : undefined;
 						fileResults = matches.map(fileCompletion);
 						active = selected
 							? Math.max(
 									0,
-									fileResults.findIndex((row) => row.text === selected)
+									[...people, ...fileResults].findIndex((row) => row.text === selected)
 								)
 							: 0;
 					}
@@ -253,11 +269,15 @@
 		return () => clearTimeout(timer);
 	});
 	const shown = $derived(
-		mention ? fileResults : query === null ? [] : matching(completions, query)
+		mention
+			? [...people, ...(!people.length || !loadingFiles ? fileResults : [])]
+			: query === null
+				? []
+				: matching(completions, query)
 	);
 	$effect.pre(() => {
 		void query;
-		if (!mention) active = 0;
+		if (!mention || hasTeam) active = 0;
 	});
 	const listId = `${id}-completions`;
 	$effect(() => {
@@ -272,12 +292,19 @@
 					caret - slash.length,
 					caret + /^\S*/.exec(typed.slice(caret))![0].length,
 					completion.text,
-					'skill'
+					{ kind: 'skill' }
 				);
 			return;
 		}
+		if (completion.recipientId) {
+			editor?.complete(mention.start, mention.end, completion.text, {
+				kind: 'recipient',
+				recipientId: completion.recipientId
+			});
+			return;
+		}
 		const path = /\s/.test(completion.text) ? JSON.stringify(completion.text) : completion.text;
-		editor?.complete(mention.start, mention.end, '@' + path, 'file');
+		editor?.complete(mention.start, mention.end, '@' + path, { kind: 'file' });
 	}
 	let available = $derived(suggestion);
 	const offered = $derived(!disabled && !(field ? field.value : value) ? available : null);
@@ -301,7 +328,7 @@
 			dismissed = typed;
 			return;
 		}
-		if (shown.length && plainKey && !loadingFiles) {
+		if (shown.length && plainKey && !waiting) {
 			const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
 			if (step) {
 				event.preventDefault();
@@ -314,10 +341,11 @@
 				dismissed = typed;
 				return;
 			}
-			const chosen = shown[active];
-			// Enter on what is written out already sends it
+			const chosen = shown[active] ?? shown[0];
+			// Enter confirms a recipient even if the name is already fully typed.
 			const choosing =
-				(event.key === 'Tab' || (event.key === 'Enter' && chosen.text !== typed)) &&
+				(event.key === 'Tab' ||
+					(event.key === 'Enter' && (chosen.recipientId || chosen.text !== typed))) &&
 				!event.shiftKey;
 			if (choosing) {
 				event.preventDefault();
@@ -361,26 +389,33 @@
 			role="listbox"
 			aria-busy={loadingFiles || undefined}
 			tabindex="-1"
-			aria-label={mention ? 'Repository files' : completionsLabel}
+			aria-label={mention
+				? recipients.length
+					? 'Team and files'
+					: 'Repository files'
+				: completionsLabel}
 			class={[
 				'absolute inset-x-0 bottom-full z-10 mb-2 max-h-72 overflow-y-auto card-float p-2',
 				mention && 'max-w-lg'
 			]}
 			onmousedown={(event) => event.preventDefault()}
 		>
-			{#each shown as completion, index (completion.text)}
+			{#each shown as completion, index (completion.recipientId ?? (completion.file ? 'file:' : 'word:') + completion.text)}
+				{#if people.length && (index === 0 || index === people.length)}
+					<div role="presentation" class="px-2 py-1 label">{index === 0 ? 'Team' : 'Files'}</div>
+				{/if}
 				<!-- (the keys are the text's: the cursor stays in it) -->
 				<div
 					id="{listId}-{index}"
 					role="option"
 					tabindex="-1"
-					aria-selected={!loadingFiles && index === active}
-					aria-disabled={loadingFiles || undefined}
+					aria-selected={!waiting && index === active}
+					aria-disabled={waiting || undefined}
 					aria-label={mention ? completion.text : undefined}
 					title={mention ? completion.text : undefined}
 					class={['menu-item cursor-pointer', index === active && 'item-picked']}
-					onmousedown={() => !loadingFiles && complete(completion)}
-					onmousemove={() => !loadingFiles && (active = index)}
+					onmousedown={() => !waiting && complete(completion)}
+					onmousemove={() => !waiting && (active = index)}
 				>
 					{#if completion.file}
 						<span
@@ -404,6 +439,20 @@
 							<span
 								aria-hidden="true"
 								class="mr-1 icon-[lucide--corner-down-left] size-3.5 shrink-0 text-muted"
+							></span>
+						{/if}
+					{:else if completion.recipientId}
+						{@render recipientIcon?.(completion.text.slice(1))}
+						<span class="max-w-1/2 min-w-0 shrink-0 truncate font-medium text-ink">
+							{completion.text}
+						</span>
+						{#if completion.description}<span class="min-w-0 truncate text-xs text-muted">
+								{completion.description}
+							</span>{/if}
+						{#if index === active}
+							<span
+								aria-hidden="true"
+								class="mr-1 ml-auto icon-[lucide--corner-down-left] size-3.5 shrink-0 text-muted"
 							></span>
 						{/if}
 					{:else}
@@ -474,7 +523,7 @@
 			></div>
 		</div>
 		{#each problems as problem (problem)}
-			<p class="px-4 text-sm text-danger">{problem}</p>
+			<p role="alert" class="px-4 text-sm text-danger">{problem}</p>
 		{/each}
 		<div class="flex flex-wrap items-center gap-2 px-3 pt-1 pb-3">{@render footer()}</div>
 	</fieldset>

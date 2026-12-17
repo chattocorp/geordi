@@ -21,3 +21,4 @@
 | [ADR-017](ADR-017-own-git-tooling-for-merging-up.md)             | Our own Git tooling for merging up the outline (deferred)                | 2026-11-26 |
 | [ADR-018](ADR-018-the-forge-talks-to-upstream-forges.md)         | The forge talks to upstream forges; the daemon does what needs a machine | 2026-12-02 |
 | [ADR-019](ADR-019-workspace-supervision-without-the-outline.md)  | Workspace supervision without the outline                                | 2026-12-03 |
+| [ADR-020](ADR-020-team-members-and-sessions.md)                  | Team members and their worktree sessions                                 | 2026-12-16 |

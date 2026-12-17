@@ -23,6 +23,9 @@ tasks:
     command: node scripts/workspace-dev.mjs storybook
     ports: [storybook]
     url: http://localhost:{storybook}/
+  test:
+    label: Tests
+    command: pnpm test
 
   website:
     label: Website

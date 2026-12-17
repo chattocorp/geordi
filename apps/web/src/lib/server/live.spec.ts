@@ -2,7 +2,8 @@ import { error } from '@sveltejs/kit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import { createLive } from './live.ts';
-import { workspace, type WorkspaceLive, type WorkspaceUpdate, type View } from './views.ts';
+import { views, workspace, type WorkspaceLive, type WorkspaceUpdate, type View } from './views.ts';
+import type { WorktreeStanding } from './standings.ts';
 import * as app from './app.ts';
 import { EventStore, type GeordiEvent } from './events/index.ts';
 import { createRepos } from './repos.ts';
@@ -11,15 +12,27 @@ import { applyWorkspaceUpdate } from '../workspace-update.ts';
 
 vi.mock('./app.ts', () => ({
 	workspaces: vi.fn(),
+	repos: () => ({ list: () => [] }),
+	standings: () => ({ state: () => standing, get: () => standing, subscribe: () => () => {} }),
 	jobs: () => ({ subscribe: () => () => {}, starting: () => [] }),
 	hub: () => ({
-		background: () => [],
+		background: (id: string) => background.get(id) ?? [],
+		harnesses: () => [],
+		operations: () => [],
+		subscribe: () => () => {},
+		followOperations: () => () => {},
 		sessionModel: () => undefined,
-		followSession: () => () => {}
+		followSession: (notify: (id: string) => void) => {
+			sessionListeners.add(notify);
+			return () => sessionListeners.delete(notify);
+		}
 	}),
 	watchers: () => ({ watch: () => () => {}, state: () => null }),
 	terminals: () => ({ subscribe: () => () => {}, running: () => [], finished: () => ({}) })
 }));
+let standing: WorktreeStanding | null = null;
+const sessionListeners = new Set<(id: string) => void>();
+const background = new Map<string, { id: string; label: string }[]>();
 
 /** Lets what is on its way arrive. */
 const settled = () => new Promise((resolve) => setTimeout(resolve, 30));
@@ -121,6 +134,139 @@ describe('live', () => {
 		state.changed();
 		await settled();
 		expect(got.at(-1)).toEqual({ id: 7, value: { key: 'a', count: 2 } });
+	});
+
+	it('keeps the team active between turns while a reviewer has a background task', () => {
+		const store = new EventStore<GeordiEvent>(':memory:');
+		const domain = createWorkspaces(store, createRepos(store), () => true);
+		vi.mocked(app.workspaces).mockReturnValue(domain);
+		for (const id of ['lead', 'reviewer', 'second'])
+			store.append({
+				type: 'workspace.created',
+				stream: `workspace:${id}`,
+				data: {
+					id,
+					repoId: 'r',
+					title: id,
+					agent: 'claude',
+					team:
+						id === 'second'
+							? { root: 'lead', name: 'reviewer', memberId: 'reviewer' }
+							: { root: 'lead', name: id },
+					...(id === 'reviewer' && { worktreeId: 'lead' })
+				}
+			});
+		const nav = views.navigation();
+		const chat = workspace('lead');
+		const navChanged = vi.fn();
+		const chatChanged = vi.fn();
+		const stopNav = nav.also(navChanged);
+		const stopChat = chat.also(chatChanged);
+		const reviewer = () => chat.read().chat!.members.find((m) => m.id === 'reviewer')!;
+		const row = () => nav.read().workspaces.find((w) => w.id === 'lead')!;
+		try {
+			for (const session of ['reviewer', 'second']) {
+				domain.record(session, { kind: 'turn.started' });
+				background.set(session, [{ id: 'terminal', label: 'private command' }]);
+				domain.record(session, { kind: 'turn.completed' });
+				expect(row()).toMatchObject({ working: true, outcome: null, actions: [] });
+				const active = reviewer();
+				expect(active).toMatchObject({ status: 'idle', backgroundCount: 1, silent: false });
+				expect(active.sessionId ?? active.id).toBe(session);
+				expect(JSON.stringify(active)).not.toContain('private command');
+
+				// The daemon can clear its live snapshot without a new workspace event.
+				navChanged.mockClear();
+				chatChanged.mockClear();
+				background.delete(session);
+				for (const notify of sessionListeners) notify(session);
+				expect(navChanged).toHaveBeenCalledOnce();
+				expect(chatChanged).toHaveBeenCalledOnce();
+				expect(row()).toMatchObject({ working: false, outcome: 'completed' });
+				expect(reviewer().backgroundCount).toBeUndefined();
+			}
+		} finally {
+			stopChat();
+			stopNav();
+			background.clear();
+			store.close();
+		}
+	});
+
+	it('offers PR actions only for the current checkout and tracks work shared there', () => {
+		const store = new EventStore<GeordiEvent>(':memory:');
+		const domain = createWorkspaces(store, createRepos(store), () => true);
+		vi.mocked(app.workspaces).mockReturnValue(domain);
+		for (const id of ['leader', 'owner', 'aide'])
+			store.append({
+				type: 'workspace.created',
+				stream: `workspace:${id}`,
+				data: {
+					id,
+					repoId: 'r',
+					title: id,
+					agent: 'codex',
+					team: { root: 'leader', name: id },
+					...(id === 'aide' && { worktreeId: 'owner' })
+				}
+			});
+		const view = views.pullActions('owner');
+		expect(view.read()).toBeNull();
+		const changes = { branch: 'rooms', files: [], uncommitted: 0, unpushed: 0, landed: false };
+		standing = {
+			changes,
+			unavailable: null,
+			missing: false,
+			upstreamProblem: null,
+			checking: false,
+			version: 1,
+			upstream: {
+				forge: 'github',
+				repo: 'app/chatto',
+				repoUrl: null,
+				branch: 'published',
+				localBranch: 'rooms',
+				createUrl: null,
+				pushed: true,
+				pull: {
+					number: '42',
+					title: 'Rooms',
+					state: 'open',
+					body: 'PR description',
+					draft: false,
+					review: null,
+					checks: null,
+					base: 'main',
+					url: null
+				}
+			}
+		};
+		expect(view.read()).toMatchObject({
+			id: 'owner',
+			number: '42',
+			branch: 'rooms',
+			actions: [{ id: 'merge-pull', pullNumber: '42' }]
+		});
+		expect(JSON.stringify(view.read())).not.toContain('PR description');
+		changes.uncommitted = 1;
+		domain.record('leader', { kind: 'turn.started' });
+		expect(view.read()?.actions.map((a) => a.id)).toEqual(['update-pull']);
+		domain.record('aide', { kind: 'turn.started' });
+		expect(view.read()?.actions).toEqual([]);
+		const [message] = store.append({
+			type: 'workspace.queued',
+			stream: 'workspace:aide',
+			data: { id: 'aide', text: 'Update it', action: 'update-pull' }
+		});
+		expect(view.affects(message)).toBe(true);
+		expect(view.read()).toMatchObject({
+			pending: ['update-pull'],
+			actions: [{ id: 'update-pull' }]
+		});
+		changes.branch = 'different';
+		expect(view.read()).toBeNull();
+		standing = null;
+		store.close();
 	});
 
 	it('sends scoped edits for owner and aides, and a fresh snapshot on reconnect', async () => {

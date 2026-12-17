@@ -72,6 +72,8 @@
 		void tick().then(() => {
 			if (!current) return;
 			const end = panes.map((pane) => pane.getBoundingClientRect()[axis]);
+			// A narrow layout switches whole panes. Don't animate through a blank pane.
+			if (start.includes(0) || end.includes(0)) return;
 			const frame = (size: number) => ({
 				flex: `0 0 ${size}px`,
 				[axis === 'height' ? 'minHeight' : 'minWidth']: '0',
@@ -108,7 +110,9 @@
 		const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
 		if (!step) return;
 		event.preventDefault();
-		ratio = clamp(share + step * 0.02);
+		// A smaller window may have pushed the divider past its saved position.
+		const size = root.getBoundingClientRect()[extent];
+		ratio = clamp(clamp(share, size) + step * 0.02, size);
 	}
 </script>
 

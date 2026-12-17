@@ -74,6 +74,19 @@ function setup(ids: string[], { busy = [] as string[], open = [] as string[] } =
 }
 
 describe('standings', () => {
+	it('checks the latest known branches before archiving a team and refuses a stale answer', async () => {
+		const { standings, state } = setup(['a']);
+		state.local.changes = changes({ branches: ['old'], extraBranches: ['linked'] });
+		state.upstream = upstream();
+		await standings.forTeamArchive('a');
+		expect(state.asked).toContain('a upstream! old,linked');
+		state.offline = 'Forge unavailable';
+		await expect(standings.forTeamArchive('a')).rejects.toThrow(/verify/);
+		state.offline = null;
+		state.local = { changes: null, unavailable: 'Daemon offline', missing: false };
+		await expect(standings.forTeamArchive('a')).rejects.toThrow(/branches/);
+	});
+
 	it('looks at everything at first: local Git a few at a time, upstream all at once', async () => {
 		const { standings, state, release } = setup(['a', 'b', 'c', 'd']);
 		expect(standings.get('a')).toBeNull();
@@ -113,6 +126,17 @@ describe('standings', () => {
 		await settled();
 		await settled();
 		expect(state.asked.slice(3)).toEqual(['a', 'a upstream feat/two,feat/one']);
+		state.local = {
+			...state.local,
+			changes: changes({
+				branches: ['feat/two', 'feat/one'],
+				extraBranches: ['feat/one', 'feat/three']
+			})
+		};
+		standings.changed('a');
+		await settled();
+		await settled();
+		expect(state.asked.slice(5)).toEqual(['a', 'a upstream feat/two,feat/one,feat/three']);
 	});
 
 	it('shows local changes whatever the forge does, and says when it cannot be asked', async () => {

@@ -15,6 +15,8 @@
 	import MessageComposer from '#lib/components/MessageComposer.svelte';
 	import ComposerButton from '@geordi/ui/ComposerButton.svelte';
 	import RepoPicker from './RepoPicker.svelte';
+	import TeamAvatar from './TeamAvatar.svelte';
+	import Segmented from '@geordi/ui/Segmented.svelte';
 	import BranchPicker from './BranchPicker.svelte';
 	import { follow } from '#lib/live.svelte.ts';
 	import type { Navigation } from '#lib/server/views.ts';
@@ -107,8 +109,27 @@
 		() => (repoId && online ? { repoId, base: base || undefined } : null),
 		listPresets
 	);
+	const offerTeam = $derived(!alongside && !!offered.current?.preferences.teamChat);
+	let mode = $state<'workspace' | 'team'>('workspace');
+	let teamChoice = $state<HarnessChoice>();
+	const inTeam = $derived(offerTeam && mode === 'team');
+	$effect(() => {
+		if (!offerTeam) mode = 'workspace';
+	});
+	const team = $derived(
+		inTeam ? presets.current.filter((p) => harnesses?.some((h) => h.agent === p.agent)) : []
+	);
+	const currentChoice = $derived(inTeam && teamChoice ? teamChoice : choice.current);
+	const selection = $derived(
+		team.length
+			? {
+					...currentChoice,
+					preset: team.find((p) => p.name === currentChoice.preset)?.name ?? team[0].name
+				}
+			: currentChoice
+	);
 	const chosen = $derived(
-		harnesses?.length ? resolveChoice(harnesses, choice.current, undefined, presets.current) : null
+		harnesses?.length ? resolveChoice(harnesses, selection, undefined, presets.current) : null
 	);
 
 	const searchFiles = $derived.by(() => {
@@ -149,7 +170,7 @@
 		{label}
 		{focused}
 		rows={alongside ? undefined : 5}
-		placeholder="What should the agent do?"
+		placeholder={inTeam ? 'What should the team do?' : 'What should the agent do?'}
 		field={prompt.as('text')}
 		onkeydown={(event) => {
 			// Enter starts the workspace, but not while there is no daemon to run it
@@ -161,6 +182,33 @@
 		)}
 	>
 		{#snippet header()}
+			{#if offerTeam}
+				<div class="flex flex-wrap items-center gap-3 px-3 pt-3">
+					<Segmented
+						label="Workspace type"
+						size="sm"
+						bind:value={mode}
+						options={[
+							{ value: 'workspace', label: 'Workspace', icon: 'icon-[lucide--message-square]' },
+							{ value: 'team', label: 'Team Chat', icon: 'icon-[lucide--messages-square]' }
+						]}
+					/>
+					{#if team.length}
+						<ul aria-label="Team" class="flex min-w-0 flex-wrap gap-3">
+							{#each team as role (role.name)}
+								<li
+									title={role.description ?? role.label}
+									class="flex min-w-0 items-center gap-1.5 text-xs text-muted"
+								>
+									<TeamAvatar name={role.label} />
+									<span class="truncate">{role.label}</span>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+					<input {...fields.mode.as('hidden', mode)} />
+				</div>
+			{/if}
 			<input {...fields.pills.as('hidden', '[]')} value={JSON.stringify(written.pills)} />
 			<input {...fields.repoId.as('hidden', repo?.id ?? '')} />
 			{#if alongside}<input {...fields.alongside.as('hidden', alongside)} />
@@ -194,10 +242,14 @@
 				{#if harnesses?.length}
 					<HarnessPicker
 						{harnesses}
-						choice={choice.current}
+						choice={selection}
+						teamOnly={team.length > 0}
 						limits={limits.current}
 						presets={presets.current}
-						onchange={(next) => (choice.current = next)}
+						onchange={(next) => {
+							if (inTeam) teamChoice = next;
+							else choice.current = next;
+						}}
 					/>
 				{:else if harnesses === null}
 					<!-- agents run on a daemon: without one there is nobody to choose -->
@@ -229,7 +281,7 @@
 					class="ml-auto"
 					disabled={!chosen}
 				>
-					{prompt.value()?.trim() ? 'Make it so' : 'Start workspace'}
+					{inTeam ? 'Start team chat' : prompt.value()?.trim() ? 'Make it so' : 'Start workspace'}
 				</ComposerButton>
 			{/if}
 		{/snippet}

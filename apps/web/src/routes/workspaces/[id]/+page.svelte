@@ -1,4 +1,19 @@
 <script lang="ts">
+	import { page } from '$app/state';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import { untrack } from 'svelte';
+	import { getPullFiles, getPullStats, getRepositoryThread } from '../../repos.remote';
+	import TeamAgent from '#lib/components/workspace/TeamAgent.svelte';
+	import TeamChat from '#lib/components/workspace/TeamChat.svelte';
+	import { watchPullActions } from '#lib/components/workspace/review.svelte.ts';
+	import {
+		answerQuestion,
+		getDiff,
+		findFiles,
+		composerPaths,
+		postToTeam
+	} from '../../workspaces.remote';
 	import { persisted } from '@geordi/ui/persisted';
 	import WorkspaceView, {
 		type WorkspaceFrame
@@ -6,7 +21,7 @@
 	import WaitingForView from '#lib/components/WaitingForView.svelte';
 	import { connection, follow } from '#lib/live.svelte.ts';
 	import { ownParam } from '#lib/route.svelte.ts';
-	import type { WorkspaceLive } from '#lib/server/views.ts';
+	import type { Navigation, WorkspaceLive, WorktreeChanges } from '#lib/server/views.ts';
 	import Page from '#lib/ui/Page.svelte';
 
 	let { params } = $props();
@@ -19,15 +34,60 @@
 	});
 	// not another route's `id`, which this page sees while it is being left (see `ownParam`)
 	const id = ownParam('/workspaces/[id]', () => params.id);
+	const navigation = follow<Navigation>('navigation');
 	const live = follow<WorkspaceLive>('workspace', () => id.current);
 	// the one asked for, not for a moment the one that was on screen before
 	const workspace = $derived(live.current?.id === id.current ? live.current : undefined);
+	let team = $state<TeamChat>();
+	let agent = $state<TeamAgent>();
+	$effect(() => {
+		if (!team || page.params.id !== id.current) return;
+		const work = page.url.searchParams.get('work');
+		if (!work && !page.url.searchParams.has('question')) return;
+		untrack(() => {
+			if (work) team?.revealWork(work);
+			else team?.revealQuestion();
+			void goto(resolve('/workspaces/[id]', { id: id.current }), {
+				shallow: true,
+				replace: true,
+				state: page.state
+			});
+		});
+	});
 </script>
 
 <!-- A workspace's windows, layout and terminal are its own: start afresh for each one. -->
 {#key id.current}
 	{#if workspace}
-		<WorkspaceView {workspace} {frame} />
+		{#if workspace.chat && !workspace.archivedAt && !['activity', 'agent', 'tab'].some( (key) => page.url.searchParams.has(key) )}
+			<TeamChat
+				bind:this={team}
+				revealConversation={() => agent?.revealConversation()}
+				onanswer={(workspaceId, question, answers) =>
+					answerQuestion({ workspaceId, question, answers })}
+				loadPull={getPullFiles}
+				loadThread={getRepositoryThread}
+				sections={workspace.git?.config?.sections}
+				loadStats={getPullStats}
+				loadDiff={getDiff}
+				{watchPullActions}
+				watchChanges={(key) => follow<WorktreeChanges>('worktreeChanges', key)}
+				id={workspace.id}
+				title={workspace.title}
+				prompt={workspace.named ? undefined : workspace.chat.posts[0]?.text}
+				repoId={workspace.repoId}
+				repoName={navigation.current?.repos.find((repo) => repo.id === workspace.repoId)?.name}
+				chat={workspace.chat}
+				leadSuggestion={workspace.suggestion}
+				files={(query) => findFiles({ repoId: workspace.repoId, query })}
+				paths={(paths) => composerPaths({ repoId: workspace.repoId, paths })}
+				send={(text, mentions, extra) => postToTeam({ id: workspace.id, text, mentions, ...extra })}
+			>
+				{#snippet agentPane(member, inspect)}
+					<TeamAgent bind:this={agent} {member} {inspect} />
+				{/snippet}
+			</TeamChat>
+		{:else}<WorkspaceView {workspace} {frame} />{/if}
 	{:else if live.error}
 		<Page title={live.error.status === 404 ? 'No such workspace' : 'Something went wrong'}>
 			<p class="text-sm text-muted">{live.error.message}</p>

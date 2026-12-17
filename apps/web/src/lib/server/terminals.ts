@@ -28,6 +28,8 @@ type Listener = (data: string, replay: boolean) => void;
 
 /** Which of a workspace's terminals; the name is chosen by the browser that opened it. */
 export type TerminalRef = { workspaceId: string; terminal: string };
+export const terminalIdOf = ({ workspaceId, terminal }: TerminalRef) =>
+	`${workspaceId}:${terminal}`;
 
 const notice = (text: string) => `\r\n\x1b[2m${text}\x1b[0m\r\n`;
 
@@ -48,7 +50,11 @@ export function createTerminals(
 	/** By terminal ID, which is what daemons know a terminal as. */
 	const terminals = new Map<string, Terminal>();
 
-	const idOf = ({ workspaceId, terminal }: TerminalRef) => `${workspaceId}:${terminal}`;
+	function commandStatus(at: TerminalRef): 'running' | 'stopped' | number {
+		const terminal = terminals.get(terminalIdOf(at));
+		if (!terminal?.running) return 'stopped';
+		return terminal.ended ?? 'running';
+	}
 
 	/** Called whenever a shell starts or ends, so viewers can show the terminals there are. */
 	const listeners = new Set<() => void>();
@@ -76,7 +82,7 @@ export function createTerminals(
 	const tell = (terminal: Terminal, text: string) => emit(terminal, notice(text), Infinity);
 
 	function start(at: TerminalRef, initialCommand?: string) {
-		const terminalId = idOf(at);
+		const terminalId = terminalIdOf(at);
 		const terminal = get(terminalId);
 		// one whose command has ended is started again: the daemon puts a new one in its place
 		if (terminal.running && terminal.ended === undefined) return;
@@ -116,17 +122,16 @@ export function createTerminals(
 			{ cols, rows, initialCommand }: TerminalSize & { initialCommand?: string },
 			run?: Terminal['run']
 		) {
-			const terminal = get(idOf(at));
+			const terminal = get(terminalIdOf(at));
 			terminal.size = { cols, rows };
 			if (run) terminal.run = run;
 			start(at, initialCommand);
 		},
 
-		/** Whether the terminal's shell is running. */
+		commandStatus,
 		/** Whether the terminal's shell is running, and (for a job's) the job in it still is. */
 		isRunning(at: TerminalRef) {
-			const terminal = terminals.get(idOf(at));
-			return terminal?.running === true && terminal.ended === undefined;
+			return commandStatus(at) === 'running';
 		},
 
 		/**
@@ -135,7 +140,7 @@ export function createTerminals(
 		 */
 		attach(at: TerminalRef, listener: Listener): () => void {
 			ref(at.workspaceId); // 404s for unknown workspaces
-			const terminalId = idOf(at);
+			const terminalId = terminalIdOf(at);
 			const terminal = get(terminalId);
 
 			// Output that arrives while we wait for the scrollback may or may not be part of
@@ -174,13 +179,13 @@ export function createTerminals(
 
 		/** Passes input on. A key press in a terminal that isn't running starts it instead. */
 		input(at: TerminalRef, data: string) {
-			const terminalId = idOf(at);
+			const terminalId = terminalIdOf(at);
 			if (get(terminalId).running) dispatch({ type: 'terminal.input', terminalId, data });
 			else start(at);
 		},
 
 		resize(at: TerminalRef, size: TerminalSize) {
-			const terminalId = idOf(at);
+			const terminalId = terminalIdOf(at);
 			// only terminals someone is looking at have a size to remember
 			const terminal = terminals.get(terminalId);
 			if (!terminal) return;
@@ -190,7 +195,7 @@ export function createTerminals(
 
 		/** Ends the shell. Whoever is still looking keeps looking, at a terminal that isn't running. */
 		close(at: TerminalRef) {
-			const terminalId = idOf(at);
+			const terminalId = terminalIdOf(at);
 			const terminal = terminals.get(terminalId);
 			if (!terminal) return;
 			if (terminal.running) dispatch({ type: 'terminal.close', terminalId });

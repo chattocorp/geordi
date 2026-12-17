@@ -102,20 +102,28 @@
 		updateWorkspace
 	} from '../../../routes/workspaces.remote';
 	import { addedNoteCount } from '#lib/release-notes.ts';
-	import { pullActionPending, runPullAction, reviewProblems } from './review.svelte.ts';
+	import {
+		pendingPullAction,
+		pullActionPending,
+		runPullAction,
+		reviewProblems
+	} from './review.svelte.ts';
 	import { archive as archiveWorkspace, archiveProblems, beingArchived } from './archive.svelte.ts';
 	import PullRequestTab from '@geordi/ui/PullRequestTab.svelte';
 	import Markdown from '#lib/components/Markdown.svelte';
 	import PullRequestPane from '@geordi/ui/PullRequestPane.svelte';
 	import Changes from '@geordi/ui/Changes.svelte';
 	import ChangesScope from './ChangesScope.svelte';
-	import PullDiffFile from './PullDiffFile.svelte';
-	import DiffComments from './DiffComments.svelte';
 	import { getPullFiles } from '../../../routes/repos.remote';
-	import CombinedDiffFile from './CombinedDiffFile.svelte';
-	import { diffKey, diffsLoading, isViewed, setViewed } from '#lib/viewed.svelte.ts';
-	import DiffSection from '@geordi/ui/DiffSection.svelte';
-	import { getTurnFile } from '../../../routes/workspaces.remote';
+	import { pullRevision } from '#lib/review.ts';
+	import {
+		localComparison,
+		pullComparison,
+		changesProps,
+		reviewPreferences
+	} from './comparison.ts';
+	import ReviewDiff from './ReviewDiff.svelte';
+	import { getDiff, getTurnFile } from '../../../routes/workspaces.remote';
 	import PatchView from '../PatchView.svelte';
 
 	import DiffStat from '@geordi/ui/DiffStat.svelte';
@@ -180,37 +188,20 @@
 			? getPullFiles({
 					id: workspace.repoId,
 					number: pickedPull,
-					revision: JSON.stringify([
-						reviewPull?.state,
-						reviewPull?.base,
-						reviewPull?.baseSha,
-						reviewPull?.headSha
-					])
+					revision: pullRevision(reviewPull)
 				})
 			: undefined
 	);
-	const reviewResult = $derived(pullReview?.current);
-	const reviewFiles = $derived(
-		reviewResult && 'files' in reviewResult ? reviewResult.files : undefined
+	const localReview = $derived(
+		localComparison(id, git?.version ?? 0, git?.changes, git?.unavailable)
 	);
-	const reviewWarning = $derived(
-		reviewResult && 'warning' in reviewResult ? reviewResult.warning : null
-	);
-	const displayedChanges = $derived(
+	const displayed = $derived(
 		pickedPull
-			? {
-					changes: reviewFiles
-						? { files: reviewFiles, comparisonTarget: reviewPull?.base ?? undefined }
-						: null,
-					unavailable:
-						reviewResult && 'problem' in reviewResult
-							? (reviewResult.problem ?? null)
-							: (pullReview?.error?.message ?? null)
-				}
-			: git
+			? pullComparison(id, pickedPull, pullReview, reviewPull?.base, reviewPull?.branch)
+			: localReview
 	);
 	let pullDiffPath = $state<string>();
-	const pullDiffFile = $derived(reviewFiles?.find((file) => file.path === pullDiffPath));
+
 	function pickPull(number: string | null) {
 		if (number !== pickedPull) pullDiffPath = undefined;
 		pickedPull = number;
@@ -310,13 +301,7 @@
 	};
 	const arrangement = persisted<Arrangement>(`geordi:arrangement:${id}`, {});
 	const saved = $derived(restoreDiff(arrangement.current));
-	/** How the Changes tab shows its files: a preference of this browser, like the frame. */
-	const changesView = persisted<'list' | 'tree'>('geordi:changes-view', 'list');
-	/** What is folded shut in the Changes tab, remembered for each workspace. */
-	const changesFolds = persisted(`geordi:changes-folds:${id}`, {
-		sections: [] as string[],
-		dirs: [] as string[]
-	});
+	const { view: changesView, folds: changesFolds } = reviewPreferences(id);
 	const toggleSide = () => (frame.current = { ...frame.current, open: !frame.current.open });
 	/** Folds one of the two sheets beside the conversation, or unfolds it: never both at once. */
 	const toggleFold = (area: 'side' | 'dock') =>
@@ -962,7 +947,7 @@
 	$effect(() => {
 		if (page.params.id !== id || !page.url.searchParams.has('question')) return;
 		untrack(() => {
-			void goto(resolve('/workspaces/[id]', { id }), {
+			void goto(resolve(`/workspaces/[id]${workspace.chat ? '?activity=1' : ''}`, { id }), {
 				shallow: true,
 				replace: true,
 				state: page.state
@@ -993,7 +978,7 @@
 		untrack(() => {
 			const at = areaOf(tab);
 			if (!at) return;
-			void goto(resolve('/workspaces/[id]', { id }), {
+			void goto(resolve(`/workspaces/[id]${workspace.chat ? '?activity=1' : ''}`, { id }), {
 				shallow: true,
 				replace: true,
 				state: page.state
@@ -1012,17 +997,18 @@
 		});
 	});
 
-	// A workspace's pull request number in the sidebar leads here, to its pull request
-	// (`?tab=pr`), once it is known.
+	// Open a sidebar link once, when its target is available.
 	$effect(() => {
-		if (page.url.searchParams.get('tab') !== 'pr' || page.params.id !== id || !shownPull) return;
+		const tab = page.url.searchParams.get('tab');
+		if (page.params.id !== id || !(tab === 'changes' || (tab === 'pr' && shownPull))) return;
 		untrack(() => {
-			void goto(resolve('/workspaces/[id]', { id }), {
+			void goto(resolve(`/workspaces/[id]${workspace.chat ? '?activity=1' : ''}`, { id }), {
 				shallow: true,
 				replace: true,
 				state: page.state
 			});
-			showTab(PR);
+			if (tab === 'changes') pickPull(null);
+			showTab(tab === 'changes' ? COMBINED : PR);
 		});
 	});
 
@@ -1057,7 +1043,7 @@
 		worktreeGone
 			? [{ id: 'restore-worktree', label: 'Restore', icon: 'icon-[lucide--rotate-ccw]' }]
 			: standingState
-				? actionsFor(standingState)
+				? actionsFor(standingState).filter((action) => !workspace.team || action.id !== 'archive')
 				: []
 	);
 	// Until the daemon has said how the worktree stands, say that it is being asked.
@@ -1082,7 +1068,14 @@
 		return actions
 			.filter((action) =>
 				action.prompt
-					? asked.includes(action.prompt) || (action.id === 'merge-upstream' && updating)
+					? asked.includes(action.prompt) ||
+						(workspace.team &&
+							(pendingPullAction.get(id) === action.id ||
+								workspace.aides.some(
+									(aide) =>
+										aide.activeAction === action.id || aide.queuedActions?.includes(action.id)
+								))) ||
+						(action.id === 'merge-upstream' && updating)
 					: pullActionPending(id, action) ||
 						(action.id === 'restore-workspace' && restoringWorkspace) ||
 						(action.id === 'archive' && leaving) ||
@@ -1180,6 +1173,18 @@
 	}
 
 	async function act(action: WorkspaceAction) {
+		// A team checkout can also be opened directly, outside the Work card.
+		if (workspace.team && action.prompt) {
+			mergeProblem = null;
+			const branch = checked?.changes?.branch;
+			return runPullAction(
+				id,
+				action,
+				pull?.state === 'open' && branch
+					? { number: pull.number, branch, revision: pullRevision(pull) }
+					: undefined
+			);
+		}
 		// Geordi's to do where git can, the agent's where it takes judgement
 		if (action.id === 'merge-upstream' && action.prompt) update(action.prompt);
 		else if (action.prompt) say({ workspaceId: id, text: action.prompt, action: action.id });
@@ -1313,8 +1318,8 @@
 		<span class="icon-[lucide--file-diff] size-3.5 shrink-0"></span>
 		<span class="truncate">Changes</span>
 		{#if pickedPull}<span class="text-muted">#{pickedPull}</span>{/if}
-		{#if displayedChanges?.changes?.files.length}
-			{@const files = displayedChanges.changes.files}
+		{#if displayed.files?.length}
+			{@const files = displayed.files}
 			<DiffStat
 				added={files.reduce((sum, file) => sum + (file.added ?? 0), 0)}
 				removed={files.reduce((sum, file) => sum + (file.removed ?? 0), 0)}
@@ -1410,23 +1415,14 @@
 		{@const snapshot = snapshots.get(tab)}
 		{#if snapshot}<MessageCopy text={snapshot.text} label="Copy conversation" />{/if}
 		<WindowTools tools={windowTools.get(tab) ?? []} wrap={wrapLines} />
-		{@const scope = tab === PULL_DIFF ? (pickedPull ?? undefined) : undefined}
-		{@const shownFile =
-			tab === PULL_DIFF
-				? pullDiffFile
-				: tab === 'diff'
-					? git?.changes?.files.find((file) => file.path === saved.diffPath)
-					: undefined}
-		{#if shownFile}
+		{@const path = tab === PULL_DIFF ? pullDiffPath : tab === 'diff' ? saved.diffPath : undefined}
+		{#if path}
 			<DiffViewedButton
-				workspaceId={id}
-				file={shownFile}
-				files={scope ? reviewFiles : git?.changes?.files}
-				pull={scope}
-				loading={scope ? !!pullReview?.loading : diffsLoading.has(diffKey(id, shownFile.path))}
+				comparison={tab === PULL_DIFF ? displayed : localReview}
+				{path}
 				sections={config?.sections}
 				view={changesView.current}
-				onopen={scope ? openDisplayedDiff : openDiff}
+				onopen={tab === PULL_DIFF ? openDisplayedDiff : openDiff}
 			/>
 		{/if}
 	{/if}
@@ -1450,57 +1446,12 @@
 			{/snippet}
 		</FileView>
 	{:else if tab === COMBINED}
-		<div class="scroller space-y-2 p-3">
-			{#if reviewWarning}<Notice>{reviewWarning}</Notice>{/if}
-			{#if displayedChanges?.unavailable}
-				<p class="text-sm text-muted">{displayedChanges.unavailable}</p>
-			{:else if !displayedChanges?.changes}
-				<Loading label="Loading the changes…" />
-			{:else if pickedPull && reviewFiles}
-				{@const pull = pickedPull}
-				{#each reviewFiles as file (JSON.stringify([pull, file.path]))}
-					<DiffSection
-						path={file.path}
-						added={file.added}
-						removed={file.removed}
-						viewed={isViewed(id, file, pull)}
-						onviewed={file.version ? (on) => setViewed(id, file, on, pull) : undefined}
-						loading={pullReview?.loading}
-					>
-						<PullDiffFile
-							workspaceId={id}
-							{pull}
-							pullBranch={reviewPull?.branch}
-							{file}
-							ontools={toolsIn(tab)}
-							lazy
-						/>
-					</DiffSection>
-				{:else}
-					<p class="text-sm text-muted">No changes yet</p>
-				{/each}
-			{:else}
-				{#each displayedChanges.changes.files as file (file.path)}
-					<DiffSection
-						path={file.path}
-						added={file.added}
-						removed={file.removed}
-						viewed={isViewed(id, file)}
-						onviewed={file.version ? (on) => setViewed(id, file, on) : undefined}
-						loading={diffsLoading.has(diffKey(id, file.path))}
-					>
-						<CombinedDiffFile
-							workspaceId={id}
-							path={file.path}
-							version={git?.version ?? 0}
-							ontools={toolsIn(tab)}
-						/>
-					</DiffSection>
-				{:else}
-					<p class="text-sm text-muted">No changes yet</p>
-				{/each}
-			{/if}
-		</div>
+		<ReviewDiff
+			comparison={displayed}
+			sections={config?.sections}
+			loadDiff={getDiff}
+			ontools={toolsIn(tab)}
+		/>
 	{:else if tab === TURN && selectedTurn}
 		{@const turn = selectedTurn}
 		<div class="scroller px-3 pb-4">
@@ -1546,11 +1497,11 @@
 			{/if}
 		</RunPane>
 	{:else if tab === CHANGES}
-		{#if reviewWarning}
-			<div class="px-3 pt-2"><Notice>{reviewWarning}</Notice></div>
+		{#if displayed.warning}
+			<div class="px-3 pt-2"><Notice>{displayed.warning}</Notice></div>
 		{/if}
 		<Changes
-			git={displayedChanges}
+			{...changesProps(displayed)}
 			activePath={activeDiffPath}
 			gone={!pickedPull && worktreeGone ? (workspace.worktree?.branch ?? null) : null}
 			onopen={openDisplayedDiff}
@@ -1558,12 +1509,6 @@
 			bind:view={changesView.current}
 			bind:folds={changesFolds.current}
 			sections={config?.sections}
-			viewed={(file) => isViewed(id, file, pickedPull ?? undefined)}
-			onviewed={(file, on) => setViewed(id, file, on, pickedPull ?? undefined)}
-			picture={pickedPull
-				? undefined
-				: (path) =>
-						`${resolve('/workspaces/[id]/picture', { id })}?file&v=${git?.version ?? 0}&path=${encodeURIComponent(path)}`}
 			target={!pickedPull && !pull ? compareWith : undefined}
 			scope={pickedPull || pulls.length ? changesScope : undefined}
 		/>
@@ -1629,31 +1574,22 @@
 			<Loading label="Loading the scratchpad…" />
 		{/if}
 	{:else if tab === PULL_DIFF && pickedPull && pullDiffPath}
-		{#key JSON.stringify([pickedPull, pullDiffPath])}
-			<div class="scroller">
-				{#if pullDiffFile}
-					<PullDiffFile
-						workspaceId={id}
-						pull={pickedPull}
-						pullBranch={reviewPull?.branch}
-						file={pullDiffFile}
-						ontools={toolsIn(tab)}
-					/>
-				{:else if displayedChanges?.unavailable || reviewFiles}
-					<DiffComments workspaceId={id} pull={pickedPull} path={pullDiffPath} patch={null}>
-						<p class="p-5 text-sm text-muted">
-							{displayedChanges?.unavailable ?? 'This file is no longer part of the pull request.'}
-						</p>
-					</DiffComments>
-				{:else}
-					<Loading label="Loading the diff…" />
-				{/if}
-			</div>
-		{/key}
+		<ReviewDiff
+			comparison={displayed}
+			path={pullDiffPath}
+			loadDiff={getDiff}
+			ontools={toolsIn(tab)}
+		/>
 	{:else if path}
 		<!-- loaded again whenever the worktree's files may have changed -->
 		{#key `${diffSelection}:${path}`}
-			<DiffWindow workspaceId={id} {path} version={git?.version ?? 0} ontools={toolsIn(tab)} />
+			<DiffWindow
+				loadDiff={getDiff}
+				workspaceId={id}
+				{path}
+				version={git?.version ?? 0}
+				ontools={toolsIn(tab)}
+			/>
 		{/key}
 	{:else if source}
 		<SourceWindow
@@ -1732,6 +1668,12 @@
 		contentWidth={ribbonPosition.current === 'pane' && frame.current.open ? columnWidth : undefined}
 	>
 		<div class="min-w-0 flex-1">
+			{#if workspace.team}<a
+					class="float-left mr-3 quiet-action"
+					href={resolve('/workspaces/[id]', { id: workspace.team.root })}
+				>
+					← Team Chat
+				</a>{/if}
 			<WorkspaceHeading
 				title={workspace.title}
 				prompt={workspace.named ? undefined : firstPrompt}
@@ -1863,18 +1805,6 @@
 		{/snippet}
 		{#snippet b()}
 			{#if workspace.worktree}
-				{#snippet foldButton(area: 'side' | 'dock')}
-					{@const folded = frame.current.fold === area}
-					<Button
-						variant="ghost"
-						size="sm"
-						icon="icon-[lucide--chevron-right] transition-transform duration-180 ease-out motion-reduce:transition-none"
-						class="aria-expanded:*:rotate-90"
-						aria-expanded={!folded}
-						label={folded ? 'Unfold' : 'Fold'}
-						onclick={() => toggleFold(area)}
-					/>
-				{/snippet}
 				<!-- each a sheet of its own, like the conversation: their shapes are what parts them -->
 				<Split
 					dir="column"
@@ -1896,6 +1826,7 @@
 						>
 							<Panes
 								layout={layouts.side}
+								fold={{ folded: frame.current.fold === 'side', toggle: () => toggleFold('side') }}
 								onchange={(next) => arrange({ side: next })}
 								{tab}
 								{window}
@@ -1906,7 +1837,6 @@
 								ondoubleclick={promote}
 								splits={false}
 							>
-								{#snippet lead()}{@render foldButton('side')}{/snippet}
 								{#snippet actions()}
 									{#if exists(SCRATCHPAD)}
 										<Button
@@ -1930,6 +1860,7 @@
 						>
 							<Panes
 								layout={dock}
+								fold={{ folded: frame.current.fold === 'dock', toggle: () => toggleFold('dock') }}
 								onchange={(next) => arrange({ dock: next })}
 								{tab}
 								{window}
@@ -1943,7 +1874,6 @@
 								newLabel="New terminal"
 								newIcon="icon-[lucide--square-terminal]"
 							>
-								{#snippet lead()}{@render foldButton('dock')}{/snippet}
 								{#snippet empty()}
 									{#if terminalsOpen && !configPending && !runnable}
 										<TaskHint ask={askForTasks} />

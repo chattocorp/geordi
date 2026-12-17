@@ -2,18 +2,22 @@
 export type Pill = {
 	from: number;
 	to: number;
-	kind: 'file' | 'folder' | 'skill' | 'text' | 'conversation';
-};
+} & (
+	| { kind: 'file' | 'folder' | 'skill' | 'text' | 'conversation' }
+	| { kind: 'recipient'; recipientId: string }
+);
 export type CheckPaths = (paths: string[]) => PromiseLike<('file' | 'folder' | null)[]>;
 
-export function validPills(value: unknown, length: number): value is Pill[] {
+export function validPills(value: unknown, length: number, draft = false): value is Pill[] {
 	let end = 0;
 	return (
 		Array.isArray(value) &&
 		value.every((p) => {
 			if (
 				!p ||
-				!['file', 'folder', 'skill', 'text', 'conversation'].includes(p.kind) ||
+				!(p.kind === 'recipient'
+					? draft && typeof p.recipientId === 'string' && p.recipientId
+					: ['file', 'folder', 'skill', 'text', 'conversation'].includes(p.kind)) ||
 				!Number.isInteger(p.from) ||
 				!Number.isInteger(p.to) ||
 				p.from < end ||
@@ -25,6 +29,11 @@ export function validPills(value: unknown, length: number): value is Pill[] {
 			return true;
 		})
 	);
+}
+
+/** Insert at the editor's last selection, keeping the edit undoable. */
+export function insertInComposer(form: HTMLFormElement, text: string, pills: Pill[] = []) {
+	form.dispatchEvent(new CustomEvent('composerinsert', { detail: { text, pills } }));
 }
 
 export function offsetPills(pills: Pill[], by: number) {

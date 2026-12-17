@@ -54,8 +54,7 @@ export function createImages(store: EventStore<GeordiEvent>) {
 		/**
 		 * What to delete with these images when what they were sent with is purged (ADR-012):
 		 * their streams, and then (`release`) the blobs no other image has, which go with the
-		 * copy of the log the purge leaves. An image belongs to
-		 * the one message it was uploaded for.
+		 * copy of the log the purge leaves. Only pass IDs that no other workspace uses.
 		 */
 		forget(ids: string[]) {
 			const hashes = new Set(ids.flatMap((id) => blobOf(id) ?? []));

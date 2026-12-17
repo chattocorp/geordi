@@ -31,6 +31,7 @@ function setup() {
 	/** The worktrees whose teardown script was to run. */
 	const tornDown: string[] = [];
 	const archive = createArchiver({
+		checkTeamWorktree: vi.fn(),
 		workspaces,
 		closeTerminals: (id) => closed.push(id),
 		removeWorktree: async ({ worktreeId }, discard, teardown) => {
@@ -128,6 +129,7 @@ describe('archiving', () => {
 		const { workspaces, lead } = setup();
 		const removing = Promise.withResolvers<void>();
 		const archive = createArchiver({
+			checkTeamWorktree: vi.fn(),
 			workspaces,
 			closeTerminals: () => {},
 			removeWorktree: () => removing.promise
@@ -279,6 +281,7 @@ describe('archiving', () => {
 		const { workspaces, lead } = setup();
 		let sending: unknown;
 		const archive = createArchiver({
+			checkTeamWorktree: vi.fn(),
 			workspaces,
 			closeTerminals: () => {},
 			// while the daemon is at it, someone says something

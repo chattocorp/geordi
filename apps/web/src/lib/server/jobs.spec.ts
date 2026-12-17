@@ -1,5 +1,5 @@
 import type { DaemonRequest, ForgeMessage, RepoConfig, Task } from '@geordi/protocol';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { createJobs } from './jobs.ts';
 import { createTerminals } from './terminals.ts';
 
@@ -35,9 +35,14 @@ function setup(tasks: Task[], before?: (request: DaemonRequest) => Promise<void>
 		teardown: null
 	};
 	const checked: number[] = [];
-	const state = { reachable: true };
+	const state = { reachable: true, output: '' };
+	const reads: string[] = [];
 	async function ask(request: DaemonRequest) {
 		await before?.(request);
+		if (request.kind === 'scrollback') {
+			reads.push(request.terminalId);
+			return { data: state.output, end: state.output.length };
+		}
 		if (request.kind === 'config') return config;
 		if (request.kind === 'jobPort') return null;
 		if (request.kind === 'portReady') {
@@ -47,8 +52,109 @@ function setup(tasks: Task[], before?: (request: DaemonRequest) => Promise<void>
 		throw new Error(request.kind);
 	}
 	const jobs = createJobs(terminals, ask as Parameters<typeof createJobs>[1], ref);
-	return { jobs, started, checked, state };
+	return { jobs, started, checked, state, terminals, reads };
 }
+
+it('waits for the command, not the shell, and returns its plain output only on completion', async () => {
+	const { jobs, terminals, state, reads, started } = setup([task('test', { command: 'check' })]);
+	await jobs.run('w', ['test'], { test: 'check' });
+	state.output =
+		'\x1b[31mTests failed\x1b[0m\r\n1 failure\r\n\x1b]7717;3\x07\r\n[press Enter to close]';
+	const waiting = jobs.wait('w', 'test', 1_000);
+	await jobs.list('w');
+	terminals.reconcile(['w:run-test', 'other:run-test']);
+	terminals.ended('other:run-test', 0);
+	expect(reads).toEqual([]);
+	terminals.ended('w:run-test', 3);
+	const result = {
+		name: 'test',
+		status: 'finished',
+		exitCode: 3,
+		output: 'Tests failed\n1 failure'
+	};
+	expect(await waiting).toEqual(result);
+	expect(terminals.running('w')).toEqual(['run-test']);
+	expect(await jobs.wait('w', 'test', 0)).toEqual(result);
+	expect(reads).toEqual(['w:run-test', 'w:run-test']);
+	expect(started).toEqual(['test']);
+});
+
+it('reports a completed task after a forge restart and bounds both lines and characters', async () => {
+	const { jobs, terminals, state } = setup([task('test', { command: 'check' })]);
+	terminals.reconcile(['w:run-test'], { 'w:run-test': 0 });
+	state.output = Array.from({ length: 55 }, (_, index) => String(index)).join('\n');
+	expect(await jobs.wait('w', 'test', 1_000)).toMatchObject({
+		status: 'finished',
+		exitCode: 0,
+		output: state.output.split('\n').slice(-40).join('\n')
+	});
+	state.output = 'old' + 'x'.repeat(4000);
+	expect(await jobs.wait('w', 'test', 0)).toMatchObject({ output: 'x'.repeat(4000) });
+});
+
+it('keeps the exit code if the daemon loses the output', async () => {
+	const { jobs, terminals } = setup([task('test', { command: 'check' })], async (request) => {
+		if (request.kind === 'scrollback') throw new Error('Daemon disconnected');
+	});
+	terminals.reconcile(['w:run-test'], { 'w:run-test': 1 });
+	expect(await jobs.wait('w', 'test', 0)).toEqual({
+		name: 'test',
+		status: 'finished',
+		exitCode: 1,
+		output: null
+	});
+});
+
+it('returns on timeout or stop without restarting the task or leaving a listener behind', async () => {
+	const { jobs, terminals, reads, started } = setup([task('test', { command: 'check' })]);
+	const stopped = { name: 'test', status: 'stopped' };
+	expect(await jobs.wait('w', 'test', 1_000)).toEqual(stopped);
+	await jobs.run('w', ['test'], { test: 'check' });
+	vi.useFakeTimers();
+	try {
+		const waiting = jobs.wait('w', 'test', 500);
+		await vi.advanceTimersByTimeAsync(500);
+		expect(await waiting).toEqual({ name: 'test', status: 'running' });
+		const again = jobs.wait('w', 'test', 10_000);
+		await jobs.stop('w', 'test');
+		expect(await again).toEqual(stopped);
+		expect(vi.getTimerCount()).toBe(0);
+		terminals.reconcile(['w:run-test'], { 'w:run-test': 0 });
+		expect(reads).toEqual([]);
+		expect(started).toEqual(['test']);
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
+it('does not return an earlier exit code while a new task is starting', async () => {
+	const checking = Promise.withResolvers<void>();
+	const resume = Promise.withResolvers<void>();
+	const { jobs, terminals } = setup([task('test', { command: 'check' })], (request) => {
+		if (request.kind !== 'jobPort') return;
+		checking.resolve();
+		return resume.promise;
+	});
+	terminals.reconcile(['w:run-test'], { 'w:run-test': 0 });
+	const run = jobs.run('w', ['test'], { test: 'check' });
+	await checking.promise;
+	expect(await jobs.wait('w', 'test', 0)).toEqual({ name: 'test', status: 'running' });
+	const waiting = jobs.wait('w', 'test', 1_000);
+	resume.resolve();
+	await run;
+	terminals.ended('w:run-test', 2);
+	expect(await waiting).toMatchObject({ status: 'finished', exitCode: 2 });
+});
+
+it('rejects unknown tasks, scripts and links without reading a terminal', async () => {
+	const { jobs, reads } = setup([task('site', { href: 'https://example.com' })]);
+	for (const name of ['missing', 'setup', 'teardown', 'site']) {
+		await expect(jobs.wait('w', name, 0)).rejects.toMatchObject({
+			status: name === 'site' ? 400 : 404
+		});
+	}
+	expect(reads).toEqual([]);
+});
 
 it('shares prerequisites, waits for all their ports, and opens the first link', async () => {
 	const { jobs, started, checked, state } = setup([

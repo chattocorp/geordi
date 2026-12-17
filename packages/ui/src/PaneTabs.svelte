@@ -12,8 +12,8 @@
 		/** Controls inside a tab, after its label (a tab's button can't hold them). */
 		tabTools?: Snippet<[string]>;
 		actions?: Snippet;
-		/** What comes before the tabs, at the start of the bar. */
-		lead?: Snippet;
+		/** Fold the sheet to its tab bar. Selecting a tab opens it again. */
+		fold?: { folded: boolean; toggle(): void };
 		onselect?: (id: string) => void;
 		ondoubleclick?: (id: string) => void;
 		onclose?: (id: string) => void;
@@ -35,7 +35,7 @@
 		tab,
 		tabTools,
 		actions,
-		lead,
+		fold,
 		onselect,
 		ondoubleclick,
 		onclose,
@@ -73,9 +73,17 @@
 
 <!-- Tabs scroll on their own; the actions beside them stay put, never over a tab. -->
 <div class="pane-bar" role="presentation" ondragover={drag?.overBar} ondrop={drag?.drop}>
-	{#if lead}
+	{#if fold}
 		<div class="flex shrink-0 items-center pl-2">
-			{@render lead()}
+			<Button
+				variant="ghost"
+				size="sm"
+				icon="icon-[lucide--chevron-right] transition-transform duration-180 ease-out motion-reduce:transition-none"
+				class="aria-expanded:*:rotate-90"
+				aria-expanded={!fold.folded}
+				label={fold.folded ? 'Unfold' : 'Fold'}
+				onclick={fold.toggle}
+			/>
 		</div>
 	{/if}
 	<div
@@ -85,7 +93,7 @@
 		onscroll={edges}
 		class={[
 			'scroll-fade-x flex min-w-0 flex-1 items-center gap-1 overflow-x-auto',
-			lead ? 'pl-1' : 'pl-2',
+			fold ? 'pl-1' : 'pl-2',
 			actions ? 'pr-1' : 'pr-2',
 			moreLeft && 'more-left',
 			moreRight && 'more-right'
@@ -132,7 +140,10 @@
 					id="{prefix}-tab-{index}"
 					aria-selected={active}
 					aria-controls="{prefix}-panel-{index}"
-					onclick={() => onselect?.(id)}
+					onclick={() => {
+						if (fold?.folded) fold.toggle();
+						onselect?.(id);
+					}}
 					ondblclick={() => ondoubleclick?.(id)}
 					class="flex min-w-0 flex-1 items-center gap-2 self-stretch overflow-hidden"
 				>
