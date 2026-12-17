@@ -31,14 +31,15 @@ export const contextMenus = $state<{ open: OpenMenu | null }>({
  * worked out when the menu is asked for (a right-click, a long press, or the menu key), so
  * they can follow from state. No items, no menu: the browser's own then shows.
  */
-export function contextMenu(items: () => MenuItem[]): Attachment<HTMLElement> {
+export function contextMenu(items: (event: MouseEvent) => MenuItem[]): Attachment<HTMLElement> {
 	return (node) => {
 		const show = (event: MouseEvent) => {
-			const list = items();
+			if (event.defaultPrevented) return;
+			const list = items(event);
 			if (list.length === 0) return;
 			event.preventDefault();
 			// asked for with the keyboard, there is no pointer: open at the element
-			const box = node.getBoundingClientRect();
+			const box = (event.target instanceof Element ? event.target : node).getBoundingClientRect();
 			const pointed = event.clientX !== 0 || event.clientY !== 0;
 			contextMenus.open = {
 				x: pointed ? event.clientX : box.left + 16,

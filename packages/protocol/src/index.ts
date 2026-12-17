@@ -640,6 +640,8 @@ export type DaemonRequest =
 	| { kind: 'presets'; repoPath: string; base?: string }
 	/** Current contents of a worktree-relative file, including files with no changes. */
 	| ({ kind: 'source'; path: string } & WorktreeRef)
+	/** A bounded slice of a worktree file, for downloading it without decoding it as text. */
+	| ({ kind: 'download'; path: string; offset: number } & WorktreeRef)
 	/** Both versions of one of those files. */
 	| { kind: 'turnFile'; repoPath: string; blobs: TurnBlobs }
 	| { kind: 'releaseTurnRefs'; repoPath: string; workspaceIds: string[] }
@@ -649,7 +651,7 @@ export type DaemonRequest =
 	/** Opens a directory in the worktree in the file manager of the daemon's machine (Finder). */
 	| ({ kind: 'openFolder'; path: string } & WorktreeRef)
 	/**
-	 * Shows a picture or sound the workspace's agent referred to (`path` as for `picture`) in
+	 * Shows a worktree file or a picture or sound the workspace's agent referred to (`path` as for `picture`) in
 	 * its folder, in the file manager of the daemon's machine (Finder).
 	 */
 	| ({ kind: 'reveal'; path: string } & WorktreeRef)
@@ -733,6 +735,7 @@ export type DaemonResults = {
 	releaseTurnRefs: null;
 	diff: FileVersions;
 	source: FileContent | null;
+	download: { data: string; size: number; version: string } | null;
 	paths: { files: string[]; folders: string[] };
 	openFolder: null;
 	reveal: null;

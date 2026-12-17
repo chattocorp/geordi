@@ -96,7 +96,11 @@ const untracked = async (worktree: Worktree, ...paths: string[]) =>
  * checked on the open file, not on the path. Opening never waits (a named pipe would block
  * the whole daemon otherwise).
  */
-function readBytes(worktree: Worktree, path: string, limit: number): Buffer | null {
+function withFile<T>(
+	worktree: Worktree,
+	path: string,
+	read: (fd: number, stats: import('node:fs').Stats) => T | null
+): T | null {
 	if (
 		isAbsolute(path) ||
 		path.split(sep).some((part) => part === '..' || part.toLowerCase() === '.git')
@@ -116,7 +120,28 @@ function readBytes(worktree: Worktree, path: string, limit: number): Buffer | nu
 		const named = lstatSync(file);
 		const same = opened.dev === named.dev && opened.ino === named.ino;
 		if (!same || realpathSync(file) !== file) return null;
-		if (!opened.isFile() || opened.size > limit) return null;
+		return opened.isFile() ? read(fd, opened) : null;
+	} catch {
+		return null;
+	} finally {
+		closeSync(fd);
+	}
+}
+
+/** Reopen and check the path for each chunk. No open handles survive a cancelled download. */
+export function downloadChunk(worktree: Worktree, path: string, offset: number) {
+	return withFile(worktree, path, (fd, { size, dev, ino, ctimeMs }) => {
+		if (!Number.isSafeInteger(offset) || offset < 0 || offset > size) return null;
+		const bytes = Buffer.alloc(Math.min(size - offset, 1024 * 1024));
+		const length = readSync(fd, bytes, 0, bytes.length, offset);
+		if (length !== bytes.length) return null;
+		return { data: bytes.toString('base64'), size, version: [dev, ino, ctimeMs, size].join(':') };
+	});
+}
+
+function readBytes(worktree: Worktree, path: string, limit: number): Buffer | null {
+	return withFile(worktree, path, (fd, opened) => {
+		if (opened.size > limit) return null;
 		// Read no more than it held when opened, and one byte to tell if it grew meanwhile (a
 		// build still writing it): then it is not read at all, rather than read without end.
 		const { size } = opened;
@@ -125,11 +150,7 @@ function readBytes(worktree: Worktree, path: string, limit: number): Buffer | nu
 		for (let read = 1; read && length <= size; length += read)
 			read = readSync(fd, buffer, length, size + 1 - length, null);
 		return length > size ? null : buffer.subarray(0, length);
-	} catch {
-		return null;
-	} finally {
-		closeSync(fd);
-	}
+	});
 }
 
 function asText(bytes: Buffer | null) {
