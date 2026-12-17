@@ -74,7 +74,7 @@
 	{@const key = keyOf(m)}
 	{@const working = isWorking(m)}
 	{@const note = working && m.activity?.note}
-	{@const tipId = prefix + '-note-' + index}
+	{@const tipId = prefix + '-note-' + key}
 	{@const reading = hovered === key || focused === key}
 	{@const open = showing === key && (reading || !!note)}
 	<div class={details ? ['min-w-0 rounded-control', working && 'bg-bg'] : 'flex h-10 w-11 min-w-9'}>

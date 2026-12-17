@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import {
 	groupWork,
-	participates,
+	isBusy,
+	isWorking,
 	repeatsTotals,
 	resolveReference,
 	type Chat,
@@ -44,18 +45,18 @@ const chat: Chat = {
 	work: [tree, { ...tree, id: 'two', name: 'Linus', unpushed: 1 }]
 };
 
-it('shows only the lead and sessions that received work, including past turns', () => {
-	const [lead, , , unused] = chat.members;
-	const visible = (s: typeof lead) => participates(s, lead.id);
-	expect(visible(lead)).toBe(true);
-	expect(visible({ ...lead, sessionId: 'new-session' })).toBe(false);
-	expect(visible(unused)).toBe(false);
-	expect(visible({ ...unused, status: 'running' })).toBe(true);
-	expect(visible({ ...unused, asking: true })).toBe(true);
-	expect(visible({ ...unused, backgroundCount: 1 })).toBe(true);
-	for (const lastTurn of ['completed', 'stopped', 'failed'] as const) {
-		expect(visible({ ...unused, lastTurn })).toBe(true);
-		expect(visible({ ...unused, lastTurn, archived: true })).toBe(false);
+it('counts live turns and background tasks, but pauses animation during questions', () => {
+	const idle = chat.members[0];
+	const running = { ...idle, status: 'running' as const };
+	const asking = { ...running, asking: true };
+	expect(isBusy(running)).toBe(true);
+	expect(isBusy(asking)).toBe(true);
+	expect(isWorking(asking)).toBe(false);
+	expect(isBusy({ ...idle, backgroundCount: 1 })).toBe(true);
+	expect(isBusy({ ...running, archived: true })).toBe(false);
+	expect(isBusy({ ...idle, backgroundCount: 1, archived: true })).toBe(false);
+	for (const lastTurn of [null, 'completed', 'stopped', 'failed'] as const) {
+		expect(isBusy({ ...idle, lastTurn })).toBe(false);
 	}
 });
 

@@ -6,7 +6,7 @@
 	import TeamComposer from './TeamComposer.svelte';
 	import { tick, type ComponentProps, untrack, type Snippet } from 'svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
-	import { scale } from 'svelte/transition';
+	import { fade, scale } from 'svelte/transition';
 	import Button from '@geordi/ui/Button.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import { archiveProblems } from './archive.svelte.ts';
@@ -31,7 +31,6 @@
 		groupWork,
 		isBusy,
 		isWorking,
-		participates,
 		sessionId,
 		sessionsOf,
 		type Chat,
@@ -121,7 +120,8 @@
 	let diff = $state<{ path?: string }>();
 	let inspectedId = $state<string>();
 	const sessions = $derived(chat.members.flatMap(sessionsOf));
-	const participants = $derived(sessions.filter((s) => participates(s, id)));
+	const activeSessions = $derived(sessions.filter(isBusy));
+	const live = $derived(activeSessions.length > 0);
 	const inspected = $derived(sessions.find((s) => sessionId(s) === inspectedId));
 	const contexts = $derived(inspected ? member(inspected.id)?.sessions : undefined);
 	function sessionLabel(s: Member, compact = false) {
@@ -286,7 +286,8 @@
 		focusComposer();
 	}
 	$effect(() => {
-		// Keep the end in view when the chat narrows.
+		// Keep the end in view when the chat narrows or the activity row appears.
+		void live;
 		void share;
 		void currentTab;
 		void opened;
@@ -486,42 +487,45 @@
 								</a>
 							{/if}
 						{/each}
-						<div
-							role="group"
-							aria-label="Team members"
-							style:anchor-name="--{prefix}-row"
-							class="scrollbar-none flex justify-center-safe overflow-x-auto px-2 pt-2 pb-1.5"
-						>
-							<TeamThoughts members={participants} keyOf={sessionId} within="{prefix}-row">
-								{#snippet children(session, trigger)}
-									{@const working = isWorking(session)}
-									{@const label = session.name + ' · ' + sessionLabel(session)}
-									<a
-										{...trigger}
-										in:scale={{ start: 0.75, duration: prefersReducedMotion.current ? 0 : 180 }}
-										class={[
-											'item w-full justify-center motion-safe:transition-opacity motion-safe:duration-200',
-											!working && 'opacity-35 hover:opacity-100 focus-visible:opacity-100'
-										]}
-										href={resolve(`/workspaces/[id]${activityQuery(session)}`, {
-											id: session.worktreeId
-										})}
-										onclick={(event) => inspect(event, sessionId(session))}
-										aria-label={'Open conversation with ' + label}
-										title={working ? label + ' · Working' : label}
-									>
-										<TeamAvatar name={session.name} compact desk {working} />
-									</a>
-								{/snippet}
-							</TeamThoughts>
-						</div>
+						{#if live}
+							<div
+								role="group"
+								out:fade={{ duration: prefersReducedMotion.current ? 0 : 150 }}
+								aria-label="Team members"
+								style:anchor-name="--{prefix}-row"
+								class="scrollbar-none flex justify-center-safe overflow-x-auto px-2 pt-2 pb-1.5"
+							>
+								<TeamThoughts members={activeSessions} keyOf={sessionId} within="{prefix}-row">
+									{#snippet children(session, trigger)}
+										{@const working = isWorking(session)}
+										{@const label = session.name + ' · ' + sessionLabel(session)}
+										<a
+											{...trigger}
+											transition:scale={{
+												start: 0.75,
+												duration: prefersReducedMotion.current ? 0 : 180
+											}}
+											class="item w-full justify-center"
+											href={resolve(`/workspaces/[id]${activityQuery(session)}`, {
+												id: session.worktreeId
+											})}
+											onclick={(event) => inspect(event, sessionId(session))}
+											aria-label={'Open conversation with ' + label}
+											title={label + (working ? ' · Working' : ' · Waiting for an answer')}
+										>
+											<TeamAvatar name={session.name} compact desk {working} />
+										</a>
+									{/snippet}
+								</TeamThoughts>
+							</div>
+						{/if}
 						<TeamComposer
 							bind:this={composer}
 							{id}
 							{draft}
 							members={chat.members}
 							{leadSuggestion}
-							live={sessions.some(isBusy)}
+							{live}
 							{files}
 							{paths}
 							{send}

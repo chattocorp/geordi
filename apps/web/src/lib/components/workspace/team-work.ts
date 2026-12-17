@@ -26,18 +26,6 @@ export function isWorking(member: Member) {
 	return isBusy(member) && !member.asking;
 }
 
-// A configured seat already exists before its first assignment. The initial
-// session of the lead is the only one that belongs in the row from the start.
-export function participates(session: Member, leadId: string) {
-	return (
-		!session.archived &&
-		(sessionId(session) === leadId ||
-			isBusy(session) ||
-			session.asking ||
-			session.lastTurn !== null)
-	);
-}
-
 export function keyOf(item: TeamItem) {
 	return 'number' in item ? '#' + item.number : item.id;
 }

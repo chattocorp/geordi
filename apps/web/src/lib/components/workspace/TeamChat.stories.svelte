@@ -886,23 +886,17 @@
 	play={async ({ canvas }) => {
 		const row = canvas.getByRole('group', { name: 'Team members' });
 		await expect(canvas.getByRole('log')).not.toContainElement(row);
-		const [lead, developer, otherDeveloper, idleReviewer, reviewer] =
-			within(row).getAllByRole('link');
-		await expect(lead).toHaveAccessibleName(/Open conversation with Coordinator/);
+		const [developer, otherDeveloper, reviewer] = within(row).getAllByRole('link');
+		await expect(within(row).queryByRole('link', { name: /Coordinator/ })).toBeNull();
 		await expect(developer).toHaveAccessibleName(
 			'Open conversation with Developer · #4050 · rooms'
 		);
 		await expect(otherDeveloper).toHaveAccessibleName(
 			'Open conversation with Developer · #4042 · feat/room-permissions'
 		);
-		await expect(idleReviewer).toHaveAccessibleName(/Reviewer · #4050/);
 		await expect(reviewer).toHaveAccessibleName(/Reviewer · #4042/);
 		await expect(within(row).queryByRole('button')).toBeNull();
-		await expect(row.children).toHaveLength(5);
-		for (const icon of [lead, idleReviewer]) {
-			await expect(avatarMoves(icon)).toBe(false);
-			await expect(Number(getComputedStyle(icon).opacity)).toBeLessThan(0.5);
-		}
+		await expect(within(row).getAllByRole('link')).toHaveLength(3);
 		for (const icon of [developer, otherDeveloper, reviewer]) {
 			await expect(icon).toBeVisible();
 			await expect(avatarMoves(icon)).toBe(motionAllowed());
@@ -920,15 +914,11 @@
 			editor.getBoundingClientRect().top
 		);
 		await user.type(editor, 'Check both changes');
-		await user.click(lead);
-		await expect(main.getByRole('tabpanel', { name: 'Coordinator' })).toBeVisible();
-		await expect(row).not.toBeVisible();
-		await user.click(chat);
-		await expect(editor).toHaveTextContent('Check both changes');
 		// The reviewer is active in the second checkout, even with the first PR open.
 		const other = canvas.queryByRole('button', { name: /Optional private room names/ });
 		if (other) await user.click(other);
 		await user.click(reviewer);
+		await expect(row).not.toBeVisible();
 		await expect(main.getByRole('tabpanel', { name: 'Reviewer' })).toBeVisible();
 		await expect(main.getByRole('link', { name: 'Open full workspace' })).toHaveAttribute(
 			'href',
@@ -954,19 +944,17 @@
 			'/workspaces/Linus?activity=1'
 		);
 		await user.click(main.getByRole('button', { name: 'Close' }));
-		// A completed session keeps its place and still opens its own conversation.
-		const position = reviewer.getBoundingClientRect().left;
+		// Finishing one checkout must leave the other session and its direct link intact.
 		const first = activeTeam[1].sessions![0];
 		first.status = 'idle';
 		first.lastTurn = 'completed';
-		await tick();
-		await expect(avatarMoves(developer)).toBe(false);
+		await waitFor(() => expect(developer).not.toBeInTheDocument());
+		await expect(within(row).getAllByRole('link')).toEqual([otherDeveloper, reviewer]);
 		await expect(avatarMoves(otherDeveloper)).toBe(motionAllowed());
-		await expect(reviewer.getBoundingClientRect().left).toBe(position);
-		await user.click(developer);
+		await user.click(otherDeveloper);
 		await expect(main.getByRole('link', { name: 'Open full workspace' })).toHaveAttribute(
 			'href',
-			'/workspaces/Linus?activity=1'
+			'/workspaces/permissions?activity=1'
 		);
 		first.status = 'running';
 		await user.click(main.getByRole('button', { name: 'Close' }));
@@ -1003,6 +991,7 @@
 		await expect(composer.closest('[data-live]')).toBeInTheDocument();
 		const row = canvas.getByRole('group', { name: 'Team members' });
 		const reviewer = within(row).getByRole('link', { name: /Open conversation with Reviewer/ });
+		await expect(within(row).getAllByRole('link')).toEqual([reviewer]);
 		await expect(reviewer).toHaveAccessibleDescription(/Reviewer .* · Working/);
 		await expect(avatarMoves(reviewer)).toBe(motionAllowed());
 		const toggle = canvas.queryByRole('button', { name: 'Team & work' });
@@ -1048,8 +1037,11 @@
 	}}
 	play={async ({ canvas }) => {
 		const row = canvas.getByRole('group', { name: 'Team members' });
-		// Five sessions in the original group, plus Atlas and Mira. The other presets have no work yet.
-		await expect(row.children).toHaveLength(7);
+		// The lead, two developers, one reviewer, Atlas and Mira. Mira is waiting for an answer.
+		await expect(row.children).toHaveLength(6);
+		const asking = within(row).getByRole('link', { name: /Open conversation with Mira/ });
+		await expect(asking).toHaveAccessibleDescription(/Waiting for an answer/);
+		await expect(avatarMoves(asking)).toBe(false);
 		await expect(row.firstElementChild!.getBoundingClientRect().top).toBe(
 			row.lastElementChild!.getBoundingClientRect().top
 		);
@@ -1461,9 +1453,9 @@
 		const editor = canvas.getByRole('combobox', { name: 'Message' });
 		const form = editor.closest('form')!;
 		const offer = () => canvas.queryByRole('button', { name: followUp });
-		const row = canvas.getByRole('group', { name: 'Team members' });
-		const avatars = () => within(row).getAllByRole('link');
-		const working = () => within(row).queryAllByRole('link', { description: /\bWorking\b/ });
+		const row = () => canvas.queryByRole('group', { name: 'Team members' });
+		const avatars = () =>
+			within(canvas.getByRole('group', { name: 'Team members' })).getAllByRole('link');
 		await expect(editor).toHaveFocus();
 		await expect(form).toHaveAttribute('data-live');
 		await expect(avatars()).toHaveLength(1);
@@ -1473,7 +1465,7 @@
 		const agents = avatars();
 		await expect(agents).toHaveLength(2);
 		await waitFor(() => expect(agents[1]).toBeVisible());
-		await expect(working()).toHaveLength(2);
+		await expect(agents[1]).toHaveAccessibleName(/Open conversation with Linus/);
 		await expect(editor).toHaveFocus();
 		await expect(offer()).toBeNull();
 		const control =
@@ -1484,21 +1476,18 @@
 		await tick();
 		await expect(form).toHaveAttribute('data-live');
 		await expect(offer()).toBeVisible();
+		await waitFor(() => expect(avatars()).toEqual([agents[1]]));
 		team[1].status = 'idle';
 		team[1].lastTurn = 'completed';
 		await tick();
 		await expect(form).not.toHaveAttribute('data-live');
-		await expect(working()).toHaveLength(0);
-		await expect(row).toBeVisible();
-		for (const agent of agents) {
-			await expect(agent).toBeVisible();
-			await expect(avatarMoves(agent)).toBe(false);
-		}
+		await waitFor(() => expect(row()).toBeNull());
 		team[0].status = 'running';
 		await tick();
 		await expect(form).toHaveAttribute('data-live');
-		await expect(working()).toEqual([agents[0]]);
-		await expect(avatarMoves(agents[0])).toBe(motionAllowed());
+		await expect(avatars()).toHaveLength(1);
+		await expect(avatars()[0]).toHaveAccessibleName(/Open conversation with Ada/);
+		await expect(avatarMoves(avatars()[0])).toBe(motionAllowed());
 		await expect(control).toHaveFocus();
 		await expect(offer()).toBeNull();
 		team[0].status = 'idle';
@@ -1515,8 +1504,8 @@
 		await expect(send).toHaveBeenCalledWith(followUp, []);
 		await expect(offer()).toBeNull();
 		team[1].archived = true;
-		await tick();
-		await expect(avatars()).toHaveLength(1);
+		await waitFor(() => expect(row()).toBeNull());
+		await expect(editor).toHaveFocus();
 		team[1].archived = false;
 		team[1].status = 'idle';
 		team[1].lastTurn = null;
