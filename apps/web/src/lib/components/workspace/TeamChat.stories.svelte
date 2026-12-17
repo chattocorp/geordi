@@ -1939,6 +1939,25 @@
 		await expect(canvas.getByRole('region', { name: 'Changes' })).toBeVisible();
 		await showCombined();
 		const shadow = () => canvasElement.querySelector('diffs-container')?.shadowRoot;
+		const startComment = async (line: number) => {
+			// A refresh can replace the diff between finding the line and hovering it.
+			const button = await waitFor(
+				async () => {
+					const root = shadow();
+					const target = root?.querySelector<HTMLElement>(
+						`[data-column-number="${line}"][data-line-type="change-addition"]`
+					);
+					if (!target) throw new Error(`Waiting for added line ${line}`);
+					await user.hover(target);
+					const add = root?.querySelector<HTMLButtonElement>('[data-utility-button]');
+					if (!target.isConnected || !add?.isConnected)
+						throw new Error(`Waiting for the comment button on line ${line}`);
+					return add;
+				},
+				{ timeout: 5000 }
+			);
+			await user.click(button);
+		};
 		await waitFor(
 			() => expect(shadow()?.querySelector('code')?.textContent).toContain('user.isAdmin'),
 			{ timeout: 5000 }
@@ -1960,11 +1979,7 @@
 				expect.objectContaining({ reference: expect.objectContaining({ worktree: 'Grace' }) })
 			);
 			await expect(recipient('Grace')).toBeVisible();
-			const selected = shadow()!.querySelector<HTMLElement>(
-				'[data-column-number="3"][data-line-type="change-addition"]'
-			)!;
-			await user.hover(selected);
-			await user.click(shadow()!.querySelector<HTMLButtonElement>('[data-utility-button]')!);
+			await startComment(3);
 			await expect(canvas.queryByRole('group', { name: 'Team members' })).toBeNull();
 			await expect(
 				canvas.getByRole('combobox', { name: 'Message' }).closest('form')
@@ -2135,14 +2150,7 @@
 				['Grace'],
 				expect.objectContaining({ reference: expect.objectContaining({ pull: '4050' }) })
 			);
-			const diff = () => canvasElement.querySelector('diffs-container')?.shadowRoot;
-			const line = () =>
-				diff()?.querySelector<HTMLElement>(
-					'[data-column-number="14"][data-line-type="change-addition"]'
-				);
-			await waitFor(() => expect(line()).toBeTruthy(), { timeout: 5000 });
-			await user.hover(line()!);
-			await user.click(diff()!.querySelector<HTMLButtonElement>('[data-utility-button]')!);
+			await startComment(14);
 			await user.type(await canvas.findByRole('textbox', { name: 'Comment' }), 'Why here?');
 			await user.keyboard('{Meta>}{Enter}{/Meta}');
 			const pill = () =>
@@ -2155,13 +2163,7 @@
 			await showCombined();
 			await expect(pill()).toHaveTextContent('rooms.ts:14');
 			await expect(firstRecipient).toHaveTextContent('@Linus');
-			const otherLine = () =>
-				diff()?.querySelector<HTMLElement>(
-					'[data-column-number="13"][data-line-type="change-addition"]'
-				);
-			await waitFor(() => expect(otherLine()).toBeTruthy());
-			await user.hover(otherLine()!);
-			await user.click(diff()!.querySelector<HTMLButtonElement>('[data-utility-button]')!);
+			await startComment(13);
 			await user.type(await canvas.findByRole('textbox', { name: 'Comment' }), 'Check whitespace.');
 			await user.click(canvas.getByRole('button', { name: 'Add comment' }));
 			await expect(firstRecipient).toHaveTextContent('@Linus');
