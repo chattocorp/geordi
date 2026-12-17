@@ -17,6 +17,7 @@ Enable Team Chat under Settings → Experiments to try a shared discussion with 
 - Each teammate you choose becomes a removable `@name` pill in the message. You can address several teammates. Selecting a file, pasting a name or dismissing a suggestion leaves the recipients unchanged. When you remove the last name, the composer shows the default recipient again.
 - The empty composer shows the lead’s suggested follow-up when the lead is idle and the only recipient. Other agents can still be working. Click to send, or press Tab or select the pencil to edit. Images and review comments hide the suggestion.
 - You see handoffs between teammates in order, including the first assignment and direct follow-ups in existing chats. A queued message appears when it reaches the recipient. Each handoff shows the sender, recipients and a short summary. Expand it to read the full message. If the sender did not supply a summary, the first line serves as a preview. Your messages and public replies stay open.
+- When a message you send in Team Chat reaches a teammate during a turn, Geordi asks them to reply in the chat right away if needed. If they have not posted yet, Geordi shares their next new progress update once. This public update stays in the chat without starting any turns. A newer input to that session replaces the pending request. Messages in a private conversation and queued messages do not trigger this behavior.
 - When agents catch up with `read_chat`, they see public posts and addressed posts their current session sent or received. Direct assignments and follow-ups stay in the recipient’s conversation and your timeline. This applies to the lead too. Your message with no explicit recipient or comparison starts a turn for the lead and remains available to the team. A line comment only goes to its recipient. This filters chat context. Repository agents retain their existing ability to inspect individual workspace conversations (FDR-002).
 - A ping appears as a pill around the recipient’s @name in the message. Recipients who do not appear in the text stay beside the sender’s name.
 - Each agent keeps the same robot avatar across branches. Working agents type on laptops in Work. Their avatars also move in their activity tab and their latest message group. The animation stops while waiting for your answer or when you prefer reduced motion.
@@ -49,9 +50,9 @@ Enable Team Chat under Settings → Experiments to try a shared discussion with 
 
 ### 1. Separate posting from finishing
 
-**Decision:** Agents choose what to publish. A final reply stays in the activity log.
+**Decision:** Agents use `post_message` to publish. The one exception is the first new progress update after a live Team Chat interruption. Only the session that accepted the message can supply it. A post by that session or the end of the turn cancels it. Final replies stay in the activity log.
 **Why:** Several agents can work concurrently without flooding the discussion or waking one another on completion.
-**Tradeoff:** An agent may forget to share its answer.
+**Tradeoff:** The next progress update may describe ongoing work without answering the question. If the agent finishes without an update or a post, the chat gets no automatic reply.
 
 ### 2. Group agents in one repository
 

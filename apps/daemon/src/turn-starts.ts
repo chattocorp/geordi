@@ -57,6 +57,7 @@ export function turnStarts({
 		const said: Said = {
 			prompt: message.prompt,
 			deliveryId: message.deliveryId,
+			...(message.steeringHint && { steeringHint: message.steeringHint }),
 			...(message.images && { images: message.images })
 		};
 

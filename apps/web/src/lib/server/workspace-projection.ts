@@ -71,7 +71,7 @@ export type WorkspacesEvent =
 	| {
 			type: 'workspace.posted';
 			stream: WorkspaceStream;
-			data: { id: string } & Omit<TeamPost, 'seq' | 'at' | 'author'>;
+			data: { id: string; automatic?: true } & Omit<TeamPost, 'seq' | 'at' | 'author'>;
 	  }
 	| {
 			type: 'workspace.created';
@@ -116,6 +116,7 @@ export type WorkspacesEvent =
 				teamDirect?: boolean;
 				queued?: boolean;
 				deliveryId?: string;
+				teamSteering?: true;
 				steered?: boolean;
 			};
 	  }
@@ -400,7 +401,12 @@ function updateAsking(workspace: Workspace) {
 	);
 }
 
-export type PendingMessage = { deliveryId: string; text: string; images: string[] };
+export type PendingMessage = {
+	deliveryId: string;
+	text: string;
+	images: string[];
+	teamSteering?: true;
+};
 
 export type Status = 'running' | 'idle';
 
@@ -557,6 +563,9 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 	const teamQuestions = new Map<string, Map<string, TeamQuestion>>();
 	// Addressed posts per member since the person last wrote or answered in this team.
 	const teamPings = new Map<string, Map<string, number>>();
+	// Per session, not per member. A later explicit post can race the
+	// progress update emitted just before the post_message tool call.
+	const teamReplies = new Map<string, { deliveryId: string } | { published: string }>();
 	// Keep direct deliveries with the receiving session, separate from published
 	// posts. Only the person's timeline includes them, never read_chat or ping limits.
 	const handoffs = new Map<string, TeamPost[]>();
@@ -641,6 +650,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				checkouts.delete(id);
 				teamQuestions.delete(id);
 				teamPings.delete(id);
+				teamReplies.delete(id);
 				handoffs.delete(id);
 				attachedImages.delete(id);
 				listeners.delete(id);
@@ -695,10 +705,15 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			} = event.data;
 			if (!restoring) {
 				if (actor === null) teamPings.delete(workspace.id);
-				else if (mentions.length) {
-					const counts = teamPings.get(workspace.id) ?? new Map<string, number>();
-					counts.set(actor, (counts.get(actor) ?? 0) + 1);
-					teamPings.set(workspace.id, counts);
+				else {
+					const sender = senderSession ?? actor;
+					if (event.data.automatic) teamReplies.set(sender, { published: text });
+					else teamReplies.delete(sender);
+					if (mentions.length) {
+						const counts = teamPings.get(workspace.id) ?? new Map<string, number>();
+						counts.set(actor, (counts.get(actor) ?? 0) + 1);
+						teamPings.set(workspace.id, counts);
+					}
 				}
 			}
 			(workspace.posts ??= []).push({
@@ -892,6 +907,14 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			return;
 		}
 		if (event.type === 'workspace.undeliverable') {
+			const reply = teamReplies.get(id);
+			if (
+				!restoring &&
+				reply &&
+				'deliveryId' in reply &&
+				reply.deliveryId === event.data.deliveryId
+			)
+				teamReplies.delete(id);
 			workspace.pendingMessages = workspace.pendingMessages?.filter(
 				(m) => m.deliveryId !== event.data.deliveryId
 			);
@@ -899,9 +922,15 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			return;
 		}
 		if (event.type === 'workspace.message') {
+			if (!restoring && workspace.team) {
+				if (event.data.teamSteering && event.data.deliveryId && actor === null)
+					teamReplies.set(id, { deliveryId: event.data.deliveryId });
+				else teamReplies.delete(id);
+			}
 			if (event.data.deliveryId)
 				(workspace.pendingMessages ??= []).push({
 					deliveryId: event.data.deliveryId,
+					...(event.data.teamSteering && { teamSteering: true }),
 					text: workspace.branchToAnnounce
 						? continuedBriefing(workspace.branchToAnnounce, workspace.named) +
 							'\n\n' +
@@ -1071,6 +1100,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				break;
 			case 'turn.completed':
 			case 'turn.failed':
+				if (!restoring) teamReplies.delete(id);
 				if (output.usage) workspace.tokenUsage = addUsage(workspace.tokenUsage, output.usage);
 				delete workspace.activeAction;
 				workspace.status = 'idle';
@@ -1215,6 +1245,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		get: projection.get,
 		worktreeHints: (id: string) => checkouts.get(id),
 		teamQuestions: (id: string) => teamQuestions.get(id)?.values(),
+		teamReply: (id: string) => teamReplies.get(id),
 		teamPingCount: (root: string, member: string) => teamPings.get(root)?.get(member) ?? 0,
 		teamHandoffs: (id: string) => handoffs.get(id),
 		legacyItemStreamsOf: outline.streamsOf,

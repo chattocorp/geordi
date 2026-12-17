@@ -2762,6 +2762,105 @@ it('keeps pills on queued and delivered messages across replay and delivers plai
 });
 
 describe('team chat', () => {
+	function lastDelivery(sent: ForgeMessage[]) {
+		const last = sent.at(-1);
+		if (last?.type !== 'agent.message' || !last.deliveryId) throw new Error('Missing delivery');
+		return { ...last, deliveryId: last.deliveryId };
+	}
+
+	it('keeps the first progress reply to a live user message in chat, once, across reconnects', () => {
+		const { workspaces: w, createTeam, sent, store, repos, dispatch } = setup();
+		w.preferences.set({ teamChat: true });
+		const [lead, dev] = createTeam('Build the menu');
+		expect(lastDelivery(sent).steeringHint).toBeUndefined();
+		acknowledgePrompt(w, sent.at(-1));
+		w.postToTeam(lead, "Wie läuft's so?", []);
+		const { deliveryId, prompt, steeringHint } = lastDelivery(sent);
+		expect(steeringHint).toContain('post_message without mentions');
+		expect(prompt).toBe("Wie läuft's so?");
+		acknowledgePrompt(w, sent.at(-1));
+		w.record(lead, { kind: 'text', text: 'Older note' });
+		expect(w.teamChat(lead)?.posts.map((p) => p.text)).toEqual(['Build the menu', prompt]);
+
+		const restarted = createWorkspaces(store, repos, dispatch);
+		const calls = sent.length;
+		const text = 'The menu works. @Linus is testing it.';
+		const progress = { kind: 'text', text, steeredBy: deliveryId } as const;
+		restarted.record(lead, progress, 'host/200');
+		restarted.record(lead, progress, 'host/200');
+		restarted.record(lead, { ...progress, text: 'Later note' }, 'host/201');
+		expect(restarted.agents.postMessage(lead, text, [])).toEqual({ posted: true, pinged: [] });
+		restarted.record(lead, { kind: 'turn.completed' });
+		const replay = createWorkspaces(store, repos, dispatch);
+		const posts = replay.teamChat(lead)!.posts;
+		expect(posts.map((p) => p.text)).toEqual(['Build the menu', prompt, text]);
+		expect(posts[2]).toMatchObject({ author: lead, mentions: [] });
+		expect(replay.agents.readChat(dev).messages).toEqual(posts);
+		expect(replay.teamChat(lead)!.members[0].silent).toBe(false);
+		expect(sent).toHaveLength(calls);
+	});
+
+	it('matches the addressed session, even with two live checkouts for one member', () => {
+		const { workspaces: w, createTeam, sent, store, repos, dispatch } = setup();
+		w.preferences.set({ teamChat: true });
+		const [lead, dev] = createTeam('Rooms');
+		w.agents.postMessage(lead, 'Build here', [dev]);
+		const peer = w.agents.postMessage(lead, 'Build there', [dev], { worktree: 'own' }).worktreeId!;
+		w.postToTeam(lead, 'How far along?', [dev], { worktree: peer });
+		const { deliveryId, workspaceId } = lastDelivery(sent);
+		expect(workspaceId).toBe(peer);
+		const progress = { kind: 'text', text: 'Testing there', steeredBy: deliveryId } as const;
+		w.record(dev, progress);
+		w.agents.postMessage(dev, 'Testing here', []);
+		w.record(peer, progress);
+		const replay = createWorkspaces(store, repos, dispatch);
+		expect(replay.teamChat(lead)!.posts.slice(-2)).toMatchObject([
+			{ author: dev, text: 'Testing here' },
+			{ author: dev, senderSession: peer, text: progress.text, mentions: [] }
+		]);
+		expect(replay.teamChat(lead)!.posts.filter((p) => p.text === progress.text)).toHaveLength(1);
+	});
+
+	it('lets an explicit post, a newer input or the end of a turn cancel a pending reply', () => {
+		const { workspaces: w, createTeam, sent, store, repos, dispatch } = setup();
+		w.preferences.set({ teamChat: true });
+		const [lead, dev] = createTeam('Start');
+		w.postToTeam(lead, 'First question', []);
+		const first = lastDelivery(sent).deliveryId;
+		w.agents.postMessage(lead, 'Explicit answer', []);
+		const replay = createWorkspaces(store, repos, dispatch);
+		const note = (steeredBy: string) =>
+			replay.record(lead, { kind: 'text', text: 'Activity only', steeredBy });
+		note(first);
+		replay.postToTeam(lead, 'Another?', []);
+		const old = lastDelivery(sent).deliveryId;
+		replay.postToTeam(lead, 'More context', []);
+		note(old);
+		const next = lastDelivery(sent).deliveryId;
+		replay.agents.postMessage(dev, 'Please check', [lead]);
+		expect(lastDelivery(sent).steeringHint).toBeUndefined();
+		note(next);
+		replay.postToTeam(lead, 'Status?', []);
+		const previous = lastDelivery(sent).deliveryId;
+		replay.record(lead, { kind: 'turn.completed' });
+		replay.postToTeam(lead, 'New turn', []);
+		expect(lastDelivery(sent).steeringHint).toBeUndefined();
+		note(previous);
+		replay.steer(lead, 'Private follow-up');
+		expect(lastDelivery(sent).steeringHint).toBeUndefined();
+		note(lastDelivery(sent).deliveryId);
+		expect(replay.teamChat(lead)!.posts.map((p) => p.text)).toEqual([
+			'Start',
+			'First question',
+			'Explicit answer',
+			'Another?',
+			'More context',
+			'Please check',
+			'Status?',
+			'New turn'
+		]);
+	});
+
 	it('shows direct assignments and follow-ups around the public update without publishing or resending them', () => {
 		const { workspaces: w, createTeam, legacyMember, sent, store, repos, dispatch } = setup();
 		w.preferences.set({ teamChat: true });

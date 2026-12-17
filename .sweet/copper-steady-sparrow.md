@@ -6,6 +6,8 @@ You can now try Team Chat in Settings → Experiments. Choose Team Chat when you
 
 In new team chats, your configured agents share one worktree, so a reviewer can check a developer’s changes before they commit. The same developer and reviewer can work on several pull requests at once. Your team reuses existing members for work in this repository. It can start an agent in a separate workspace for work in another repository. Choose a worktree in their tab to switch conversations and terminals. Review comments go to the matching worktree when Geordi can identify it. Existing chats keep their worktrees and conversations.
 
+When you write to a teammate in Team Chat while they work, you see their next progress update in the chat if they haven’t posted a reply yet. This update does not wake other agents.
+
 You can answer questions from the coordinator and other team members directly in Team Chat. The sidebar’s Answer link takes you to the question. Your answer stays with the question in the chat history and goes only to the session that asked. It also resets the team’s handoff limit, so you don’t have to send a second message to continue.
 
 Each agent keeps the same avatar across branches. In Work, active agents type on their laptops. Hover over an avatar or focus it to see the agent’s latest progress update or details. If you prefer reduced motion, the avatars and thought bubbles stay still.

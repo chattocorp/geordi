@@ -929,7 +929,8 @@ export type AgentEvent =
 	| { kind: 'worktree'; path: string; branch: string }
 	/** The agent CLI's own session ID, needed to resume the conversation in the next turn. */
 	| { kind: 'resume'; id: string }
-	| { kind: 'text'; text: string }
+	/** The first new progress message after a Team Chat steer can name its delivery. */
+	| { kind: 'text'; text: string; steeredBy?: string }
 	/** A complete snapshot, or null when the wrapper withdraws this plan. */
 	| { kind: 'plan'; id: string; plan: AgentPlan | null }
 	/**
@@ -1018,6 +1019,8 @@ export type ForgeMessage =
 			offerPresets?: boolean;
 			prompt: string;
 			deliveryId?: string;
+			/** Team Chat reminder for a live injection only. Never part of the stored user text. */
+			steeringHint?: string;
 			images?: MessageImage[];
 	  } & WorktreeRef)
 	/** Stops what the agent is doing. Its CLI goes on running, to be told what to do instead. */

@@ -46,7 +46,7 @@ import {
 	type Workspace
 } from './workspace-projection.ts';
 import { teamActivity } from './team-activity.ts';
-import { instructionsFor } from './instructions.ts';
+import { instructionsFor, TEAM_STEERING_HINT } from './instructions.ts';
 import type { createRepos } from './repos.ts';
 import { pageOf, turnBlobIndex, turnsOf } from './turns.ts';
 
@@ -222,6 +222,26 @@ export function createWorkspaces(
 		};
 	}
 
+	/** Only the addressed session can publish this update. Even @names never schedule a turn. */
+	function progressReply(workspace: Workspace, event: AgentEvent): GeordiEvent | undefined {
+		if (!workspace.team || event.kind !== 'text' || !event.steeredBy || !event.text.trim()) return;
+		const pending = projection.teamReply(workspace.id);
+		if (!pending || !('deliveryId' in pending) || pending.deliveryId !== event.steeredBy) return;
+		const root = projection.get().get(workspace.team.root);
+		if (!root || root.archivedAt) return;
+		return {
+			type: 'workspace.posted',
+			stream: `workspace:${root.id}`,
+			data: {
+				id: root.id,
+				text: event.text,
+				mentions: [],
+				automatic: true,
+				...(memberId(workspace) !== workspace.id && { senderSession: workspace.id })
+			}
+		};
+	}
+
 	/**
 	 * Records daemon output for a workspace. Unknown workspaces are ignored. When a turn
 	 * completes, the next waiting message goes out. After a failed or stopped turn, waiting
@@ -267,11 +287,15 @@ export function createWorkspaces(
 		const toParent =
 			parent && !parent.archivedAt && !held.has(parent.id) && onParentTask(workspace);
 		const newRequest = toParent && event.kind === 'question' && !questionById(workspace, event.id);
-		store.append({
+		const output: GeordiEvent = {
 			type: 'workspace.output',
 			stream: `workspace:${id}`,
 			data: { id, event, ...(toParent && { toParent: true as const }), ...(cursor && { cursor }) }
-		});
+		};
+		// Commit the reply with the output cursor so reconnecting cannot lose or repeat it.
+		const reply = progressReply(workspace, event);
+		if (reply) store.append([output, reply], { actor: memberId(workspace) });
+		else store.append(output);
 		if (newRequest && parent) {
 			const waits = [...waiting.values()].flatMap((group) =>
 				[...group].filter((wait) => wait.callerId === parent.id)
@@ -430,6 +454,7 @@ export function createWorkspaces(
 			offerPresets: !workspace.team && depthOf(workspace) < limits.depth,
 			...(attachments.length && { images: attachments }),
 			deliveryId,
+			...(message.teamSteering && { steeringHint: TEAM_STEERING_HINT }),
 			prompt: text
 		});
 	}
@@ -491,6 +516,7 @@ export function createWorkspaces(
 				id,
 				text,
 				deliveryId,
+				...(working && teamPing && !actor && !from && { teamSteering: true as const }),
 				...origin,
 				...(pills.length && { pills }),
 				...(action && { action }),
@@ -1117,6 +1143,17 @@ export function createWorkspaces(
 		if (reference?.path && addresses.length !== 1)
 			error(400, 'Choose one recipient for each review');
 		refuseHeld(root.id);
+		// Some wrappers flush the same sentence just before post_message.
+		const reply = author && projection.teamReply(author);
+		if (
+			reply &&
+			'published' in reply &&
+			reply.published.trim() === text.trim() &&
+			!mentions.length &&
+			!createdPulls?.length &&
+			!images.length
+		)
+			return { posted: true, pinged: [] };
 
 		// Validate the full fan-out before creating any sessions. A bare ping goes
 		// to the original session, never to whichever branch was last busy.

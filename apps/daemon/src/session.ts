@@ -24,8 +24,8 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { AgentEvent, AgentLive, MessageImage } from '@geordi/protocol';
-import type { Command, Exit, HostEvent, Meta } from './host.ts';
+import type { AgentEvent, AgentLive } from '@geordi/protocol';
+import type { Command, Exit, HostEvent, Meta, Said } from './host.ts';
 import { isLive, liveOf } from './live.ts';
 
 /**
@@ -41,8 +41,7 @@ import { isLive, liveOf } from './live.ts';
  * - `expecting`: present while a message was sent that no turn has been reported for yet
  */
 
-/** Something said to an agent. */
-export type Said = { deliveryId?: string; prompt: string; images?: MessageImage[] };
+export type { Said } from './host.ts';
 
 type Deliver = (event: HostEvent, cursor?: string) => unknown;
 
