@@ -4,6 +4,7 @@
 	import TeamPullRibbon from './TeamPullRibbon.svelte';
 	import type { watchPullActions as watchActions } from './review.svelte.ts';
 	import {
+		isBusy,
 		repeatsTotals,
 		pendingScopes,
 		type TeamItem,
@@ -227,7 +228,12 @@
 {/snippet}
 
 {#snippet activityCard(entry: Work['ongoing'][number])}
-	<div role="group" aria-label={entry.title} class="rounded-card bg-bg p-1">
+	<div
+		role="group"
+		aria-label={entry.title}
+		data-live={entry.busy || undefined}
+		class="edge-live rounded-card bg-bg p-1"
+	>
 		<div class="space-y-1 px-2 py-1">
 			<div class="line-clamp-2 font-semibold wrap-anywhere text-ink" title={entry.title}>
 				{entry.title}
@@ -242,11 +248,17 @@
 	</div>
 {/snippet}
 
-{#snippet card(entry: WorkGroup, live: boolean, ribbon?: Snippet)}
+{#snippet card(entry: WorkGroup, inWork: boolean, ribbon?: Snippet)}
 	{@const { item, trees, agents } = entry}
 	{@const stats = 'number' in item ? statsOf(item) : undefined}
 	{@const open = 'number' in item && expanded === item.number}
-	<div role="group" aria-label={item.title} class="scroll-my-2 rounded-card bg-bg p-1">
+	{@const live = inWork && (trees.length > 0 || ('number' in item && !!item.worktreeId))}
+	<div
+		role="group"
+		aria-label={item.title}
+		data-live={(live && agents.some(isBusy)) || undefined}
+		class="edge-live scroll-my-2 rounded-card bg-bg p-1"
+	>
 		<button
 			type="button"
 			aria-expanded={'number' in item ? open : undefined}
@@ -305,13 +317,7 @@
 			{/each}
 		</div>
 		{#if agents.length}
-			<WorkAgents
-				{lead}
-				{current}
-				{inspect}
-				{agents}
-				live={live && (trees.length > 0 || ('number' in item && !!item.worktreeId))}
-			/>
+			<WorkAgents {lead} {current} {inspect} {agents} {live} />
 		{/if}
 		{#if ribbon}
 			<div class="p-1">{@render ribbon()}</div>

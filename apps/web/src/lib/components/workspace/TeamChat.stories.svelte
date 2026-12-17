@@ -628,7 +628,10 @@
 		const toggle = canvas.queryByRole('button', { name: 'Work' });
 		if (toggle) await userEvent.click(toggle);
 		const work = within(canvas.getByRole('tabpanel', { name: 'Work' }));
-		const card = () => within(work.getByRole('group', { name: 'Check the room picker' }));
+		const picker = () => work.getByRole('group', { name: 'Check the room picker' });
+		const card = () => within(picker());
+		await expect(picker()).toHaveClass('edge-live');
+		await expect(picker()).toHaveAttribute('data-live');
 		await expect(canvas.queryByRole('tab', { name: 'Team' })).toBeNull();
 		await expect(card().queryByRole('button')).toBeNull();
 		await expect(card().queryByText(/0 files/)).toBeNull();
@@ -657,14 +660,17 @@
 			{ ...rooms.chat.work[0], id: 'Ada', title: 'Check the room picker', branch: 'rooms' }
 		];
 		await tick();
+		await expect(picker()).toHaveAttribute('data-live');
 		await expect(card().getByRole('button', { name: /Branch rooms/ })).toHaveTextContent('3 files');
 		await expect(card().getAllByRole('link')).toHaveLength(2);
 		research.work[0].pull = '4050';
 		research.pulls = [{ ...rooms.chat.pulls[0], worktreeId: 'Ada', recipientId: 'Grace' }];
 		await tick();
 		await expect(work.queryByRole('group', { name: 'Check the room picker' })).toBeNull();
-		const pr = within(work.getByRole('group', { name: 'Optional private room names' }));
-		await expect(pr.getByRole('link', { name: 'View Reviewer activity' })).toHaveAttribute(
+		const pr = work.getByRole('group', { name: 'Optional private room names' });
+		await expect(pr).toHaveClass('edge-live');
+		await expect(pr).toHaveAttribute('data-live');
+		await expect(within(pr).getByRole('link', { name: 'View Reviewer activity' })).toHaveAttribute(
 			'href',
 			'/workspaces/Ada?activity=1&agent=Grace'
 		);
@@ -702,6 +708,7 @@
 		const history = canvas.getByRole('button', { name: /History/ });
 		const link = canvas.getByRole('link', { name: 'View Ada activity' });
 		await expect(link).toHaveAccessibleDescription(/Lead .* gpt-6.3-astra/);
+		await expect(link.closest('[role=group]')).not.toHaveAttribute('data-live');
 		await expect(avatarMoves(link)).toBe(false);
 		await userEvent.click(history);
 		await expect(link).not.toBeInTheDocument();
@@ -780,8 +787,10 @@
 		await expect(main.queryByRole('group', { name: 'Team members' })).toBeNull();
 		await user.type(editor, 'Check both changes');
 		if (show) await user.click(show);
-		const first = within(canvas.getByRole('group', { name: 'Optional private room names' }));
-		const second = within(canvas.getByRole('group', { name: 'Scoped role assignments' }));
+		const firstCard = canvas.getByRole('group', { name: 'Optional private room names' });
+		const secondCard = canvas.getByRole('group', { name: 'Scoped role assignments' });
+		const first = within(firstCard);
+		const second = within(secondCard);
 		const developer = first.getByRole('link', { name: 'View Developer activity' });
 		const otherDeveloper = second.getByRole('link', { name: 'View Developer activity' });
 		const reviewer = second.getByRole('link', { name: 'View Reviewer activity' });
@@ -792,6 +801,8 @@
 		await expect(reviewer).toHaveAttribute('href', target);
 		// The reviewer is active in the second checkout, even with the first PR open.
 		await user.click(first.getByRole('button', { name: /Optional private room names/ }));
+		await expect(firstCard).toHaveAttribute('data-live');
+		await expect(secondCard).toHaveAttribute('data-live');
 		await user.click(reviewer);
 		await expect(main.getByRole('tabpanel', { name: 'Reviewer' })).toBeVisible();
 		await expect(main.getByRole('link', { name: 'Open full workspace' })).toHaveAttribute(
@@ -809,6 +820,8 @@
 		const session = activeTeam[1].sessions![0];
 		session.status = 'idle';
 		await tick();
+		await expect(firstCard).not.toHaveAttribute('data-live');
+		await expect(secondCard).toHaveAttribute('data-live');
 		await expect(avatarMoves(developer)).toBe(false);
 		await expect(avatarMoves(otherDeveloper)).toBe(motionAllowed());
 		await user.click(otherDeveloper);
@@ -851,6 +864,7 @@
 		const toggle = canvas.queryByRole('button', { name: 'Work' });
 		if (toggle) await userEvent.click(toggle);
 		const tile = canvas.getByRole('link', { name: 'View Reviewer activity' });
+		await expect(tile.closest('[role=group]')).toHaveAttribute('data-live');
 		await expect(canvas.getByRole('img', { name: 'Reviewer is working' })).toBeVisible();
 		await expect(canvas.getByText('Background')).toBeVisible();
 		await expect(avatarMoves(tile)).toBe(motionAllowed());
@@ -1744,7 +1758,9 @@
 		await expect(branch).toHaveTextContent('4 files');
 		await expect(branch).toHaveTextContent('+54 −18');
 		await expect(combined.getAllByRole('button')).toHaveLength(4);
-		const remote = within(canvas.getByRole('group', { name: 'Scoped role assignments' }));
+		const remoteCard = canvas.getByRole('group', { name: 'Scoped role assignments' });
+		await expect(remoteCard).not.toHaveAttribute('data-live');
+		const remote = within(remoteCard);
 		await expect(avatarMoves(remote.getByRole('link', { name: 'View Ada activity' }))).toBe(false);
 		await expect(remote.queryByRole('img', { name: 'Branch' })).toBeNull();
 		await expect(remote.getAllByRole('button')).toHaveLength(1);

@@ -10,7 +10,7 @@ You can answer questions from the coordinator and other team members directly in
 
 Each agent keeps the same avatar across branches. In Work, active agents type on their laptops. Hover over an avatar or focus it to see the agent’s latest progress update or details. If you prefer reduced motion, the avatars and thought bubbles stay still.
 
-You can keep typing when you switch workspace types or start a team chat. The message box lights up while anyone on the team is working, including when a test runs in the background. Drag the divider beside the chat to set the sidebar width for both Work and Changes. Geordi remembers the width.
+You can keep typing when you switch workspace types or start a team chat. While an agent works, the message box and the matching Work card light up, even when a test runs in the background. Drag the divider beside the chat to set the sidebar width for both Work and Changes. Geordi remembers the width.
 
 The Team Chat tab stays visible even when it is the only tab. Select a team member to open their conversation beside it. You can switch between Conversation and Terminal in the agent’s tab. Your draft keeps its recipients and any link to a comparison while you browse other work. If a message fails to send, you can see the error in the message box.
 
