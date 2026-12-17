@@ -95,3 +95,83 @@ it('only suppresses matching totals when the checkout has no known pending work'
 	expect(repeatsTotals(tree, { ...stats, files: 1 })).toBe(false);
 	expect(repeatsTotals(tree, { files: 2 })).toBe(false);
 });
+
+it('shows work before Git reports a branch, without adding an empty comparison', () => {
+	const [lead, , reviewer, unused] = chat.members;
+	const busy = { ...reviewer, worktreeId: lead.id, branch: undefined, backgroundCount: 1 };
+	const research = {
+		...chat,
+		members: [
+			{ ...lead, branch: undefined, lastTurn: 'completed' as const },
+			busy,
+			{ ...unused, worktreeId: lead.id },
+			{ ...unused, id: 'old', archived: true, lastTurn: 'completed' as const }
+		],
+		work: [],
+		pulls: []
+	};
+	const work = groupWork(research);
+	expect(work.entries).toEqual([]);
+	expect(work.ongoing).toHaveLength(1);
+	expect(work.ongoing[0].branch).toBeUndefined();
+	expect(work.ongoing[0].agents.map((s) => s.id)).toEqual([lead.id, reviewer.id]);
+	busy.backgroundCount = 0;
+	expect(groupWork(research).ongoing).toEqual([]);
+	expect(groupWork(research).finished.map((s) => s.key)).toEqual([lead.id]);
+});
+
+it('keeps parallel assignments with the correct session as a PR and a diff arrive separately', () => {
+	const [lead, dev] = chat.members;
+	const second = {
+		...dev,
+		worktreeId: 'new',
+		sessionId: 'new',
+		status: 'running' as const,
+		title: 'New workspace'
+	};
+	const first = { ...dev, status: 'running' as const };
+	const assignment = {
+		seq: 1,
+		at: '',
+		author: lead.id,
+		mentions: [dev.id],
+		recipientSessions: ['new'],
+		text: '@Developer, Check permissions\nStart with the tests.'
+	};
+	const research: Chat = {
+		...chat,
+		members: [lead, { ...second, sessions: [first, second] }],
+		posts: [assignment],
+		work: [],
+		pulls: []
+	};
+	expect(groupWork(research).ongoing.map((s) => s.title)).toEqual(['Rooms', 'Check permissions']);
+	research.posts = [{ ...assignment, summary: 'Check access' }];
+	expect(groupWork(research).ongoing[1].title).toBe('Check access');
+	research.pulls = [{ ...chat.pulls[0], worktreeId: 'new' }];
+	expect(groupWork(research).ongoing.map((s) => s.key)).toEqual([dev.id]);
+	expect(groupWork(research).active[0].agents).toEqual([second]);
+	research.work = [
+		{ ...tree, id: 'new', recipientId: dev.id },
+		{ ...tree, id: dev.id, pull: null }
+	];
+	const work = groupWork(research);
+	expect(work.ongoing).toEqual([]);
+	expect(work.active.map((g) => g.agents)).toEqual([[first], [second]]);
+});
+
+it('keeps new work after a merge visible and avoids a second history card when it ends', () => {
+	const [lead] = chat.members;
+	const clean: Chat = {
+		...chat,
+		members: [{ ...lead, status: 'running', asking: true }],
+		work: [],
+		pulls: [{ ...chat.pulls[2], worktreeId: lead.id }]
+	};
+	expect(groupWork(clean).ongoing.map((s) => s.key)).toEqual([lead.id]);
+	clean.members[0] = { ...lead, lastTurn: 'completed' };
+	const work = groupWork(clean);
+	expect(work.ongoing).toEqual([]);
+	expect(work.finished).toEqual([]);
+	expect(work.history[0].agents).toEqual(clean.members);
+});

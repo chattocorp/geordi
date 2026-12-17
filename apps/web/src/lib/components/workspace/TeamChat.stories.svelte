@@ -5,7 +5,6 @@
 	import TeamChat from './TeamChat.svelte';
 	import TeamAvatar from './TeamAvatar.svelte';
 	import TeamMessages from './TeamMessages.svelte';
-	import TeamRoster from './TeamRoster.svelte';
 	import { actionsFor, standingOf } from '@geordi/ui/actions';
 	import { pullRevision } from '#lib/review.ts';
 	import type { PullRequest } from '@geordi/protocol';
@@ -412,6 +411,28 @@
 			}))
 		}
 	};
+	const research = $state<ComponentProps<typeof TeamChat>['chat']>({
+		...rooms.chat,
+		posts: rooms.chat.posts.slice(0, 1),
+		members: members.map((m, i) => ({
+			...m,
+			name: ['Coordinator', 'Developer', 'Reviewer'][i],
+			worktreeId: 'Ada',
+			title: 'Check the room picker',
+			status: i === 2 ? 'running' : 'idle',
+			lastTurn: i === 0 ? 'completed' : null,
+			activity:
+				i === 2
+					? {
+							note: progress,
+							count: 3,
+							tool: { icon: 'icon-[lucide--terminal]', label: 'Run command', failed: false }
+						}
+					: undefined
+		})),
+		work: [],
+		pulls: []
+	});
 	const activeTeam = $state(structuredClone(parallel.chat.members));
 	const thinking = $state(structuredClone(parallel.chat.members));
 	const inProgress: ComponentProps<typeof TeamChat>['chat'] = {
@@ -432,6 +453,8 @@
 					? {
 							...m,
 							status: 'running',
+							title: 'Review private room invitations',
+							branch: 'geordi/invitations',
 							activity: {
 								note: 'I’ll check how private rooms handle invites before we change the rules.',
 								count: 2,
@@ -520,7 +543,7 @@
 	play={async ({ canvas }) => {
 		const user = userEvent.setup();
 		run.mockClear();
-		const toggle = canvas.queryByRole('button', { name: 'Team & work' });
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
 		if (toggle) await user.click(toggle);
 		const first = canvas.getByRole('button', { name: /Scoped role assignments/ });
 		const blocked = within(canvas.getByRole('group', { name: 'Scoped role assignments' }));
@@ -540,7 +563,7 @@
 		await user.click(first);
 		await expect(first).toHaveAttribute('aria-expanded', 'true');
 		await expect(blocked.getAllByRole('group', { name: 'Next steps' })).toHaveLength(1);
-		await expect(canvas.getByRole('tab', { name: 'Team', selected: true })).toBeVisible();
+		await expect(canvas.getByRole('tab', { name: 'Work', selected: true })).toBeVisible();
 		await user.click(canvas.getByRole('button', { name: /Optional private room names/ }));
 		await expect(first).toHaveAttribute('aria-expanded', 'false');
 		await expect(blocked.getByText('Checks failing')).toBeVisible();
@@ -559,18 +582,8 @@
 		);
 		await expect(canvas.getByRole('button', { name: 'Review changes' })).toBeVisible();
 		const work = within(canvas.getByRole('region', { name: 'Work' }));
-		const roster = within(canvas.getByRole('complementary', { name: 'Team' }));
-		await user.click(work.getByRole('button', { name: 'Fold' }));
-		await expect(work.getByRole('button', { name: 'Unfold' })).toHaveAttribute(
-			'aria-expanded',
-			'false'
-		);
-		await expect(work.queryByRole('tabpanel')).toBeNull();
-		await user.click(roster.getByRole('button', { name: 'Fold' }));
-		await expect(work.getByRole('tabpanel', { name: 'Work' })).toBeVisible();
-		await expect(roster.queryByRole('tabpanel')).toBeNull();
-		await user.click(roster.getByRole('tab', { name: 'Team' }));
-		await expect(roster.getByRole('tabpanel', { name: 'Team' })).toBeVisible();
+		await expect(canvas.queryByRole('complementary', { name: 'Team' })).toBeNull();
+		await expect(work.queryByRole('button', { name: 'Fold' })).toBeNull();
 		await user.click(work.getByRole('tab', { name: 'Changes' }));
 		await expect(work.getByRole('region', { name: 'Changes' })).toBeVisible();
 		await user.click(work.getByRole('tab', { name: 'Work' }));
@@ -593,7 +606,7 @@
 		}
 	}}
 	play={async ({ canvas }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Team & work' });
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
 		if (toggle) await userEvent.click(toggle);
 		await expect(canvas.getByText('Checks passed')).toBeVisible();
 		await expect(canvas.getByText('Checks failed')).toBeVisible();
@@ -610,159 +623,92 @@
 </Story>
 
 <Story
-	name="Idle lead"
+	name="Before the first diff"
 	asChild
-	play={async ({ canvas }) => {
-		await document.fonts.ready;
-		const lead = canvas.getByRole('img', { name: 'Lead' });
-		const tile = within(canvas.getByRole('link', { name: 'View Ada activity' }));
-		await expect(lead).toBeVisible();
-		await expect(lead.getBoundingClientRect().bottom).toBeLessThan(
-			tile.getByText('Ada').getBoundingClientRect().top
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		const work = within(canvas.getByRole('tabpanel', { name: 'Work' }));
+		const card = () => within(work.getByRole('group', { name: 'Check the room picker' }));
+		await expect(canvas.queryByRole('tab', { name: 'Team' })).toBeNull();
+		await expect(card().queryByRole('button')).toBeNull();
+		await expect(card().queryByText(/0 files/)).toBeNull();
+		await expect(card().getAllByRole('link')).toHaveLength(2);
+		const reviewer = card().getByRole('link', { name: 'View Reviewer activity' });
+		await expect(reviewer).toHaveAttribute('href', '/workspaces/Ada?activity=1&agent=Grace');
+		await expect(avatarMoves(reviewer)).toBe(motionAllowed());
+		await expect(card().getByText('Run command')).toBeVisible();
+		const note = card().getByText(progress).closest('[role=tooltip]')!;
+		await userEvent.hover(reviewer);
+		await waitFor(() => expect(note).toBeVisible());
+		await expect(reviewer).toHaveAccessibleDescription(progress);
+		await userEvent.unhover(reviewer);
+		await userEvent.click(reviewer);
+		await waitFor(() => expect(canvas.getByRole('tabpanel', { name: 'Reviewer' })).toBeVisible());
+		await userEvent.click(canvas.getByRole('button', { name: 'Close' }));
+		if (toggle) await userEvent.click(toggle);
+		research.work = [
+			{ ...rooms.chat.work[0], id: 'Ada', title: 'Check the room picker', branch: 'rooms' }
+		];
+		await tick();
+		await expect(card().getByRole('button', { name: /Branch rooms/ })).toHaveTextContent('3 files');
+		await expect(card().getAllByRole('link')).toHaveLength(2);
+		research.work[0].pull = '4050';
+		research.pulls = [{ ...rooms.chat.pulls[0], worktreeId: 'Ada', recipientId: 'Grace' }];
+		await tick();
+		await expect(work.queryByRole('group', { name: 'Check the room picker' })).toBeNull();
+		const pr = within(work.getByRole('group', { name: 'Optional private room names' }));
+		await expect(pr.getByRole('link', { name: 'View Reviewer activity' })).toHaveAttribute(
+			'href',
+			'/workspaces/Ada?activity=1&agent=Grace'
 		);
-		await expect(tile.getByText('gpt-6.3-astra')).toBeVisible();
+		research.work = [];
+		research.pulls = [];
+		await tick();
+		await expect(card().queryByRole('button')).toBeNull();
 	}}
 >
-	<div class="w-88 max-w-full sheet-quiet">
-		<TeamRoster
-			id="Ada"
-			members={[
+	<TeamChat {...rooms} chat={research} agentPane={parallelPane} />
+</Story>
+
+<Story
+	name="Finished research"
+	args={{
+		...rooms,
+		chat: {
+			...rooms.chat,
+			pulls: [],
+			work: [],
+			members: [
 				{
 					...members[0],
 					status: 'idle',
+					lastTurn: 'completed',
 					activity: undefined,
-					description: undefined,
 					model: 'gpt-6.3-astra'
 				}
-			]}
-			inspect={fn()}
-		/>
-	</div>
-</Story>
-
-<Story
-	name="Team at work"
-	asChild
-	play={async ({ canvas }) => {
-		const lead = canvas.getByRole('link', { name: 'View Coordinator activity' });
-		await expect(lead).toHaveAccessibleDescription(/delegates implementation/);
-		await expect(lead).not.toHaveTextContent('delegates implementation');
-		await expect(lead).not.toHaveTextContent('Working…');
-		await expect(within(lead).getByRole('img', { name: 'Coordinator is working' })).toBeVisible();
-		await expect(lead.querySelector('time')).toHaveTextContent(/\d+s/);
-		await expect(
-			canvas.getByRole('link', { name: 'View Developer activity' }).querySelector('time')
-		).toBeNull();
+			]
+		}
 	}}
->
-	<div class="w-148 max-w-full sheet-quiet">
-		<TeamRoster
-			id="Ada"
-			members={[
-				{
-					...members[0],
-					name: 'Coordinator',
-					model: 'Sonnet',
-					description:
-						'Plans a task, delegates implementation to the developer and review to the reviewer.',
-					turnStartedAt: new Date(Date.now() - 76000).toISOString(),
-					activity: { note: '', count: 0, tool: undefined }
-				},
-				{
-					...members[2],
-					name: 'Developer',
-					model: 'gpt-6.3-astra',
-					description: 'Implements a change and runs the tests.'
-				},
-				{
-					...members[1],
-					name: 'Reviewer',
-					model: 'Opus',
-					agent: 'claude',
-					description: 'Reviews changes for bugs.',
-					status: 'idle'
-				}
-			]}
-			inspect={fn()}
-		/>
-	</div>
-</Story>
-
-<Story
-	name="Team activity"
-	asChild
-	play={async ({ canvas }) => {
-		const lead = canvas.getByRole('link', { name: 'View Coordinator activity' });
-		await expect(canvas.queryByRole('button', { name: /Ping |Add agent/ })).toBeNull();
-		const bubble = canvas.getByText(progress).closest('[role=tooltip]')!;
-		await expect(lead).toHaveAccessibleDescription(progress);
-		await expect(lead).not.toHaveTextContent(progress);
-		await waitFor(() => expect(bubble).toBeVisible());
-		await expect(bubble.getBoundingClientRect().bottom).toBeLessThan(
-			lead.getBoundingClientRect().top
-		);
-		await expect(lead).toHaveTextContent('Run command');
-		const idle = canvas.getByRole('link', { name: 'View Developer activity' });
-		const asking = canvas.getByRole('link', { name: 'View Reviewer activity' });
-		await expect(asking).toHaveTextContent('Question');
-		await expect(asking).toHaveAccessibleDescription(/Waiting for an answer/);
-		await expect(idle.getBoundingClientRect().top).toBe(lead.getBoundingClientRect().top);
-		await expect(asking.getBoundingClientRect().left).toBeGreaterThan(
-			idle.getBoundingClientRect().left
-		);
-		await expect(asking.querySelector('time')).toBeNull();
-		await expect(avatarMoves(asking)).toBe(false);
-		await expect(avatarMoves(lead)).toBe(motionAllowed());
-		await expect(avatarMoves(idle)).toBe(false);
-		const top = idle.getBoundingClientRect().top;
-		lead.focus();
-		await expect(lead).toHaveFocus();
-		await userEvent.keyboard('{Escape}');
-		await waitFor(() => expect(bubble).not.toBeVisible());
-		await expect(idle.getBoundingClientRect().top).toBe(top);
-		await userEvent.hover(lead);
-		await waitFor(() => expect(bubble).toBeVisible());
-		await expect(lead).toHaveAccessibleDescription(progress);
-		await userEvent.unhover(lead);
-		await userEvent.tab();
-		await userEvent.tab({ shift: true });
-		await waitFor(() => expect(bubble).toBeVisible());
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		const history = canvas.getByRole('button', { name: /History/ });
+		const link = canvas.getByRole('link', { name: 'View Ada activity' });
+		await expect(link).toHaveAccessibleDescription(/Lead .* gpt-6.3-astra/);
+		await expect(avatarMoves(link)).toBe(false);
+		await userEvent.click(history);
+		await expect(link).not.toBeInTheDocument();
+		await userEvent.click(history);
+		await expect(canvas.getByRole('link', { name: 'View Ada activity' })).toBeVisible();
 	}}
->
-	<div class="mt-24 w-88 max-w-full sheet-quiet">
-		<TeamRoster
-			id="Ada"
-			members={[
-				{
-					...members[0],
-					name: 'Coordinator',
-					description: 'Plans tasks and delegates work',
-					turnStartedAt: new Date(Date.now() - 25000).toISOString(),
-					activity: {
-						note: progress,
-						count: 1,
-						tool: { icon: 'icon-[lucide--terminal]', label: 'Run command', failed: false }
-					}
-				},
-				{ ...members[2], name: 'Developer', description: 'Implementation' },
-				{
-					...members[1],
-					name: 'Reviewer',
-					description: 'Code review',
-					asking: true,
-					turnStartedAt: at
-				}
-			]}
-			inspect={fn()}
-		/>
-	</div>
-</Story>
+/>
 
 <Story
 	name="Rooms in progress"
 	play={async ({ canvas }) => {
 		run.mockClear();
-		const toggle = canvas.queryByRole('button', { name: 'Team & work' });
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
 		if (toggle) await userEvent.click(toggle);
 		const card = within(canvas.getByRole('group', { name: 'Optional private room names' }));
 		await expect(card.getByRole('button', { name: /Optional private room names/ })).toHaveAttribute(
@@ -994,11 +940,11 @@
 		await expect(within(row).getAllByRole('link')).toEqual([reviewer]);
 		await expect(reviewer).toHaveAccessibleDescription(/Reviewer .* · Working/);
 		await expect(avatarMoves(reviewer)).toBe(motionAllowed());
-		const toggle = canvas.queryByRole('button', { name: 'Team & work' });
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
 		if (toggle) await userEvent.click(toggle);
 		const tile = canvas.getByRole('link', { name: 'View Reviewer activity' });
-		await expect(within(tile).getByRole('img', { name: 'Reviewer is working' })).toBeVisible();
-		await expect(within(tile).getByText('Background')).toBeVisible();
+		await expect(canvas.getByRole('img', { name: 'Reviewer is working' })).toBeVisible();
+		await expect(canvas.getByText('Background')).toBeVisible();
 		await expect(avatarMoves(tile)).toBe(motionAllowed());
 		await userEvent.hover(tile);
 		await waitFor(() => expect(canvas.getByText('1 background task')).toBeVisible());
@@ -1017,7 +963,8 @@
 				...['Pip', 'Atlas', 'Mira', 'Ada', 'Linus', 'Grace'].map((name, i) => ({
 					...members[2],
 					id: name + '-team',
-					worktreeId: name + '-team',
+					worktreeId: 'Ada',
+					lastTurn: 'completed' as const,
 					name,
 					model: ['Sonnet', 'gpt-6.3-astra', 'Opus'][i % 3],
 					agent: i % 3 === 1 ? ('codex' as const) : ('claude' as const),
@@ -1045,22 +992,26 @@
 		await expect(row.firstElementChild!.getBoundingClientRect().top).toBe(
 			row.lastElementChild!.getBoundingClientRect().top
 		);
-		const toggle = canvas.queryByRole('button', { name: 'Team & work' });
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
 		if (toggle) await userEvent.click(toggle);
-		const team = within(canvas.getByRole('complementary', { name: 'Team' }));
-		const panel = team.getByRole('tabpanel');
-		const agents = team.getAllByRole('link');
-		await expect(agents).toHaveLength(9);
-		await expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
-		await expect(agents[0].getBoundingClientRect().top).toBe(agents[1].getBoundingClientRect().top);
-		await expect(agents[8].getBoundingClientRect().top).toBeGreaterThan(
-			agents[0].getBoundingClientRect().top
-		);
-		const tip = team.getByText(/I’ll check how private rooms/).closest('[role=tooltip]')!;
+		const work = within(canvas.getByRole('tabpanel', { name: 'Work' }));
+		const card = work.getByRole('group', { name: 'Review private room invitations' });
+		await expect(within(card).getAllByRole('link')).toHaveLength(7);
+		await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
+		await expect(within(card).getByText('Mira · Question')).toBeVisible();
+		const ask = within(card).getByRole('link', { name: 'View Mira activity' });
+		await expect(ask).toHaveAccessibleDescription(/Waiting for an answer/);
+		await expect(avatarMoves(ask)).toBe(false);
+		const lead = within(card).getByRole('link', { name: 'View Coordinator activity' });
+		await userEvent.hover(lead);
+		const tip = within(card)
+			.getByText(/I’ll check how private rooms/)
+			.closest('[role=tooltip]')!;
 		await waitFor(() => expect(tip).toBeVisible());
 		await expect(tip.getBoundingClientRect().left).toBeGreaterThanOrEqual(
-			panel.getBoundingClientRect().left
+			card.getBoundingClientRect().left
 		);
+		await userEvent.unhover(lead);
 	}}
 />
 
@@ -1469,8 +1420,7 @@
 		await expect(editor).toHaveFocus();
 		await expect(offer()).toBeNull();
 		const control =
-			canvas.queryByRole('button', { name: 'Team & work' }) ??
-			canvas.getByRole('link', { name: 'View Linus activity' });
+			canvas.queryByRole('button', { name: 'Work' }) ?? canvas.getByRole('tab', { name: 'Work' });
 		control.focus();
 		team[0].status = 'idle';
 		await tick();
@@ -1635,7 +1585,7 @@
 	}}
 	play={async ({ canvas }) => {
 		const user = userEvent.setup();
-		const toggle = canvas.queryByRole('button', { name: 'Team & work' });
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
 		if (toggle) await user.click(toggle);
 		await expect(canvas.getByText('.context/wt-rules')).toBeVisible();
 		const card = within(canvas.getByRole('group', { name: 'Scoped role assignments' }));
@@ -1653,17 +1603,22 @@
 	asChild
 	play={async ({ canvas }) => {
 		const user = userEvent.setup();
-		const show = canvas.queryByRole('button', { name: 'Team & work' });
+		const show = canvas.queryByRole('button', { name: 'Work' });
 		if (show) await user.click(show);
-		const inspect = (name: string) =>
-			canvas.getByRole('link', { name: 'View ' + name + ' activity' });
+		const inspect = (title: string, name: string) =>
+			within(canvas.getByRole('group', { name: title })).getByRole('link', {
+				name: 'View ' + name + ' activity'
+			});
 		const open = () => canvas.getByRole('link', { name: 'Open full workspace' });
-		for (const title of ['Optional private room names', 'Scoped role assignments']) {
-			const work = within(canvas.getByRole('group', { name: title }));
-			await expect(work.getByRole('img', { name: 'Developer' })).toBeVisible();
-			await expect(work.getByRole('img', { name: 'Reviewer' })).toBeVisible();
-		}
-		await user.click(inspect('Developer'));
+		const first = 'Optional private room names';
+		const second = 'Scoped role assignments';
+		await expect(inspect(second, 'Developer')).toHaveAttribute(
+			'href',
+			'/workspaces/permissions?activity=1'
+		);
+		await expect(avatarMoves(inspect(first, 'Reviewer'))).toBe(false);
+		await expect(avatarMoves(inspect(second, 'Reviewer'))).toBe(motionAllowed());
+		await user.click(inspect(first, 'Developer'));
 		await expect(open()).toHaveAttribute('href', '/workspaces/Linus?activity=1');
 		await user.click(canvas.getByRole('button', { name: /Agent worktree: #4050/ }));
 		await user.click(await canvas.findByRole('option', { name: /#4042/ }));
@@ -1672,7 +1627,7 @@
 			expect(canvas.getByText('The room permissions tests are running.')).toBeVisible()
 		);
 		if (show) await user.click(show);
-		await user.click(inspect('Reviewer'));
+		await user.click(inspect(second, 'Reviewer'));
 		await expect(open()).toHaveAttribute(
 			'href',
 			'/workspaces/permissions?activity=1&agent=permissions-review'
@@ -1693,7 +1648,7 @@
 		const main = within(canvas.getByRole('region', { name: 'Team chat' }));
 		await expect(main.getByRole('tab', { name: 'Team Chat', selected: true })).toBeVisible();
 		await expect(main.getByRole('tabpanel', { name: 'Team Chat' })).toBeVisible();
-		const toggle = canvas.queryByRole('button', { name: 'Team & work' });
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
 		const member = (name: string) =>
 			canvas.getByRole('link', { name: 'View ' + name + ' activity' });
 		const editor = main.getByRole('combobox', { name: 'Message' });
@@ -1793,15 +1748,12 @@
 	}}
 	play={async ({ canvas }) => {
 		const user = userEvent.setup();
-		const toggle = canvas.queryByRole('button', { name: 'Team & work' });
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
 		if (toggle) await user.click(toggle);
 		const combined = within(canvas.getByRole('group', { name: 'Optional private room names' }));
-		const localAvatar = within(canvas.getByRole('group', { name: 'Room permissions' })).getByRole(
-			'img',
-			{ name: 'Grace' }
-		);
+		const localChanges = canvas.getByRole('button', { name: /Room permissions/ });
 		const recipient = (name: string) => canvas.getByRole('button', { name: '@' + name });
-		await expect(combined.getByRole('img', { name: 'Kim' })).toHaveTextContent('+1');
+		await expect(combined.getByRole('link', { name: 'View Kim activity' })).toBeVisible();
 		await expect(combined.getAllByText('2 files')).toHaveLength(1);
 		await expect(combined.getByRole('button', { name: /Branch rooms/ })).not.toHaveTextContent(
 			'+3'
@@ -1817,7 +1769,7 @@
 			const editor = canvas.getByRole('combobox', { name: 'Message' });
 			const submit = canvas.getByRole('button', { name: 'Send' });
 			await user.type(editor, 'Plan the next step');
-			await user.click(localAvatar);
+			await user.click(localChanges);
 			await expect(recipient('Ada')).toBeVisible();
 			await expect(canvas.queryByTitle('Remove from message')).toBeNull();
 			await user.click(submit);
@@ -1857,21 +1809,12 @@
 	play={async ({ canvas, canvasElement }) => {
 		const user = userEvent.setup();
 		const recipient = (name: string) => canvas.getByRole('button', { name: '@' + name });
-		const toggle = canvas.queryByRole('button', { name: 'Team & work' });
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
 		if (toggle) {
 			await expect(canvas.queryByRole('separator')).toBeNull();
 			await user.click(toggle);
 		} else {
-			const [divider, height] = canvas.getAllByRole('separator');
-			await expect(height).toHaveAttribute('aria-orientation', 'horizontal');
-			const work = canvas.getByRole('region', { name: 'Work' });
-			const beforeHeight = work.clientHeight;
-			height.focus();
-			await user.keyboard(
-				Number(height.getAttribute('aria-valuenow')) < 60 ? '{ArrowDown}' : '{ArrowUp}'
-			);
-			await expect(work.clientHeight).not.toBe(beforeHeight);
-			await user.keyboard(work.clientHeight < beforeHeight ? '{ArrowDown}' : '{ArrowUp}');
+			const divider = canvas.getByRole('separator');
 			const pane = canvas.getByRole('region', { name: 'Team chat' });
 			const before = pane.clientWidth;
 			const widen = Number(divider.getAttribute('aria-valuenow')) < 60;
@@ -1887,12 +1830,8 @@
 			await user.click(canvas.getByRole('tab', { name: 'Work' }));
 			await expect(pane.clientWidth).toBe(before);
 		}
-		await expect(canvas.getByRole('link', { name: 'View Ada activity' })).toHaveTextContent(
-			'Update the room picker'
-		);
-		await expect(canvas.getByRole('link', { name: 'View Linus activity' })).toHaveTextContent(
-			'rooms.ts'
-		);
+		await expect(canvas.getByTitle(/Update the room picker/)).toBeVisible();
+		await expect(canvas.getByText('rooms.ts')).toBeVisible();
 		await expect(canvas.getByRole('link', { name: 'View Linus activity' })).toHaveAttribute(
 			'href',
 			'/workspaces/Linus?activity=1'
@@ -1903,21 +1842,24 @@
 		await expect(localCard.getByText('feat/room-permissions')).toBeVisible();
 		await expect(localCard.queryByRole('img', { name: 'Pull request' })).toBeNull();
 		const combined = within(canvas.getByRole('group', { name: 'Optional private room names' }));
-		await expect(combined.getByText('rooms')).toBeVisible();
-		await expect(combined.getByRole('img', { name: 'Pip' })).toBeVisible();
-		await expect(combined.getByRole('img', { name: 'Linus' })).toBeVisible();
-		await expect(avatarMoves(combined.getByRole('img', { name: 'Linus' }))).toBe(motionAllowed());
-		await expect(avatarMoves(combined.getByRole('img', { name: 'Pip' }))).toBe(false);
+		await expect(combined.getByRole('button', { name: /Branch rooms/ })).toBeVisible();
+		await expect(combined.getByRole('link', { name: 'View Pip activity' })).toBeVisible();
+		await expect(combined.getByRole('link', { name: 'View Linus activity' })).toBeVisible();
+		await expect(avatarMoves(combined.getByRole('link', { name: 'View Linus activity' }))).toBe(
+			motionAllowed()
+		);
+		await expect(avatarMoves(combined.getByRole('link', { name: 'View Pip activity' }))).toBe(
+			false
+		);
 		const branch = combined.getByRole('button', { name: /Branch rooms/ });
 		await expect(branch).toHaveTextContent('4 files');
 		await expect(branch).toHaveTextContent('+54 −18');
 		await expect(combined.getAllByRole('button')).toHaveLength(4);
 		const remote = within(canvas.getByRole('group', { name: 'Scoped role assignments' }));
-		await expect(avatarMoves(remote.getByRole('img', { name: 'Ada' }))).toBe(false);
+		await expect(avatarMoves(remote.getByRole('link', { name: 'View Ada activity' }))).toBe(false);
 		await expect(remote.queryByRole('img', { name: 'Branch' })).toBeNull();
 		await expect(remote.getAllByRole('button')).toHaveLength(1);
-		const localAvatar = within(local).getByRole('img', { name: 'Grace' });
-		await expect(localAvatar).toHaveAttribute('title', 'Grace');
+		await expect(localCard.getByRole('link', { name: 'View Grace activity' })).toBeVisible();
 		await expect(local).not.toHaveTextContent('Grace');
 		await expect(local).toHaveTextContent('3 files');
 		const showCombined = async () => {
@@ -1933,10 +1875,12 @@
 		const reviewChanges = async () => {
 			await expect(canvas.getByRole('region', { name: 'Pull request' })).toBeVisible();
 			await user.click(canvas.getByRole('button', { name: 'Review changes' }));
-			await expect(canvas.getByRole('tab', { name: 'Team', selected: true })).toBeVisible();
+			await waitFor(() =>
+				expect(canvas.getByRole('tab', { name: 'Changes', selected: true })).toBeVisible()
+			);
 		};
 
-		await user.click(localAvatar);
+		await user.click(local);
 		await expect(canvas.getByRole('region', { name: 'Changes' })).toBeVisible();
 		await showCombined();
 		const shadow = () => canvasElement.querySelector('diffs-container')?.shadowRoot;
@@ -2083,12 +2027,7 @@
 		const scoped = canvas.getByRole('button', { name: /Scoped role/ });
 		await expect(scoped).toHaveTextContent('6 files');
 		await expect(scoped).toHaveTextContent('+128 −34');
-		const avatar = within(pull).getByRole('img', { name: 'Linus' });
-		await expect(avatar).toHaveAttribute('title', 'Linus');
-		await expect(
-			within(canvas.getByRole('button', { name: /Scoped role/ })).getByRole('img', { name: 'Ada' })
-		).toBeVisible();
-		await user.click(avatar);
+		await user.click(pull);
 		await reviewChanges();
 		await changeScope('Unpushed');
 		await expect(canvas.getByRole('heading', { name: 'Unpushed commits' })).toBeVisible();

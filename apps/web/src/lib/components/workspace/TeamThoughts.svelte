@@ -3,20 +3,18 @@
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { fade } from 'svelte/transition';
 	import Tooltip from '#lib/ui/Tooltip.svelte';
-	import { isWorking, type Member } from './team-work.ts';
+	import { isWorking, sessionId, type Member } from './team-work.ts';
 
 	let {
 		members,
-		keyOf = (m) => m.id,
 		within,
-		foldable,
+		live = true,
 		children,
 		details
 	}: {
 		members: Member[];
-		keyOf?: (member: Member) => string;
 		within: string;
-		foldable?: boolean;
+		live?: boolean;
 		children: Snippet<[Member, ReturnType<typeof trigger>]>;
 		details?: Snippet<[Member]>;
 	} = $props();
@@ -33,16 +31,18 @@
 	// teammate has no bubble to show in place of the latest update.
 	function readable(key: string | undefined) {
 		if (!key) return;
-		const member = members.find((m) => keyOf(m) === key);
+		const member = members.find((m) => sessionId(m) === key);
 		if (member && (details || (isWorking(member) && member.activity?.note))) return key;
 	}
 	const showing = $derived(readable(hovered) ?? readable(focused) ?? latest);
 	$effect(() => {
+		// Only the composer announces new notes. Cards show them on hover or focus.
+		if (details) return;
 		const next: Record<string, string> = {};
 		for (const m of members) {
 			const note = isWorking(m) && m.activity?.note;
 			if (!note) continue;
-			const key = keyOf(m);
+			const key = sessionId(m);
 			next[key] = note;
 			if (notes[key] === note) continue;
 			latest = key;
@@ -70,14 +70,14 @@
 	}
 </script>
 
-{#each members as m, index (keyOf(m))}
-	{@const key = keyOf(m)}
-	{@const working = isWorking(m)}
+{#each members as m (sessionId(m))}
+	{@const key = sessionId(m)}
+	{@const working = live && isWorking(m)}
 	{@const note = working && m.activity?.note}
 	{@const tipId = prefix + '-note-' + key}
 	{@const reading = hovered === key || focused === key}
 	{@const open = showing === key && (reading || !!note)}
-	<div class={details ? ['min-w-0 rounded-control', working && 'bg-bg'] : 'flex h-10 w-11 min-w-9'}>
+	<div class={details ? 'shrink-0' : 'flex h-10 w-11 min-w-9'}>
 		{@render children(m, trigger(key, tipId, !!note || !!details))}
 		{#if note || details}
 			<span
@@ -88,12 +88,7 @@
 			>
 				{#if note}
 					<svg
-						class={[
-							'fixed h-4 w-6 fill-surface drop-shadow-sm',
-							details && 'translate-x-3 translate-y-4',
-							details && index === 0 && foldable && 'ml-6',
-							!open && 'opacity-0'
-						]}
+						class={['fixed h-4 w-6 fill-surface drop-shadow-sm', !open && 'opacity-0']}
 						style:position-anchor="--{tipId}"
 						style:position-area="top"
 						style:position-visibility="anchors-visible"
@@ -109,7 +104,7 @@
 						id: tipId,
 						open,
 						within,
-						class: !details ? 'mx-2 my-4' : foldable ? 'my-1 mr-2 ml-24' : 'my-1 mr-2 ml-16'
+						class: note ? 'mx-2 my-4' : 'mx-2 my-1'
 					}}
 				>
 					{#snippet tip()}

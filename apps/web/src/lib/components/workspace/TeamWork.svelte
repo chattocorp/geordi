@@ -1,10 +1,9 @@
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
-	import TeamAvatar from './TeamAvatar.svelte';
+	import WorkAgents from './WorkAgents.svelte';
 	import TeamPullRibbon from './TeamPullRibbon.svelte';
 	import type { watchPullActions as watchActions } from './review.svelte.ts';
 	import {
-		isWorking,
 		repeatsTotals,
 		pendingScopes,
 		type TeamItem,
@@ -23,6 +22,9 @@
 		current?: Pull['stats'] | null;
 	};
 	let {
+		lead,
+		current,
+		inspect,
 		repoId,
 		loadStats,
 		watchPullActions,
@@ -32,6 +34,9 @@
 		details,
 		work
 	}: {
+		lead: string;
+		current?: string;
+		inspect: (event: MouseEvent, key: string) => void;
 		repoId: string;
 		loadStats: LoadStats;
 		watchPullActions?: typeof watchActions;
@@ -41,8 +46,11 @@
 		details: Snippet;
 		work: Work;
 	} = $props();
-	let folded = $state(true);
-	const { active, history, unmanaged } = $derived(work);
+	const { active, history, unmanaged, ongoing, finished } = $derived(work);
+	const hasActive = $derived(!!(active.length || unmanaged.length || ongoing.length));
+	const historyCount = $derived(history.length + finished.length);
+	let folded = $state<boolean>();
+	const collapsed = $derived(folded ?? (hasActive || history.length > 0));
 	const inHistory = $derived(
 		history.some(({ item }) => 'number' in item && item.number === expanded)
 	);
@@ -51,7 +59,7 @@
 	});
 	function toggleHistory() {
 		if (inHistory) openWork();
-		folded = !folded;
+		folded = !collapsed;
 	}
 
 	// Links from chat and the Changes toolbar can open a card outside the viewport.
@@ -148,14 +156,18 @@
 	</span>
 {/snippet}
 
+{#snippet branchName(name: string)}
+	<span class="inline-flex min-w-0 flex-1 items-center gap-0.5" title={name}>
+		<StatusIcon tone="neutral" label="Branch">
+			<span class="icon-[lucide--git-branch] size-4"></span>
+		</StatusIcon>
+		<span class="truncate code-dense">{name}</span>
+	</span>
+{/snippet}
+
 {#snippet branch(tree: Tree, stats?: Pull['stats'])}
 	<span class="-ml-1 flex min-w-0 flex-1 items-center gap-x-2 text-xs">
-		<span class="inline-flex min-w-0 flex-1 items-center gap-0.5" title={tree.branch}>
-			<StatusIcon tone="neutral" label="Branch">
-				<span class="icon-[lucide--git-branch] size-4"></span>
-			</StatusIcon>
-			<span class="truncate code-dense">{tree.branch}</span>
-		</span>
+		{@render branchName(tree.branch)}
 
 		{#if !repeatsTotals(tree, stats)}{@render counts(tree.files, tree.added, tree.removed)}{/if}
 	</span>
@@ -214,6 +226,22 @@
 	</div>
 {/snippet}
 
+{#snippet activityCard(entry: Work['ongoing'][number])}
+	<div role="group" aria-label={entry.title} class="rounded-card bg-bg p-1">
+		<div class="space-y-1 px-2 py-1">
+			<div class="line-clamp-2 font-semibold wrap-anywhere text-ink" title={entry.title}>
+				{entry.title}
+			</div>
+			{#if entry.branch}
+				<div class="-ml-1 flex min-w-0 items-center text-xs text-muted">
+					{@render branchName(entry.branch)}
+				</div>
+			{/if}
+		</div>
+		<WorkAgents {lead} {current} {inspect} agents={entry.agents} live />
+	</div>
+{/snippet}
+
 {#snippet card(entry: WorkGroup, live: boolean, ribbon?: Snippet)}
 	{@const { item, trees, agents } = entry}
 	{@const stats = 'number' in item ? statsOf(item) : undefined}
@@ -235,29 +263,6 @@
 				>
 					{item.title}
 				</span>
-				{#if agents.length}
-					<span class="flex shrink-0 items-center gap-0.5">
-						{#each agents.slice(0, 3) as agent (agent.id)}
-							<span role="img" aria-label={agent.name} title={agent.name}>
-								<TeamAvatar
-									name={agent.name}
-									working={live &&
-										isWorking(agent) &&
-										trees.some((tree) => tree.id === agent.worktreeId)}
-								/>
-							</span>
-						{/each}
-						{#if agents.length > 3}
-							{@const more = agents
-								.slice(3)
-								.map((m) => m.name)
-								.join(', ')}
-							<span role="img" aria-label={more}>
-								<Badge title={more}>+{agents.length - 3}</Badge>
-							</span>
-						{/if}
-					</span>
-				{/if}
 				{#if 'number' in item}
 					<span
 						class={[
@@ -299,6 +304,15 @@
 				{@render checkout(tree)}
 			{/each}
 		</div>
+		{#if agents.length}
+			<WorkAgents
+				{lead}
+				{current}
+				{inspect}
+				{agents}
+				live={live && (trees.length > 0 || ('number' in item && !!item.worktreeId))}
+			/>
+		{/if}
 		{#if ribbon}
 			<div class="p-1">{@render ribbon()}</div>
 		{/if}
@@ -310,10 +324,11 @@
 	</div>
 {/snippet}
 
-{#if active.length || unmanaged.length || history.length}
+{#if hasActive || historyCount}
 	<div class="scroller">
-		{#if active.length || unmanaged.length}
+		{#if hasActive}
 			<div class="space-y-2">
+				{#each ongoing as entry (entry.key)}{@render activityCard(entry)}{/each}
 				{#each active as entry (entry.key)}
 					{@const { item, trees } = entry}
 					<!-- A past author can receive feedback. Only a unique current checkout can act. -->
@@ -330,15 +345,21 @@
 				{/each}
 			</div>
 		{/if}
-		{#if history.length}
+		{#if historyCount}
 			<div class="mt-2 item flex py-1">
-				<RowLabel title="History" fold={{ folded, count: history.length, toggle: toggleHistory }} />
+				<RowLabel
+					title="History"
+					fold={{ folded: collapsed, count: historyCount, toggle: toggleHistory }}
+				/>
 			</div>
-			{#if !folded}
+			{#if !collapsed}
 				<div class="space-y-2">
+					{#each finished as entry (entry.key)}{@render activityCard(entry)}{/each}
 					{#each history as p (p.key)}{@render card(p, false)}{/each}
 				</div>
 			{/if}
 		{/if}
 	</div>
+{:else}
+	<div class="empty">No work yet</div>
 {/if}

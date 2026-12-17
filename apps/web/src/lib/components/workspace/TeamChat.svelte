@@ -46,7 +46,6 @@
 	import TeamAvatar from './TeamAvatar.svelte';
 	import TeamMessages from './TeamMessages.svelte';
 	import TeamThoughts from './TeamThoughts.svelte';
-	import TeamRoster from './TeamRoster.svelte';
 	import type { WorktreeChanges } from '#lib/server/views.ts';
 	let {
 		id,
@@ -97,7 +96,7 @@
 	let composer: TeamComposer;
 	function focusComposer() {
 		if (currentTab === 'agent') selectedTab = 'chat';
-		showTeam = false;
+		showWork = false;
 		void tick().then(() => composer?.focus());
 	}
 	const draft: TeamDraft = createTeamDraft(
@@ -112,7 +111,7 @@
 	function trackEnd() {
 		atEnd = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
 	}
-	let showTeam = $state(false);
+	let showWork = $state(false);
 	let opened = $state<TeamItem | undefined>(draft.initial.item);
 	let scope = $state<DiffScope | undefined>(draft.initial.scope);
 	const prefix = $props.id();
@@ -173,7 +172,6 @@
 	// A local comparison kept in an inactive tab must not address the next message.
 	const reviewing = $derived(!!(expanded || showingChanges || diff));
 	const work = $derived(groupWork(chat, expanded));
-	const hasWork = $derived(!!item || work.entries.length > 0 || work.unmanaged.length > 0);
 	const revision = $derived(item && 'number' in item ? (item.revision ?? '') : '');
 	// Opening a PR only shows its details. Fetch patches once the person asks for files.
 	const review = $derived(
@@ -194,11 +192,10 @@
 	function revisit(ref: TeamReference, target: TeamItem) {
 		openWork(target, 'pull' in ref ? undefined : ref.scope);
 		if (ref.path) openDiff(ref.path);
-		else showTeam = true;
+		else showWork = true;
 	}
 	function openWork(next?: TeamItem, nextScope?: DiffScope) {
 		closeTab('diff');
-		if (next && splits.current.fold === 'work') toggleFold('work');
 		changes = !!next && 'id' in next;
 		opened = next;
 		scope = nextScope;
@@ -206,15 +203,13 @@
 	}
 	export function revealWork(target: string) {
 		openWork(chat.pulls.find((pull) => pull.number === target));
-		if (splits.current.fold === 'work') toggleFold('work');
-		showTeam = true;
+		showWork = true;
 	}
 	function openDiff(path?: string) {
-		if (splits.current.fold === 'work') toggleFold('work');
 		changes = true;
 		diff = { path };
 		selectedTab = 'diff';
-		showTeam = false;
+		showWork = false;
 	}
 	function showComment(comment: Feedback) {
 		commentToShow.id = comment.id;
@@ -229,17 +224,8 @@
 	const mainTitle = $derived(
 		currentTab === 'agent' ? inspected?.name : currentTab === 'diff' ? 'Diff' : 'Team Chat'
 	);
-	const sideTitle = $derived(showingChanges ? 'Changes' : 'Team & work');
-	type Sheet = 'work' | 'team';
-	const splits = persisted<{
-		team?: number;
-		workHeight?: number;
-		fold?: Sheet | null;
-	}>('geordi:team-splits', {});
-	const folded = $derived(hasWork ? splits.current.fold : null);
-	function toggleFold(sheet: Sheet) {
-		splits.current = { ...splits.current, fold: splits.current.fold === sheet ? null : sheet };
-	}
+	const sideTitle = $derived(showingChanges ? 'Changes' : 'Work');
+	const splits = persisted<{ team?: number }>('geordi:team-splits', {});
 	// Keep the initial sidebar at 352px plus its half of the gap until resized.
 	const share = $derived(splits.current.team ?? (width ? 1 - 356 / width : 0.7));
 	function openAgent(key: string) {
@@ -248,20 +234,12 @@
 		if (key === inspectedId) revealConversation?.();
 		inspectedId = key;
 		selectedTab = 'agent';
-		showTeam = false;
+		showWork = false;
 		return true;
 	}
 	function inspect(event: MouseEvent, key: string) {
 		if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
 		if (openAgent(key)) event.preventDefault();
-	}
-	function sessionHere(agent: Member) {
-		const worktree = item && ('id' in item ? item.id : item.worktreeId);
-		return sessionsOf(agent).find((s) => !s.archived && s.worktreeId === worktree) ?? agent;
-	}
-	function inspectMember(event: MouseEvent, key: string) {
-		const agent = member(key);
-		if (agent) inspect(event, sessionId(sessionHere(agent)));
 	}
 	const waiting = $derived(
 		chat.questions?.find(({ request }) => request.open && request.blocking !== false)
@@ -269,7 +247,7 @@
 	let questionTarget = $state<ComponentProps<typeof TeamMessages>['questionTarget']>();
 	export function revealQuestion() {
 		selectedTab = 'chat';
-		showTeam = false;
+		showWork = false;
 		if (!waiting) return;
 		// A tab change or a live update can still be waiting to scroll to the end.
 		atEnd = false;
@@ -291,7 +269,7 @@
 		void share;
 		void currentTab;
 		void opened;
-		void showTeam;
+		void showWork;
 		const last = chat.posts.at(-1);
 		const handoff = chat.handoffs?.at(-1);
 		const question = chat.questions?.at(-1);
@@ -311,8 +289,8 @@
 			<WorkspaceHeading {title} {prompt} />
 			<p class="truncate text-xs text-muted" title={repoName}>{repoName} · Team Chat</p>
 		</div>
-		<button class="quiet-action max-w-1/2 lg:hidden" onclick={() => (showTeam = !showTeam)}>
-			<span class="truncate">{showTeam ? mainTitle : sideTitle}</span>
+		<button class="quiet-action max-w-1/2 lg:hidden" onclick={() => (showWork = !showWork)}>
+			<span class="truncate">{showWork ? mainTitle : sideTitle}</span>
 		</button>
 	</TitleBar>
 	{#if archiveProblems[id]}
@@ -327,7 +305,7 @@
 			bare
 			min={wide.current ? [320, 260] : [0, 0]}
 			minRatio={0.5}
-			fold={wide.current ? null : showTeam ? 'a' : 'b'}
+			fold={wide.current ? null : showWork ? 'a' : 'b'}
 			bind:ratio={() => share, (team) => (splits.current = { ...splits.current, team })}
 		>
 			{#snippet a()}
@@ -335,7 +313,7 @@
 					aria-label="Team chat"
 					class={[
 						'min-h-0 min-w-0 flex-1 flex-col sheet lg:mr-1',
-						showTeam ? 'hidden lg:flex' : 'flex'
+						showWork ? 'hidden lg:flex' : 'flex'
 					]}
 				>
 					<PaneTabs
@@ -495,7 +473,7 @@
 								style:anchor-name="--{prefix}-row"
 								class="scrollbar-none flex justify-center-safe overflow-x-auto px-2 pt-2 pb-1.5"
 							>
-								<TeamThoughts members={activeSessions} keyOf={sessionId} within="{prefix}-row">
+								<TeamThoughts members={activeSessions} within="{prefix}-row">
 									{#snippet children(session, trigger)}
 										{@const working = isWorking(session)}
 										{@const label = session.name + ' · ' + sessionLabel(session)}
@@ -537,7 +515,7 @@
 			{/snippet}
 			{#snippet b()}
 				<div
-					class={['min-h-0 min-w-0 flex-1 flex-col lg:ml-1', showTeam ? 'flex' : 'hidden lg:flex']}
+					class={['min-h-0 min-w-0 flex-1 flex-col lg:ml-1', showWork ? 'flex' : 'hidden lg:flex']}
 				>
 					{#snippet review()}
 						{#if item}
@@ -559,85 +537,50 @@
 							/>
 						{/if}
 					{/snippet}
-					<Split
-						dir="column"
-						bare
-						min={[160, 112]}
-						fold={!hasWork || folded === 'work' ? 'a' : folded === 'team' ? 'b' : null}
-						bind:ratio={
-							() => splits.current.workHeight ?? 0.6,
-							(workHeight) => (splits.current = { ...splits.current, workHeight })
-						}
+					<section
+						inert={pending}
+						aria-label={showingChanges ? 'Review' : 'Work'}
+						class="flex min-h-0 flex-1 flex-col sheet-quiet"
 					>
-						{#snippet a()}
-							{#if hasWork}
-								<section
-									inert={pending}
-									aria-label={showingChanges ? 'Review' : 'Work'}
-									class="mb-1 flex min-h-0 flex-1 flex-col sheet-quiet"
-								>
-									<PaneTabs
-										prefix="{prefix}-work"
-										tabs={item ? ['work', 'changes'] : ['work']}
-										current={showingChanges ? 'changes' : 'work'}
-										fold={{ folded: folded === 'work', toggle: () => toggleFold('work') }}
-										onselect={(tab) => (changes = tab === 'changes')}
-									>
-										{#snippet tab(key)}{key === 'work' ? 'Work' : 'Changes'}{/snippet}
-									</PaneTabs>
-									<div
-										role="tabpanel"
-										id="{prefix}-work-panel-0"
-										aria-labelledby="{prefix}-work-tab-0"
-										class={[
-											'min-h-0 flex-1 flex-col px-2 pb-2',
-											showingChanges || folded === 'work' ? 'hidden' : 'flex'
-										]}
-									>
-										<TeamWork
-											{repoId}
-											{loadStats}
-											{watchPullActions}
-											visible={!showingChanges && folded !== 'work' && (wide.current || showTeam)}
-											{openWork}
-											{work}
-											expanded={expanded?.number}
-											details={review}
-										/>
-									</div>
-									{#if item}
-										<div
-											role="tabpanel"
-											id="{prefix}-work-panel-1"
-											aria-labelledby="{prefix}-work-tab-1"
-											class={[
-												'min-h-0 flex-1 flex-col',
-												!showingChanges || folded === 'work' ? 'hidden' : 'flex'
-											]}
-										>
-											{#if showingChanges}{@render review()}{/if}
-										</div>
-									{/if}
-								</section>
-							{/if}
-						{/snippet}
-						{#snippet b()}
-							<aside
-								aria-label="Team"
-								class={['flex min-h-0 flex-1 flex-col sheet-quiet', hasWork && 'mt-1']}
+						<PaneTabs
+							prefix="{prefix}-work"
+							tabs={item ? ['work', 'changes'] : ['work']}
+							current={showingChanges ? 'changes' : 'work'}
+							onselect={(tab) => (changes = tab === 'changes')}
+						>
+							{#snippet tab(key)}{key === 'work' ? 'Work' : 'Changes'}{/snippet}
+						</PaneTabs>
+						<div
+							role="tabpanel"
+							id="{prefix}-work-panel-0"
+							aria-labelledby="{prefix}-work-tab-0"
+							class={['min-h-0 flex-1 flex-col px-2 pb-2', showingChanges ? 'hidden' : 'flex']}
+						>
+							<TeamWork
+								{inspect}
+								lead={id}
+								current={currentTab === 'agent' ? inspectedId : undefined}
+								{repoId}
+								{loadStats}
+								{watchPullActions}
+								visible={!showingChanges && (wide.current || showWork)}
+								{openWork}
+								{work}
+								expanded={expanded?.number}
+								details={review}
+							/>
+						</div>
+						{#if item}
+							<div
+								role="tabpanel"
+								id="{prefix}-work-panel-1"
+								aria-labelledby="{prefix}-work-tab-1"
+								class={['min-h-0 flex-1 flex-col', !showingChanges ? 'hidden' : 'flex']}
 							>
-								<TeamRoster
-									fold={hasWork
-										? { folded: folded === 'team', toggle: () => toggleFold('team') }
-										: undefined}
-									{id}
-									members={chat.members}
-									current={currentTab === 'agent' ? inspected?.id : undefined}
-									inspect={inspectMember}
-								/>
-							</aside>
-						{/snippet}
-					</Split>
+								{#if showingChanges}{@render review()}{/if}
+							</div>
+						{/if}
+					</section>
 				</div>
 			{/snippet}
 		</Split>

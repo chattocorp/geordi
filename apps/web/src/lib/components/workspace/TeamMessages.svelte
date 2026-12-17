@@ -3,8 +3,9 @@
 	import Badge from '@geordi/ui/Badge.svelte';
 	import Disclosure from '@geordi/ui/Disclosure.svelte';
 	import TeamAvatar from './TeamAvatar.svelte';
-	import type { TeamPost, TeamReference } from '#lib/server/workspace-projection.ts';
+	import type { TeamReference } from '#lib/server/workspace-projection.ts';
 	import {
+		handoffPreview,
 		isWorking,
 		resolveReference,
 		sessionId,
@@ -51,13 +52,6 @@
 		post?: Entry
 	): post is Post & { author: string; mentions: [string, ...string[]] } {
 		return !!post?.author && 'mentions' in post && post.mentions.length > 0;
-	}
-
-	// Older agents can send a full brief without a summary. Keep its opening line.
-	function preview(post: TeamPost) {
-		if (post.summary) return post.summary;
-		const text = post.text.trim().slice(0, 180);
-		return (text.replace(/^(@[^\s,:]+[,:]?\s+)+/, '') || text).split('\n', 1)[0];
 	}
 
 	function continues(post: Entry, previous?: Entry) {
@@ -163,7 +157,9 @@
 								<span class="sr-only">to</span>
 								<span class="truncate" title={recipients.join(', ')}>{recipients.join(', ')}</span>
 							</span>
-							<span class="min-w-0 flex-1 truncate" title={post.summary}>{preview(post)}</span>
+							<span class="min-w-0 flex-1 truncate" title={post.summary}>
+								{handoffPreview(post)}
+							</span>
 						</span>
 						<time class="hidden tabular-nums @xl:block" datetime={post.at}>
 							{time.format(new Date(post.at))}
