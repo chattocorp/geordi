@@ -3,16 +3,20 @@ import { problemOf } from '#lib/problem.ts';
 import {
 	dependentsOf,
 	JOB_TERMINAL,
+	terminalText,
 	type DaemonRequest,
 	type DaemonResults,
 	type RepoConfig,
 	type PortConflict,
 	type WorktreeRef
 } from '@geordi/protocol';
-import type { createTerminals } from './terminals.ts';
+import { terminalIdOf, type createTerminals } from './terminals.ts';
 
 /** How long a task gets to be up before what needs it goes ahead regardless. */
 const READY_MS = 30_000;
+/** Allow room for terminal controls, then bound the text sent to the agent. */
+const OUTPUT_CHARS = 4_000;
+const OUTPUT_LINES = 40;
 /** A terminal nobody is looking at yet has to have some size. */
 const SIZE = { cols: 120, rows: 30 };
 /** Host names on this machine, whose ports the daemon can ask about. */
@@ -24,6 +28,10 @@ type Ask = <K extends DaemonRequest['kind']>(
 ) => Promise<DaemonResults[K]>;
 
 type Task = RepoConfig['tasks'][number];
+type TaskReport = { name: string } & (
+	| { status: 'running' | 'stopped' }
+	| { status: 'finished'; exitCode: number; output: string | null }
+);
 /** How running one of the tasks asked for went: where to look at it, or what kept it. */
 export type Outcome = {
 	href?: string;
@@ -46,6 +54,28 @@ export function createJobs(
 		workspaceId,
 		terminal: JOB_TERMINAL + job
 	});
+
+	/** Closing the terminal can cost us its output, but we still know the exit code. */
+	async function finished(
+		workspaceId: string,
+		name: string,
+		exitCode: number
+	): Promise<TaskReport> {
+		const terminalId = terminalIdOf(terminalOf(workspaceId, name));
+		const replay = await ask(
+			{ kind: 'scrollback', terminalId, tailChars: OUTPUT_CHARS * 4 },
+			3_000
+		).catch(() => null);
+		const output = replay
+			? terminalText(replay.data)
+					.trim()
+					.slice(-OUTPUT_CHARS)
+					.split('\n')
+					.slice(-OUTPUT_LINES)
+					.join('\n')
+			: null;
+		return { name, status: 'finished', exitCode, output };
+	}
 
 	/** Stop also wakes launches waiting for prerequisites, port checks, or a URL. */
 	const launches = new Set<{
@@ -119,6 +149,53 @@ export function createJobs(
 				})),
 				problem
 			};
+		},
+
+		/** Follow one command, including a run that ended before the caller could wait. */
+		async wait(workspaceId: string, name: string, timeoutMs: number): Promise<TaskReport> {
+			const deadline = Date.now() + timeoutMs;
+			const { tasks, problem } = await configOf(workspaceId);
+			if (problem) error(400, problem);
+			const task = tasks.find((task) => task.name === name);
+			if (!task) error(404, 'Unknown task');
+			if (task.command === null)
+				error(400, 'This task only opens a link and has no command to wait for');
+
+			const at = terminalOf(workspaceId, name);
+			// While waiting for prerequisites, the terminal can still show the last run.
+			const starting = () =>
+				[...launches].some(
+					(launch) => launch.workspaceId === workspaceId && launch.starting.has(name)
+				);
+			let pending = starting() && !terminals.isRunning(at);
+			return new Promise<TaskReport>((resolve) => {
+				function check(changedId?: string) {
+					if (changedId && changedId !== workspaceId) return;
+					const state = terminals.commandStatus(at);
+					if (state === 'running') pending = false;
+					if (state === 'running' || (pending && starting())) {
+						if (deadline <= Date.now()) timeout();
+						return;
+					}
+					dispose();
+					if (pending || state === 'stopped') return resolve({ name, status: 'stopped' });
+					// Request the tail as soon as the command ends, before a rerun can replace it.
+					resolve(finished(workspaceId, name, state));
+				}
+				function timeout() {
+					dispose();
+					resolve({ name, status: 'running' });
+				}
+				function dispose() {
+					clearTimeout(timer);
+					unsubscribe();
+					listeners.delete(check);
+				}
+				const unsubscribe = terminals.subscribe(check);
+				if (pending) listeners.add(check);
+				const timer = setTimeout(timeout, Math.max(0, deadline - Date.now()));
+				check();
+			});
 		},
 
 		/**

@@ -40,13 +40,15 @@
 	state: Parameters<typeof actionsFor>[0],
 	activity: Pick<
 		ComponentProps<typeof WorkspaceActions>,
-		'pending' | 'askingIn' | 'compact' | 'unreachable'
+		'pending' | 'askingIn' | 'compact' | 'unreachable' | 'fill'
 	> = {}
 )}
 	{@const pull = state.upstream?.pull}
 	<WorkspaceActions
 		standing={standingOf(state)}
-		pull={pull && { number: pull.number, url: 'https://example.com/pull/42' }}
+		pull={!activity.fill && pull
+			? { number: pull.number, url: 'https://example.com/pull/42' }
+			: null}
 		actions={actionsFor(state)}
 		{...activity}
 		{onopenpull}
@@ -478,6 +480,42 @@
 			autoMerge: { enabled: false, canEnable: true, canDisable: false }
 		})
 	})}
+</Story>
+
+<Story
+	name="Narrow pull request pane"
+	asChild
+	play={async ({ canvas }) => {
+		const active = canvas.getByRole('button', { name: /Address review/ });
+		await expect(active).toHaveAttribute('aria-busy', 'true');
+		await expect(active).toBeDisabled();
+		await expect(canvas.getByRole('button', { name: 'Ready for review' })).toBeVisible();
+		await expect(canvas.getByRole('button', { name: 'Fix errors' })).toBeVisible();
+		await expect(canvas.getByRole('button', { name: 'Sync 1 incoming commit' })).toBeVisible();
+		for (const actions of canvas.getAllByRole('group', { name: 'Actions' })) {
+			await expect(actions.scrollWidth).toBeLessThanOrEqual(actions.clientWidth);
+			for (const button of within(actions).getAllByRole('button')) {
+				await expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth);
+				await expect(button.scrollHeight).toBeLessThanOrEqual(button.clientHeight);
+			}
+		}
+	}}
+>
+	<div class="flex w-56 flex-col gap-3">
+		{@render bar(
+			{
+				changes: { ...pushed, incoming: { branch: 'origin/main', commits: 1 } },
+				upstream: upstream({})
+			},
+			{ fill: true }
+		)}
+		{@render bar({ changes: pushed, upstream: upstream({ draft: true }) }, { fill: true })}
+		{@render bar(
+			{ changes: dirty, upstream: upstream({ checks: failing, review: 'changes_requested' }) },
+			{ fill: true, pending: ['address-review'] }
+		)}
+		{@render bar({ changes: dirty, upstream: upstream({ conflicts: true }) }, { fill: true })}
+	</div>
 </Story>
 
 <!-- Small, with only the next step. -->

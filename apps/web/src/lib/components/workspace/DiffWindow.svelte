@@ -1,12 +1,21 @@
 <script lang="ts">
 	import type { OnTools } from './window-tools.svelte.ts';
 	import FileView from './FileView.svelte';
-	import DiffComments from './DiffComments.svelte';
+	import DiffComments, { type CommentDraft } from './DiffComments.svelte';
 	import Loading from '@geordi/ui/Loading.svelte';
 	import { diffKey, diffsLoading } from '#lib/viewed.svelte.ts';
-	import { getDiff } from '../../../routes/workspaces.remote';
+	import type { FileVersions } from '@geordi/protocol';
+	export type DiffScope = 'uncommitted' | 'unpushed';
+	export type LoadDiff = (args: { workspaceId: string; path: string; scope?: DiffScope }) => {
+		current?: FileVersions;
+		loading: boolean;
+		refresh(): void;
+		error?: { message: string } | null;
+	};
 
 	type Props = {
+		loadDiff: LoadDiff;
+		discussion?: CommentDraft;
 		workspaceId: string;
 		path: string;
 		/**
@@ -17,9 +26,9 @@
 		/** Called while the file is shown, with what can be done with it from the tab bar. */
 		ontools?: OnTools;
 	};
-	let { workspaceId, path, version, ontools }: Props = $props();
+	let { workspaceId, path, version, ontools, loadDiff, discussion }: Props = $props();
 
-	const versions = $derived(getDiff({ workspaceId, path }));
+	const versions = $derived(loadDiff({ workspaceId, path }));
 
 	// Compared as a value: the data it is derived from is new with every update.
 	const current = $derived(version);
@@ -37,19 +46,22 @@
 	});
 </script>
 
-{#if !versions.current}
+{#if versions.error}
+	<p class="p-5 text-sm text-muted">{versions.error.message}</p>
+{:else if !versions.current}
 	<Loading label="Loading the diff…" />
 {:else if 'unavailable' in versions.current}
 	<p class="p-5 text-sm text-muted">{versions.current.unavailable}</p>
 {:else}
 	{@const { old, new: next } = versions.current}
-	<DiffComments {workspaceId} {path}>
+	<DiffComments {workspaceId} {path} draft={discussion} {version}>
 		{#snippet children(comments)}
 			<FileView
 				{path}
 				{old}
 				current={next}
 				{ontools}
+				wrap={discussion ? true : undefined}
 				pictures={`/workspaces/${workspaceId}/picture?file&v=${version}`}
 				{comments}
 			/>

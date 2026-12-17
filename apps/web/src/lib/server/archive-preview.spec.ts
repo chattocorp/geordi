@@ -2,25 +2,36 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { JOB_TERMINAL } from '@geordi/protocol';
+import { JOB_TERMINAL, type PullRequest, type Upstream } from '@geordi/protocol';
+import { navigation } from './views.ts';
 import { expect, it, vi } from 'vitest';
 import {
 	archiveWorkspace,
 	concernsAboutArchiving,
 	removeRepository,
 	repos,
+	standings,
 	terminals,
 	workspaces
 } from './app.ts';
 
 const { send, request } = vi.hoisted(() => ({
 	send: vi.fn(() => true),
-	request: vi.fn<() => Promise<unknown>>(async () => true)
+	request: vi.fn<(request: { kind: string; worktreeId?: string }) => Promise<unknown>>(
+		async () => true
+	)
 }));
 
 vi.mock('./daemons.ts', async (original) => ({
 	...(await original<typeof import('./daemons.ts')>()),
-	createHub: () => ({ send, request })
+	createHub: () => ({
+		send,
+		request,
+		background: () => [],
+		operations: () => [],
+		harnesses: () => [],
+		connected: () => []
+	})
 }));
 vi.mock('./secret.ts', () => ({ loadSecret: () => 'test' }));
 vi.mock('./events/index.ts', async (original) => {
@@ -110,4 +121,92 @@ it('removes a repository with a shared worktree, preserving its conversations', 
 	expect(send).toHaveBeenCalledWith({ type: 'terminal.close', terminalId: job });
 	expect(domain.list(repo.id)).toEqual([]);
 	expect(domain.summary(helper).archivedAt).toBeTruthy();
+});
+
+it('keeps the team together when a second checkout has an open PR, even after a clean preview', async () => {
+	const domain = workspaces();
+	domain.preferences.set({ teamChat: true });
+	const lead = domain.create({
+		repoId: repository().id,
+		teamChat: true,
+		prompt: '',
+		agent: 'codex',
+		roster: ['Coordinator', 'Developer', 'Reviewer'].map((label) => ({
+			name: label.toLowerCase(),
+			label,
+			agent: 'codex',
+			description: label
+		}))
+	});
+	const [, dev, reviewer] = domain.teamChat(lead)!.members;
+	const tree = domain.agents.postMessage(lead, 'Split up the timeline', [dev.id], {
+		worktree: 'own'
+	}).worktreeId!;
+	const review = domain.agents.postMessage(lead, 'Review it', [reviewer.id], { worktree: tree })
+		.sessions![0];
+	for (const id of [lead, tree])
+		domain.record(id, { kind: 'worktree', path: '/wt/' + id, branch: id });
+	for (const id of [tree, review]) domain.record(id, { kind: 'turn.completed' });
+	let state: PullRequest['state'] = 'merged';
+	const removed: string[] = [];
+	request.mockImplementation(async ({ kind, worktreeId }) => {
+		if (kind === 'changes')
+			return { branch: worktreeId, files: [], uncommitted: 0, unpushed: 0, landed: false };
+		if (kind === 'upstream')
+			return {
+				repo: 'acme/demo',
+				repoUrl: null,
+				branch: worktreeId!,
+				forge: 'github',
+				pushed: true,
+				createUrl: null,
+				pull: {
+					number: worktreeId === tree ? '4065' : '4064',
+					state: worktreeId === tree ? state : 'merged',
+					title: 'Cleanup',
+					base: 'main',
+					url: null,
+					draft: false,
+					review: null,
+					body: 'private details',
+					checks: { state: 'pending', total: 4, failed: 0, url: null }
+				}
+			} satisfies Upstream;
+		if (kind === 'removeWorktree') {
+			removed.push(worktreeId!);
+			return { branch: worktreeId };
+		}
+		throw new Error(kind);
+	});
+	const row = () =>
+		navigation()
+			.read()
+			.workspaces.find((w) => w.id === lead);
+	const preview = await concernsAboutArchiving(lead);
+	expect(preview.concerns).toEqual([]);
+	expect(row()?.actions).toMatchObject([{ id: 'archive' }]);
+	state = 'open';
+	const blocked = { status: 409, body: { message: expect.stringMatching(/#4065/) } };
+	await expect(archiveWorkspace(lead, preview.discard)).rejects.toMatchObject(blocked);
+	await expect(concernsAboutArchiving(lead)).rejects.toMatchObject(blocked);
+	expect(row()).toMatchObject({
+		teamOpenPulls: 1,
+		pull: { number: '4065', branch: tree },
+		actions: [],
+		standing: { label: 'Checks running' }
+	});
+	expect(JSON.stringify(row())).not.toContain('private details');
+	domain.send(lead, 'Another task');
+	send.mockClear();
+	await expect(archiveWorkspace(lead, true, null, true)).rejects.toMatchObject(blocked);
+	expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'agent.stop' }));
+	expect(removed).toEqual([]);
+	for (const id of [lead, tree, dev.id, reviewer.id, review])
+		expect(domain.summary(id).archivedAt).toBeNull();
+	domain.record(lead, { kind: 'turn.completed' });
+	state = 'merged';
+	await standings().look(tree, { fresh: true });
+	expect(row()?.actions).toMatchObject([{ id: 'archive' }]);
+	await archiveWorkspace(lead, false);
+	expect(removed).toEqual([tree, lead]);
 });

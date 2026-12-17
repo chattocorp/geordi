@@ -1,3 +1,5 @@
+import { createArchiver } from './archive.ts';
+import { teamWork } from './team-work.ts';
 import { createImages } from './images.ts';
 import {
 	cpSync,
@@ -11,7 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import type { Agent, AgentEvent, ForgeMessage } from '@geordi/protocol';
+import type { Agent, AgentEvent, Changes, ForgeMessage } from '@geordi/protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { sidebarRows } from '#lib/family.ts';
 import { EventStore, type GeordiEvent } from './events/index.ts';
@@ -30,7 +32,43 @@ function setup({ connected = true, database = ':memory:' } = {}) {
 	const repo = repos.register(repoPath);
 	const create = (prompt: string, agent: Agent = 'claude') =>
 		workspaces.create({ repoId: repo.id, agent, prompt });
-	return { store, repos, workspaces, sent, repo, create, dispatch };
+	const createTeam = (prompt = '', labels = ['Ada', 'Linus']) => {
+		const root = workspaces.create({
+			repoId: repo.id,
+			agent: 'claude',
+			teamChat: true,
+			prompt,
+			roster: labels.map((label) => ({
+				name: label.toLowerCase(),
+				label,
+				agent: 'claude',
+				description: label
+			}))
+		});
+		return workspaces.teamChat(root)!.members.map((m) => m.id);
+	};
+	// Older chats can contain a separate member created by start_agent on its own branch.
+	const legacyMember = (root: string, title: string) => {
+		const id = crypto.randomUUID();
+		store.append(
+			{
+				type: 'workspace.created',
+				stream: `workspace:${id}`,
+				data: {
+					id,
+					repoId: repo.id,
+					parentId: root,
+					worktreeParent: repo.id,
+					title,
+					agent: 'claude',
+					team: { root, name: title }
+				}
+			},
+			{ actor: root }
+		);
+		return id;
+	};
+	return { store, repos, workspaces, sent, repo, create, createTeam, legacyMember, dispatch };
 }
 
 function acknowledgePrompt(
@@ -441,9 +479,9 @@ describe('workspaces', () => {
 		expect(sent.at(-1)).not.toHaveProperty('identify');
 
 		const replayed = createWorkspaces(store, repos, dispatch);
-		expect(replayed.preferences.get()).toEqual({ identifyClaude: true });
+		expect(replayed.preferences.get()).toMatchObject({ identifyClaude: true });
 		replayed.preferences.set({ identifyClaude: false });
-		expect(replayed.preferences.get()).toEqual({ identifyClaude: false });
+		expect(replayed.preferences.get()).toMatchObject({ identifyClaude: false });
 	});
 
 	it('runs the next turn with the model and effort chosen since', () => {
@@ -2342,6 +2380,29 @@ describe('messages with images', () => {
 		'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
 		'base64'
 	);
+	it('validates attachments before publishing and replays team messages with their comparison', () => {
+		const { store, repos, workspaces: w, createTeam, sent, dispatch } = setup();
+		w.preferences.set({ teamChat: true });
+		const [root, peer] = createTeam();
+		const reference = {
+			worktree: root,
+			branch: 'feat/room',
+			scope: 'unpushed' as const,
+			path: 'rooms.ts'
+		};
+		expect(() => w.postToTeam(root, 'Missing', [peer], { images: ['unknown'] })).toThrow();
+		expect(() =>
+			w.postToTeam(root, 'Wrong team', [peer], { reference: { ...reference, worktree: 'other' } })
+		).toThrow();
+		expect(w.teamChat(root)?.posts).toEqual([]);
+		const images = createImages(store);
+		const id = images.add(png);
+		w.postToTeam(root, '', [peer], { images: [id], reference });
+		expect(sent.at(-1)).toMatchObject({ workspaceId: peer, images: [images.get(id)] });
+		expect(createWorkspaces(store, repos, dispatch).teamChat(root)?.posts).toMatchObject([
+			{ mentions: [peer], images: [id], reference }
+		]);
+	});
 	it('starts an image-only workspace, and keeps queued and steering pictures across a forge restart', () => {
 		const { store, repos, workspaces, repo, sent, dispatch } = setup();
 		const imageStore = createImages(store);
@@ -2526,6 +2587,25 @@ describe('purging archived workspaces', () => {
 		await waiting;
 	});
 
+	it('keeps a team post’s image until the chat itself is purged', () => {
+		const { store, repos, createTeam, workspaces, dispatch } = setup();
+		workspaces.preferences.set({ teamChat: true });
+		const [root, peer] = createTeam();
+		const images = createImages(store);
+		const image = images.add(png);
+		workspaces.postToTeam(root, 'Review this', [peer], { images: [image] });
+		done(workspaces, peer);
+		workspaces.archive(peer);
+		workspaces.purge([peer]);
+		expect(images.get(image).data).toBe(png.toString('base64'));
+
+		const replay = createWorkspaces(store, repos, dispatch);
+		expect(replay.teamChat(root)?.posts[0].images).toEqual([image]);
+		replay.archive(root);
+		replay.purge([root]);
+		expect(() => images.get(image)).toThrow(refusal(/Image not found/));
+	});
+
 	it('deletes the images sent to it, and keeps the bytes another image has too', () => {
 		const { store, workspaces, repo } = setup();
 		const images = createImages(store);
@@ -2679,4 +2759,983 @@ it('keeps pills on queued and delivered messages across replay and delivers plai
 		{ text: prompt, pills }
 	]);
 	expect(replay.queue).toEqual([]);
+});
+
+describe('team chat', () => {
+	it('shows direct assignments and follow-ups around the public update without publishing or resending them', () => {
+		const { workspaces: w, createTeam, legacyMember, sent, store, repos, dispatch } = setup();
+		w.preferences.set({ teamChat: true });
+		const [lead, reviewer] = createTeam('Rooms');
+		const dev = legacyMember(lead, 'developer');
+		w.agents.send(lead, dev, 'Split the list');
+		w.agents.postMessage(lead, 'Starting on a separate branch', []);
+		w.agents.send(lead, dev, 'Report back here');
+		w.agents.send(dev, lead, 'Ready for review');
+		w.agents.postMessage(lead, 'Check the list', [reviewer]);
+		const count = sent.length;
+		for (const current of [w, createWorkspaces(store, repos, dispatch)]) {
+			const { posts, handoffs } = current.teamChat(lead)!;
+			expect(handoffs).toMatchObject([
+				{ author: lead, mentions: [dev], text: 'Split the list' },
+				{ author: lead, mentions: [dev], text: 'Report back here' },
+				{ author: dev, mentions: [lead], text: 'Ready for review' }
+			]);
+			expect(handoffs![0].seq).toBeLessThan(posts[1].seq);
+			expect(handoffs![1].seq).toBeGreaterThan(posts[1].seq);
+			expect(current.agents.readChat(lead).messages).toEqual(posts);
+			expect(current.agents.readChat(reviewer).messages).toEqual(posts);
+		}
+		expect(sent).toHaveLength(count);
+	});
+
+	it('recognizes old deliveries without duplicating pings or showing automatic question notices', () => {
+		const { workspaces: w, createTeam, store, repos, dispatch } = setup();
+		w.preferences.set({ teamChat: true });
+		const [lead, dev] = createTeam();
+		for (const text of [
+			'Split the list',
+			`Team chat ping from Ada (${lead}):\nReview`,
+			`Team chat ping from Ada (${lead}), worktree ${lead}:\nReview`,
+			`Your agent “Rooms” (${lead}) needs your decision on request 123.`,
+			'Report back here'
+		]) {
+			store.append(
+				{ type: 'workspace.message', stream: `workspace:${dev}`, data: { id: dev, text } },
+				{ actor: lead }
+			);
+		}
+		const replay = createWorkspaces(store, repos, dispatch);
+		expect(replay.teamChat(lead)?.handoffs?.map((m) => m.text)).toEqual([
+			'Split the list',
+			'Report back here'
+		]);
+	});
+
+	it('shows a queued handoff once on delivery and uses the member’s identity across sessions', () => {
+		const { workspaces: w, createTeam, store, repos, dispatch } = setup();
+		w.preferences.set({ teamChat: true });
+		const [lead, dev] = createTeam();
+		const session = w.agents.postMessage(lead, 'Build', [dev], { worktree: 'own' }).worktreeId!;
+		w.agents.send(lead, session, 'Skip', false);
+		const text = `Team chat ping from Ada (${lead}):\nThis is a direct quote`;
+		w.agents.send(lead, session, text, false);
+		w.dequeue(session, 0, 'Skip');
+		expect(w.teamChat(lead)?.handoffs).toBeUndefined();
+		const replay = createWorkspaces(store, repos, dispatch);
+		replay.record(session, { kind: 'turn.completed' });
+		replay.agents.send(session, lead, 'Done');
+		expect(replay.teamChat(lead)?.handoffs).toMatchObject([
+			{ author: lead, mentions: [dev], recipientSessions: [session], text },
+			{ author: dev, senderSession: session, mentions: [lead], text: 'Done' }
+		]);
+	});
+
+	it('shows the lead’s questions in order and answers only the asking session across replay', () => {
+		const { workspaces: w, createTeam, sent, store, repos, dispatch } = setup();
+		w.preferences.set({ teamChat: true });
+		const [lead, dev] = createTeam('Rooms');
+		const questions = [
+			{ question: 'Which name?', multiSelect: false, options: [{ label: 'API' }] }
+		];
+		const request = { kind: 'question' as const, id: 'name', questions };
+		w.record(lead, request);
+		const { worktreeId: tree } = w.agents.postMessage(lead, 'Build the API', [dev], {
+			worktree: 'own'
+		});
+		if (!tree) throw new Error('Missing worktree');
+		w.record(tree, request);
+		const chat = w.teamChat(lead)!;
+		// The second question belongs to the coordinator until it is forwarded.
+		expect(chat.questions).toMatchObject([
+			{ author: lead, workspaceId: lead, request: { ...request, open: true } }
+		]);
+		expect(chat.questions![0].seq).toBeGreaterThan(chat.posts[0].seq);
+		expect(chat.questions![0].seq).toBeLessThan(chat.posts[1].seq);
+		w.agents.forwardQuestion(lead, tree, 'name');
+		const replay = createWorkspaces(store, repos, dispatch);
+		expect(replay.teamChat(lead)?.questions).toMatchObject([
+			{ author: lead, workspaceId: lead, request: { open: true } },
+			{ author: dev, workspaceId: tree, request: { open: true } }
+		]);
+		const before = sent.length;
+		replay.answer(tree, 'name', ['API']);
+		expect(sent.slice(before)).toEqual([
+			{ type: 'agent.answer', workspaceId: tree, questionId: 'name', answers: ['API'] }
+		]);
+		expect(replay.teamChat(lead)?.questions).toMatchObject([
+			{ request: { open: true } },
+			{ request: { open: false, answers: ['API'], delivery: 'pending' } }
+		]);
+		replay.record(tree, { kind: 'answer.received', id: 'name' });
+		replay.record(lead, { kind: 'question.closed', id: 'name' });
+		const restored = createWorkspaces(store, repos, dispatch);
+		expect(restored.teamChat(lead)?.questions).toMatchObject([
+			{ workspaceId: tree, request: { open: false, answers: ['API'] } }
+		]);
+		expect(restored.teamChat(lead)?.questions?.[0].request.delivery).toBeUndefined();
+		expect(restored.teamChat(lead)?.questions?.[0].request.questions[0].options).toEqual([]);
+		expect(
+			restored.get(tree).transcript.find((item) => item.kind === 'question')?.questions
+		).toEqual(questions);
+		expect(restored.agents.readChat(lead).messages).toEqual(chat.posts);
+	});
+
+	it('shows nonblocking questions without marking the team as waiting, and removes expired ones', () => {
+		const { workspaces: w, createTeam } = setup();
+		w.preferences.set({ teamChat: true });
+		const [lead] = createTeam('Rooms');
+		w.record(lead, {
+			kind: 'question',
+			id: 'optional',
+			blocking: false,
+			questions: [{ question: 'Anything else?', multiSelect: false, options: [], optional: true }]
+		});
+		expect(w.teamChat(lead)?.members[0].asking).toBe(false);
+		expect(w.teamChat(lead)?.questions?.[0].request.blocking).toBe(false);
+		w.record(lead, { kind: 'turn.completed' });
+		expect(w.teamChat(lead)?.questions).toBeUndefined();
+	});
+
+	it('gates only creation and preserves existing teams after disabling and restarting', () => {
+		const { workspaces: w, createTeam, store, repos, dispatch, create } = setup();
+		const start = () => createTeam('Start');
+		expect(() => start()).toThrow(refusal(/Team Chat is disabled/));
+		w.preferences.set({ teamChat: true });
+		expect(w.teamChat(create('Ordinary'))).toBeNull();
+		const [id, member] = start();
+		w.preferences.set({ teamChat: false });
+		expect(() => start()).toThrow(refusal(/Team Chat is disabled/));
+		const replay = createWorkspaces(store, repos, dispatch);
+		expect(replay.preferences.get().teamChat).toBe(false);
+		replay.postToTeam(id, 'Still here', [member]);
+		expect(replay.teamChat(id)?.posts.at(-1)?.text).toBe('Still here');
+	});
+
+	it('continues one member on a new branch without moving the team or its earlier review', () => {
+		const { workspaces: w, createTeam, store, repos, dispatch } = setup();
+		w.preferences.set({ teamChat: true });
+		const [root, dev] = createTeam();
+		const peer = w.agents.postMessage(root, 'Build picker', [dev], { worktree: 'own' }).worktreeId!;
+		w.agents.name(root, 'Rooms');
+		w.agents.name(peer, 'Room picker');
+		w.record(peer, { kind: 'worktree', path: '/wt/picker', branch: 'picker' });
+		const reference = { worktree: peer, branch: 'picker', path: 'picker.ts' };
+		w.postToTeam(root, 'Check this line', [dev], { reference });
+		w.continued(peer, 'validation', peer);
+
+		const replay = createWorkspaces(store, repos, dispatch);
+		replay.agents.name(peer, 'Validation');
+		expect(() => replay.agents.name(root, 'Another title')).toThrow(refusal(/already has a name/));
+		expect(replay.teamChat(root)).toMatchObject({
+			members: [
+				{ id: root, title: 'Rooms' },
+				{ id: dev, sessionId: peer, title: 'Validation', branch: 'validation' }
+			],
+			posts: [
+				{ text: 'Build picker', mentions: [dev] },
+				{ text: 'Check this line', mentions: [dev], reference }
+			]
+		});
+	});
+
+	it('shares the lead checkout, keeps sessions distinct and can add a reviewer to another branch', () => {
+		const { workspaces: w, createTeam, sent, store, repos, dispatch } = setup();
+		w.preferences.set({ teamChat: true });
+		const [root, dev, reviewer] = createTeam('Rooms', ['Lead', 'Developer', 'Reviewer']);
+		w.record(root, { kind: 'worktree', path: '/wt/rooms', branch: 'rooms' });
+		w.agents.postMessage(root, 'Implement the new roles', [dev]);
+		w.record(dev, { kind: 'turn.completed' });
+		w.agents.postMessage(root, 'Check the working files', [reviewer]);
+		expect(sent).toMatchObject([
+			{ workspaceId: root, worktreeId: root },
+			{ workspaceId: dev, worktreeId: root, branch: 'rooms', preset: 'developer' },
+			{ workspaceId: reviewer, worktreeId: root, branch: 'rooms', preset: 'reviewer' }
+		]);
+		const other = w.agents.postMessage(root, 'Work separately', [dev], {
+			worktree: 'own'
+		}).worktreeId!;
+		w.record(other, { kind: 'worktree', path: '/wt/other', branch: 'other' });
+		const extra = w.agents.postMessage(other, 'Review that change', [reviewer], { worktree: other })
+			.sessions![0];
+		const replay = createWorkspaces(store, repos, dispatch);
+		expect(replay.agents.readChat(dev).members).toMatchObject([
+			{ id: root, worktreeId: root, branch: 'rooms' },
+			{
+				id: dev,
+				sessions: [
+					{ id: dev, worktreeId: root, branch: 'rooms' },
+					{ id: other, worktreeId: other, branch: 'other' }
+				]
+			},
+			{
+				id: reviewer,
+				sessions: [
+					{ id: reviewer, worktreeId: root, branch: 'rooms' },
+					{ id: extra, worktreeId: other, branch: 'other' }
+				]
+			}
+		]);
+		expect(replay.ref(dev)).toEqual(replay.ref(root));
+		expect(replay.ref(extra)).toEqual(replay.ref(other));
+		expect(replay.teamChat(root)?.members[1].branch).toBe('other');
+	});
+
+	it('keeps successful worktree commands as PR hints for the shared checkout across replay', () => {
+		const { workspaces: w, createTeam, store, repos, dispatch, create } = setup();
+		w.preferences.set({ teamChat: true });
+		const [lead, dev] = createTeam('Rooms');
+		w.agents.postMessage(lead, 'Implement', [dev]);
+		const other = create('Other');
+		const add = (target: string, command: string, isError = false) => {
+			const id = crypto.randomUUID();
+			w.record(target, { kind: 'tool', id, name: 'Bash', toolKind: 'execute', input: '' });
+			w.record(target, { kind: 'tool.update', id, input: JSON.stringify({ command }) });
+			w.record(target, { kind: 'tool.result', id, output: '', isError });
+		};
+		add(
+			dev,
+			'git fetch -q origin main && git worktree add -q -b docs/rooms .context/wt-rules origin/main && cd .context/wt-rules'
+		);
+		add(dev, 'git worktree remove .context/wt-rules');
+		add(lead, 'git worktree add -b feature "/path with spaces"');
+		add(dev, 'git worktree add ../another existing');
+		add(dev, 'git worktree add --detach .context/look main');
+		add(other, 'git worktree add -b unrelated /other');
+		add(dev, 'git worktree add -b failed /failed', true);
+		add(dev, 'git worktree add -b "$name" "$path"');
+		add(dev, 'echo git worktree add -b example example');
+		add(dev, "cat <<'EOF'\ngit worktree add -b example example\nEOF");
+		const replay = createWorkspaces(store, repos, dispatch);
+		expect(replay.worktreeHints(lead)).toEqual([
+			{ path: '.context/look' },
+			{ path: '../another', branch: 'existing' },
+			{ path: '/path with spaces', branch: 'feature' },
+			{ path: '.context/wt-rules', branch: 'docs/rooms' }
+		]);
+		expect(replay.worktreeHints(dev)).toBeUndefined();
+		expect(replay.worktreeHints(other)).toBeUndefined();
+		expect(replay.teamChat(lead)?.members).toHaveLength(2);
+	});
+
+	it('runs one developer and reviewer on two branches and resumes each conversation separately', () => {
+		const { workspaces: w, createTeam, sent, store, repos, dispatch } = setup();
+		w.preferences.set({ teamChat: true });
+		const [lead, dev, review] = createTeam('Rooms', ['Lead', 'Developer', 'Reviewer']);
+		w.record(lead, { kind: 'worktree', path: '/wt/main', branch: 'rooms' });
+		w.agents.postMessage(lead, 'Build the UI', [dev]);
+		w.record(dev, { kind: 'resume', id: 'ui-thread' });
+		const { worktreeId: tree } = w.agents.postMessage(lead, 'Build the API', [dev], {
+			worktree: 'own',
+			base: 'rooms'
+		});
+		if (!tree) throw new Error('Missing worktree');
+		expect(sent.at(-1)).toMatchObject({
+			workspaceId: tree,
+			worktreeId: tree,
+			preset: 'developer',
+			base: 'rooms',
+			resumeId: null
+		});
+		w.record(tree, { kind: 'worktree', path: '/wt/api', branch: 'api' });
+		w.record(tree, { kind: 'resume', id: 'api-thread' });
+		w.agents.postMessage(tree, 'Review API', [review], { worktree: tree });
+		const other = w.agents.readChat(tree);
+		expect(other.you).toBe(dev);
+		expect(other.sessionId).toBe(tree);
+		expect(other.members).toHaveLength(3);
+		expect(other.members[1].sessions).toMatchObject([
+			{ id: dev, worktreeId: lead, status: 'running' },
+			{ id: tree, worktreeId: tree, status: 'running' }
+		]);
+		const apiReview = other.members[2].sessions[1].id;
+		expect(sent.at(-1)).toMatchObject({
+			workspaceId: apiReview,
+			worktreeId: tree,
+			preset: 'reviewer',
+			branch: 'api'
+		});
+		expect(w.agents.readChat(review).messages.map((p) => p.text)).toEqual(['Rooms']);
+		expect(w.agents.readChat(apiReview).messages.map((p) => p.text)).toEqual([
+			'Rooms',
+			'Review API'
+		]);
+		w.agents.postMessage(dev, 'Review UI', [review], { worktree: lead });
+		expect(sent.at(-1)).toMatchObject({ workspaceId: review, worktreeId: lead });
+		w.agents.postMessage(apiReview, 'API approved', [lead]);
+		expect(sent.at(-1)).toMatchObject({ workspaceId: lead });
+		expect(w.teamChat(lead)?.posts.at(-1)).toMatchObject({
+			author: review,
+			senderSession: apiReview,
+			mentions: [lead]
+		});
+		w.record(tree, { kind: 'turn.completed' });
+		w.record(apiReview, { kind: 'turn.completed' });
+		const replay = createWorkspaces(store, repos, dispatch);
+		expect(replay.teamChat(lead)?.members.map((m) => m.name)).toEqual([
+			'Lead',
+			'Developer',
+			'Reviewer'
+		]);
+		expect(replay.agents.readChat(dev).messages.map((p) => p.text)).toEqual([
+			'Rooms',
+			'Build the UI',
+			'Review UI'
+		]);
+		expect(replay.agents.readChat(tree).messages.map((p) => p.text)).toEqual([
+			'Rooms',
+			'Build the API',
+			'Review API'
+		]);
+		expect(replay.agents.readChat(review).messages.map((p) => p.text)).toEqual([
+			'Rooms',
+			'Review UI'
+		]);
+		replay.postToTeam(lead, 'Check this file', [dev], {
+			reference: { worktree: tree, branch: 'api', path: 'rooms.ts' }
+		});
+		expect(sent.at(-1)).toMatchObject({
+			workspaceId: tree,
+			worktreeId: tree,
+			resumeId: 'api-thread'
+		});
+		replay.postToTeam(lead, 'Keep going', [dev]);
+		expect(sent.at(-1)).toMatchObject({
+			workspaceId: dev,
+			worktreeId: lead,
+			resumeId: 'ui-thread'
+		});
+		replay.agents.postMessage(lead, 'Review again', [review], { worktree: tree });
+		expect(sent.at(-1)).toMatchObject({ workspaceId: apiReview, worktreeId: tree });
+		expect(replay.all()).toHaveLength(5);
+	});
+
+	it('routes reviews of two PRs to the same reviewer in separate sessions and rejects stale drafts', () => {
+		const { workspaces: w, createTeam, sent } = setup();
+		w.preferences.set({ teamChat: true });
+		const [lead, dev, reviewer] = createTeam('', ['Lead', 'Developer', 'Reviewer']);
+		const api = w.agents.postMessage(lead, 'Build the API', [dev], { worktree: 'own' }).worktreeId!;
+		w.record(api, { kind: 'worktree', path: '/wt/api', branch: 'api' });
+		const view = teamWork(w.teamChat(lead)!, (id) => {
+			const branch = id === api ? 'api' : 'rooms';
+			return {
+				changes: { branch, files: [], uncommitted: 0, unpushed: 0, landed: false },
+				upstream: {
+					repo: 'acme/demo',
+					repoUrl: null,
+					forge: 'github',
+					branch,
+					pushed: true,
+					createUrl: null,
+					pull: {
+						number: id === api ? '42' : '41',
+						title: branch,
+						state: 'open',
+						url: null,
+						draft: false,
+						base: 'main',
+						checks: null,
+						review: null
+					}
+				}
+			};
+		});
+		expect(view.work).toMatchObject([{ id: lead }, { id: api, recipientId: dev }]);
+		expect(view.pulls).toMatchObject([
+			{ number: '41', worktreeId: lead, recipientId: lead },
+			{ number: '42', worktreeId: api, recipientId: dev }
+		]);
+		for (const { number, worktreeId } of view.pulls)
+			w.postToTeam(lead, 'Review #' + number, [reviewer], {
+				reference: { pull: number, worktreeId, path: 'rooms.ts' },
+				worktree: worktreeId
+			});
+		const other = w.agents.readChat(lead).members[2].sessions[1].id;
+		expect(sent.at(-1)).toMatchObject({ workspaceId: other, worktreeId: api });
+		expect(w.agents.readChat(other).messages.map((m) => m.text)).toEqual(['Review #42']);
+		expect(w.agents.readChat(reviewer).messages.map((m) => m.text)).toEqual(['Review #41']);
+		const before = sent.length;
+		for (const worktree of [undefined, lead])
+			expect(() =>
+				w.postToTeam(lead, 'Stale', [reviewer], {
+					reference: { pull: '42', worktreeId: api, path: 'rooms.ts' },
+					worktree
+				})
+			).toThrow(refusal(/changed worktrees/));
+		w.onBranch(api, 'other');
+		expect(w.get(api).transcript.at(-1)).toMatchObject({
+			kind: 'note',
+			text: 'Branch changed from api to other'
+		});
+		expect(() =>
+			w.postToTeam(lead, 'Stale', [reviewer], {
+				reference: { worktree: api, branch: 'api', path: 'rooms.ts' }
+			})
+		).toThrow(refusal(/changed branches/));
+		expect(sent).toHaveLength(before);
+	});
+
+	it('refuses invalid targets before creating sessions and counts pings across all sessions of a role', () => {
+		const { workspaces: w, createTeam, create, sent } = setup();
+		w.preferences.set({ teamChat: true });
+		const [lead, dev, reviewer] = createTeam('', ['Lead', 'Developer', 'Reviewer']);
+		const other = create('unrelated');
+		const send = (worktree: string, recipients = [reviewer]) =>
+			w.agents.postMessage(lead, 'Check', recipients, { worktree });
+		for (const target of [other, dev, 'missing'])
+			expect(() => send(target)).toThrow(refusal(/Unknown team worktree/));
+		expect(() => send('own', [dev, reviewer])).toThrow();
+		expect(() => send('own', [])).toThrow();
+		expect(() => w.agents.postMessage(dev, 'Other', [reviewer], { worktree: 'own' })).toThrow();
+		expect(() =>
+			w.agents.postMessage(lead, 'Other', [dev], { worktree: 'own', base: '../bad' })
+		).toThrow();
+		const tree = send('own', [dev]).worktreeId!;
+		const before = sent.length;
+		expect(() => send(tree, [reviewer, other])).toThrow();
+		const release = w.hold([tree], 'moving');
+		expect(() => send(tree)).toThrow(refusal(/moving/));
+		release();
+		expect(sent).toHaveLength(before);
+		expect(w.teamChat(lead)!.posts).toHaveLength(1);
+		expect(w.all()).toHaveLength(5);
+		expect(() => w.agents.postMessage(tree, 'Self', [dev])).toThrow();
+		w.agents.postMessage(dev, 'First', [lead]);
+		w.agents.postMessage(tree, 'Second', [lead]);
+		w.agents.postMessage(dev, 'Third', [lead]);
+		expect(() => w.agents.postMessage(tree, 'Fourth', [lead])).toThrow(refusal(/without mentions/));
+	});
+
+	it('keeps handoffs in the chat but only sends their full text to the recipients', () => {
+		const { workspaces: w, createTeam, sent, store, repos, dispatch } = setup();
+		w.preferences.set({ teamChat: true });
+		const [root, dev, reviewer] = createTeam('Rooms', ['Lead', 'Developer', 'Reviewer']);
+		const text = 'Check all the changes in the room picker.';
+		const summary = 'Review the picker';
+		w.agents.postMessage(dev, text, [reviewer], { summary });
+		expect(sent).toHaveLength(2);
+		expect(sent[1]).toMatchObject({ workspaceId: reviewer, prompt: expect.stringContaining(text) });
+		w.agents.postMessage(reviewer, 'Looks good', [dev]);
+		w.agents.postMessage(dev, 'Review complete', []);
+		const replay = createWorkspaces(store, repos, dispatch);
+		const posts = replay.teamChat(root)!.posts;
+		expect(posts[1]).toMatchObject({ author: dev, text, summary, mentions: [reviewer] });
+		expect(replay.agents.readChat(root).messages).toEqual([posts[0], posts[3]]);
+		expect(replay.agents.readChat(root, posts[3].seq).messages).toEqual([posts[0]]);
+		expect(replay.agents.readChat(dev).messages).toEqual(posts);
+		expect(replay.agents.readChat(reviewer).messages).toEqual(posts);
+	});
+
+	it('stops ping loops across replay without suppressing public results', () => {
+		const { workspaces: w, createTeam, store, repos, dispatch } = setup();
+		w.preferences.set({ teamChat: true });
+		const [root, peer] = createTeam();
+		for (let i = 0; i < 3; i++) {
+			w.agents.postMessage(root, 'Review', [peer]);
+			w.agents.postMessage(peer, 'Recheck', [root]);
+		}
+		const replay = createWorkspaces(store, repos, dispatch);
+		expect(() => replay.agents.postMessage(root, 'Again', [peer])).toThrow(
+			refusal(/without mentions/)
+		);
+		replay.agents.postMessage(root, 'Done', []);
+		expect(replay.teamChat(root)?.posts).toHaveLength(7);
+		replay.postToTeam(root, 'New task', []);
+		expect(replay.agents.postMessage(root, 'Review', [peer]).pinged).toEqual(['Linus']);
+	});
+	it('resets the team ping limit on a person’s answer, including after replay', () => {
+		const { workspaces: w, createTeam, store, repos, dispatch } = setup();
+		w.preferences.set({ teamChat: true });
+		const [lead, dev] = createTeam('Check usernames');
+		const request = {
+			kind: 'question' as const,
+			id: 'choice',
+			questions: [{ question: 'Which rule?', multiSelect: false, options: [] }]
+		};
+		for (let i = 0; i < 3; i++) w.agents.postMessage(lead, 'Check', [dev]);
+		w.record(dev, request);
+		w.agents.answerQuestion(lead, dev, request.id, ['Ask me later']);
+		expect(() => w.agents.postMessage(lead, 'Again', [dev])).toThrow(refusal(/without mentions/));
+
+		w.record(lead, request);
+		w.answer(lead, request.id, ['Collapse periods']);
+		w.record(lead, { kind: 'answer.received', id: request.id });
+		expect(w.teamChat(lead)?.posts).toHaveLength(4);
+		w.agents.postMessage(lead, 'Fix it', [dev]);
+		const replay = createWorkspaces(store, repos, dispatch);
+		for (let i = 0; i < 2; i++) replay.agents.postMessage(lead, 'Check', [dev]);
+		expect(() => replay.agents.postMessage(lead, 'Again', [dev])).toThrow(
+			refusal(/without mentions/)
+		);
+	});
+
+	it('archives the team together and keeps its public posts on replay', async () => {
+		const { workspaces: w, createTeam, store, repos, dispatch } = setup();
+		w.preferences.set({ teamChat: true });
+		const [root, peer] = createTeam();
+		w.agents.postMessage(peer, 'Published', []);
+		await createArchiver({
+			checkTeamWorktree: vi.fn(),
+			workspaces: w,
+			closeTerminals: vi.fn(),
+			removeWorktree: async () => {}
+		})(root, false);
+		const replay = createWorkspaces(store, repos, dispatch);
+		expect(replay.teamChat(root)?.members.map((m) => m.archived)).toEqual([true, true]);
+		expect(replay.teamChat(root)?.posts.at(-1)?.text).toBe('Published');
+		expect(() => replay.postToTeam(root, 'Again', [peer])).toThrow(refusal(/No active team chat/));
+	});
+	it('keeps reviews together for the person and separate for agents, including after replay', () => {
+		const { workspaces: w, sent, createTeam, store, repos, dispatch } = setup();
+		w.preferences.set({ teamChat: true });
+		const [root, linus, grace] = createTeam('', ['Ada', 'Linus', 'Grace']);
+		const start = sent.length;
+		expect(() =>
+			w.postToTeam(root, 'Mixed review', [linus, grace], {
+				reference: { pull: '4050', path: 'rooms.ts' }
+			})
+		).toThrow(refusal(/one recipient/));
+		w.postToTeam(root, 'Check names', [linus], { reference: { pull: '4050', path: 'rooms.ts' } });
+		w.postToTeam(root, 'Check roles', [grace], { reference: { pull: '4042', path: 'rooms.ts' } });
+		w.postToTeam(root, 'Review local edits', [], {
+			reference: { worktree: root, branch: 'rooms', path: 'rooms.ts' }
+		});
+		expect(sent.slice(start)).toMatchObject([
+			{ workspaceId: linus, prompt: 'Check names' },
+			{ workspaceId: grace, prompt: 'Check roles' },
+			{ workspaceId: root, prompt: 'Review local edits' }
+		]);
+		w.postToTeam(root, 'Directed follow-up', [linus], { reference: { pull: '4050' } });
+		const replay = createWorkspaces(store, repos, dispatch);
+		const posts = replay.teamChat(root)!.posts;
+		expect(posts.map((p) => p.text)).toEqual([
+			'Check names',
+			'Check roles',
+			'Review local edits',
+			'Directed follow-up'
+		]);
+		expect(replay.agents.readChat(linus).messages).toEqual([posts[0], posts[3]]);
+		expect(replay.agents.readChat(grace).messages).toEqual([posts[1]]);
+		expect(replay.agents.readChat(root).messages).toEqual([posts[2]]);
+		expect(replay.agents.readChat(grace, posts[3].seq).messages).toEqual([posts[1]]);
+	});
+	it('publishes separately from private turns and only wakes explicit recipients', () => {
+		const { workspaces: w, createTeam, sent, create } = setup();
+		w.preferences.set({ teamChat: true });
+		const [root, child, sibling] = createTeam('Plan', ['Ada', 'Linus', 'Grace']);
+		const other = create('Separate');
+		w.agents.send(root, child, 'Private task');
+		w.agents.send(root, sibling, 'Private review');
+		const count = sent.length;
+		w.agents.postMessage(child, '@Ada a public note', []);
+		w.record(child, { kind: 'turn.started' });
+		w.record(child, { kind: 'turn.completed' });
+		expect(sent).toHaveLength(count);
+		expect(w.agents.readChat(sibling).messages.map((post) => post.text)).toEqual([
+			'Plan',
+			'@Ada a public note'
+		]);
+		expect(() => w.agents.postMessage(child, 'Oops', [root, other])).toThrow();
+		expect(() => w.agents.postMessage(child, 'Oops', [child])).toThrow();
+		expect(w.teamChat(root)?.posts).toHaveLength(2);
+		w.agents.postMessage(child, 'Review', [sibling, sibling]);
+		expect(sent).toHaveLength(count + 1);
+		expect(sent.at(-1)).toMatchObject({
+			workspaceId: sibling,
+			prompt: expect.stringContaining('Review')
+		});
+		w.postToTeam(root, 'Follow up', []);
+		expect(sent.at(-1)).toMatchObject({ workspaceId: root, prompt: 'Follow up' });
+		expect(w.agents.readChat(root).members.map((m) => m.name)).toEqual(['Ada', 'Linus', 'Grace']);
+	});
+});
+
+it('shares the branch totals only for an unpushed diff with the same base and a clean checkout', () => {
+	const { workspaces: w, repo } = setup();
+	w.preferences.set({ teamChat: true });
+	const root = w.create({ repoId: repo.id, teamChat: true, agent: 'claude', prompt: 'Start' });
+	const team = w.teamChat(root)!;
+	const file = { path: 'rooms.ts', status: 'modified' as const, added: 7, removed: 2 };
+	const outgoing = { commits: 2, files: [{ ...file, blobs: { old: 'a', new: 'b' } }] };
+	const changes = {
+		branch: 'rooms',
+		files: [file],
+		uncommitted: 0,
+		unpushed: 2,
+		outgoing: { ...outgoing, fromFork: true },
+		landed: false
+	};
+	const read = (next: Changes) => teamWork(team, () => ({ changes: next, upstream: null })).work[0];
+	const stats = { files: 1, added: 7, removed: 2 };
+	expect(read(changes)).toMatchObject({ ...stats, unpushed: 2 });
+	expect(read(changes).unpushedStats).toBeUndefined();
+	expect(read({ ...changes, outgoing, unpushed: null }).unpushedStats).toBeUndefined();
+	expect(read({ ...changes, outgoing }).unpushedStats).toEqual(stats);
+	expect(read({ ...changes, outgoing: { ...outgoing, fromFork: false } }).unpushedStats).toEqual(
+		stats
+	);
+	expect(read({ ...changes, uncommitted: 1 }).unpushedStats).toEqual(stats);
+	expect(read({ ...changes, files: [{ ...file, added: 8 }] }).unpushedStats).toEqual(stats);
+});
+
+it('attaches local changes to the open pull only while its branch matches', () => {
+	const { workspaces: w, repo } = setup();
+	w.preferences.set({ teamChat: true });
+	const root = w.create({ repoId: repo.id, teamChat: true, agent: 'claude', prompt: 'Start' });
+	const team = w.teamChat(root)!;
+	const changes = {
+		branch: 'rooms',
+		files: [{ path: 'rooms.ts', status: 'modified' as const, added: 7, removed: 2 }],
+		uncommitted: 1,
+		uncommittedFiles: [{ path: 'rooms.ts', status: 'modified' as const, added: 3, removed: 1 }],
+		unpushed: 0,
+		landed: false
+	};
+	const upstream = {
+		repo: 'acme/demo',
+		repoUrl: null,
+		forge: 'github',
+		branch: 'rooms',
+		pushed: true,
+		createUrl: null,
+		pull: {
+			number: '42',
+			title: 'Private rooms',
+			body: 'Allow optional room names.',
+			stats: { files: 2, additions: 35, deletions: 6 },
+			url: null,
+			state: 'open' as const,
+			draft: true,
+			base: 'main',
+			checks: null,
+			review: null
+		}
+	};
+	const read = () => teamWork(team, () => ({ changes, upstream }));
+	expect(read().pullDetails['42']).toEqual(upstream.pull);
+	expect(teamWork(team, () => ({ changes, upstream: null })).work).toMatchObject([
+		{ title: 'rooms.ts', added: 7, removed: 2, pull: null }
+	]);
+	expect(read().work).toMatchObject([{ pull: '42', uncommittedStats: { added: 3, removed: 1 } }]);
+	const onlyEdits = teamWork(team, () => ({
+		changes: { ...changes, unmerged: false },
+		upstream
+	})).work[0];
+	expect(onlyEdits).toMatchObject({ uncommitted: 1, files: 1, added: 7, removed: 2 });
+	expect(onlyEdits.uncommittedStats).toBeUndefined();
+	expect(read().pulls).toMatchObject([
+		{
+			number: '42',
+			draft: true,
+			recipientId: root,
+			stats: { files: 2, additions: 35, deletions: 6 }
+		}
+	]);
+	const outgoing = {
+		commits: 1,
+		files: [
+			{
+				path: 'rooms.ts',
+				status: 'modified' as const,
+				added: 5,
+				removed: 4,
+				blobs: { old: 'a', new: 'b' }
+			},
+			{
+				path: 'icon.png',
+				status: 'added' as const,
+				added: null,
+				removed: null,
+				blobs: { old: null, new: 'c' }
+			}
+		]
+	};
+	const mixed = { ...changes, outgoing, unpushed: 1 };
+	expect(teamWork(team, () => ({ changes: mixed, upstream })).work).toMatchObject([
+		{
+			unpushed: 1,
+			unpushedStats: { files: 2, added: 5, removed: 4 },
+			uncommitted: 1,
+			uncommittedStats: { added: 3, removed: 1 }
+		}
+	]);
+	// A commit can fully revert the published PR and leave the branch diff empty.
+	const reverted = { ...mixed, files: [], uncommitted: 0 };
+	expect(teamWork(team, () => ({ changes: reverted, upstream })).work).toMatchObject([
+		{ pull: '42', unpushed: 1, unpushedStats: { files: 2, added: 5, removed: 4 } }
+	]);
+	expect(
+		teamWork(team, () => ({ changes: { ...mixed, unpushed: null }, upstream: null })).work
+	).toMatchObject([{ pull: null, unpushed: 1, unpushedStats: { files: 2, added: 5, removed: 4 } }]);
+	changes.unpushed = 0;
+	const files = changes.files;
+	changes.files = [];
+	expect(read().work).toMatchObject([{ pull: '42', uncommitted: 1 }]);
+	changes.files = files;
+	changes.uncommitted = 0;
+	changes.unpushed = 1;
+	expect(read().work).toMatchObject([{ pull: '42' }]);
+	changes.unpushed = 0;
+	expect(read().work).toMatchObject([
+		{ id: root, branch: 'rooms', pull: '42', uncommitted: 0, unpushed: 0 }
+	]);
+	changes.files = [];
+	expect(read().work).toMatchObject([{ id: root, pull: '42', files: 0 }]);
+	expect(teamWork(team, () => ({ changes, upstream: null })).work).toEqual([]);
+	changes.files = files;
+	changes.branch = 'permissions';
+	expect(read().work).toMatchObject([{ pull: null }]);
+	expect(read().pulls[0].recipientId).toBeUndefined();
+});
+
+it('keeps linked pull requests from other checkouts alongside live team work', () => {
+	const { workspaces: w, createTeam } = setup();
+	w.preferences.set({ teamChat: true });
+	const [root, reviewer] = createTeam('Start');
+	const tree = w.agents.postMessage(root, 'Review', [reviewer], { worktree: 'own' }).worktreeId!;
+	w.agents.postMessage(
+		root,
+		'See https://github.com/acme/demo/pull/42 and [#43](https://github.com/acme/demo/pull/43). Also https://github.com/other/demo/pull/44',
+		[]
+	);
+	const pull = {
+		number: '42',
+		title: 'Review me',
+		url: null,
+		state: 'open' as const,
+		draft: false,
+		base: 'main',
+		checks: null,
+		review: null
+	};
+	const view = teamWork(w.teamChat(root)!, (id) => ({
+		changes: null,
+		upstream: {
+			repo: 'acme/demo',
+			repoUrl: 'https://github.com/acme/demo',
+			forge: 'github',
+			branch: 'topic',
+			pushed: true,
+			createUrl: null,
+			pull: id === tree ? pull : null
+		}
+	}));
+	expect(view.posts.at(-1)?.linkedPulls).toEqual(['42', '43']);
+	expect(view.pulls).toMatchObject([
+		{
+			number: '42',
+			title: 'Review me',
+			state: 'open',
+			draft: false,
+			review: null,
+			recipientId: reviewer
+		},
+		{ number: '43', title: 'Shared in chat', state: 'linked' }
+	]);
+});
+
+it('routes PR discussions by current and earlier branches without agent posts', () => {
+	const { workspaces: w, createTeam, legacyMember } = setup();
+	w.preferences.set({ teamChat: true });
+	const [root] = createTeam('Start', ['Ada']);
+	const first = legacyMember(root, 'Rooms');
+	const second = legacyMember(root, 'API');
+	const chat = w.teamChat(root)!;
+	const pull = {
+		number: '42',
+		title: 'Private rooms',
+		url: null,
+		state: 'open' as const,
+		draft: false,
+		base: 'main',
+		checks: null,
+		review: null
+	};
+	const shared = {
+		repo: 'acme/demo',
+		repoUrl: null,
+		forge: 'github',
+		pushed: true,
+		createUrl: null
+	};
+	const clean = { files: [], uncommitted: 0, unpushed: 0, landed: false };
+	const onBranch = {
+		changes: { ...clean, branch: 'local-rooms' },
+		upstream: { ...shared, localBranch: 'local-rooms', branch: 'rooms', pull }
+	};
+	const previous = {
+		changes: { ...clean, branch: 'api', branches: ['rooms'] },
+		upstream: { ...shared, branch: 'api', pull: null, others: [{ ...pull, branch: 'rooms' }] }
+	};
+	const read = (byId: Record<string, typeof onBranch | typeof previous>) =>
+		teamWork(chat, (id) => byId[id]).pulls;
+	const linked = teamWork(chat, (id) =>
+		id === first
+			? {
+					...previous,
+					changes: {
+						...clean,
+						branch: 'api',
+						extraBranches: ['rooms'],
+						extraWorktrees: [{ path: '.context/rooms', branch: 'rooms' }]
+					}
+				}
+			: null
+	);
+	expect(linked.extraWorktrees).toEqual([{ path: '.context/rooms', branch: 'rooms', pull: '42' }]);
+	expect(linked.pulls[0].number).toBe('42');
+	expect(linked.pulls[0].recipientId).toBeUndefined();
+	expect(linked.pulls[0].worktreeId).toBeUndefined();
+	expect(linked.work).toHaveLength(0);
+	expect(read({ [first]: previous })).toMatchObject([{ number: '42', recipientId: first }]);
+	expect(read({ [first]: previous, [second]: onBranch })).toMatchObject([
+		{ number: '42', recipientId: second }
+	]);
+	expect(read({ [first]: onBranch, [second]: previous })[0].recipientId).toBe(first);
+	expect(read({ [first]: previous, [second]: previous })[0].recipientId).toBeUndefined();
+	expect(
+		read({ [root]: previous, [first]: onBranch, [second]: onBranch })[0].recipientId
+	).toBeUndefined();
+	chat.members.find((m) => m.id === first)!.archived = true;
+	expect(read({ [first]: onBranch, [second]: previous })[0].recipientId).toBe(second);
+});
+
+it('uses creation reports for teammates sharing a branch or when branch ownership is unclear', () => {
+	const { workspaces: w, createTeam, store, repos, dispatch } = setup();
+	w.preferences.set({ teamChat: true });
+	const [root, teammate, author] = createTeam('Start', ['Ada', 'Linus', 'Grace']);
+	const session = w.agents.postMessage(root, 'Other branch', [author], {
+		worktree: 'own'
+	}).worktreeId!;
+	const url = 'https://github.com/acme/demo';
+	const linked = url + '/pull/43';
+	const opened = url + '/pull/42';
+	const other = url + '/pull/44';
+	const read = (source: typeof w) =>
+		teamWork(source.teamChat(root)!, (id) =>
+			id === root
+				? {
+						changes: null,
+						upstream: {
+							repo: 'acme/demo',
+							repoUrl: url,
+							forge: 'github',
+							branch: 'rooms',
+							pushed: true,
+							createUrl: null,
+							pull: {
+								number: '42',
+								title: 'Private rooms',
+								url: opened,
+								state: 'open',
+								draft: false,
+								base: 'main',
+								checks: null,
+								review: null
+							}
+						}
+					}
+				: null
+		).pulls;
+	w.agents.postMessage(root, 'Review ' + opened + ' and ' + linked, []);
+	expect(read(w).map((p) => p.recipientId)).toEqual([root, undefined]);
+	w.agents.postMessage(teammate, 'I opened it', [], { createdPulls: [opened] });
+	expect(read(w)[0].recipientId).toBe(teammate);
+	w.agents.postMessage(session, 'Opened ' + opened + ' and ' + other, [], {
+		createdPulls: [opened, other, 'https://github.com/other/demo/pull/43']
+	});
+	w.agents.postMessage(root, 'Reviewed ' + other, []);
+	w.agents.postMessage(session, 'Opened a follow-up', [], { createdPulls: [url + '/pull/45'] });
+	const replay = createWorkspaces(store, repos, dispatch);
+	expect(read(replay).map((p) => [p.number, p.recipientId])).toEqual([
+		['42', root],
+		['43', undefined],
+		['44', author],
+		['45', author]
+	]);
+	replay.agents.postMessage(root, 'Opened ' + other, [], { createdPulls: [other] });
+	expect(read(replay)[2].recipientId).toBeUndefined();
+});
+
+it('seats repository roles before the first turn and starts only the selected lead', () => {
+	const { workspaces: w, repo, sent } = setup();
+	const roster = [
+		{
+			name: 'review',
+			label: 'Pip',
+			agent: 'claude' as const,
+			model: 'sonnet',
+			description: 'Review changes',
+			instructions: 'Only review'
+		},
+		{
+			name: 'web',
+			label: 'Atlas',
+			agent: 'codex' as const,
+			description: 'Build the site',
+			model: 'gpt-5',
+			effort: 'high'
+		}
+	];
+	w.preferences.set({ teamChat: true });
+	const id = w.create({
+		repoId: repo.id,
+		teamChat: true,
+		roster,
+		preset: roster[1],
+		agent: 'codex',
+		base: 'topic',
+		settings: { permissionMode: 'sandboxed' },
+		prompt: 'Check site'
+	});
+	expect(sent).toHaveLength(1);
+	expect(sent[0]).toMatchObject({
+		workspaceId: id,
+		preset: 'web',
+		settings: { model: 'gpt-5', effort: 'high' },
+		offerPresets: false
+	});
+	const { members } = w.agents.readChat(id);
+	expect(members).toMatchObject([
+		{ name: 'Atlas', status: 'running' },
+		{ name: 'Pip', role: 'review', description: 'Review changes', status: 'idle' }
+	]);
+	const pip = members[1].id;
+	expect(w.summary(pip)).toMatchObject({
+		base: 'topic',
+		worktreeId: id,
+		preset: { name: 'review', label: 'Pip' }
+	});
+	w.postToTeam(id, 'Check links', [pip]);
+	expect(sent[1]).toMatchObject({
+		workspaceId: pip,
+		worktreeId: id,
+		base: 'topic',
+		agent: 'claude',
+		preset: 'review',
+		settings: { model: 'sonnet', permissionMode: 'sandboxed' }
+	});
+	w.record(pip, { kind: 'text', text: 'Checking HTML' });
+	w.record(pip, {
+		kind: 'tool',
+		id: 'check',
+		name: 'exec_command',
+		toolKind: 'execute',
+		input: '{"command":"node check.js --secret=hidden"}'
+	});
+	w.record(pip, { kind: 'tool', id: 'meta', name: 'mcp__geordi__name_workspace', input: '{}' });
+	const chat = w.teamChat(id)!;
+	expect(chat.members[1].turnStartedAt).toBe(w.get(pip).turnStartedAt);
+	expect(chat.members[1].turnStartedAt).toBeDefined();
+	expect(chat.members[1].activity).toMatchObject({
+		note: 'Checking HTML',
+		tool: { label: 'Run node check.js' },
+		count: 1
+	});
+	expect(JSON.stringify(chat)).not.toContain('hidden');
+	expect(chat.posts.map((p) => p.text)).toEqual(['Check site', 'Check links']);
+	w.record(pip, { kind: 'turn.completed' });
+	expect(w.teamChat(id)!.members[1].activity).toBeUndefined();
+	expect(w.teamChat(id)!.members[1].turnStartedAt).toBeUndefined();
+	expect(w.agents.readChat(id).messages).toEqual([chat.posts[0]]);
+	expect(w.agents.readChat(pip).messages).toEqual(chat.posts);
 });

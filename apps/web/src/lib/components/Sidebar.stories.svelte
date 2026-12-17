@@ -148,7 +148,7 @@
 			)
 		],
 		access: [],
-		preferences: { identifyClaude: false },
+		preferences: { identifyClaude: false, teamChat: false },
 		activeAgents: [],
 		harnesses: null
 	};
@@ -317,6 +317,64 @@
 		/>
 	</div>
 {/snippet}
+
+<Story
+	name="Team work"
+	asChild
+	play={async ({ canvas }) => {
+		await expect(canvas.getByRole('link', { name: '#4065' })).toHaveAttribute(
+			'href',
+			'/workspaces/cleanup?work=4065'
+		);
+		await expect(canvas.getByRole('img', { name: 'Checks running' })).toBeVisible();
+		await expect(canvas.getByRole('link', { name: '2 PRs' })).toHaveAttribute(
+			'href',
+			'/workspaces/rooms?work=all'
+		);
+		await expect(canvas.getByRole('img', { name: '#4067 · Checks failing' })).toBeVisible();
+		await expect(
+			canvas.getByRole('button', { name: 'Archive — Finished work' })
+		).toBeInTheDocument();
+		const active = canvas.getByRole('link', { name: 'Frontend cleanup survey' });
+		await expect(
+			within(active.closest('li')!).queryByRole('button', { name: /Archive/ })
+		).toBeNull();
+		await fireEvent.contextMenu(active);
+		await canvas.findByRole('menuitem', { name: 'Rename workspace' });
+		await expect(canvas.queryByRole('menuitem', { name: 'Archive' })).toBeNull();
+		await userEvent.keyboard('{Tab}');
+		await waitFor(() => expect(canvas.queryByRole('menu')).toBeNull());
+	}}
+>
+	{@render frame(
+		{
+			...nav,
+			repos: [repo('geordi', 'chatto', 3)],
+			workspaces: [
+				workspace('cleanup', 'Frontend cleanup survey', {
+					teamOpenPulls: 1,
+					pull: pullOf('4065', 'Split up the timeline', 'timeline', 'main'),
+					standing: {
+						label: 'Checks running',
+						tone: 'neutral',
+						icon: 'icon-[lucide--circle-dashed] motion-safe:animate-checks-spin'
+					}
+				}),
+				workspace('rooms', 'Rooms 2.0', {
+					teamOpenPulls: 2,
+					standing: { ...failing, label: '#4067 · Checks failing' }
+				}),
+				workspace('done', 'Finished work', {
+					teamOpenPulls: 0,
+					standing: merged,
+					actions: [{ id: 'archive', label: 'Archive', icon: 'icon-[lucide--archive]' }]
+				})
+			]
+		},
+		'/workspaces/cleanup'
+	)}
+	<ContextMenu />
+</Story>
 
 <Story
 	name="Workspaces"

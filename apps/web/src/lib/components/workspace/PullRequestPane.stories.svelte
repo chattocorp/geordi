@@ -3,6 +3,7 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import type { PullRequest } from '@geordi/protocol';
 	import Markdown from '#lib/components/Markdown.svelte';
+	import Button from '@geordi/ui/Button.svelte';
 	import PullRequestPane from '@geordi/ui/PullRequestPane.svelte';
 	import PullRequestTab from '@geordi/ui/PullRequestTab.svelte';
 
@@ -44,6 +45,46 @@
 {/snippet}
 
 <Story name="Ready to merge" asChild>{@render pane(withPull())}</Story>
+
+<Story
+	name="Long description in a work card"
+	asChild
+	play={async ({ canvas }) => {
+		const pane = canvas.getByRole('region', { name: 'Pull request' });
+		const upstream = canvas.getByRole('link', { name: 'Open on upstream forge' });
+		await expect(upstream).toHaveAttribute('href', pull.url);
+		await expect(upstream).toHaveAttribute('target', '_blank');
+		await expect(upstream).toHaveAttribute('rel', 'noreferrer');
+		const action = canvas.getByRole('button', { name: 'Review changes' });
+		const top = action.getBoundingClientRect().top;
+		const details = canvas.getByRole('region', { name: 'Checks' }).parentElement!;
+		await expect(details.scrollHeight).toBeGreaterThan(details.clientHeight);
+		details.scrollTop = details.scrollHeight;
+		await expect(details.scrollTop).toBeGreaterThan(0);
+		await expect(action.getBoundingClientRect().top).toBe(top);
+		await expect(pane).not.toHaveTextContent(pull.title);
+		details.scrollTop = 0;
+	}}
+>
+	<div class="w-88 max-w-full sheet-quiet p-2">
+		<div class="rounded-card bg-bg p-1">
+			<h2 class="px-2 pt-2 heading">{pull.title}</h2>
+			<PullRequestPane
+				inline
+				pull={withPull({
+					body:
+						pull.body +
+						'\n\n## Verification\n\nRun the test suite with nested repositories. Confirm that edits inside a submodule do not appear in the parent workspace. Update its recorded commit and check the file list again.'
+				})}
+			>
+				{#snippet actions()}<Button variant="ghost" icon="icon-[lucide--file-diff]">
+						Review changes
+					</Button>{/snippet}
+				{#snippet description(text: string)}<Markdown {text} />{/snippet}
+			</PullRequestPane>
+		</div>
+	</div>
+</Story>
 
 <Story name="One passed check" asChild>
 	{@render pane(

@@ -27,7 +27,9 @@
 		askingIn?: string;
 		/** Small, with only the next step: for showing many at once. */
 		compact?: boolean;
-		onopenpull(): void;
+		/** Fill the available width, including when the actions wrap below the status. */
+		fill?: boolean;
+		onopenpull?(): void;
 		onaction(action: WorkspaceAction): void;
 	};
 	let {
@@ -39,6 +41,7 @@
 		pending = [],
 		askingIn,
 		compact = false,
+		fill = false,
 		onopenpull,
 		onaction
 	}: Props = $props();
@@ -96,7 +99,7 @@
 			in:fly={arrive()}
 		></span>
 	{/if}
-	{#if pull}
+	{#if pull && onopenpull}
 		<div
 			class="inline-flex h-9 shrink-0 items-stretch rounded-full bg-sunken text-muted"
 			in:fly={arrive()}
@@ -141,10 +144,10 @@
 				aria-label="Next steps"
 				class={[
 					// as tall when small: the pill frames its buttons (`h-7`) all round
-					'inline-flex min-h-9 max-w-full flex-wrap items-center gap-1 rounded-full py-1',
-					'shrink-0',
+					'inline-flex min-h-9 max-w-full flex-wrap items-center gap-1 py-1',
+					fill ? 'min-w-0 flex-1 rounded-card pl-1' : 'shrink-0 rounded-full',
 					text,
-					standing || askingIn ? (compact ? 'pl-2.5' : 'pl-3') : 'pl-1',
+					!fill && (standing || askingIn ? (compact ? 'pl-2.5' : 'pl-3') : 'pl-1'),
 					// buttons reach the end of the pill; text keeps its distance
 					ordered.length > 0 ? 'pr-1' : compact ? 'pr-2.5' : 'pr-3',
 					tones[standing?.tone ?? 'neutral']
@@ -176,7 +179,10 @@
 						</a>
 					{:else}
 						<span
-							class="inline-flex items-center gap-2 pr-1.5 font-medium whitespace-nowrap"
+							class={[
+								'inline-flex items-center gap-2 pr-1.5 font-medium',
+								fill ? 'grow py-1 pl-2' : 'whitespace-nowrap'
+							]}
 							title={standing.label}
 							role={worded ? undefined : 'img'}
 							aria-label={worded ? undefined : standing.label}
@@ -187,7 +193,7 @@
 				{/if}
 				{#if ordered.length > 0}
 					<!-- several ways to go are one pill, not several -->
-					<ButtonGroup label="Actions">
+					<ButtonGroup label="Actions" {fill}>
 						{#each ordered as action (action.id)}
 							<!--
 							The next step is filled where the way is clear (`ok`) or the work has landed

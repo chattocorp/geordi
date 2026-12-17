@@ -8,12 +8,14 @@
 	import ImageViewer from '#lib/ui/ImageViewer.svelte';
 	import SoundPlayer from '#lib/ui/SoundPlayer.svelte';
 	import { workspaceLinksContext } from '#lib/workspace-links.ts';
-	import { mount, unmount } from 'svelte';
+	import { mount, unmount, type Snippet } from 'svelte';
 
 	/** `pictures` is where the pictures of the workspace this was written in are served. */
 	let {
 		text,
 		pills,
+		mentions,
+		header,
 		agentDirectives = false,
 		dimmed = false,
 		preserveLineBreaks = false,
@@ -23,6 +25,8 @@
 	}: {
 		text: string;
 		pills?: Pill[];
+		mentions?: string[];
+		header?: Snippet<[remainingMentions: string[]]>;
 		agentDirectives?: boolean;
 		dimmed?: boolean;
 		preserveLineBreaks?: boolean;
@@ -35,10 +39,12 @@
 	const workspaces = workspaceLinksContext();
 	let content = $state<HTMLElement>();
 	let viewing = $state<{ src: string; alt: string } | null>(null);
-	const html = $derived(
-		renderMarkdown(text, {
+	const { html, remainingMentions } = $derived.by(() => {
+		const pings = mentions?.length ? { names: mentions, inline: new Set<string>() } : undefined;
+		const html = renderMarkdown(text, {
 			canRun: !!onrun,
 			pills,
+			mentions: pings,
 			agentDirectives,
 			preserveLineBreaks,
 			documentPath,
@@ -46,8 +52,12 @@
 			root: files?.root,
 			file: files && ((code) => changedFileIn(code, files.paths, files.root)),
 			workspaces: workspaces?.()
-		})
-	);
+		});
+		return {
+			html,
+			remainingMentions: pings?.names.filter((name) => !pings.inline.has(name)) ?? []
+		};
+	});
 
 	$effect(() => {
 		void html;
@@ -173,6 +183,7 @@
 	};
 </script>
 
+{@render header?.(remainingMentions)}
 <div
 	class="prose max-w-none prose-pre:rounded-control"
 	class:opacity-75={dimmed}

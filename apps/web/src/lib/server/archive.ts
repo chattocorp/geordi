@@ -4,6 +4,8 @@ import type { createWorkspaces } from './workspaces.ts';
 
 type Parts = {
 	workspaces: ReturnType<typeof createWorkspaces>;
+	/** Refuse an open PR before anything in this team is stopped or removed. */
+	checkTeamWorktree(id: string): Promise<unknown>;
 	/** Ends every shell of a workspace. */
 	closeTerminals(workspaceId: string): void;
 	/**
@@ -26,7 +28,12 @@ type Parts = {
  * archived before stays archived, and trying again carries on. Shells are only ended once
  * the worktree is gone: a refusal costs nobody their terminals.
  */
-export function createArchiver({ workspaces, closeTerminals, removeWorktree }: Parts) {
+export function createArchiver({
+	workspaces,
+	checkTeamWorktree,
+	closeTerminals,
+	removeWorktree
+}: Parts) {
 	return async function archive(
 		id: string,
 		discard: boolean,
@@ -49,6 +56,11 @@ export function createArchiver({ workspaces, closeTerminals, removeWorktree }: P
 			ids
 		);
 		try {
+			// A confirmation can be stale, and an agent can archive without a preview.
+			const trees = family.filter(
+				(w) => w.team && !w.archivedAt && w.worktree && w.id === w.worktreeId
+			);
+			if (trees.length) await Promise.all(trees.map((tree) => checkTeamWorktree(tree.id)));
 			if (busy) await workspaces.stopForArchive(ids);
 			for (const member of family) {
 				const workspace = workspaces.summary(member.id);

@@ -1,0 +1,75 @@
+<script lang="ts">
+	import { untrack, type Snippet } from 'svelte';
+	import type { WorkspaceAction } from '@geordi/ui/actions';
+	import WorkspaceActions from '@geordi/ui/WorkspaceActions.svelte';
+	import Notice from '#lib/ui/Notice.svelte';
+	import type { watchPullActions } from './review.svelte.ts';
+	import type { Pull, Tree } from './team-work.ts';
+
+	let {
+		pull,
+		tree,
+		watch,
+		visible,
+		children
+	}: {
+		pull: Pull;
+		tree: Tree;
+		watch: typeof watchPullActions;
+		visible: boolean;
+		children: Snippet<[ribbon?: Snippet]>;
+	} = $props();
+
+	const checkout = $derived(visible ? tree.id : undefined);
+	const controls = untrack(() => watch(() => checkout));
+	const ribbon = $derived.by(() => {
+		const state = controls.current;
+		if (
+			!state ||
+			state.id !== checkout ||
+			state.branch !== tree.branch ||
+			state.number !== pull.number ||
+			state.revision !== pull.revision
+		)
+			return;
+		return state;
+	});
+
+	function act(action: WorkspaceAction) {
+		if (
+			!ribbon ||
+			ribbon.disabled ||
+			!ribbon.actions.includes(action) ||
+			ribbon.pending.includes(action.id) ||
+			action.unavailable
+		)
+			return;
+		void controls.run(ribbon.id, action);
+	}
+</script>
+
+{#snippet actions()}
+	{#if ribbon}
+		<WorkspaceActions
+			fill
+			standing={ribbon.standing}
+			actions={ribbon.actions}
+			pending={ribbon.pending}
+			disabled={ribbon.disabled}
+			unreachable={ribbon.unreachable}
+			onaction={act}
+		/>
+		{#if ribbon.problem}
+			<Notice>
+				{ribbon.problem}
+				<button class="quiet-action" onclick={() => ribbon && controls.dismiss(ribbon.id)}>
+					Dismiss
+				</button>
+			</Notice>
+		{/if}
+	{/if}
+{/snippet}
+
+{@render children(
+	ribbon && (ribbon.standing || ribbon.actions.length || ribbon.problem) ? actions : undefined
+)}

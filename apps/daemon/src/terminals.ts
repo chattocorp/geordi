@@ -241,9 +241,11 @@ export async function hasTerminalActivity(workspaceId: string): Promise<boolean>
 	return false;
 }
 
-export function scrollbackOf(id: string): DaemonResults['scrollback'] {
+export function scrollbackOf(id: string, tailChars = SCROLLBACK): DaemonResults['scrollback'] {
 	const terminal = terminals.get(id);
-	return terminal ? { data: terminal.scrollback, end: terminal.end } : null;
+	if (!terminal) return null;
+	const data = tailChars > 0 ? terminal.scrollback.slice(-tailChars) : '';
+	return { data, end: terminal.end };
 }
 
 export function closeTerminals() {

@@ -9,6 +9,7 @@ import {
 	cleanMergedBranch,
 	branchBeforeCleanup,
 	describe,
+	linkedCheckouts,
 	verifyLinks,
 	worktreePath,
 	type Worktree
@@ -65,6 +66,12 @@ async function removable(
 ): Promise<Worktree | null> {
 	const worktree = await describe(baseDir, ref);
 	if (!existsSync(worktree.path)) return null;
+	// A nested checkout in the ignored .context directory can look completely
+	// clean to its parent. Discarding the parent would delete its files as well.
+	if (lstatSync(worktree.path).isDirectory()) {
+		const [child] = await linkedCheckouts(ref.repoPath, worktree.path);
+		if (child) throw new Error(`Move the nested Git worktree at ${child.path} before archiving.`);
+	}
 	if (!force) {
 		// if its Git metadata was tampered with, we can't tell what is in it: that takes `force`
 		verifyLinks(worktree);

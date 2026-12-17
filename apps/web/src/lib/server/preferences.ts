@@ -8,6 +8,8 @@ export type Preferences = {
 	 * the Agent SDK's own `sdk-ts`. Experimental: Anthropic does not document the variable.
 	 */
 	identifyClaude: boolean;
+	/** Offer Team Chat when starting a workspace. Existing teams always stay available. */
+	teamChat: boolean;
 	/** The paths chosen for the agent programs on the runner. */
 	executables?: AgentExecutables;
 };
@@ -18,7 +20,7 @@ export type PreferenceEvent = {
 	data: Partial<Preferences>;
 };
 
-const DEFAULTS: Preferences = { identifyClaude: false };
+const DEFAULTS: Preferences = { identifyClaude: false, teamChat: false };
 
 export function createPreferences(store: EventStore<GeordiEvent>) {
 	const preferences = store.project(

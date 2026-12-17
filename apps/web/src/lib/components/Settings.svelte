@@ -256,6 +256,34 @@
 							attempt(() => setPreferences({ identifyClaude: on }), 'Could not change it')}
 					/>
 					{#if problem}<Notice>{problem}</Notice>{/if}
+				{:else if section === 'experiments'}
+					<h2 class="heading">Experiments</h2>
+					<div class="flex items-center justify-between gap-4 pt-4">
+						<div>
+							<p class="text-sm font-medium">Team Chat</p>
+							<p class="text-sm text-muted">
+								Offer a shared chat with your agents when you start a workspace.
+							</p>
+						</div>
+						{#if nav.current}
+							<Segmented
+								label="Team Chat"
+								bind:value={
+									() => (nav.current?.preferences.teamChat ? 'on' : 'off'),
+									(value) =>
+										attempt(
+											() => setPreferences({ teamChat: value === 'on' }),
+											'Could not change Team Chat'
+										)
+								}
+								options={[
+									{ value: 'on', label: 'On' },
+									{ value: 'off', label: 'Off' }
+								]}
+							/>
+						{/if}
+					</div>
+					{#if problem}<Notice>{problem}</Notice>{/if}
 				{:else if section === 'access'}
 					<AgentAccess
 						{repos}

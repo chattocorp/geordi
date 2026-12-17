@@ -1,0 +1,105 @@
+import { expect, it } from 'vitest';
+import type { PullRequest } from '@geordi/protocol';
+import type { WorktreeStanding } from './standings.ts';
+import { teamStanding } from './team-standing.ts';
+
+const pull = (number: string, rest: Partial<PullRequest> = {}): PullRequest => ({
+	number,
+	title: 'Changes',
+	base: 'main',
+	draft: false,
+	url: null,
+	state: 'open',
+	checks: null,
+	review: null,
+	...rest
+});
+
+const tree = (current: PullRequest | null, others: PullRequest[] = []): WorktreeStanding => ({
+	changes: { branch: 'current', files: [], uncommitted: 0, unpushed: 0, landed: false },
+	checking: false,
+	missing: false,
+	unavailable: null,
+	upstreamProblem: null,
+	version: 1,
+	upstream: {
+		forge: 'github',
+		repo: 'a/b',
+		repoUrl: null,
+		branch: 'current',
+		createUrl: null,
+		pushed: true,
+		pull: current,
+		others: others.map((pr) => ({ ...pr, branch: 'old' }))
+	}
+});
+
+const merged = tree(pull('4064', { state: 'merged' }));
+const ready = pull('4065');
+const failing = pull('4066', { checks: { state: 'failure', failed: 1, total: 4, url: null } });
+
+it('counts open PRs once across current, earlier and linked branches', () => {
+	const current = tree(ready, [failing]);
+	const previous = tree(null, [ready]);
+	for (const trees of [
+		[current, previous],
+		[previous, current]
+	]) {
+		expect(teamStanding(trees, false, false)).toMatchObject({
+			teamOpenPulls: 2,
+			pull: null,
+			actions: [],
+			standing: { label: '#4066 · Checks failing', tone: 'danger' }
+		});
+	}
+	expect(teamStanding([merged, previous], false, false)).toMatchObject({
+		teamOpenPulls: 1,
+		pull: { number: '4065', branch: 'old' },
+		actions: []
+	});
+	expect(teamStanding([previous, tree(ready)], false, false)).toMatchObject({
+		teamOpenPulls: 1,
+		pull: { number: '4065', branch: 'current' },
+		actions: []
+	});
+});
+
+it('treats a draft as open and keeps branch-specific actions off the team row', () => {
+	const draft = tree(pull('4066', { draft: true }));
+	expect(teamStanding([tree(ready), draft], false, false)).toMatchObject({
+		teamOpenPulls: 2,
+		standing: { tone: 'neutral' },
+		actions: []
+	});
+	expect(teamStanding([tree(ready)], false, false)).toMatchObject({
+		standing: { tone: 'ok' },
+		actions: []
+	});
+});
+
+it('waits for all checkouts to settle before offering Archive', () => {
+	const dirty = tree(null);
+	dirty.changes!.uncommitted = 1;
+	const unpublished = tree(null);
+	unpublished.changes!.unpushed = 1;
+	const local = tree(pull('4064', { state: 'merged' }));
+	local.changes!.unpushed = null;
+	local.changes!.outgoing = { commits: 1, files: [] };
+	for (const other of [
+		null,
+		dirty,
+		unpublished,
+		local,
+		{ ...merged, checking: true },
+		{ ...merged, upstreamProblem: 'Offline' },
+		tree(pull('7', { state: 'unknown' })),
+		tree(null, [pull('7', { state: 'unknown' })])
+	]) {
+		expect(teamStanding([merged, other], false, false).actions).toEqual([]);
+	}
+	expect(teamStanding([merged, tree(null)], true, false).actions).toEqual([]);
+	expect(teamStanding([merged, tree(null)], false, true).actions).toEqual([]);
+	expect(teamStanding([merged, tree(null)], false, false).actions).toMatchObject([
+		{ id: 'archive' }
+	]);
+});

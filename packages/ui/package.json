@@ -29,6 +29,7 @@
 		"./ProgressIcon.svelte": "./src/ProgressIcon.svelte",
 		"./PullRequestPane.svelte": "./src/PullRequestPane.svelte",
 		"./PullRequestTab.svelte": "./src/PullRequestTab.svelte",
+		"./QuestionLink.svelte": "./src/QuestionLink.svelte",
 		"./ReleaseNotes.svelte": "./src/ReleaseNotes.svelte",
 		"./ReplyComposer.svelte": "./src/ReplyComposer.svelte",
 		"./Segmented.svelte": "./src/Segmented.svelte",

@@ -1,0 +1,212 @@
+import { beforeEach, expect, it, vi } from 'vitest';
+import type { ForgeMessage } from '@geordi/protocol';
+import { EventStore, type GeordiEvent } from './events/index.ts';
+import { createRepos } from './repos.ts';
+import { createWorkspaces } from './workspaces.ts';
+import { views } from './views.ts';
+import type { WorktreeStanding } from './standings.ts';
+import { requestWorkspaceAction } from './workspace-actions.ts';
+import { tryUpdateWorkspace } from './app.ts';
+
+vi.mock('./app.ts', () => ({
+	workspaces: () => domain,
+	standings: () => ({ get: state, state }),
+	tryUpdateWorkspace: vi.fn()
+}));
+
+let domain: ReturnType<typeof createWorkspaces>;
+const trees = new Map<string, WorktreeStanding>();
+const state = (key: string) => trees.get(key) ?? null;
+
+beforeEach(() => {
+	trees.clear();
+	vi.resetAllMocks();
+});
+
+function setup() {
+	const store = new EventStore<GeordiEvent>(':memory:');
+	const repos = createRepos(store);
+	store.append({
+		type: 'repo.registered',
+		stream: 'repo:r',
+		data: { id: 'r', name: 'Rooms', path: '/repo' }
+	});
+	const sent: ForgeMessage[] = [];
+	const dispatch = (message: ForgeMessage) => (sent.push(message), true);
+	domain = createWorkspaces(store, repos, dispatch);
+	domain.preferences.set({ teamChat: true });
+	const lead = domain.create({
+		repoId: 'r',
+		agent: 'claude',
+		teamChat: true,
+		prompt: '',
+		roster: ['Lead', 'Developer'].map((label) => ({
+			name: label.toLowerCase(),
+			label,
+			agent: 'claude',
+			description: label
+		}))
+	});
+	const dev = domain.teamChat(lead)!.members[1].id;
+	function checkout(id: string) {
+		domain.record(id, { kind: 'worktree', path: '/wt/' + id, branch: 'rooms' });
+		const standing: WorktreeStanding = {
+			changes: {
+				branch: 'rooms',
+				files: [],
+				uncommitted: 0,
+				unpushed: 0,
+				landed: false,
+				incoming: { branch: 'main', commits: 1 }
+			},
+			unavailable: null,
+			missing: false,
+			checking: false,
+			upstreamProblem: null,
+			version: 1,
+			upstream: {
+				repo: 'acme/demo',
+				repoUrl: 'https://github.com/acme/demo',
+				forge: 'github',
+				branch: 'rooms',
+				pushed: true,
+				createUrl: null,
+				pull: {
+					number: '42',
+					title: 'Rooms',
+					state: 'open',
+					url: null,
+					draft: false,
+					base: 'main',
+					checks: { state: 'failure', total: 3, failed: 1, url: null },
+					review: null
+				}
+			}
+		};
+		trees.set(id, standing);
+		const ribbon = views.pullActions(id).read()!;
+		const { number, branch, revision } = ribbon;
+		return { standing, pull: { number, branch, revision } };
+	}
+	return { lead, dev, sent, checkout, replay: () => createWorkspaces(store, repos, dispatch) };
+}
+
+it('addresses the PR creator on a shared checkout and stores one user post across replay', async () => {
+	const { lead, dev, sent, checkout, replay } = setup();
+	const { pull } = checkout(lead);
+	domain.agents.postMessage(dev, 'Opened', [], {
+		createdPulls: ['https://github.com/acme/demo/pull/42']
+	});
+	await requestWorkspaceAction(lead, 'Fix #42', 'fix-checks', pull);
+	await requestWorkspaceAction(lead, 'Fix #42', 'fix-checks', pull);
+	expect(sent.filter((m) => m.type === 'agent.message')).toMatchObject([
+		{ workspaceId: dev, worktreeId: lead, prompt: 'Fix #42' }
+	]);
+	expect(views.pullActions(lead).read()?.pending).toEqual(['fix-checks']);
+	const chat = replay().teamChat(lead)!;
+	expect(chat.posts).toHaveLength(2);
+	expect(chat.posts.at(-1)).toMatchObject({
+		author: null,
+		text: 'Fix #42',
+		mentions: [dev],
+		reference: { pull: '42', worktreeId: lead }
+	});
+});
+
+it('posts immediately and queues only on the busy session that owns this checkout', async () => {
+	const { lead, dev, sent, checkout, replay } = setup();
+	const tree = domain.agents.postMessage(lead, 'Build', [dev], { worktree: 'own' }).worktreeId!;
+	const { pull } = checkout(tree);
+	await requestWorkspaceAction(tree, 'Address review', 'address-review', pull);
+	expect(domain.summary(tree).queue).toEqual(['Address review']);
+	expect(domain.summary(dev).queue).toEqual([]);
+	const post = domain.teamChat(lead)!.posts.at(-1);
+	expect(post).toMatchObject({
+		author: null,
+		mentions: [dev],
+		recipientSessions: [tree],
+		reference: { pull: '42', worktreeId: tree }
+	});
+	domain.record(tree, { kind: 'turn.completed' });
+	expect(sent.at(-1)).toMatchObject({
+		workspaceId: tree,
+		worktreeId: tree,
+		prompt: 'Address review'
+	});
+	expect(domain.summary(tree).activeAction).toBe('address-review');
+	expect(
+		replay()
+			.teamChat(lead)!
+			.posts.map((p) => p.text)
+	).toEqual(['Build', 'Address review']);
+});
+
+it('retries the failed turn even when another teammate opened the PR', async () => {
+	const { lead, dev, sent, checkout } = setup();
+	const { pull } = checkout(lead);
+	domain.agents.postMessage(dev, 'Opened', [], {
+		createdPulls: ['https://github.com/acme/demo/pull/42']
+	});
+	domain.postToTeam(lead, 'Check the result', []);
+	domain.record(lead, { kind: 'turn.failed', error: 'Lost connection' });
+	const retry = views.pullActions(lead).read()!.actions[0];
+	expect(retry.id).toBe('retry');
+	await requestWorkspaceAction(lead, retry.prompt!, retry.id, pull);
+	expect(sent.at(-1)).toMatchObject({ workspaceId: lead, prompt: retry.prompt });
+	expect(domain.teamChat(lead)!.posts.at(-1)).toMatchObject({
+		mentions: [lead],
+		reference: { pull: '42', worktreeId: lead }
+	});
+});
+
+it('keeps a local action on its worktree before a PR exists', async () => {
+	const { lead, checkout } = setup();
+	const { standing } = checkout(lead);
+	standing.upstream!.pull = null;
+	await requestWorkspaceAction(lead, 'Open a PR', 'create-pull');
+	expect(domain.teamChat(lead)!.posts).toMatchObject([
+		{ mentions: [lead], text: 'Open a PR', reference: { worktree: lead, branch: 'rooms' } }
+	]);
+});
+
+it('posts Sync only when Git needs an agent and rechecks the PR after Git returns', async () => {
+	const { lead, checkout } = setup();
+	const { pull, standing } = checkout(lead);
+	vi.mocked(tryUpdateWorkspace)
+		.mockResolvedValueOnce(true)
+		.mockImplementationOnce(async () => {
+			standing.changes!.branch = 'other';
+			return false;
+		})
+		.mockResolvedValueOnce(false);
+	const sync = () => requestWorkspaceAction(lead, 'Sync', 'merge-upstream', pull);
+	await sync();
+	await expect(sync()).rejects.toMatchObject({ status: 409 });
+	expect(domain.teamChat(lead)!.posts).toEqual([]);
+	standing.changes!.branch = 'rooms';
+	await sync();
+	expect(domain.teamChat(lead)!.posts).toMatchObject([
+		{ mentions: [lead], text: 'Sync', reference: { pull: '42', worktreeId: lead } }
+	]);
+	expect(domain.summary(lead).activeAction).toBe('merge-upstream');
+});
+
+it('rejects stale ribbon clicks before posting or starting Git', async () => {
+	const { lead, checkout, sent } = setup();
+	const { pull } = checkout(lead);
+	for (const change of [{ number: '43' }, { branch: 'other' }, { revision: 'older' }])
+		await expect(
+			requestWorkspaceAction(lead, 'Sync', 'merge-upstream', { ...pull, ...change })
+		).rejects.toMatchObject({ status: 409 });
+	expect(tryUpdateWorkspace).not.toHaveBeenCalled();
+	expect(domain.teamChat(lead)!.posts).toEqual([]);
+	expect(sent).toEqual([]);
+});
+
+it('keeps classic workspace requests in the agent conversation', async () => {
+	const { sent } = setup();
+	const id = domain.create({ repoId: 'r', agent: 'claude', prompt: '' });
+	await requestWorkspaceAction(id, 'Fix', 'fix-checks');
+	expect(sent.at(-1)).toMatchObject({ workspaceId: id, prompt: 'Fix' });
+	expect(domain.summary(id).activeAction).toBe('fix-checks');
+});

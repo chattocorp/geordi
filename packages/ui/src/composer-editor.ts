@@ -65,8 +65,15 @@ class Widget extends WidgetType {
 				text: this.text,
 				selected: this.selected,
 				edit: (value: string) => {
-					if (!view.state.readOnly)
-						replace(view, from, to, value, value ? [{ from: 0, to: value.length, kind }] : []);
+					if (view.state.readOnly) return;
+					const space = kind === 'recipient' && view.state.sliceDoc(to, to + 1) === ' ';
+					replace(
+						view,
+						from,
+						space ? to + 1 : to,
+						value,
+						value ? [{ ...this.pill, from: 0, to: value.length }] : []
+					);
 				}
 			}
 		});
@@ -127,7 +134,16 @@ function copy(view: EditorView, event: ClipboardEvent, cut = false) {
 	const pills = view.state.field(ranges).filter((p) => p.from >= from && p.to <= to);
 	if (!pills.length || !event.clipboardData) return false;
 	event.clipboardData.setData('text/plain', view.state.sliceDoc(from, to));
-	event.clipboardData.setData(mime, JSON.stringify(offsetPills(pills, -from)));
+	// Copy the name, never the authorization to address a teammate on paste.
+	event.clipboardData.setData(
+		mime,
+		JSON.stringify(
+			offsetPills(
+				pills.filter((p) => p.kind !== 'recipient'),
+				-from
+			)
+		)
+	);
 	if (cut && !view.state.readOnly)
 		view.dispatch({ ...view.state.replaceSelection(''), userEvent: 'delete.cut' });
 	return true;
@@ -304,14 +320,19 @@ export function composerEditor(parent: HTMLElement, options: Options) {
 				])
 			});
 		},
-		complete(from: number, to: number, text: string, kind: Pill['kind']) {
+		complete(
+			from: number,
+			to: number,
+			text: string,
+			pill: { kind: 'skill' | 'file' } | { kind: 'recipient'; recipientId: string }
+		) {
 			const space = /\s/.test(view.state.sliceDoc(to, to + 1));
 			replace(
 				view,
 				from,
 				to,
 				text + (space ? '' : ' '),
-				[{ from: 0, to: text.length, kind }],
+				[{ from: 0, to: text.length, ...pill }],
 				space ? 1 : 0
 			);
 		},
@@ -328,7 +349,7 @@ export function composerEditor(parent: HTMLElement, options: Options) {
 					extensions: [
 						extensions,
 						config.of(config.get(view.state) ?? []),
-						ranges.init(() => (validPills(pills, text.length) ? pills : []))
+						ranges.init(() => (validPills(pills, text.length, true) ? pills : []))
 					]
 				})
 			);

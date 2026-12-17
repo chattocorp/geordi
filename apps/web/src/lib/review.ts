@@ -1,5 +1,11 @@
+import type { PullRequest } from '@geordi/protocol';
 import type { FileDiffMetadata } from '@pierre/diffs';
 import * as v from 'valibot';
+
+// The upstream comparison can change at either end of the pull request.
+export function pullRevision(pull?: PullRequest) {
+	return JSON.stringify([pull?.state, pull?.base, pull?.baseSha, pull?.headSha]);
+}
 
 /**
  * Comments on a workspace's changes (FDR-023): written on lines of a diff, kept as a draft,
@@ -119,7 +125,7 @@ export function whereIs({ start, end, side, endSide }: LineRange) {
 }
 
 /** A fence that the quoted text can't close. */
-function fence(text: string, minimum = 3) {
+export function fence(text: string, minimum = 3) {
 	const longest = Math.max(minimum - 1, ...(text.match(/`+/g) ?? []).map((run) => run.length));
 	return '`'.repeat(longest + 1);
 }

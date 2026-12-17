@@ -6,6 +6,7 @@
 	import ComposerButton from '@geordi/ui/ComposerButton.svelte';
 	import ReplyComposer from '@geordi/ui/ReplyComposer.svelte';
 	import Composer from '@geordi/ui/Composer.svelte';
+	import Segmented from '@geordi/ui/Segmented.svelte';
 	import Select from './Select.svelte';
 
 	const { Story } = defineMeta({ title: 'UI/Composer', component: Composer });
@@ -16,6 +17,7 @@
 	const slowFiles = fn(async (query: string) => [{ path: query + '.ts', indices: [0] }]);
 
 	let prompt = $state('');
+	let mode = $state('workspace');
 
 	const form = { onsubmit: (event: SubmitEvent) => event.preventDefault() };
 
@@ -87,9 +89,33 @@
 </Story>
 
 <!-- Choosing an option puts the cursor back in the text. -->
-<Story name="With a picker" asChild>
+<Story
+	name="With a picker"
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		const text = canvas.getByRole('textbox');
+		await userEvent.type(text, 'Check ');
+		await userEvent.click(canvas.getByRole('radio', { name: 'Team Chat' }));
+		await expect(text).toHaveFocus();
+		await userEvent.keyboard('this');
+		await expect(text).toHaveTextContent('Check this');
+	}}
+>
 	<div class="max-w-2xl">
 		<Composer {form} placeholder="What should the agent do?">
+			{#snippet header()}
+				<div class="px-3">
+					<Segmented
+						label="Workspace type"
+						size="sm"
+						bind:value={mode}
+						options={[
+							{ value: 'workspace', label: 'Workspace' },
+							{ value: 'team', label: 'Team Chat' }
+						]}
+					/>
+				</div>
+			{/snippet}
 			{#snippet footer()}
 				<Select
 					label="Model"

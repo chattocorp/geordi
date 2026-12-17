@@ -1,5 +1,11 @@
 import { CHECKOUT_TIMEOUT, git, quietGit } from './git.ts';
-import { BRANCH_NAME, NO_WORKTREE, type PullRequest, type WorktreeRef } from '@geordi/protocol';
+import {
+	BRANCH_NAME,
+	NO_WORKTREE,
+	type PullRequest,
+	type WorktreeRef,
+	type WorktreeHint
+} from '@geordi/protocol';
 import { devNull } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import {
@@ -15,7 +21,7 @@ import {
 	writeFileSync,
 	writeSync
 } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 const read = (file: string) => readFileSync(file, 'utf8').trim();
 const same = (a: string, b: string) => realpathSync(a) === realpathSync(b);
@@ -92,11 +98,46 @@ export function branchRef(branch: string): string {
 	return `refs/heads/${branch}`;
 }
 
-/** The workspace's existing worktree. Throws if there is none yet, or it was tampered with. */
 /** Whether the workspace's worktree is there already. */
 export const hasWorktree = (baseDir: string, ref: WorktreeRef) =>
 	existsSync(worktreePath(baseDir, ref));
 
+/**
+ * Ask the registered repository only. Never enter, open files in, or run Git in a
+ * directory named by a tool call or another worktree's metadata. A sibling belongs
+ * to nobody here unless the session actually named that destination.
+ */
+export async function linkedCheckouts(repoPath: string, path: string, hints: WorktreeHint[] = []) {
+	const root = realpathSync(path);
+	// Hints are newest first. A later checkout can reuse a previous destination.
+	const destinations = new Map(
+		hints.map((hint) => [resolve(root, hint.path), hint] as const).reverse()
+	);
+	const listing = await git(repoPath, ['worktree', 'list', '--porcelain', '-z']);
+	const linked: { path: string; branch: string | null }[] = [];
+	// The first record is the repository's main checkout.
+	for (const record of listing.split('\0\0').slice(1)) {
+		const [line, ...fields] = record.split('\0');
+		if (!line.startsWith('worktree ') || fields.some((f) => /^prunable(?: |$)/.test(f))) continue;
+		const target = line.slice('worktree '.length);
+		if (!isAbsolute(target)) continue;
+		const name = relative(root, target);
+		if (!name) continue;
+		const branch =
+			fields.find((f) => f.startsWith('branch refs/heads/'))?.slice('branch refs/heads/'.length) ??
+			null;
+		const nested = name !== '..' && !name.startsWith('..' + sep) && !isAbsolute(name);
+		const hint = destinations.get(resolve(target));
+		if (nested || (hint && (!hint.branch || hint.branch === branch)))
+			linked.push({
+				path: nested ? name : target,
+				branch: branch && BRANCH_NAME.test(branch) ? branch : null
+			});
+	}
+	return linked;
+}
+
+/** The workspace's existing worktree. Throws if there is none yet, or it was tampered with. */
 export async function locateWorktree(baseDir: string, ref: WorktreeRef): Promise<Worktree> {
 	const worktree = await describe(baseDir, ref);
 	if (!existsSync(worktree.path)) throw new Error(NO_WORKTREE);

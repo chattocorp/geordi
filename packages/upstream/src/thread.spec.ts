@@ -85,12 +85,24 @@ describe('repositoryThread', () => {
 			pull: {
 				head: 'feature',
 				base: 'main',
-				summary: { review: 'approved' },
+				summary: {
+					review: 'approved',
+					stats: { additions: 12, deletions: 3, files: 2, commits: 1 }
+				},
 				reviewers: [{ login: 'dave', state: 'approved' }],
-				checks: [{ name: 'test', state: 'failure', url: 'https://ci.test/1' }],
-				stats: { additions: 12, deletions: 3, files: 2, commits: 1 }
+				checks: [{ name: 'test', state: 'failure', url: 'https://ci.test/1' }]
 			}
 		});
+	});
+
+	it('reads missing PR counts by revision and keeps unknown totals absent', async () => {
+		const example = { ...pull, stats: { changedFileCount: 2, additions: 0 } };
+		const { pullStats } = await withForge(example);
+		const remote = 'git@github.com:acme/widgets.git';
+		expect(await pullStats(remote, '7', 'first')).toEqual({ files: 2, additions: 0 });
+		example.stats.changedFileCount = 3;
+		expect((await pullStats(remote, '7', 'first'))?.files).toBe(2);
+		expect((await pullStats(remote, '7', 'next'))?.files).toBe(3);
 	});
 
 	it('says so when the number is of the other kind', async () => {

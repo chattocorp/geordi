@@ -19,7 +19,7 @@
 	{href}
 	{title}
 	class={[
-		'inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium',
+		'inline-flex shrink-0 items-center gap-1.5 badge text-xs',
 		tone === 'accent' ? 'tone-accent' : 'bg-sunken text-muted',
 		href && (tone === 'accent' ? 'hover:bg-current/20' : 'hover:text-ink')
 	]}

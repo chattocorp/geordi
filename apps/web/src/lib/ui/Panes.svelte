@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import type { ComponentProps, Snippet } from 'svelte';
 	import PaneTabs from '@geordi/ui/PaneTabs.svelte';
 	import {
 		groupsOf,
@@ -47,8 +47,7 @@
 		 * panes are split, the first group's bar has it.
 		 */
 		actions?: Snippet;
-		/** What comes before the tabs of the first group's bar. */
-		lead?: Snippet;
+		fold?: ComponentProps<typeof PaneTabs>['fold'];
 		/** Tools for the group's active window and its other tabs, at the end of the bar. */
 		tools?: Snippet<[Group]>;
 	};
@@ -67,7 +66,7 @@
 		newIcon = 'icon-[lucide--plus]',
 		empty,
 		actions,
-		lead,
+		fold,
 		tools
 	}: Props = $props();
 
@@ -159,7 +158,7 @@
 				tabs={n.tabs}
 				current={n.active}
 				{tab}
-				lead={groupsOf(layout)[0]?.id === n.id ? lead : undefined}
+				fold={groupsOf(layout)[0]?.id === n.id ? fold : undefined}
 				actions={tools || newTab || (actions && groupsOf(layout)[0]?.id === n.id)
 					? barActions
 					: undefined}
@@ -183,6 +182,7 @@
 
 			<div
 				role="presentation"
+				inert={fold?.folded}
 				class="relative min-h-0 flex-1"
 				ondragover={(event) => over(event, n.id, zoneAt(event))}
 				ondrop={drop}

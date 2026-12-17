@@ -52,7 +52,6 @@ export type RepositoryThread = {
 		summary: PullRequest;
 		reviewers: ThreadReviewer[];
 		checks: ThreadCheck[];
-		stats?: { additions?: number; deletions?: number; files?: number; commits?: number };
 		merged?: { by?: string; at?: string };
 	};
 	/** The conversation, oldest first; `more` where there was more than is shown. */
@@ -88,11 +87,17 @@ async function fullPull(provider: ForgeProvider, ref: ResolvedThreadRef): Promis
 	return provider.threads.get(ref);
 }
 
-async function readThread(
-	remote: string,
-	kind: 'pull' | 'issue',
-	number: string
-): Promise<RepositoryThread> {
+const sizes = createReadAhead<PullRequest['stats']>({ keep: 30_000 });
+
+/** A linked PR or a branch listing may lack counts. Read just the thread, without comments or patches. */
+export function pullStats(remote: string, number: string, revision: string) {
+	return sizes(JSON.stringify([remote, number, revision]), async () => {
+		const { thread } = await threadOf(remote, 'pull', number);
+		return summarise(thread).stats;
+	});
+}
+
+async function threadOf(remote: string, kind: 'pull' | 'issue', number: string) {
 	const found = (await forges()).parseUrl(remote);
 	if (!found) throw new Error('This repository has no origin on a forge Geordi knows.');
 	const { provider, repo } = found;
@@ -107,6 +112,15 @@ async function readThread(
 	if ((thread.ref.kind === 'pull_request') !== (kind === 'pull'))
 		throw new Error(kind === 'pull' ? 'This is an issue.' : 'This is a pull request.');
 
+	return { provider, ref, thread };
+}
+
+async function readThread(
+	remote: string,
+	kind: 'pull' | 'issue',
+	number: string
+): Promise<RepositoryThread> {
+	const { provider, ref, thread } = await threadOf(remote, kind, number);
 	// What is beside the conversation is worth a look, not a failed page: each may fail alone.
 	const quietly = async <T>(read: () => Promise<T>) => {
 		try {
@@ -177,7 +191,6 @@ async function readThread(
 	};
 	const logins = (actors: { login?: string }[] | undefined) =>
 		(actors ?? []).flatMap((actor) => actor.login ?? []);
-	const { stats } = thread;
 	return {
 		item,
 		body: thread.body ?? '',
@@ -222,14 +235,6 @@ async function readThread(
 					state: check.state,
 					...(web(check.url) && { url: web(check.url) })
 				})),
-				...(stats && {
-					stats: {
-						additions: stats.additions,
-						deletions: stats.deletions,
-						files: stats.changedFileCount,
-						commits: stats.commitCount
-					}
-				}),
 				...(thread.state === 'merged' && {
 					merged: { by: thread.mergedBy?.login, at: thread.mergedAt?.toISOString() }
 				})

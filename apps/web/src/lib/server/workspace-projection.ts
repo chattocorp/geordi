@@ -5,6 +5,7 @@ import { lineOf } from '#lib/family.ts';
 import { addUsage } from '#lib/tokens.ts';
 import { promptTitle } from '#lib/prompt-title.ts';
 import { isExternal } from './agent-access.ts';
+import { worktreeHints } from './worktree-hints.ts';
 import type {
 	PresetRef,
 	Agent,
@@ -18,6 +19,7 @@ import type {
 	Question,
 	ToolDiff,
 	ToolInfo,
+	WorktreeHint,
 	TurnUsage,
 	TurnDiff
 } from '@geordi/protocol';
@@ -37,7 +39,40 @@ type SenderTurn = { seq: number; details: SenderDetails };
 export type ActionId = WorkspaceAction['id'];
 type WorkspaceStream = `workspace:${string}`;
 
+/** A path anchors an addressed diff comment. A comparison alone is shared discussion. */
+export type TeamReference = { path?: string } & (
+	| { pull: string; worktreeId?: string }
+	| { worktree: string; branch: string; scope?: 'uncommitted' | 'unpushed' }
+);
+export type TeamPost = {
+	reference?: TeamReference;
+	seq: number;
+	at: string;
+	author: string | null;
+	text: string;
+	/** One-line description of a handoff for the person following the chat. */
+	summary?: string;
+	mentions: string[];
+	/** Concrete sessions when they differ from the sender or addressees. */
+	senderSession?: string;
+	recipientSessions?: string[];
+	/** Full URLs the posting agent identifies as pull requests it opened. */
+	createdPulls?: string[];
+	images?: string[];
+};
+type TeamMember = {
+	root: string;
+	name: string;
+	description?: string;
+	/** The first workspace is the stable member ID. Older sessions are already primary. */
+	memberId?: string;
+};
 export type WorkspacesEvent =
+	| {
+			type: 'workspace.posted';
+			stream: WorkspaceStream;
+			data: { id: string } & Omit<TeamPost, 'seq' | 'at' | 'author'>;
+	  }
 	| {
 			type: 'workspace.created';
 			stream: WorkspaceStream;
@@ -46,6 +81,7 @@ export type WorkspacesEvent =
 				repoId: string;
 				/** Parent directory for this worktree. Older workspaces use the checkout's basename. */
 				worktreeParent?: string;
+				team?: TeamMember;
 				title: string;
 				agent: Agent;
 				/** The agent settings chosen when the workspace was created. */
@@ -76,6 +112,8 @@ export type WorkspacesEvent =
 				images?: string[];
 				pills?: Pill[];
 				senderName?: string;
+				/** A direct handoff, as opposed to a chat ping or an automatic notice. */
+				teamDirect?: boolean;
 				queued?: boolean;
 				deliveryId?: string;
 				steered?: boolean;
@@ -99,7 +137,14 @@ export type WorkspacesEvent =
 	| {
 			type: 'workspace.queued';
 			stream: WorkspaceStream;
-			data: { id: string; text: string; action?: ActionId; images?: string[]; pills?: Pill[] };
+			data: {
+				id: string;
+				text: string;
+				action?: ActionId;
+				images?: string[];
+				pills?: Pill[];
+				teamDirect?: boolean;
+			};
 	  }
 	/** The workspace got a better name than the first line of its first message. */
 	| { type: 'workspace.titled'; stream: WorkspaceStream; data: { id: string; title: string } }
@@ -365,9 +410,12 @@ export type Status = 'running' | 'idle';
  * worktree instead of its own.
  */
 export type Workspace = {
+	team?: TeamMember;
+	posts?: TeamPost[];
 	activeAction?: ActionId;
 	queuedPills?: Pill[][];
 	queuedActions?: (ActionId | null)[];
+	queuedTeamDirect?: (boolean | null)[];
 	outputCursor?: string;
 	pendingMessages?: PendingMessage[];
 	/** When the turn that is running began, for the `turn` item that ends it. */
@@ -434,6 +482,20 @@ export type Workspace = {
 	transcript: TranscriptItem[];
 };
 
+export const memberId = (session: Workspace) => session.team?.memberId ?? session.id;
+
+// Before deliveries carried their origin, the forge wrapped pings and question
+// notices in instructions. Neither is a second message from the sender.
+function legacyDirect(text: string, sender: Workspace) {
+	const ping = `Team chat ping from ${sender.team?.name} (${memberId(sender)})`;
+	if (text.startsWith(`${ping}:\n`) || text.startsWith(`${ping}, worktree ${sender.worktreeId}:\n`))
+		return false;
+	return !(
+		text.startsWith('Your agent “') &&
+		text.includes(`” (${sender.id}) needs your decision on request `)
+	);
+}
+
 function initialWorkspace(
 	created: Extract<CurrentEvent, { type: 'workspace.created' }>['data'],
 	at: string,
@@ -486,7 +548,37 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 	const listeners = new Map<string, Set<(edit: TranscriptEdit) => void>>();
 	// The first session of an old workspace could have a different ID.
 	const sessionStreams = new Map<string, string>();
-	// All images ever attached, including messages withdrawn or still queued at archive.
+	// All sessions sharing a checkout contribute to its history, including
+	// checkouts created and removed in a single turn. Rebuilt on replay.
+	const checkouts = new Map<string, WorktreeHint[]>();
+	// Only questions addressed to the person belong in the chat. Index them as
+	// they change so a live update need not scan every session's transcript.
+	type TeamQuestion = { seq: number; request: Asked };
+	const teamQuestions = new Map<string, Map<string, TeamQuestion>>();
+	// Addressed posts per member since the person last wrote or answered in this team.
+	const teamPings = new Map<string, Map<string, number>>();
+	// Keep direct deliveries with the receiving session, separate from published
+	// posts. Only the person's timeline includes them, never read_chat or ping limits.
+	const handoffs = new Map<string, TeamPost[]>();
+	function indexQuestion(id: string, seq: number, item: Asked) {
+		if (!item.open && !item.answers) {
+			teamQuestions.get(id)?.delete(item.id);
+			return;
+		}
+		const questions = teamQuestions.get(id) ?? new Map<string, TeamQuestion>();
+		// Once answered, omit the unused choices from subsequent live updates.
+		const request = item.open
+			? item
+			: {
+					...item,
+					questions: item.questions.map((q) => ({ ...q, options: [] }))
+				};
+		// Keep the position of the question (or its forwarding) when it is answered.
+		questions.set(item.id, { seq: questions.get(item.id)?.seq ?? seq, request });
+		teamQuestions.set(id, questions);
+	}
+	// A team post and its recipients' messages can reference the same image.
+	// Also count messages withdrawn or still queued at archive.
 	const attachedImages = new Map<string, Set<string>>();
 	// Sender attribution on a later replay must reflect who existed at the time.
 	const born = new Map<string, { seq: number; parentId?: string; purgedTitle?: string }>();
@@ -546,6 +638,10 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			for (const { id } of event.data.workspaces) {
 				workspaces.delete(id);
 				sessionStreams.delete(id);
+				checkouts.delete(id);
+				teamQuestions.delete(id);
+				teamPings.delete(id);
+				handoffs.delete(id);
 				attachedImages.delete(id);
 				listeners.delete(id);
 			}
@@ -586,11 +682,48 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		const workspace = workspaces.get(event.data.id);
 		if (!workspace) return;
 		workspace.updatedAt = at;
+		if (event.type === 'workspace.posted') {
+			const {
+				text,
+				summary,
+				mentions,
+				senderSession,
+				recipientSessions,
+				images,
+				createdPulls,
+				reference
+			} = event.data;
+			if (!restoring) {
+				if (actor === null) teamPings.delete(workspace.id);
+				else if (mentions.length) {
+					const counts = teamPings.get(workspace.id) ?? new Map<string, number>();
+					counts.set(actor, (counts.get(actor) ?? 0) + 1);
+					teamPings.set(workspace.id, counts);
+				}
+			}
+			(workspace.posts ??= []).push({
+				seq,
+				at,
+				author: actor,
+				text,
+				...(summary && { summary }),
+				mentions,
+				...(senderSession && { senderSession }),
+				...(recipientSessions && { recipientSessions }),
+				...(createdPulls?.length && { createdPulls }),
+				...(reference && { reference }),
+				...(images?.length && { images })
+			});
+			return;
+		}
 		const { id, transcript } = workspace;
 		function edit(index: number, remove: number, ...items: TranscriptItem[]) {
 			transcript.splice(index, remove, ...items);
-			if (!restoring)
-				for (const listener of listeners.get(id) ?? []) listener([index, remove, ...items]);
+			if (restoring) return;
+			if (workspace?.team)
+				for (const item of items)
+					if (item.kind === 'question' && item.route !== 'parent') indexQuestion(id, seq, item);
+			for (const listener of listeners.get(id) ?? []) listener([index, remove, ...items]);
 		}
 		const append = (item: TranscriptItem) => edit(transcript.length, 0, item);
 		/** Whether `sender` is an agent (a workspace, or an external client) rather than a person. */
@@ -666,8 +799,15 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		}
 		if (event.type === 'workspace.left') return;
 		if (event.type === 'workspace.switched') {
-			if (workspace.worktree)
+			if (workspace.worktree) {
+				if (workspace.team && workspace.worktree.branch !== event.data.branch)
+					append({
+						kind: 'note',
+						text: `Branch changed from ${workspace.worktree.branch} to ${event.data.branch}`,
+						at
+					});
 				workspace.worktree = { ...workspace.worktree, branch: event.data.branch };
+			}
 			return;
 		}
 		if (event.type === 'workspace.restored') {
@@ -680,6 +820,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			if (!restoring) workspace.transcript = [];
 			workspace.queue = [];
 			delete workspace.queuedActions;
+			delete workspace.queuedTeamDirect;
 			delete workspace.queuedPills;
 			workspace.attachments.queue = [];
 			workspace.sentBy.queue = [];
@@ -687,6 +828,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			return;
 		}
 		if (event.type === 'workspace.queued') {
+			if (workspace.team) (workspace.queuedTeamDirect ??= []).push(event.data.teamDirect ?? null);
 			if (event.data.action || workspace.queuedActions) {
 				(workspace.queuedActions ??= Array(workspace.queue.length).fill(null)).push(
 					event.data.action ?? null
@@ -706,6 +848,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			return;
 		}
 		if (event.type === 'workspace.dequeued') {
+			workspace.queuedTeamDirect?.splice(event.data.index, 1);
 			workspace.queuedActions?.splice(event.data.index, 1);
 			workspace.queuedPills?.splice(event.data.index, 1);
 			workspace.queue.splice(event.data.index, 1);
@@ -737,6 +880,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		if (event.type === 'workspace.answered') {
 			const question = questionById(workspace, event.data.question);
 			if (question && (question.open || !event.data.pending)) {
+				if (!restoring && workspace.team && actor === null) teamPings.delete(workspace.team.root);
 				replace(question, {
 					...question,
 					answers: event.data.answers,
@@ -767,9 +911,11 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				});
 			// said by whoever queued it, or steered with it, or says it now
 			let sender = actor;
+			let direct = event.data.teamDirect;
 			const queuedDetails = event.data.queued ? workspace.sentBy.details.shift() : undefined;
 			workspace.activeAction = event.data.action;
 			if (event.data.queued) {
+				direct = workspace.queuedTeamDirect?.shift() ?? undefined;
 				workspace.activeAction = workspace.queuedActions?.shift() ?? undefined;
 				workspace.queuedPills?.shift();
 				workspace.queue.shift();
@@ -784,6 +930,25 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			workspace.branchToAnnounce = null; // it went out with this message
 			// an agent's word is marked as such; a person's is the rule
 			const from = byAgent(sender) ? sender : undefined;
+			if (!restoring && workspace.team && from && from !== id) {
+				const source = workspaces.get(from);
+				if (
+					source?.team?.root === workspace.team.root &&
+					(direct ?? legacyDirect(event.data.text, source))
+				) {
+					const messages = handoffs.get(id) ?? [];
+					messages.push({
+						seq,
+						at,
+						text: event.data.text,
+						author: memberId(source),
+						mentions: [memberId(workspace)],
+						...(source.team.memberId && { senderSession: from }),
+						...(workspace.team.memberId && { recipientSessions: [id] })
+					});
+					handoffs.set(id, messages);
+				}
+			}
 			const senderDetails = event.data.queued ? queuedDetails : detailsAt(sender, seq);
 			if (!from) prompted();
 			else rememberChild(from, event.data.senderName);
@@ -859,6 +1024,13 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			}
 			case 'tool.result': {
 				const tool = toolById(workspace, output.id);
+				if (tool && !restoring && workspace.team && !output.isError) {
+					const hints = worktreeHints(tool);
+					if (hints.length) {
+						const key = workspace.worktreeId;
+						checkouts.set(key, [...hints, ...(checkouts.get(key) ?? [])].slice(0, 20));
+					}
+				}
 				if (tool)
 					replace(tool, {
 						...tool,
@@ -994,7 +1166,8 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 					if (event.type === 'session.created') sessionStreams.set(current.data.id, event.stream);
 				}
 				if (
-					(current.type === 'workspace.queued' ||
+					(current.type === 'workspace.posted' ||
+						current.type === 'workspace.queued' ||
 						current.type === 'workspace.message' ||
 						current.type === 'workspace.steered') &&
 					current.data.images?.length
@@ -1040,6 +1213,10 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 
 	return {
 		get: projection.get,
+		worktreeHints: (id: string) => checkouts.get(id),
+		teamQuestions: (id: string) => teamQuestions.get(id)?.values(),
+		teamPingCount: (root: string, member: string) => teamPings.get(root)?.get(member) ?? 0,
+		teamHandoffs: (id: string) => handoffs.get(id),
 		legacyItemStreamsOf: outline.streamsOf,
 		sidebarPositions: outline.sidebarPositions,
 		/** A workspace's transcript; an archived one's is read again from the log. */

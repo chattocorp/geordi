@@ -30,6 +30,35 @@ describe('worktreePath', () => {
 });
 
 describe('renderMarkdown', () => {
+	it('marks explicit pings in prose, keeping punctuation and Markdown intact', () => {
+		const mentions = { names: ['Dev', 'Dev Team', 'QA+1', 'A-B'], inline: new Set<string>() };
+		const html = renderMarkdown('**@Dev Team**: ask @QA+1, @Dev and @A-B. Thanks, @Dev!', {
+			mentions
+		});
+		expect(html).toContain('<strong><span');
+		expect(html).toContain('>@Dev Team</span></strong>: ask ');
+		expect(html).toContain('>@QA+1</span>,');
+		expect(html).toContain('>@A-B</span>.');
+		expect(html.match(/>@Dev<\/span>/g)).toHaveLength(2);
+		expect([...mentions.inline]).toEqual(['Dev Team', 'QA+1', 'Dev', 'A-B']);
+	});
+
+	it('leaves other names, code, links, addresses and partial names alone', () => {
+		const mentions = { names: ['Dev'], inline: new Set<string>() };
+		const text = [
+			'@Reviewer, @Developer, @Dev-Team, @Dev.test, @Dev/pkg, @Dev_2, @Devé, me@Dev.org',
+			'[@Dev](https://example.org/@Dev) and `@Dev`',
+			'```\n@Dev\n```'
+		].join('\n\n');
+		expect(renderMarkdown(text, { mentions })).toBe(renderMarkdown(text));
+		expect(mentions.inline.size).toBe(0);
+	});
+
+	it('escapes the displayed name of a ping', () => {
+		const mentions = { names: ['R&D <img>'], inline: new Set<string>() };
+		expect(renderMarkdown('@R&D <img>', { mentions })).toContain('>@R&amp;D &lt;img&gt;</span>');
+	});
+
 	it('marks code and links that may name a file or directory in the worktree', () => {
 		const root = '/work/tree';
 		expect(renderMarkdown('Under `assets/audio/`.', { root })).toContain(

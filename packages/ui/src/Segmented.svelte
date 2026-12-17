@@ -1,4 +1,6 @@
 <script lang="ts" generics="T extends string">
+	import { composerText } from './Composer.svelte';
+
 	type Props = {
 		/** What is being chosen, for those who can't see it. */
 		label: string;
@@ -13,6 +15,7 @@
 		size?: 'md' | 'sm';
 	};
 	let { label, value = $bindable(), options, icons = false, size = 'md' }: Props = $props();
+	const backToText = composerText();
 
 	const shape = $derived(
 		icons
@@ -39,7 +42,10 @@
 			aria-checked={option.value === value}
 			aria-label={icons ? option.label : undefined}
 			title={icons ? option.label : undefined}
-			onclick={() => (value = option.value)}
+			onclick={() => {
+				value = option.value;
+				backToText?.();
+			}}
 			class={[
 				'inline-flex items-center font-medium whitespace-nowrap first:rounded-s-control last:rounded-e-control',
 				shape,

@@ -12,6 +12,7 @@
 		allowEmpty = false,
 		images = $bindable([]),
 		pills = $bindable([]),
+		value = $bindable(''),
 		...props
 	}: Omit<ComponentProps<typeof Composer>, 'attachments' | 'onpaste'> & {
 		imageField: HTMLInputAttributes;
@@ -25,6 +26,7 @@
 	{#snippet children(imageProps, hasImages)}
 		<Composer
 			bind:pills
+			bind:value
 			{...props}
 			{...imageProps}
 			{disabled}

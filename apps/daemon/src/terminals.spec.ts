@@ -2,7 +2,13 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { closeTerminal, hasTerminalActivity, openTerminal, writeTerminal } from './terminals.ts';
+import {
+	closeTerminal,
+	hasTerminalActivity,
+	openTerminal,
+	scrollbackOf,
+	writeTerminal
+} from './terminals.ts';
 
 describe('a command in a terminal', () => {
 	/** Runs `command` in a terminal, in a plain shell; resolves when the command has ended. */
@@ -30,6 +36,9 @@ describe('a command in a terminal', () => {
 		expect(await hasTerminalActivity('t')).toBe(false);
 		expect(output()).toContain('hi geordi');
 		await expect.poll(output).toContain('ended with status 3');
+		expect(scrollbackOf('t:a', 12)).toEqual({ data: output().slice(-12), end: output().length });
+		expect(scrollbackOf('t:a', 0)?.data).toBe('');
+		expect(scrollbackOf('t:a')?.data).toEqual(output());
 		closeTerminal('t:a');
 	});
 

@@ -21,6 +21,7 @@ import {
 	type Changes,
 	type FileChange,
 	type FileVersions,
+	type WorktreeHint,
 	type TurnBlobs
 } from '@geordi/protocol';
 import {
@@ -30,6 +31,7 @@ import {
 	readBlobIn,
 	gitIn,
 	headOf,
+	linkedCheckouts,
 	startOf,
 	upstreamBranchOf,
 	type Worktree
@@ -454,17 +456,20 @@ export async function visitedBranches(worktree: Worktree, origin: Origin): Promi
 		}
 		visit(/^rebase.*: returning to refs\/heads\/(\S+)$/.exec(move)?.[1]);
 	}
+	const others = await otherBranches(worktree, origin, seen.reverse());
+	const named = await Promise.all(others.map((name) => upstreamBranchOf(origin.repoPath, name)));
+	return [...new Set(named)];
+}
+
+async function otherBranches(worktree: Worktree, origin: Origin, names: string[]) {
 	const current = branchOf(worktree);
 	const main = await mainBranchOf(origin.repoPath);
 	const base = origin.base
 		?.replace(/^(refs\/remotes\/)?origin\//, '')
 		.replace(/^refs\/heads\//, '');
-	const others = seen
+	return names
 		.filter((name) => name !== current && name !== main && name !== base)
-		.reverse()
 		.slice(0, MAX_BRANCHES);
-	const named = await Promise.all(others.map((name) => upstreamBranchOf(origin.repoPath, name)));
-	return [...new Set(named)];
 }
 
 /** The repository's main branch by name: its upstream's, else what its checkout is on. */
@@ -478,59 +483,143 @@ async function mainBranchOf(repoPath: string): Promise<string | null> {
 	}
 }
 
+/** A linked checkout has its own HEAD and reflog. Keep those PR candidates
+ * distinct from branches the managed checkout itself has visited. */
+export async function extraCheckouts(
+	worktree: Worktree,
+	origin: Origin,
+	hints: WorktreeHint[] = []
+): Promise<Pick<Changes, 'extraWorktrees' | 'extraBranches'>> {
+	const linked = await linkedCheckouts(origin.repoPath, worktree.path, hints);
+	if (!linked.length && !hints.length) return {};
+	const branches = [...new Set(linked.flatMap(({ branch }) => (branch ? [branch] : [])))].slice(
+		0,
+		MAX_BRANCHES
+	);
+	const upstreams = new Map(
+		await Promise.all(
+			branches.map(
+				async (branch) => [branch, await upstreamBranchOf(origin.repoPath, branch)] as const
+			)
+		)
+	);
+	const extraWorktrees = linked.map((tree) => {
+		const upstream = tree.branch && upstreams.get(tree.branch);
+		return upstream && upstream !== tree.branch ? { ...tree, upstream } : tree;
+	});
+	// A temporary checkout may have disappeared before the watcher ran.
+	const names = new Set(upstreams.values());
+	for (const { branch } of hints)
+		if (branch && BRANCH_NAME.test(branch) && !upstreams.has(branch)) names.add(branch);
+	const extraBranches = await otherBranches(worktree, origin, [...names]);
+	return {
+		...(extraWorktrees.length && { extraWorktrees }),
+		...(extraBranches.length && { extraBranches })
+	};
+}
+
+/** Compare two commits, keeping their blob IDs for the viewer. Neither side reads the checkout. */
+async function outgoingChanges(
+	worktree: Worktree,
+	remote: string | undefined,
+	fork: string,
+	tip: string,
+	unpushed: number | null
+): Promise<Changes['outgoing']> {
+	if (unpushed === 0 || (!remote && fork === tip)) return;
+	// If both sides moved, changes made only upstream are not local deletions.
+	const base = remote ? (await gitIn(worktree, 'merge-base', remote, tip)).trim() : fork;
+	const commits =
+		unpushed ?? Number(await gitIn(worktree, 'rev-list', '--count', `${base}..${tip}`));
+	const args = ['--no-abbrev', '-z', '-M', ...SAFE_DIFF_OPTIONS, base, tip, '--'];
+	const diff = async (format: string) =>
+		(await gitIn(worktree, 'diff', format, ...args)).split('\0');
+	const [raw, stats] = await Promise.all([diff('--raw'), diff('--numstat')]);
+	const files = parseFileChanges(raw, stats).map(({ blobs, ...file }) => {
+		if (!blobs) throw new Error('Missing Git objects for the commit comparison.');
+		const version = createHash('sha1').update(JSON.stringify(blobs)).digest('hex').slice(0, 20);
+		return { ...file, blobs, version };
+	});
+	return { commits, fromFork: base === fork, files };
+}
+
 /** The workspace's changes, and how far they have got: committed? pushed? */
 const loading = new Map<string, Promise<Changes>>();
 
-export function status(worktree: Worktree, origin: Origin): Promise<Changes> {
-	const key = JSON.stringify([worktree.path, origin.repoPath, origin.base, origin.pullBase]);
+export function status(
+	worktree: Worktree,
+	origin: Origin,
+	includePending = false
+): Promise<Changes> {
+	const key = JSON.stringify([
+		worktree.path,
+		origin.repoPath,
+		origin.base,
+		origin.pullBase,
+		includePending
+	]);
 	let result = loading.get(key);
 	if (!result) {
-		result = readStatus(worktree, origin).finally(() => loading.delete(key));
+		result = readStatus(worktree, origin, includePending).finally(() => loading.delete(key));
 		loading.set(key, result);
 	}
 	return result;
 }
 
-async function readStatus(worktree: Worktree, origin: Origin): Promise<Changes> {
+async function readStatus(
+	worktree: Worktree,
+	origin: Origin,
+	includePending: boolean
+): Promise<Changes> {
 	const head = headOf(worktree);
-	const [{ fork, name }, modified, others] = await Promise.all([
+	const [{ fork, name }, modified, others, tip] = await Promise.all([
 		comparison(worktree, origin),
 		modifiedFiles(worktree),
-		untracked(worktree)
+		untracked(worktree),
+		gitIn(worktree, 'rev-parse', head).then((value) => value.trim())
 	]);
 
 	// What is on the remote, as far as this machine knows: the remote-tracking branch.
 	let unpushed: number | null = null;
+	let remote: string | undefined;
 	if (head.startsWith('refs/heads/')) {
 		// under whatever name the branch was pushed
 		const branch = await upstreamBranchOf(origin.repoPath, head.slice('refs/heads/'.length));
-		const remote = `refs/remotes/origin/${branch}`;
+		const ref = `refs/remotes/origin/${branch}`;
 		try {
-			unpushed = Number(
-				(await gitIn(worktree, 'rev-list', '--count', `${remote}..${head}`)).trim()
-			);
+			remote = includePending ? (await gitIn(worktree, 'rev-parse', '--verify', ref)).trim() : ref;
+			unpushed = Number(await gitIn(worktree, 'rev-list', '--count', `${remote}..${tip}`));
 		} catch {
 			// no such remote branch: nothing of this branch is pushed
 		}
 	}
 
-	const [files, tip] = await Promise.all([
+	const [files, outgoing] = await Promise.all([
 		filesSince(worktree, fork, others),
-		gitIn(worktree, 'rev-parse', head)
+		includePending && head.startsWith('refs/heads/') && (remote || !origin.pullBase)
+			? outgoingChanges(worktree, remote, fork, tip, unpushed).catch(() => undefined)
+			: undefined
 	]);
-	const [isLanded, behind, branches] = await Promise.all([
+	const uncommitted = new Set([...modified, ...others]).size;
+	const unmerged = tip !== fork;
+	// A file can contain both published and local edits. Compare it with the worktree's
+	// own commit, reusing the branch comparison when both start at the same commit.
+	const [isLanded, behind, branches, pending] = await Promise.all([
 		landed(worktree, origin, head),
 		incoming(worktree, origin),
-		visitedBranches(worktree, origin)
+		visitedBranches(worktree, origin),
+		includePending && uncommitted && unmerged ? filesSince(worktree, tip, others) : undefined
 	]);
 
 	return {
 		branch: branchOf(worktree),
 		comparisonTarget: name,
 		files,
-		unmerged: tip.trim() !== fork,
-		uncommitted: new Set([...modified, ...others]).size,
+		unmerged,
+		uncommitted,
+		...(pending && { uncommittedFiles: pending }),
 		unpushed,
+		...(outgoing && { outgoing }),
 		landed: isLanded,
 		incoming: behind,
 		...(branches.length > 0 && { branches })
@@ -544,7 +633,8 @@ async function readStatus(worktree: Worktree, origin: Origin): Promise<Changes> 
 export async function versions(
 	worktree: Worktree,
 	origin: Origin,
-	path: string
+	path: string,
+	uncommitted = false
 ): Promise<FileVersions> {
 	const missing = { unavailable: 'This file has no changes any more.' };
 	if (
@@ -555,9 +645,11 @@ export async function versions(
 			.some((part) => !part || part === '.' || part === '..' || part.toLowerCase() === '.git')
 	)
 		return missing;
-	const { fork } = await comparison(worktree, origin);
+	const base = uncommitted
+		? (await gitIn(worktree, 'rev-parse', headOf(worktree))).trim()
+		: (await comparison(worktree, origin)).fork;
 	const diff = (...args: string[]) =>
-		gitIn(worktree, 'diff', '--name-status', '-z', '-M', ...SAFE_DIFF_OPTIONS, fork, ...args);
+		gitIn(worktree, 'diff', '--name-status', '-z', '-M', ...SAFE_DIFF_OPTIONS, base, ...args);
 	const state = fileStates((await diff('--', path)).split('\0')).get(path);
 	let beforePath = path;
 	if (state?.status === 'added' || state?.status === 'deleted') {
@@ -571,12 +663,12 @@ export async function versions(
 
 	const unavailable = { unavailable: 'This file is binary, too large or not a regular file.' };
 	let old: FileContent | null = null;
-	const before = `${fork}:${beforePath}`;
+	const before = `${base}:${beforePath}`;
 	let size: number | undefined;
 	try {
 		size = Number(await gitIn(worktree, 'cat-file', '-s', before));
 	} catch {
-		// A new file has no blob at the fork point.
+		// A new file has no blob in the base.
 	}
 	if (size !== undefined) {
 		if (size > MAX_IMAGE_BYTES) return unavailable;

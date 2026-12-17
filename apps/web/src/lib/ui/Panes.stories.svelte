@@ -39,6 +39,7 @@
 
 <script lang="ts">
 	let single = $state.raw<Layout>(singleGroup(['Conversation', 'WorkspaceView.svelte']));
+	let folded = $state(false);
 	let halves = $state.raw<Layout>(split);
 	let crowded = $state.raw<Layout>(
 		singleGroup([
@@ -150,11 +151,14 @@
 	}}
 >
 	<div class="flex h-48 w-64 sheet-quiet overflow-hidden">
-		<Panes layout={narrow} onchange={(next) => (narrow = next)} {tab} {window} splits={false}>
-			{#snippet lead()}
-				<Button variant="ghost" size="sm" icon="icon-[lucide--chevron-down]" label="Fold" />
-			{/snippet}
-		</Panes>
+		<Panes
+			layout={narrow}
+			onchange={(next) => (narrow = next)}
+			{tab}
+			{window}
+			splits={false}
+			fold={{ folded, toggle: () => (folded = !folded) }}
+		/>
 	</div>
 </Story>
 
@@ -181,14 +185,31 @@
 	</div>
 </Story>
 
-<!-- What comes before the tabs: in a workspace, the button that folds a sheet beside the conversation. -->
-<Story name="With a lead" asChild>
-	<div class="flex h-48 sheet-quiet overflow-hidden">
-		<Panes layout={side} onchange={(next) => (side = next)} {tab} {window} splits={false}>
-			{#snippet lead()}
-				<Button variant="ghost" size="sm" icon="icon-[lucide--chevron-down]" label="Fold" />
-			{/snippet}
-		</Panes>
+<Story
+	name="Foldable pane"
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole('button', { name: 'Fold' }));
+		await expect(canvas.getByRole('button', { name: 'Unfold' })).toHaveAttribute(
+			'aria-expanded',
+			'false'
+		);
+		await userEvent.click(canvas.getByRole('tab', { selected: true }));
+		await expect(canvas.getByRole('button', { name: 'Fold' })).toHaveAttribute(
+			'aria-expanded',
+			'true'
+		);
+	}}
+>
+	<div class={['flex sheet-quiet overflow-hidden', !folded && 'h-48']}>
+		<Panes
+			layout={side}
+			onchange={(next) => (side = next)}
+			{tab}
+			{window}
+			splits={false}
+			fold={{ folded, toggle: () => (folded = !folded) }}
+		/>
 	</div>
 </Story>
 

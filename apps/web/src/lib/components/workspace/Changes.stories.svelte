@@ -9,9 +9,10 @@
 	import type { PullFile } from '@geordi/upstream';
 	import ChangesScope from './ChangesScope.svelte';
 	import DiffViewedButton from './DiffViewedButton.svelte';
-	import PullDiffFile from './PullDiffFile.svelte';
+	import ReviewDiff from './ReviewDiff.svelte';
+	import { changesProps, pullComparison, localComparison } from './comparison.ts';
 	import { draftComments, dropComments } from '#lib/review-draft.svelte.ts';
-	import { isViewed, setViewed } from '#lib/viewed.svelte.ts';
+	import { setViewed } from '#lib/viewed.svelte.ts';
 
 	const { Story } = defineMeta({ title: 'Geordi/Changes', component: Changes });
 	/** The branch chosen in the story, until then the one it is compared with. */
@@ -94,7 +95,17 @@
 	let pickedPull = $state<string | null>('42');
 	let openedPath = $state<string>();
 	const scopedFiles = $derived(pickedPull ? reviewFiles[pickedPull] : [workspaceFile]);
-	const openedReviewFile = $derived(scopedFiles.find((file) => file.path === openedPath));
+	const review = $derived(
+		pickedPull
+			? pullComparison(
+					reviewWorkspace,
+					pickedPull,
+					{ current: { files: scopedFiles, warning: null } },
+					'main',
+					reviewPulls.find((pull) => pull.number === pickedPull)?.branch
+				)
+			: localComparison(reviewWorkspace, 0, { files: scopedFiles, comparisonTarget: 'main' })
+	);
 </script>
 
 <Story
@@ -167,31 +178,28 @@
 >
 	<div class="grid h-80 grid-cols-3 gap-2 bg-frame p-2">
 		<div class="col-span-2 sheet overflow-hidden">
-			{#if pickedPull && openedReviewFile}
+			{#if pickedPull && openedPath}
 				<div class="flex justify-end px-2">
 					<DiffViewedButton
-						workspaceId={reviewWorkspace}
-						file={openedReviewFile}
-						files={scopedFiles}
-						pull={pickedPull}
+						comparison={review}
+						path={openedPath}
 						onopen={(path) => (openedPath = path)}
 					/>
 				</div>
-				<PullDiffFile
-					workspaceId={reviewWorkspace}
-					pull={pickedPull}
-					pullBranch={reviewPulls.find((pull) => pull.number === pickedPull)?.branch}
-					file={openedReviewFile}
+				<ReviewDiff
+					comparison={review}
+					path={openedPath}
+					loadDiff={() => {
+						throw new Error('Expected a pull request');
+					}}
 				/>
 			{/if}
 		</div>
 		<div class="sheet-quiet">
 			<Changes
-				git={{ changes: { files: scopedFiles, comparisonTarget: 'main' }, unavailable: null }}
-				activePath={openedReviewFile?.path}
+				{...changesProps(review)}
+				activePath={openedPath}
 				onopen={(path) => (openedPath = path)}
-				viewed={(file) => isViewed(reviewWorkspace, file, pickedPull ?? undefined)}
-				onviewed={(file, on) => setViewed(reviewWorkspace, file, on, pickedPull ?? undefined)}
 			>
 				{#snippet scope()}
 					<ChangesScope

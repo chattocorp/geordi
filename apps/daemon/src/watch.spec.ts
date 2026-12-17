@@ -222,5 +222,10 @@ describe('watching workspaces', () => {
 		expect(tell('config')).toEqual([['report:all'], []]);
 		expect(tell('FETCH_HEAD')).toEqual([['report'], []]);
 		expect(tell('info/exclude')).toEqual([['report:all'], []]);
+		background.entry.includeLinked = true;
+		expect(tell('worktrees/side/gitdir')).toEqual([[], ['report']]);
+		expect(tell('worktrees/side/HEAD')).toEqual([[], ['report']]);
+		expect(tell('worktrees/side/index')).toEqual([[], []]);
+		expect(tell('worktrees/side')).toEqual([[], ['report']]);
 	});
 });

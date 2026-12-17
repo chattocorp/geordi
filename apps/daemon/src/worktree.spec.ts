@@ -19,6 +19,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
 	baseEnv,
 	changes,
+	extraCheckouts,
 	readText,
 	status,
 	uncommittedFiles,
@@ -206,6 +207,48 @@ describe('ensureWorktree', () => {
 		});
 		expect(again).toMatchObject({ restored: true, branch: 'geordi/fix-login' });
 		expect(readFileSync(join(worktree.path, 'committed.txt'), 'utf8')).toBe('kept\n');
+	});
+
+	it('finds nested checkouts and confirmed external destinations without claiming other worktrees', async () => {
+		const repoPath = repo();
+		const base = realpathSync(mkdtempSync(join(tmpdir(), 'geordi-base-')));
+		const ref = { repoPath, worktreeId: '12345678-team' };
+		const team = await ensureWorktree(base, ref);
+		const other = await ensureWorktree(base, { repoPath, worktreeId: 'abcdef12-peer' });
+		const outside = join(base, 'separate work');
+		const nested = join('.context', 'work tree');
+		const git = (...args: string[]) => execFileSync('git', ['-C', team.path, ...args]);
+		git('worktree', 'add', '-q', '-b', 'extra', nested);
+		git('worktree', 'add', '-q', '-b', 'side', outside);
+		git('worktree', 'add', '-q', '--detach', '.context/inspection');
+		const hints = [
+			{ path: outside, branch: 'side' },
+			{ path: '../never-created', branch: 'done' }
+		];
+		const local = await extraCheckouts(team, ref);
+		expect(local.extraWorktrees).toEqual(
+			expect.arrayContaining([
+				{ path: nested, branch: 'extra' },
+				{ path: join('.context', 'inspection'), branch: null }
+			])
+		);
+		expect(local.extraWorktrees).toHaveLength(2);
+		expect(local.extraBranches).toEqual(['extra']);
+		expect(await extraCheckouts(other, ref)).toEqual({});
+		const all = await extraCheckouts(team, ref, [...hints, { path: outside, branch: 'done' }]);
+		expect(all.extraWorktrees).toHaveLength(3);
+		expect(all.extraWorktrees).toContainEqual({ path: outside, branch: 'side' });
+		expect(all.extraBranches?.sort()).toEqual(['done', 'extra', 'side']);
+		git('worktree', 'remove', outside);
+		git('worktree', 'remove', '.context/inspection');
+		writeFileSync(join(team.path, nested, 'important'), 'keep');
+		for (const force of [false, true])
+			await expect(removeWorktree(base, ref, force)).rejects.toThrow(/nested Git worktree/);
+		expect(readFileSync(join(team.path, nested, 'important'), 'utf8')).toBe('keep');
+		git('worktree', 'remove', '--force', nested);
+		expect(await extraCheckouts(team, ref, hints)).toEqual({ extraBranches: ['side', 'done'] });
+		await removeWorktree(base, ref, false);
+		expect(existsSync(other.path)).toBe(true);
 	});
 
 	it('lists the other branches a worktree has been on, the latest first', async () => {
@@ -835,6 +878,103 @@ describe('status', () => {
 		const { worktree, git, origin } = await workspace();
 		git('branch', '-m', 'geordi/renamed');
 		expect(await status(worktree, origin)).toMatchObject({ landed: false, files: [] });
+	});
+
+	it('counts only the net edits since the worktree commit for team chat', async () => {
+		const { worktree, git, origin } = await workspace();
+		const path = join(worktree.path, 'rooms.txt');
+		writeFileSync(path, 'one\ntwo\nthree\n');
+		const initial = await status(worktree, origin, true);
+		expect(initial.uncommittedFiles).toBeUndefined();
+		expect(initial.files).toMatchObject([{ added: 3, removed: 0 }]);
+		git('add', 'rooms.txt');
+		git('commit', '-qm', 'Rooms');
+		expect((await status(worktree, origin, true)).uncommittedFiles).toBeUndefined();
+
+		writeFileSync(path, 'one\nTWO\nthree\n');
+		git('add', 'rooms.txt');
+		writeFileSync(path, 'one\nTWO\n');
+		writeFileSync(join(worktree.path, 'extra.txt'), 'a\nb\n');
+		writeFileSync(join(worktree.path, 'binary'), Buffer.from([1, 0, 2]));
+		const [ordinary, team] = await Promise.all([
+			status(worktree, origin),
+			status(worktree, origin, true)
+		]);
+		expect(ordinary.uncommittedFiles).toBeUndefined();
+		expect(team.uncommittedFiles).toMatchObject([
+			{ path: 'binary', added: null, removed: null },
+			{ path: 'extra.txt', added: 2, removed: 0 },
+			{ path: 'rooms.txt', added: 1, removed: 2 }
+		]);
+		expect(await versions(worktree, origin, 'rooms.txt', true)).toEqual({
+			old: 'one\ntwo\nthree\n',
+			new: 'one\nTWO\n'
+		});
+		expect(team.files).toContainEqual(
+			expect.objectContaining({ path: 'rooms.txt', added: 2, removed: 0 })
+		);
+	});
+
+	it('shows only committed edits since the last common commit with the push branch', async () => {
+		const { worktree, git, repoPath, origin } = await workspace();
+		const write = (name: string, text: string) => writeFileSync(join(worktree.path, name), text);
+		const commit = () => {
+			git('add', '.');
+			git('commit', '-qm', 'Work');
+		};
+		write('rooms.txt', 'published\n');
+		write('old.txt', 'kept\n');
+		write('remove.txt', 'removed\n');
+		commit();
+		expect((await status(worktree, origin, true)).outgoing).toMatchObject({
+			commits: 1,
+			fromFork: true,
+			files: [{ path: 'old.txt' }, { path: 'remove.txt' }, { path: 'rooms.txt' }]
+		});
+
+		const remote = 'refs/remotes/origin/other-name';
+		git('config', `branch.${worktree.branch}.remote`, 'origin');
+		git('config', `branch.${worktree.branch}.merge`, 'refs/heads/other-name');
+		git('update-ref', remote, 'HEAD');
+		write('rooms.txt', 'intermediate\n');
+		commit();
+		write('rooms.txt', 'committed\nextra\n');
+		git('mv', 'old.txt', 'new.txt');
+		git('rm', 'remove.txt');
+		commit();
+		write('rooms.txt', 'staged\n');
+		git('add', 'rooms.txt');
+		write('rooms.txt', 'working copy\n');
+		write('untracked.txt', 'draft\n');
+
+		const read = async () => (await status(worktree, origin, true)).outgoing;
+		const outgoing = await read();
+		expect(outgoing).toMatchObject({
+			commits: 2,
+			fromFork: false,
+			files: [
+				{ path: 'new.txt', from: 'old.txt', added: 0, removed: 0 },
+				{ path: 'remove.txt', added: 0, removed: 1 },
+				{ path: 'rooms.txt', added: 2, removed: 1 }
+			]
+		});
+		expect(await turnFile(repoPath, outgoing!.files[1].blobs)).toEqual({
+			old: 'removed\n',
+			new: null
+		});
+		expect(await turnFile(repoPath, outgoing!.files[2].blobs)).toEqual({
+			old: 'published\n',
+			new: 'committed\nextra\n'
+		});
+		// Moving the remote forward on its own side must not add its edits to our diff.
+		const other = git('commit-tree', 'HEAD~1^{tree}', '-p', remote, '-m', 'Upstream')
+			.toString()
+			.trim();
+		git('update-ref', remote, other);
+		write('rooms.txt', 'more work\n');
+		expect(await read()).toEqual(outgoing);
+		git('update-ref', remote, 'HEAD');
+		expect(await read()).toBeUndefined();
 	});
 
 	it('tells uncommitted from committed from pushed', async () => {

@@ -170,8 +170,10 @@
 		line: 3
 	}}
 	play={async ({ canvasElement, canvas }) => {
-		await waitFor(() =>
-			expect(canvas.getByLabelText('Line 3').querySelector('span[style]')).toBeTruthy()
+		// The plain text appears before highlightFile loads @pierre/diffs.
+		await waitFor(
+			() => expect(canvas.getByLabelText('Line 3').querySelector('span[style]')).toBeTruthy(),
+			{ timeout: 5000 }
 		);
 		await expect(canvasElement.querySelector('pre')?.textContent).toContain(
 			'export function greet(name: string)'

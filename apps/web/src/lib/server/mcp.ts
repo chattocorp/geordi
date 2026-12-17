@@ -29,7 +29,7 @@ import type { createWorkspaces } from './workspaces.ts';
 
 /** What the tools work with: the agents API, and archiving (which needs a daemon). */
 type Agents = ReturnType<typeof createWorkspaces>['agents'] & {
-	jobs: Pick<ReturnType<typeof createJobs>, 'list' | 'run' | 'stop'>;
+	jobs: Pick<ReturnType<typeof createJobs>, 'list' | 'run' | 'wait' | 'stop'>;
 	/** Archives a workspace on the caller's behalf. Never discards uncommitted work. */
 	archive(caller: string, id: string): Promise<void>;
 	/** What the repository's configuration says for the caller's workspace, as a daemon reads it. */
@@ -123,6 +123,14 @@ const reportGuide =
 const controlledTarget = 'an agent that reports to you, directly or through another agent';
 
 const MAX_WAIT_SECONDS = 45;
+const waitSeconds = v.pipe(
+	v.optional(v.pipe(v.number(), v.minValue(0), v.maxValue(600)), MAX_WAIT_SECONDS),
+	v.description(
+		'Seconds to wait. Zero returns immediately. The default and effective maximum are 45 seconds. Values through 600 are accepted and capped at 45.'
+	)
+);
+// Leave room for the tool reply before agent CLIs time out after a minute.
+const waitMs = (seconds: number) => Math.min(seconds, MAX_WAIT_SECONDS) * 1000;
 
 const repositoryId = v.pipe(v.string(), v.description('Repository ID from list_repositories.'));
 const workspaceId = v.pipe(v.string(), v.description('Workspace ID from list_workspaces.'));
@@ -171,8 +179,8 @@ const startInput = v.strictObject({
 
 // Advertise the useful inputs for this caller. Keep parsing older calls with the full
 // schema so the domain can still explain an invalid target or combination.
-function startCatalogInput(kind: CallerKind) {
-	if (kind === 'external')
+function startCatalogInput(kind: CallerKind, team: boolean) {
+	if (kind === 'external' || team)
 		return v.strictObject({
 			...startFields,
 			repository: repositoryId,
@@ -196,10 +204,12 @@ const taskInput = v.strictObject({
 /** Each tool: what agents are told about it, its input, and what it does for a caller. */
 const tools = {
 	start_agent: {
-		description: (kind: CallerKind, agents: Agents) =>
+		description: (kind: CallerKind, agents: Agents, team: boolean) =>
 			[
 				'Start a coding agent and return its agent report immediately. Use wait_for_agent for the result.',
-				startLocation[kind],
+				team
+					? 'In Team Chat, start_agent is only for another repository. Pass its ID from list_repositories. The agent gets a separate workspace and worktree there. In this repository, use post_message with member IDs from read_chat for assignments and reviews. The lead can set worktree to "own" for a separate PR.'
+					: startLocation[kind],
 				kind === 'external'
 					? `The agent defaults to ${agents.harnesses()?.[0]?.agent ?? AGENTS[0]} and its provider settings. You may have up to ${agents.limits.children} direct children running at once.`
 					: `The agent defaults to your kind when available and inherits your model and compatible effort. A different kind uses its provider defaults. The maximum nesting depth is ${agents.limits.depth}. You may have up to ${agents.limits.children} direct children running at once.`,
@@ -225,7 +235,7 @@ const tools = {
 		) => {
 			const { preset: name, ...rest } = input;
 			if (name === undefined) return agents.start(caller, rest, agents.harnesses());
-			const repoId = agents.repositoryFor(caller, input);
+			const repoId = agents.repositoryFor(caller, input, 'start_agent');
 			const { presets, problem } = await agents.presets(repoId, input.base);
 			const preset =
 				presets.find((one) => one.name === name) ??
@@ -240,11 +250,15 @@ const tools = {
 		}
 	},
 	list_presets: {
-		description:
-			'List a repository’s preconfigured agents: each with its name (pass it to start_agent as preset), label, description (when to use it), agent, model and effort. Prefer one of these over choosing a model when it fits the task. Omit repository for your own.',
+		description: (_kind: CallerKind, _agents: Agents, team: boolean) =>
+			team
+				? 'List preconfigured agents in the target repository before using start_agent there. For this team, use read_chat to find member IDs for post_message.'
+				: 'List a repository’s preconfigured agents: each with its name (pass it to start_agent as preset), label, description (when to use it), agent, model and effort. Prefer one of these over choosing a model when it fits the task. Omit repository for your own.',
 		input: v.strictObject({ repository: v.optional(repositoryId) }),
 		run: async (agents: Agents, caller: string, input: { repository?: string }) => {
-			const { presets, problem } = await agents.presets(agents.repositoryFor(caller, input));
+			const { presets, problem } = await agents.presets(
+				agents.repositoryFor(caller, input, 'list_presets')
+			);
 			return {
 				presets: presets.map(({ instructions: _, ...preset }) => preset),
 				...(problem && { problem })
@@ -256,6 +270,58 @@ const tools = {
 			'List the agent kinds, models and effort levels that start_agent and send_message accept (agent, model, effort).',
 		input: v.strictObject({}),
 		run: (agents: Agents) => offersOf(agents.harnesses())
+	},
+	post_message: {
+		description:
+			'Publish a message in the team chat. Only mentions (member IDs from read_chat) wake other agents. Omit mentions when answering the user. Each agent can send up to three posts with mentions per user message.',
+		input: v.strictObject({
+			text: v.pipe(v.string(), v.regex(/\S/), v.maxLength(32000)),
+			mentions: v.optional(v.array(v.string()), []),
+			worktree: v.pipe(
+				v.optional(v.pipe(v.string(), v.nonEmpty())),
+				v.description(
+					'Send the mentioned teammates to a worktreeId from read_chat. Reuses their sessions there or starts them. Omit for their original sessions. The lead can use "own" for one teammate to start a separate branch. Use the returned worktreeId for follow-ups and reviews.'
+				)
+			),
+			base,
+			summary: v.pipe(
+				v.optional(v.pipe(v.string(), v.maxLength(140), v.regex(/^.*\S.*$/))),
+				v.description(
+					'For a handoff with mentions, give the person a short plain-text summary of the task or result. Omit names and @mentions. The recipients get the full text.'
+				)
+			),
+			created_pulls: v.pipe(
+				v.optional(v.array(v.pipe(v.string(), v.url()))),
+				v.description(
+					'Full pull request URLs you opened in this repository. Omit links you only reviewed or shared.'
+				)
+			)
+		}),
+		run: (
+			agents: Agents,
+			caller: string,
+			input: {
+				text: string;
+				mentions: string[];
+				summary?: string;
+				created_pulls?: string[];
+				worktree?: string;
+				base?: string;
+			}
+		) =>
+			agents.postMessage(caller, input.text, input.mentions, {
+				summary: input.summary?.trim(),
+				worktree: input.worktree,
+				base: input.base,
+				createdPulls: input.created_pulls
+			})
+	},
+	read_chat: {
+		description:
+			'Read the latest 40 public posts and exchanges for your session. Use member IDs for mentions. Each member has sessions keyed by worktreeId. Sessions on the same worktreeId share files and commits. Pass before to go back.',
+		input: v.strictObject({ before: v.optional(v.number()) }),
+		run: (agents: Agents, caller: string, input: { before?: number }) =>
+			agents.readChat(caller, input.before)
 	},
 	name_workspace: {
 		description:
@@ -291,25 +357,13 @@ const tools = {
 			'Wait for a visible workspace to finish its current turn and return its agent report. For its pull request and checks, call workspace_status. A direct child returns early with parentQuestions when it needs your decision. If another direct child needs a decision, childrenAsking gives its workspace ID. Use list_agents to read the requests, then answer_question or forward_question. An idle report can include an error.',
 		input: v.strictObject({
 			workspace_id: workspaceId,
-			timeout_seconds: v.pipe(
-				v.optional(v.pipe(v.number(), v.minValue(0), v.maxValue(600)), MAX_WAIT_SECONDS),
-				v.description(
-					'Seconds to wait. Zero returns immediately. The default and effective maximum are 45 seconds. Values through 600 are accepted and capped at 45.'
-				)
-			)
+			timeout_seconds: waitSeconds
 		}),
 		run: (
 			agents: Agents,
 			caller: string,
 			input: { workspace_id: string; timeout_seconds: number }
-		) =>
-			// Never longer than agent CLIs give a tool call (a minute): a wait that outlasts that
-			// comes back as a failure, and tells the caller nothing.
-			agents.wait(
-				caller,
-				input.workspace_id,
-				Math.min(input.timeout_seconds, MAX_WAIT_SECONDS) * 1000
-			)
+		) => agents.wait(caller, input.workspace_id, waitMs(input.timeout_seconds))
 	},
 	list_agents: {
 		description:
@@ -433,6 +487,7 @@ const tools = {
 	archive_agent: {
 		description: [
 			`Archive ${controlledTarget}. Geordi also archives agents working in its directory and the agents it started, in every repository.`,
+			'An open pull request on any of a team chat’s current or earlier branches prevents archiving that chat.',
 			'If any affected workspace is locked or its agent is running, the whole request fails before archiving starts. Only the person can lock or unlock a workspace. Geordi processes children first, closes the terminals of each archived workspace, and removes it from the active list. When removing a worktree, Geordi ends agent sessions there and releases its ports. A worktree still in use stays in place. Conversations and branches with unmerged work are kept. MCP archiving skips the repository teardown script.',
 			'Staged changes, unstaged changes and non-ignored untracked files block removal. Git-ignored untracked files go with the directory. If removal fails partway, earlier workspaces stay archived. Resolve the problem and retry the target. On success, archived contains the target ID.'
 		].join(' '),
@@ -451,7 +506,7 @@ const tools = {
 	},
 	run_task: {
 		description:
-			'Run a task from list_tasks and its dependencies in your current worktree. Commands require prior approval by the person. Returns its link when ready, or a problem or port conflict.',
+			'Run a task from list_tasks and its dependencies in your current worktree. Commands require prior approval by the person. Returns its link when ready, or a problem or port conflict. For a command such as a test run, use wait_for_task for its exit code and final output.',
 		input: taskInput,
 		run: async (agents: Agents, caller: string, { name }: { name: string }) => {
 			const id = agents.workspace(caller).worktreeId;
@@ -463,6 +518,17 @@ const tools = {
 			const [result] = await agents.jobs.run(id, [name], seen);
 			return result;
 		}
+	},
+	wait_for_task: {
+		description:
+			'Wait for a configured command in your current worktree without starting it. A finished task returns exitCode and the last lines of output while its terminal is open. If status is running, call wait_for_task again. Stopped means no run is available. Use run_task for server readiness.',
+		input: v.strictObject({ ...taskInput.entries, timeout_seconds: waitSeconds }),
+		run: (agents: Agents, caller: string, input: { name: string; timeout_seconds: number }) =>
+			agents.jobs.wait(
+				agents.workspace(caller).worktreeId,
+				input.name,
+				waitMs(input.timeout_seconds)
+			)
 	},
 	stop_task: {
 		description:
@@ -583,11 +649,13 @@ const tools = {
 						conflicts: pull.conflicts ?? null
 					}
 				},
-				next: actionsFor(state).map(({ id, label, prompt }) => ({
-					id,
-					label,
-					...(prompt && { prompt })
-				}))
+				next: actionsFor(state)
+					.filter((action) => !workspace.team || action.id !== 'archive')
+					.map(({ id, label, prompt }) => ({
+						id,
+						label,
+						...(prompt && { prompt })
+					}))
 			};
 		}
 	},
@@ -621,13 +689,16 @@ const workspaceTools = new Set([
 	'check_configuration',
 	'list_tasks',
 	'run_task',
+	'wait_for_task',
 	'stop_task',
 	'answer_question',
 	'forward_question',
 	'name_workspace'
 ]);
-const available = (kind: CallerKind, name: string) =>
-	kind === 'repository' || !workspaceTools.has(name);
+const available = (kind: CallerKind, name: string, team: boolean) =>
+	name === 'post_message' || name === 'read_chat'
+		? team
+		: kind === 'repository' || !workspaceTools.has(name);
 
 /**
  * What is wrong with a tool call, by parameter name. An unknown parameter is a mistake (a
@@ -643,7 +714,8 @@ function describeIssue(issue: v.BaseIssue<unknown>) {
 async function callTool(agents: Agents, caller: string, kind: CallerKind, params: unknown) {
 	const { name, arguments: args = {} } = (params ?? {}) as { name?: string; arguments?: unknown };
 	const tool = name && Object.hasOwn(tools, name) ? tools[name as keyof typeof tools] : null;
-	if (!name || !tool || !available(kind, name)) return content(`Unknown tool: ${name}`, true);
+	if (!name || !tool || !available(kind, name, agents.inTeam(caller)))
+		return content(`Unknown tool: ${name}`, true);
 
 	const input = v.safeParse(tool.input, args);
 	if (!input.success)
@@ -683,25 +755,31 @@ export async function handleMcp(agents: Agents, caller: string, message: Request
 				instructions: [
 					introduction[kind],
 					reportGuide,
-					'Call start_agent to delegate work and wait_for_agent with the returned id to follow its turn. When an agent you started ends a turn you are not waiting for, you get a message with its reply; a long task needs no repeated waits. A direct child can return parentQuestions. Use answer_question or forward_question. If the forge restarts, reconnect and continue waiting. Agents keep running.'
+					agents.inTeam(caller)
+						? 'Use read_chat for context and post_message for public answers and assignments in this repository. Team members do not automatically report their final replies. Use start_agent only for another repository.'
+						: 'Call start_agent to delegate work and wait_for_agent with the returned id to follow its turn. When an agent you started ends a turn you are not waiting for, you get a message with its reply; a long task needs no repeated waits. A direct child can return parentQuestions. Use answer_question or forward_question. If the forge restarts, reconnect and continue waiting. Agents keep running.'
 				].join(' ')
 			});
 		}
 		case 'ping':
 			return result(id, {});
-		case 'tools/list':
+		case 'tools/list': {
+			const team = agents.inTeam(caller);
 			return result(id, {
 				tools: Object.entries(tools)
-					.filter(([name]) => available(kind, name))
+					.filter(([name]) => available(kind, name, team))
 					.map(([name, tool]) => ({
 						name,
 						description:
 							typeof tool.description === 'function'
-								? tool.description(kind, agents)
+								? tool.description(kind, agents, team)
 								: tool.description,
-						inputSchema: toJsonSchema('catalogInput' in tool ? tool.catalogInput(kind) : tool.input)
+						inputSchema: toJsonSchema(
+							'catalogInput' in tool ? tool.catalogInput(kind, team) : tool.input
+						)
 					}))
 			});
+		}
 		case 'tools/call':
 			return result(id, await callTool(agents, caller, kind, params));
 		default:

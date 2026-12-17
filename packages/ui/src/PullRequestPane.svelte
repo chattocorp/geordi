@@ -2,14 +2,18 @@
 	import type { PullRequest } from '@geordi/protocol';
 	import PullChecks from './PullChecks.svelte';
 	import Badge from './Badge.svelte';
+	import Button from './Button.svelte';
 	import type { Snippet } from 'svelte';
 
 	let {
 		pull,
+		inline = false,
 		description,
 		actions
 	}: {
 		pull: PullRequest;
+		/** A work card already shows the title. Keep its actions above the scrolling checks and description. */
+		inline?: boolean;
 		description?: Snippet<[string]>;
 		actions?: Snippet;
 	} = $props();
@@ -29,19 +33,24 @@
 	);
 </script>
 
-<section class="scroller space-y-4 p-4 text-sm" aria-label="Pull request">
+<section
+	class={['text-sm', inline ? 'space-y-2 p-2' : 'scroller space-y-4 p-4']}
+	aria-label="Pull request"
+>
 	<header class="space-y-2">
-		<h2 class="text-base heading wrap-anywhere">
-			<svelte:element
-				this={pull.url ? 'a' : 'span'}
-				href={pull.url}
-				target="_blank"
-				rel="noreferrer"
-				class={pull.url && 'hover:underline'}
-			>
-				{pull.title}
-			</svelte:element>
-		</h2>
+		{#if !inline}
+			<h2 class="text-base heading wrap-anywhere">
+				<svelte:element
+					this={pull.url ? 'a' : 'span'}
+					href={pull.url}
+					target="_blank"
+					rel="noreferrer"
+					class={pull.url && 'hover:underline'}
+				>
+					{pull.title}
+				</svelte:element>
+			</h2>
+		{/if}
 		<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
 			<Badge tone={pull.state === 'open' && !pull.draft ? 'accent' : 'neutral'}>
 				{pull.draft && pull.state === 'open' ? 'Draft' : states[pull.state]}
@@ -57,9 +66,33 @@
 					<span class="truncate code-dense" title={pull.base}>{pull.base}</span>
 				</span>
 			{/if}
+			{#if inline && pull.url}
+				<Button
+					variant="ghost"
+					size="sm"
+					icon="icon-[lucide--external-link]"
+					label="Open on upstream forge"
+					href={pull.url}
+					target="_blank"
+					rel="noreferrer"
+					class="ml-auto"
+				/>
+			{/if}
 		</div>
 	</header>
 	{@render actions?.()}
+	{#if inline}
+		{#if pull.checks || pull.body?.trim()}
+			<div class="max-h-48 space-y-3 overflow-auto">
+				{@render details()}
+			</div>
+		{/if}
+	{:else}
+		{@render details()}
+	{/if}
+</section>
+
+{#snippet details()}
 	{#if pull.checks}
 		{#key pull.number}<PullChecks checks={pull.checks} />{/key}
 	{/if}
@@ -70,4 +103,4 @@
 				</p>{/if}
 		</div>
 	{/if}
-</section>
+{/snippet}

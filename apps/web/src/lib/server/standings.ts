@@ -77,6 +77,11 @@ const reason = (error: unknown) => (error instanceof Error ? error.message : Str
 const sameUpstream = (a: Upstream | null, b: Upstream | null) =>
 	JSON.stringify(a && { ...a, checkedAt: 0 }) === JSON.stringify(b && { ...b, checkedAt: 0 });
 
+function otherBranches(changes?: Changes | null) {
+	const visited = changes?.branches ?? [];
+	return changes?.extraBranches ? [...new Set([...visited, ...changes.extraBranches])] : visited;
+}
+
 /**
  * How every worktree in use stands: the one place the forge knows it from, for the sidebar
  * and for whoever has a workspace open (`watchers.ts`). Live data, like everything about
@@ -199,12 +204,12 @@ export function createStandings(options: {
 			} else if (before.unpushed !== changes.unpushed)
 				// pushed: the daemon knows what that means for the pull request
 				void lookUpstream(worktreeId, { again: true });
-			else if (String(before.branches) !== String(changes.branches))
+			else if (JSON.stringify(otherBranches(before)) !== JSON.stringify(otherBranches(changes)))
 				// another branch it has been on: archiving warns about its pull request (FDR-024)
 				void lookUpstream(worktreeId, { again: true });
 		} else if (
 			!previous &&
-			changes?.branches?.length &&
+			otherBranches(changes).length &&
 			(looks.has(worktreeId) || remotes.has(worktreeId))
 		)
 			// the first look upstream went without them
@@ -260,7 +265,7 @@ export function createStandings(options: {
 			looks.delete(worktreeId);
 			if (apply()) tell(worktreeId);
 		};
-		const branches = locals.get(worktreeId)?.changes?.branches ?? [];
+		const branches = otherBranches(locals.get(worktreeId)?.changes);
 		const promise = options.loadUpstream(worktreeId, fresh, branches).then(
 			(upstream) =>
 				settle(() => {
@@ -328,6 +333,32 @@ export function createStandings(options: {
 			const local = locals.get(worktreeId);
 			if (!local || (!remotes.has(worktreeId) && !local.missing)) return null;
 			return { changes: local.changes, upstream: upstreamOf(worktreeId) };
+		},
+
+		/** Read branch history first so a newly discovered checkout or earlier branch
+		 * is included in the decision, even on the first read after a restart. */
+		async forTeamArchive(worktreeId: string): Promise<Standing> {
+			const previous = locals.get(worktreeId);
+			await lookLocal(worktreeId);
+			const local = locals.get(worktreeId);
+			if (local?.missing) return { changes: null, upstream: upstreamOf(worktreeId) };
+			if (!local?.changes) throw new Error(local?.unavailable ?? 'No daemon could say');
+			// A failed local read keeps the previous snapshot for display only.
+			if (local === previous)
+				throw new Error('Could not verify the team’s branches. Try archiving again.');
+			await lookUpstream(worktreeId, { fresh: true });
+			const remote = remotes.get(worktreeId);
+			const upstream = upstreamOf(worktreeId);
+			if (
+				!remote?.answered ||
+				remote.failures ||
+				looks.has(worktreeId) ||
+				upstream !== remote.upstream ||
+				upstream?.pull?.state === 'unknown' ||
+				upstream?.others?.some((pull) => pull.state === 'unknown')
+			)
+				throw new Error('Could not verify the team’s pull requests. Try archiving again.');
+			return { changes: local.changes, upstream };
 		},
 
 		/** The same, with all that someone looking at the worktree is shown. */

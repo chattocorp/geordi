@@ -130,7 +130,7 @@ export function summarise(thread: Thread, counts?: CheckCounts, items?: PullChec
 	if (decision === 'APPROVED') reviews.push('approved');
 	if (decision === 'CHANGES_REQUESTED') reviews.push('changes_requested');
 	if (decision === 'REVIEW_REQUIRED') reviews.push('pending');
-	const { checks } = thread;
+	const { checks, stats } = thread;
 	const conflicts = conflictsOf(thread);
 	const mergeState = mergeStateOf(thread);
 	const blocked =
@@ -141,6 +141,14 @@ export function summarise(thread: Thread, counts?: CheckCounts, items?: PullChec
 	const raw = thread.raw as GitHubPull | null;
 	return {
 		number: thread.ref.number,
+		...(stats && {
+			stats: {
+				files: stats.changedFileCount,
+				additions: stats.additions,
+				deletions: stats.deletions,
+				commits: stats.commitCount
+			}
+		}),
 		title: thread.title,
 		body: thread.body,
 		url: thread.url ?? null,

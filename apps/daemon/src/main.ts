@@ -38,6 +38,7 @@ import { canSandbox } from './sandbox.ts';
 import {
 	baseEnv,
 	changes,
+	extraCheckouts,
 	readSource,
 	readWorktreePicture,
 	status,
@@ -585,7 +586,7 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 		return null;
 	}
 	if (request.kind === 'terminalActivity') return hasTerminalActivity(request.workspaceId);
-	if (request.kind === 'scrollback') return scrollbackOf(request.terminalId);
+	if (request.kind === 'scrollback') return scrollbackOf(request.terminalId, request.tailChars);
 	if (request.kind === 'composerPaths') {
 		const root =
 			'worktreeId' in request
@@ -704,12 +705,16 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 	const worktree = await locateWorktree(worktreesDir, request);
 	switch (request.kind) {
 		case 'changes': {
-			const [changes, unknown] = await Promise.all([
-				status(worktree, comparisonOrigin(worktree, request)),
+			const origin = comparisonOrigin(worktree, request);
+			const [changes, unknown, extra] = await Promise.all([
+				status(worktree, origin, request.includePending),
 				// without it, all the rest still stands
-				unknownForge(request.repoPath).catch(() => null)
+				unknownForge(request.repoPath).catch(() => null),
+				request.includePending
+					? extraCheckouts(worktree, origin, request.worktreeHints).catch(() => ({}))
+					: {}
 			]);
-			return unknown ? { ...changes, unknownForge: unknown } : changes;
+			return { ...changes, ...extra, ...(unknown && { unknownForge: unknown }) };
 		}
 		case 'editReleaseNote':
 		case 'release': {
@@ -738,7 +743,12 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 		case 'config':
 			return (await configFor(worktree, request)).config;
 		case 'diff':
-			return versions(worktree, comparisonOrigin(worktree, request), request.path);
+			return versions(
+				worktree,
+				comparisonOrigin(worktree, request),
+				request.path,
+				request.uncommitted
+			);
 		case 'source':
 			return readSource(worktree, request.path);
 		case 'paths':

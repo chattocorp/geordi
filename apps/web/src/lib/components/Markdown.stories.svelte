@@ -84,7 +84,10 @@
 	name="Diagrams"
 	args={{ text: diagrams }}
 	play={async ({ canvasElement }) => {
-		await waitFor(() => expect(canvasElement.querySelectorAll('.diagram svg')).toHaveLength(2));
+		// The first diagram loads Pele and its renderers on demand.
+		await waitFor(() => expect(canvasElement.querySelectorAll('.diagram svg')).toHaveLength(2), {
+			timeout: 5000
+		});
 		await waitFor(() => expect(canvasElement.querySelector('img[data-svg]')).not.toBeNull());
 		const code = [...canvasElement.querySelectorAll<HTMLElement>('.code-block')];
 		expect(code.filter((block) => !block.hidden)).toHaveLength(1);
@@ -112,7 +115,11 @@
 
 <Story
 	name="Sound that cannot be had"
-	args={{ text: 'Here is the jump:\n\n![Jump](assets/jump.wav)', pictures: '/nowhere' }}
+	args={{
+		text: 'Here is the jump:\n\n![Jump](assets/jump.wav)',
+		// Invalid audio, independent of how the story server handles missing paths.
+		pictures: 'data:audio/wav;base64,AAAA#'
+	}}
 	play={async ({ canvasElement }) => {
 		await waitFor(
 			() => expect(canvasElement.querySelector('code')).toHaveTextContent('assets/jump.wav'),

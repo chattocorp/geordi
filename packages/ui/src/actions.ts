@@ -1,4 +1,4 @@
-import type { Changes, CheckCounts, Upstream } from '@geordi/protocol';
+import type { Changes, CheckCounts, PullRequest, Upstream } from '@geordi/protocol';
 
 export const ACTION_IDS = [
 	'merge-upstream',
@@ -341,6 +341,12 @@ export function standingOf(state: State): WorkspaceStanding | null {
 	return branchStanding(state);
 }
 
+const todo = (label: string): WorkspaceStanding => ({
+	label,
+	tone: 'accent',
+	icon: 'icon-[lucide--circle-dot]'
+});
+
 /** Where the work on the branch the worktree is on stands, by itself. */
 function branchStanding(state: State): WorkspaceStanding | null {
 	if (state.archived) return { label: 'Archived', tone: 'neutral', icon: 'icon-[lucide--archive]' };
@@ -357,11 +363,6 @@ function branchStanding(state: State): WorkspaceStanding | null {
 	const uncommitted = changes.uncommitted > 0;
 	const unpushed = changes.unpushed === null ? changes.files.length > 0 : changes.unpushed > 0;
 	const pull = upstream?.pull;
-	const todo = (label: string): WorkspaceStanding => ({
-		label,
-		tone: 'accent',
-		icon: 'icon-[lucide--circle-dot]'
-	});
 
 	if (!pull || pull.state === 'unknown') {
 		if (uncommitted) return todo('Uncommitted changes');
@@ -389,6 +390,15 @@ function branchStanding(state: State): WorkspaceStanding | null {
 		return { label: 'Merged', tone: 'merged', icon: 'icon-[lucide--git-merge]' };
 	if (pull.state === 'closed')
 		return { label: 'Closed', tone: 'neutral', icon: 'icon-[lucide--circle-slash]' };
+	return openPullStanding(pull, uncommitted, unpushed);
+}
+
+/** A team may still have the pull request after leaving its branch. */
+export function openPullStanding(
+	pull: PullRequest,
+	uncommitted = false,
+	unpushed = false
+): WorkspaceStanding | null {
 	if (pull.conflicts)
 		return { label: 'Conflicts', tone: 'danger', icon: 'icon-[lucide--git-merge-conflict]' };
 	if (pull.checks?.state === 'failure')

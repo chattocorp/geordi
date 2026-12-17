@@ -127,6 +127,7 @@
 		limits?: Limits;
 		/** The repository's agents (FDR-026), listed before the models. */
 		presets?: Preset[];
+		teamOnly?: boolean;
 		/** The repository's agent a workspace was started as: named before its model. */
 		startedAs?: string;
 		onchange(choice: HarnessChoice): void;
@@ -137,6 +138,7 @@
 		sessionModel,
 		limits = {},
 		presets = [],
+		teamOnly = false,
 		startedAs,
 		onchange
 	}: Props = $props();
@@ -208,9 +210,11 @@
 		})
 	);
 	const options = $derived(
-		presetOptions.length
-			? [...presetOptions, ...modelOptions.map((option) => ({ ...option, group: 'Models' }))]
-			: modelOptions
+		teamOnly
+			? presetOptions
+			: presetOptions.length
+				? [...presetOptions, ...modelOptions.map((option) => ({ ...option, group: 'Models' }))]
+				: modelOptions
 	);
 
 	/** A model by a name we don't know (a specific version, say), for each agent to try. */
@@ -252,10 +256,10 @@
 </script>
 
 <Select
-	label="Model"
+	label={teamOnly ? 'Team lead' : 'Model'}
 	shortcut={modelShortcut}
 	{options}
-	create={named}
+	create={teamOnly ? undefined : named}
 	bind:value={
 		() => (preset ? PRESET + preset.name : harness.agent + SEPARATOR + (model?.id ?? '')), pick
 	}
@@ -266,7 +270,9 @@
 		{@const modelLabel =
 			model?.name ?? (harness.agent === 'opencode' ? defaultModel : agentName[harness.agent])}
 		{#if preset}
-			<span class="truncate text-ink">{preset.label}</span>
+			{#if teamOnly}<span class="text-muted">Lead</span>{/if}<span class="truncate text-ink">
+				{preset.label}
+			</span>
 		{:else if startedAs}
 			<!-- who it is, then what it runs on now: that may have been changed since -->
 			<span class="shrink-0 text-ink">{startedAs}</span>
