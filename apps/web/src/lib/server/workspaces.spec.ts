@@ -3411,7 +3411,7 @@ it('attaches local changes to the open pull only while its branch matches', () =
 		}
 	};
 	const read = () => teamWork(team, () => ({ changes, upstream }));
-	expect(read().pullDetails['42']).toEqual(upstream.pull);
+	expect(read().pullDetails['42']).toEqual({ ...upstream.pull, branch: upstream.branch });
 	expect(teamWork(team, () => ({ changes, upstream: null })).work).toMatchObject([
 		{ title: 'rooms.ts', added: 7, removed: 2, pull: null }
 	]);

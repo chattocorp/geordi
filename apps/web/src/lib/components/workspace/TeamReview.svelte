@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import type { Snippet } from 'svelte';
 	import type { PullRequest, RepoSection } from '@geordi/protocol';
-	import Button from '@geordi/ui/Button.svelte';
 	import Changes from '@geordi/ui/Changes.svelte';
+	import ComparisonHeading from '@geordi/ui/ComparisonHeading.svelte';
 	import Loading from '@geordi/ui/Loading.svelte';
 	import PullRequestPane from '@geordi/ui/PullRequestPane.svelte';
 	import Markdown from '../Markdown.svelte';
@@ -10,60 +10,40 @@
 	import Notice from '#lib/ui/Notice.svelte';
 	import type { DiffScope } from './DiffWindow.svelte';
 	import { changesProps, type Comparison } from './comparison.ts';
-	import {
-		keyOf,
-		pendingScopes,
-		scopeTitle,
-		type TeamItem,
-		type Work,
-		type Chat
-	} from './team-work.ts';
+	import { keyOf, pendingScopes, scopeTitle, type TeamItem, type Work } from './team-work.ts';
 
-	export type LoadThread = (args: { id: string; kind: 'pull'; number: string }) => {
-		current?: { pull?: { summary: PullRequest } } | { problem: string };
-		error?: { message: string } | null;
-	};
 	let {
-		chat,
-		repoId,
+		pull,
+		problem,
+		sidebar,
+		repositoryLink,
 		item,
 		scope,
 		work,
 		comparison,
 		sections,
 		activePath,
-		loadThread,
 		openWork,
 		openDiff,
-		changes = $bindable(),
 		view = $bindable(),
 		folds = $bindable()
 	}: {
-		chat: Chat;
-		repoId: string;
+		pull?: PullRequest;
+		problem?: string;
+		sidebar: boolean;
+		repositoryLink: Snippet;
 		item: TeamItem;
 		scope?: DiffScope;
 		work: Work;
 		comparison: Comparison;
 		sections?: RepoSection[];
 		activePath?: string;
-		loadThread: LoadThread;
-		openWork: (item?: TeamItem, scope?: DiffScope) => void;
+		openWork: (item: TeamItem, scope?: DiffScope) => void;
 		openDiff: (path?: string) => void;
-		changes: boolean;
 		view: 'list' | 'tree';
 		folds: { sections: string[]; dirs: string[] };
 	} = $props();
 
-	const number = $derived('number' in item ? item.number : undefined);
-	// A PR shared as a link may have no checkout or standing in this team.
-	const known = $derived(number ? chat.pullDetails[number] : undefined);
-	const thread = $derived(
-		number && !known ? loadThread({ id: repoId, number, kind: 'pull' }) : undefined
-	);
-	const result = $derived(thread?.current);
-	const pull = $derived(known ?? (result && 'pull' in result ? result.pull?.summary : undefined));
-	const problem = $derived(result && 'problem' in result ? result.problem : thread?.error?.message);
 	const title = $derived(
 		scopeTitle(scope) ??
 			('id' in item && item.title === comparison.files?.[0]?.path
@@ -111,45 +91,19 @@
 		const next = scopes.find((choice) => choice.value === value);
 		if (!next) return;
 		openWork(next.entry, next.part);
-		changes = true;
 	}
 </script>
 
-{#snippet repositoryLink()}
-	{#if number}
-		<Button
-			variant="ghost"
-			size="sm"
-			icon="icon-[lucide--arrow-up-right]"
-			label={'Open #' + number + ' in repository'}
-			title="Open pull request in repository"
-			href={resolve('/repos/[id]/[kind=thread]/[number]', { id: repoId, kind: 'pulls', number })}
-		/>
-	{/if}
-{/snippet}
-
-{#snippet review()}
-	<div class="flex items-center justify-between gap-1">
-		<Button variant="ghost" icon="icon-[lucide--file-diff]" onclick={() => (changes = true)}>
-			Review changes
-		</Button>
-		{@render repositoryLink()}
-	</div>
-{/snippet}
-
-{#if number && !changes}
-	{#if pull}
-		{#if pull.title !== item.title}
-			<h3 class="px-2 pt-2 heading wrap-anywhere">{pull.title}</h3>
-		{/if}
-		<PullRequestPane {pull} inline actions={review}>
+{#if !sidebar}
+	{#if 'id' in item}
+		<ComparisonHeading {title} head={item.branch} base={comparison.target} />
+	{:else if pull}
+		<PullRequestPane {pull} overview head={comparison.branch}>
 			{#snippet description(text: string)}<Markdown {text} />{/snippet}
 		</PullRequestPane>
-	{:else if problem || result}
-		<div class="space-y-2 p-2">
-			<Notice>{problem ?? 'Pull request details are unavailable.'}</Notice>
-			{@render review()}
-		</div>
+	{:else if problem}
+		<h2 class="title wrap-anywhere">{title}</h2>
+		<Notice>{problem}</Notice>
 	{:else}
 		<Loading label="Loading the pull request…" />
 	{/if}
@@ -174,22 +128,23 @@
 			{@render repositoryLink()}
 		{/if}
 	</div>
-	{#snippet picker()}
-		<Select
-			label="Changes to show"
-			options={scopes}
-			bind:value={() => scopeKey(item, scope), switchScope}
-		/>
-	{/snippet}
-	{#if comparison.warning}<div class="px-3"><Notice>{comparison.warning}</Notice></div>{/if}
-	<Changes
-		scope={scopes.length > 1 ? picker : undefined}
-		{...changesProps(comparison, pull?.base ?? comparison.target)}
-		{activePath}
-		onopen={openDiff}
-		onopencombined={() => openDiff()}
-		bind:view
-		bind:folds
-		{sections}
-	/>
 {/if}
+{#snippet picker()}
+	<Select
+		label="Changes to show"
+		options={scopes}
+		bind:value={() => scopeKey(item, scope), switchScope}
+	/>
+{/snippet}
+{#if comparison.warning}<div class="px-3"><Notice>{comparison.warning}</Notice></div>{/if}
+<Changes
+	overview={!sidebar}
+	scope={sidebar && scopes.length > 1 ? picker : undefined}
+	{...changesProps(comparison)}
+	{activePath}
+	onopen={openDiff}
+	onopencombined={() => openDiff()}
+	bind:view
+	bind:folds
+	{sections}
+/>

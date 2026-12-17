@@ -15,7 +15,8 @@
 	import QuestionLink from '@geordi/ui/QuestionLink.svelte';
 	import type { RepoSection } from '@geordi/protocol';
 	import DiffViewedButton from './DiffViewedButton.svelte';
-	import TeamReview, { type LoadThread } from './TeamReview.svelte';
+	import TeamReview from './TeamReview.svelte';
+	import PullRequestTab from '@geordi/ui/PullRequestTab.svelte';
 	import ReviewDiff from './ReviewDiff.svelte';
 	import {
 		type LoadPull,
@@ -27,6 +28,10 @@
 	import {
 		activityQuery,
 		groupWork,
+		keyOf,
+		pullOverview,
+		scopeTitle,
+		type LoadThread,
 		isBusy,
 		isWorking,
 		sessionId,
@@ -99,7 +104,7 @@
 	const draft: TeamDraft = createTeamDraft(
 		untrack(() => id),
 		() => chat,
-		() => (reviewing ? { item, scope, local } : {}),
+		() => (reviewing && item && ('number' in item || item.branch) ? { item, scope, local } : {}),
 		focusComposer
 	);
 	const pending = $derived(draft.pending);
@@ -112,7 +117,7 @@
 	let opened = $state<TeamItem | undefined>(draft.initial.item);
 	let scope = $state<DiffScope | undefined>(draft.initial.scope);
 	const prefix = $props.id();
-	let changes = $state(!!draft.initial.item && 'id' in draft.initial.item);
+	let changes = $state(false);
 	let diff = $state<{ path?: string }>();
 	let inspectedId = $state<string>();
 	const sessions = $derived(chat.members.flatMap(sessionsOf));
@@ -131,13 +136,28 @@
 			(s.archived ? ' (archived)' : '')
 		);
 	}
-	const tabs = $derived(['chat', ...(diff ? ['diff'] : []), ...(inspected ? ['agent'] : [])]);
-	let selectedTab = $state('chat');
+	const tabs = $derived([
+		'chat',
+		...(opened ? ['work'] : []),
+		...(diff ? ['diff'] : []),
+		...(inspected ? ['agent'] : [])
+	]);
+	let selectedTab = $state(draft.initial.item ? 'work' : 'chat');
 	const currentTab = $derived(tabs.includes(selectedTab) ? selectedTab : 'chat');
+	function selectTab(tab: string) {
+		selectedTab = tab;
+		changes = tab === 'diff';
+		showWork = false;
+	}
 	function closeTab(tab: string) {
-		if (currentTab === tab) selectedTab = 'chat';
+		if (currentTab === tab || (tab === 'work' && currentTab === 'diff'))
+			selectTab(tab === 'diff' ? 'work' : 'chat');
 		if (tab === 'agent') inspectedId = undefined;
-		if (tab === 'diff') diff = undefined;
+		if (tab === 'diff' || tab === 'work') diff = undefined;
+		if (tab === 'work') {
+			opened = undefined;
+			scope = undefined;
+		}
 	}
 	const { view, folds } = reviewPreferences(untrack(() => id));
 	const scrolls = new Map<string, number>();
@@ -157,25 +177,41 @@
 		if (!target) return;
 		if ('number' in target) return chat.pulls.find((p) => p.number === target.number) ?? target;
 		// Keep following the same checkout even if the agent pushes or opens a PR.
-		const work = chat.work.find((w) => w.id === target.id) ?? target;
+		const tree =
+			chat.work.find((w) => w.id === target.id) ??
+			work.ongoing.find((entry) => entry.key === target.id)?.item ??
+			work.finished.find((entry) => entry.key === target.id)?.item ??
+			target;
 		return local?.branch === undefined
-			? work
-			: { ...work, branch: local.branch ?? 'Detached HEAD' };
+			? tree
+			: { ...tree, branch: local.branch ?? 'Detached HEAD' };
 	});
 	const number = $derived(item && 'number' in item ? item.number : undefined);
-	const expanded = $derived(item && 'number' in item && !changes ? item : undefined);
-	const showingChanges = $derived(!!item && changes);
-	// A local comparison kept in an inactive tab must not address the next message.
-	const reviewing = $derived(!!(expanded || showingChanges || diff));
-	const work = $derived(groupWork(chat, expanded));
+	const showingChanges = $derived(currentTab === 'diff' && changes);
+	// A comparison kept in an inactive tab must not address the next message.
+	const reviewing = $derived(currentTab === 'work' || currentTab === 'diff');
+	const work = $derived(groupWork(chat, opened && 'number' in opened ? opened : undefined));
 	const revision = $derived(item && 'number' in item ? (item.revision ?? '') : '');
-	// Opening a PR only shows its details. Fetch patches once the person asks for files.
-	const review = $derived(
-		number && (changes || diff) ? loadPull({ id: repoId, number, revision }) : undefined
+	const known = $derived(number ? chat.pullDetails[number] : undefined);
+	const remoteOnly = $derived(item && 'number' in item && !item.worktreeId);
+	const thread = $derived(
+		number && (!known || (remoteOnly && known.state === 'open' && !known.checks?.items?.length))
+			? loadThread({ id: repoId, number, kind: 'pull' })
+			: undefined
 	);
+	const result = $derived(thread?.current);
+	const linked = $derived(result && 'pull' in result ? result.pull : undefined);
+	const pull = $derived(pullOverview(known, linked));
+	const problem = $derived(
+		result && 'problem' in result
+			? result.problem
+			: (thread?.error?.message ??
+					(result && !pull ? 'Pull request details are unavailable.' : undefined))
+	);
+	const review = $derived(number ? loadPull({ id: repoId, number, revision }) : undefined);
 	const displayed = $derived(
 		number
-			? pullComparison(id, number, review)
+			? pullComparison(id, number, review, pull?.base, known?.branch ?? linked?.head ?? undefined)
 			: localComparison(
 					localId ?? id,
 					local?.version ?? 0,
@@ -188,24 +224,25 @@
 	function revisit(ref: TeamReference, target: TeamItem) {
 		openWork(target, 'pull' in ref ? undefined : ref.scope);
 		if (ref.path) openDiff(ref.path);
-		else showWork = true;
 	}
-	function openWork(next?: TeamItem, nextScope?: DiffScope) {
-		closeTab('diff');
-		changes = !!next && 'id' in next;
+	function openWork(next: TeamItem, nextScope?: DiffScope) {
+		if (!opened || keyOf(next) !== keyOf(opened) || scope !== nextScope) diff = undefined;
 		opened = next;
 		scope = nextScope;
+		selectTab('work');
 		draft.navigate();
 	}
 	export function revealWork(target: string) {
-		openWork(chat.pulls.find((pull) => pull.number === target));
-		showWork = true;
+		const pull = chat.pulls.find((pull) => pull.number === target);
+		if (pull) openWork(pull);
+		else {
+			changes = false;
+			showWork = true;
+		}
 	}
 	function openDiff(path?: string) {
-		changes = true;
 		diff = { path };
-		selectedTab = 'diff';
-		showWork = false;
+		selectTab('diff');
 	}
 	function showComment(comment: Feedback) {
 		commentToShow.id = comment.id;
@@ -218,7 +255,15 @@
 	const wide = new MediaQuery('(min-width: 64rem)');
 	let width = $state(0);
 	const mainTitle = $derived(
-		currentTab === 'agent' ? inspected?.name : currentTab === 'diff' ? 'Diff' : 'Team Chat'
+		currentTab === 'agent'
+			? inspected?.name
+			: currentTab === 'diff'
+				? 'Diff'
+				: currentTab === 'work'
+					? number
+						? '#' + number
+						: 'Worktree'
+					: 'Team Chat'
 	);
 	const sideTitle = $derived(showingChanges ? 'Changes' : 'Work');
 	const splits = persisted<{ team?: number }>('geordi:team-splits', {});
@@ -277,6 +322,43 @@
 	});
 </script>
 
+{#snippet repositoryLink()}
+	{#if number}
+		<Button
+			variant="ghost"
+			size="sm"
+			icon="icon-[lucide--external-link]"
+			label={'Open #' + number + ' in repository'}
+			href={resolve('/repos/[id]/[kind=thread]/[number]', {
+				id: repoId,
+				kind: 'pulls',
+				number
+			})}
+		/>
+	{/if}
+{/snippet}
+
+{#snippet reviewPane(sidebar: boolean)}
+	{#if item}
+		<TeamReview
+			{sidebar}
+			{pull}
+			{problem}
+			{scope}
+			{repositoryLink}
+			{item}
+			{work}
+			{openWork}
+			{openDiff}
+			comparison={displayed}
+			sections={groups}
+			activePath={currentTab === 'diff' ? diff?.path : undefined}
+			bind:view={view.current}
+			bind:folds={folds.current}
+		/>
+	{/if}
+{/snippet}
+
 <svelte:head><title>{title} · Geordi</title></svelte:head>
 <main class="flex h-below-bar min-w-0 flex-col overflow-hidden md:h-dvh">
 	<TitleBar>
@@ -315,13 +397,25 @@
 						{prefix}
 						{tabs}
 						current={currentTab}
-						onselect={(tab) => (selectedTab = tab)}
+						onselect={selectTab}
 						closable={(tab) => tab !== 'chat'}
 						onclose={closeTab}
 					>
 						{#snippet tab(key)}
 							{#if key === 'chat'}
 								<span class="icon-[lucide--messages-square] size-4 shrink-0"></span>Team Chat
+							{:else if key === 'work' && item}
+								{#if 'id' in item}
+									<span class="icon-[lucide--git-branch] size-4 shrink-0"></span>
+									<span class="max-w-48 truncate" title={item.branch || item.title}>
+										{scopeTitle(scope) ?? (item.branch || 'Worktree')}
+									</span>
+								{:else if pull}
+									<PullRequestTab {pull} />
+								{:else}
+									<span class="icon-[lucide--git-pull-request] size-4 shrink-0"
+									></span>#{item.number}
+								{/if}
 							{:else if key === 'agent'}
 								{#if inspected}
 									<TeamAvatar name={inspected.name} working={isWorking(inspected)} />
@@ -385,6 +479,8 @@
 										id: inspected.worktreeId
 									})}
 								/>
+							{:else if currentTab === 'work' && number}
+								{@render repositoryLink()}
 							{:else if currentTab === 'diff' && diff?.path}
 								<DiffViewedButton
 									comparison={displayed}
@@ -409,12 +505,27 @@
 							{/key}
 						</div>
 					{/if}
+					{#if item}
+						{#key [keyOf(item), scope].join(':')}
+							<div
+								class={['scroller min-h-0 flex-1', currentTab !== 'work' && 'hidden']}
+								role="tabpanel"
+								id="{prefix}-panel-1"
+								aria-labelledby="{prefix}-tab-1"
+								inert={pending}
+							>
+								<div class="mx-auto w-full max-w-3xl space-y-5 px-4 pt-3 pb-6 md:px-6">
+									{@render reviewPane(false)}
+								</div>
+							</div>
+						{/key}
+					{/if}
 					{#if diff && item}
 						<div
 							class={['min-h-0 flex-1 flex-col', currentTab === 'diff' ? 'flex' : 'hidden']}
 							role="tabpanel"
-							id="{prefix}-panel-1"
-							aria-labelledby="{prefix}-tab-1"
+							id="{prefix}-panel-2"
+							aria-labelledby="{prefix}-tab-2"
 							inert={pending}
 						>
 							<ReviewDiff
@@ -443,7 +554,7 @@
 							currentTab === 'agent' && 'hidden'
 						]}
 					>
-						{#if currentTab === 'diff' && waiting}
+						{#if reviewing && waiting}
 							<QuestionLink worded workspaceHref={resolve('/workspaces/[id]', { id })} />
 						{/if}
 						{#each sessions as m (sessionId(m))}
@@ -480,26 +591,6 @@
 				<div
 					class={['min-h-0 min-w-0 flex-1 flex-col lg:ml-1', showWork ? 'flex' : 'hidden lg:flex']}
 				>
-					{#snippet review()}
-						{#if item}
-							<TeamReview
-								{chat}
-								{scope}
-								{repoId}
-								{item}
-								{work}
-								{loadThread}
-								{openWork}
-								{openDiff}
-								comparison={displayed}
-								sections={groups}
-								activePath={currentTab === 'diff' ? diff?.path : undefined}
-								bind:changes
-								bind:view={view.current}
-								bind:folds={folds.current}
-							/>
-						{/if}
-					{/snippet}
 					<section
 						inert={pending}
 						aria-label={showingChanges ? 'Review' : 'Work'}
@@ -507,7 +598,7 @@
 					>
 						<PaneTabs
 							prefix="{prefix}-work"
-							tabs={item ? ['work', 'changes'] : ['work']}
+							tabs={currentTab === 'diff' ? ['work', 'changes'] : ['work']}
 							current={showingChanges ? 'changes' : 'work'}
 							onselect={(tab) => (changes = tab === 'changes')}
 						>
@@ -529,18 +620,18 @@
 								visible={!showingChanges && (wide.current || showWork)}
 								{openWork}
 								{work}
-								expanded={expanded?.number}
-								details={review}
+								selected={reviewing ? item : undefined}
+								{scope}
 							/>
 						</div>
-						{#if item}
+						{#if currentTab === 'diff'}
 							<div
 								role="tabpanel"
 								id="{prefix}-work-panel-1"
 								aria-labelledby="{prefix}-work-tab-1"
 								class={['min-h-0 flex-1 flex-col', !showingChanges ? 'hidden' : 'flex']}
 							>
-								{#if showingChanges}{@render review()}{/if}
+								{#if showingChanges}{@render reviewPane(true)}{/if}
 							</div>
 						{/if}
 					</section>

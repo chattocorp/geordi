@@ -31,7 +31,7 @@ function nominate(owners: Map<string, string | null>, number: string, id: string
  * the checkout. It is a reference, never a claim about upstream state. */
 export function teamWork(chat: Team, standing: (id: string) => Standing | undefined | null) {
 	// Keep descriptions and check runs out of the comparison snapshots saved in chat drafts.
-	const pullDetails: Partial<Record<string, PullRequest>> = {};
+	const pullDetails: Partial<Record<string, PullRequest & { branch?: string }>> = {};
 	const pulls = new Map<
 		string,
 		{
@@ -92,7 +92,7 @@ export function teamWork(chat: Team, standing: (id: string) => Standing | undefi
 		for (const pull of [remote?.pull, ...(remote?.others ?? [])]) {
 			if (!pull || pull.state === 'unknown') continue;
 			if (pull !== remote?.pull && pulls.has(pull.number)) continue;
-			pullDetails[pull.number] = pull;
+			pullDetails[pull.number] = pull === remote?.pull ? { ...pull, branch: remote.branch } : pull;
 			pulls.set(pull.number, {
 				number: pull.number,
 				title: pull.title,

@@ -3,6 +3,7 @@ import {
 	groupWork,
 	isBusy,
 	isWorking,
+	pullOverview,
 	repeatsTotals,
 	resolveReference,
 	type Chat,
@@ -72,7 +73,7 @@ it('uses one card for both checkouts and lists the PR owner first, including tea
 	expect(work.active[1].trees).toEqual([]);
 });
 
-it('keeps an expanded pull from a saved draft in view until it is closed', () => {
+it('keeps an open pull from a saved draft in view until it is closed', () => {
 	const saved = { number: '4', title: 'Archived work', state: 'merged' as const };
 	expect(groupWork(chat, saved).history.map((entry) => entry.key)).toEqual(['#3', '#4']);
 	expect(groupWork(chat).history.map((entry) => entry.key)).toEqual(['#3']);
@@ -84,6 +85,39 @@ it('does not link a review to a different branch or to changes already pushed', 
 	expect(resolveReference(chat, ref)).toBe(chat.work[1]);
 	expect(resolveReference(chat, { ...ref, branch: 'other' })).toBeUndefined();
 	expect(resolveReference(chat, { ...ref, worktree: 'one' })).toBeUndefined();
+});
+
+it('can revisit an empty checkout but never invents a file or a pending comparison', () => {
+	const clean = { ...chat, work: [], members: [{ ...chat.members[0], branch: 'rooms' }] };
+	const ref = { worktree: 'one', branch: 'rooms' };
+	expect(resolveReference(clean, ref)).toMatchObject({ id: 'one', branch: 'rooms', files: 0 });
+	expect(resolveReference(clean, { ...ref, branch: 'other' })).toBeUndefined();
+	expect(resolveReference(clean, { ...ref, scope: 'uncommitted' })).toBeUndefined();
+	expect(resolveReference(clean, { ...ref, path: 'file.ts' })).toBeUndefined();
+	clean.members[0].archived = true;
+	expect(resolveReference(clean, ref)).toBeUndefined();
+});
+
+it('uses linked check runs only for the corresponding PR revision', () => {
+	const summary = {
+		number: '1',
+		title: 'Rooms',
+		headSha: 'a',
+		url: null,
+		state: 'open' as const,
+		draft: false,
+		base: 'main',
+		checks: null,
+		review: null
+	};
+	const linked = {
+		summary,
+		checks: [{ name: 'Test', state: 'failure' as const, url: 'https://example.test/ci' }]
+	};
+	const pull = pullOverview(undefined, linked);
+	expect(pull?.checks).toMatchObject({ counts: { failed: 1 }, items: linked.checks });
+	expect(pullOverview({ ...summary, headSha: 'b' }, linked)?.checks).toBeNull();
+	expect(pullOverview(pull, linked)).toBe(pull);
 });
 
 it('only suppresses matching totals when the checkout has no known pending work', () => {
@@ -113,7 +147,7 @@ it('shows work before Git reports a branch, without adding an empty comparison',
 	const work = groupWork(research);
 	expect(work.entries).toEqual([]);
 	expect(work.ongoing).toHaveLength(1);
-	expect(work.ongoing[0].branch).toBeUndefined();
+	expect(work.ongoing[0].item.branch).toBe('');
 	expect(work.ongoing[0].agents.map((s) => s.id)).toEqual([lead.id, reviewer.id]);
 	busy.backgroundCount = 0;
 	expect(groupWork(research).ongoing).toEqual([]);
@@ -145,9 +179,12 @@ it('keeps parallel assignments with the correct session as a PR and a diff arriv
 		work: [],
 		pulls: []
 	};
-	expect(groupWork(research).ongoing.map((s) => s.title)).toEqual(['Rooms', 'Check permissions']);
+	expect(groupWork(research).ongoing.map((s) => s.item.title)).toEqual([
+		'Rooms',
+		'Check permissions'
+	]);
 	research.posts = [{ ...assignment, summary: 'Check access' }];
-	expect(groupWork(research).ongoing[1].title).toBe('Check access');
+	expect(groupWork(research).ongoing[1].item.title).toBe('Check access');
 	research.pulls = [{ ...chat.pulls[0], worktreeId: 'new' }];
 	expect(groupWork(research).ongoing.map((s) => s.key)).toEqual([dev.id]);
 	expect(groupWork(research).active[0].agents).toEqual([second]);

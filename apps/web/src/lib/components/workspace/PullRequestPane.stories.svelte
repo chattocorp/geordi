@@ -3,7 +3,6 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import type { PullRequest } from '@geordi/protocol';
 	import Markdown from '#lib/components/Markdown.svelte';
-	import Button from '@geordi/ui/Button.svelte';
 	import PullRequestPane from '@geordi/ui/PullRequestPane.svelte';
 	import PullRequestTab from '@geordi/ui/PullRequestTab.svelte';
 
@@ -47,42 +46,68 @@
 <Story name="Ready to merge" asChild>{@render pane(withPull())}</Story>
 
 <Story
-	name="Long description in a work card"
+	name="Pull request overview"
 	asChild
 	play={async ({ canvas }) => {
 		const pane = canvas.getByRole('region', { name: 'Pull request' });
-		const upstream = canvas.getByRole('link', { name: 'Open on upstream forge' });
+		const upstream = canvas.getByRole('link', { name: pull.title });
 		await expect(upstream).toHaveAttribute('href', pull.url);
 		await expect(upstream).toHaveAttribute('target', '_blank');
 		await expect(upstream).toHaveAttribute('rel', 'noreferrer');
-		const action = canvas.getByRole('button', { name: 'Review changes' });
-		const top = action.getBoundingClientRect().top;
-		const details = canvas.getByRole('region', { name: 'Checks' }).parentElement!;
-		await expect(details.scrollHeight).toBeGreaterThan(details.clientHeight);
-		details.scrollTop = details.scrollHeight;
-		await expect(details.scrollTop).toBeGreaterThan(0);
-		await expect(action.getBoundingClientRect().top).toBe(top);
-		await expect(pane).not.toHaveTextContent(pull.title);
-		details.scrollTop = 0;
+		await expect(pane).toHaveTextContent('feature/submodules');
+		await expect(pane).toHaveTextContent('Verification');
+		await expect(pane.scrollWidth).toBeLessThanOrEqual(pane.clientWidth);
 	}}
 >
-	<div class="w-88 max-w-full sheet-quiet p-2">
-		<div class="rounded-card bg-bg p-1">
-			<h2 class="px-2 pt-2 heading">{pull.title}</h2>
-			<PullRequestPane
-				inline
-				pull={withPull({
-					body:
-						pull.body +
-						'\n\n## Verification\n\nRun the test suite with nested repositories. Confirm that edits inside a submodule do not appear in the parent workspace. Update its recorded commit and check the file list again.'
-				})}
-			>
-				{#snippet actions()}<Button variant="ghost" icon="icon-[lucide--file-diff]">
-						Review changes
-					</Button>{/snippet}
-				{#snippet description(text: string)}<Markdown {text} />{/snippet}
-			</PullRequestPane>
-		</div>
+	<div class="mx-auto max-w-3xl sheet p-4">
+		<PullRequestPane
+			overview
+			head="feature/submodules"
+			pull={withPull({
+				body:
+					pull.body +
+					'\n\n## Verification\n\nRun the test suite with nested repositories. Confirm that edits inside a submodule do not appear in the parent workspace. Update its recorded commit and check the file list again.'
+			})}
+		>
+			{#snippet description(text: string)}<Markdown {text} />{/snippet}
+		</PullRequestPane>
+	</div>
+</Story>
+
+<Story
+	name="Review a failed check"
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.getByRole('button', { name: /^Checks 2/ });
+		await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+		await expect(canvas.getByText('Test')).toBeVisible();
+		await expect(canvas.queryByText('Build')).toBeNull();
+		await userEvent.click(canvas.getByRole('button', { name: 'Show all 2 checks' }));
+		await expect(canvas.getByText('Build')).toBeVisible();
+		await userEvent.click(toggle);
+		await expect(canvas.queryByText('Test')).toBeNull();
+		await userEvent.click(toggle);
+		await expect(canvas.getByText('Test')).toBeVisible();
+	}}
+>
+	<div class="mx-auto max-w-3xl sheet p-4">
+		<PullRequestPane
+			overview
+			head="feature/submodules"
+			pull={withPull({
+				checks: {
+					state: 'failure',
+					total: 2,
+					failed: 1,
+					url: null,
+					counts: { failed: 1, passed: 1, pending: 0, skipped: 0 },
+					items: [
+						{ id: 'build', name: 'Build', state: 'success', status: 'success' },
+						{ id: 'test', name: 'Test', state: 'failure', status: 'failure' }
+					]
+				}
+			})}
+		/>
 	</div>
 </Story>
 

@@ -5,6 +5,7 @@
 	import type { watchPullActions as watchActions } from './review.svelte.ts';
 	import {
 		isBusy,
+		keyOf,
 		repeatsTotals,
 		pendingScopes,
 		type TeamItem,
@@ -31,8 +32,8 @@
 		watchPullActions,
 		visible,
 		openWork,
-		expanded,
-		details,
+		selected,
+		scope: selectedScope,
 		work
 	}: {
 		lead: string;
@@ -42,9 +43,9 @@
 		loadStats: LoadStats;
 		watchPullActions?: typeof watchActions;
 		visible: boolean;
-		openWork: (item?: TeamItem, scope?: DiffScope) => void;
-		expanded?: string;
-		details: Snippet;
+		openWork: (item: TeamItem, scope?: DiffScope) => void;
+		selected?: TeamItem;
+		scope?: DiffScope;
 		work: Work;
 	} = $props();
 	const { active, history, unmanaged, ongoing, finished } = $derived(work);
@@ -52,20 +53,24 @@
 	const historyCount = $derived(history.length + finished.length);
 	let folded = $state<boolean>();
 	const collapsed = $derived(folded ?? (hasActive || history.length > 0));
+	function chosen(item: TeamItem, scope?: DiffScope) {
+		return selected && keyOf(selected) === keyOf(item) && scope === selectedScope;
+	}
 	const inHistory = $derived(
-		history.some(({ item }) => 'number' in item && item.number === expanded)
+		history.some(
+			({ item, trees }) => chosen(item) || trees.some((tree) => chosen(tree, selectedScope))
+		) || finished.some(({ item }) => chosen(item))
 	);
 	$effect(() => {
 		if (inHistory) folded = false;
 	});
 	function toggleHistory() {
-		if (inHistory) openWork();
 		folded = !collapsed;
 	}
 
 	// Links from chat and the Changes toolbar can open a card outside the viewport.
 	function reveal(node: HTMLElement) {
-		void tick().then(() => node.parentElement?.scrollIntoView({ block: 'nearest' }));
+		void tick().then(() => node.scrollIntoView({ block: 'nearest' }));
 	}
 
 	function statsOf(p: Pull) {
@@ -184,6 +189,9 @@
 				type="button"
 				class="item w-full flex-wrap gap-y-0.5 py-1 pr-2 pl-5 text-left text-xs"
 				title={tree.branch}
+				class:item-active={chosen(tree, scope)}
+				aria-current={chosen(tree, scope) || undefined}
+				{@attach chosen(tree, scope) ? reveal : undefined}
 				onclick={() => openWork(tree, scope)}
 			>
 				<span
@@ -227,32 +235,10 @@
 	</div>
 {/snippet}
 
-{#snippet activityCard(entry: Work['ongoing'][number])}
-	<div
-		role="group"
-		aria-label={entry.title}
-		data-live={entry.busy || undefined}
-		class="edge-live rounded-card bg-bg p-1"
-	>
-		<div class="space-y-1 px-2 py-1">
-			<div class="line-clamp-2 font-semibold wrap-anywhere text-ink" title={entry.title}>
-				{entry.title}
-			</div>
-			{#if entry.branch}
-				<div class="-ml-1 flex min-w-0 items-center text-xs text-muted">
-					{@render branchName(entry.branch)}
-				</div>
-			{/if}
-		</div>
-		<WorkAgents {lead} {current} {inspect} agents={entry.agents} live />
-	</div>
-{/snippet}
-
 {#snippet card(entry: WorkGroup, inWork: boolean, ribbon?: Snippet)}
 	{@const { item, trees, agents } = entry}
 	{@const stats = 'number' in item ? statsOf(item) : undefined}
-	{@const open = 'number' in item && expanded === item.number}
-	{@const live = inWork && (trees.length > 0 || ('number' in item && !!item.worktreeId))}
+	{@const live = inWork && ('id' in item || trees.length > 0 || !!item.worktreeId)}
 	<div
 		role="group"
 		aria-label={item.title}
@@ -261,41 +247,30 @@
 	>
 		<button
 			type="button"
-			aria-expanded={'number' in item ? open : undefined}
 			class="item w-full flex-col items-stretch gap-1 px-2 py-1 text-left"
+			class:item-active={chosen(item)}
+			aria-current={chosen(item) || undefined}
+			{@attach chosen(item) ? reveal : undefined}
 			title={item.title}
-			onclick={() => openWork(open ? undefined : item)}
+			onclick={() => openWork(item)}
 		>
-			<span class="flex items-center gap-2">
-				<span
-					class={[
-						'min-w-0 flex-1 self-center font-semibold wrap-anywhere text-ink',
-						!open && 'line-clamp-2'
-					]}
-				>
-					{item.title}
-				</span>
-				{#if 'number' in item}
-					<span
-						class={[
-							'size-4 shrink-0',
-							open ? 'icon-[lucide--chevron-up]' : 'icon-[lucide--chevron-down]'
-						]}
-					></span>
-				{/if}
-			</span>
+			<span class="line-clamp-2 font-semibold wrap-anywhere text-ink">{item.title}</span>
 			{#if 'number' in item}
 				<span class="-ml-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
 					{@render pullNumber(item)}
-					{#if !ribbon && (!open || item.conflicts)}
+					{#if !ribbon}
 						{@render checks(item)}
-					{:else if !open && item.draft}
+					{:else if item.draft}
 						<span>Draft</span>
 					{/if}
 					{#if stats}{@render counts(stats.files, stats.additions, stats.deletions)}{/if}
 				</span>
-			{:else}
+			{:else if trees.length}
 				{@render branch(item)}
+			{:else if item.branch}
+				<span class="-ml-1 flex min-w-0 items-center text-xs text-muted">
+					{@render branchName(item.branch)}
+				</span>
 			{/if}
 		</button>
 		<div class="grouped-rows">
@@ -305,6 +280,9 @@
 						type="button"
 						class="item w-full px-2 py-1 text-left text-xs"
 						title={tree.branch}
+						class:item-active={chosen(tree)}
+						aria-current={chosen(tree) || undefined}
+						{@attach chosen(tree) ? reveal : undefined}
 						onclick={() => openWork(tree)}
 					>
 						{@render branch(tree, stats)}
@@ -322,11 +300,6 @@
 		{#if ribbon}
 			<div class="p-1">{@render ribbon()}</div>
 		{/if}
-		{#if open}
-			<div {@attach reveal}>
-				{@render details()}
-			</div>
-		{/if}
 	</div>
 {/snippet}
 
@@ -334,12 +307,17 @@
 	<div class="scroller">
 		{#if hasActive}
 			<div class="space-y-2">
-				{#each ongoing as entry (entry.key)}{@render activityCard(entry)}{/each}
+				{#each ongoing as entry (entry.key)}{@render card(entry, true)}{/each}
 				{#each active as entry (entry.key)}
 					{@const { item, trees } = entry}
 					<!-- A past author can receive feedback. Only a unique current checkout can act. -->
 					{#if watchPullActions && 'number' in item && item.state === 'open' && trees.length === 1}
-						<TeamPullRibbon pull={item} tree={trees[0]} watch={watchPullActions} {visible}>
+						<TeamPullRibbon
+							pull={item}
+							tree={trees[0]}
+							watch={watchPullActions}
+							visible={visible || !!chosen(item)}
+						>
 							{#snippet children(ribbon)}{@render card(entry, true, ribbon)}{/snippet}
 						</TeamPullRibbon>
 					{:else}
@@ -360,7 +338,7 @@
 			</div>
 			{#if !collapsed}
 				<div class="space-y-2">
-					{#each finished as entry (entry.key)}{@render activityCard(entry)}{/each}
+					{#each finished as entry (entry.key)}{@render card(entry, false)}{/each}
 					{#each history as p (p.key)}{@render card(p, false)}{/each}
 				</div>
 			{/if}

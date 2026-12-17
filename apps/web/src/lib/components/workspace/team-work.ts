@@ -1,8 +1,44 @@
+import type { PullRequest } from '@geordi/protocol';
+import type { ThreadCheck } from '@geordi/upstream';
 import type { TeamReference } from '#lib/server/workspace-projection.ts';
 import type { WorkspaceLive } from '#lib/server/views.ts';
 import type { DiffScope } from './DiffWindow.svelte';
 
 export type Chat = NonNullable<WorkspaceLive['chat']>;
+type LinkedPull = { summary: PullRequest; head?: string | null; checks?: ThreadCheck[] };
+export type LoadThread = (args: { id: string; kind: 'pull'; number: string }) => {
+	current?: { pull?: LinkedPull } | { problem: string };
+	error?: { message: string } | null;
+};
+
+// A link or a PR without a current checkout has no live check runs. Use
+// the individual checks from the repository page for the same revision.
+export function pullOverview(known?: PullRequest, linked?: LinkedPull) {
+	const pull = known ?? linked?.summary;
+	if (
+		!pull ||
+		!linked?.checks?.length ||
+		pull.checks?.items?.length ||
+		pull.headSha !== linked.summary.headSha
+	)
+		return pull;
+	const items = linked.checks.map((check, i) => ({ ...check, id: String(i), status: check.state }));
+	const counts = { passed: 0, failed: 0, pending: 0, skipped: 0 };
+	for (const { state } of items) {
+		if (state === 'success') counts.passed++;
+		else if (state === 'failure') counts.failed++;
+		else if (state === 'pending') counts.pending++;
+		else counts.skipped++;
+	}
+	const checks = pull.checks ?? {
+		state: linked.summary.checks?.state ?? 'unknown',
+		total: items.length,
+		failed: counts.failed,
+		url: null
+	};
+	return { ...pull, checks: { ...checks, items, counts: checks.counts ?? counts } };
+}
+
 export type Member = Chat['members'][number];
 export const sessionId = (session: Member) => session.sessionId ?? session.id;
 export const sessionsOf = (member: Member): Member[] => member.sessions ?? [member];
@@ -49,9 +85,39 @@ export function matches(item: TeamItem, ref: TeamReference) {
 		: 'worktree' in ref && item.id === ref.worktree && item.branch === ref.branch;
 }
 
+// A worktree can be busy before Git reports any changed files. Its ID is
+// enough to open and follow the same live comparison as a populated checkout.
+function checkout(owner: Member, title: string): Tree {
+	return {
+		id: owner.worktreeId,
+		recipientId: owner.id,
+		name: owner.name,
+		title,
+		branch: owner.branch ?? '',
+		files: 0,
+		added: 0,
+		removed: 0,
+		uncommitted: 0,
+		unpushed: null,
+		pull: null
+	};
+}
+
 export function resolveReference(chat: Chat, ref: TeamReference) {
 	if ('pull' in ref) return chat.pulls.find((pull) => matches(pull, ref));
-	return chat.work.find((tree) => matches(tree, ref) && (!ref.scope || tree[ref.scope]));
+	const tree = chat.work.find((tree) => tree.id === ref.worktree);
+	if (tree) return matches(tree, ref) && (!ref.scope || tree[ref.scope]) ? tree : undefined;
+	if (ref.scope || ref.path) return;
+	const owner = chat.members
+		.flatMap(sessionsOf)
+		.find(
+			(s) =>
+				!s.archived &&
+				s.worktreeId === ref.worktree &&
+				s.branch === ref.branch &&
+				sessionId(s) === ref.worktree
+		);
+	if (owner) return checkout(owner, owner.title);
 }
 
 export const pendingScopes = ['uncommitted', 'unpushed'] as const;
@@ -95,11 +161,11 @@ function group(chat: Chat, item: TeamItem, byTree: Map<string, Member[]>) {
 export type WorkGroup = ReturnType<typeof group>;
 
 /** One grouping for Work, History and the comparison picker. */
-export function groupWork(chat: Chat, expanded?: Pull) {
+export function groupWork(chat: Chat, selected?: Pull) {
 	// A restored draft can refer to a PR no longer listed by the current checkouts.
 	const pulls =
-		expanded && !chat.pulls.some((p) => p.number === expanded.number)
-			? [...chat.pulls, expanded]
+		selected && !chat.pulls.some((p) => p.number === selected.number)
+			? [...chat.pulls, selected]
 			: chat.pulls;
 	const byTree = Map.groupBy(
 		chat.members
@@ -137,7 +203,14 @@ export function groupWork(chat: Chat, expanded?: Pull) {
 		if (!busy && pulls.some((p) => p.worktreeId === key)) continue;
 		const owner = sessions.find((s) => sessionId(s) === key) ?? agents[0];
 		const title = (owner.sessionId && assignments.get(key)) || owner.title;
-		activity.push({ key, title, branch: owner.branch, agents, busy });
+		activity.push({
+			key,
+			item: checkout(owner, title),
+			agents,
+			busy,
+			trees: [],
+			linked: undefined
+		});
 	}
 	return {
 		entries,

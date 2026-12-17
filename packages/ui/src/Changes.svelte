@@ -26,6 +26,7 @@
 		} | null;
 		/** Chooses which set of changes this pane shows. */
 		scope?: Snippet;
+		overview?: boolean;
 		/** The branch of a worktree that was removed outside Geordi, if that is what happened. */
 		gone?: string | null;
 		/** The file whose diff is visible in the selected scope. */
@@ -58,6 +59,7 @@
 	let {
 		git,
 		scope,
+		overview = false,
 		gone = null,
 		activePath,
 		onopen,
@@ -176,42 +178,69 @@
 </script>
 
 <section class="flex min-h-0 flex-1 flex-col text-sm" aria-label="Changes">
-	{#if listed || scope}
+	{#if overview || listed || scope}
 		<!-- the branch's sign lines up with the files' letters below (the button pads it) -->
-		<div class="flex shrink-0 items-center gap-2 pt-1.5 pr-2 pl-2">
-			<div class="flex min-w-0 flex-1 items-center">
-				{@render scope?.()}
-				{#if listed && git?.changes?.comparisonTarget}
-					{@const name = git.changes.comparisonTarget}
-					{#if target}
-						{@render target(name)}
-					{:else}
-						<span
-							class="inline-flex h-8 min-w-0 items-center gap-1.5 px-2 text-muted"
-							title="Compared with {name}"
-						>
-							<span class="icon-[lucide--git-compare] size-3.5 shrink-0"></span>
-							<span class="truncate text-ink">{name}</span>
-						</span>
+		<div
+			class={[
+				'flex shrink-0 items-center gap-2',
+				overview ? 'flex-wrap justify-between' : 'px-2 pt-1.5'
+			]}
+		>
+			{#if overview}
+				<div class="flex flex-wrap items-center gap-2 text-xs text-muted">
+					<h3 class="text-sm heading text-ink">Changes</h3>
+					{#if listed}
+						<span>{files.length} {files.length === 1 ? 'file' : 'files'}</span>
+						<DiffStat {...linesOf(files)} />
 					{/if}
-				{/if}
-			</div>
+				</div>
+			{:else}
+				<div class="flex min-w-0 flex-1 items-center">
+					{@render scope?.()}
+					{#if listed && git?.changes?.comparisonTarget}
+						{@const name = git.changes.comparisonTarget}
+						{#if target}
+							{@render target(name)}
+						{:else}
+							<span
+								class="inline-flex h-8 min-w-0 items-center gap-1.5 px-2 text-muted"
+								title="Compared with {name}"
+							>
+								<span class="icon-[lucide--git-compare] size-3.5 shrink-0"></span>
+								<span class="truncate text-ink">{name}</span>
+							</span>
+						{/if}
+					{/if}
+				</div>
+			{/if}
 			{#if listed}
 				<div class="tools">
 					{#if onopencombined}
-						<Button
-							variant="ghost"
-							icon="icon-[lucide--files]"
-							label="Open combined diff"
-							onclick={onopencombined}
-						/>
+						{#if overview}
+							<Button
+								variant="ghost"
+								size="sm"
+								icon="icon-[lucide--file-diff]"
+								aria-label="Open combined diff"
+								onclick={onopencombined}
+							>
+								Combined diff
+							</Button>
+						{:else}
+							<Button
+								variant="ghost"
+								icon="icon-[lucide--files]"
+								label="Open combined diff"
+								onclick={onopencombined}
+							/>
+						{/if}
 					{/if}
 					<Segmented label="Show the changes" icons bind:value={view} options={views} />
 				</div>
 			{/if}
 		</div>
 	{/if}
-	<div class="scroller py-1.5">
+	<div class={['py-1.5', !overview && 'scroller']}>
 		{#if gone}
 			<!-- what happened, calmly; the way out is in the workspace's title bar -->
 			<div class="space-y-1.5 px-3.5 py-2 text-muted">
@@ -227,14 +256,19 @@
 			<p class="px-3.5 py-2 text-muted">{git.unavailable}</p>
 		{:else if files.length === 0}
 			<!-- nothing to list: a quiet word in the middle of the pane, not a line in its corner -->
-			<div class="flex min-h-full flex-col items-center justify-center gap-3 px-6 text-center">
+			<div
+				class={[
+					'flex flex-col items-center justify-center gap-3 px-6 text-center',
+					overview ? 'py-10' : 'min-h-full'
+				]}
+			>
 				<span class="icon-[lucide--file-diff] size-6 text-muted opacity-60"></span>
 				<p class="font-medium text-ink">No changes yet</p>
 			</div>
 		{:else}
 			<!-- rows you can pick (`item`), a hair apart, as in the Tasks tab: each starts with a
 			     cell for its sign, the chevron of what folds or the letter of a file -->
-			<ul class="grouped-rows px-2">
+			<ul class={['grouped-rows', !overview && 'px-2']}>
 				{#each rows.slice(0, drawn) as row (row.key)}
 					<li data-group-start={row.kind === 'section' || undefined}>
 						{#if row.kind === 'section'}
