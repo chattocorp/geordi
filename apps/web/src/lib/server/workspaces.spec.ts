@@ -2795,6 +2795,200 @@ describe('team chat', () => {
 		return { ...last, deliveryId: last.deliveryId };
 	}
 
+	it('shows the lead’s closing answer once to the person and keeps the thread across a restart', () => {
+		const { workspaces: w, createTeam, sent, store, repos, dispatch } = setup();
+		w.preferences.set({ teamChat: true });
+		const [lead, dev] = createTeam('Check invitations');
+		w.record(lead, { kind: 'text', text: 'Reading the policy' });
+		w.record(lead, { kind: 'tool', id: 'tool', name: 'Read', input: 'private input' });
+		w.record(lead, { kind: 'tool.result', id: 'tool', output: 'private output', isError: false });
+		w.record(lead, {
+			kind: 'subagent',
+			path: ['audit'],
+			update: { kind: 'info', state: 'running' }
+		});
+		w.record(lead, { kind: 'subagent', path: ['audit'], update: { kind: 'info', state: 'done' } });
+		const running = w.teamChat(lead)!;
+		const [post] = running.posts;
+		const input = store.readAll().find((e) => e.type === 'workspace.message')!.seq;
+		expect(running.threads).toMatchObject([
+			{ post: post.seq, input, session: lead, tools: 1, subagents: 1, updates: 1 }
+		]);
+		expect(JSON.stringify(running.threads)).not.toContain('private');
+		const previous = sent.length;
+		const restarted = createWorkspaces(store, repos, dispatch);
+		restarted.record(lead, { kind: 'text', text: 'Only admins can invite people.' });
+		restarted.record(lead, { kind: 'turn.completed' }, 'host/12');
+		const replay = createWorkspaces(store, repos, dispatch);
+		replay.record(lead, { kind: 'turn.completed' }, 'host/12');
+		const chat = replay.teamChat(lead)!;
+		expect(chat.posts.map((p) => p.text)).toEqual([
+			'Check invitations',
+			'Only admins can invite people.'
+		]);
+		expect(chat.threads).toMatchObject([{ input, updates: 2, took: expect.any(Number) }]);
+		expect(running.threads![0].took).toBeUndefined();
+		expect(chat.members[0].silent).toBe(false);
+		expect(replay.agents.readChat(dev).messages).toEqual([post]);
+		expect(sent).toHaveLength(previous);
+	});
+
+	it('keeps private, interrupted, failed and already answered replies out of the team timeline', () => {
+		const { workspaces: w, createTeam } = setup();
+		w.preferences.set({ teamChat: true });
+		const [lead, dev] = createTeam('First');
+		w.agents.postMessage(lead, 'Posted answer', []);
+		const finish = (text: string) => {
+			w.record(lead, { kind: 'text', text });
+			w.record(lead, { kind: 'turn.completed' });
+		};
+		finish('Internal sign-off');
+		w.postToTeam(lead, 'Second', []);
+		w.agents.send(dev, lead, 'Internal report');
+		finish('Internal response');
+		w.postToTeam(lead, 'Third', []);
+		w.steer(lead, 'Private');
+		finish('Private response');
+		w.send(lead, 'Private work');
+		w.postToTeam(lead, 'Interrupt', []);
+		finish('Result of private work');
+		w.postToTeam(lead, 'Fourth', []);
+		w.record(lead, { kind: 'text', text: 'Progress' });
+		w.record(lead, { kind: 'turn.failed', error: 'Failed' });
+		w.record(lead, { kind: 'turn.started' });
+		finish('Background result');
+		expect(w.teamChat(lead)!.posts.map((p) => p.text)).toEqual([
+			'First',
+			'Posted answer',
+			'Second',
+			'Third',
+			'Interrupt',
+			'Fourth'
+		]);
+		expect(w.teamChat(lead)!.threads?.at(-1)?.outcome).toBe('failed');
+	});
+
+	it('threads reports by delivery and session, even on parallel branches and direct handoffs', () => {
+		const { workspaces: w, createTeam, store, repos, dispatch } = setup();
+		w.preferences.set({ teamChat: true });
+		const [lead, dev] = createTeam('Plan');
+		w.agents.postMessage(lead, 'Build', [dev]);
+		const other = w.agents.postMessage(lead, 'Build', [dev], { worktree: 'own' }).worktreeId!;
+		w.record(other, { kind: 'tool', id: 'read', name: 'Read', input: '{}' });
+		w.agents.postMessage(other, 'Second result', [lead]);
+		w.agents.send(dev, lead, 'First result');
+		w.record(dev, { kind: 'turn.completed' });
+		w.record(other, { kind: 'turn.completed' });
+		const chat = createWorkspaces(store, repos, dispatch).teamChat(lead)!;
+		expect(chat.threads?.find((t) => t.session === dev)).toMatchObject({
+			post: chat.posts[1].seq,
+			reply: chat.handoffs![0].seq,
+			tools: 0
+		});
+		expect(chat.threads?.find((t) => t.session === other)).toMatchObject({
+			post: chat.posts[2].seq,
+			reply: chat.posts[3].seq,
+			tools: 1
+		});
+		expect(chat.threads?.at(-1)?.took).toEqual(expect.any(Number));
+	});
+
+	it('keeps the composer available when the lead finishes with only a closing answer', () => {
+		const { workspaces: w, createTeam } = setup();
+		w.preferences.set({ teamChat: true });
+		const [lead] = createTeam('Plan');
+		const { input } = w.teamChat(lead)!.threads![0];
+		w.record(lead, { kind: 'text', text: 'Start with the model.' });
+		w.record(lead, { kind: 'turn.completed' });
+		w.replyInThread(lead, input, 'Which model?');
+		expect(w.get(lead).transcript.at(-1)).toMatchObject({ kind: 'user', threadInput: input });
+	});
+
+	it('keeps follow-ups in the selected session and out of the team feed across replay', () => {
+		const { workspaces: w, createTeam, sent, store, repos, dispatch } = setup();
+		w.preferences.set({ teamChat: true });
+		const [lead, dev] = createTeam('Plan');
+		w.agents.postMessage(lead, 'Build on the shared branch', [dev]);
+		const other = w.agents.postMessage(lead, 'Review permissions', [dev], {
+			worktree: 'own'
+		}).worktreeId!;
+		w.record(other, { kind: 'tool', id: 'tool', name: 'Read', input: '{}' });
+		w.record(other, { kind: 'turn.completed' });
+		const chat = w.teamChat(lead)!;
+		const { input } = chat.threads!.find((t) => t.session === other)!;
+		expect(() => w.replyInThread(dev, input, 'Wrong branch')).toThrow();
+		expect(() => w.replyInThread(other, input, '   ')).toThrow();
+		w.steer(other, 'Separate private request');
+		w.record(other, { kind: 'turn.completed' });
+		w.replyInThread(other, input, 'Check invites too');
+		const delivery = lastDelivery(sent);
+		expect(delivery.workspaceId).toBe(other);
+		expect(delivery.prompt).toContain('Review permissions');
+		expect(delivery.prompt).toContain('Check invites too');
+		expect(delivery.prompt).not.toContain('Separate private request');
+		expect(w.teamChat(lead)!.threads!.find((t) => t.input === input)?.took).toBeUndefined();
+		w.record(other, { kind: 'text', text: 'Invites are covered.' });
+		w.record(other, { kind: 'turn.completed' });
+		const replay = createWorkspaces(store, repos, dispatch);
+		expect(replay.get(other).transcript).toContainEqual(
+			expect.objectContaining({
+				kind: 'user',
+				text: 'Check invites too',
+				threadInput: input
+			})
+		);
+		const after = replay.teamChat(lead)!;
+		expect(after.posts).toEqual(chat.posts);
+		expect(after.threads?.filter((t) => t.input === input)).toMatchObject([
+			{ session: other, tools: 1, followUps: 1, took: expect.any(Number) }
+		]);
+		expect(JSON.stringify(replay.agents.readChat(dev))).not.toContain('Check invites too');
+	});
+
+	it('keeps a steered and a queued thread reply on the lead private, even before its first output', () => {
+		const { workspaces: w, createTeam, sent, store, repos, dispatch } = setup();
+		w.preferences.set({ teamChat: true });
+		const [lead] = createTeam('Plan');
+		const { input } = w.teamChat(lead)!.threads![0];
+		w.replyInThread(lead, input, 'Please check first');
+		expect(lastDelivery(sent).steeringHint).toBeUndefined();
+		w.record(lead, { kind: 'text', text: 'Checking privately.' });
+		w.send(lead, 'Discard this');
+		w.replyInThread(lead, input, 'And then test', { queue: true });
+		w.dequeue(lead, 0, 'Discard this');
+		const replay = createWorkspaces(store, repos, dispatch);
+		expect(replay.get(lead).queuedTeam?.[0].threadInput).toBe(input);
+		replay.record(lead, { kind: 'turn.completed' });
+		expect(lastDelivery(sent).prompt).toContain('And then test');
+		replay.record(lead, { kind: 'text', text: 'Tests passed.' });
+		replay.record(lead, { kind: 'turn.completed' });
+		const final = createWorkspaces(store, repos, dispatch);
+		expect(
+			final.get(lead).transcript.filter((t) => t.kind === 'user' && t.threadInput === input)
+		).toHaveLength(2);
+		expect(final.teamChat(lead)!.posts.map((p) => p.text)).toEqual(['Plan']);
+		expect(final.teamChat(lead)!.members[0].silent).toBe(false);
+		expect(final.teamChat(lead)!.threads).toMatchObject([{ input, followUps: 2 }]);
+	});
+
+	it('attaches a queued action to the right post only when it is delivered', () => {
+		const { workspaces: w, createTeam, store, repos, dispatch } = setup();
+		w.preferences.set({ teamChat: true });
+		const [lead] = createTeam('Inspect the CI logs');
+		w.postToTeam(lead, 'Skip', [], { action: 'fix-checks' });
+		w.postToTeam(lead, 'Repair', [], { action: 'fix-checks' });
+		w.dequeue(lead, 0, 'Skip');
+		const replay = createWorkspaces(store, repos, dispatch);
+		const before = replay.teamChat(lead)!;
+		expect(before.threads).toMatchObject([{ post: before.posts[0].seq }]);
+		replay.record(lead, { kind: 'turn.completed' });
+		replay.record(lead, { kind: 'tool', id: 'logs', name: 'Read', input: '{}' });
+		expect(replay.teamChat(lead)?.threads).toMatchObject([{ post: before.posts[2].seq, tools: 1 }]);
+		replay.record(lead, { kind: 'text', text: 'Repaired' });
+		replay.record(lead, { kind: 'turn.completed' });
+		expect(replay.teamChat(lead)?.posts.at(-1)?.text).toBe('Repaired');
+	});
+
 	it('keeps the first progress reply to a live user message in chat, once, across reconnects', () => {
 		const { workspaces: w, createTeam, sent, store, repos, dispatch } = setup();
 		w.preferences.set({ teamChat: true });

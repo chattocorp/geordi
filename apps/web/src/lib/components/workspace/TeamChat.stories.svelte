@@ -545,6 +545,20 @@
 		component: TeamChat
 	});
 	let linkedTeam: TeamChat;
+	let starting = $state(true);
+	let threadReply = $state('');
+	const sendThread = fn(async ({ text, queue }: { text: string; queue: boolean }) => {
+		if (!queue) threadReply = text;
+	});
+	let reviewPosted = $state(false);
+	const reviewReply = {
+		seq: 16,
+		at,
+		author: 'Grace',
+		senderSession: 'permissions-review',
+		text: 'The API enforces the same policy.',
+		mentions: ['Ada']
+	};
 </script>
 
 <Story
@@ -1083,6 +1097,291 @@
 />
 
 <Story
+	name="Assignment threads"
+	asChild
+	play={async ({ canvas }) => {
+		starting = true;
+		await tick();
+		const user = userEvent.setup();
+		const log = within(canvas.getByRole('log'));
+		const first = within(log.getByRole('button', { name: /Open thread for Coordinator/ }));
+		const middle = (node: Element) => {
+			const { top, height } = node.getBoundingClientRect();
+			return top + height / 2;
+		};
+		const name = middle(first.getByText('Coordinator'));
+		await expect(Math.abs(middle(first.getByText('Working')) - name)).toBeLessThan(1);
+		await expect(Math.abs(middle(first.getByRole('img', { hidden: true })) - name)).toBeLessThan(1);
+		starting = false;
+		await tick();
+		const developer = log.getByText('2 tool calls');
+		const rows = log.getAllByRole('article');
+		await expect(rows[1]).toHaveTextContent('Restrict invitations');
+		await expect(rows[2]).toHaveTextContent('All 42 tests passed.');
+		await expect(rows[3]).toHaveTextContent('The policy now covers every entry point.');
+		await expect(rows).toHaveLength(5);
+		await expect(log.queryByText('Checking the invitation endpoint.')).toBeNull();
+		const editor = canvas.getByRole('combobox', { name: 'Message' });
+		await user.type(editor, 'Keep this draft');
+		const feed = canvas.getByRole('log');
+		const height = feed.offsetHeight;
+		const openDeveloper = async () => {
+			await user.click(developer);
+			const pane = await canvas.findByRole('dialog', { name: 'Developer thread' });
+			await waitFor(() => expect(pane).toBeVisible());
+			return within(pane);
+		};
+		const pane = await openDeveloper();
+		await expect(feed.offsetHeight).toBe(height);
+		await expect(feed.closest('[inert]')).not.toBeNull();
+		await expect(
+			pane.getByText('Enforce the rule on the server and cover suspended accounts.')
+		).toBeVisible();
+		await expect(pane.getByText('Checking the invitation endpoint.')).toBeVisible();
+		await expect(
+			pane.getByText('Only admins can send invitations now. All 42 tests passed.')
+		).toBeVisible();
+		await expect(pane.queryByText('A later private request')).toBeNull();
+		await expect(pane.queryByText('Unrelated session')).toBeNull();
+		await user.type(pane.getByRole('combobox'), 'What about guests?');
+		await user.keyboard('{Escape}');
+		await expect(canvas.queryByRole('dialog')).toBeNull();
+		await expect(developer.closest('button')).toHaveFocus();
+		await expect(editor).toHaveTextContent('Keep this draft');
+		const reopened = await openDeveloper();
+		const reply = reopened.getByRole('combobox');
+		await expect(reply).toHaveTextContent('What about guests?');
+		await user.click(reply);
+		await user.keyboard('{Enter}');
+		await waitFor(() =>
+			expect(sendThread).toHaveBeenCalledWith(
+				expect.objectContaining({
+					workspaceId: 'permissions',
+					input: 7,
+					text: 'What about guests?',
+					queue: false
+				})
+			)
+		);
+		await expect(await reopened.findByText('Guests cannot invite anyone.')).toBeVisible();
+		await expect(reopened.queryByText('A later private request')).toBeNull();
+		await expect(log.queryByText('Guests cannot invite anyone.')).toBeNull();
+		await expect(reply).not.toHaveTextContent('What about guests?');
+		await user.click(reopened.getByText('Membership audit'));
+		await expect(reopened.getByText('No invite for suspended members.')).toBeVisible();
+		await user.click(reopened.getByRole('button', { name: 'Open in tab' }));
+		await expect(canvas.queryByRole('dialog')).toBeNull();
+		await expect(canvas.getByText('permissions · audit')).toBeVisible();
+		await user.click(canvas.getByRole('tab', { name: 'Team Chat' }));
+		const continued = await openDeveloper();
+		await expect(continued.getByText('Guests cannot invite anyone.')).toBeVisible();
+		await user.click(continued.getByRole('button', { name: 'Open conversation' }));
+		await expect(canvas.getByText('permissions · 7')).toBeVisible();
+		await user.click(canvas.getByRole('tab', { name: 'Team Chat' }));
+		await user.click(log.getByText('1 tool call'));
+		const lead = within(canvas.getByRole('dialog', { name: 'Coordinator thread' }));
+		await waitFor(() => expect(lead.getByText('I’ll check the room policy.')).toBeVisible());
+		await expect(lead.getByText('The policy now covers every entry point.')).toBeVisible();
+		await user.click(lead.getByRole('button', { name: 'Close thread' }));
+		await user.click(log.getByText('3 tool calls'));
+		const review = within(canvas.getByRole('dialog', { name: 'Reviewer thread' }));
+		await waitFor(() => expect(review.getByText('Unrelated session')).toBeVisible());
+		await user.type(review.getByRole('combobox'), 'Test the API');
+		await user.click(review.getByRole('button', { name: 'Queue' }));
+		await waitFor(() =>
+			expect(sendThread).toHaveBeenCalledWith(
+				expect.objectContaining({
+					workspaceId: 'permissions-review',
+					input: 15,
+					text: 'Test the API',
+					queue: true
+				})
+			)
+		);
+		const top = feed.getBoundingClientRect().top;
+		reviewPosted = true;
+		await expect(await review.findByText(reviewReply.text)).toBeVisible();
+		await user.click(canvas.getByRole('button', { name: 'Dismiss thread' }));
+		await expect(feed.getBoundingClientRect().top).toBe(top);
+		reviewPosted = false;
+		threadReply = '';
+		await expect(canvas.queryByRole('dialog')).toBeNull();
+		await user.click(canvas.getByRole('button', { name: 'Close' }));
+		await expect(editor).toHaveTextContent('Keep this draft');
+		// CodeMirror stores its own document. Clear the draft through the editor.
+		await user.click(editor);
+		await user.keyboard(
+			/Mac/.test(navigator.platform)
+				? '{Meta>}a{/Meta}{Backspace}'
+				: '{Control>}a{/Control}{Backspace}'
+		);
+		await expect(editor).not.toHaveTextContent('Keep this draft');
+	}}
+>
+	<TeamChat
+		{...parallel}
+		chat={{
+			...parallel.chat,
+			posts: [
+				{
+					seq: 1,
+					at,
+					author: null,
+					text: 'Can we restrict private room invitations to admins?',
+					mentions: []
+				},
+				{
+					seq: 5,
+					at,
+					author: 'Ada',
+					text: 'Enforce the rule on the server and cover suspended accounts.',
+					summary: 'Restrict invitations to room admins',
+					mentions: ['Linus'],
+					recipientSessions: ['permissions']
+				},
+				{
+					seq: 10,
+					at,
+					author: 'Ada',
+					text: 'The policy now covers every entry point.',
+					mentions: []
+				},
+				{
+					seq: 12,
+					at,
+					author: 'Linus',
+					senderSession: 'permissions',
+					text: 'Only admins can send invitations now. All 42 tests passed.',
+					summary: 'Invitation checks added. All 42 tests passed.',
+					mentions: ['Ada']
+				},
+				{
+					seq: 14,
+					at,
+					author: 'Ada',
+					text: 'Review the private room checks for the API.',
+					summary: 'Review the invitation policy',
+					mentions: ['Grace'],
+					recipientSessions: ['permissions-review']
+				},
+				...(reviewPosted ? [reviewReply] : [])
+			],
+			threads: [
+				{
+					post: 1,
+					session: 'Ada',
+					input: 2,
+					tools: starting ? 0 : 1,
+					subagents: 0,
+					updates: starting ? 0 : 1,
+					...(!starting && { took: 23000 })
+				},
+				{
+					post: 5,
+					session: 'permissions',
+					input: 7,
+					tools: 2,
+					subagents: 1,
+					updates: 1,
+					took: 134000,
+					reply: 12
+				},
+				{
+					post: 14,
+					session: 'permissions-review',
+					input: 15,
+					tools: 3,
+					subagents: 0,
+					updates: 1,
+					...(reviewPosted && { reply: reviewReply.seq, took: 35000 })
+				}
+			]
+		}}
+		threadActions={{
+			send: sendThread,
+			stop: fn(async () => {}),
+			remove: fn(async () => {}),
+			files: async () => [],
+			paths: async () => []
+		}}
+		watchThread={(key) => ({
+			get current() {
+				const id = key();
+				if (!id) return undefined;
+				const read = (file: string) => ({
+					kind: 'tool' as const,
+					id: file,
+					at,
+					name: 'Read',
+					input: JSON.stringify({ file_path: file }),
+					output: 'Contents',
+					isError: false
+				});
+				const request = (teamInput: number) => ({
+					kind: 'user' as const,
+					teamInput,
+					at,
+					text: 'Check the invitation policy.'
+				});
+				const note = (text: string) => ({ kind: 'text' as const, text, at });
+				return id === 'Ada'
+					? {
+							id,
+							transcript: [
+								request(2),
+								note('I’ll check the room policy.'),
+								read('src/policy.ts'),
+								note('The policy now covers every entry point.'),
+								{ kind: 'turn' as const, at }
+							],
+							aides: []
+						}
+					: {
+							id,
+							transcript: [
+								request(7),
+								note('Checking the invitation endpoint.'),
+								read('src/rooms.ts'),
+								read('src/invite.ts'),
+								{
+									kind: 'subagent' as const,
+									id: 'audit',
+									at,
+									title: 'Membership audit',
+									state: 'done' as const,
+									items: [
+										{
+											kind: 'message' as const,
+											id: 'result',
+											incoming: false,
+											text: 'No invite for suspended members.'
+										}
+									]
+								},
+								request(11),
+								note('A later private request'),
+								...(threadReply
+									? [
+											{ ...request(17), threadInput: 7, text: threadReply },
+											note('Guests cannot invite anyone.')
+										]
+									: [])
+							],
+							aides: [
+								{ id: 'permissions-review', transcript: [request(15), note('Unrelated session')] }
+							]
+						};
+			}
+		})}
+	>
+		{#snippet agentPane(member, inspect, target)}
+			<button onclick={() => inspect('Ada')}>Coordinator</button>
+			<p>{member.sessionId} · {target?.child ?? target?.input}</p>
+		{/snippet}
+	</TeamChat>
+</Story>
+
+<Story
 	name="Direct handoffs"
 	args={{
 		...parallel,
@@ -1216,6 +1515,7 @@
 			}}
 			pending={false}
 			ping={fn()}
+			onthread={fn()}
 			{onanswer}
 			revisit={fn()}
 		/>

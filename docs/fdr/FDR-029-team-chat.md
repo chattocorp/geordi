@@ -16,7 +16,11 @@ Enable Team Chat under Settings → Experiments to try a shared discussion with 
 - The lead receives messages by default. Type `@` to see the team with their avatars. As you type, matching files appear below matching teammates. A path such as `@src/` searches only files. Choose a result with Enter, Tab or a click.
 - Each teammate you choose becomes a removable `@name` pill in the message. You can address several teammates. Selecting a file, pasting a name or dismissing a suggestion leaves the recipients unchanged. When you remove the last name, the composer shows the default recipient again.
 - The empty composer shows the lead’s suggested follow-up when the lead is idle and the only recipient. Other agents can still be working. Click to send, or press Tab or select the pencil to edit. Images and review comments hide the suggestion.
-- You see handoffs between teammates in order, including the first assignment and direct follow-ups in existing chats. A queued message appears when it reaches the recipient. Each handoff shows the sender, recipients and a short summary. Expand it to read the full message. If the sender did not supply a summary, the first line serves as a preview. Your messages and public replies stay open.
+- You see handoffs between teammates, including the first assignment and direct follow-ups in existing chats. A queued message appears when it reaches the recipient. Each handoff shows the sender, recipients and a short summary. Expand it to read the full message. If the sender did not supply a summary, the first line serves as a preview. Your messages and public replies stay open.
+- Each assignment starts a thread. The first direct reply from the assigned session to the assigning session appears under the work. Further exchanges stay one level deep. Public posts and questions keep their place in the main chat.
+- Select the activity under a request or handoff to open its thread over Team Chat. The pane shows the request, progress, tool calls, file edits, native subagents and the direct reply. Each message includes activity up to the next input to that session or the end of its turn. Work stays available. Press Escape or close the pane to return to the same place and draft. Use Open conversation to reach the original request in the agent’s tab. You can open a native subagent there too.
+- Write in the thread to reach the agent in the same checkout. You can steer a running agent or queue your reply. The thread shows your follow-ups and the agent’s responses. You can also read them in the agent tab. Geordi does not repost this exchange to Team Chat. The agent can still post to the team explicitly. Each thread keeps its own draft.
+- When you start a turn with the lead in Team Chat, you see its closing answer in the chat if the turn succeeds, no new input intervenes and the lead has not already posted a public reply. Only you see this automatic answer. Private conversations, internal reports and work that starts in the background cannot supply it. Earlier chats keep their original posts.
 - When a message you send in Team Chat reaches a teammate during a turn, Geordi asks them to reply in the chat right away if needed. If they have not posted yet, Geordi shares their next new progress update once. This public update stays in the chat without starting any turns. A newer input to that session replaces the pending request. Messages in a private conversation and queued messages do not trigger this behavior.
 - When agents catch up with `read_chat`, they see public posts and addressed posts their current session sent or received. Direct assignments and follow-ups stay in the recipient’s conversation and your timeline. This applies to the lead too. Your message with no explicit recipient or comparison starts a turn for the lead and remains available to the team. A line comment only goes to its recipient. This filters chat context. Repository agents retain their existing ability to inspect individual workspace conversations (FDR-002).
 - A ping appears as a pill around the recipient’s @name in the message. Recipients who do not appear in the text stay beside the sender’s name.
@@ -50,9 +54,9 @@ Enable Team Chat under Settings → Experiments to try a shared discussion with 
 
 ### 1. Separate posting from finishing
 
-**Decision:** Agents use `post_message` to publish. The one exception is the first new progress update after a live Team Chat interruption. Only the session that accepted the message can supply it. A post by that session or the end of the turn cancels it. Final replies stay in the activity log.
-**Why:** Several agents can work concurrently without flooding the discussion or waking one another on completion.
-**Tradeoff:** The next progress update may describe ongoing work without answering the question. If the agent finishes without an update or a post, the chat gets no automatic reply.
+**Decision:** Keep the lead’s closing answer and activity threads in your view. Agents use `post_message` to publish. The first new progress update after a live interruption can also become a public post.
+**Why:** You can follow the work from request to reply without giving other agents additional context or starting more turns.
+**Tradeoff:** An interruption can change what the lead is answering. In that case the lead must post the result explicitly.
 
 ### 2. Group agents in one repository
 
@@ -78,7 +82,13 @@ Enable Team Chat under Settings → Experiments to try a shared discussion with 
 **Why:** An agent can create and remove a worktree between updates. Other people and teams can also have worktrees in the same repository. Listing them all would mix their work into the chat.
 **Tradeoff:** A script can hide the destination or remove the checkout before Geordi sees it. A command in a transcript can suggest a branch for review, but cannot authorize access to a directory.
 
+### 6. Follow the assignment in its own session
+
+**Decision:** Show the first reply to the assigning session with the assignment. Open details over the chat so the messages stay in place. Thread replies continue the original session.
+**Why:** You can trace the result to the right checkout even when the same agent is reviewing two branches.
+**Tradeoff:** A reply can appear higher in the conversation than another message sent earlier. Older work only has a thread when the delivery can be identified. The session still has its other work in context.
+
 ## Related
 
 - **ADRs:** ADR-004, ADR-009, ADR-010, ADR-014, ADR-020
-- **FDRs:** FDR-002, FDR-003, FDR-016, FDR-023, FDR-024, FDR-026
+- **FDRs:** FDR-002, FDR-003, FDR-010, FDR-016, FDR-023, FDR-024, FDR-026

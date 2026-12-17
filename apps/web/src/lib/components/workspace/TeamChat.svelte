@@ -47,6 +47,7 @@
 	import { commentToShow } from '#lib/review-draft.svelte.ts';
 	import TeamWork, { type LoadStats } from './TeamWork.svelte';
 	import TeamAvatar from './TeamAvatar.svelte';
+	import TeamThread, { type ThreadTarget, type WatchThread } from './TeamThread.svelte';
 	import TeamMessages from './TeamMessages.svelte';
 	import type { WorktreeChanges } from '#lib/server/views.ts';
 	let {
@@ -69,6 +70,8 @@
 		send,
 		onanswer,
 		agentPane,
+		threadActions,
+		watchThread,
 		revealConversation
 	}: {
 		id: string;
@@ -88,7 +91,11 @@
 			current?: WorktreeChanges;
 			error?: { message: string };
 		};
-		agentPane?: Snippet<[Chat['members'][number], (key: string) => boolean]>;
+		threadActions?: ComponentProps<typeof TeamThread>['actions'];
+		watchThread?: WatchThread;
+		agentPane?: Snippet<
+			[Chat['members'][number], (key: string) => boolean, ThreadTarget | undefined]
+		>;
 		revealConversation?: () => void;
 		files?: ComponentProps<typeof TeamComposer>['files'];
 		paths?: ComponentProps<typeof TeamComposer>['paths'];
@@ -97,6 +104,7 @@
 	} = $props();
 	let composer: TeamComposer;
 	function focusComposer() {
+		threadSelection = undefined;
 		if (currentTab === 'agent') selectedTab = 'chat';
 		showWork = false;
 		void tick().then(() => composer?.focus());
@@ -145,6 +153,7 @@
 	let selectedTab = $state(draft.initial.item ? 'work' : 'chat');
 	const currentTab = $derived(tabs.includes(selectedTab) ? selectedTab : 'chat');
 	function selectTab(tab: string) {
+		threadSelection = undefined;
 		selectedTab = tab;
 		changes = tab === 'diff';
 		showWork = false;
@@ -269,13 +278,32 @@
 	const splits = persisted<{ team?: number }>('geordi:team-splits', {});
 	// Keep the initial sidebar at 352px plus its half of the gap until resized.
 	const share = $derived(splits.current.team ?? (width ? 1 - 356 / width : 0.7));
-	function openAgent(key: string) {
+	// Keep the delivery ID, so the open thread follows updates from its own session.
+	let threadSelection = $state<{ input: number; trigger: HTMLButtonElement }>();
+	const activity = $derived.by(() => {
+		const input = threadSelection?.input;
+		if (input === undefined) return;
+		const thread = chat.threads?.find((t) => t.input === input);
+		if (!thread) return;
+		const session = sessions.find((s) => sessionId(s) === thread.session);
+		return session && { thread, session };
+	});
+	function closeThread() {
+		const trigger = threadSelection?.trigger;
+		threadSelection = undefined;
+		void tick().then(() => {
+			trigger?.focus({ preventScroll: true });
+			trackEnd();
+		});
+	}
+	let threadTarget = $state<ThreadTarget>();
+	function openAgent(key: string, target?: ThreadTarget) {
 		if (!agentPane || !sessions.some((s) => sessionId(s) === key)) return false;
 		// The existing tab may still show a terminal or a nested conversation.
 		if (key === inspectedId) revealConversation?.();
+		threadTarget = target;
 		inspectedId = key;
-		selectedTab = 'agent';
-		showWork = false;
+		selectTab('agent');
 		return true;
 	}
 	function inspect(event: MouseEvent, key: string) {
@@ -287,8 +315,7 @@
 	);
 	let questionTarget = $state<ComponentProps<typeof TeamMessages>['questionTarget']>();
 	export function revealQuestion() {
-		selectedTab = 'chat';
-		showWork = false;
+		selectTab('chat');
 		if (!waiting) return;
 		// A tab change or a live update can still be waiting to scroll to the end.
 		atEnd = false;
@@ -315,8 +342,8 @@
 		const question = chat.questions?.at(-1);
 		if ((last || handoff || question) && atEnd)
 			void tick().then(() => {
-				// Leave a question in place while the person is answering it.
-				if (feed && atEnd && !feed.querySelector('form:focus-within'))
+				// Keep the reading position while a thread or question is in use.
+				if (feed && atEnd && !activity && !feed.querySelector('form:focus-within'))
 					feed.scrollTop = feed.scrollHeight;
 			});
 	});
@@ -377,21 +404,17 @@
 		</div>
 	{/if}
 	<div class="mx-2 mb-2 flex min-h-0 flex-1" bind:clientWidth={width}>
-		<Split
-			dir="row"
-			bare
-			min={wide.current ? [320, 260] : [0, 0]}
-			minRatio={0.5}
-			fold={wide.current ? null : showWork ? 'a' : 'b'}
-			bind:ratio={() => share, (team) => (splits.current = { ...splits.current, team })}
-		>
-			{#snippet a()}
+		{#snippet mainPane()}
+			<div
+				class={[
+					'relative isolate min-h-0 min-w-0 flex-1 lg:mr-1',
+					showWork ? 'hidden lg:flex' : 'flex'
+				]}
+			>
 				<section
 					aria-label="Team chat"
-					class={[
-						'min-h-0 min-w-0 flex-1 flex-col sheet lg:mr-1',
-						showWork ? 'hidden lg:flex' : 'flex'
-					]}
+					class="flex min-h-0 min-w-0 flex-1 flex-col sheet"
+					inert={!!activity}
 				>
 					<PaneTabs
 						{prefix}
@@ -501,7 +524,7 @@
 							aria-labelledby="{prefix}-tab-{index}"
 						>
 							{#key sessionId(inspected)}
-								{@render agentPane(inspected, openAgent)}
+								{@render agentPane(inspected, openAgent, threadTarget)}
 							{/key}
 						</div>
 					{/if}
@@ -546,7 +569,16 @@
 						bind:this={feed}
 						onscroll={trackEnd}
 					>
-						<TeamMessages {chat} {id} {pending} {ping} {revisit} {onanswer} {questionTarget} />
+						<TeamMessages
+							onthread={(input, trigger) => (threadSelection = { input, trigger })}
+							{chat}
+							{id}
+							{pending}
+							{ping}
+							{revisit}
+							{onanswer}
+							{questionTarget}
+						/>
 					</div>
 					<div
 						class={[
@@ -586,7 +618,28 @@
 						/>
 					</div>
 				</section>
-			{/snippet}
+				{#if activity}
+					<TeamThread
+						{...activity}
+						{chat}
+						watch={watchThread}
+						actions={threadActions}
+						{onanswer}
+						inspect={agentPane ? openAgent : undefined}
+						onclose={closeThread}
+					/>
+				{/if}
+			</div>
+		{/snippet}
+		<Split
+			dir="row"
+			a={mainPane}
+			bare
+			min={wide.current ? [320, 260] : [0, 0]}
+			minRatio={0.5}
+			fold={wide.current ? null : showWork ? 'a' : 'b'}
+			bind:ratio={() => share, (team) => (splits.current = { ...splits.current, team })}
+		>
 			{#snippet b()}
 				<div
 					class={['min-h-0 min-w-0 flex-1 flex-col lg:ml-1', showWork ? 'flex' : 'hidden lg:flex']}

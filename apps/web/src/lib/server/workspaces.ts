@@ -47,7 +47,7 @@ import {
 	type Workspace
 } from './workspace-projection.ts';
 import { teamActivity } from './team-activity.ts';
-import { instructionsFor, TEAM_STEERING_HINT } from './instructions.ts';
+import { instructionsFor, TEAM_STEERING_HINT, threadPrompt } from './instructions.ts';
 import type { createRepos } from './repos.ts';
 import { pageOf, turnBlobIndex, turnsOf } from './turns.ts';
 
@@ -414,7 +414,10 @@ export function createWorkspaces(
 
 	/** Send the recorded prompt. An unacknowledged delivery is retried on reconnect. */
 	function deliver(workspace: Workspace, message: PendingMessage, working: boolean) {
-		const { text, images, deliveryId } = message;
+		const { images, deliveryId } = message;
+		const text = message.threadInput
+			? threadPrompt(workspace.transcript, message.threadInput, message.text)
+			: message.text;
 		let target: WorktreeRef;
 		let attachments;
 		try {
@@ -484,19 +487,25 @@ export function createWorkspaces(
 			images = [],
 			action,
 			questionNotice,
-			teamPing,
+			teamPost,
+			threadInput,
 			pills = []
 		}: {
 			from?: 'queued';
 			images?: string[];
 			action?: ActionId;
 			questionNotice?: { id: string; question: string };
-			teamPing?: boolean;
+			teamPost?: number;
+			threadInput?: number;
 			pills?: Pill[];
 		} = {}
 	) {
 		const { id } = workspace;
-		const origin = workspace.team && actor ? { teamDirect: !teamPing && !questionNotice } : {};
+		const origin = {
+			...(threadInput && { threadInput }),
+			...(teamPost && { teamPost }),
+			...(workspace.team && actor && { teamDirect: !teamPost && !questionNotice })
+		};
 		if (workspace.agent === 'opencode' && workspace.status !== 'idle' && !from) {
 			store.append(
 				{
@@ -532,7 +541,7 @@ export function createWorkspaces(
 				id,
 				text,
 				deliveryId,
-				...(working && teamPing && !actor && !from && { teamSteering: true as const }),
+				...(working && teamPost && !actor && !from && { teamSteering: true as const }),
 				...origin,
 				...(pills.length && { pills }),
 				...(action && { action }),
@@ -569,7 +578,8 @@ export function createWorkspaces(
 		actor: string | null = null,
 		images: string[] = [],
 		action?: ActionId,
-		pills: Pill[] = []
+		pills: Pill[] = [],
+		origin: { teamPost?: number; threadInput?: number } = {}
 	) {
 		imageStore.resolve(images);
 		const workspace = find(id);
@@ -577,7 +587,7 @@ export function createWorkspaces(
 		refuseHeld(id);
 		nameAfter(workspace, text);
 		if (workspace.status === 'idle' && workspace.queue.length === 0)
-			return say(workspace, text, actor, { images, action, pills });
+			return say(workspace, text, actor, { images, action, pills, ...origin });
 		store.append(
 			{
 				type: 'workspace.queued',
@@ -585,6 +595,7 @@ export function createWorkspaces(
 				data: {
 					id,
 					text,
+					...origin,
 					...(pills.length && { pills }),
 					...(action && { action }),
 					...(images.length && { images })
@@ -1232,7 +1243,7 @@ export function createWorkspaces(
 				)
 		);
 		if (!author) nameAfter(root, text);
-		store.append(
+		const [posted] = store.append(
 			{
 				type: 'workspace.posted',
 				stream: `workspace:${root.id}`,
@@ -1257,8 +1268,8 @@ export function createWorkspaces(
 				? `Team chat ping from ${sender.team?.name} (${from}), worktree ${sender.worktreeId}:\n${text}`
 				: text;
 			// A ribbon request is visible now, but waits its turn like any other action.
-			if (action) send(member.id, prompt, author, images, action, pills);
-			else say(member, prompt, author, { images, pills, teamPing: true });
+			if (action) send(member.id, prompt, author, images, action, pills, { teamPost: posted.seq });
+			else say(member, prompt, author, { images, pills, teamPost: posted.seq });
 		}
 		return {
 			posted: true,
@@ -1694,6 +1705,10 @@ export function createWorkspaces(
 		teamChat(id: string, backgroundCount: (sessionId: string) => number = () => 0) {
 			const root = find(id);
 			if (root.team?.root !== id) return null;
+			const answers = projection.threads.answers(id);
+			const posts = answers?.length
+				? [...(root.posts ?? []), ...answers].sort((a, b) => a.seq - b.seq)
+				: root.posts;
 			const snapshot = (w: Workspace, tasks: number) => ({
 				id: memberId(w),
 				...(w.team?.memberId && { sessionId: w.id }),
@@ -1715,14 +1730,16 @@ export function createWorkspaces(
 					!tasks &&
 					w.status === 'idle' &&
 					w.lastTurn === 'completed' &&
-					root.posts?.findLast(
+					posts?.findLast(
 						(p) => (p.senderSession ?? p.author) === w.id || (!p.author && received(p, w.id, id))
-					)?.author === null,
+					)?.author === null &&
+					!w.transcript.findLast((item) => item.kind === 'user')?.threadInput,
 				worktreeId: w.worktreeId,
 				branch: worktreeOf(w).branch ?? undefined
 			});
 			const team = [...projection.get().values()].filter((w) => w.team?.root === id);
 			// Questions and direct deliveries belong only in the person's timeline.
+			const threads = team.flatMap((w) => (w.archivedAt ? [] : projection.threads.read(w.id)));
 			const handoffs = team.flatMap((w) => projection.teamHandoffs(w.id) ?? []);
 			const questions = team.flatMap((w) =>
 				Array.from(projection.teamQuestions(w.id) ?? [], ({ seq, request }) => ({
@@ -1734,7 +1751,8 @@ export function createWorkspaces(
 				}))
 			);
 			return {
-				posts: root.posts?.slice() ?? [],
+				posts: posts?.slice() ?? [],
+				...(threads.length && { threads }),
 				...(handoffs.length && { handoffs: handoffs.sort((a, b) => a.seq - b.seq) }),
 				...(questions.length && { questions: questions.sort((a, b) => a.seq - b.seq) }),
 				members: [...Map.groupBy(team, memberId).values()].map((group) => {
@@ -1927,6 +1945,34 @@ export function createWorkspaces(
 			create(workspace, actor),
 
 		send,
+
+		replyInThread(
+			id: string,
+			input: number,
+			text: string,
+			{
+				queue,
+				images = [],
+				pills = []
+			}: {
+				queue?: boolean;
+				images?: string[];
+				pills?: Pill[];
+			} = {}
+		) {
+			const workspace = find(id);
+			if (
+				workspace.archivedAt ||
+				!workspace.team ||
+				!projection.threads.read(id).some((t) => t.input === input)
+			)
+				error(409, 'This thread is no longer available.');
+			if (!text.trim() && !images.length) error(400, 'Write something or add an image first.');
+			if (queue) return send(id, text, null, images, undefined, pills, { threadInput: input });
+			imageStore.resolve(images);
+			refuseHeld(id);
+			say(workspace, text, null, { images, pills, threadInput: input });
+		},
 
 		/**
 		 * Says something to the workspace's agent now: if it is working, that steers it, in

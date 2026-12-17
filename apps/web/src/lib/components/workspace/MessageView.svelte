@@ -14,23 +14,17 @@
 	import { messageRows, type ChildExchange } from '#lib/message-rows.ts';
 	import type { Block, Part, TurnChanges } from '#lib/transcript.ts';
 	import AgentAvatar from '@geordi/ui/AgentAvatar.svelte';
-	import AgentText from '@geordi/ui/AgentText.svelte';
+	import AgentPart from './AgentPart.svelte';
 	import AgentMessage from '@geordi/ui/AgentMessage.svelte';
 	import UserMessage from '@geordi/ui/UserMessage.svelte';
 	import IncomingMessage from '@geordi/ui/IncomingMessage.svelte';
 	import DiffStat from '@geordi/ui/DiffStat.svelte';
-	import PatchView from '../PatchView.svelte';
-	import { changedFiles } from '#lib/changedFiles.ts';
 	import MessageImages from '#lib/components/MessageImages.svelte';
 	import MessageCopy from '@geordi/ui/MessageCopy.svelte';
 	import Markdown from '#lib/components/Markdown.svelte';
-	import PlanCard from '#lib/components/PlanCard.svelte';
 	import QuestionCard from '#lib/components/QuestionCard.svelte';
-	import SubagentRow from '#lib/components/SubagentRow.svelte';
-	import ToolGroup from '@geordi/ui/ToolGroup.svelte';
 	import Button from '@geordi/ui/Button.svelte';
 	import Spinner from '@geordi/ui/Spinner.svelte';
-	import Notice from '#lib/ui/Notice.svelte';
 	import Tooltip from '#lib/ui/Tooltip.svelte';
 
 	let {
@@ -56,6 +50,7 @@
 		onopensubagent,
 		onremove,
 		questionTarget,
+		threadTarget,
 		onanswer,
 		following = $bindable(true)
 	}: {
@@ -83,6 +78,7 @@
 		onremove?: (index: number, text: string, images: string[]) => void;
 		/** Answers something the agent asked: one answer per question. */
 		onanswer?: (question: string, answers: string[]) => unknown;
+		threadTarget?: { input: number };
 		questionTarget?: { id: string; done(): void };
 		following?: boolean;
 	} = $props();
@@ -100,7 +96,6 @@
 			: []
 	);
 
-	const workspaceFiles = changedFiles();
 	const openMessages = new SvelteSet<string>();
 
 	/**
@@ -224,6 +219,23 @@
 	let list: VirtualizerHandle | undefined = $state();
 	// A fresh view, including a workspace switch, starts at the latest message.
 	onMount(toLatest);
+	// Jump once per request. Transcript updates must not steal the scroll position.
+	let shown: typeof threadTarget;
+	$effect(() => {
+		const target = threadTarget;
+		if (!target || target === shown || !list) return;
+		const index = rows.findIndex((row) =>
+			row.kind === 'child'
+				? row.messages.some((m) => m.teamInput === target.input)
+				: row.kind === 'block' && row.block.kind === 'user' && row.block.teamInput === target.input
+		);
+		if (index < 0) return;
+		shown = target;
+		following = false;
+		const row = rows[index];
+		if (row.kind === 'child') openMessages.add(row.key);
+		void tick().then(() => list?.scrollToIndex(index, { align: 'start' }));
+	});
 	let now = $state(Date.now());
 	onMount(() => {
 		const timer = setInterval(() => (now = Date.now()), 60_000);
@@ -435,43 +447,29 @@
 	ending: { reply: AgentBlock; latest: boolean } | undefined
 )}
 	{@const pictures = picturesAt(at)}
-	{#if part.kind === 'text'}
-		{#snippet footer()}{#if ending}{@render byline(
-					ending.reply,
-					part.text,
-					ending.latest
-				)}{/if}{/snippet}
-		<AgentText
-			cursor={live ? cursor : undefined}
-			text={part.text}
-			footer={ending ? footer : undefined}
-		>
-			<Markdown {onrun} agentDirectives preserveLineBreaks text={part.text} {dimmed} {pictures} />
-		</AgentText>
-	{:else if part.kind === 'subagent'}
-		<SubagentRow child={part} {cwd} {pictures} onopen={onopensubagent} />
-	{:else if part.kind === 'tools'}
-		<!-- live: the agent is at work, and this is the last thing it did -->
-		<ToolGroup
-			{PatchView}
-			workspace={workspaceFiles}
-			tools={part.tools}
-			cursor={live ? cursor : undefined}
-			{cwd}
-			{live}
-			{reveal}
-			{backgroundIds}
-		/>
-	{:else if part.kind === 'plan'}
-		{#key part.id}
-			<PlanCard plan={part.plan} {pictures} />
-		{/key}
-	{:else if part.kind === 'question'}
+	{#if part.kind === 'question'}
 		{#if !part.open || !onanswer}
 			{@render question(part)}
 		{/if}
 	{:else}
-		<Notice>{part.error}</Notice>
+		{#snippet footer()}{#if ending && part.kind === 'text'}{@render byline(
+					ending.reply,
+					part.text,
+					ending.latest
+				)}{/if}{/snippet}
+		<AgentPart
+			{part}
+			{pictures}
+			{cwd}
+			{onrun}
+			{onopensubagent}
+			{dimmed}
+			{live}
+			cursor={live ? cursor : undefined}
+			footer={ending ? footer : undefined}
+			{reveal}
+			{backgroundIds}
+		/>
 	{/if}
 {/snippet}
 

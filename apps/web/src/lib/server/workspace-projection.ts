@@ -1,3 +1,4 @@
+import { createTeamThreads } from './team-threads.ts';
 import type { Pill } from '@geordi/ui/pills';
 import type { SnoozedUntil } from '#lib/snooze.ts';
 import type { WorkspaceAction } from '@geordi/ui/actions';
@@ -114,6 +115,8 @@ export type WorkspacesEvent =
 				senderName?: string;
 				/** A direct handoff, as opposed to a chat ping or an automatic notice. */
 				teamDirect?: boolean;
+				teamPost?: number;
+				threadInput?: number;
 				queued?: boolean;
 				deliveryId?: string;
 				teamSteering?: true;
@@ -145,6 +148,8 @@ export type WorkspacesEvent =
 				images?: string[];
 				pills?: Pill[];
 				teamDirect?: boolean;
+				teamPost?: number;
+				threadInput?: number;
 			};
 	  }
 	/** The workspace got a better name than the first line of its first message. */
@@ -326,6 +331,8 @@ export type TranscriptItem =
 	/** `from`: the workspace whose agent said it, where it was not a person. */
 	| {
 			kind: 'user';
+			teamInput?: number;
+			threadInput?: number;
 			text: string;
 			images?: string[];
 			pills?: Pill[];
@@ -409,6 +416,7 @@ function updateAsking(workspace: Workspace) {
 }
 
 export type PendingMessage = {
+	threadInput?: number;
 	historyEnd?: number;
 	deliveryId: string;
 	text: string;
@@ -429,7 +437,7 @@ export type Workspace = {
 	activeAction?: ActionId;
 	queuedPills?: Pill[][];
 	queuedActions?: (ActionId | null)[];
-	queuedTeamDirect?: (boolean | null)[];
+	queuedTeam?: { direct?: boolean; post?: number; threadInput?: number }[];
 	outputCursor?: string;
 	pendingMessages?: PendingMessage[];
 	/** When the turn that is running began, for the `turn` item that ends it. */
@@ -579,6 +587,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 	// Keep direct deliveries with the receiving session, separate from published
 	// posts. Only the person's timeline includes them, never read_chat or ping limits.
 	const handoffs = new Map<string, TeamPost[]>();
+	const threads = createTeamThreads();
 	function indexQuestion(id: string, seq: number, item: Asked) {
 		if (!item.open && !item.answers) {
 			teamQuestions.get(id)?.delete(item.id);
@@ -670,6 +679,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				teamPings.delete(id);
 				teamReplies.delete(id);
 				handoffs.delete(id);
+				threads.remove(id);
 				attachedImages.delete(id);
 				listeners.delete(id);
 			}
@@ -747,12 +757,14 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				...(reference && { reference }),
 				...(images?.length && { images })
 			});
+			if (!restoring && actor) threads.posted(senderSession ?? actor, workspace.posts.at(-1)!);
 			return;
 		}
 		const { id, transcript } = workspace;
 		function edit(index: number, remove: number, ...items: TranscriptItem[]) {
 			transcript.splice(index, remove, ...items);
 			if (restoring) return;
+			if (workspace?.team && !remove && items.length === 1) threads.append(id, items[0]);
 			if (workspace?.team)
 				for (const item of items)
 					if (item.kind === 'question' && item.route !== 'parent') indexQuestion(id, seq, item);
@@ -860,7 +872,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			if (!restoring) workspace.transcript = [];
 			workspace.queue = [];
 			delete workspace.queuedActions;
-			delete workspace.queuedTeamDirect;
+			delete workspace.queuedTeam;
 			delete workspace.queuedPills;
 			workspace.attachments.queue = [];
 			workspace.sentBy.queue = [];
@@ -868,7 +880,12 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			return;
 		}
 		if (event.type === 'workspace.queued') {
-			if (workspace.team) (workspace.queuedTeamDirect ??= []).push(event.data.teamDirect ?? null);
+			if (workspace.team)
+				(workspace.queuedTeam ??= []).push({
+					direct: event.data.teamDirect,
+					post: event.data.teamPost,
+					threadInput: event.data.threadInput
+				});
 			if (event.data.action || workspace.queuedActions) {
 				(workspace.queuedActions ??= Array(workspace.queue.length).fill(null)).push(
 					event.data.action ?? null
@@ -888,7 +905,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			return;
 		}
 		if (event.type === 'workspace.dequeued') {
-			workspace.queuedTeamDirect?.splice(event.data.index, 1);
+			workspace.queuedTeam?.splice(event.data.index, 1);
 			workspace.queuedActions?.splice(event.data.index, 1);
 			workspace.queuedPills?.splice(event.data.index, 1);
 			workspace.queue.splice(event.data.index, 1);
@@ -947,6 +964,9 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			return;
 		}
 		if (event.type === 'workspace.message') {
+			const threadInput = event.data.queued
+				? workspace.queuedTeam?.[0]?.threadInput
+				: event.data.threadInput;
 			if (!restoring && workspace.team) {
 				if (event.data.teamSteering && event.data.deliveryId && actor === null)
 					teamReplies.set(id, { deliveryId: event.data.deliveryId });
@@ -956,6 +976,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				(workspace.pendingMessages ??= []).push({
 					deliveryId: event.data.deliveryId,
 					...(event.data.teamSteering && { teamSteering: true }),
+					...(threadInput && { threadInput }),
 					...(workspace.needsHistory &&
 						workspace.status === 'idle' && { historyEnd: transcript.length }),
 					text: workspace.branchToAnnounce
@@ -968,10 +989,13 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			// said by whoever queued it, or steered with it, or says it now
 			let sender = actor;
 			let direct = event.data.teamDirect;
+			let post = event.data.teamPost;
 			const queuedDetails = event.data.queued ? workspace.sentBy.details.shift() : undefined;
 			workspace.activeAction = event.data.action;
 			if (event.data.queued) {
-				direct = workspace.queuedTeamDirect?.shift() ?? undefined;
+				const queued = workspace.queuedTeam?.shift();
+				direct = queued?.direct;
+				post = queued?.post;
 				workspace.activeAction = workspace.queuedActions?.shift() ?? undefined;
 				workspace.queuedPills?.shift();
 				workspace.queue.shift();
@@ -1003,13 +1027,43 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 						...(workspace.team.memberId && { recipientSessions: [id] })
 					});
 					handoffs.set(id, messages);
+					threads.posted(from, messages.at(-1)!);
+					post = seq;
 				}
+			}
+			if (!restoring && workspace.team) {
+				threads.finish(workspace, at, undefined, threadInput);
+				const root = workspace.team.root;
+				// A steering message can interrupt private work. Only a request
+				// that started its own turn can supply an automatic closing answer.
+				const visibleAnswer = !!post && sender === null && id === root && !event.data.teamSteering;
+				// Old posts went straight to their recipients in order. Never guess from
+				// a name, timestamp or matching text elsewhere in the history.
+				if (!post && !threadInput && !event.data.queued) {
+					const previous = workspaces.get(root)?.posts?.at(-1);
+					if (previous && (previous.senderSession ?? previous.author) === sender) {
+						const recipients =
+							previous.recipientSessions ??
+							(previous.mentions.length ? previous.mentions : sender ? [] : [root]);
+						if (
+							recipients[seq - previous.seq - 1] === id &&
+							(sender
+								? direct !== true && event.data.text.endsWith('\n' + previous.text)
+								: event.data.text === previous.text)
+						)
+							post = previous.seq;
+					}
+				}
+				if (threadInput) threads.resume(id, threadInput, at);
+				else if (post) threads.begin(workspace, at, post, seq, sender, visibleAnswer);
 			}
 			const senderDetails = event.data.queued ? queuedDetails : detailsAt(sender, seq);
 			if (!from) prompted();
 			else rememberChild(from, event.data.senderName);
 			append({
 				kind: 'user',
+				...(workspace.team && { teamInput: seq }),
+				...(threadInput && { threadInput }),
 				text: event.data.text,
 				...(event.data.pills?.length && { pills: event.data.pills }),
 				...(event.data.images?.length && { images: event.data.images }),
@@ -1147,6 +1201,8 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 					if (!(output.error === 'Stopped' && steering.has(workspace.id)))
 						append({ kind: 'error', error: output.error, at });
 				} else workspace.lastTurn = 'completed';
+				if (!restoring && workspace.team)
+					threads.finish(workspace, at, output.kind === 'turn.completed' ? seq : undefined);
 				append({
 					kind: 'turn',
 					agent: workspace.agent,
@@ -1254,7 +1310,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		if (!workspace.archivedAt) return workspace.transcript;
 		const { id, repoId, agent, title } = workspace;
 		const restored = initialWorkspace(
-			{ id, repoId, agent: born.get(id)?.agent ?? agent, title },
+			{ id, repoId, team: workspace.team, agent: born.get(id)?.agent ?? agent, title },
 			workspace.createdAt
 		);
 		const copy = new Map([[id, restored]]);
@@ -1283,6 +1339,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		teamQuestions: (id: string) => teamQuestions.get(id)?.values(),
 		teamReply: (id: string) => teamReplies.get(id),
 		teamPingCount: (root: string, member: string) => teamPings.get(root)?.get(member) ?? 0,
+		threads,
 		teamHandoffs: (id: string) => handoffs.get(id),
 		legacyItemStreamsOf: outline.streamsOf,
 		sidebarPositions: outline.sidebarPositions,

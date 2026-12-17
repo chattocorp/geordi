@@ -38,6 +38,7 @@
 		workspace,
 		waiting = false,
 		questionTarget,
+		threadTarget,
 		senders,
 		autofocus = false,
 		onautofocus,
@@ -52,6 +53,7 @@
 				WorkspaceUpdate,
 				'background' | 'suggestion' | 'sessionModel' | 'forwardedQuestions' | 'supervisor'
 			>;
+		threadTarget?: { input: number };
 		questionTarget?: { id: string; done(): void };
 		waiting?: boolean;
 		onrun?: (command: string) => void;
@@ -209,6 +211,7 @@
 		<MessageView
 			bind:this={messages}
 			{questionTarget}
+			{threadTarget}
 			showJump
 			{blocks}
 			withComposer={!workspace.archivedAt}

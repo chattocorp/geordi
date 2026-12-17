@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toBlocks } from './transcript.ts';
+import { threadExchanges, toBlocks } from './transcript.ts';
 
 const at = '2026-01-01T00:00:00Z';
 const tool = (id: string) => ({
@@ -153,4 +153,39 @@ it('omits only standalone agent browser completion markers', () => {
 		]);
 	}
 	expect(toBlocks([{ kind: 'user', text: marker, at }])).toEqual([{ kind: 'user', text: marker }]);
+});
+
+it('shows only the replies to this assignment, including later messages in the same thread', () => {
+	const user = (teamInput: number, threadInput?: number) => ({
+		kind: 'user' as const,
+		teamInput,
+		threadInput,
+		text: 'Check',
+		at
+	});
+	const text = (value: string) => ({ kind: 'text' as const, text: value, at });
+	const rows = threadExchanges(
+		[
+			user(3),
+			tool('a'),
+			text('The report'),
+			user(4),
+			text('Unrelated'),
+			user(7, 3),
+			text('Follow-up'),
+			{ kind: 'turn', at },
+			text('Background'),
+			user(8, 4),
+			text('Other thread'),
+			user(9, 3),
+			tool('b')
+		],
+		3,
+		'The report'
+	);
+	expect(rows).toMatchObject([
+		{ root: true, parts: [{ kind: 'tools', tools: [{ id: 'a' }] }] },
+		{ root: false, request: { teamInput: 7 }, parts: [{ kind: 'text', text: 'Follow-up' }] },
+		{ root: false, request: { teamInput: 9 }, parts: [{ kind: 'tools', tools: [{ id: 'b' }] }] }
+	]);
 });

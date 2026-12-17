@@ -4,6 +4,7 @@ import type { SenderDetails } from './server/workspace-projection.ts';
 
 type QueuedMessage = { text: string; index: number; images: string[] };
 type ChildMessage = {
+	teamInput?: number;
 	senderDetails?: SenderDetails;
 	text: string;
 	images?: string[];

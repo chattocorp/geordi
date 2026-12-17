@@ -28,8 +28,8 @@
 	import WorkspaceHeading from './WorkspaceHeading.svelte';
 	import DiffViewedButton from './DiffViewedButton.svelte';
 	import MessageView from './MessageView.svelte';
-	import { subagentBlocks, type TurnChanges } from '#lib/transcript.ts';
-	import type { SubagentItem, Workspace } from '#lib/server/workspaces.ts';
+	import { subagents, subagentBlocks, type TurnChanges } from '#lib/transcript.ts';
+	import type { SubagentItem } from '#lib/server/workspaces.ts';
 	import { agentName } from '#lib/format.ts';
 	import ConversationTab from './ConversationTab.svelte';
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -262,26 +262,20 @@
 				parentName: string;
 			}
 		>();
-		function collect(
-			owner: WorkspaceLive['aides'][number],
-			items: Workspace['transcript'] | SubagentItem['items'],
-			parentTab: string,
-			parentName: string
-		) {
-			for (const child of items) {
-				if (child.kind !== 'subagent') continue;
-				const tab = reviewerTab(owner.id, child.id);
-				found.set(tab, { owner, child, parentTab, parentName });
-				collect(owner, child.items, tab, child.title || 'Subagent');
+		for (const owner of [workspace, ...workspace.aides]) {
+			for (const { child, parent } of subagents(owner.transcript)) {
+				found.set(reviewerTab(owner.id, child.id), {
+					owner,
+					child,
+					parentTab: parent
+						? reviewerTab(owner.id, parent.id)
+						: owner.id === id
+							? CHAT
+							: `agent:${owner.id}`,
+					parentName: parent ? parent.title || 'Subagent' : agentName[owner.agent]
+				});
 			}
 		}
-		for (const owner of [workspace, ...workspace.aides])
-			collect(
-				owner,
-				owner.transcript,
-				owner.id === id ? CHAT : `agent:${owner.id}`,
-				agentName[owner.agent]
-			);
 		return found;
 	});
 

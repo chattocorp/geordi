@@ -21,7 +21,7 @@ export type Part =
 export type Block =
 	| (Pick<
 			Extract<TranscriptItem, { kind: 'user' }>,
-			'kind' | 'text' | 'from' | 'pills' | 'images' | 'senderName' | 'senderDetails'
+			'kind' | 'teamInput' | 'text' | 'from' | 'pills' | 'images' | 'senderName' | 'senderDetails'
 	  > & {
 			delegated?: boolean;
 			report?: 'finished' | 'stopped';
@@ -100,6 +100,7 @@ export function toBlocks(transcript: TranscriptItem[] | SubagentItem['items']): 
 		if (item.kind === 'user') {
 			blocks.push({
 				kind: 'user',
+				...(item.teamInput && { teamInput: item.teamInput }),
 				text: item.text,
 				...childReport(item),
 				...(item.pills?.length && { pills: item.pills }),
@@ -151,6 +152,45 @@ export function toBlocks(transcript: TranscriptItem[] | SubagentItem['items']): 
 	}
 
 	return blocks;
+}
+
+/** Each delivery owns only the output up to the next input or turn end.
+ * Other assignments, direct tab messages and background turns stay out. */
+export function threadExchanges(transcript: TranscriptItem[], input: number, reply?: string) {
+	const exchanges = [];
+	for (let i = 0; i < transcript.length; i++) {
+		const request = transcript[i];
+		if (request.kind !== 'user') continue;
+		const root = request.teamInput === input;
+		if (!root && request.threadInput !== input) continue;
+		let end = i + 1;
+		while (
+			end < transcript.length &&
+			transcript[end].kind !== 'user' &&
+			transcript[end].kind !== 'turn'
+		)
+			end++;
+		const items = transcript.slice(i + 1, end);
+		// Some agents repeat the exact handoff in their closing message.
+		const last = items.at(-1);
+		if (root && reply && last?.kind === 'text' && last.text.trim() === reply.trim()) items.pop();
+		const parts = toBlocks(items).flatMap((block) => (block.kind === 'agent' ? block.parts : []));
+		exchanges.push({ request, root, parts });
+		i = end - 1;
+	}
+	return exchanges;
+}
+
+/** Provider IDs identify a child even when its row is several levels deep. */
+export function* subagents(
+	items: TranscriptItem[] | SubagentItem['items'],
+	parent?: SubagentItem
+): Generator<{ child: SubagentItem; parent?: SubagentItem }> {
+	for (const child of items) {
+		if (child.kind !== 'subagent') continue;
+		yield { child, parent };
+		yield* subagents(child.items, child);
+	}
 }
 
 export function subagentBlocks(child: SubagentItem): Block[] {

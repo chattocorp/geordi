@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { SvelteSet } from 'svelte/reactivity';
+	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import Badge from '@geordi/ui/Badge.svelte';
 	import Disclosure from '@geordi/ui/Disclosure.svelte';
+	import TeamThreadLink from './TeamThreadLink.svelte';
 	import TeamAvatar from './TeamAvatar.svelte';
 	import type { TeamReference } from '#lib/server/workspace-projection.ts';
 	import {
@@ -24,6 +25,7 @@
 		ping,
 		onanswer,
 		questionTarget,
+		onthread,
 		revisit
 	}: {
 		chat: Chat;
@@ -31,6 +33,7 @@
 		pending: boolean;
 		ping: (id: string) => void;
 		onanswer: (workspaceId: string, question: string, answers: string[]) => unknown;
+		onthread: (input: number, trigger: HTMLButtonElement) => void;
 		questionTarget?: { seq: number; done(): void };
 		revisit: (ref: TeamReference, target: TeamItem) => void;
 	} = $props();
@@ -41,7 +44,7 @@
 
 	type Post = Chat['posts'][number];
 	type Entry = Post | NonNullable<Chat['questions']>[number];
-	const entries: Entry[] = $derived(
+	const chronological: Entry[] = $derived(
 		chat.questions?.length || chat.handoffs?.length
 			? [...chat.posts, ...(chat.questions ?? []), ...(chat.handoffs ?? [])].sort(
 					(a, b) => a.seq - b.seq
@@ -54,8 +57,38 @@
 		return !!post?.author && 'mentions' in post && post.mentions.length > 0;
 	}
 
+	const sessions = $derived(
+		new Map(chat.members.flatMap(sessionsOf).map((session) => [sessionId(session), session]))
+	);
+	const activity = $derived(Map.groupBy(chat.threads ?? [], (t) => t.post));
+	// Keep replies to the assigning session with the work. A follow-up can
+	// itself get a reply, but the indentation stays one level deep.
+	const timeline = $derived.by(() => {
+		const parents = new SvelteMap<number, number>();
+		const replies = new SvelteMap<number, Entry[]>();
+		const roots: Entry[] = [];
+		for (const entry of chronological) {
+			const root = parents.get(entry.seq);
+			if (root && handoff(entry)) {
+				const group = replies.get(root) ?? [];
+				group.push(entry);
+				replies.set(root, group);
+			} else roots.push(entry);
+			if (handoff(entry)) {
+				for (const thread of activity.get(entry.seq) ?? [])
+					if (thread.reply) parents.set(thread.reply, root ?? entry.seq);
+			}
+		}
+		return {
+			entries: roots.flatMap((entry) => [entry, ...(replies.get(entry.seq) ?? [])]),
+			parents
+		};
+	});
+	const entries = $derived(timeline.entries);
+
 	function continues(post: Entry, previous?: Entry) {
 		return (
+			!activity.has(previous?.seq ?? -1) &&
 			previous &&
 			'mentions' in previous &&
 			'mentions' in post &&
@@ -72,9 +105,9 @@
 			chat.members.filter((m) => sessionsOf(m).some(isWorking)).map((m) => m.id)
 		);
 		const live = new SvelteSet<number>();
-		for (let i = entries.length - 1; i >= 0 && working.size; i--) {
-			const post = entries[i];
-			if (post.author && working.has(post.author) && !continues(post, entries[i - 1])) {
+		for (let i = chronological.length - 1; i >= 0 && working.size; i--) {
+			const post = chronological[i];
+			if (post.author && working.has(post.author) && !continues(post, chronological[i - 1])) {
 				live.add(post.seq);
 				working.delete(post.author);
 			}
@@ -113,6 +146,7 @@
 {/snippet}
 <div role="log" class="@container mx-auto max-w-3xl p-5 md:px-8 md:py-7">
 	{#each entries as post, i (post.seq)}
+		{@const nested = timeline.parents.has(post.seq)}
 		{@const grouped = continues(post, entries[i - 1])}
 		{@const author = post.author ? (member(post.author)?.name ?? 'Former member') : 'You'}
 		{@const recipients =
@@ -128,7 +162,11 @@
 		{#if handoff(post)}
 			{@const sender = post.author}
 			<article
-				class={['flex items-start gap-2 first:mt-0', handoff(entries[i - 1]) ? 'mt-1' : 'mt-4']}
+				class={[
+					'flex items-start gap-2 first:mt-0',
+					nested && 'ml-9',
+					handoff(entries[i - 1]) ? 'mt-1' : 'mt-4'
+				]}
 			>
 				<button
 					class="-mx-1 grid size-8 shrink-0 place-items-center rounded-control hover:bg-hover"
@@ -244,6 +282,19 @@
 				</div>
 			</article>
 		{/if}
+		{#each activity.get(post.seq) ?? [] as thread (thread.input)}
+			{@const session = sessions.get(thread.session)}
+			{#if session && (thread.took === undefined || thread.tools || thread.updates || thread.subagents || thread.outcome || thread.followUps)}
+				<div class={nested ? 'ml-18' : 'ml-9'}>
+					<TeamThreadLink
+						{session}
+						{thread}
+						{onthread}
+						showBranch={!!member(session.id)?.sessions}
+					/>
+				</div>
+			{/if}
+		{/each}
 	{:else}<p class="empty">Send a message to {lead.name} to start.</p>
 	{/each}
 </div>

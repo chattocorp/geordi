@@ -7,16 +7,21 @@
 	import Notice from '#lib/ui/Notice.svelte';
 	import { follow } from '#lib/live.svelte.ts';
 	import type { WorkspaceLive } from '#lib/server/views.ts';
-	import type { SubagentItem, Workspace } from '#lib/server/workspaces.ts';
-	import { subagentBlocks } from '#lib/transcript.ts';
+
+	import { subagentBlocks, subagents } from '#lib/transcript.ts';
 	import { startTerminal, closeTerminal, stopTask } from '../../../routes/workspaces.remote';
 	import Conversation from './Conversation.svelte';
 	import Terminal from './Terminal.svelte';
 	import MessageView from './MessageView.svelte';
+	import type { ThreadTarget } from './TeamThread.svelte';
 	import { sessionId } from './team-work.ts';
 
 	type Member = NonNullable<WorkspaceLive['chat']>['members'][number];
-	let { member, inspect }: { member: Member; inspect: (key: string) => boolean } = $props();
+	let {
+		member,
+		inspect,
+		target
+	}: { member: Member; target?: ThreadTarget; inspect: (key: string) => boolean } = $props();
 	// A member sharing a checkout has its own transcript, but uses the owner's shells.
 	const live = follow<WorkspaceLive>('workspace', () => member.worktreeId);
 	const workspace = $derived(live.current);
@@ -60,24 +65,16 @@
 	$effect(() => {
 		if (opening && workspace?.terminals.includes(opening.name)) opening = undefined;
 	});
-	let stack = $state<string[]>([]);
+	let childId = $derived(target?.child);
 	export function revealConversation() {
 		showTerminal = false;
-		stack = [];
+		childId = undefined;
 	}
-	const child = $derived.by(() => {
-		let items: (Workspace['transcript'][number] | SubagentItem['items'][number])[] =
-			agent?.transcript ?? [];
-		let current: SubagentItem | undefined;
-		for (const id of stack) {
-			current = items.find(
-				(item): item is SubagentItem => item.kind === 'subagent' && item.id === id
-			);
-			if (!current) return;
-			items = current.items;
-		}
-		return current;
+	const reviewer = $derived.by(() => {
+		if (!agent || !childId) return;
+		for (const entry of subagents(agent.transcript)) if (entry.child.id === childId) return entry;
 	});
+	const child = $derived(reviewer?.child);
 </script>
 
 {#if live.error || (workspace && !agent)}
@@ -132,15 +129,19 @@
 			onrun={canRun ? openShell : undefined}
 			agent={agent.agent}
 			running={child.state === 'running' || child.state === 'waiting'}
-			parentAgent={{ name: member.name, open: () => stack.pop() }}
+			parentAgent={{
+				name: reviewer?.parent ? reviewer.parent.title || 'Subagent' : member.name,
+				open: () => (childId = reviewer?.parent?.id)
+			}}
 			onstoptask={(stopId) => stopTask({ workspaceId: id, stopId })}
 			background={agent.background?.filter((task) => task.session === child?.id)}
 			cwd={workspace.worktree?.path}
 			pictures={resolve('/workspaces/[id]/picture', { id })}
-			onopensubagent={(id) => stack.push(id)}
+			onopensubagent={(id) => (childId = id)}
 		/>
 	{:else}
 		<Conversation
+			threadTarget={target}
 			workspace={agent}
 			senders={{ ...workspace.senders, [workspace.id]: workspace.title }}
 			onrun={canRun ? openShell : undefined}
@@ -149,7 +150,7 @@
 					return;
 				if (inspect(supervisor.id)) event.preventDefault();
 			}}
-			onopensubagent={(id) => (stack = [id])}
+			onopensubagent={(id) => (childId = id)}
 		/>
 	{/if}
 {:else}<Loading label="Loading conversation…" />{/if}

@@ -12,6 +12,9 @@
 		getDiff,
 		findFiles,
 		composerPaths,
+		replyInThread,
+		stopAgent,
+		removeQueued,
 		postToTeam
 	} from '../../workspaces.remote';
 	import { persisted } from '@geordi/ui/persisted';
@@ -81,10 +84,17 @@
 				leadSuggestion={workspace.suggestion}
 				files={(query) => findFiles({ repoId: workspace.repoId, query })}
 				paths={(paths) => composerPaths({ repoId: workspace.repoId, paths })}
+				threadActions={{
+					send: replyInThread,
+					stop: stopAgent,
+					remove: removeQueued,
+					files: findFiles,
+					paths: composerPaths
+				}}
 				send={(text, mentions, extra) => postToTeam({ id: workspace.id, text, mentions, ...extra })}
 			>
-				{#snippet agentPane(member, inspect)}
-					<TeamAgent bind:this={agent} {member} {inspect} />
+				{#snippet agentPane(member, inspect, target)}
+					<TeamAgent bind:this={agent} {member} {inspect} {target} />
 				{/snippet}
 			</TeamChat>
 		{:else}<WorkspaceView {workspace} {frame} />{/if}
