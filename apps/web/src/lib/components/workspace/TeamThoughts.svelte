@@ -1,62 +1,34 @@
 <script lang="ts">
-	import { onDestroy, type Snippet } from 'svelte';
-	import { prefersReducedMotion } from 'svelte/motion';
-	import { fade } from 'svelte/transition';
+	import type { Snippet } from 'svelte';
 	import Tooltip from '#lib/ui/Tooltip.svelte';
 	import { isWorking, sessionId, type Member } from './team-work.ts';
 
 	let {
 		members,
 		within,
-		live = true,
+		live,
 		children,
 		details
 	}: {
 		members: Member[];
 		within: string;
-		live?: boolean;
+		live: boolean;
 		children: Snippet<[Member, ReturnType<typeof trigger>]>;
-		details?: Snippet<[Member]>;
+		details: Snippet<[Member]>;
 	} = $props();
 	const prefix = $props.id();
 
-	// Tool calls refresh the roster much more often than an agent posts a note.
-	// Only a new note should bring the bubble back.
-	let notes: Record<string, string> = {};
-	let timeout: ReturnType<typeof setTimeout>;
-	let latest = $state<string>();
 	let hovered = $state<string>();
 	let focused = $state<string>();
-	// A session can leave the row while its avatar has focus. A silent
-	// teammate has no bubble to show in place of the latest update.
-	function readable(key: string | undefined) {
-		if (!key) return;
-		const member = members.find((m) => sessionId(m) === key);
-		if (member && (details || (isWorking(member) && member.activity?.note))) return key;
-	}
-	const showing = $derived(readable(hovered) ?? readable(focused) ?? latest);
-	$effect(() => {
-		// Only the composer announces new notes. Cards show them on hover or focus.
-		if (details) return;
-		const next: Record<string, string> = {};
-		for (const m of members) {
-			const note = isWorking(m) && m.activity?.note;
-			if (!note) continue;
-			const key = sessionId(m);
-			next[key] = note;
-			if (notes[key] === note) continue;
-			latest = key;
-			clearTimeout(timeout);
-			timeout = setTimeout(() => (latest = undefined), 7000);
-		}
-		notes = next;
-	});
-	onDestroy(() => clearTimeout(timeout));
+	// A session can leave the card without firing mouseleave.
+	const showing = $derived(
+		hovered && members.some((m) => sessionId(m) === hovered) ? hovered : focused
+	);
 
-	function trigger(id: string, tipId: string, hasTip: boolean) {
+	function trigger(id: string, tipId: string) {
 		return {
 			style: 'anchor-name: --' + tipId,
-			'aria-describedby': hasTip ? tipId : undefined,
+			'aria-describedby': tipId,
 			onmouseenter: () => (hovered = id),
 			onmouseleave: () => (hovered = undefined),
 			onfocus: (event: FocusEvent & { currentTarget: HTMLElement }) => {
@@ -64,7 +36,7 @@
 			},
 			onblur: () => (focused = undefined),
 			onkeydown: (event: KeyboardEvent) => {
-				if (event.key === 'Escape') hovered = focused = latest = undefined;
+				if (event.key === 'Escape') hovered = focused = undefined;
 			}
 		};
 	}
@@ -75,52 +47,43 @@
 	{@const working = live && isWorking(m)}
 	{@const note = working && m.activity?.note}
 	{@const tipId = prefix + '-note-' + key}
-	{@const reading = hovered === key || focused === key}
-	{@const open = showing === key && (reading || !!note)}
-	<div class={details ? 'shrink-0' : 'flex h-10 w-11 min-w-9'}>
-		{@render children(m, trigger(key, tipId, !!note || !!details))}
-		{#if note || details}
-			<span
-				class="pointer-events-none fixed z-10"
-				class:thought={!!note}
-				class:open
-				out:fade={{ duration: prefersReducedMotion.current ? 0 : 150 }}
-			>
-				{#if note}
-					<svg
-						class={['fixed h-4 w-6 fill-surface drop-shadow-sm', !open && 'opacity-0']}
-						style:position-anchor="--{tipId}"
-						style:position-area="top"
-						style:position-visibility="anchors-visible"
-						viewBox="0 0 24 16"
-						aria-hidden="true"
-					>
-						<circle cx="7" cy="13" r="2.75" />
-						<circle cx="18" cy="4.5" r="4.5" />
-					</svg>
-				{/if}
-				<Tooltip
-					control={{
-						id: tipId,
-						open,
-						within,
-						class: note ? 'mx-2 my-4' : 'mx-2 my-1'
-					}}
+	{@const open = showing === key}
+	<div class="shrink-0">
+		{@render children(m, trigger(key, tipId))}
+		<span class="pointer-events-none fixed z-10" class:thought={!!note} class:open>
+			{#if note}
+				<svg
+					class={['fixed h-4 w-6 fill-surface drop-shadow-sm', !open && 'opacity-0']}
+					style:position-anchor="--{tipId}"
+					style:position-area="top"
+					style:position-visibility="anchors-visible"
+					viewBox="0 0 24 16"
+					aria-hidden="true"
 				>
-					{#snippet tip()}
-						{#if !details}<span class="sr-only">Working. </span>{/if}
-						<span class="block max-w-60 space-y-1 leading-tight wrap-anywhere">
-							{#if note}
-								<span class="line-clamp-4 text-prose italic">{note}</span>
-							{:else}
-								<span class="block font-semibold">{m.name}</span>
-								{@render details?.(m)}
-							{/if}
-						</span>
-					{/snippet}
-				</Tooltip>
-			</span>
-		{/if}
+					<circle cx="7" cy="13" r="2.75" />
+					<circle cx="18" cy="4.5" r="4.5" />
+				</svg>
+			{/if}
+			<Tooltip
+				control={{
+					id: tipId,
+					open,
+					within,
+					class: note ? 'mx-2 my-4' : 'mx-2 my-1'
+				}}
+			>
+				{#snippet tip()}
+					<span class="block max-w-60 space-y-1 leading-tight wrap-anywhere">
+						{#if note}
+							<span class="line-clamp-4 text-prose italic">{note}</span>
+						{:else}
+							<span class="block font-semibold">{m.name}</span>
+							{@render details(m)}
+						{/if}
+					</span>
+				{/snippet}
+			</Tooltip>
+		</span>
 	</div>
 {/each}
 

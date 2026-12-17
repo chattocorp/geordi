@@ -5,8 +5,6 @@
 	import type { TeamReference } from '#lib/server/workspace-projection.ts';
 	import TeamComposer from './TeamComposer.svelte';
 	import { tick, type ComponentProps, untrack, type Snippet } from 'svelte';
-	import { prefersReducedMotion } from 'svelte/motion';
-	import { fade, scale } from 'svelte/transition';
 	import Button from '@geordi/ui/Button.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import { archiveProblems } from './archive.svelte.ts';
@@ -45,7 +43,6 @@
 	import TeamWork, { type LoadStats } from './TeamWork.svelte';
 	import TeamAvatar from './TeamAvatar.svelte';
 	import TeamMessages from './TeamMessages.svelte';
-	import TeamThoughts from './TeamThoughts.svelte';
 	import type { WorktreeChanges } from '#lib/server/views.ts';
 	let {
 		id,
@@ -119,8 +116,7 @@
 	let diff = $state<{ path?: string }>();
 	let inspectedId = $state<string>();
 	const sessions = $derived(chat.members.flatMap(sessionsOf));
-	const activeSessions = $derived(sessions.filter(isBusy));
-	const live = $derived(activeSessions.length > 0);
+	const live = $derived(sessions.some(isBusy));
 	const inspected = $derived(sessions.find((s) => sessionId(s) === inspectedId));
 	const contexts = $derived(inspected ? member(inspected.id)?.sessions : undefined);
 	function sessionLabel(s: Member, compact = false) {
@@ -264,8 +260,7 @@
 		focusComposer();
 	}
 	$effect(() => {
-		// Keep the end in view when the chat narrows or the activity row appears.
-		void live;
+		// Keep the end in view when the chat narrows.
 		void share;
 		void currentTab;
 		void opened;
@@ -465,38 +460,6 @@
 								</a>
 							{/if}
 						{/each}
-						{#if live}
-							<div
-								role="group"
-								out:fade={{ duration: prefersReducedMotion.current ? 0 : 150 }}
-								aria-label="Team members"
-								style:anchor-name="--{prefix}-row"
-								class="scrollbar-none flex justify-center-safe overflow-x-auto px-2 pt-2 pb-1.5"
-							>
-								<TeamThoughts members={activeSessions} within="{prefix}-row">
-									{#snippet children(session, trigger)}
-										{@const working = isWorking(session)}
-										{@const label = session.name + ' · ' + sessionLabel(session)}
-										<a
-											{...trigger}
-											transition:scale={{
-												start: 0.75,
-												duration: prefersReducedMotion.current ? 0 : 180
-											}}
-											class="item w-full justify-center"
-											href={resolve(`/workspaces/[id]${activityQuery(session)}`, {
-												id: session.worktreeId
-											})}
-											onclick={(event) => inspect(event, sessionId(session))}
-											aria-label={'Open conversation with ' + label}
-											title={label + (working ? ' · Working' : ' · Waiting for an answer')}
-										>
-											<TeamAvatar name={session.name} compact desk {working} />
-										</a>
-									{/snippet}
-								</TeamThoughts>
-							</div>
-						{/if}
 						<TeamComposer
 							bind:this={composer}
 							{id}

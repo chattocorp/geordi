@@ -8,7 +8,7 @@ In new team chats, your configured agents share one worktree, so a reviewer can 
 
 You can answer questions from the coordinator and other team members directly in Team Chat. The sidebar’s Answer link takes you to the question. Your answer stays with the question in the chat history and goes only to the session that asked. It also resets the team’s handoff limit, so you don’t have to send a second message to continue.
 
-Each agent keeps the same avatar in the chat, the sidebar and the list of changes. Above the message box, you see only agents who are working or waiting for your answer. If an agent works on two branches, you see two matching avatars side by side. Hover to check the branch and pull request, then select the avatar to open that conversation directly. The row disappears when everyone is idle. Progress updates appear in a thought bubble above the message box. Hover over the agent there or in Work to read the update again. If you prefer reduced motion, the avatars and bubbles stay still.
+Each agent keeps the same avatar across branches. In Work, active agents type on their laptops. Hover over an avatar or focus it to see the agent’s latest progress update or details. If you prefer reduced motion, the avatars and thought bubbles stay still.
 
 You can keep typing when you switch workspace types or start a team chat. The message box lights up while anyone on the team is working, including when a test runs in the background. Drag the divider beside the chat to set the sidebar width for both Work and Changes. Geordi remembers the width.
 
