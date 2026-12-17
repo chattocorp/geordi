@@ -8,7 +8,7 @@ import { pruneFileCheckpoints } from './file-index-cache.ts';
 import { createFileSearch } from './file-search.ts';
 import { git, originOf } from './git.ts';
 import { repoIcon, withIcons } from './icon.ts';
-import { folderIn, openFolder, revealFile, sortPaths, composerPaths } from './folders.ts';
+import { entryIn, folderIn, openFolder, revealFile, sortPaths, composerPaths } from './folders.ts';
 import { pictureFile, readPicture } from './picture.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -38,6 +38,7 @@ import { canSandbox } from './sandbox.ts';
 import {
 	baseEnv,
 	changes,
+	downloadChunk,
 	readSource,
 	readWorktreePicture,
 	status,
@@ -750,6 +751,8 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 			return (await configFor(worktree, request)).config;
 		case 'diff':
 			return versions(worktree, comparisonOrigin(worktree, request), request.path);
+		case 'download':
+			return downloadChunk(worktree, request.path, request.offset);
 		case 'source':
 			return readSource(worktree, request.path);
 		case 'paths':
@@ -761,7 +764,12 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 			return null;
 		}
 		case 'reveal': {
-			// only what would be shown: a picture or a sound
+			const entry = entryIn(worktree, request.path);
+			if (entry?.kind === 'file') {
+				revealFile(entry.at);
+				return null;
+			}
+			// Outside the worktree only media that the agent can show inline.
 			if (!readPicture(worktree.path, request.path))
 				throw new Error('There is no such picture or sound');
 			revealFile(pictureFile(worktree.path, request.path));

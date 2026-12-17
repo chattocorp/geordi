@@ -610,7 +610,7 @@ export const openFolder = command(
 		hub().request({ kind: 'openFolder', path, ...workspaces().ref(workspaceId) })
 );
 
-/** Shows a picture or sound the workspace's agent referred to in the file manager (Finder). */
+/** Shows a worktree file or a picture or sound the workspace's agent referred to in the file manager (Finder). */
 export const revealFile = command(
 	v.object({ workspaceId: v.string(), path: v.string() }),
 	({ workspaceId, path }) =>

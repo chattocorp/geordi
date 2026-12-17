@@ -1,7 +1,8 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import Markdown from './Markdown.svelte';
-	import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+	import ContextMenu from '#lib/ui/ContextMenu.svelte';
+	import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test';
 	import { setChangedFiles } from '#lib/changedFiles.ts';
 	import PatchView from './PatchView.svelte';
 	import AgentMessage from '@geordi/ui/AgentMessage.svelte';
@@ -20,6 +21,8 @@
 	const openDiff = fn();
 	const openSource = fn();
 	const openFolder = fn();
+	const download = fn();
+	const reveal = fn();
 	const FOLDERS = new Set(['.', 'assets/audio']);
 	const FILES = new Set(['.context/buttons-dark.png', 'README.md']);
 	const reply = [
@@ -241,9 +244,27 @@
 		open: openDiff,
 		openSource,
 		kindOf: async (path) => (FOLDERS.has(path) ? 'folder' : FILES.has(path) ? 'file' : null),
+		download,
+		reveal,
 		openFolder
 	});
 </script>
+
+<Story
+	name="File link menu"
+	asChild
+	play={async ({ canvas }) => {
+		await fireEvent.contextMenu(canvas.getByText('Report'));
+		await fireEvent.click(await canvas.findByRole('menuitem', { name: 'Download' }));
+		await expect(download).toHaveBeenCalledWith('reports/a b.pdf');
+		await fireEvent.contextMenu(canvas.getByText('Source'));
+		await fireEvent.click(await canvas.findByRole('menuitem', { name: 'Show in Finder' }));
+		await expect(reveal).toHaveBeenCalledWith('src/git.ts');
+	}}
+>
+	<Markdown text="[`Report`](reports/a%20b.pdf) and [Source](/work/src/git.ts:42)" />
+	<ContextMenu />
+</Story>
 
 <Story
 	name="Relative file link"

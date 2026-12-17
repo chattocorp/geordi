@@ -5,6 +5,7 @@
 	import { changedFiles } from '#lib/changedFiles.ts';
 	import { drawDiagrams } from '#lib/diagrams.ts';
 	import { changedFileIn, renderMarkdown } from '#lib/markdown.ts';
+	import { contextMenu } from '#lib/ui/menu.svelte.ts';
 	import ImageViewer from '#lib/ui/ImageViewer.svelte';
 	import SoundPlayer from '#lib/ui/SoundPlayer.svelte';
 	import { workspaceLinksContext } from '#lib/workspace-links.ts';
@@ -178,6 +179,18 @@
 	class:opacity-75={dimmed}
 	bind:this={content}
 	{@attach buttons}
+	{@attach contextMenu((event) => {
+		const target = event.target;
+		if (!(target instanceof Element) || !files?.download || !files.reveal) return [];
+		const link = target.closest<HTMLElement>('button[data-file], button[data-source]');
+		const path = link?.dataset.file ?? link?.dataset.source;
+		if (!path) return [];
+		const { download, reveal } = files;
+		return [
+			{ label: 'Download', icon: 'icon-[lucide--download]', onselect: () => download(path) },
+			{ label: 'Show in Finder', icon: 'icon-[lucide--folder-open]', onselect: () => reveal(path) }
+		];
+	})}
 	{@attach missingPictures}
 >
 	<!-- eslint-disable-next-line svelte/no-at-html-tags -- markdown-it escapes raw HTML -->
