@@ -5,6 +5,7 @@
 	import type { TeamReference } from '#lib/server/workspace-projection.ts';
 	import TeamComposer from './TeamComposer.svelte';
 	import { tick, type ComponentProps, untrack, type Snippet } from 'svelte';
+	import Badge from '@geordi/ui/Badge.svelte';
 	import Button from '@geordi/ui/Button.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import { archiveProblems } from './archive.svelte.ts';
@@ -251,10 +252,9 @@
 		if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
 		if (openAgent(key)) event.preventDefault();
 	}
-	function inspectActive(event: MouseEvent & { currentTarget: HTMLElement }, active: Member[]) {
-		if (active.length === 1) return inspect(event, sessionId(active[0]));
+	function chooseSession(anchor: HTMLElement, active: Member[]) {
 		openMenu(
-			event.currentTarget,
+			anchor,
 			active.map((session) => ({
 				label: sessionLabel(session),
 				icon: 'icon-[lucide--git-branch]',
@@ -262,14 +262,14 @@
 			}))
 		);
 	}
+	function sessionHere(agent: Member) {
+		const worktree = item && ('id' in item ? item.id : item.worktreeId);
+		return sessionsOf(agent).find((s) => !s.archived && s.worktreeId === worktree) ?? agent;
+	}
 	function inspectMember(event: MouseEvent, key: string) {
 		const agent = member(key);
-		if (!agent) return;
-		const worktree = item && ('id' in item ? item.id : item.worktreeId);
-		const here = sessionsOf(agent).find((s) => !s.archived && s.worktreeId === worktree);
-		inspect(event, sessionId(here ?? agent));
+		if (agent) inspect(event, sessionId(sessionHere(agent)));
 	}
-	const busy = $derived(chat.members.filter(isBusy));
 	const waiting = $derived(
 		chat.questions?.find(({ request }) => request.open && request.blocking !== false)
 	);
@@ -293,12 +293,11 @@
 		focusComposer();
 	}
 	$effect(() => {
-		// Keep the end in view when the chat narrows or agents start working.
+		// Keep the end in view when the chat narrows.
 		void share;
 		void currentTab;
 		void opened;
 		void showTeam;
-		void busy.length;
 		const last = chat.posts.at(-1);
 		const handoff = chat.handoffs?.at(-1);
 		const question = chat.questions?.at(-1);
@@ -469,16 +468,7 @@
 						bind:this={feed}
 						onscroll={trackEnd}
 					>
-						<TeamMessages
-							{chat}
-							{id}
-							{pending}
-							{ping}
-							{inspectActive}
-							{revisit}
-							{onanswer}
-							{questionTarget}
-						/>
+						<TeamMessages {chat} {id} {pending} {ping} {revisit} {onanswer} {questionTarget} />
 					</div>
 					<div
 						class={[
@@ -503,18 +493,55 @@
 								</a>
 							{/if}
 						{/each}
-						{#if currentTab === 'diff' && busy.length}<div
-								class="flex items-center gap-2 px-2 py-2 text-xs text-muted lg:hidden"
-							>
-								<Spinner />{busy.map((m) => m.name).join(', ')}
-							</div>{/if}
+						<div
+							role="group"
+							aria-label="Team members"
+							class="scrollbar-none flex justify-center-safe overflow-x-auto px-2 pt-2 pb-1.5"
+						>
+							{#each chat.members as agent (agent.id)}
+								{@const active = sessionsOf(agent).filter(isWorking)}
+								{#if active.length > 1}
+									<button
+										type="button"
+										class="relative item h-10 w-11 min-w-9 justify-center"
+										aria-haspopup="menu"
+										aria-label={agent.name + ', ' + active.length + ' active worktrees'}
+										title={agent.name}
+										onclick={(event) => chooseSession(event.currentTarget, active)}
+									>
+										<TeamAvatar name={agent.name} compact desk working />
+										<span
+											class="absolute -top-1.5 -right-1 flex rounded-full bg-bg *:px-1.5 *:py-0"
+										>
+											<Badge tone="accent">{active.length}</Badge>
+										</span>
+									</button>
+								{:else}
+									{@const session = active[0] ?? sessionHere(agent)}
+									<a
+										class={[
+											'item h-10 w-11 min-w-9 justify-center motion-safe:transition-opacity motion-safe:duration-200',
+											!active.length && 'opacity-35 hover:opacity-100 focus-visible:opacity-100'
+										]}
+										href={resolve(`/workspaces/[id]${activityQuery(session)}`, {
+											id: session.worktreeId
+										})}
+										onclick={(event) => inspect(event, sessionId(session))}
+										aria-label={'Open conversation with ' + agent.name}
+										title={active.length ? agent.name + ' · Working' : agent.name}
+									>
+										<TeamAvatar name={agent.name} compact desk working={active.length > 0} />
+									</a>
+								{/if}
+							{/each}
+						</div>
 						<TeamComposer
 							bind:this={composer}
 							{id}
 							{draft}
 							members={chat.members}
 							{leadSuggestion}
-							live={busy.length > 0}
+							live={sessions.some(isBusy)}
 							{files}
 							{paths}
 							{send}

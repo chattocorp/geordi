@@ -810,14 +810,16 @@
 	name="Active agents"
 	asChild
 	play={async ({ canvas }) => {
-		const log = within(canvas.getByRole('log'));
-		const row = log.getByRole('group', { name: 'Active agents' });
-		await expect(log.getByRole('article').nextElementSibling).toBe(row);
+		const row = canvas.getByRole('group', { name: 'Team members' });
+		await expect(canvas.getByRole('log')).not.toContainElement(row);
+		const lead = within(row).getByRole('link', { name: 'Open conversation with Coordinator' });
+		await expect(avatarMoves(lead)).toBe(false);
+		await expect(Number(getComputedStyle(lead).opacity)).toBeLessThan(0.5);
 		// The developer is working in two checkouts but has only one seat in the chat.
 		const developer = within(row).getByRole('button', { name: 'Developer, 2 active worktrees' });
 		const reviewer = within(row).getByRole('link', { name: 'Open conversation with Reviewer' });
 		await expect(developer).toHaveTextContent('2');
-		await expect(row.children).toHaveLength(2);
+		await expect(row.children).toHaveLength(3);
 		for (const icon of [developer, reviewer]) {
 			await expect(icon).toBeVisible();
 			await expect(avatarMoves(icon)).toBe(motionAllowed());
@@ -831,7 +833,15 @@
 		await expect(reviewer).toHaveAttribute('href', target);
 		send.mockClear();
 		revealConversation.mockClear();
+		await expect(row.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+			editor.getBoundingClientRect().top
+		);
 		await user.type(editor, 'Check both changes');
+		await user.click(lead);
+		await expect(main.getByRole('tabpanel', { name: 'Coordinator' })).toBeVisible();
+		await expect(row).not.toBeVisible();
+		await user.click(chat);
+		await expect(editor).toHaveTextContent('Check both changes');
 		// The reviewer is active in the second checkout, even with the first PR open.
 		const other = canvas.queryByRole('button', { name: /Optional private room names/ });
 		if (other) await user.click(other);
@@ -870,10 +880,12 @@
 		);
 		await user.click(main.getByRole('button', { name: 'Close' }));
 		// Once the first session finishes, the same avatar opens the remaining one directly.
+		const position = reviewer.getBoundingClientRect().left;
 		const first = activeTeam[1].sessions![0];
 		first.status = 'idle';
 		await tick();
 		await expect(within(row).queryByRole('button')).toBeNull();
+		await expect(reviewer.getBoundingClientRect().left).toBe(position);
 		await user.click(within(row).getByRole('link', { name: 'Open conversation with Developer' }));
 		await expect(main.getByRole('link', { name: 'Open full workspace' })).toHaveAttribute(
 			'href',
@@ -913,10 +925,10 @@
 	play={async ({ canvas }) => {
 		const composer = canvas.getByRole('combobox', { name: 'Message' });
 		await expect(composer.closest('[data-live]')).toBeInTheDocument();
-		const row = canvas.getByRole('group', { name: 'Active agents' });
-		await expect(
-			within(row).getByRole('link', { name: 'Open conversation with Reviewer' })
-		).toBeVisible();
+		const row = canvas.getByRole('group', { name: 'Team members' });
+		const reviewer = within(row).getByRole('link', { name: 'Open conversation with Reviewer' });
+		await expect(reviewer).toHaveAccessibleDescription('Reviewer · Working');
+		await expect(avatarMoves(reviewer)).toBe(motionAllowed());
 		const toggle = canvas.queryByRole('button', { name: 'Team & work' });
 		if (toggle) await userEvent.click(toggle);
 		const tile = canvas.getByRole('link', { name: 'View Reviewer activity' });
@@ -959,6 +971,11 @@
 		}
 	}}
 	play={async ({ canvas }) => {
+		const row = canvas.getByRole('group', { name: 'Team members' });
+		await expect(row.children).toHaveLength(9);
+		await expect(row.firstElementChild!.getBoundingClientRect().top).toBe(
+			row.lastElementChild!.getBoundingClientRect().top
+		);
 		const toggle = canvas.queryByRole('button', { name: 'Team & work' });
 		if (toggle) await userEvent.click(toggle);
 		const team = within(canvas.getByRole('complementary', { name: 'Team' }));
@@ -1063,12 +1080,7 @@
 		await expect(avatarMoves(reply)).toBe(false);
 		await expect(avatarMoves(latest)).toBe(motionAllowed());
 		await expect(continuation.querySelector('svg')).toBeNull();
-		const row = canvas.getByRole('group', { name: 'Active agents' });
-		await expect(continuation.nextElementSibling).toBe(row);
-		await expect(within(row).getAllByRole('link')).toHaveLength(1);
-		await expect(
-			within(row).getByRole('link', { name: 'Open conversation with Coordinator' })
-		).toBeVisible();
+		await expect(continuation.nextElementSibling).toBeNull();
 	}}
 >
 	<div class="max-w-xl sheet">
@@ -1117,7 +1129,6 @@
 			}}
 			pending={false}
 			ping={fn()}
-			inspectActive={fn()}
 			{onanswer}
 			revisit={fn()}
 		/>
@@ -1373,10 +1384,13 @@
 		const editor = canvas.getByRole('combobox', { name: 'Message' });
 		const form = editor.closest('form')!;
 		const offer = () => canvas.queryByRole('button', { name: followUp });
-		const active = () => canvas.queryByRole('group', { name: 'Active agents' });
+		const row = canvas.getByRole('group', { name: 'Team members' });
+		const agents = within(row).getAllByRole('link');
+		const working = () => within(row).queryAllByRole('link', { description: /· Working$/ });
 		await expect(editor).toHaveFocus();
 		await expect(form).toHaveAttribute('data-live');
-		await expect(within(active()!).getAllByRole('link')).toHaveLength(2);
+		await expect(agents).toHaveLength(3);
+		await expect(working()).toHaveLength(2);
 		await expect(offer()).toBeNull();
 		const control =
 			canvas.queryByRole('button', { name: 'Team & work' }) ??
@@ -1389,13 +1403,17 @@
 		team[1].status = 'idle';
 		await tick();
 		await expect(form).not.toHaveAttribute('data-live');
-		await expect(active()).toBeNull();
+		await expect(working()).toHaveLength(0);
+		await expect(row).toBeVisible();
+		for (const agent of agents) {
+			await expect(agent).toBeVisible();
+			await expect(avatarMoves(agent)).toBe(false);
+		}
 		team[0].status = 'running';
 		await tick();
 		await expect(form).toHaveAttribute('data-live');
-		await expect(
-			within(active()!).getByRole('link', { name: 'Open conversation with Ada' })
-		).toBeVisible();
+		await expect(working()).toEqual([agents[0]]);
+		await expect(avatarMoves(agents[0])).toBe(motionAllowed());
 		await expect(control).toHaveFocus();
 		await expect(offer()).toBeNull();
 		team[0].status = 'idle';
@@ -1868,6 +1886,7 @@
 			)!;
 			await user.hover(selected);
 			await user.click(shadow()!.querySelector<HTMLButtonElement>('[data-utility-button]')!);
+			await expect(canvas.getByRole('group', { name: 'Team members' })).toBeVisible();
 			const comment = await canvas.findByRole('textbox', { name: 'Comment' });
 			await waitFor(() => expect(comment).toHaveFocus());
 			await user.type(comment, 'Should this also check membership?');

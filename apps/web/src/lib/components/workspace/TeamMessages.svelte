@@ -1,18 +1,15 @@
 <script lang="ts">
 	import { SvelteSet } from 'svelte/reactivity';
-	import { resolve } from '$app/paths';
 	import Badge from '@geordi/ui/Badge.svelte';
 	import Disclosure from '@geordi/ui/Disclosure.svelte';
 	import TeamAvatar from './TeamAvatar.svelte';
 	import type { TeamPost, TeamReference } from '#lib/server/workspace-projection.ts';
 	import {
-		activityQuery,
 		isWorking,
 		resolveReference,
 		sessionId,
 		sessionsOf,
 		type Chat,
-		type Member,
 		type TeamItem
 	} from './team-work.ts';
 	import Markdown from '../Markdown.svelte';
@@ -24,7 +21,6 @@
 		id,
 		pending,
 		ping,
-		inspectActive,
 		onanswer,
 		questionTarget,
 		revisit
@@ -33,7 +29,6 @@
 		id: string;
 		pending: boolean;
 		ping: (id: string) => void;
-		inspectActive: (event: MouseEvent & { currentTarget: HTMLElement }, sessions: Member[]) => void;
 		onanswer: (workspaceId: string, question: string, answers: string[]) => unknown;
 		questionTarget?: { seq: number; done(): void };
 		revisit: (ref: TeamReference, target: TeamItem) => void;
@@ -77,15 +72,11 @@
 		);
 	}
 
-	const active = $derived(
-		chat.members
-			.map((member) => ({ member, sessions: sessionsOf(member).filter(isWorking) }))
-			.filter(({ sessions }) => sessions.length > 0)
-	);
-
 	// Only the first post in a group has an avatar. Animate the latest one per agent.
 	const liveAvatars = $derived.by(() => {
-		const working = new SvelteSet(active.map(({ member }) => member.id));
+		const working = new SvelteSet(
+			chat.members.filter((m) => sessionsOf(m).some(isWorking)).map((m) => m.id)
+		);
 		const live = new SvelteSet<number>();
 		for (let i = entries.length - 1; i >= 0 && working.size; i--) {
 			const post = entries[i];
@@ -259,34 +250,4 @@
 		{/if}
 	{:else}<p class="empty">Send a message to {lead.name} to start.</p>
 	{/each}
-	{#if entries.length && active.length}
-		<div role="group" aria-label="Active agents" class="mt-2 flex flex-wrap gap-1 pl-9">
-			{#each active as { member, sessions } (member.id)}
-				{#if sessions.length === 1}
-					{@const session = sessions[0]}
-					<a
-						class="item"
-						href={resolve(`/workspaces/[id]${activityQuery(session)}`, { id: session.worktreeId })}
-						onclick={(event) => inspectActive(event, sessions)}
-						aria-label={'Open conversation with ' + member.name}
-						title={member.name}
-					>
-						<TeamAvatar name={member.name} compact desk working />
-					</a>
-				{:else}
-					<button
-						type="button"
-						class="item gap-0"
-						aria-haspopup="menu"
-						aria-label={member.name + ', ' + sessions.length + ' active worktrees'}
-						title={member.name}
-						onclick={(event) => inspectActive(event, sessions)}
-					>
-						<TeamAvatar name={member.name} compact desk working />
-						<Badge tone="accent">{sessions.length}</Badge>
-					</button>
-				{/if}
-			{/each}
-		</div>
-	{/if}
 </div>
