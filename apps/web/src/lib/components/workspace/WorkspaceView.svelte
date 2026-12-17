@@ -927,6 +927,13 @@
 			void openFolder({ workspaceId: id, path }).catch((error) =>
 				console.warn(`Could not open ${path}:`, error)
 			),
+		download(path) {
+			const link = document.createElement('a');
+			link.href =
+				resolve('/workspaces/[id]/download', { id }) + '?' + new URLSearchParams({ path });
+			link.download = path.split('/').pop()!;
+			link.click();
+		},
 		reveal: (path) =>
 			void revealFile({ workspaceId: id, path }).catch((error) =>
 				console.warn(`Could not show ${path}:`, error)

@@ -90,6 +90,27 @@
 	</div>
 </Story>
 
+<Story
+	name="Switch provider"
+	asChild
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const pick = async () => {
+			await userEvent.click(canvas.getByRole('button', { name: 'Model: Opus' }));
+			await userEvent.click(await canvas.findByRole('option', { name: /Codex/ }));
+		};
+		await pick();
+		await userEvent.click(await canvas.findByRole('button', { name: 'Cancel' }));
+		await pick();
+		await userEvent.click(await canvas.findByRole('button', { name: 'Switch provider' }));
+		await expect(await canvas.findByRole('button', { name: 'Model: Codex' })).toBeVisible();
+	}}
+>
+	<div class="flex items-center gap-1">
+		<HarnessPicker {harnesses} {choice} confirmProvider onchange={(next) => (choice = next)} />
+	</div>
+</Story>
+
 <Story name="Picker" asChild>
 	<div class="flex items-center gap-1">
 		<HarnessPicker {harnesses} {choice} onchange={(next) => (choice = next)} />

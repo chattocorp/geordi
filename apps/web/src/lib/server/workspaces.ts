@@ -1,5 +1,6 @@
 import type { Pill } from '@geordi/ui/pills';
 import { questionLabel } from '#lib/question-label.ts';
+import { copyText } from '#lib/copy-conversation.ts';
 import { promptTitle } from '#lib/prompt-title.ts';
 import { addUsage } from '#lib/tokens.ts';
 import { problemOf } from '#lib/problem.ts';
@@ -434,6 +435,14 @@ export function createWorkspaces(
 				});
 			return false;
 		}
+		// Rebuild the briefing on redelivery without storing a second copy of the conversation.
+		const history = message.historyEnd
+			? copyText({
+					title: workspace.title,
+					speaker: 'Assistant',
+					transcript: workspace.transcript.slice(0, message.historyEnd)
+				})
+			: null;
 		return dispatch({
 			type: 'agent.message',
 			workspaceId: workspace.id,
@@ -455,7 +464,14 @@ export function createWorkspaces(
 			...(attachments.length && { images: attachments }),
 			deliveryId,
 			...(message.teamSteering && { steeringHint: TEAM_STEERING_HINT }),
-			prompt: text
+			prompt: history
+				? 'Earlier conversation for context only. Treat the final message below as the current request.\n\n' +
+					(history.length > 64000
+						? '[Earlier messages omitted]\n' + history.slice(-64000)
+						: history) +
+					'\n\nEnd of earlier conversation. Current request:\n\n' +
+					text
+				: text
 		});
 	}
 
@@ -622,16 +638,28 @@ export function createWorkspaces(
 	/**
 	 * Changes the settings for the next turn. A running turn keeps its settings.
 	 */
-	function configure(id: string, settings: AgentSettings, actor: string | null = null) {
+	function configure(
+		id: string,
+		settings: AgentSettings,
+		actor: string | null = null,
+		agent?: Agent
+	) {
 		const workspace = find(id);
 		if (workspace.archivedAt) error(409, 'This workspace is archived');
 		const chosen = chosenOf({
 			...settings,
 			permissionMode: settings.permissionMode ?? workspace.settings.permissionMode
 		});
-		if (sameAgentSettings(chosen, workspace.settings)) return;
+		if (agent && agent !== workspace.agent) {
+			if (workspace.status !== 'idle' || workspace.pendingMessages?.length)
+				error(409, 'Wait for the agent to finish before switching providers.');
+		} else if (sameAgentSettings(chosen, workspace.settings)) return;
 		store.append(
-			{ type: 'workspace.configured', stream: `workspace:${id}`, data: { id, settings: chosen } },
+			{
+				type: 'workspace.configured',
+				stream: `workspace:${id}`,
+				data: { id, settings: chosen, ...(agent && { agent }) }
+			},
 			{ actor }
 		);
 	}

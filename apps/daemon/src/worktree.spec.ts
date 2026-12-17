@@ -19,6 +19,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
 	baseEnv,
 	changes,
+	downloadChunk,
 	extraCheckouts,
 	readText,
 	status,
@@ -565,6 +566,15 @@ describe('changes', () => {
 		symlinkSync(base, join(worktree.path, 'elsewhere'));
 		symlinkSync(secret, join(worktree.path, 'link.txt'));
 
+		const binary = Buffer.alloc(1024 * 1024 + 2, 0xff);
+		binary[0] = 0;
+		writeFileSync(join(worktree.path, 'binary'), binary);
+		const first = downloadChunk(worktree, 'binary', 0)!;
+		const last = downloadChunk(worktree, 'binary', 1024 * 1024)!;
+		expect(first.size).toBe(binary.length);
+		expect(last.version).toBe(first.version);
+		expect(first.data).toBe(binary.subarray(0, -2).toString('base64'));
+		expect(last.data).toBe('//8=');
 		expect(readText(worktree, 'sub/secret.txt')).toBe('ours');
 		for (const path of [
 			'../../secret.txt',
@@ -573,8 +583,10 @@ describe('changes', () => {
 			'link.txt',
 			'elsewhere/secret.txt',
 			'missing.txt'
-		])
+		]) {
 			expect(readText(worktree, path)).toBeNull();
+			expect(downloadChunk(worktree, path, 0)).toBeNull();
+		}
 
 		const none = { unavailable: expect.stringMatching(/no changes/) };
 		const origin = { repoPath };

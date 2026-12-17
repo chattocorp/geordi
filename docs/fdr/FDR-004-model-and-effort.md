@@ -1,11 +1,11 @@
 # FDR-004: Choosing the agent, its model and its effort
 
 **Status:** Active
-**Last reviewed:** 2026-12-05
+**Last reviewed:** 2026-12-16
 
 ## Overview
 
-When starting a workspace, people choose who does the work: which agent (Claude Code, Codex, or OpenCode), which of its models, and how hard it should think. A quick fix wants a small, fast model; a hard design problem wants the best one at full effort.
+When starting or continuing a workspace, people choose who does the work: which agent (Claude Code, Codex, or OpenCode), which of its models, and how hard it should think. A quick fix wants a small, fast model; a hard design problem wants the best one at full effort.
 
 ## Behavior
 
@@ -15,7 +15,8 @@ When starting a workspace, people choose who does the work: which agent (Claude 
 - The effort list holds the levels of the model picked, which differ from model to model, and "Default effort", which leaves it to the agent's CLI. An effort the newly picked model doesn't have falls back to the default. An agent that reports no levels has no effort to choose.
 - What is on offer comes from the daemon, pushed to the page: the moment a daemon connects, the choices are there. While none is connected the composer says "Waiting for the daemon" in their place, and a workspace can't be started.
 - The browser remembers the choice, per agent: the next workspace starts out the way the last one was set up. A remembered model that is no longer on offer falls back to the agent's first; an effort, to the default.
-- The choice belongs to the workspace, and can be changed there: the box for replying to the agent has the same settings, for the workspace's agent only. A change holds from the agent's next turn on; a turn under way carries on as it was started.
+- The reply box lets you change the model and effort for the next turn. While the agent or its background tasks are running, only its own models are available.
+- When idle, you can choose another provider in the same list. Geordi asks before switching and explains the extra token use. The workspace keeps its conversation, branch and permission mode. Earlier replies keep their provider icons.
 - An agent started by another agent (FDR-002) runs with its parent's model and effort if it is the same kind of agent, and with the defaults otherwise, unless the parent asks for a model or effort. `start_agent` lists what is on offer, per agent, in its description, and refuses an effort the model doesn't offer.
 
 ## Design Decisions
@@ -32,11 +33,11 @@ When starting a workspace, people choose who does the work: which agent (Claude 
 **Why:** "Claude Code" next to "Opus" in one list reads as two kinds of thing. Picking a model is picking the agent. OpenCode users can keep their configured model when the list of available providers changes. Effort has a sensible default per model that the CLI knows better than we do.
 **Tradeoff:** For agents that start with the first listed model, Geordi overrides the model configured in the CLI until the user picks another.
 
-### 3. One agent per workspace; its model and effort can change
+### 3. Continue with a different provider
 
-**Decision:** Which agent a workspace has is chosen when it starts and stays. Its model and effort can be changed at any time, in the reply box, and apply from the next turn.
-**Why:** A conversation belongs to one CLI's session, which another CLI can't carry on (FDR-001). Within it, a task can turn out harder or easier than it looked: one should be able to bring in a stronger model midway, or stop paying for one.
-**Tradeoff:** A conversation can be the work of several models, and nothing in it says which wrote what.
+**Decision:** A provider change starts a fresh session on the next message. That message includes up to the last 64,000 characters of conversation text, including questions and answers, as in Copy conversation (FDR-028).
+**Why:** Each provider owns its session (ADR-010). Sharing recent context lets you continue the same task without repeating the discussion.
+**Tradeoff:** The new provider receives conversation text and may charge for it. Earlier images, tool output and progress updates are omitted. You can still read them in Geordi.
 
 ### 4. Composer controls
 

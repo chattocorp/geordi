@@ -94,7 +94,7 @@ export function turnStarts({
 					session &&
 					!session.over() &&
 					!session.working() &&
-					!sameAgentSettings(session.options.settings, settings)
+					(session.agent !== agent || !sameAgentSettings(session.options.settings, settings))
 				) {
 					session.close();
 					await Promise.race([

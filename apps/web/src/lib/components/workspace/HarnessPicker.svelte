@@ -114,6 +114,8 @@
 	import { agentName } from '#lib/format.ts';
 	import { effortShortcut, modelShortcut } from '@geordi/ui/keys';
 	import Select, { type SelectOption } from '#lib/ui/Select.svelte';
+	import Dialog from '#lib/ui/Dialog.svelte';
+	import Button from '@geordi/ui/Button.svelte';
 	import Battery from '#lib/components/Battery.svelte';
 	import { charge } from '#lib/limits.ts';
 	import type { Limits } from '#lib/server/limits.ts';
@@ -130,6 +132,7 @@
 		teamOnly?: boolean;
 		/** The repository's agent a workspace was started as: named before its model. */
 		startedAs?: string;
+		confirmProvider?: boolean;
 		onchange(choice: HarnessChoice): void;
 	};
 	let {
@@ -140,6 +143,7 @@
 		presets = [],
 		teamOnly = false,
 		startedAs,
+		confirmProvider = false,
 		onchange
 	}: Props = $props();
 
@@ -240,6 +244,7 @@
 			...(keepPreset && preset && { preset: preset.name })
 		});
 
+	let pending = $state<{ agent: Agent; model?: string; named: boolean }>();
 	function pick(value: string) {
 		if (value.startsWith(PRESET)) {
 			const name = value.slice(PRESET.length);
@@ -251,9 +256,52 @@
 		const agent = value.slice(0, separator) as Agent;
 		const id = value.slice(separator + 1);
 		const listed = harnesses.find((h) => h.agent === agent)?.models.some((m) => m.id === id);
-		set(agent, { model: id || undefined, named: !!id && !listed });
+		const settings = { model: id || undefined, named: !!id && !listed };
+		if (confirmProvider && agent !== choice.agent) pending = { agent, ...settings };
+		else set(agent, settings);
+	}
+	let switching = $state(false);
+	async function switchProvider() {
+		if (!pending) return;
+		const { agent, model, named } = pending;
+		switching = true;
+		try {
+			await set(agent, { model, named });
+		} finally {
+			switching = false;
+			pending = undefined;
+		}
 	}
 </script>
+
+{#if pending}
+	{@const provider = agentName[pending.agent]}
+	<Dialog
+		label="Switch to {provider}?"
+		class="max-w-lg"
+		bind:open={
+			() => !!pending,
+			(open) => {
+				if (!open && !switching) pending = undefined;
+			}
+		}
+	>
+		<div class="flex flex-col gap-4 p-6">
+			<p class="heading">Switch to {provider}?</p>
+			<p class="text-sm">
+				Your next message starts a new session with {provider}. Geordi will include recent messages
+				and replies from this conversation. Images and tool output stay here.
+			</p>
+			<p class="text-sm text-muted">Sending the history again uses tokens and may cost extra.</p>
+			<div class="dialog-actions">
+				<Button variant="soft" disabled={switching} onclick={() => (pending = undefined)}>
+					Cancel
+				</Button>
+				<Button variant="primary" busy={switching} onclick={switchProvider}>Switch provider</Button>
+			</div>
+		</div>
+	</Dialog>
+{/if}
 
 <Select
 	label={teamOnly ? 'Team lead' : 'Model'}
