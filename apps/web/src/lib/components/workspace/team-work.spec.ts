@@ -1,5 +1,12 @@
 import { expect, it } from 'vitest';
-import { groupWork, repeatsTotals, resolveReference, type Chat, type Tree } from './team-work.ts';
+import {
+	groupWork,
+	participates,
+	repeatsTotals,
+	resolveReference,
+	type Chat,
+	type Tree
+} from './team-work.ts';
 
 const tree: Tree = {
 	id: 'one',
@@ -36,6 +43,21 @@ const chat: Chat = {
 	],
 	work: [tree, { ...tree, id: 'two', name: 'Linus', unpushed: 1 }]
 };
+
+it('shows only the lead and sessions that received work, including past turns', () => {
+	const [lead, , , unused] = chat.members;
+	const visible = (s: typeof lead) => participates(s, lead.id);
+	expect(visible(lead)).toBe(true);
+	expect(visible({ ...lead, sessionId: 'new-session' })).toBe(false);
+	expect(visible(unused)).toBe(false);
+	expect(visible({ ...unused, status: 'running' })).toBe(true);
+	expect(visible({ ...unused, asking: true })).toBe(true);
+	expect(visible({ ...unused, backgroundCount: 1 })).toBe(true);
+	for (const lastTurn of ['completed', 'stopped', 'failed'] as const) {
+		expect(visible({ ...unused, lastTurn })).toBe(true);
+		expect(visible({ ...unused, lastTurn, archived: true })).toBe(false);
+	}
+});
 
 it('uses one card for both checkouts and lists the PR owner first, including teammates only on current checkouts', () => {
 	const work = groupWork(chat);

@@ -5,7 +5,8 @@
 	import type { TeamReference } from '#lib/server/workspace-projection.ts';
 	import TeamComposer from './TeamComposer.svelte';
 	import { tick, type ComponentProps, untrack, type Snippet } from 'svelte';
-	import Badge from '@geordi/ui/Badge.svelte';
+	import { prefersReducedMotion } from 'svelte/motion';
+	import { scale } from 'svelte/transition';
 	import Button from '@geordi/ui/Button.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import { archiveProblems } from './archive.svelte.ts';
@@ -30,6 +31,7 @@
 		groupWork,
 		isBusy,
 		isWorking,
+		participates,
 		sessionId,
 		sessionsOf,
 		type Chat,
@@ -37,7 +39,6 @@
 		type TeamItem
 	} from './team-work.ts';
 	import Select from '#lib/ui/Select.svelte';
-	import { openMenu } from '#lib/ui/menu.svelte.ts';
 	import { createTeamDraft, type TeamDraft, type Send } from './team-draft.svelte.ts';
 	import Split from '#lib/ui/Split.svelte';
 	import type { Feedback } from './team-feedback.ts';
@@ -120,6 +121,7 @@
 	let diff = $state<{ path?: string }>();
 	let inspectedId = $state<string>();
 	const sessions = $derived(chat.members.flatMap(sessionsOf));
+	const participants = $derived(sessions.filter((s) => participates(s, id)));
 	const inspected = $derived(sessions.find((s) => sessionId(s) === inspectedId));
 	const contexts = $derived(inspected ? member(inspected.id)?.sessions : undefined);
 	function sessionLabel(s: Member, compact = false) {
@@ -252,16 +254,6 @@
 	function inspect(event: MouseEvent, key: string) {
 		if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
 		if (openAgent(key)) event.preventDefault();
-	}
-	function chooseSession(anchor: HTMLElement, active: Member[]) {
-		openMenu(
-			anchor,
-			active.map((session) => ({
-				label: sessionLabel(session),
-				icon: 'icon-[lucide--git-branch]',
-				onselect: () => openAgent(sessionId(session))
-			}))
-		);
 	}
 	function sessionHere(agent: Member) {
 		const worktree = item && ('id' in item ? item.id : item.worktreeId);
@@ -500,42 +492,26 @@
 							style:anchor-name="--{prefix}-row"
 							class="scrollbar-none flex justify-center-safe overflow-x-auto px-2 pt-2 pb-1.5"
 						>
-							<TeamThoughts members={chat.members} within="{prefix}-row">
-								{#snippet children(agent, trigger)}
-									{@const active = sessionsOf(agent).filter(isWorking)}
-									{#if active.length > 1}
-										<button
-											{...trigger}
-											type="button"
-											class="relative item w-full justify-center"
-											aria-haspopup="menu"
-											aria-label={agent.name + ', ' + active.length + ' active worktrees'}
-											onclick={(event) => chooseSession(event.currentTarget, active)}
-										>
-											<TeamAvatar name={agent.name} compact desk working />
-											<span
-												class="absolute -top-1.5 -right-1 flex rounded-full bg-bg *:px-1.5 *:py-0"
-											>
-												<Badge tone="accent">{active.length}</Badge>
-											</span>
-										</button>
-									{:else}
-										{@const session = active[0] ?? sessionHere(agent)}
-										<a
-											{...trigger}
-											class={[
-												'item w-full justify-center motion-safe:transition-opacity motion-safe:duration-200',
-												!active.length && 'opacity-35 hover:opacity-100 focus-visible:opacity-100'
-											]}
-											href={resolve(`/workspaces/[id]${activityQuery(session)}`, {
-												id: session.worktreeId
-											})}
-											onclick={(event) => inspect(event, sessionId(session))}
-											aria-label={'Open conversation with ' + agent.name}
-										>
-											<TeamAvatar name={agent.name} compact desk working={active.length > 0} />
-										</a>
-									{/if}
+							<TeamThoughts members={participants} keyOf={sessionId} within="{prefix}-row">
+								{#snippet children(session, trigger)}
+									{@const working = isWorking(session)}
+									{@const label = session.name + ' · ' + sessionLabel(session)}
+									<a
+										{...trigger}
+										in:scale={{ start: 0.75, duration: prefersReducedMotion.current ? 0 : 180 }}
+										class={[
+											'item w-full justify-center motion-safe:transition-opacity motion-safe:duration-200',
+											!working && 'opacity-35 hover:opacity-100 focus-visible:opacity-100'
+										]}
+										href={resolve(`/workspaces/[id]${activityQuery(session)}`, {
+											id: session.worktreeId
+										})}
+										onclick={(event) => inspect(event, sessionId(session))}
+										aria-label={'Open conversation with ' + label}
+										title={working ? label + ' · Working' : label}
+									>
+										<TeamAvatar name={session.name} compact desk {working} />
+									</a>
 								{/snippet}
 							</TeamThoughts>
 						</div>

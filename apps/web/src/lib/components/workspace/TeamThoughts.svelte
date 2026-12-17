@@ -7,12 +7,14 @@
 
 	let {
 		members,
+		keyOf = (m) => m.id,
 		within,
 		foldable,
 		children,
 		details
 	}: {
 		members: Member[];
+		keyOf?: (member: Member) => string;
 		within: string;
 		foldable?: boolean;
 		children: Snippet<[Member, ReturnType<typeof trigger>]>;
@@ -27,15 +29,23 @@
 	let latest = $state<string>();
 	let hovered = $state<string>();
 	let focused = $state<string>();
-	const showing = $derived(hovered ?? focused ?? latest);
+	// A session can leave the row while its avatar has focus. A silent
+	// teammate has no bubble to show in place of the latest update.
+	function readable(key: string | undefined) {
+		if (!key) return;
+		const member = members.find((m) => keyOf(m) === key);
+		if (member && (details || (isWorking(member) && member.activity?.note))) return key;
+	}
+	const showing = $derived(readable(hovered) ?? readable(focused) ?? latest);
 	$effect(() => {
 		const next: Record<string, string> = {};
 		for (const m of members) {
 			const note = isWorking(m) && m.activity?.note;
 			if (!note) continue;
-			next[m.id] = note;
-			if (notes[m.id] === note) continue;
-			latest = m.id;
+			const key = keyOf(m);
+			next[key] = note;
+			if (notes[key] === note) continue;
+			latest = key;
 			clearTimeout(timeout);
 			timeout = setTimeout(() => (latest = undefined), 7000);
 		}
@@ -43,12 +53,10 @@
 	});
 	onDestroy(() => clearTimeout(timeout));
 
-	function trigger(m: Member, tipId: string, hasTip: boolean) {
-		const { id, name } = m;
+	function trigger(id: string, tipId: string, hasTip: boolean) {
 		return {
 			style: 'anchor-name: --' + tipId,
 			'aria-describedby': hasTip ? tipId : undefined,
-			title: hasTip ? undefined : isWorking(m) ? name + ' · Working' : name,
 			onmouseenter: () => (hovered = id),
 			onmouseleave: () => (hovered = undefined),
 			onfocus: (event: FocusEvent & { currentTarget: HTMLElement }) => {
@@ -62,14 +70,15 @@
 	}
 </script>
 
-{#each members as m, index (m.id)}
+{#each members as m, index (keyOf(m))}
+	{@const key = keyOf(m)}
 	{@const working = isWorking(m)}
 	{@const note = working && m.activity?.note}
 	{@const tipId = prefix + '-note-' + index}
-	{@const reading = hovered === m.id || focused === m.id}
-	{@const open = showing === m.id && (reading || !!note)}
+	{@const reading = hovered === key || focused === key}
+	{@const open = showing === key && (reading || !!note)}
 	<div class={details ? ['min-w-0 rounded-control', working && 'bg-bg'] : 'flex h-10 w-11 min-w-9'}>
-		{@render children(m, trigger(m, tipId, !!note || !!details))}
+		{@render children(m, trigger(key, tipId, !!note || !!details))}
 		{#if note || details}
 			<span
 				class="pointer-events-none fixed z-10"
@@ -107,11 +116,8 @@
 						{#if !details}<span class="sr-only">Working. </span>{/if}
 						<span class="block max-w-60 space-y-1 leading-tight wrap-anywhere">
 							{#if note}
-								<span class={['text-prose italic', reading ? 'block' : 'line-clamp-4']}>
-									{note}
-								</span>
-							{/if}
-							{#if reading || !note}
+								<span class="line-clamp-4 text-prose italic">{note}</span>
+							{:else}
 								<span class="block font-semibold">{m.name}</span>
 								{@render details?.(m)}
 							{/if}
