@@ -2,4 +2,4 @@
 type: feature
 ---
 
-In Team Chat, you can start tasks and open terminals from each Work card. Keep the chat, a shell and task output side by side, even when your team works in several repositories.
+Start a task or open a terminal from a **Work** card in Team Chat to run commands in that worktree. Drag a terminal or task output tab to the edge of the chat to see both side by side. Closing an output tab leaves the task running. You can stop it under **Tasks** on the card.

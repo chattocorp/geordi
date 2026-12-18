@@ -2,4 +2,4 @@
 type: feature
 ---
 
-Conversations now show only the latest text in each reply, even when an agent continues after a review or a background task. Select **Show tool calls and progress** in the tab bar to see all the steps. Your browser remembers the setting across chats. In Team Chat, you can show or hide these steps in a thread or agent conversation without changing the chat behind it.
+Conversations now show the agent’s latest progress update until the final reply arrives. Select **Show tool calls and progress** to see all the steps. Your browser remembers this setting across chats. Changing it in a thread leaves the main chat as it was.
