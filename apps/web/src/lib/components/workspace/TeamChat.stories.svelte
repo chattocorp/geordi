@@ -432,6 +432,16 @@ function saveRoom(input: RoomInput) {
 			p.number === '4050' ? { ...p, revision: pullRevision(withRelease) } : p
 		)
 	};
+	const ungroupedChat = {
+		...releaseChat,
+		pullDetails: {
+			...releaseChat.pullDetails,
+			'4050': {
+				...ready,
+				commitChecks: [...withRelease.checks!.items!, ...withRelease.otherChecks!]
+			}
+		}
+	};
 	const parallel: ComponentProps<typeof TeamChat> = {
 		...rooms,
 		chat: {
@@ -1506,6 +1516,31 @@ function saveRoom(input: RoomInput) {
 		await userEvent.click(log.getByRole('link', { name: '#4042' }));
 		await expect(canvas.queryByRole('tab', { name: /#4042/ })).toBeNull();
 		await expect(canvas.getByText('Roles now apply to a single room.')).toBeVisible();
+	}}
+/>
+
+<Story
+	name="Commit checks without PR membership"
+	args={{
+		...review,
+		chat: ungroupedChat,
+		watchPullActions: (key) => pullControls(ungroupedChat, key)
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		const card = within(canvas.getByRole('group', { name: withRelease.title }));
+		await expect(card.getByText('Ready to merge')).toBeVisible();
+		await expect(card.queryByText('Other checks')).toBeNull();
+		await expect(card.queryByText('Checks')).toBeNull();
+		const title = card.getByText('Commit checks');
+		await userEvent.click(title);
+		const list = within(title.closest('details')!);
+		await expect(list.getAllByRole('listitem')).toHaveLength(5);
+		await expect(list.getByRole('link', { name: /Sign desktop app/ })).toHaveAttribute(
+			'href',
+			'https://example.test/sign'
+		);
 	}}
 />
 

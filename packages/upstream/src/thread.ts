@@ -258,7 +258,8 @@ async function readThread(
 				head: thread.branches?.head.ref ?? null,
 				base: thread.branches?.base.ref ?? null,
 				summary: summarise(thread, {
-					otherChecks: checks?.otherChecks?.map((check) => ({ ...check, url: web(check.url) }))
+					otherChecks: checks?.otherChecks?.map((check) => ({ ...check, url: web(check.url) })),
+					commitChecks: checks?.commitChecks?.map((check) => ({ ...check, url: web(check.url) }))
 				}),
 				reviewers: thread.reviewers.flatMap((reviewer): ThreadReviewer[] =>
 					reviewer.actor.login

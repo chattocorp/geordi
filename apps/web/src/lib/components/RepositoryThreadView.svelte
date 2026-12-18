@@ -306,6 +306,9 @@
 					{@render box(title, `${passing}/${checks.length}`, checksBox)}
 				{/snippet}
 				{#if pull?.checks.length}{@render checkGroup('Checks', pull.checks)}{/if}
+				{#if pull?.summary.commitChecks?.length}
+					{@render checkGroup('Commit checks', pull.summary.commitChecks)}
+				{/if}
 				{#if pull?.summary.otherChecks?.length}
 					{@render checkGroup('Other checks', pull.summary.otherChecks)}
 				{/if}

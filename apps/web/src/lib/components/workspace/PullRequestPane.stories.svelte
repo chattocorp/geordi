@@ -46,6 +46,23 @@
 <Story name="Ready to merge" asChild>{@render pane(withPull())}</Story>
 
 <Story
+	name="Commit checks without a rollup"
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole('button', { name: /^Commit checks 1/ }));
+		await expect(canvas.getByText('Build')).toBeVisible();
+		await expect(canvas.queryByText('Other checks')).toBeNull();
+	}}
+>
+	{@render pane(
+		withPull({
+			checks: null,
+			commitChecks: [{ id: 'build', name: 'Build', state: 'failure', status: 'failure' }]
+		})
+	)}
+</Story>
+
+<Story
 	name="Review a failed check"
 	asChild
 	play={async ({ canvas, userEvent }) => {

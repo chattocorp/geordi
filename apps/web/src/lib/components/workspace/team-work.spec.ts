@@ -196,6 +196,13 @@ it('uses linked check runs only for the corresponding PR revision', () => {
 	const newer = { ...summary, headSha: 'b' };
 	expect(pullOverview(newer, linked)).toBe(newer);
 	expect(pullOverview(pull, linked)).toBe(pull);
+	const fallback = { summary: { ...summary, commitChecks: otherChecks }, checks: [] };
+	expect(pullOverview(summary, fallback)).toMatchObject({
+		checks: null,
+		commitChecks: otherChecks
+	});
+	expect(pullOverview(newer, fallback)).toBe(newer);
+	expect(pullOverview(pull, fallback)).toBe(pull);
 });
 
 it('only suppresses matching totals when the checkout has no known pending work', () => {

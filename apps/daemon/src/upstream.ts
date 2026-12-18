@@ -84,13 +84,15 @@ async function checksFor(
 			page.items.length
 		) {
 			if (!includeChecks) return { counts: countChecks(page.items) };
-			const { items, otherChecks } = await groupPullChecks(provider, pull, page.items);
+			const { items, ...groups } = await groupPullChecks(provider, pull, page.items);
 			return {
 				counts: counts ?? (items.length ? countChecks(items) : undefined),
 				items: items.map(toPullCheck),
-				otherChecks
+				...groups
 			};
 		}
+		if (includeChecks && graphqlOf(provider) && page.items.length)
+			return { counts, commitChecks: page.items.map(toPullCheck) };
 	} catch {
 		// The pull request summary is still available.
 	}

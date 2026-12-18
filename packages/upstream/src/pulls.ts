@@ -143,8 +143,12 @@ export function summarise(
 	{
 		counts,
 		items,
-		otherChecks
-	}: { counts?: CheckCounts; items?: PullCheck[]; otherChecks?: PullCheck[] } = {}
+		otherChecks,
+		commitChecks
+	}: { counts?: CheckCounts; items?: PullCheck[] } & Pick<
+		PullRequest,
+		'otherChecks' | 'commitChecks'
+	> = {}
 ): PullRequest {
 	const reviews = thread.reviewers.map((reviewer) => reviewer.state);
 	const decision = (thread.raw as { reviewDecision?: string } | null)?.reviewDecision;
@@ -190,6 +194,7 @@ export function summarise(
 		...(thread.state === 'merged' &&
 			thread.mergedAt && { mergedAt: new Date(thread.mergedAt).toISOString() }),
 		...(otherChecks?.length && { otherChecks }),
+		...(commitChecks?.length && { commitChecks }),
 		// "no checks" and "nothing known" both mean there is nothing to show
 		checks:
 			checks && (checks.total !== 0 || checks.state !== 'unknown')

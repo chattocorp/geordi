@@ -36,7 +36,9 @@ export function teamComparisons(
 		const thread =
 			fetch &&
 			(!known ||
-				(!known.checks?.items?.length && (checks || (!item.worktreeId && known.state === 'open'))))
+				(!known.checks?.items?.length &&
+					!known.commitChecks?.length &&
+					(checks || (!item.worktreeId && known.state === 'open'))))
 				? loadThread({ id: item.repoId ?? repoId, number, kind: 'pull' })
 				: undefined;
 		const result = thread?.current;

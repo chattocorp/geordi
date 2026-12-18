@@ -65,11 +65,39 @@ describe('pull request check membership', () => {
 			})
 		]);
 	});
-	it('shows only the summary if the detail requests disagree on membership', async () => {
-		const provider = github(vi.fn().mockResolvedValue(page(['pr', 'new'])));
-		expect(await groupPullChecks(provider, pull, [run('pr'), run('old', 'failure')])).toEqual({
-			items: []
-		});
+	it.each([
+		['different IDs', page(['pr', 'new'])],
+		['an incomplete page', page(['pr'])],
+		['duplicate IDs', page(['pr', 'pr'])],
+		['a missing commit', { repository: { object: null } }]
+	])('retains the commit list without claiming PR membership for %s', async (_, result) => {
+		const provider = github(vi.fn().mockResolvedValue(result));
+		const grouped = await groupPullChecks(provider, pull, [run('pr'), run('old', 'failure')]);
+		expect(grouped.items).toEqual([]);
+		expect(grouped.otherChecks).toBeUndefined();
+		expect(grouped.commitChecks).toMatchObject([
+			{ id: 'check_run/pr', state: 'success' },
+			{ id: 'check_run/old', state: 'failure' }
+		]);
+	});
+	it('keeps all results if GitHub fails partway through pagination', async () => {
+		const graphql = vi
+			.fn()
+			.mockResolvedValueOnce(page(['a'], 'next'))
+			.mockRejectedValueOnce(new Error('offline'));
+		const result = await groupPullChecks(github(graphql), pull, [run('a'), run('b')]);
+		expect(result.commitChecks).toHaveLength(2);
+	});
+	it('keeps statuses without node IDs, including when there was no PR summary', async () => {
+		const legacy = { ...run('legacy', 'failure', 'status'), raw: {} };
+		const provider = github(vi.fn().mockResolvedValue(page(['pr', 'legacy'])));
+		for (const request of [pull, { ...pull, checks: undefined }]) {
+			const result = await groupPullChecks(provider, request, [run('pr'), legacy]);
+			expect(result.commitChecks?.map((check) => check.id)).toEqual([
+				'check_run/pr',
+				'status/legacy'
+			]);
+		}
 	});
 	it('keeps a commit-only run separate when the PR has no checks', async () => {
 		const provider = github(

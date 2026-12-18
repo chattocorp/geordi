@@ -61,8 +61,12 @@
 	</header>
 	{@render actions?.()}
 	{#key pull.number}
-		{#if pull.checks}<PullChecks checks={pull.checks} />{/if}
-		{#if pull.otherChecks?.length}<PullChecks checks={pull.otherChecks} />{/if}
+		{#if pull.commitChecks?.length}
+			<PullChecks checks={pull.commitChecks} label="Commit checks" />
+		{:else}
+			{#if pull.checks}<PullChecks checks={pull.checks} />{/if}
+			{#if pull.otherChecks?.length}<PullChecks checks={pull.otherChecks} />{/if}
+		{/if}
 	{/key}
 	{#if pull.body?.trim()}
 		<div class="wrap-anywhere">

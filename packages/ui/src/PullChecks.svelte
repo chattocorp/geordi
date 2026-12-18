@@ -7,8 +7,10 @@
 
 	let {
 		checks,
+		label: listTitle = 'Other checks',
 		listOnly = false
 	}: {
+		label?: string;
 		listOnly?: boolean;
 		checks: NonNullable<PullRequest['checks']> | PullCheck[];
 	} = $props();
@@ -16,7 +18,7 @@
 		Array.isArray(checks)
 			? {
 					other: true,
-					title: 'Other checks',
+					title: listTitle,
 					items: checks,
 					summary: describeCounts(countChecks(checks))
 				}

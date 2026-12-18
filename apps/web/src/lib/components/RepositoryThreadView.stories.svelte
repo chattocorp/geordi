@@ -95,6 +95,32 @@
 	}}
 />
 <Story
+	name="Commit checks without PR membership"
+	args={{
+		thread: {
+			...pull,
+			pull: {
+				...pull.pull!,
+				checks: [],
+				summary: {
+					...pull.pull!.summary,
+					commitChecks: pull.pull!.summary.otherChecks,
+					otherChecks: undefined
+				}
+			}
+		},
+		forge: 'GitHub',
+		hrefOf,
+		milestoneHref,
+		now
+	}}
+	play={async ({ canvas }) => {
+		await expect(canvas.getByText('Commit checks')).toBeVisible();
+		await expect(canvas.queryByText('Other checks')).toBeNull();
+		await expect(canvas.getByRole('link', { name: 'Sign desktop app' })).toBeVisible();
+	}}
+/>
+<Story
 	name="A closed issue"
 	args={{
 		thread: {

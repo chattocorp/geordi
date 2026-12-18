@@ -269,6 +269,8 @@ export type PullRequest = {
 	baseSha?: string;
 	/** Runs on the same commit that the forge excludes from this pull request's status. */
 	otherChecks?: PullCheck[];
+	/** All available runs on the head commit when PR membership could not be determined. */
+	commitChecks?: PullCheck[];
 	/** The pull request's combined checks; `null` if there are none. */
 	checks: {
 		state: 'pending' | 'success' | 'failure' | 'unknown';

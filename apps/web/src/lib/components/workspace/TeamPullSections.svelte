@@ -34,8 +34,14 @@
 		revealAfterOpen = false;
 	}
 	const { pull, problem, loading } = $derived(comparisons.details(item, description || runs, runs));
+	const commitChecks = $derived(pull?.commitChecks);
 	const checks = $derived(
 		pull?.checks ?? (item.checks && { state: item.checks, total: null, failed: null, url: null })
+	);
+	const results = $derived(
+		commitChecks?.length
+			? describeCounts(countChecks(commitChecks))
+			: checks && describeChecks(checks)
 	);
 	function brief(text: string) {
 		// Keep the most urgent results legible in a narrow card.
@@ -103,22 +109,23 @@
 		{/if}
 	</div>
 </WorkSection>
-{#if checks}
-	{@const results = describeChecks(checks)}
-	<WorkSection title="Checks" bind:open={runs}>
+{#if results}
+	<WorkSection title={commitChecks?.length ? 'Commit checks' : 'Checks'} bind:open={runs}>
 		{#snippet icon()}
 			<Ring parts={results.parts} label={results.text} />
 		{/snippet}
 		{#snippet summary()}
 			<span class="ml-auto truncate" title={results.text}>{brief(results.text)}</span>
 		{/snippet}
-		{#if pull?.checks?.items?.length}
+		{#if commitChecks?.length}
+			<PullChecks checks={commitChecks} listOnly />
+		{:else if pull?.checks?.items?.length}
 			<PullChecks checks={pull.checks} listOnly />
 		{:else if loading}
 			<Loading label="Loading checks…" />
 		{:else}
 			<div class="scroller px-3 py-2 text-xs text-muted">
-				{#if checks.url}
+				{#if checks?.url}
 					<Button
 						variant="ghost"
 						size="sm"

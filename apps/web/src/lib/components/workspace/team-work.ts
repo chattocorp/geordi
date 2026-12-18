@@ -15,8 +15,16 @@ export type LoadThread = (args: { id: string; kind: 'pull'; number: string }) =>
 // the individual checks from the repository page for the same revision.
 export function pullOverview(known?: PullRequest, linked?: LinkedPull) {
 	const pull = known ?? linked?.summary;
-	if (!pull || !linked || pull.checks?.items?.length || pull.headSha !== linked.summary.headSha)
+	if (
+		!pull ||
+		!linked ||
+		pull.checks?.items?.length ||
+		pull.commitChecks?.length ||
+		pull.headSha !== linked.summary.headSha
+	)
 		return pull;
+	if (linked.summary.commitChecks?.length)
+		return { ...pull, otherChecks: undefined, commitChecks: linked.summary.commitChecks };
 	const otherChecks = linked.summary.otherChecks;
 	if (!linked.checks?.length) return otherChecks ? { ...pull, otherChecks } : pull;
 	const items = linked.checks.map((check, i) => ({
