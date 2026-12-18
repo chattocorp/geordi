@@ -29,6 +29,7 @@ export {
 	type PullFile
 } from './pulls.ts';
 export {
+	pullFileText,
 	pullStats,
 	repositoryThread,
 	warmThreads,

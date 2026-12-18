@@ -114,7 +114,7 @@
 	import PullRequestPane from '@geordi/ui/PullRequestPane.svelte';
 	import Changes from '@geordi/ui/Changes.svelte';
 	import ChangesScope from './ChangesScope.svelte';
-	import { getPullFiles } from '../../../routes/repos.remote';
+	import { getPullContext, getPullFiles } from '../../../routes/repos.remote';
 	import { pullRevision } from '#lib/review.ts';
 	import {
 		localComparison,
@@ -1441,6 +1441,7 @@
 		</FileView>
 	{:else if tab === COMBINED}
 		<ReviewDiff
+			loadContext={getPullContext}
 			comparison={displayed}
 			sections={config?.sections}
 			loadDiff={getDiff}
@@ -1569,6 +1570,7 @@
 		{/if}
 	{:else if tab === PULL_DIFF && pickedPull && pullDiffPath}
 		<ReviewDiff
+			loadContext={getPullContext}
 			comparison={displayed}
 			path={pullDiffPath}
 			loadDiff={getDiff}

@@ -26,8 +26,9 @@
 		/** Called while the file is shown, with what can be done with it from the tab bar. */
 		ontools?: OnTools;
 	};
-	let { workspaceId, path, version, ontools, loadDiff, discussion }: Props = $props();
+	let { workspaceId, path: filePath, version, ontools, loadDiff, discussion }: Props = $props();
 
+	const path = $derived(filePath);
 	const versions = $derived(loadDiff({ workspaceId, path }));
 
 	// Compared as a value: the data it is derived from is new with every update.

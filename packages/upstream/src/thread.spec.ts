@@ -1,9 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /** The module with a forge that answers with this thread, its comments and its reviews. */
-async function withForge(thread: object, comments: object[] = [], reviews: object[] = []) {
+async function withForge(
+	thread: object,
+	comments: object[] = [],
+	reviews: object[] = [],
+	getFile = vi.fn()
+) {
 	vi.resetModules();
 	const provider = {
+		contents: { getFile },
 		authKind: 'token',
 		forge: 'github',
 		can: () => true,
@@ -93,6 +99,30 @@ describe('repositoryThread', () => {
 				checks: [{ name: 'test', state: 'failure', url: 'https://ci.test/1' }]
 			}
 		});
+	});
+
+	it('uses the PR head for untracked files and never mixes patch and file versions', async () => {
+		const blob = 'f'.repeat(40);
+		const head = 'a'.repeat(40);
+		const text = { sha: blob, encoding: 'utf-8', content: 'OK', size: 2 };
+		const getFile = vi
+			.fn()
+			.mockResolvedValueOnce(text)
+			.mockResolvedValueOnce({ ...text, sha: 'b'.repeat(40) });
+		const { pullFileText } = await withForge(
+			{ ...pull, branches: { ...pull.branches, head: { ref: 'feature', sha: head } } },
+			[],
+			[],
+			getFile
+		);
+		const read = () =>
+			pullFileText('git@github.com:acme/widgets.git', '7', 'revision', 'src/app.ts', blob);
+		expect(await read()).toBe('OK');
+		expect(getFile).toHaveBeenCalledWith({ owner: 'acme', name: 'widgets' }, 'src/app.ts', {
+			ref: head,
+			as: 'text'
+		});
+		expect(await read()).toBeNull();
 	});
 
 	it('reads missing PR counts by revision and keeps unknown totals absent', async () => {
