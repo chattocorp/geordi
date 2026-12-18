@@ -1,17 +1,19 @@
 import { reviewRelease } from './release-review.ts';
 import { quietGit } from './git.ts';
-import { CI_REFRESH_MS, type CheckCounts, type Upstream } from '@geordi/protocol';
+import { CI_REFRESH_MS, countChecks, type Upstream } from '@geordi/protocol';
 import {
 	MergeMethodRequiredError,
-	type Check,
 	type ResolvedThreadRef,
 	type ForgeProvider,
 	type MergeMethod,
 	type Thread
 } from 'forges';
-import { findBranchPulls, graphqlOf, readPull, rollupCounts } from './pull-batch.ts';
+import { findBranchPulls, readPull, rollupCounts } from './pull-batch.ts';
 import {
 	forges,
+	graphqlOf,
+	groupPullChecks,
+	toPullCheck,
 	hostOf,
 	limits,
 	mergeUnknown,
@@ -58,14 +60,6 @@ const SEARCH_LIMIT = 100;
 
 const recentPulls = createRecentPulls();
 
-/** How many checks stand how. */
-export function count(states: Check['state'][]): CheckCounts {
-	const counts = { passed: 0, failed: 0, pending: 0, skipped: 0 };
-	const kinds = { success: 'passed', failure: 'failed', pending: 'pending' } as const;
-	for (const state of states) counts[kinds[state as keyof typeof kinds] ?? 'skipped']++;
-	return counts;
-}
-
 /** Background standings need only counts. An open workspace also requests individual checks. */
 async function checksFor(
 	provider: ForgeProvider,
@@ -77,7 +71,7 @@ async function checksFor(
 	const sha = pull.branches?.head.sha;
 	if (
 		(!includeChecks && (counts || pull.state !== 'open')) ||
-		!pull.checks ||
+		(!pull.checks && !(includeChecks && graphqlOf(provider))) ||
 		!sha ||
 		!provider.can('checks.list')
 	)
@@ -89,21 +83,12 @@ async function checksFor(
 			!page.warnings?.some((warning) => warning.code === 'checks_unreadable') &&
 			page.items.length
 		) {
+			if (!includeChecks) return { counts: countChecks(page.items) };
+			const { items, otherChecks } = await groupPullChecks(provider, pull, page.items);
 			return {
-				counts: count(page.items.map((check) => check.state)),
-				items: includeChecks
-					? page.items.map(
-							({ ref, name, state, stateRaw, conclusionRaw, startedAt, completedAt, url }) => ({
-								id: ref.type + '/' + ref.id,
-								name,
-								state,
-								status: (conclusionRaw || stateRaw).toLowerCase(),
-								startedAt: startedAt?.getTime(),
-								completedAt: completedAt?.getTime(),
-								url
-							})
-						)
-					: undefined
+				counts: counts ?? (items.length ? countChecks(items) : undefined),
+				items: items.map(toPullCheck),
+				otherChecks
 			};
 		}
 	} catch {
@@ -464,8 +449,9 @@ async function lookUpstream(
 			!pull &&
 			pushed &&
 			(await quietGit(repoPath, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD'));
-		const checks = pull && (await checksFor(provider, repo, pull, includeChecks));
-		const read = pull ? summarise(pull, checks?.counts, checks?.items) : null;
+		const read = pull
+			? summarise(pull, await checksFor(provider, repo, pull, includeChecks))
+			: null;
 		// Not knowing for a moment whether it can be merged does not make it mergeable.
 		const summary = !reread ? known : read && unknown ? withKnownMergeability(read, known) : read;
 		const refreshAfterMs = anonymous

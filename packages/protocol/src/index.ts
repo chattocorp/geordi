@@ -236,6 +236,17 @@ export type PullCheck = {
 	url?: string;
 };
 
+export function countChecks(items: Pick<PullCheck, 'state'>[]): CheckCounts {
+	const counts = { passed: 0, failed: 0, pending: 0, skipped: 0 };
+	for (const { state } of items) {
+		if (state === 'success') counts.passed++;
+		else if (state === 'failure') counts.failed++;
+		else if (state === 'pending') counts.pending++;
+		else counts.skipped++;
+	}
+	return counts;
+}
+
 /** A pull request (or merge request, or whatever the forge calls it) for a workspace's branch. */
 export type PullRequest = {
 	/** Published comparison, independent of the local worktree. Forges can omit individual counts. */
@@ -256,7 +267,9 @@ export type PullRequest = {
 	/** The upstream commits that identify the file comparison. */
 	headSha?: string;
 	baseSha?: string;
-	/** The checks on its latest commit, combined; `null` if there are none. */
+	/** Runs on the same commit that the forge excludes from this pull request's status. */
+	otherChecks?: PullCheck[];
+	/** The pull request's combined checks; `null` if there are none. */
 	checks: {
 		state: 'pending' | 'success' | 'failure' | 'unknown';
 		total: number | null;

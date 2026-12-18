@@ -2,6 +2,7 @@ import type { ForgeProvider, ResolvedThreadRef, Thread } from 'forges';
 import type { PullRequest } from '@geordi/protocol';
 import { createReadAhead } from './ahead.ts';
 import { forges } from './registry.ts';
+import { graphqlOf, groupPullChecks } from './checks.ts';
 import { summarise } from './pulls.ts';
 import type { RepositoryItem } from './items.ts';
 
@@ -25,6 +26,7 @@ export type ThreadReviewer = {
 
 /** One check on a pull request's latest commit. */
 export type ThreadCheck = {
+	status?: string;
 	name: string;
 	state: 'success' | 'failure' | 'pending' | 'neutral' | 'unknown';
 	url?: string;
@@ -87,14 +89,44 @@ async function fullPull(provider: ForgeProvider, ref: ResolvedThreadRef): Promis
 	return provider.threads.get(ref);
 }
 
-const sizes = createReadAhead<PullRequest['stats']>({ keep: 30_000 });
+const summaries = createReadAhead<Pick<PullRequest, 'stats' | 'headSha'>>({ keep: 30_000 });
 
-/** A linked PR or a branch listing may lack counts. Read just the thread, without comments or patches. */
-export function pullStats(remote: string, number: string, revision: string) {
-	return sizes(JSON.stringify([remote, number, revision]), async () => {
+/** Share the head revision and counts without loading comments, reviews or check runs. */
+function pullSummary(remote: string, number: string, revision: string) {
+	return summaries(JSON.stringify([remote, number, revision]), async () => {
 		const { thread } = await threadOf(remote, 'pull', number);
-		return summarise(thread).stats;
+		const { stats, headSha } = summarise(thread);
+		return { stats, headSha };
 	});
+}
+
+export async function pullStats(remote: string, number: string, revision: string) {
+	return (await pullSummary(remote, number, revision)).stats;
+}
+
+/** A linked PR may never have been checked out. Read from a commit, and
+ * reject a different blob if the pull moved since we read the file list. */
+export async function pullFileText(
+	remote: string,
+	number: string,
+	revision: string,
+	path: string,
+	blob: string
+) {
+	const found = (await forges()).parseUrl(remote);
+	if (!found?.provider.can('contents.getFile')) return null;
+	const { headSha } = await pullSummary(remote, number, revision);
+	if (!headSha) return null;
+	const file = await found.provider.contents.getFile(found.repo, path, {
+		ref: headSha,
+		as: 'text'
+	});
+	return file.sha === blob &&
+		file.encoding === 'utf-8' &&
+		(file.size ?? Buffer.byteLength(file.content)) <= 1_000_000 &&
+		!file.content.includes('\0')
+		? file.content
+		: null;
 }
 
 async function threadOf(remote: string, kind: 'pull' | 'issue', number: string) {
@@ -137,7 +169,14 @@ async function readThread(
 			? quietly(() => provider.threads.reviews(ref, { perPage: ENTRIES }).page())
 			: null,
 		kind === 'pull' && thread.state === 'open' && provider.can('threads.checks')
-			? quietly(() => provider.threads.checks(ref))
+			? quietly(async () => {
+					const sha = thread.branches?.head.sha;
+					const page =
+						sha && graphqlOf(provider) && provider.can('checks.list')
+							? await provider.checks.list(ref.repo, sha)
+							: await provider.threads.checks(ref);
+					return groupPullChecks(provider, thread, page.items);
+				})
 			: null,
 		kind === 'pull'
 			? provider.can('threads.closingIssues')
@@ -218,7 +257,9 @@ async function readThread(
 			pull: {
 				head: thread.branches?.head.ref ?? null,
 				base: thread.branches?.base.ref ?? null,
-				summary: summarise(thread),
+				summary: summarise(thread, {
+					otherChecks: checks?.otherChecks?.map((check) => ({ ...check, url: web(check.url) }))
+				}),
 				reviewers: thread.reviewers.flatMap((reviewer): ThreadReviewer[] =>
 					reviewer.actor.login
 						? [
@@ -233,6 +274,7 @@ async function readThread(
 				checks: (checks?.items ?? []).map((check) => ({
 					name: check.name,
 					state: check.state,
+					status: (check.conclusionRaw || check.stateRaw)?.toLowerCase(),
 					...(web(check.url) && { url: web(check.url) })
 				})),
 				...(thread.state === 'merged' && {

@@ -3,6 +3,7 @@
  * (ADR-006). The forge does the talking (ADR-018); until the move is complete, the daemon
  * uses this too, for what it still does upstream.
  */
+export { graphqlOf, groupPullChecks, toPullCheck } from './checks.ts';
 export { forges, limits } from './registry.ts';
 export { createRateLimits, pauseUntil } from './rate-limit.ts';
 export { hostOf, withoutCredentials } from './urls.ts';

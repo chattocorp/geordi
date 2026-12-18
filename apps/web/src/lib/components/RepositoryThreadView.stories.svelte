@@ -42,6 +42,15 @@
 				draft: false,
 				base: 'main',
 				checks: { state: 'failure', total: 3, failed: 1, url: null },
+				otherChecks: [
+					{
+						id: 'release',
+						name: 'Sign desktop app',
+						status: 'failure',
+						state: 'failure',
+						url: 'https://ci.example/release'
+					}
+				],
 				review: 'changes_requested',
 				stats: { additions: 48, deletions: 12, files: 3, commits: 2 }
 			},
@@ -75,6 +84,11 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText(/requested changes/)).toBeTruthy();
+		await expect(canvas.getByText('Other checks')).toBeVisible();
+		await expect(canvas.getByRole('link', { name: 'Sign desktop app' })).toHaveAttribute(
+			'href',
+			'https://ci.example/release'
+		);
 		await expect(canvas.getByRole('link', { name: 'On GitHub' }).getAttribute('href')).toBe(
 			pull.item.url
 		);

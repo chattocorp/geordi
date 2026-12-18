@@ -124,7 +124,14 @@ export type GitHubPull = {
 };
 
 /** Boils a pull request down to what the workspace shows. */
-export function summarise(thread: Thread, counts?: CheckCounts, items?: PullCheck[]): PullRequest {
+export function summarise(
+	thread: Thread,
+	{
+		counts,
+		items,
+		otherChecks
+	}: { counts?: CheckCounts; items?: PullCheck[]; otherChecks?: PullCheck[] } = {}
+): PullRequest {
 	const reviews = thread.reviewers.map((reviewer) => reviewer.state);
 	const decision = (thread.raw as { reviewDecision?: string } | null)?.reviewDecision;
 	if (decision === 'APPROVED') reviews.push('approved');
@@ -168,6 +175,7 @@ export function summarise(thread: Thread, counts?: CheckCounts, items?: PullChec
 			thread.branches?.head.sha && { mergedHead: thread.branches.head.sha }),
 		...(thread.state === 'merged' &&
 			thread.mergedAt && { mergedAt: new Date(thread.mergedAt).toISOString() }),
+		...(otherChecks?.length && { otherChecks }),
 		// "no checks" and "nothing known" both mean there is nothing to show
 		checks:
 			checks && (checks.total !== 0 || checks.state !== 'unknown')
