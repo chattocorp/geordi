@@ -661,11 +661,14 @@
 						{:else}
 							{@const lastText = block.parts.findLastIndex((part) => part.kind === 'text')}
 							{@const live = running && !block.changes && row.index === transcriptBlocks.length - 1}
+							<!-- a note said in passing (a branch renamed, a compaction) does not end the reply -->
+							{@const unfinished = running && !block.endedAt && row.index === latestReply}
 							{@const last = block.parts.at(-1)}
 							<!-- said where the reply ends: beside its last words, else on its own -->
-							{@const ending = live
-								? undefined
-								: { reply: block, latest: row.index === latestReply }}
+							{@const ending =
+								live || unfinished
+									? undefined
+									: { reply: block, latest: row.index === latestReply }}
 							<AgentMessage agent={block.provider ?? agent}>
 								{#each block.parts as part, j (j)}
 									{@render agentPart(
