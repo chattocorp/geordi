@@ -548,6 +548,23 @@
 	</div>
 </Story>
 
+<Story name="Note in a running turn" asChild>
+	<div class="flex h-80 max-w-3xl flex-col sheet overflow-hidden">
+		<MessageView
+			agent="claude"
+			running
+			blocks={[
+				{ kind: 'user', text: 'Open the pull request once the review is clean.' },
+				{
+					kind: 'agent',
+					parts: [{ kind: 'text', text: 'The review is clean. Pushing the branch now.' }]
+				},
+				{ kind: 'note', text: 'Branch changed from geordi/fd7f263f to geordi/bump-electron' }
+			]}
+		/>
+	</div>
+</Story>
+
 <Story name="Live plan" asChild>
 	<div class="flex h-80 max-w-3xl flex-col sheet overflow-hidden">
 		<MessageView
