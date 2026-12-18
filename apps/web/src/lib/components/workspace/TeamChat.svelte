@@ -127,6 +127,8 @@
 	function focusComposer() {
 		overlay = undefined;
 		showWork = false;
+		// A terminal can hide the composer while a diff stays open in another pane.
+		if (!composer) selectTab('chat');
 		void tick().then(() => composer?.focus());
 	}
 	const draft: TeamDraft = createTeamDraft(

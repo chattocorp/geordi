@@ -3,6 +3,7 @@
 	import { tick, type ComponentProps } from 'svelte';
 	import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test';
 	import TeamChat from './TeamChat.svelte';
+	import { terminalTab } from './terminal-tabs.ts';
 	import type { TeamExecution } from './TeamRun.svelte';
 	import TeamAvatar from './TeamAvatar.svelte';
 	import TeamMessages from './TeamMessages.svelte';
@@ -679,6 +680,29 @@ function saveRoom(input: RoomInput) {
 			};
 		}
 	};
+	async function startComment(
+		canvasElement: HTMLElement,
+		user: ReturnType<typeof userEvent.setup>,
+		line: number
+	) {
+		// A refresh can replace the diff between finding the line and hovering it.
+		const button = await waitFor(
+			async () => {
+				const root = canvasElement.querySelector('diffs-container')?.shadowRoot;
+				const target = root?.querySelector<HTMLElement>(
+					`[data-column-number="${line}"][data-line-type="change-addition"]`
+				);
+				if (!target) throw new Error(`Waiting for added line ${line}`);
+				await user.hover(target);
+				const add = root?.querySelector<HTMLButtonElement>('[data-utility-button]');
+				if (!target.isConnected || !add?.isConnected)
+					throw new Error(`Waiting for the comment button on line ${line}`);
+				return add;
+			},
+			{ timeout: 5000 }
+		);
+		await user.click(button);
+	}
 	const { Story } = defineMeta({
 		parameters: { layout: 'fullscreen' },
 		title: 'Workspace/Team chat',
@@ -1052,18 +1076,7 @@ function saveRoom(input: RoomInput) {
 				await expect(main.getAllByRole('tab')).toHaveLength(2);
 				if (!toggle) await expect(canvas.getByRole('tabpanel', { name: 'Work' })).toBeVisible();
 				if (waitingForContext) {
-					const line = await waitFor(
-						() => {
-							const target = root()?.querySelector<HTMLElement>(
-								'[data-column-number="14"][data-line-type="change-addition"]'
-							);
-							expect(target).toBeTruthy();
-							return target!;
-						},
-						{ timeout: 5000 }
-					);
-					await userEvent.hover(line);
-					await userEvent.click(root()!.querySelector<HTMLButtonElement>('[data-utility-button]')!);
+					await startComment(canvasElement, userEvent, 14);
 					const comment = await canvas.findByRole('textbox', { name: 'Comment' });
 					await userEvent.type(comment, 'Keep this check');
 					waitingForContext = false;
@@ -1181,6 +1194,41 @@ function saveRoom(input: RoomInput) {
 		await expect(main.getByRole('tabpanel', { name: 'permissions.ts' })).toBeVisible();
 		await userEvent.click(main.getByRole('button', { name: 'Close' }));
 		await waitFor(() => expect(main.getByRole('tabpanel', { name: 'Team Chat' })).toBeVisible());
+	}}
+/>
+
+<Story
+	name="Comment on a diff beside a terminal"
+	args={{ ...rooms, execution }}
+	beforeEach={() => {
+		localStorage.setItem(
+			'geordi:team-layout:Ada',
+			JSON.stringify({
+				main: splitOf(
+					'row',
+					0.5,
+					singleGroup([terminalTab('Grace', 'run-web'), 'chat']),
+					singleGroup(['diff'])
+				),
+				review: { worktree: 'Grace', branch: 'feat/room-permissions' },
+				diff: { path: 'src/permissions.ts' }
+			})
+		);
+	}}
+	play={async ({ canvas, canvasElement }) => {
+		const user = userEvent.setup();
+		const main = within(canvas.getByRole('region', { name: 'Team chat' }));
+		const terminal = await main.findByRole('tab', { name: /Web server/, selected: true });
+		await expect(main.queryByRole('combobox', { name: 'Message' })).toBeNull();
+		await startComment(canvasElement, user, 3);
+		await user.type(await main.findByRole('textbox', { name: 'Comment' }), 'Which admins?');
+		await user.click(main.getByRole('button', { name: 'Add comment' }));
+		await waitFor(() => expect(main.getByRole('combobox', { name: 'Message' })).toHaveFocus());
+		await expect(
+			main.getByRole('button', { name: /Show comment on src\/permissions.ts, line 3/ })
+		).toBeVisible();
+		await expect(main.getByRole('tabpanel', { name: 'permissions.ts' })).toBeVisible();
+		await expect(terminal).toHaveAttribute('aria-selected', 'false');
 	}}
 />
 
@@ -3404,25 +3452,6 @@ function saveRoom(input: RoomInput) {
 			expect(canvas.getByRole('tab', { name: /Combined diff/, selected: true })).toBeVisible()
 		);
 		const shadow = () => canvasElement.querySelector('diffs-container')?.shadowRoot;
-		const startComment = async (line: number) => {
-			// A refresh can replace the diff between finding the line and hovering it.
-			const button = await waitFor(
-				async () => {
-					const root = shadow();
-					const target = root?.querySelector<HTMLElement>(
-						`[data-column-number="${line}"][data-line-type="change-addition"]`
-					);
-					if (!target) throw new Error(`Waiting for added line ${line}`);
-					await user.hover(target);
-					const add = root?.querySelector<HTMLButtonElement>('[data-utility-button]');
-					if (!target.isConnected || !add?.isConnected)
-						throw new Error(`Waiting for the comment button on line ${line}`);
-					return add;
-				},
-				{ timeout: 5000 }
-			);
-			await user.click(button);
-		};
 		await waitFor(
 			() => expect(shadow()?.querySelector('code')?.textContent).toContain('user.isAdmin'),
 			{ timeout: 5000 }
@@ -3444,7 +3473,7 @@ function saveRoom(input: RoomInput) {
 				expect.objectContaining({ reference: expect.objectContaining({ worktree: 'Grace' }) })
 			);
 			await expect(recipient('Grace')).toBeVisible();
-			await startComment(3);
+			await startComment(canvasElement, user, 3);
 			await expect(canvas.queryByRole('group', { name: 'Team members' })).toBeNull();
 			await expect(
 				canvas.getByRole('combobox', { name: 'Message' }).closest('form')
@@ -3605,7 +3634,7 @@ function saveRoom(input: RoomInput) {
 				['Grace'],
 				expect.objectContaining({ reference: expect.objectContaining({ pull: '4050' }) })
 			);
-			await startComment(14);
+			await startComment(canvasElement, user, 14);
 			await user.type(await canvas.findByRole('textbox', { name: 'Comment' }), 'Why here?');
 			await user.keyboard('{Meta>}{Enter}{/Meta}');
 			const pill = () =>
@@ -3619,7 +3648,7 @@ function saveRoom(input: RoomInput) {
 			).toBeVisible();
 			await expect(pill()).toHaveTextContent('rooms.ts:14');
 			await expect(firstRecipient).toHaveTextContent('@Linus');
-			await startComment(13);
+			await startComment(canvasElement, user, 13);
 			await user.type(await canvas.findByRole('textbox', { name: 'Comment' }), 'Check whitespace.');
 			await user.click(canvas.getByRole('button', { name: 'Add comment' }));
 			await expect(firstRecipient).toHaveTextContent('@Linus');
