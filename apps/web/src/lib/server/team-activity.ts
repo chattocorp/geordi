@@ -1,3 +1,4 @@
+import { isBrowserCompletion } from '#lib/agent-directives.ts';
 import { iconOf, relativeTo, sortOf } from '@geordi/ui/tools';
 import type { TranscriptItem } from './workspace-projection.ts';
 
@@ -52,7 +53,8 @@ export function teamActivity(transcript: TranscriptItem[], cwd?: string) {
 	for (let i = transcript.length - 1; i >= 0; i--) {
 		const item = transcript[i];
 		if (item.kind === 'turn' || item.kind === 'user') break;
-		if (item.kind === 'text' && !note) note = excerpt(item.text, 200);
+		if (item.kind === 'text' && !note && !isBrowserCompletion(item.text))
+			note = excerpt(item.text, 200);
 		if (item.kind === 'plan' && !note && item.plan.type === 'items') {
 			const step = item.plan.entries.find((entry) => entry.status === 'in_progress');
 			if (step) note = excerpt(step.content, 200);

@@ -1,4 +1,4 @@
-import type { PullRequest } from '@geordi/protocol';
+import { countChecks, type PullRequest } from '@geordi/protocol';
 import type { ThreadCheck } from '@geordi/upstream';
 import type { TeamReference } from '#lib/server/workspace-projection.ts';
 import type { WorkspaceLive } from '#lib/server/views.ts';
@@ -17,26 +17,29 @@ export function pullOverview(known?: PullRequest, linked?: LinkedPull) {
 	const pull = known ?? linked?.summary;
 	if (
 		!pull ||
-		!linked?.checks?.length ||
+		!linked ||
 		pull.checks?.items?.length ||
+		pull.commitChecks?.length ||
 		pull.headSha !== linked.summary.headSha
 	)
 		return pull;
-	const items = linked.checks.map((check, i) => ({ ...check, id: String(i), status: check.state }));
-	const counts = { passed: 0, failed: 0, pending: 0, skipped: 0 };
-	for (const { state } of items) {
-		if (state === 'success') counts.passed++;
-		else if (state === 'failure') counts.failed++;
-		else if (state === 'pending') counts.pending++;
-		else counts.skipped++;
-	}
+	if (linked.summary.commitChecks?.length)
+		return { ...pull, otherChecks: undefined, commitChecks: linked.summary.commitChecks };
+	const otherChecks = linked.summary.otherChecks;
+	if (!linked.checks?.length) return otherChecks ? { ...pull, otherChecks } : pull;
+	const items = linked.checks.map((check, i) => ({
+		...check,
+		id: String(i),
+		status: check.status ?? check.state
+	}));
+	const counts = countChecks(items);
 	const checks = pull.checks ?? {
 		state: linked.summary.checks?.state ?? 'unknown',
 		total: items.length,
 		failed: counts.failed,
 		url: null
 	};
-	return { ...pull, checks: { ...checks, items, counts: checks.counts ?? counts } };
+	return { ...pull, otherChecks, checks: { ...checks, items, counts: checks.counts ?? counts } };
 }
 
 export type Member = Chat['members'][number];
@@ -45,6 +48,7 @@ export const sessionsOf = (member: Member): Member[] => member.sessions ?? [memb
 export type Pull = Chat['pulls'][number];
 export type Tree = Chat['work'][number];
 export type TeamItem = Pull | Tree;
+export type ExtraTree = NonNullable<Chat['extraWorktrees']>[number];
 export type Selection = { item?: TeamItem; scope?: DiffScope };
 
 export function activityQuery(member: Member) {
@@ -69,19 +73,62 @@ export function isWorking(member: Member) {
 	return isBusy(member) && !member.asking;
 }
 
+export function pullLabel(number: string, repoId?: string) {
+	return (repoId ?? '') + '#' + number;
+}
+
+// A teammate has one name, but can have a different session in each checkout.
+export function teamRoster({ members: team, work, pulls }: Chat) {
+	const members = new Map(team.map((m) => [m.id, m]));
+	const all = team.flatMap(sessionsOf);
+	const sessions = new Map(all.map((s) => [sessionId(s), s]));
+	function sessionLabel(s: Member, compact = false) {
+		const tree = work.find((tree) => tree.id === s.worktreeId);
+		const pull =
+			tree?.pull ?? pulls.find((p) => p.worktreeId === s.worktreeId && p.state === 'open')?.number;
+		if (compact && pull) return '#' + pull;
+		return (
+			(pull ? '#' + pull + ' · ' : '') +
+			(s.branch ?? tree?.branch ?? s.worktreeId.slice(0, 8)) +
+			(s.archived ? ' (archived)' : '')
+		);
+	}
+	return {
+		members,
+		sessions,
+		sessionLabel,
+		nameOf: (id: string) => members.get(id)?.name ?? 'Former member',
+		live: all.some(isBusy),
+		// A handoff keeps the sender's repository even in another repo's thread.
+		// An explicit comparison takes priority. The empty prefix is the lead.
+		postRepo(post: Chat['posts'][number]) {
+			if (post.reference && 'pull' in post.reference) return post.reference.repoId ?? '';
+			if (!post.author) return '';
+			if (!post.senderSession) return members.get(post.author)?.repoId ?? '';
+			const sender = sessions.get(post.senderSession);
+			return sender?.id === post.author ? (sender.repoId ?? '') : '';
+		}
+	};
+}
+export type TeamRoster = ReturnType<typeof teamRoster>;
+
 export function keyOf(item: TeamItem) {
-	return 'number' in item ? '#' + item.number : item.id;
+	return 'number' in item ? pullLabel(item.number, item.repoId) : item.id;
 }
 
 export function referenceFor(item: TeamItem, scope?: DiffScope): TeamReference {
 	return 'number' in item
-		? { pull: item.number, ...(item.worktreeId && { worktreeId: item.worktreeId }) }
+		? {
+				pull: item.number,
+				...(item.repoId && { repoId: item.repoId }),
+				...(item.worktreeId && { worktreeId: item.worktreeId })
+			}
 		: { worktree: item.id, branch: item.branch, scope };
 }
 
 export function matches(item: TeamItem, ref: TeamReference) {
 	return 'number' in item
-		? 'pull' in ref && item.number === ref.pull
+		? 'pull' in ref && item.number === ref.pull && item.repoId === ref.repoId
 		: 'worktree' in ref && item.id === ref.worktree && item.branch === ref.branch;
 }
 
@@ -90,6 +137,7 @@ export function matches(item: TeamItem, ref: TeamReference) {
 function checkout(owner: Member, title: string): Tree {
 	return {
 		id: owner.worktreeId,
+		...(owner.repoId && { repoId: owner.repoId }),
 		recipientId: owner.id,
 		name: owner.name,
 		title,
@@ -135,11 +183,16 @@ export function ownerOf(chat: Chat, item: TeamItem) {
 // A member has a distinct conversation in each checkout. Never use the
 // member's current (possibly unrelated) session to show activity on a PR.
 function group(chat: Chat, item: TeamItem, byTree: Map<string, Member[]>) {
-	const trees = 'id' in item ? [item] : chat.work.filter((tree) => tree.pull === item.number);
+	const trees =
+		'id' in item
+			? [item]
+			: chat.work.filter((tree) => tree.pull === item.number && tree.repoId === item.repoId);
 	const owner = ownerOf(chat, item);
 	const ids = trees.map((tree) => tree.id);
-	// The forge can identify the pull before Git sends the first comparison.
-	if (!ids.length && 'number' in item && item.worktreeId) ids.push(item.worktreeId);
+	// A clean checkout can still be on a merged PR's branch. Once it has
+	// local work of its own, only that comparison shows the agent's activity.
+	if ('number' in item && item.worktreeId && !chat.work.some((tree) => tree.id === item.worktreeId))
+		ids.push(item.worktreeId);
 	const agents = ids.flatMap((id) => byTree.get(id) ?? []);
 	if (owner) {
 		const index = agents.findIndex((s) => s.id === owner.id);
@@ -155,18 +208,23 @@ function group(chat: Chat, item: TeamItem, byTree: Map<string, Member[]>) {
 		}
 	}
 	const linked =
-		'number' in item ? chat.extraWorktrees?.filter((tree) => tree.pull === item.number) : undefined;
-	return { item, trees, agents, key: keyOf(item), linked };
+		'number' in item
+			? chat.extraWorktrees?.filter(
+					(tree) => tree.pull === item.number && tree.repoId === item.repoId
+				)
+			: undefined;
+	// A past author on a PR without a checkout may be busy elsewhere.
+	const active = ids.length ? agents.filter(isBusy) : [];
+	return { item, trees, agents, active, key: keyOf(item), linked, worktreeIds: ids };
 }
 export type WorkGroup = ReturnType<typeof group>;
 
-/** One grouping for Work, History and the comparison picker. */
-export function groupWork(chat: Chat, selected?: Pull) {
-	// A restored draft can refer to a PR no longer listed by the current checkouts.
-	const pulls =
-		selected && !chat.pulls.some((p) => p.number === selected.number)
-			? [...chat.pulls, selected]
-			: chat.pulls;
+/** One grouping for Work and the comparison picker. */
+export function groupWork(chat: Chat, selected?: TeamItem) {
+	// A saved PR can outlive its checkout. Only a current branch match owns activity.
+	const pull = selected && 'number' in selected ? selected : undefined;
+	const current = pull && chat.pulls.find((p) => keyOf(p) === keyOf(pull));
+	const pulls = pull && !current ? [...chat.pulls, { ...pull, worktreeId: undefined }] : chat.pulls;
 	const byTree = Map.groupBy(
 		chat.members
 			.flatMap(sessionsOf)
@@ -182,10 +240,7 @@ export function groupWork(chat: Chat, selected?: Pull) {
 		'number' in item && (item.state === 'merged' || item.state === 'closed');
 	// Reading and planning need no Git snapshot. Keep these out of the
 	// comparison picker and replace them as soon as the checkout has a diff.
-	const covered = new Set(chat.work.map((tree) => tree.id));
-	for (const pull of pulls) {
-		if (pull.worktreeId && pull.state === 'open') covered.add(pull.worktreeId);
-	}
+	const covered = new Set(entries.flatMap((entry) => entry.worktreeIds));
 	// A new worktree can have an assignment before the agent sets a title.
 	const assignments = new Map<string, string>();
 	for (const post of chat.posts) {
@@ -199,28 +254,43 @@ export function groupWork(chat: Chat, selected?: Pull) {
 		if (covered.has(key)) continue;
 		const agents = sessions.filter((s) => isBusy(s) || s.lastTurn !== null);
 		if (!agents.length) continue;
-		const busy = agents.some(isBusy);
-		if (!busy && pulls.some((p) => p.worktreeId === key)) continue;
 		const owner = sessions.find((s) => sessionId(s) === key) ?? agents[0];
 		const title = (owner.sessionId && assignments.get(key)) || owner.title;
 		activity.push({
 			key,
 			item: checkout(owner, title),
 			agents,
-			busy,
+			active: agents.filter(isBusy),
 			trees: [],
+			worktreeIds: [key],
 			linked: undefined
 		});
 	}
+	const cards = [
+		...activity.filter((a) => a.active.length),
+		...entries.filter((entry) => !past(entry)),
+		...(chat.extraWorktrees ?? [])
+			.filter((tree) => !tree.pull)
+			.map((tree) => ({
+				key: JSON.stringify([tree.repoId, tree.path]),
+				checkout: tree
+			})),
+		...activity.filter((a) => !a.active.length),
+		...entries.filter(past)
+	];
+	// Follow the selected checkout across pushes, branch changes and new PRs.
+	const selection =
+		selected && 'id' in selected
+			? (chat.work.find((tree) => tree.id === selected.id) ??
+				activity.find((entry) => entry.key === selected.id)?.item ??
+				selected)
+			: (current ?? pull);
 	return {
 		entries,
-		unmanaged: chat.extraWorktrees?.filter((tree) => !tree.pull) ?? [],
-		active: entries.filter((entry) => !past(entry)),
-		history: entries.filter(past),
-		ongoing: activity.filter((a) => a.busy),
-		finished: activity.filter((a) => !a.busy),
+		cards,
+		selected: selection,
 		forItem(item: TeamItem) {
-			const key = 'id' in item && item.pull ? '#' + item.pull : keyOf(item);
+			const key = 'id' in item && item.pull ? pullLabel(item.pull, item.repoId) : keyOf(item);
 			// A saved comment can still refer to a checkout after its last push.
 			return entries.find((entry) => entry.key === key) ?? group(chat, item, byTree);
 		}

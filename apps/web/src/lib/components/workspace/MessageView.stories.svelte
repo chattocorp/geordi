@@ -3,11 +3,19 @@
 	import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 	import { subagentBlocks, toBlocks, type Block } from '#lib/transcript.ts';
 	import MessageView from './MessageView.svelte';
+	import { initConversationActivity } from './window-tools.svelte.ts';
 	import Button from '@geordi/ui/Button.svelte';
 	import Composer from '@geordi/ui/Composer.svelte';
 	import ReplyComposer from '@geordi/ui/ReplyComposer.svelte';
 
 	const { Story } = defineMeta({ title: 'Geordi/Message view', component: MessageView });
+	function showActivity() {
+		const key = 'geordi:conversation-activity';
+		const previous = localStorage.getItem(key);
+		localStorage.setItem(key, 'true');
+		return () =>
+			previous === null ? localStorage.removeItem(key) : localStorage.setItem(key, previous);
+	}
 	const openReviewer = fn();
 	const openParent = fn();
 	const openTurn = fn();
@@ -41,6 +49,7 @@
 </script>
 
 <script lang="ts">
+	initConversationActivity();
 	let working = $state(true);
 	let steered = $state(false);
 	let planFinished = $state(false);
@@ -389,6 +398,7 @@
 <Story
 	name="Copy messages"
 	asChild
+	beforeEach={showActivity}
 	play={async ({ canvas }) => {
 		await expect(
 			await canvas.findByRole('link', { name: 'https://example.com/review' })
@@ -456,6 +466,7 @@
 <Story
 	name="Inspect a finished turn"
 	asChild
+	beforeEach={showActivity}
 	play={async ({ canvas }) => {
 		const progress = 'I’ll check the changes.';
 		await waitFor(() => expect(canvas.getByText(progress)).toBeVisible());
@@ -636,8 +647,8 @@
 		await expect(
 			Math.abs(dots.top + dots.height / 2 - (label.top + label.height / 2))
 		).toBeLessThan(1);
-		const open = canvas.getByRole('button', { name: 'Open in tab' });
-		await expect(open).toHaveAttribute('title', 'Open in tab');
+		const open = canvas.getByRole('button', { name: 'Open subagent conversation' });
+		await expect(open).toHaveAttribute('title', 'Open subagent conversation');
 		await expect(open).toHaveTextContent(/^$/);
 		await waitFor(() => userEvent.click(open));
 		await expect(openReviewer).toHaveBeenCalledWith('ui');
@@ -1073,6 +1084,57 @@
 			agent="codex"
 			onremove={() => {}}
 			onanswer={() => {}}
+		/>
+	</div>
+</Story>
+
+<Story
+	name="Live reply cursor"
+	asChild
+	play={async ({ canvas }) => {
+		const cursor = await canvas.findByRole('img', { name: 'Agent working' });
+		const text = canvas.getByText(/The documentation agent/);
+		await document.fonts.ready;
+		// Probe the first line. An element after the last word would add a wrap opportunity.
+		const cap = document.createElement('span');
+		cap.style.cssText = 'display: inline-block; height: 1cap';
+		text.prepend(cap);
+		const center = (node: Element) => {
+			const rect = node.getBoundingClientRect();
+			return rect.top + rect.height / 2;
+		};
+		const offset = () => {
+			const lines = Array.from(text.getClientRects());
+			return Math.abs(center(cursor) - center(cap) - (lines.at(-1)!.top - lines[0].top));
+		};
+		const part = cursor.parentElement!.parentElement!;
+		try {
+			await expect(offset()).toBeLessThan(1);
+			// Leave room for the text alone. The cursor should wrap with the last word.
+			part.style.width = Math.ceil(text.getBoundingClientRect().width) + 'px';
+			await expect(text.getClientRects().length).toBeGreaterThan(1);
+			await expect(offset()).toBeLessThan(1);
+		} finally {
+			part.style.removeProperty('width');
+			cap.remove();
+		}
+	}}
+>
+	<div class="flex h-40 max-w-5xl flex-col sheet overflow-hidden">
+		<MessageView
+			agent="claude"
+			running
+			blocks={[
+				{
+					kind: 'agent',
+					parts: [
+						{
+							kind: 'text',
+							text: 'The documentation agent is updating the README. I’m waiting for it to finish.'
+						}
+					]
+				}
+			]}
 		/>
 	</div>
 </Story>

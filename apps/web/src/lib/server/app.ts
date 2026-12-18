@@ -8,6 +8,7 @@ import {
 	NO_WORKTREE,
 	REMOVE_TIMEOUT_MS,
 	UPSTREAM_TICK_MS,
+	type PullCheck,
 	type RepoIcon,
 	type WorktreeRef
 } from '@geordi/protocol';
@@ -81,6 +82,8 @@ const changesOf = (ref: WorktreeRef) =>
 			return changes;
 		});
 
+const webCheck = (item: PullCheck) => ({ ...item, url: webUrl(item.url) ?? undefined });
+
 function upstreamOf(ref: WorktreeRef, fresh = false) {
 	return hub()
 		.request({
@@ -99,13 +102,12 @@ function upstreamOf(ref: WorktreeRef, fresh = false) {
 				pull: pull && {
 					...pull,
 					url: webUrl(pull.url),
+					otherChecks: pull.otherChecks?.map(webCheck),
+					commitChecks: pull.commitChecks?.map(webCheck),
 					checks: pull.checks && {
 						...pull.checks,
 						url: webUrl(pull.checks.url),
-						items: pull.checks.items?.map((item) => ({
-							...item,
-							url: webUrl(item.url) ?? undefined
-						}))
+						items: pull.checks.items?.map(webCheck)
 					}
 				}
 			};

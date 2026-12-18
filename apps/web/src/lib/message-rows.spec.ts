@@ -29,3 +29,16 @@ it('groups by child ID and adjacency, keeping queued messages individually addre
 		messages: [{ text: 'last' }, { report: 'finished', queued: { index: 0 } }]
 	});
 });
+
+it('keeps queue indices when the conversation already shows a posted request', () => {
+	const rows = messageRows(
+		[],
+		{},
+		['Posted', 'Private follow-up'],
+		[null, null],
+		[[], []],
+		[],
+		new Set([0])
+	);
+	expect(rows).toEqual([{ kind: 'queue', index: 1, text: 'Private follow-up', images: [] }]);
+});

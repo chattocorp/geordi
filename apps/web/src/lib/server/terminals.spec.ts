@@ -85,6 +85,8 @@ describe('terminals', () => {
 		daemon.scrollback = { data: '', end: 0 };
 		const { seen } = watch();
 		await settled();
+		expect(seen).toEqual([['', true]]);
+		seen.length = 0;
 		terminals.output('w:other', 'elsewhere', 0);
 		expect(seen).toEqual([]);
 	});
@@ -137,7 +139,13 @@ describe('terminals', () => {
 	it('picks running terminals up again after a restart', async () => {
 		const { terminals, daemon, sent, watch } = setup();
 		// a fresh forge: it has never heard of this terminal, but the daemon is running it
+		expect(terminals.reconciled).toBe(false);
+		const snapshots: string[][] = [];
+		terminals.subscribe(() => {
+			if (terminals.reconciled) snapshots.push(terminals.running('w'));
+		});
 		terminals.reconcile(['w:t', 'w:run-workflow.0.0'], { 'w:run-workflow.0.0': 0 });
+		expect(snapshots).toEqual([['t']]);
 		expect(terminals.running('w')).toEqual(['t']);
 		expect(terminals.finished('w')).toEqual({});
 		daemon.scrollback = { data: 'before the restart', end: 18 };
@@ -156,6 +164,7 @@ describe('terminals', () => {
 		await settled();
 
 		terminals.reconcile([]);
+		expect(terminals.reconciled).toBe(true);
 		expect(text()).toContain('The shell exited');
 		terminals.input(at, 'x');
 		expect(types()).toEqual(['terminal.open', 'terminal.open']);

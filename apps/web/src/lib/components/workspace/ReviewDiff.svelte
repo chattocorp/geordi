@@ -8,7 +8,7 @@
 	import { loadingFile, type Comparison } from './comparison.ts';
 	import type { OnTools } from './window-tools.svelte.ts';
 	import DiffComments, { type CommentDraft } from './DiffComments.svelte';
-	import PullDiffFile from './PullDiffFile.svelte';
+	import PullDiffFile, { type LoadContext } from './PullDiffFile.svelte';
 	import CombinedDiffFile from './CombinedDiffFile.svelte';
 	import DiffWindow, { type LoadDiff } from './DiffWindow.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
@@ -19,6 +19,7 @@
 		path,
 		scrolls,
 		loadDiff,
+		loadContext,
 		ontools,
 		discussion
 	}: {
@@ -27,6 +28,7 @@
 		path?: string;
 		scrolls?: Map<string, number>;
 		loadDiff: LoadDiff;
+		loadContext?: LoadContext;
 		ontools?: OnTools;
 		discussion?: CommentDraft;
 	} = $props();
@@ -60,6 +62,7 @@
 {#snippet content(file: PullFile)}
 	{#if number}
 		<PullDiffFile
+			{loadContext}
 			{workspaceId}
 			pull={number}
 			pullBranch={comparison.branch}

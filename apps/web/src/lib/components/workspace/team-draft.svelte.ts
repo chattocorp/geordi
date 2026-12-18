@@ -7,6 +7,8 @@ import type { CommentDraft } from './DiffComments.svelte';
 import { recipientIds, teamPosts, type Feedback } from './team-feedback.ts';
 import {
 	matches,
+	keyOf,
+	pullLabel,
 	referenceFor,
 	ownerOf,
 	scopeTitle,
@@ -29,7 +31,6 @@ type Draft = {
 	comments: Feedback[];
 	context?: Context;
 	opened?: TeamItem;
-	scope?: Selection['scope'];
 	attach?: boolean;
 };
 
@@ -67,7 +68,7 @@ function restore(key: string, chat: Chat, id: string): Draft {
 
 export function referenceLabel({ item, scope }: Selection) {
 	if (!item) return '';
-	if ('number' in item) return 'PR #' + item.number;
+	if ('number' in item) return 'PR ' + pullLabel(item.number, item.repoId);
 	const marks = fence(item.branch, 1);
 	return (
 		(scopeTitle(scope) ?? 'Local changes') +
@@ -77,7 +78,7 @@ export function referenceLabel({ item, scope }: Selection) {
 		marks +
 		item.branch +
 		marks +
-		(item.pull ? ' (PR #' + item.pull + ')' : '')
+		(item.pull ? ' (PR ' + pullLabel(item.pull, item.repoId) + ')' : '')
 	);
 }
 
@@ -141,11 +142,11 @@ export function createTeamDraft(
 	const recipients = $derived(targets.length ? targets : [id]);
 	$effect(() => {
 		try {
-			const { item: opened, scope } = current();
+			const { item: opened } = current();
 			if (!empty || mentions.length)
 				sessionStorage.setItem(
 					key,
-					JSON.stringify({ ...data, opened, scope, context: pinned } satisfies Draft)
+					JSON.stringify({ ...data, opened, context: pinned } satisfies Draft)
 				);
 			else sessionStorage.removeItem(key);
 		} catch {
@@ -165,7 +166,7 @@ export function createTeamDraft(
 			if (comment.earlier) continue;
 			const source = comment.item;
 			if ('number' in source) {
-				const pull = chat().pulls.find((p) => p.number === source.number);
+				const pull = chat().pulls.find((p) => keyOf(p) === keyOf(source));
 				if (pull?.revision && source.revision && source.revision !== pull.revision)
 					comment.earlier = true;
 			} else if (sameComparison(comment) && local?.files) {
@@ -258,7 +259,7 @@ export function createTeamDraft(
 
 	return {
 		data,
-		initial: { item: saved.opened, scope: saved.scope },
+		initialItem: saved.opened,
 		submit,
 		sameComparison,
 		get pending() {

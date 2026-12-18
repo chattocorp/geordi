@@ -28,7 +28,12 @@ vi.mock('./app.ts', () => ({
 		}
 	}),
 	watchers: () => ({ watch: () => () => {}, state: () => null }),
-	terminals: () => ({ subscribe: () => () => {}, running: () => [], finished: () => ({}) })
+	terminals: () => ({
+		reconciled: true,
+		subscribe: () => () => {},
+		running: () => [],
+		finished: () => ({})
+	})
 }));
 let standing: WorktreeStanding | null = null;
 const sessionListeners = new Set<(id: string) => void>();
@@ -136,6 +141,57 @@ describe('live', () => {
 		expect(got.at(-1)).toEqual({ id: 7, value: { key: 'a', count: 2 } });
 	});
 
+	it('groups work in another repository under the same team from the first live message', () => {
+		const store = new EventStore<GeordiEvent>(':memory:');
+		const domain = createWorkspaces(store, createRepos(store), () => true);
+		vi.mocked(app.workspaces).mockReturnValue(domain);
+		store.append({
+			type: 'workspace.created',
+			stream: 'workspace:lead',
+			data: {
+				id: 'lead',
+				repoId: 'server',
+				title: 'Release',
+				agent: 'claude',
+				team: { root: 'lead', name: 'Ada' }
+			}
+		});
+		const view = workspace('lead');
+		const nav = views.navigation();
+		expect(view.read().chat!.members).toHaveLength(1);
+		store.append(
+			{
+				type: 'workspace.created',
+				stream: 'workspace:child',
+				data: {
+					id: 'child',
+					repoId: 'client',
+					title: 'Update client',
+					agent: 'codex',
+					parentId: 'lead'
+				}
+			},
+			{ actor: 'lead' }
+		);
+		const [event] = store.append(
+			{
+				type: 'workspace.message',
+				stream: 'workspace:child',
+				data: { id: 'child', text: 'Update client' }
+			},
+			{ actor: 'lead' }
+		);
+		expect(view.affects(event)).toBe(true);
+		expect(nav.read().workspaces).toMatchObject([{ id: 'lead', working: true }]);
+		const chat = view.read().chat!;
+		expect(chat.members).toMatchObject([
+			{ id: 'lead' },
+			{ id: 'child', repoId: 'client', status: 'running' }
+		]);
+		expect(chat.threads).toMatchObject([{ session: 'child', input: event.seq }]);
+		store.close();
+	});
+
 	it('keeps the team active between turns while a reviewer has a background task', () => {
 		const store = new EventStore<GeordiEvent>(':memory:');
 		const domain = createWorkspaces(store, createRepos(store), () => true);
@@ -171,7 +227,7 @@ describe('live', () => {
 				domain.record(session, { kind: 'turn.completed' });
 				expect(row()).toMatchObject({ working: true, outcome: null, actions: [] });
 				const active = reviewer();
-				expect(active).toMatchObject({ status: 'idle', backgroundCount: 1, silent: false });
+				expect(active).toMatchObject({ status: 'idle', backgroundCount: 1 });
 				expect(active.sessionId ?? active.id).toBe(session);
 				expect(JSON.stringify(active)).not.toContain('private command');
 
@@ -191,6 +247,42 @@ describe('live', () => {
 			background.clear();
 			store.close();
 		}
+	});
+
+	it('reports task and terminal state only for the checkout owner, without agent output', () => {
+		const store = new EventStore<GeordiEvent>(':memory:');
+		const domain = createWorkspaces(store, createRepos(store), () => true);
+		vi.mocked(app.workspaces).mockReturnValue(domain);
+		for (const id of ['owner', 'aide'])
+			store.append({
+				type: 'workspace.created',
+				stream: `workspace:${id}`,
+				data: {
+					id,
+					repoId: 'r',
+					title: id,
+					agent: 'codex',
+					...(id === 'aide' && { worktreeId: 'owner' })
+				}
+			});
+		const view = views.worktreeRun('owner');
+		expect(view.read().available).toBe(false);
+		domain.record('owner', { kind: 'worktree', path: '/wt', branch: 'rooms' });
+		domain.record('owner', { kind: 'turn.started' });
+		domain.record('owner', { kind: 'text', text: 'Progress' });
+		expect(view.read()).toEqual({
+			available: true,
+			branch: 'rooms',
+			config: null,
+			terminalsReady: true,
+			terminals: [],
+			startingJobs: [],
+			finished: {}
+		});
+		expect(views.worktreeRun('aide').read().available).toBe(false);
+		domain.record('owner', { kind: 'worktree', path: '/wt', branch: 'next' });
+		expect(view.read().branch).toBe('next');
+		store.close();
 	});
 
 	it('offers PR actions only for the current checkout and tracks work shared there', () => {

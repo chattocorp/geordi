@@ -22,8 +22,9 @@ Thumbs.db
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 
-# Local dev data
+# Local dev data and workspace files
 /.data/
+/.context/
 
 *storybook.log
 storybook-static

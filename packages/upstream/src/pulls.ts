@@ -3,7 +3,7 @@ import type { Thread } from 'forges';
 import type { CheckCounts, FileChange, PullCheck, PullRequest } from '@geordi/protocol';
 import { forges } from './registry.ts';
 
-export type PullFile = FileChange & { patch?: string; binary?: boolean };
+export type PullFile = FileChange & { patch?: string; binary?: boolean; context?: string };
 
 const fileStatus = {
 	added: 'added',
@@ -15,7 +15,12 @@ const fileStatus = {
 } as const;
 
 /** Read the upstream comparison, including the original changes of a merged pull request. */
-export async function pullFiles(remote: string, number: string, revision: string) {
+export async function pullFiles(
+	remote: string,
+	number: string,
+	revision: string,
+	context?: (version: string, path: string, blob: string) => string
+) {
 	const found = (await forges()).parseUrl(remote);
 	if (!found) throw new Error('This repository has no origin on a forge Geordi knows.');
 	const { provider, repo } = found;
@@ -49,7 +54,16 @@ export async function pullFiles(remote: string, number: string, revision: string
 			removed: file.deletions ?? null,
 			version,
 			patch: file.patch,
-			binary: file.isBinary
+			binary: file.isBinary,
+			// A new or deleted file already has all its lines in the patch.
+			...(context &&
+				file.patch &&
+				!file.isBinary &&
+				file.sha &&
+				/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(file.sha) &&
+				(file.status === 'modified' || file.status === 'changed' || file.status === 'renamed') && {
+					context: context(version, file.path, file.sha)
+				})
 		});
 	}
 	return {
@@ -124,7 +138,18 @@ export type GitHubPull = {
 };
 
 /** Boils a pull request down to what the workspace shows. */
-export function summarise(thread: Thread, counts?: CheckCounts, items?: PullCheck[]): PullRequest {
+export function summarise(
+	thread: Thread,
+	{
+		counts,
+		items,
+		otherChecks,
+		commitChecks
+	}: { counts?: CheckCounts; items?: PullCheck[] } & Pick<
+		PullRequest,
+		'otherChecks' | 'commitChecks'
+	> = {}
+): PullRequest {
 	const reviews = thread.reviewers.map((reviewer) => reviewer.state);
 	const decision = (thread.raw as { reviewDecision?: string } | null)?.reviewDecision;
 	if (decision === 'APPROVED') reviews.push('approved');
@@ -168,6 +193,8 @@ export function summarise(thread: Thread, counts?: CheckCounts, items?: PullChec
 			thread.branches?.head.sha && { mergedHead: thread.branches.head.sha }),
 		...(thread.state === 'merged' &&
 			thread.mergedAt && { mergedAt: new Date(thread.mergedAt).toISOString() }),
+		...(otherChecks?.length && { otherChecks }),
+		...(commitChecks?.length && { commitChecks }),
 		// "no checks" and "nothing known" both mean there is nothing to show
 		checks:
 			checks && (checks.total !== 0 || checks.state !== 'unknown')

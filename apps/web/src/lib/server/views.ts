@@ -331,10 +331,7 @@ export const workspace = (id: string) => {
 					title: aide.title === UNTITLED ? 'New conversation' : aide.title
 				})),
 				git: watchers().state(workspace.worktreeId),
-				startingJobs: jobs().starting(id),
-				terminals: terminals().running(id),
-				// the jobs among them that are over: their terminals are still there to be read
-				finished: terminals().finished(id)
+				...runState(id)
 			};
 		},
 		also: (changed) => {
@@ -466,6 +463,57 @@ const repoList = (key: string) => {
 };
 export type RepositoryListView = ReturnType<ReturnType<typeof repoList>['read']>;
 
+// Work cards need command approvals, ports and job status even before the
+// first diff. Keep transcripts, patches and terminal output off this channel.
+const worktreeRun = (id: string) =>
+	({
+		read: () => {
+			const owner = workspaces().summary(id);
+			const state = watchers().state(id);
+			const config = state?.config;
+			return {
+				available:
+					owner.worktreeId === id && !!owner.worktree && !owner.archivedAt && !state?.missing,
+				branch: state?.changes?.branch ?? owner.worktree?.branch,
+				config: config
+					? {
+							tasks: config.tasks,
+							file: config.file,
+							problem: config.problem,
+							teardown: config.teardown
+						}
+					: null,
+				...runState(id)
+			};
+		},
+		also: (changed) => {
+			const unwatch = watchers().watch(id, changed);
+			const stopJobs = jobs().subscribe((source) => {
+				if (source === id) changed();
+			});
+			const stopTerminals = terminals().subscribe(changed);
+			return () => {
+				unwatch();
+				stopJobs();
+				stopTerminals();
+			};
+		},
+		affects: (event) =>
+			event.stream === 'workspace:' + id &&
+			(event.type !== 'workspace.output' || event.data.event.kind === 'worktree')
+	}) satisfies View<unknown>;
+export type WorktreeRun = ReturnType<ReturnType<typeof worktreeRun>['read']>;
+
+function runState(id: string) {
+	return {
+		startingJobs: jobs().starting(id),
+		terminalsReady: terminals().reconciled,
+		terminals: terminals().running(id),
+		// Finished jobs still have a terminal for reading their output.
+		finished: terminals().finished(id)
+	};
+}
+
 /** Follow one worktree's diff without sending its agent's transcript to the team chat. */
 const worktreeChanges = (id: string) =>
 	({
@@ -543,6 +591,7 @@ export const views = {
 	navigation,
 	workspace,
 	worktreeChanges,
+	worktreeRun,
 	pullActions,
 	commands,
 	archive,

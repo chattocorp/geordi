@@ -129,9 +129,6 @@ export function connectAgent(
 	});
 	let steering = false;
 	const messages = new Map<string, string>();
-	// Only the latest input can claim the next progress message. Snapshot the
-	// messages already in progress when the wrapper confirms the injection.
-	let teamReply: { deliveryId: string; buffered?: Set<string> } | undefined;
 	// ACP tool IDs belong to the session. A command can span several foreground turns.
 	const tools = new Map<string, 'open' | 'closed'>();
 	const toolInfos = new ToolInfos();
@@ -153,14 +150,7 @@ export function connectAgent(
 	}
 
 	function flush() {
-		for (const [id, text] of messages) {
-			if (!text) continue;
-			if (teamReply?.buffered && !teamReply.buffered.has(id) && text.trim()) {
-				emit({ kind: 'text', text, steeredBy: teamReply.deliveryId });
-				teamReply = undefined;
-			} else emit({ kind: 'text', text });
-		}
-		teamReply?.buffered?.clear();
+		for (const text of messages.values()) if (text) emit({ kind: 'text', text });
 		messages.clear();
 	}
 	function update(u: SessionUpdate) {
@@ -182,8 +172,6 @@ export function connectAgent(
 					if (!running) emit({ kind: 'turn.started' });
 					running = true;
 				} else if (StateUpdate.isIdle(u) && running) {
-					// The final answer (or interrupted fragment) stays in activity.
-					teamReply = undefined;
 					flush();
 					running = false;
 					terminalOutput.retainOpen(tools);
@@ -411,38 +399,32 @@ export function connectAgent(
 	}
 	return {
 		initialize,
-		async message({ prompt: text, images = [], deliveryId, steeringHint }: Said) {
+		async message({ prompt: text, images = [] }: Said) {
 			const pictures: ContentBlock[] = images.map((i) => ({
 				type: 'image',
 				mimeType: i.mediaType,
 				data: i.data
 			}));
-			const prompt = (input: string): ContentBlock[] =>
-				input ? [{ type: 'text', text: input }, ...pictures] : pictures;
-			const reply = running && steeringHint && deliveryId ? { deliveryId } : undefined;
-			teamReply = reply;
-			const livePrompt = prompt(reply ? steeringHint + '\n\n' + text : text);
+			const prompt: ContentBlock[] = text ? [{ type: 'text', text }, ...pictures] : pictures;
 			if (running && steering) {
 				const r = await agent.request<{ outcome: string }>('_session/steering', {
 					sessionId: id,
-					prompt: livePrompt,
+					prompt,
 					_meta: { steering: { idleBehavior: 'promptRequired' } }
 				});
 				if (r.outcome === 'startedNewTurn') return;
 				if (r.outcome === 'promptRequired') {
 					await agent.request(methods.agent.session.prompt, {
 						sessionId: id,
-						prompt: prompt(text)
+						prompt
 					});
 					return;
 				}
 				if (r.outcome !== 'injected') throw new Error('Steering failed: ' + r.outcome);
 			} else {
 				// Claude accepts a new prompt on the live stream.
-				await agent.request(methods.agent.session.prompt, { sessionId: id, prompt: livePrompt });
+				await agent.request(methods.agent.session.prompt, { sessionId: id, prompt });
 			}
-			// A newer input or an idle notification can arrive before the acknowledgment.
-			if (teamReply && teamReply === reply) teamReply.buffered = new Set(messages.keys());
 		},
 		async stopTask(stopId: string) {
 			const task = tasks.find((t) => t.stopId === stopId);

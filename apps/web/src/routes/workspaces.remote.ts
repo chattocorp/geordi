@@ -100,6 +100,25 @@ export const configureWorkspace = command(
 	}
 );
 
+export const replyInThread = command(
+	v.object({
+		workspaceId: v.string(),
+		input: v.pipe(v.number(), v.integer(), v.minValue(1)),
+		text: words,
+		queue: v.boolean(),
+		images: v.pipe(v.array(v.pipe(v.string(), v.uuid())), v.maxLength(MAX_IMAGES)),
+		pills: v.unknown()
+	}),
+	({ workspaceId, input, text, queue, images, pills }) => {
+		const parts = messageParts(text, pills);
+		workspaces().replyInThread(workspaceId, input, parts.text, {
+			queue,
+			images,
+			pills: parts.pills
+		});
+	}
+);
+
 export const postToTeam = command(
 	v.object({
 		id: v.string(),
@@ -111,6 +130,7 @@ export const postToTeam = command(
 			v.union([
 				v.object({
 					pull: v.pipe(v.string(), v.regex(/^\d+$/)),
+					repoId: v.optional(v.string()),
 					worktreeId: v.optional(v.string()),
 					path: v.optional(v.string())
 				}),
@@ -132,7 +152,9 @@ export const postToTeam = command(
 			const chat = domain.teamChat(id);
 			if (chat) {
 				const { pulls } = teamWork(chat, (key) => standings().get(key));
-				worktree = pulls.find((p) => p.number === reference.pull)?.worktreeId;
+				worktree = pulls.find(
+					(p) => p.number === reference.pull && p.repoId === reference.repoId
+				)?.worktreeId;
 			}
 		}
 		return domain.postToTeam(id, parts.text, mentions, {

@@ -10,7 +10,7 @@
 	}: { text: string; children?: Snippet; cursor?: Snippet; footer?: Snippet } = $props();
 </script>
 
-<div class="group/part" class:inline-copy={!footer && !!text}>
+<div class="group/part" class:inline-copy={!footer && !!text} class:with-cursor={!!cursor}>
 	{#if children}{@render children()}{:else}<div class="prose">
 			<p class="whitespace-pre-wrap">{text}</p>
 		</div>{/if}
@@ -35,5 +35,15 @@
 
 	.inline-copy > :global(.prose:has(> p:last-child) + span) {
 		margin-inline-start: var(--spacing);
+	}
+
+	/* Wrap inside the Markdown, but keep the gap between its last word and the cursor intact. */
+	.with-cursor,
+	.with-cursor > :global(.prose) {
+		text-wrap: nowrap;
+	}
+
+	.with-cursor > :global(.prose > :not(pre)) {
+		text-wrap: wrap;
 	}
 </style>

@@ -3,15 +3,29 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { untrack } from 'svelte';
-	import { getPullFiles, getPullStats, getRepositoryThread } from '../../repos.remote';
+	import {
+		getPullContext,
+		getPullFiles,
+		getPullStats,
+		getRepositoryThread
+	} from '../../repos.remote';
 	import TeamAgent from '#lib/components/workspace/TeamAgent.svelte';
 	import TeamChat from '#lib/components/workspace/TeamChat.svelte';
 	import { watchPullActions } from '#lib/components/workspace/review.svelte.ts';
 	import {
 		answerQuestion,
+		approveRun,
+		runTasks,
+		stopJob,
+		startTerminal,
+		closeTerminal,
 		getDiff,
 		findFiles,
 		composerPaths,
+		replyInThread,
+		stopAgent,
+		stopTask,
+		removeQueued,
 		postToTeam
 	} from '../../workspaces.remote';
 	import { persisted } from '@geordi/ui/persisted';
@@ -21,7 +35,12 @@
 	import WaitingForView from '#lib/components/WaitingForView.svelte';
 	import { connection, follow } from '#lib/live.svelte.ts';
 	import { ownParam } from '#lib/route.svelte.ts';
-	import type { Navigation, WorkspaceLive, WorktreeChanges } from '#lib/server/views.ts';
+	import type {
+		Navigation,
+		WorkspaceLive,
+		WorktreeChanges,
+		WorktreeRun
+	} from '#lib/server/views.ts';
 	import Page from '#lib/ui/Page.svelte';
 
 	let { params } = $props();
@@ -63,9 +82,34 @@
 			<TeamChat
 				bind:this={team}
 				revealConversation={() => agent?.revealConversation()}
+				execution={{
+					approveRun,
+					runTasks,
+					stopJob,
+					startTerminal,
+					closeTerminal,
+					watch: (key) =>
+						key === workspace.id
+							? {
+									get current() {
+										return {
+											available:
+												!!workspace.worktree && !workspace.git?.missing && !workspace.archivedAt,
+											branch: workspace.git?.changes?.branch ?? workspace.worktree?.branch,
+											config: workspace.git?.config ?? null,
+											terminalsReady: workspace.terminalsReady,
+											terminals: workspace.terminals,
+											startingJobs: workspace.startingJobs,
+											finished: workspace.finished
+										};
+									}
+								}
+							: follow<WorktreeRun>('worktreeRun', () => key)
+				}}
 				onanswer={(workspaceId, question, answers) =>
 					answerQuestion({ workspaceId, question, answers })}
 				loadPull={getPullFiles}
+				loadContext={getPullContext}
 				loadThread={getRepositoryThread}
 				sections={workspace.git?.config?.sections}
 				loadStats={getPullStats}
@@ -76,15 +120,24 @@
 				title={workspace.title}
 				prompt={workspace.named ? undefined : workspace.chat.posts[0]?.text}
 				repoId={workspace.repoId}
-				repoName={navigation.current?.repos.find((repo) => repo.id === workspace.repoId)?.name}
+				repos={navigation.current?.repos}
+				{workspace}
+				onstoptask={(stopId) => stopTask({ workspaceId: workspace.id, stopId })}
 				chat={workspace.chat}
 				leadSuggestion={workspace.suggestion}
 				files={(query) => findFiles({ repoId: workspace.repoId, query })}
 				paths={(paths) => composerPaths({ repoId: workspace.repoId, paths })}
+				threadActions={{
+					send: replyInThread,
+					stop: stopAgent,
+					remove: removeQueued,
+					files: findFiles,
+					paths: composerPaths
+				}}
 				send={(text, mentions, extra) => postToTeam({ id: workspace.id, text, mentions, ...extra })}
 			>
-				{#snippet agentPane(member, inspect)}
-					<TeamAgent bind:this={agent} {member} {inspect} />
+				{#snippet agentPane(member, inspect, target, onrun)}
+					<TeamAgent bind:this={agent} {onrun} {member} {inspect} {target} />
 				{/snippet}
 			</TeamChat>
 		{:else}<WorkspaceView {workspace} {frame} />{/if}

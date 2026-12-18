@@ -1,4 +1,5 @@
 import { getContext, setContext } from 'svelte';
+import { teamPullKey } from './review.ts';
 
 /**
  * Which workspace a branch or pull request named in agent output belongs to, so that
@@ -24,8 +25,25 @@ type Listed = {
 const pullAddress = (url: string) =>
 	url
 		.replace(/[?#].*$/, '')
-		.replace(/\/(files|commits|checks|changes|diffs)$/, '')
-		.replace(/\/+$/, '');
+		.replace(/\/+$/, '')
+		.replace(/\/(files|commits|checks|changes|diffs)$/, '');
+
+/** Work in the open team chat takes precedence over links to other workspaces. */
+export type WorkPull = { key: string; label: string; href: string };
+export function workLinks(pulls: WorkPull[], open: (key: string) => void) {
+	const byKey = new Map(pulls.map((p) => [p.key, p]));
+	const byUrl = new Map(pulls.map((p) => [pullAddress(p.href), p]));
+	return {
+		pull: (href: string) => byUrl.get(pullAddress(href)),
+		number: (number: string, repoId?: string) => byKey.get(teamPullKey(number, repoId)),
+		open
+	};
+}
+export type WorkLinks = ReturnType<typeof workLinks>;
+const WORK = Symbol('work links');
+type ReadWork = () => { links?: WorkLinks; repoId?: string };
+export const setWorkLinks = (read: ReadWork) => setContext(WORK, read);
+export const workLinksContext = () => getContext<ReadWork | undefined>(WORK);
 
 /**
  * Looks up `workspaces` by branch and pull request. `here` is the workspace on screen: it is

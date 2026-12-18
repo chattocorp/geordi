@@ -1,11 +1,26 @@
 <script lang="ts">
-	import { SvelteSet } from 'svelte/reactivity';
+	import { resolve } from '$app/paths';
+	import { SvelteSet, SvelteMap } from 'svelte/reactivity';
+	import type { WorkspaceLive } from '#lib/server/views.ts';
+	import type { TranscriptItem } from '#lib/server/workspaces.ts';
+	import { compactTranscript } from '#lib/transcript.ts';
+	import { getConversationActivity } from './window-tools.svelte.ts';
+	import { teamConversation, type Entry } from './team-conversation.ts';
+	import MessageView, { workspaceMessages } from './MessageView.svelte';
+	import UserMessage from '@geordi/ui/UserMessage.svelte';
 	import Badge from '@geordi/ui/Badge.svelte';
 	import Disclosure from '@geordi/ui/Disclosure.svelte';
+	import TeamThreadLink from './TeamThreadLink.svelte';
 	import TeamAvatar from './TeamAvatar.svelte';
+	import { teamPullKey, teamPullRef } from '#lib/review.ts';
+	import { setWorkLinks, type WorkLinks } from '#lib/workspace-links.ts';
 	import type { TeamReference } from '#lib/server/workspace-projection.ts';
 	import {
 		handoffPreview,
+		scopeTitle,
+		type Member,
+		type TeamRoster,
+		pullLabel,
 		isWorking,
 		resolveReference,
 		sessionId,
@@ -18,69 +33,117 @@
 	import QuestionCard from '../QuestionCard.svelte';
 
 	let {
+		links,
 		chat,
+		roster,
 		id,
 		pending,
 		ping,
 		onanswer,
 		questionTarget,
+		onthread,
+		openPost,
+		transcript = [],
+		workspace,
+		onopensubagent,
+		onstoptask,
+		onrun,
+		shellFor,
+		onremove,
 		revisit
 	}: {
+		links?: WorkLinks;
 		chat: Chat;
+		roster: TeamRoster;
 		id: string;
 		pending: boolean;
 		ping: (id: string) => void;
 		onanswer: (workspaceId: string, question: string, answers: string[]) => unknown;
+		transcript?: TranscriptItem[];
+		workspace?: WorkspaceLive;
+		onopensubagent?: (child: string) => void;
+		onstoptask?: (stopId: string) => Promise<void>;
+		onrun?: (command: string) => void;
+		shellFor?: (member?: Member) => ((command: string) => void) | undefined;
+		onremove?: (index: number, text: string, images: string[]) => void;
+		openPost?: number;
+		onthread: (input: number, trigger: HTMLButtonElement) => void;
 		questionTarget?: { seq: number; done(): void };
 		revisit: (ref: TeamReference, target: TeamItem) => void;
 	} = $props();
-	const lead = $derived(chat.members.find((m) => m.id === id)!);
-	const member = (key: string) => chat.members.find((m) => m.id === key);
+	setWorkLinks(() => ({ links }));
+	const { members, sessions } = $derived(roster);
+	const lead = $derived(members.get(id)!);
 	const time = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
 	const expanded = new SvelteSet<number>();
 
 	type Post = Chat['posts'][number];
-	type Entry = Post | NonNullable<Chat['questions']>[number];
-	const entries: Entry[] = $derived(
-		chat.questions?.length || chat.handoffs?.length
-			? [...chat.posts, ...(chat.questions ?? []), ...(chat.handoffs ?? [])].sort(
-					(a, b) => a.seq - b.seq
-				)
-			: chat.posts
+	// Only explicit attachments without an inline destination need their own shortcut.
+	function attachments(post: Post, inline: ReadonlySet<string>) {
+		const refs: TeamReference[] = [];
+		const ref = post.reference;
+		const key = ref && 'pull' in ref ? teamPullKey(ref.pull, ref.repoId) : undefined;
+		if (ref && (ref.path || !key || !inline.has(key))) refs.push(ref);
+		for (const url of post.createdPulls ?? []) {
+			const pull = links?.pull(url);
+			if (!pull || inline.has(pull.key)) continue;
+			if (!refs.some((r) => 'pull' in r && teamPullKey(r.pull, r.repoId) === pull.key))
+				refs.push(teamPullRef(pull.key));
+		}
+		return refs;
+	}
+	let messages = $state<MessageView>();
+	export function toLatest() {
+		messages?.toLatest();
+	}
+	const activity = getConversationActivity();
+	const conversation = $derived(
+		teamConversation(id, activity.current ? transcript : compactTranscript(transcript), chat)
 	);
+	// Ribbon actions already have a row with their PR and recipient.
+	const hiddenQueue = $derived(
+		new Set(
+			workspace?.queuedTeam?.flatMap((q, i) =>
+				q.post && conversation.entries.has(q.post) ? [i] : []
+			)
+		)
+	);
+	export function readingPosition() {
+		return messages?.readingPosition();
+	}
+	export function restorePosition(position: Parameters<MessageView['restorePosition']>[0]) {
+		messages?.restorePosition(position);
+	}
+	const question = $derived(chat.questions?.find((q) => q.seq === questionTarget?.seq));
 	function handoff(
 		post?: Entry
 	): post is Post & { author: string; mentions: [string, ...string[]] } {
 		return !!post?.author && 'mentions' in post && post.mentions.length > 0;
 	}
 
-	function continues(post: Entry, previous?: Entry) {
-		return (
-			previous &&
-			'mentions' in previous &&
-			'mentions' in post &&
-			!handoff(post) &&
-			previous.author === post.author &&
-			previous.mentions.join() === post.mentions.join() &&
-			Date.parse(post.at) - Date.parse(previous.at) < 300000
-		);
-	}
-
-	// Only the first post in a group has an avatar. Animate the latest one per agent.
-	const liveAvatars = $derived.by(() => {
-		const working = new SvelteSet(
-			chat.members.filter((m) => sessionsOf(m).some(isWorking)).map((m) => m.id)
-		);
-		const live = new SvelteSet<number>();
-		for (let i = entries.length - 1; i >= 0 && working.size; i--) {
-			const post = entries[i];
-			if (post.author && working.has(post.author) && !continues(post, entries[i - 1])) {
-				live.add(post.seq);
-				working.delete(post.author);
+	// Group adjacent public messages from one teammate. Only animate their
+	// latest avatar, never a handoff or a reply in the conversation history.
+	const avatars = $derived.by(() => {
+		const grouped = new SvelteSet<number>();
+		const latest = new SvelteMap<string, number>();
+		let previous: Entry | undefined;
+		for (const block of conversation.blocks) {
+			const post = block.kind === 'insert' ? conversation.entries.get(block.seq) : undefined;
+			if (post?.author && 'mentions' in post && !handoff(post)) {
+				if (
+					previous?.author === post.author &&
+					'mentions' in previous &&
+					!handoff(previous) &&
+					Date.parse(post.at) - Date.parse(previous.at) < 300000
+				)
+					grouped.add(post.seq);
+				else latest.set(post.author, post.seq);
 			}
+			previous = post;
 		}
-		return live;
+		return { grouped, latest };
 	});
+	const root = $derived(sessions.get(id));
 </script>
 
 {#snippet jump(ref: TeamReference)}
@@ -97,153 +160,224 @@
 		class="mt-1 quiet-action max-w-full text-xs"
 		onclick={() => target && revisit(ref, target)}
 	>
-		<span class="icon-[lucide--file-diff] size-4 shrink-0"></span>
+		<span
+			class={[
+				'size-4 shrink-0',
+				'pull' in ref && !ref.path ? 'icon-[lucide--git-pull-request]' : 'icon-[lucide--file-diff]'
+			]}
+		></span>
 		<span class="truncate">
 			{'pull' in ref
-				? '#' + ref.pull
-				: ref.scope === 'unpushed'
-					? 'Unpushed commits'
-					: ref.scope === 'uncommitted'
-						? 'Uncommitted changes'
-						: ref.branch}{ref.path ? ' · ' + ref.path : ''}
+				? pullLabel(ref.pull, ref.repoId)
+				: (scopeTitle(ref.scope) ?? ref.branch)}{ref.path ? ' · ' + ref.path : ''}
 		</span>
 		{#if target}<span class="icon-[lucide--arrow-right] size-3 shrink-0"></span>{:else}Earlier
 			version{/if}
 	</button>
 {/snippet}
-<div role="log" class="@container mx-auto max-w-3xl p-5 md:px-8 md:py-7">
-	{#each entries as post, i (post.seq)}
-		{@const grouped = continues(post, entries[i - 1])}
-		{@const author = post.author ? (member(post.author)?.name ?? 'Former member') : 'You'}
-		{@const recipients =
-			'mentions' in post ? post.mentions.map((key) => member(key)?.name ?? 'Former member') : []}
-		{#snippet avatar()}
-			<TeamAvatar name={author} compact working={liveAvatars.has(post.seq)} />
-		{/snippet}
-		{#snippet attachments(message: Post)}
-			<MessageImages images={message.images} />
-			{#if message.reference}{@render jump(message.reference)}{/if}
-			{#each message.linkedPulls ?? [] as pull (pull)}{@render jump({ pull })}{/each}
-		{/snippet}
-		{#if handoff(post)}
-			{@const sender = post.author}
-			<article
-				class={['flex items-start gap-2 first:mt-0', handoff(entries[i - 1]) ? 'mt-1' : 'mt-4']}
-			>
-				<button
-					class="-mx-1 grid size-8 shrink-0 place-items-center rounded-control hover:bg-hover"
-					title={'Ping ' + author}
-					disabled={pending || !member(sender) || member(sender)?.archived}
-					onclick={() => ping(sender)}
-				>
-					{@render avatar()}
-				</button>
-				<Disclosure
-					class="min-w-0 flex-1"
-					summaryClass="min-h-8 px-1 py-1 text-xs text-muted hover:bg-hover"
-					bind:open={
-						() => expanded.has(post.seq),
-						(open) => (open ? expanded.add(post.seq) : expanded.delete(post.seq))
-					}
-				>
-					{#snippet heading()}
-						<span class="flex min-w-0 flex-1 flex-col gap-x-3 @xl:flex-row @xl:items-center">
-							<span class="flex min-w-0 items-center gap-1.5 font-medium text-ink @xl:max-w-1/2">
-								<span class="truncate" title={author}>{author}</span>
-								<span
-									class="icon-[lucide--arrow-right] size-3.5 shrink-0 text-muted"
-									aria-hidden="true"
-								></span>
-								<span class="sr-only">to</span>
-								<span class="truncate" title={recipients.join(', ')}>{recipients.join(', ')}</span>
-							</span>
-							<span class="min-w-0 flex-1 truncate" title={post.summary}>
-								{handoffPreview(post)}
-							</span>
-						</span>
-						<time class="hidden tabular-nums @xl:block" datetime={post.at}>
-							{time.format(new Date(post.at))}
-						</time>
-					{/snippet}
-					{#if expanded.has(post.seq)}
-						<div class="px-1 pt-1 pb-3">
-							<Markdown text={post.text} mentions={recipients} />
-							{@render attachments(post)}
-						</div>
+<div role="log" class="@container relative flex min-h-0 flex-1 flex-col">
+	<MessageView
+		bind:this={messages}
+		blocks={conversation.blocks}
+		allBlocks={() => teamConversation(id, transcript, chat).blocks}
+		openInsert={openPost}
+		{...workspace
+			? workspaceMessages(workspace)
+			: { agent: lead.agent, running: root?.status === 'running' }}
+		withComposer
+		showJump
+		{hiddenQueue}
+		senders={workspace?.senders}
+		{onstoptask}
+		{onrun}
+		{onopensubagent}
+		{onremove}
+		onanswer={(key, answers) => onanswer(id, key, answers)}
+		questionTarget={questionTarget && question?.workspaceId === id
+			? { id: question.request.id, done: questionTarget.done }
+			: undefined}
+		insertTarget={question?.workspaceId !== id ? questionTarget : undefined}
+	>
+		{#snippet insert(seq)}
+			{@const post = conversation.entries.get(seq)}
+			{#if post}
+				{@const grouped = avatars.grouped.has(seq)}
+				{@const threads = conversation.assignments.get(post.seq) ?? []}
+				{@const assigned = threads.some((t) => sessions.has(t.session))}
+				{@const person = post.author ? members.get(post.author) : undefined}
+				{@const author = post.author ? roster.nameOf(post.author) : 'You'}
+				{@const recipients = 'mentions' in post ? post.mentions.map(roster.nameOf) : []}
+				{#snippet avatar()}
+					<TeamAvatar
+						name={author}
+						compact
+						working={!!person &&
+							avatars.latest.get(person.id) === seq &&
+							sessionsOf(person).some(isWorking)}
+					/>
+				{/snippet}
+				{@const pullRepo = 'mentions' in post ? roster.postRepo(post) : undefined}
+				{@const senderSession =
+					'mentions' in post && post.senderSession
+						? sessions.get(post.senderSession)
+						: person && !person.sessions
+							? person
+							: undefined}
+				{@const runPost = shellFor?.(senderSession)}
+				{#snippet footer(inline: ReadonlySet<string>)}
+					{#if 'mentions' in post}
+						<MessageImages images={post.images} />
+						{#each attachments(post, inline) as ref, index (index)}{@render jump(ref)}{/each}
 					{/if}
-				</Disclosure>
-			</article>
-		{:else}
-			<article class={['flex gap-3', grouped ? 'mt-1 pl-9' : 'mt-5 first:mt-0']}>
-				{#if !grouped}
-					{#if post.author}
-						{@render avatar()}
-					{:else}
-						<span
-							aria-hidden="true"
-							class="grid size-6 shrink-0 place-items-center rounded-control bg-bubble text-muted"
+				{/snippet}
+				{#if handoff(post) && !assigned}
+					{@const sender = post.author}
+					<article class="@container flex items-start gap-3.5">
+						<button
+							class="grid size-8 shrink-0 place-items-center rounded-control hover:bg-hover"
+							title={'Ping ' + author}
+							disabled={pending || !person || person.archived}
+							onclick={() => ping(sender)}
 						>
-							<span class="icon-[lucide--user-round] size-4"></span>
-						</span>
-					{/if}
-				{/if}
-				<div class="min-w-0 flex-1">
-					{#snippet header(remaining: string[])}
-						{#if !grouped}
-							<header class="mb-1 flex flex-wrap items-baseline gap-2 text-sm">
-								{#if post.author && !member(post.author)?.archived}
-									{@const sender = post.author}
-									<button
-										class="font-semibold hover:text-accent-ink"
-										title={'Ping ' + author}
-										disabled={pending}
-										onclick={() => ping(sender)}
+							{@render avatar()}
+						</button>
+						<Disclosure
+							class="min-w-0 flex-1"
+							summaryClass="min-h-8 py-1 pr-1 text-xs text-muted hover:bg-hover"
+							bind:open={
+								() => expanded.has(post.seq),
+								(open) => (open ? expanded.add(post.seq) : expanded.delete(post.seq))
+							}
+						>
+							{#snippet heading()}
+								<span class="flex min-w-0 flex-1 flex-col gap-x-3 @xl:flex-row @xl:items-center">
+									<span
+										class="flex min-w-0 items-center gap-1.5 font-medium text-ink @xl:max-w-1/2"
 									>
-										{author}
-									</button>
-								{:else}<strong class="font-semibold">{author}</strong>{/if}
-								{#each remaining as name, i (i)}
-									<Badge tone="accent">@{name}</Badge>
-								{/each}
-								{#if 'request' in post}
-									{@const session = member(post.author)?.sessions?.find(
-										(s) => sessionId(s) === post.workspaceId
-									)}
-									{#if session}
-										<span class="truncate code-dense text-muted">
-											{session.branch ?? session.worktreeId.slice(0, 8)}
+										<span class="truncate" title={author}>{author}</span>
+										<span
+											class="icon-[lucide--arrow-right] size-3.5 shrink-0 text-muted"
+											aria-hidden="true"
+										></span>
+										<span class="sr-only">to</span>
+										<span class="truncate" title={recipients.join(', ')}>
+											{recipients.join(', ')}
 										</span>
-									{/if}
-								{/if}
-								<time class="text-xs text-muted" datetime={post.at}>
+									</span>
+									<span class="min-w-0 flex-1 truncate" title={post.summary}>
+										{handoffPreview(post)}
+									</span>
+								</span>
+								<time class="hidden tabular-nums @xl:block" datetime={post.at}>
 									{time.format(new Date(post.at))}
 								</time>
-							</header>{:else}<span class="sr-only">{author}</span>{/if}
-					{/snippet}
-					{#if 'request' in post}
-						{@const request = post.request}
-						{@render header([])}
-						<QuestionCard
-							questions={request.questions}
-							answers={request.answers}
-							open={request.open}
-							delivery={request.delivery}
-							blocking={request.blocking}
-							onreveal={questionTarget?.seq === post.seq ? questionTarget.done : undefined}
-							onanswer={(answers) => onanswer(post.workspaceId, request.id, answers)}
-						/>
-					{:else}
-						<Markdown
-							text={post.text}
-							preserveLineBreaks={!post.author}
-							mentions={recipients.length ? recipients : undefined}
-							{header}
-						/>
-						{@render attachments(post)}
+							{/snippet}
+							{#if expanded.has(post.seq)}
+								<div class="pt-1 pr-1 pb-3">
+									<Markdown
+										onrun={runPost}
+										text={post.text}
+										mentions={recipients}
+										{pullRepo}
+										{footer}
+									/>
+								</div>
+							{/if}
+						</Disclosure>
+					</article>
+				{:else if !post.author && 'mentions' in post}
+					<article>
+						<UserMessage text={post.text}>
+							<span class="sr-only">You</span>
+							{#each recipients as name, i (i)}<Badge tone="accent">@{name}</Badge>{/each}
+							<Markdown text={post.text} preserveLineBreaks {pullRepo} {footer} />
+						</UserMessage>
+					</article>
+				{:else if !handoff(post)}
+					<article class="flex items-start gap-3.5">
+						<span class="grid w-8 shrink-0 place-items-center">
+							{#if !grouped}{@render avatar()}{/if}
+						</span>
+						<div class="min-w-0 flex-1">
+							{#snippet header(remaining: string[])}
+								{#if !grouped}<header class="mb-1 flex flex-wrap items-baseline gap-2 text-sm">
+										{#if post.author && !person?.archived}
+											{@const sender = post.author}
+											<button
+												class="font-semibold hover:text-accent-ink"
+												title={'Ping ' + author}
+												disabled={pending}
+												onclick={() => ping(sender)}
+											>
+												{author}
+											</button>
+										{:else}<strong class="font-semibold">{author}</strong>{/if}
+										{#each remaining as name, i (i)}
+											<Badge tone="accent">@{name}</Badge>
+										{/each}
+										{#if 'request' in post}
+											{@const session = person?.sessions?.find(
+												(s) => sessionId(s) === post.workspaceId
+											)}
+											{#if session}
+												<span class="truncate code-dense text-muted">
+													{session.branch ?? session.worktreeId.slice(0, 8)}
+												</span>
+											{/if}
+										{/if}
+										<time class="text-xs text-muted" datetime={post.at}>
+											{time.format(new Date(post.at))}
+										</time>
+									</header>{:else}<span class="sr-only">{author}</span>{/if}
+							{/snippet}
+							{#if 'request' in post}
+								{@const request = post.request}
+								{@render header([])}
+								<QuestionCard
+									questions={request.questions}
+									answers={request.answers}
+									open={request.open}
+									delivery={request.delivery}
+									blocking={request.blocking}
+									onreveal={questionTarget?.seq === post.seq ? questionTarget.done : undefined}
+									onanswer={(answers) => onanswer(post.workspaceId, request.id, answers)}
+								/>
+							{:else}
+								<Markdown
+									text={post.text}
+									onrun={runPost}
+									pictures={post.author
+										? resolve('/workspaces/[id]/picture', {
+												id: post.senderSession ?? post.author
+											}) +
+											'?at=' +
+											post.seq
+										: undefined}
+									preserveLineBreaks={!post.author}
+									mentions={recipients.length ? recipients : undefined}
+									{header}
+									{pullRepo}
+									{footer}
+								/>
+							{/if}
+						</div>
+					</article>
+				{/if}
+				{#each threads as thread, index (thread.input)}
+					{@const session = sessions.get(thread.session)}
+					{#if session}
+						<article class:mt-1={index > 0}>
+							<TeamThreadLink
+								{session}
+								{thread}
+								{onthread}
+								summary={handoff(post) ? handoffPreview(post) : undefined}
+								showBranch={!!members.get(session.id)?.sessions}
+							/>
+						</article>
 					{/if}
-				</div>
-			</article>
-		{/if}
-	{:else}<p class="empty">Send a message to {lead.name} to start.</p>
-	{/each}
+				{/each}
+			{/if}
+		{/snippet}
+	</MessageView>
 </div>

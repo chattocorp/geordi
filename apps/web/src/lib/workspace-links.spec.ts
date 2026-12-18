@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderMarkdown } from './markdown.ts';
-import { workspaceLinks } from './workspace-links.ts';
+import { workLinks, workspaceLinks } from './workspace-links.ts';
 
 const listed = [
 	{ id: 'here', repoId: 'a', branch: 'geordi/here', pull: null },
@@ -66,5 +66,55 @@ describe('renderMarkdown with workspaces', () => {
 		);
 		expect(render('[#42](https://example.com)')).not.toContain('/workspaces/');
 		expect(render('a&#42;b')).not.toContain('/workspaces/');
+	});
+});
+
+describe('pull requests in team messages', () => {
+	const url = 'https://github.com/o/a/pull/42';
+	const client = 'https://git.example.com/o/client/-/merge_requests/42';
+	const work = workLinks(
+		[
+			{ key: '42', label: '#42', href: url },
+			{ key: 'client#42', label: 'client#42', href: client }
+		],
+		() => {}
+	);
+	const render = (text: string, pullRepo?: string) =>
+		renderMarkdown(text, { work, workspaces: links, pullRepo });
+
+	it('puts the shortcut at each mention and keeps trailing punctuation outside the link', () => {
+		const inlinePulls = new Set<string>();
+		const html = renderMarkdown('1. ' + url + ': Fix\n2. See **#42** and (#42).', {
+			work,
+			workspaces: links,
+			inlinePulls
+		});
+		expect(html.match(/data-work-pull="42"/g)).toHaveLength(3);
+		expect(html).toContain('href="' + url + '"');
+		expect(html).toContain('#42</a>: Fix');
+		expect(html).not.toContain('/workspaces/w1');
+		expect(inlinePulls).toEqual(new Set(['42']));
+	});
+
+	it('keeps formatted labels and differentiates identical numbers across repositories', () => {
+		const address = client + '/diffs#note';
+		const html = render('[**Client fix**](' + address + ') and client#42. See #42.');
+		expect(html).toContain('<strong>Client fix</strong></a>');
+		expect(html).toContain('href="' + address + '"');
+		expect(html.match(/data-work-pull="client#42"/g)).toHaveLength(2);
+		expect(html.match(/data-work-pull="42"/g)).toHaveLength(1);
+		expect(render('#42', 'client')).toContain('data-work-pull="client#42"');
+		expect(render('#42', 'unrelated')).not.toContain('<a');
+	});
+
+	it('leaves other URLs, code, and unknown numbers alone', () => {
+		const html = render(
+			'[#42](https://elsewhere.test/pull/42) https://github.com/o/a/pull/420 #420 ' +
+				'`#42`\n\n    ' +
+				url
+		);
+		expect(html).not.toContain('data-work-pull');
+		expect(html).toContain('href="https://elsewhere.test/pull/42"');
+		expect(render('https://github.com/o/b/pull/7')).toContain('href="/workspaces/w3"');
 	});
 });

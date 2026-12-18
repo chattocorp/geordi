@@ -94,6 +94,7 @@
 		const conversation = canvas.getByRole('tab', { name: 'Conversation' });
 		const dataTransfer = new DataTransfer();
 		await fireEvent.dragStart(added, { dataTransfer });
+		await expect(dataTransfer.getData('text/plain')).toBe('');
 		await fireEvent.dragOver(conversation, {
 			dataTransfer,
 			clientX: conversation.getBoundingClientRect().left
@@ -135,7 +136,14 @@
 			{tab}
 			{window}
 			newTab={() => `Tab ${++count}`}
-		/>
+		>
+			{#snippet footer(group)}
+				<div class="p-2 text-xs text-muted">
+					{group.tabs.length}
+					{group.tabs.length === 1 ? 'tab' : 'tabs'}
+				</div>
+			{/snippet}
+		</Panes>
 	</div>
 </Story>
 

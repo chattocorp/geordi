@@ -3,10 +3,10 @@ import {
 	RateLimitedError,
 	threadKey,
 	type ForgeProvider,
-	type GitHubProvider,
 	type ResolvedThreadRef,
 	type Thread
 } from 'forges';
+import { graphqlOf } from '@geordi/upstream';
 import type { PullRequest } from '@geordi/protocol';
 
 /**
@@ -44,16 +44,6 @@ export async function readPull(
 	if (result.ok) return result.thread;
 	if (result.warning.code === 'thread_unreadable') return null;
 	throw new Error(result.warning.message);
-}
-
-/** GitHub's GraphQL API, where we may use it: signed in. */
-export function graphqlOf(provider: ForgeProvider): GitHubProvider['graphql'] | null {
-	return provider.forge === 'github' &&
-		provider.authKind !== 'anonymous' &&
-		'graphql' in provider &&
-		typeof provider.graphql === 'function'
-		? (provider as GitHubProvider).graphql
-		: null;
 }
 
 /** A pull request for a branch, as GitHub names it: from any repository, a fork's too. */

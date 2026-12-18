@@ -208,7 +208,7 @@ const tools = {
 			[
 				'Start a coding agent and return its agent report immediately. Use wait_for_agent for the result.',
 				team
-					? 'In Team Chat, start_agent is only for another repository. Pass its ID from list_repositories. The agent gets a separate workspace and worktree there. In this repository, use post_message with member IDs from read_chat for assignments and reviews. The lead can set worktree to "own" for a separate PR.'
+					? 'In Team Chat, start_agent is only for another repository. Pass its ID from list_repositories. The agent works in its own checkout there. The person sees the assignment as a thread and a Work card in this chat. In this repository, use post_message with member IDs from read_chat for assignments and reviews. The lead can set worktree to "own" for a separate PR.'
 					: startLocation[kind],
 				kind === 'external'
 					? `The agent defaults to ${agents.harnesses()?.[0]?.agent ?? AGENTS[0]} and its provider settings. You may have up to ${agents.limits.children} direct children running at once.`
@@ -272,8 +272,8 @@ const tools = {
 		run: (agents: Agents) => offersOf(agents.harnesses())
 	},
 	post_message: {
-		description:
-			'Publish a message in the team chat. Only mentions (member IDs from read_chat) wake other agents. Omit mentions when answering the user. Each agent can send up to three posts with mentions per user message.',
+		description: (_kind: CallerKind, agents: Agents) =>
+			`Publish a message in the team chat. Only mentions (member IDs from read_chat) wake other agents. Omit mentions for a public update. The lead answers the person normally in its final message. The team shares ${agents.limits.teamDeliveries} deliveries across all worktrees between messages or answers from the person. Each distinct recipient costs one delivery, including direct messages via send_message.`,
 		input: v.strictObject({
 			text: v.pipe(v.string(), v.regex(/\S/), v.maxLength(32000)),
 			mentions: v.optional(v.array(v.string()), []),
@@ -423,7 +423,7 @@ const tools = {
 		}
 	},
 	send_message: {
-		description: (kind: CallerKind) =>
+		description: (kind: CallerKind, _agents: Agents, team: boolean) =>
 			[
 				`Send a follow-up to ${
 					kind === 'external'
@@ -433,6 +433,7 @@ const tools = {
 				kind === 'external'
 					? 'You may steer only your own direct or indirect descendants. Messages to other running agents are queued.'
 					: '',
+				team ? 'A message to a teammate uses one delivery from the shared Team Chat budget.' : '',
 				'Returns the current agent report immediately. Use wait_for_agent for the reply.'
 			]
 				.filter(Boolean)
@@ -756,7 +757,7 @@ export async function handleMcp(agents: Agents, caller: string, message: Request
 					introduction[kind],
 					reportGuide,
 					agents.inTeam(caller)
-						? 'Use read_chat for context and post_message for public answers and assignments in this repository. Team members do not automatically report their final replies. Use start_agent only for another repository.'
+						? 'Use read_chat for context and post_message for team updates and assignments in this repository. Team members do not automatically report their final replies. Use start_agent only for another repository.'
 						: 'Call start_agent to delegate work and wait_for_agent with the returned id to follow its turn. When an agent you started ends a turn you are not waiting for, you get a message with its reply; a long task needs no repeated waits. A direct child can return parentQuestions. Use answer_question or forward_question. If the forge restarts, reconnect and continue waiting. Agents keep running.'
 				].join(' ')
 			});

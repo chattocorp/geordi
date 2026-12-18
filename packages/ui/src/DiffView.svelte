@@ -92,6 +92,7 @@
 
 	// The diff is rendered afresh (losing any expanded context) when these change, so they
 	// must only change when the text really does, not whenever the data is fetched again.
+	const name = $derived(path);
 	const before = $derived(old);
 	const after = $derived(current);
 
@@ -104,7 +105,6 @@
 	 */
 	const diff: Attachment<HTMLElement> = (node) => {
 		// Read here so that a change to the file renders the diff afresh.
-		const name = path;
 		const [was, is, parsed] = [before, after, patch];
 		if (was === null && is === null && !parsed) return;
 

@@ -49,6 +49,7 @@ export function createTerminals(
 ) {
 	/** By terminal ID, which is what daemons know a terminal as. */
 	const terminals = new Map<string, Terminal>();
+	let reconciled = false;
 
 	function commandStatus(at: TerminalRef): 'running' | 'stopped' | number {
 		const terminal = terminals.get(terminalIdOf(at));
@@ -163,7 +164,8 @@ export function createTerminals(
 						terminal.running = true;
 						changed();
 					}
-					if (replay?.data) listener(replay.data, true);
+					// Even an empty replay tells the viewer it can now resize the shell.
+					listener(replay?.data ?? '', true);
 					for (const { data, offset } of early ?? [])
 						if (offset >= (replay?.end ?? 0)) listener(data, false);
 					early = null;
@@ -202,6 +204,11 @@ export function createTerminals(
 			terminal.running = false;
 			forget(terminalId);
 			changed();
+		},
+
+		/** Before the first daemon hello, an empty list says nothing about existing shells. */
+		get reconciled() {
+			return reconciled;
 		},
 
 		/** The names of a workspace's terminals whose shells are running. */
@@ -286,6 +293,7 @@ export function createTerminals(
 				if (id in ended) terminal.ended = ended[id];
 				else delete terminal.ended;
 			}
+			reconciled = true;
 			changed();
 		}
 	};

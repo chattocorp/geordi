@@ -49,6 +49,8 @@ describe('instructionsFor', () => {
 
 	it('uses the existing team for local work and delegates to other repositories', () => {
 		const text = instructionsFor({ ...own, teamName: 'Coordinator' });
+		expect(text).toContain('Answer them normally in your final message');
+		expect(text).not.toContain('first progress update');
 		expect(text).toContain('post_message to one existing teammate with worktree "own"');
 		expect(text).toContain('Use start_agent only for another repository');
 		expect(text).toContain('`start_agent`, `repository` set to its ID');

@@ -6,7 +6,8 @@ import type { Thread } from 'forges';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { github, MergeMethodRequiredError, type MergeOptions } from 'forges';
 import { conflictsOf, summarise } from '@geordi/upstream';
-import { count, markDraftReady, merge } from './upstream.ts';
+import { countChecks } from '@geordi/protocol';
+import { markDraftReady, merge } from './upstream.ts';
 import { readPull, rollupCounts } from './pull-batch.ts';
 import { ensureWorktree } from './worktree.ts';
 
@@ -54,9 +55,15 @@ describe('summarise', () => {
 
 	it('says how many checks stand how, where that is known', () => {
 		const checks = { state: 'pending', total: 5 } as const;
-		const counts = count(['success', 'success', 'pending', 'neutral', 'unknown']);
+		const counts = countChecks([
+			{ state: 'success' },
+			{ state: 'success' },
+			{ state: 'pending' },
+			{ state: 'neutral' },
+			{ state: 'unknown' }
+		]);
 		expect(counts).toEqual({ passed: 2, failed: 0, pending: 1, skipped: 2 });
-		expect(summarise(pull({ checks }), counts).checks?.counts).toEqual(counts);
+		expect(summarise(pull({ checks }), { counts }).checks?.counts).toEqual(counts);
 		expect(summarise(pull({ checks })).checks).not.toHaveProperty('counts');
 	});
 
@@ -882,7 +889,7 @@ describe('batched GitHub status', () => {
 		expect(repeated).toBe(thread);
 		expect(missing).toBeNull();
 		expect(thread).toBeTruthy();
-		expect(summarise(thread!, rollupCounts(thread!))).toMatchObject({
+		expect(summarise(thread!, { counts: rollupCounts(thread!) })).toMatchObject({
 			review: 'approved',
 			conflicts: true,
 			checks: { state: 'pending', counts: { passed: 2, failed: 1, pending: 1, skipped: 1 } }

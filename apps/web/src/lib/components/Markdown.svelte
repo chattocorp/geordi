@@ -8,7 +8,7 @@
 	import { contextMenu } from '#lib/ui/menu.svelte.ts';
 	import ImageViewer from '#lib/ui/ImageViewer.svelte';
 	import SoundPlayer from '#lib/ui/SoundPlayer.svelte';
-	import { workspaceLinksContext } from '#lib/workspace-links.ts';
+	import { workLinksContext, workspaceLinksContext } from '#lib/workspace-links.ts';
 	import { mount, unmount, type Snippet } from 'svelte';
 
 	/** `pictures` is where the pictures of the workspace this was written in are served. */
@@ -17,6 +17,8 @@
 		pills,
 		mentions,
 		header,
+		footer,
+		pullRepo,
 		agentDirectives = false,
 		dimmed = false,
 		preserveLineBreaks = false,
@@ -28,6 +30,8 @@
 		pills?: Pill[];
 		mentions?: string[];
 		header?: Snippet<[remainingMentions: string[]]>;
+		footer?: Snippet<[inlinePulls: ReadonlySet<string>]>;
+		pullRepo?: string;
 		agentDirectives?: boolean;
 		dimmed?: boolean;
 		preserveLineBreaks?: boolean;
@@ -38,11 +42,17 @@
 
 	const files = changedFiles();
 	const workspaces = workspaceLinksContext();
+	const work = workLinksContext();
 	let content = $state<HTMLElement>();
 	let viewing = $state<{ src: string; alt: string } | null>(null);
-	const { html, remainingMentions } = $derived.by(() => {
+	const { html, remainingMentions, inlinePulls } = $derived.by(() => {
 		const pings = mentions?.length ? { names: mentions, inline: new Set<string>() } : undefined;
+		const inlinePulls = footer ? new Set<string>() : undefined;
+		const context = work?.();
 		const html = renderMarkdown(text, {
+			work: context?.links,
+			pullRepo: pullRepo ?? context?.repoId,
+			inlinePulls,
 			canRun: !!onrun,
 			pills,
 			mentions: pings,
@@ -56,6 +66,7 @@
 		});
 		return {
 			html,
+			inlinePulls,
 			remainingMentions: pings?.names.filter((name) => !pings.inline.has(name)) ?? []
 		};
 	});
@@ -139,6 +150,13 @@
 	const buttons: Attachment<HTMLElement> = (node) => {
 		const onclick = async (event: MouseEvent) => {
 			const target = event.target as Element;
+			const pull = target.closest<HTMLAnchorElement>('a[data-work-pull]')?.dataset.workPull;
+			if (pull && work) {
+				if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+					return;
+				event.preventDefault();
+				return work().links?.open(pull);
+			}
 			if (target instanceof HTMLImageElement && target.dataset.svg !== undefined) {
 				viewing = { src: target.src, alt: target.alt };
 				return;
@@ -207,5 +225,6 @@
 	<!-- eslint-disable-next-line svelte/no-at-html-tags -- markdown-it escapes raw HTML -->
 	{@html html}
 </div>
+{#if inlinePulls}{@render footer?.(inlinePulls)}{/if}
 
 {#if viewing}<ImageViewer {...viewing} onclose={() => (viewing = null)} />{/if}

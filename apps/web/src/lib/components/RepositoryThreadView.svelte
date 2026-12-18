@@ -175,8 +175,6 @@
 	{@const { item, pull } = thread}
 	{@const sign = signOf(item)}
 	{@const merge = mergeOf(thread)}
-	{@const checks = pull?.checks.toSorted((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state))}
-	{@const passing = pull?.checks.filter((check) => check.state === 'success').length ?? 0}
 	<div class="space-y-8">
 		<header class="flex flex-wrap items-center gap-x-3 gap-y-2">
 			<span
@@ -274,7 +272,11 @@
 					{@render box('Merge', undefined, mergeBox)}
 				{/if}
 
-				{#if checks?.length}
+				{#snippet checkGroup(title: string, items: ThreadCheck[])}
+					{@const checks = items.toSorted(
+						(a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state)
+					)}
+					{@const passing = items.filter((check) => check.state === 'success').length}
 					{#snippet checksBox()}
 						<ul class="space-y-1">
 							{#each checks.slice(0, CHECKS_SHOWN) as check, index (index)}
@@ -301,7 +303,14 @@
 							<p class="text-muted">and {checks.length - CHECKS_SHOWN} more</p>
 						{/if}
 					{/snippet}
-					{@render box('Checks', `${passing}/${checks.length}`, checksBox)}
+					{@render box(title, `${passing}/${checks.length}`, checksBox)}
+				{/snippet}
+				{#if pull?.checks.length}{@render checkGroup('Checks', pull.checks)}{/if}
+				{#if pull?.summary.commitChecks?.length}
+					{@render checkGroup('Commit checks', pull.summary.commitChecks)}
+				{/if}
+				{#if pull?.summary.otherChecks?.length}
+					{@render checkGroup('Other checks', pull.summary.otherChecks)}
 				{/if}
 
 				{#if pull?.reviewers.length}

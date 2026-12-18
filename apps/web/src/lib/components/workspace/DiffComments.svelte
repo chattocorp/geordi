@@ -50,7 +50,9 @@
 		draft?: CommentDraft;
 		version?: string | number;
 		focusDraft?: boolean;
-		children: Snippet<[Comments]>;
+		// Keep the viewer on the patch where the comment began. Replacing it
+		// mid-edit (for example when more context arrives) removes the editor.
+		children: Snippet<[Comments, FileDiffMetadata | null | undefined]>;
 	} = $props();
 
 	// Comments on its lines (FDR-023): those written and not sent, and the one being written.
@@ -62,8 +64,13 @@
 	const unplaced = $derived(
 		patch === undefined ? [] : comments.filter((comment) => !patch || !quote(patch, comment.range))
 	);
-	let writing = $state.raw<{ range: LineRange; quote: string; version?: string | number }>();
-	let editing = $state<string>();
+	let writing = $state.raw<{
+		diff: FileDiffMetadata;
+		range: LineRange;
+		quote: string;
+		version?: string | number;
+	}>();
+	let editing = $state.raw<{ id: string; diff?: FileDiffMetadata }>();
 	const NEW = 'new';
 	/** Under the last line of the range. */
 	const under = ({ end, endSide, side }: LineRange) => ({
@@ -96,7 +103,7 @@
 		{#if shown}
 			<ReviewComment
 				body={shown.body}
-				editing={editing === key}
+				editing={editing?.id === key}
 				changed={!diff || quote(diff, shown.range) !== shown.quote}
 				shown={focusDraft && commentToShow.id === key}
 				onshown={() => {
@@ -108,23 +115,26 @@
 					editing = undefined;
 				}}
 				oncancel={() => (editing = undefined)}
-				onedit={() => (editing = key)}
+				onedit={() => (editing = { id: key, diff })}
 				onremove={() => (draft ? draft.remove(key) : dropComments(workspaceId, [key]))}
 			/>
 		{/if}
 	{/if}
 {/snippet}
 
-{@render children({
-	annotations,
-	annotation: comment,
-	selected: writing?.range ?? null,
-	onselect: (picked, diff) => {
-		const range = inOrder(diff, picked);
-		const lines = range && quote(diff, range);
-		if (range && lines) writing = { range, quote: lines, version };
-	}
-})}
+{@render children(
+	{
+		annotations,
+		annotation: comment,
+		selected: writing?.range ?? null,
+		onselect: (picked, diff) => {
+			const range = inOrder(diff, picked);
+			const lines = range && quote(diff, range);
+			if (range && lines) writing = { diff, range, quote: lines, version };
+		}
+	},
+	writing?.diff ?? editing?.diff ?? patch
+)}
 
 {#each unplaced as each (each.id)}
 	{@render comment(each.id, patch ?? undefined)}

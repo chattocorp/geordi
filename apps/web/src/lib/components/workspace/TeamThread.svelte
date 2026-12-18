@@ -1,0 +1,255 @@
+<script module lang="ts">
+	import { follow } from '#lib/live.svelte.ts';
+	import type { WorkspaceLive } from '#lib/server/views.ts';
+	import type { Pill } from '@geordi/ui/pills';
+	import type { Workspace } from '#lib/server/workspaces.ts';
+	import type { Chat, Member, TeamRoster } from './team-work.ts';
+
+	export type ThreadTarget = { input: number; child?: string } | { child: string; input?: never };
+	type ThreadSession = Pick<Workspace, 'id' | 'transcript' | 'queuedTeam' | 'queuedPills'> &
+		Partial<Pick<Workspace, 'attachments' | 'queue'>>;
+	export type WatchThread = (key: () => string | undefined) => {
+		current?: ThreadSession & {
+			worktree?: { path: string } | null;
+			aides: ThreadSession[];
+		};
+		error?: { message: string } | null;
+	};
+	const watchWorkspace: WatchThread = (key) => follow<WorkspaceLive>('workspace', key);
+</script>
+
+<script lang="ts">
+	import { getConversationActivity } from './window-tools.svelte.ts';
+	import { resolve } from '$app/paths';
+	import { untrack, tick, type ComponentProps } from 'svelte';
+	import Markdown from '../Markdown.svelte';
+	import MessageImages from '../MessageImages.svelte';
+	import Button from '@geordi/ui/Button.svelte';
+	import Loading from '@geordi/ui/Loading.svelte';
+	import Spinner from '@geordi/ui/Spinner.svelte';
+	import { duration } from '#lib/format.ts';
+	import { threadExchanges } from '#lib/transcript.ts';
+	import type { TeamThread } from '#lib/server/team-threads.ts';
+	import QuestionCard from '../QuestionCard.svelte';
+	import type TeamMessages from './TeamMessages.svelte';
+	import TeamThreadComposer, { type ThreadActions } from './TeamThreadComposer.svelte';
+	import AgentPart from './AgentPart.svelte';
+	import TeamAvatar from './TeamAvatar.svelte';
+
+	let {
+		thread,
+		session,
+		chat,
+		roster,
+		actions,
+		onanswer,
+		onrun,
+		onopensubagent,
+		watch = watchWorkspace
+	}: {
+		thread: TeamThread;
+		session: Member;
+		chat: Chat;
+		roster: TeamRoster;
+		actions?: ThreadActions;
+		onanswer: ComponentProps<typeof TeamMessages>['onanswer'];
+		onrun?: (command: string) => void;
+		onopensubagent?: (child: string) => void;
+		watch?: WatchThread;
+	} = $props();
+
+	function post(seq?: number) {
+		if (seq === undefined) return;
+		return chat.posts.find((p) => p.seq === seq) ?? chat.handoffs?.find((p) => p.seq === seq);
+	}
+	const request = $derived(post(thread.post));
+	const replies = $derived(thread.replies?.map(post).filter((p) => p !== undefined) ?? []);
+	const working = $derived(thread.took === undefined);
+	const live = untrack(() => watch(() => session.worktreeId));
+	const workspace = $derived(live.current);
+	const agent = $derived(
+		workspace?.id === thread.session
+			? workspace
+			: workspace?.aides.find((a) => a.id === thread.session)
+	);
+	const activity = getConversationActivity();
+	const exchanges = $derived(
+		agent && threadExchanges(agent.transcript, thread.input, replies.at(-1)?.text, activity.current)
+	);
+	const queued = $derived(
+		agent?.queuedTeam?.flatMap((q, index) =>
+			q.threadInput === thread.input
+				? [
+						{
+							index,
+							text: agent?.queue?.[index] ?? '',
+							images: agent?.attachments?.queue[index] ?? [],
+							pills: agent?.queuedPills?.[index]
+						}
+					]
+				: []
+		) ?? []
+	);
+	let feed: HTMLElement;
+	let followReplies = false;
+	function toLatest() {
+		followReplies = true;
+		void tick().then(() => {
+			if (feed && followReplies) feed.scrollTop = feed.scrollHeight;
+		});
+	}
+	$effect(() => {
+		void exchanges;
+		void queued;
+		if (followReplies) toLatest();
+	});
+</script>
+
+<div
+	class="scroller space-y-6 p-4 @xl:p-6"
+	bind:this={feed}
+	onscroll={() => (followReplies = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 60)}
+>
+	{#snippet message(
+		name: string | null,
+		at: string,
+		text: string,
+		images?: string[],
+		pills?: Pill[],
+		pullRepo?: string
+	)}
+		<article class="flex items-start gap-3">
+			{#if name}
+				<TeamAvatar {name} compact />
+			{:else}
+				<span
+					aria-hidden="true"
+					class="grid size-6 shrink-0 place-items-center rounded-control bg-bubble text-muted"
+				>
+					<span class="icon-[lucide--user-round] size-4"></span>
+				</span>
+			{/if}
+			<div class="min-w-0 flex-1">
+				<header class="mb-1 flex min-h-6 items-center gap-2 text-sm">
+					<strong class="font-semibold">{name ?? 'You'}</strong>
+					<time class="text-xs text-muted" datetime={at}>
+						{new Date(at).toLocaleTimeString(undefined, {
+							hour: '2-digit',
+							minute: '2-digit'
+						})}
+					</time>
+				</header>
+				<Markdown {text} {pills} {pullRepo} preserveLineBreaks={!name} />
+				<MessageImages {images} />
+			</div>
+		</article>
+	{/snippet}
+	{#if request}
+		{@render message(
+			request.author ? roster.nameOf(request.author) : null,
+			request.at,
+			request.text,
+			request.images,
+			undefined,
+			roster.postRepo(request)
+		)}
+	{/if}
+	{#if live.error || (workspace && !exchanges?.length)}
+		<p class="text-sm text-muted">Activity unavailable</p>
+	{:else if !exchanges}
+		<Loading label="Loading activity…" />
+	{:else}
+		{#each exchanges as exchange, i (exchange.request.teamInput)}
+			{@const latest = i === exchanges.length - 1}
+			{@const active = working && latest}
+			{@const parts = exchange.parts}
+			{#if !exchange.root}
+				{@const sent = exchange.request}
+				{@render message(null, sent.at, sent.text, sent.images, sent.pills)}
+			{/if}
+			{#if parts.length || (exchange.root && replies.length) || latest}
+				<article class="flex items-start gap-3">
+					<TeamAvatar name={session.name} compact working={active && !session.asking} />
+					<div class="min-w-0 flex-1 space-y-2">
+						<header class="flex min-h-6 flex-wrap items-center gap-x-2 text-xs text-muted">
+							<strong class="text-sm font-semibold text-ink">{session.name}</strong>
+							{#if exchange.root && session.branch}
+								<span class="truncate code-dense" title={session.branch}>{session.branch}</span>
+							{/if}
+							{#if active}
+								{#if session.asking}Waiting{:else}<Spinner label="Working" />{/if}
+							{:else if latest && thread.outcome}
+								<span class:text-danger={thread.outcome === 'failed'}>
+									{thread.outcome === 'failed' ? 'Failed' : 'Stopped'}
+								</span>
+							{:else if latest && thread.took !== undefined}
+								<span class="tabular-nums">{duration(thread.took)}</span>
+							{/if}
+						</header>
+
+						{#each parts as part, index (index)}
+							{#if part.kind === 'question'}
+								<QuestionCard
+									questions={part.questions}
+									answers={part.answers}
+									open={part.open}
+									delivery={part.delivery}
+									blocking={part.blocking}
+									onanswer={(answers) => onanswer(thread.session, part.id, answers)}
+								/>
+							{:else}
+								<AgentPart
+									{onrun}
+									{part}
+									cwd={workspace?.worktree?.path}
+									pictures={resolve('/workspaces/[id]/picture', { id: thread.session }) +
+										'?at=' +
+										exchange.request.teamInput +
+										'.' +
+										index}
+									live={active && index === parts.length - 1}
+									{onopensubagent}
+								/>
+							{/if}
+						{:else}
+							{#if activity.current && active && !(exchange.root && replies.length)}
+								<p class="text-sm text-muted">Waiting for activity…</p>
+							{/if}
+						{/each}
+						{#if exchange.root && replies.length}
+							{#each replies as reply (reply.seq)}
+								<Markdown {onrun} text={reply.text} pullRepo={roster.postRepo(reply)} />
+								<MessageImages images={reply.images} />
+							{/each}
+						{/if}
+					</div>
+				</article>
+			{/if}
+		{/each}
+	{/if}
+	{#each queued as item (item.index)}
+		<div class="ml-auto message ring-1 ring-line">
+			<div class="flex items-center justify-between">
+				<p class="label">Queued</p>
+				<Button
+					variant="ghost"
+					size="sm"
+					icon="icon-[lucide--x]"
+					label="Don't send this"
+					onclick={() =>
+						actions?.remove({
+							workspaceId: thread.session,
+							index: item.index,
+							text: item.text,
+							images: item.images
+						})}
+				/>
+			</div>
+			{#if item.text}<Markdown text={item.text} pills={item.pills} preserveLineBreaks dimmed />{/if}
+			<MessageImages images={item.images} />
+		</div>
+	{/each}
+</div>
+{#if actions && !session.archived && exchanges?.length && !live.error}
+	<TeamThreadComposer {thread} {session} {actions} posted={toLatest} />
+{/if}

@@ -1,0 +1,144 @@
+import { untrack } from 'svelte';
+import type { RepoSection } from '@geordi/protocol';
+import { teamPullKey } from '#lib/review.ts';
+import type { WorktreeChanges } from '#lib/server/views.ts';
+import { localComparison, pullComparison, reviewPreferences, type LoadPull } from './comparison.ts';
+import type { DiffScope } from './DiffWindow.svelte';
+import {
+	pullOverview,
+	sessionsOf,
+	type Chat,
+	type LoadThread,
+	type Pull,
+	type TeamItem
+} from './team-work.ts';
+
+export type WatchChanges = (key: () => string | undefined) => {
+	current?: WorktreeChanges;
+	error?: { message: string };
+};
+
+export function teamComparisons(
+	id: string,
+	repoId: string,
+	chat: () => Chat,
+	sections: () => RepoSection[] | undefined,
+	loadPull: LoadPull,
+	loadThread: LoadThread,
+	watchChanges: WatchChanges
+) {
+	const preferences = reviewPreferences(id);
+
+	// PRs without a checkout may only be known by a link in chat.
+	function details(item: Pull, fetch: boolean, checks = false) {
+		const { number } = item;
+		const known = chat().pullDetails[teamPullKey(number, item.repoId)];
+		const thread =
+			fetch &&
+			(!known ||
+				(!known.checks?.items?.length &&
+					!known.commitChecks?.length &&
+					(checks || (!item.worktreeId && known.state === 'open'))))
+				? loadThread({ id: item.repoId ?? repoId, number, kind: 'pull' })
+				: undefined;
+		const result = thread?.current;
+		const linked = result && 'pull' in result ? result.pull : undefined;
+		const pull = pullOverview(known, linked);
+		const problem =
+			result && 'problem' in result
+				? result.problem
+				: (thread?.error?.message ??
+					(result && !pull ? 'Pull request details are unavailable.' : undefined));
+		return {
+			pull,
+			problem,
+			head: known?.branch ?? linked?.head ?? undefined,
+			loading: !!thread && !result && !problem
+		};
+	}
+
+	function follow(
+		target: () => TeamItem | undefined,
+		part: () => DiffScope | undefined = () => undefined
+	) {
+		const opened = $derived(target());
+		const scope = $derived(part());
+		const localId = $derived(opened && 'id' in opened ? opened.id : undefined);
+		const selectedPull = $derived(opened && 'number' in opened ? opened : undefined);
+		// Delegated PRs use the other repository's review sections.
+		const watchedId = $derived(
+			localId ?? (selectedPull?.repoId ? selectedPull.worktreeId : undefined)
+		);
+		const watched = untrack(() => watchChanges(() => watchedId));
+		const local = $derived.by(() => {
+			const view = watched.current;
+			if (!view || view.id !== localId) return;
+			if (!scope) return view;
+			const files = scope === 'unpushed' ? view.unpushedFiles : view.uncommittedFiles;
+			const unavailable =
+				view.unavailable ?? (view.files && !files ? 'Could not load this comparison.' : null);
+			return { ...view, files, unavailable };
+		});
+		const info = $derived(selectedPull && details(selectedPull, true));
+		// A workspace update replaces the whole chat, including the pull objects.
+		// Keep the query subscribed until its actual inputs change.
+		const repo = $derived(selectedPull?.repoId ?? repoId);
+		const number = $derived(selectedPull?.number);
+		const revision = $derived(selectedPull?.revision ?? '');
+		const request = $derived(number ? loadPull({ id: repo, number, revision }) : undefined);
+		const result = $derived(request?.current);
+		// A new commit can leave the file under review untouched. Keep the
+		// current list mounted until we know which files actually changed.
+		let previous = $state.raw<{ repo: string; number: string; result: typeof result }>();
+		$effect.pre(() => {
+			if (!number || request?.error) previous = undefined;
+			else if (result) previous = 'files' in result ? { repo, number, result } : undefined;
+		});
+		const comparison = $derived.by(() => {
+			const item = selectedPull;
+			if (!item)
+				return localComparison(
+					localId ?? id,
+					local?.version ?? 0,
+					local,
+					watched.error?.message ?? local?.unavailable,
+					scope
+				);
+			const tree = item.repoId
+				? (item.worktreeId ??
+					chat()
+						.members.flatMap(sessionsOf)
+						.find((s) => s.repoId === item.repoId)?.worktreeId)
+				: id;
+			const files =
+				!result && !request?.error && previous?.repo === repo && previous.number === number
+					? { current: previous.result, loading: true }
+					: request;
+			return pullComparison(tree ?? repo, item.number, files, info?.pull?.base, info?.head);
+		});
+		const groups = $derived(
+			(watched.current?.id === watchedId ? watched.current?.sections : undefined) ??
+				(opened?.repoId ? undefined : sections())
+		);
+		return {
+			...preferences,
+			get local() {
+				return local;
+			},
+			get pull() {
+				return info?.pull;
+			},
+			get comparison() {
+				return comparison;
+			},
+			get groups() {
+				return groups;
+			}
+		};
+	}
+
+	return { details, follow };
+}
+
+export type TeamComparisons = ReturnType<typeof teamComparisons>;
+export type TeamComparison = ReturnType<TeamComparisons['follow']>;

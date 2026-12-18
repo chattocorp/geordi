@@ -42,6 +42,15 @@
 				draft: false,
 				base: 'main',
 				checks: { state: 'failure', total: 3, failed: 1, url: null },
+				otherChecks: [
+					{
+						id: 'release',
+						name: 'Sign desktop app',
+						status: 'failure',
+						state: 'failure',
+						url: 'https://ci.example/release'
+					}
+				],
 				review: 'changes_requested',
 				stats: { additions: 48, deletions: 12, files: 3, commits: 2 }
 			},
@@ -75,9 +84,40 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText(/requested changes/)).toBeTruthy();
+		await expect(canvas.getByText('Other checks')).toBeVisible();
+		await expect(canvas.getByRole('link', { name: 'Sign desktop app' })).toHaveAttribute(
+			'href',
+			'https://ci.example/release'
+		);
 		await expect(canvas.getByRole('link', { name: 'On GitHub' }).getAttribute('href')).toBe(
 			pull.item.url
 		);
+	}}
+/>
+<Story
+	name="Commit checks without PR membership"
+	args={{
+		thread: {
+			...pull,
+			pull: {
+				...pull.pull!,
+				checks: [],
+				summary: {
+					...pull.pull!.summary,
+					commitChecks: pull.pull!.summary.otherChecks,
+					otherChecks: undefined
+				}
+			}
+		},
+		forge: 'GitHub',
+		hrefOf,
+		milestoneHref,
+		now
+	}}
+	play={async ({ canvas }) => {
+		await expect(canvas.getByText('Commit checks')).toBeVisible();
+		await expect(canvas.queryByText('Other checks')).toBeNull();
+		await expect(canvas.getByRole('link', { name: 'Sign desktop app' })).toBeVisible();
 	}}
 />
 <Story

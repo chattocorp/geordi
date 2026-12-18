@@ -3,7 +3,7 @@ import { codeComment } from './agent-directives.ts';
 import { runsAsShown } from '@geordi/protocol';
 import MarkdownIt, { type Token } from 'markdown-it';
 import { highlighter, themes } from './highlighter.ts';
-import type { WorkspaceLinks } from './workspace-links.ts';
+import type { WorkLinks, WorkPull, WorkspaceLinks } from './workspace-links.ts';
 
 /**
  * Renders agent output. Raw HTML is disabled (escaped), and markdown-it rejects unsafe link
@@ -187,18 +187,49 @@ function documentLink(href: string, documentPath: string) {
 	return diffLink(encodeURI(directory).replaceAll('#', '%23').replaceAll('?', '%3F') + href);
 }
 
+function markPull(token: Token, pull: WorkPull, options: Options, compact = true) {
+	token.attrSet('data-work-pull', pull.key);
+	if (compact) token.attrSet('class', 'whitespace-nowrap');
+	options.inlinePulls?.add(pull.key);
+}
+
+md.renderer.rules.link_open = (tokens, index, options, _env, self) => {
+	const link = self.renderToken(tokens, index, options);
+	if (!tokens[index].attrGet('data-work-pull')) return link;
+	return (
+		link +
+		'<span aria-hidden="true" class="icon-[lucide--git-pull-request] mr-0.5 size-4 align-middle"></span>'
+	);
+};
+
 // Preserve the inline markup in link labels, including code that names a changed file.
-md.core.ruler.after('inline', 'workspace_links', (state) => {
-	const { root, workspaces } = state.env as Options;
+md.core.ruler.after('linkify', 'workspace_links', (state) => {
+	const options = state.env as Options;
+	const { root, workspaces, work } = options;
 	for (const block of state.tokens) {
+		if (!block.children) continue;
 		let inLink = false;
 		let tag: string | undefined;
+		let punctuation = '';
 		const children: typeof state.tokens = [];
-		for (const token of block.children ?? []) {
+		for (const [index, token] of block.children.entries()) {
 			children.push(token);
 			if (token.type === 'link_open') {
 				inLink = true;
 				const href = String(token.attrGet('href') ?? '');
+				// Linkify includes a colon before a description in the address.
+				const url = token.info === 'auto' ? href.replace(/[:;]+$/, '') : href;
+				const pull = work?.pull(url);
+				if (pull) {
+					punctuation = href.slice(url.length);
+					token.attrSet('href', url);
+					const label = block.children[index + 1];
+					const plain = label?.type === 'text' && block.children[index + 2]?.type === 'link_close';
+					if (plain && (token.info === 'auto' || label.content === href))
+						label.content = pull.label;
+					markPull(token, pull, options, plain && label.content === pull.label);
+					continue;
+				}
 				// another workspace's pull request: to that workspace
 				const pulled = /^https?:/i.test(href) && workspaces?.pull(href);
 				if (pulled) {
@@ -227,26 +258,33 @@ md.core.ruler.after('inline', 'workspace_links', (state) => {
 				if (title !== null) token.attrSet('title', title);
 				if (citation?.line) token.attrSet('data-line', citation.line);
 			} else if (token.type === 'link_close') {
+				if (punctuation) {
+					const suffix = new state.Token('text', '', 0);
+					suffix.content = punctuation;
+					children.push(suffix);
+					punctuation = '';
+				}
 				if (tag) token.tag = tag;
 				tag = undefined;
 				inLink = false;
 			} else if (inLink && token.type === 'code_inline') token.meta = { inLink: true };
-			else if (!inLink && workspaces && token.type === 'text') {
+			else if (!inLink && (workspaces || work) && token.type === 'text') {
 				children.pop();
-				children.push(...pullNumbers(token, workspaces, state.Token));
+				children.push(...pullNumbers(token, options, state.Token));
 			}
 		}
-		if (block.children) block.children = children;
+		block.children = children;
 	}
 });
 
 const workspaceHref = (id: string) => `/workspaces/${encodeURIComponent(id)}`;
 
 /** A pull request named by its number (`#42`) in text, and where its workspace is. */
-const PULL_NUMBER = /(?<![\w&/#])#(\d+)\b/g;
+const PULL_NUMBER = /(?<![\w&/#])([a-z0-9][a-z0-9-]*)?#(\d+)\b/g;
 
 /** Text with `#42` in it, split so that each number of a workspace's pull request links there. */
-function pullNumbers(token: Token, workspaces: WorkspaceLinks, Make: typeof Token): Token[] {
+function pullNumbers(token: Token, options: Options, Make: typeof Token): Token[] {
+	if (!token.content.includes('#')) return [token];
 	const out: Token[] = [];
 	const text = (content: string) => {
 		if (!content) return;
@@ -256,13 +294,18 @@ function pullNumbers(token: Token, workspaces: WorkspaceLinks, Make: typeof Toke
 	};
 	let last = 0;
 	for (const match of token.content.matchAll(PULL_NUMBER)) {
-		const id = workspaces.number(match[1]);
-		if (!id) continue;
+		const [, repo, number] = match;
+		const pull = options.work?.number(number, repo ?? options.pullRepo);
+		const id = !pull && !repo && !options.pullRepo && options.workspaces?.number(number);
+		if (!pull && !id) continue;
 		text(token.content.slice(last, match.index));
 		const open = new Make('link_open', 'a', 1);
-		open.attrs = [['href', workspaceHref(id)]];
+		if (pull) {
+			open.attrSet('href', pull.href);
+			markPull(open, pull, options);
+		} else if (id) open.attrSet('href', workspaceHref(id));
 		out.push(open);
-		text(match[0]);
+		text(pull?.label ?? match[0]);
 		out.push(new Make('link_close', 'a', -1));
 		last = match.index + match[0].length;
 	}
@@ -365,6 +408,9 @@ type Options = {
 	file?: (code: string) => string | undefined;
 	/** The workspaces that a branch or pull request named here links to. */
 	workspaces?: WorkspaceLinks;
+	work?: WorkLinks;
+	pullRepo?: string;
+	inlinePulls?: Set<string>;
 };
 
 // Render the surrounding Markdown without interpreting pasted text as markup.

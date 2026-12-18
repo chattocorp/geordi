@@ -6,29 +6,29 @@
 	import TeamAvatar from './TeamAvatar.svelte';
 	import Select from '#lib/ui/Select.svelte';
 	import { whereIs } from '#lib/review.ts';
-	import { scopeTitle, type Chat } from './team-work.ts';
+	import { pullLabel, scopeTitle, type TeamRoster } from './team-work.ts';
 	import { referenceLabel, type TeamDraft, type Send } from './team-draft.svelte.ts';
 	import type { Feedback } from './team-feedback.ts';
 	let {
 		draft,
-		members,
+		roster,
 		id,
-		live,
 		leadSuggestion,
 		files,
 		paths,
 		send,
+		stop,
 		showComment,
 		posted
 	}: {
 		draft: TeamDraft;
-		members: Chat['members'];
+		roster: TeamRoster;
 		id: string;
-		live: boolean;
 		leadSuggestion?: string | null;
 		files?: ComponentProps<typeof MessageComposer>['files'];
 		paths?: CheckPaths;
 		send: Send;
+		stop?: (id: string) => Promise<unknown>;
 		showComment: (comment: Feedback) => void;
 		posted: () => void;
 	} = $props();
@@ -36,16 +36,12 @@
 		$derived(draft);
 	const { comments } = $derived(data);
 	const item = $derived(context.item);
-	const member = (key: string) => members.find((m) => m.id === key);
-	// A click sends immediately. Never route the lead's suggestion to a reviewer or a group.
-	const suggestion = $derived(
-		!comments.length &&
-			recipients.length === 1 &&
-			recipients[0] === id &&
-			member(id)?.status === 'idle'
-			? leadSuggestion
-			: null
-	);
+	const { nameOf, sessions, live } = $derived(roster);
+	// The member summary can refer to another checkout. Only the original
+	// session supplies a suggestion or a stop action in the main conversation.
+	const lead = $derived(sessions.get(id));
+	const toLead = $derived(!comments.length && recipients.length === 1 && recipients[0] === id);
+	const suggestion = $derived(toLead && lead?.status === 'idle' ? leadSuggestion : null);
 	const options = $derived(
 		people.map(({ recipientId, text }) => ({ value: recipientId, label: text }))
 	);
@@ -101,7 +97,7 @@
 					<div class="scroller flex max-h-32 flex-wrap gap-1">
 						{#each comments as comment (comment.id)}
 							{@const location = comment.path + ', ' + whereIs(comment.range)}
-							{@const recipient = '@' + (member(comment.recipientId)?.name ?? 'Former member')}
+							{@const recipient = '@' + nameOf(comment.recipientId)}
 							<span
 								class="inline-flex max-w-full min-w-0 items-center rounded-full bg-bubble text-xs"
 							>
@@ -115,7 +111,9 @@
 									<span class="icon-[lucide--message-square-text] size-4 shrink-0 text-muted"
 									></span>
 									{#if 'number' in comment.item}
-										<span class="shrink-0 text-muted">#{comment.item.number}</span>
+										<span class="shrink-0 text-muted">
+											{pullLabel(comment.item.number, comment.item.repoId)}
+										</span>
 									{/if}
 									<span class="truncate code-dense">
 										{comment.path.split('/').pop()}:{comment.range.start}{comment.range.end !==
@@ -167,7 +165,7 @@
 						<span class="truncate" title={referenceLabel(context)}>
 							{'id' in item
 								? item.name + ' · ' + (scopeTitle(context.scope) ?? 'Local')
-								: '#' + item.number}
+								: pullLabel(item.number, item.repoId)}
 						</span>
 						<span class="icon-[lucide--x] size-3.5 shrink-0"></span>
 					</button>
@@ -188,12 +186,19 @@
 						onclick={() => ping()}
 					>
 						<span class="truncate">
-							{recipients.map((key) => '@' + (member(key)?.name ?? 'Former member')).join(', ')}
+							{recipients.map((key) => '@' + nameOf(key)).join(', ')}
 						</span>
 						<span class="icon-[lucide--chevron-down] size-3.5 shrink-0"></span>
 					</ComposerButton>
 				{/if}
 			</div>
+			{#if stop && toLead && !item && lead?.status === 'running'}
+				<ComposerButton
+					icon="icon-[lucide--square]"
+					label={'Stop ' + lead.name}
+					onclick={() => stop?.(id)}
+				/>
+			{/if}
 			<ComposerButton
 				type="submit"
 				variant="primary"

@@ -47,7 +47,11 @@ export async function requestWorkspaceAction(
 		return {
 			// Retry resumes the failed turn, even when a teammate created the PR.
 			recipient: action === 'retry' ? member : pull.recipientId,
-			reference: { pull: pull.number, worktreeId: tree }
+			reference: {
+				pull: pull.number,
+				...(pull.repoId && { repoId: pull.repoId }),
+				worktreeId: tree
+			}
 		};
 	};
 

@@ -2,7 +2,7 @@
 
 | #                                                         | Feature                                                          | Status       | Last reviewed |
 | --------------------------------------------------------- | ---------------------------------------------------------------- | ------------ | ------------- |
-| [FDR-001](FDR-001-workspaces.md)                          | Workspaces                                                       | Active       | 2026-12-16    |
+| [FDR-001](FDR-001-workspaces.md)                          | Workspaces                                                       | Active       | 2026-12-18    |
 | [FDR-002](FDR-002-agents-starting-agents.md)              | Agents starting and supervising agents                           | Active       | 2026-12-03    |
 | [FDR-003](FDR-003-workspace-actions.md)                   | Workspace actions                                                | Active       | 2026-12-07    |
 | [FDR-004](FDR-004-model-and-effort.md)                    | Choosing the agent, its model and its effort                     | Active       | 2026-12-16    |
@@ -14,7 +14,7 @@
 | [FDR-010](FDR-010-native-subagents.md)                    | Native subagents in a conversation                               | Active       | 2026-11-18    |
 | [FDR-011](FDR-011-diagrams-and-svg.md)                    | Diagrams and SVG in agent output                                 | Active       | 2026-11-18    |
 | [FDR-012](FDR-012-projects.md)                            | Projects: workspaces for orchestrating, not tied to a repository | Withdrawn    | 2026-11-30    |
-| [FDR-013](FDR-013-repository-issues-and-pull-requests.md) | Repository home page                                             | Accepted     | 2026-12-03    |
+| [FDR-013](FDR-013-repository-issues-and-pull-requests.md) | Repository home page                                             | Accepted     | 2026-12-18    |
 | [FDR-014](FDR-014-purging-archived-workspaces.md)         | Deleting archived workspaces for good                            | Active       | 2026-11-22    |
 | [FDR-015](FDR-015-locked-workspaces.md)                   | Locked workspaces                                                | Active       | 2026-11-25    |
 | [FDR-016](FDR-016-workspace-outline.md)                   | Workspace navigation and delegation                              | Active       | 2026-12-14    |
@@ -29,4 +29,4 @@
 | [FDR-026](FDR-026-preconfigured-agents.md)                | Preconfigured agents                                             | Active       | 2026-12-14    |
 | [FDR-027](FDR-027-composer-pills.md)                      | Composer pills                                                   | Active       | 2026-12-16    |
 | [FDR-028](FDR-028-copy-conversation.md)                   | Copy conversation                                                | Active       | 2026-12-15    |
-| [FDR-029](FDR-029-team-chat.md)                           | Team chat                                                        | Experimental | 2026-12-17    |
+| [FDR-029](FDR-029-team-chat.md)                           | Team chat                                                        | Experimental | 2026-12-18    |
