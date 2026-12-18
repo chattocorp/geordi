@@ -97,6 +97,7 @@
 												!!workspace.worktree && !workspace.git?.missing && !workspace.archivedAt,
 											branch: workspace.git?.changes?.branch ?? workspace.worktree?.branch,
 											config: workspace.git?.config ?? null,
+											terminalsReady: workspace.terminalsReady,
 											terminals: workspace.terminals,
 											startingJobs: workspace.startingJobs,
 											finished: workspace.finished

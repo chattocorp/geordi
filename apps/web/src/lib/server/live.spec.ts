@@ -28,7 +28,12 @@ vi.mock('./app.ts', () => ({
 		}
 	}),
 	watchers: () => ({ watch: () => () => {}, state: () => null }),
-	terminals: () => ({ subscribe: () => () => {}, running: () => [], finished: () => ({}) })
+	terminals: () => ({
+		reconciled: true,
+		subscribe: () => () => {},
+		running: () => [],
+		finished: () => ({})
+	})
 }));
 let standing: WorktreeStanding | null = null;
 const sessionListeners = new Set<(id: string) => void>();
@@ -269,6 +274,7 @@ describe('live', () => {
 			available: true,
 			branch: 'rooms',
 			config: null,
+			terminalsReady: true,
 			terminals: [],
 			startingJobs: [],
 			finished: {}

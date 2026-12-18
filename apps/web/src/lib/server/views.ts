@@ -507,6 +507,7 @@ export type WorktreeRun = ReturnType<ReturnType<typeof worktreeRun>['read']>;
 function runState(id: string) {
 	return {
 		startingJobs: jobs().starting(id),
+		terminalsReady: terminals().reconciled,
 		terminals: terminals().running(id),
 		// Finished jobs still have a terminal for reading their output.
 		finished: terminals().finished(id)

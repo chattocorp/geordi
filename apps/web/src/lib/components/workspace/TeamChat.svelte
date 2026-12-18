@@ -8,7 +8,7 @@
 	import { jobOf } from './task-runner.svelte.ts';
 	import { problemOf } from '#lib/problem.ts';
 	import JobMark from '@geordi/ui/JobMark.svelte';
-	import { MediaQuery, SvelteMap } from 'svelte/reactivity';
+	import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { persisted } from '@geordi/ui/persisted';
 	import { teamPullKey, teamPullRef } from '#lib/review.ts';
 	import { workLinks } from '#lib/workspace-links.ts';
@@ -23,7 +23,7 @@
 	import WorkspaceHeading from './WorkspaceHeading.svelte';
 	import PaneTabs from '@geordi/ui/PaneTabs.svelte';
 	import Panes from '#lib/ui/Panes.svelte';
-	import { groupsOf, open, prune, singleGroup, tabsOf, type Layout } from '#lib/layout.ts';
+	import { add, groupsOf, open, prune, singleGroup, tabsOf, type Layout } from '#lib/layout.ts';
 	import QuestionLink from '@geordi/ui/QuestionLink.svelte';
 	import type { RepoSection } from '@geordi/protocol';
 	import DiffViewedButton from './DiffViewedButton.svelte';
@@ -182,26 +182,41 @@
 	);
 	let runs = $state<Record<string, TeamRun | undefined>>({});
 	const starting = new SvelteMap<string, Promise<unknown>>();
+	const closing = new SvelteSet<string>();
 	let focusTerminal = $state<string>();
 	let runProblem = $state<string | null>(null);
 	function report(message: string | null) {
 		runProblem = message;
 	}
 
-	// Keep saved splits while the first snapshot for each checkout is in flight.
+	// A browser can reconnect to the forge before the daemon reports its shells.
+	function terminalNames(workspaceId: string) {
+		const live = runs[workspaceId]?.live;
+		return !live?.error && live?.current?.terminalsReady ? live.current.terminals : undefined;
+	}
+
 	function exists(tab: string) {
 		if (tab === 'chat') return true;
 		if (tab === 'diff') return !!diff;
 		const at = terminalOf(tab);
 		if (!execution || !at || !owners.some((owner) => owner.worktreeId === at.workspaceId))
 			return false;
-		const run = runs[at.workspaceId]?.live;
-		return (
-			starting.has(tab) ||
-			(!run?.error && (!run?.current || run.current.terminals.includes(at.terminal)))
-		);
+		const names = terminalNames(at.workspaceId);
+		return starting.has(tab) || !names || names.includes(at.terminal);
 	}
-	const main = $derived(prune(saved.main, exists));
+	const main = $derived.by(() => {
+		let layout = prune(saved.main, exists);
+		// A shell opened in another window has no saved position here. Task logs
+		// stay closed until requested, even when the task is running.
+		for (const { worktreeId } of owners) {
+			for (const name of terminalNames(worktreeId) ?? []) {
+				if (jobOf(name)) continue;
+				const key = terminalTab(worktreeId, name);
+				if (!closing.has(key)) layout = add(layout, key);
+			}
+		}
+		return layout;
+	});
 	// Forget closed terminals so a later run of the same task cannot reopen a tab.
 	$effect(() => {
 		const layout = prune(saved.main, (tab) => !terminalOf(tab) || exists(tab));
@@ -210,7 +225,11 @@
 	$effect(() => {
 		for (const key of starting.keys()) {
 			const at = terminalOf(key)!;
-			if (runs[at.workspaceId]?.live.current?.terminals.includes(at.terminal)) starting.delete(key);
+			if (terminalNames(at.workspaceId)?.includes(at.terminal)) starting.delete(key);
+		}
+		for (const key of closing) {
+			const at = terminalOf(key)!;
+			if (terminalNames(at.workspaceId)?.includes(at.terminal) === false) closing.delete(key);
 		}
 	});
 	function showTerminal(workspaceId: string, terminal: string) {
@@ -220,7 +239,7 @@
 	}
 	function openShell(workspaceId: string, initialCommand?: string, fresh = false) {
 		const state = runs[workspaceId]?.live.current;
-		if (!execution || !state?.available) return;
+		if (!execution || !state?.available || !terminalNames(workspaceId)) return;
 		const existing = state.terminals.findLast((name) => !jobOf(name));
 		if (existing && !initialCommand && !fresh) return showTerminal(workspaceId, existing);
 		const terminal = newShellName();
@@ -252,9 +271,13 @@
 			if (!at || remaining.includes(key) || jobOf(at.terminal)) continue;
 			const start = starting.get(key);
 			starting.delete(key);
+			closing.add(key);
 			void Promise.resolve(start)
 				.then(() => execution?.closeTerminal(at))
-				.catch((error) => report(problemOf(error, 'Could not close terminal')));
+				.catch((error) => {
+					closing.delete(key);
+					report(problemOf(error, 'Could not close terminal'));
+				});
 		}
 		arrange(next);
 	}
@@ -555,7 +578,7 @@
 						{/snippet}
 						{#snippet window(key)}
 							{@const at = terminalOf(key)}
-							{#if at && runs[at.workspaceId]?.live.current}
+							{#if at && terminalNames(at.workspaceId)}
 								<Terminal
 									workspaceId={at.workspaceId}
 									terminal={at.terminal}

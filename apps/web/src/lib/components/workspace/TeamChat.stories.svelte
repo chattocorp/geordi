@@ -648,6 +648,7 @@ function saveRoom(input: RoomInput) {
 					branch,
 					startingJobs: [],
 					finished: {},
+					terminalsReady: true,
 					terminals: ['run-web'],
 					config: {
 						file: '.geordi.yml',
@@ -703,6 +704,24 @@ function saveRoom(input: RoomInput) {
 		);
 		await user.click(button);
 	}
+	let terminalsReady = $state(false);
+	let followFailed = $state(false);
+	let shells = $state<string[]>([]);
+	const reconnecting: TeamExecution = {
+		...execution,
+		watch(id) {
+			const run = execution.watch(id).current!;
+			if (id !== 'Grace') return { current: run };
+			return {
+				get current() {
+					return { ...run, terminalsReady, terminals: shells };
+				},
+				get error() {
+					return followFailed ? { message: 'Disconnected' } : undefined;
+				}
+			};
+		}
+	};
 	const { Story } = defineMeta({
 		parameters: { layout: 'fullscreen' },
 		title: 'Workspace/Team chat',
@@ -1194,6 +1213,61 @@ function saveRoom(input: RoomInput) {
 		await expect(main.getByRole('tabpanel', { name: 'permissions.ts' })).toBeVisible();
 		await userEvent.click(main.getByRole('button', { name: 'Close' }));
 		await waitFor(() => expect(main.getByRole('tabpanel', { name: 'Team Chat' })).toBeVisible());
+	}}
+/>
+
+<Story
+	name="Terminal tabs across a forge restart"
+	args={{ ...rooms, execution: reconnecting }}
+	beforeEach={() => {
+		terminalsReady = false;
+		followFailed = false;
+		shells = [];
+		localStorage.setItem(
+			'geordi:team-layout:Ada',
+			JSON.stringify({
+				main: splitOf(
+					'row',
+					0.5,
+					singleGroup(['chat']),
+					singleGroup([terminalTab('Grace', 'first'), terminalTab('Grace', 'run-web')])
+				)
+			})
+		);
+	}}
+	play={async ({ canvas }) => {
+		const main = within(canvas.getByRole('region', { name: 'Team chat' }));
+		const split = () => main.getByRole('separator');
+		const job = () => main.getByRole('tab', { name: /Web server/ });
+		const terminals = () => main.queryAllByRole('tab', { name: /Terminal/ });
+		await tick();
+		await expect(split()).toBeVisible();
+		await expect(job()).toBeVisible();
+		await expect(terminals()).toHaveLength(1);
+
+		// The daemon reports a second shell that this window did not open.
+		shells = ['first', 'second', 'run-web'];
+		terminalsReady = true;
+		await tick();
+		await expect(terminals()).toHaveLength(2);
+		await expect(main.getByRole('tabpanel', { name: /Team Chat/ })).toBeVisible();
+		await expect(main.getByRole('tab', { name: /Terminal 1/, selected: true })).toBeVisible();
+		followFailed = true;
+		await tick();
+		await expect(split()).toBeVisible();
+		await expect(job()).toBeVisible();
+		followFailed = false;
+		await tick();
+		await expect(terminals()).toHaveLength(2);
+
+		// An authoritative empty list really does close the tabs.
+		shells = [];
+		await tick();
+		await expect(main.getAllByRole('tab')).toHaveLength(1);
+		await expect(main.queryByRole('separator')).toBeNull();
+		shells = ['run-web'];
+		await tick();
+		await expect(main.queryByRole('tab', { name: /Web server/ })).toBeNull();
 	}}
 />
 

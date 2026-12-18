@@ -49,6 +49,7 @@ export function createTerminals(
 ) {
 	/** By terminal ID, which is what daemons know a terminal as. */
 	const terminals = new Map<string, Terminal>();
+	let reconciled = false;
 
 	function commandStatus(at: TerminalRef): 'running' | 'stopped' | number {
 		const terminal = terminals.get(terminalIdOf(at));
@@ -205,6 +206,11 @@ export function createTerminals(
 			changed();
 		},
 
+		/** Before the first daemon hello, an empty list says nothing about existing shells. */
+		get reconciled() {
+			return reconciled;
+		},
+
 		/** The names of a workspace's terminals whose shells are running. */
 		running(workspaceId: string): string[] {
 			const prefix = `${workspaceId}:`;
@@ -287,6 +293,7 @@ export function createTerminals(
 				if (id in ended) terminal.ended = ended[id];
 				else delete terminal.ended;
 			}
+			reconciled = true;
 			changed();
 		}
 	};
