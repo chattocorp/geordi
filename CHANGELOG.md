@@ -1,5 +1,46 @@
 # Geordi Changelog
 
+## 0.9.0-alpha.4
+
+### Features
+
+- When you paste or drop an image larger than 5 MB, Geordi scales it down before upload. Large animations attach as a still image. ([#683](https://github.com/chattocorp/geordi/pull/683))
+- Right-click a conversation tab and choose **Copy conversation** to copy it as Markdown. Paste it into another chat as a single pill you can open and read before sending. ([#687](https://github.com/chattocorp/geordi/pull/687))
+- Conversations now show the agent’s latest progress update until the final reply arrives. Select **Show tool calls and progress** to see all the steps. Your browser remembers this setting across chats. Changing it in a thread leaves the main chat as it was. ([#696](https://github.com/chattocorp/geordi/pull/696))
+- Turn on **Team Chat** in **Settings → Experiments** and choose it when you start a workspace. Chat with the lead agent from your repository’s `.geordi.yml` or type `@` to bring in a teammate. Select an assignment to follow it in a thread and reply directly, even when the agent works in another repository.
+
+  You can answer questions from any teammate in the main chat. To prevent loops, agents can send each other up to 100 messages between your inputs. A message to two teammates counts twice. If you turn off the experiment, you can still open existing team chats. ([#695](https://github.com/chattocorp/geordi/pull/695))
+- Start a task or open a terminal from a **Work** card in Team Chat to run commands in that worktree. Drag a terminal or task output tab to the edge of the chat to see both side by side. Closing an output tab leaves the task running. You can stop it under **Tasks** on the card. ([#696](https://github.com/chattocorp/geordi/pull/696))
+- You can now insert files, folders and skills as inline pills in a message. Paste five or more lines to keep them in a compact, editable preview. ([#687](https://github.com/chattocorp/geordi/pull/687))
+- Edit formatted notes, checklists and tables directly in your scratchpad. You and your agent still share a Markdown file. Your cursor stays in place when the agent adds notes above or below your text. ([#692](https://github.com/chattocorp/geordi/pull/692))
+- After your pull request merges or closes, you can ask for the next change in the same conversation. Your agent can start a fresh branch without you clicking Continue. ([#690](https://github.com/chattocorp/geordi/pull/690))
+- In Team Chat, **Work** shows who is working on each branch, even before the first edit. Select a teammate to open their thread. Select a pull request link in chat to open its card. Expand the description, checks or changed files right there.
+
+  Open a file or the combined diff to comment on specific lines. Adding a comment brings the message box into focus, even if a terminal was open beside the diff. You can send feedback on several pull requests at once. Each agent receives only the comments you address to them. ([#696](https://github.com/chattocorp/geordi/pull/696))
+- Right-click a file link in a conversation or Markdown document to download the file or show it in Finder. ([#694](https://github.com/chattocorp/geordi/pull/694))
+- Your agents can now wait for a task with `wait_for_task` and get its exit code and final output in one call. This keeps repeated task checks out of your conversation. ([#695](https://github.com/chattocorp/geordi/pull/695))
+- Switch providers in the reply box and continue your conversation with a different model. Geordi asks before sharing recent messages with the new provider. ([#693](https://github.com/chattocorp/geordi/pull/693))
+
+### Fixes
+
+- You can drag repository names to reorder the sidebar again. ([#685](https://github.com/chattocorp/geordi/pull/685))
+- You can expand unchanged lines in individual and combined pull request diffs when the exact file version is available. ([#696](https://github.com/chattocorp/geordi/pull/696))
+- Your shell stays responsive when you move a terminal into a split pane or reopen it at a different size. Team Chat keeps your terminal tabs and splits when the forge restarts, even if your browser reconnects before the daemon. ([#696](https://github.com/chattocorp/geordi/pull/696))
+- The sidebar now shows open pull requests across all worktrees in your team chat. Select a PR number to open its card or the count to see all work. Geordi prevents archiving the team chat while a pull request is open. ([#695](https://github.com/chattocorp/geordi/pull/695))
+- You can open Go files and diffs with braces in struct comments without freezing the window. ([#688](https://github.com/chattocorp/geordi/pull/688))
+- Geordi now stops you from archiving a workspace when Git lists another worktree inside it. This protects files in the nested worktree even when the parent looks clean. Move or remove the nested worktree first. ([#695](https://github.com/chattocorp/geordi/pull/695))
+- On GitHub pull requests, **Checks** shows the runs that GitHub counts toward the pull request status. Additional runs appear under **Other checks**. If GitHub cannot identify which runs count, you can still see the available runs under **Commit checks**. ([#696](https://github.com/chattocorp/geordi/pull/696))
+- Long agent replies stay visible when you jump back to the latest message. ([#686](https://github.com/chattocorp/geordi/pull/686))
+- Your workspace keeps its name when the agent reports a status change. The agent can name it once per pull request and choose a new name after you use Continue. ([#691](https://github.com/chattocorp/geordi/pull/691))
+
+### Smaller changes
+
+- Agent names and model labels line up in the Team Chat sidebar. Smaller avatars line up with names in messages, questions and handoffs. ([#695](https://github.com/chattocorp/geordi/pull/695))
+- File, folder, skill and text pills now line up with your message and keep the spacing you type. ([#687](https://github.com/chattocorp/geordi/pull/687))
+- Pasted text stays visible in the composer unless it has 20 lines or more. ([#689](https://github.com/chattocorp/geordi/pull/689))
+- The activity indicator at the end of a reply now lines up with the text. ([#696](https://github.com/chattocorp/geordi/pull/696))
+- Open a copied conversation in the main content area like any other file. Switch between the formatted chat and its Markdown source, or copy the conversation again. ([#687](https://github.com/chattocorp/geordi/pull/687))
+
 ## 0.9.0-alpha.3
 
 ### Highlights
