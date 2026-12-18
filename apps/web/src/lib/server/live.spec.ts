@@ -244,6 +244,41 @@ describe('live', () => {
 		}
 	});
 
+	it('reports task and terminal state only for the checkout owner, without agent output', () => {
+		const store = new EventStore<GeordiEvent>(':memory:');
+		const domain = createWorkspaces(store, createRepos(store), () => true);
+		vi.mocked(app.workspaces).mockReturnValue(domain);
+		for (const id of ['owner', 'aide'])
+			store.append({
+				type: 'workspace.created',
+				stream: `workspace:${id}`,
+				data: {
+					id,
+					repoId: 'r',
+					title: id,
+					agent: 'codex',
+					...(id === 'aide' && { worktreeId: 'owner' })
+				}
+			});
+		const view = views.worktreeRun('owner');
+		expect(view.read().available).toBe(false);
+		domain.record('owner', { kind: 'worktree', path: '/wt', branch: 'rooms' });
+		domain.record('owner', { kind: 'turn.started' });
+		domain.record('owner', { kind: 'text', text: 'Progress' });
+		expect(view.read()).toEqual({
+			available: true,
+			branch: 'rooms',
+			config: null,
+			terminals: [],
+			startingJobs: [],
+			finished: {}
+		});
+		expect(views.worktreeRun('aide').read().available).toBe(false);
+		domain.record('owner', { kind: 'worktree', path: '/wt', branch: 'next' });
+		expect(view.read().branch).toBe('next');
+		store.close();
+	});
+
 	it('offers PR actions only for the current checkout and tracks work shared there', () => {
 		const store = new EventStore<GeordiEvent>(':memory:');
 		const domain = createWorkspaces(store, createRepos(store), () => true);

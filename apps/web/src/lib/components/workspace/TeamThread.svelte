@@ -43,6 +43,7 @@
 		roster,
 		actions,
 		onanswer,
+		onrun,
 		onopensubagent,
 		watch = watchWorkspace
 	}: {
@@ -52,6 +53,7 @@
 		roster: TeamRoster;
 		actions?: ThreadActions;
 		onanswer: ComponentProps<typeof TeamMessages>['onanswer'];
+		onrun?: (command: string) => void;
 		onopensubagent?: (child: string) => void;
 		watch?: WatchThread;
 	} = $props();
@@ -197,6 +199,7 @@
 								/>
 							{:else}
 								<AgentPart
+									{onrun}
 									{part}
 									cwd={workspace?.worktree?.path}
 									pictures={resolve('/workspaces/[id]/picture', { id: thread.session }) +
@@ -215,7 +218,7 @@
 						{/each}
 						{#if exchange.root && replies.length}
 							{#each replies as reply (reply.seq)}
-								<Markdown text={reply.text} pullRepo={roster.postRepo(reply)} />
+								<Markdown {onrun} text={reply.text} pullRepo={roster.postRepo(reply)} />
 								<MessageImages images={reply.images} />
 							{/each}
 						{/if}

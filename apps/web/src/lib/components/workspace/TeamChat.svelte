@@ -2,7 +2,13 @@
 	import ConversationActivity from './ConversationActivity.svelte';
 	import { initConversationActivity } from './window-tools.svelte.ts';
 	import { resolve } from '$app/paths';
-	import { MediaQuery } from 'svelte/reactivity';
+	import Terminal from './Terminal.svelte';
+	import TeamRun, { type TeamExecution } from './TeamRun.svelte';
+	import { newShellName, terminalTab, terminalOf } from './terminal-tabs.ts';
+	import { jobOf } from './task-runner.svelte.ts';
+	import { problemOf } from '#lib/problem.ts';
+	import JobMark from '@geordi/ui/JobMark.svelte';
+	import { MediaQuery, SvelteMap } from 'svelte/reactivity';
 	import { persisted } from '@geordi/ui/persisted';
 	import { teamPullKey, teamPullRef } from '#lib/review.ts';
 	import { workLinks } from '#lib/workspace-links.ts';
@@ -60,7 +66,7 @@
 		workspace,
 		transcript = workspace?.transcript,
 		onstoptask,
-		runInShell,
+		execution,
 		leadSuggestion,
 		loadPull,
 		loadThread,
@@ -88,7 +94,7 @@
 		workspace?: ComponentProps<typeof TeamMessages>['workspace'];
 		transcript?: ComponentProps<typeof TeamMessages>['transcript'];
 		onstoptask?: ComponentProps<typeof TeamMessages>['onstoptask'];
-		runInShell?: (command: string) => void;
+		execution?: TeamExecution;
 		leadSuggestion?: string | null;
 		loadPull: LoadPull;
 		loadThread: LoadThread;
@@ -100,7 +106,14 @@
 		watchChanges: WatchChanges;
 		threadActions?: ComponentProps<typeof TeamThread>['actions'];
 		watchThread?: WatchThread;
-		agentPane?: Snippet<[Member, (key: string) => boolean, ThreadTarget | undefined]>;
+		agentPane?: Snippet<
+			[
+				Member,
+				(key: string) => boolean,
+				ThreadTarget | undefined,
+				((command: string) => void) | undefined
+			]
+		>;
 		revealConversation?: () => void;
 		files?: ComponentProps<typeof TeamComposer>['files'];
 		paths?: ComponentProps<typeof TeamComposer>['paths'];
@@ -162,14 +175,102 @@
 	const roster = $derived(teamRoster(chat));
 	const { members, sessions } = $derived(roster);
 	const inspected = $derived(inspectedId ? sessions.get(inspectedId) : undefined);
-	// Older layouts can still contain an overview tab or a split just for it.
-	const main = $derived(prune(saved.main, (tab) => tab === 'chat' || (tab === 'diff' && !!diff)));
+	const owners = $derived(
+		[...sessions.values()].filter((m) => !m.archived && sessionId(m) === m.worktreeId)
+	);
+	let runs = $state<Record<string, TeamRun | undefined>>({});
+	const starting = new SvelteMap<string, Promise<unknown>>();
+	let focusTerminal = $state<string>();
+	let runProblem = $state<string | null>(null);
+	function report(message: string | null) {
+		runProblem = message;
+	}
+
+	// Keep saved splits while the first snapshot for each checkout is in flight.
+	function exists(tab: string) {
+		if (tab === 'chat') return true;
+		if (tab === 'diff') return !!diff;
+		const at = terminalOf(tab);
+		if (!execution || !at || !owners.some((owner) => owner.worktreeId === at.workspaceId))
+			return false;
+		const run = runs[at.workspaceId]?.live;
+		return (
+			starting.has(tab) ||
+			(!run?.error && (!run?.current || run.current.terminals.includes(at.terminal)))
+		);
+	}
+	const main = $derived(prune(saved.main, exists));
+	// Forget closed terminals so a later run of the same task cannot reopen a tab.
+	$effect(() => {
+		const layout = prune(saved.main, (tab) => !terminalOf(tab) || exists(tab));
+		if (layout !== saved.main) arrangement.current = { ...saved, main: layout };
+	});
+	$effect(() => {
+		for (const key of starting.keys()) {
+			const at = terminalOf(key)!;
+			if (runs[at.workspaceId]?.live.current?.terminals.includes(at.terminal)) starting.delete(key);
+		}
+	});
+	function showTerminal(workspaceId: string, terminal: string) {
+		const key = terminalTab(workspaceId, terminal);
+		focusTerminal = key;
+		selectTab(key);
+	}
+	function openShell(workspaceId: string, initialCommand?: string, fresh = false) {
+		const state = runs[workspaceId]?.live.current;
+		if (!execution || !state?.available) return;
+		const existing = state.terminals.findLast((name) => !jobOf(name));
+		if (existing && !initialCommand && !fresh) return showTerminal(workspaceId, existing);
+		const terminal = newShellName();
+		const key = terminalTab(workspaceId, terminal);
+		report(null);
+		const start = execution
+			.startTerminal({ workspaceId, terminal, cols: 80, rows: 24, initialCommand })
+			.catch((error) => {
+				starting.delete(key);
+				report(problemOf(error, 'Could not open terminal'));
+			});
+		starting.set(key, start);
+		showTerminal(workspaceId, terminal);
+	}
+	function shellFor(member?: Member) {
+		if (member && !member.archived && runs[member.worktreeId]?.live.current?.available)
+			return (command: string) => openShell(member.worktreeId, command);
+	}
+	function changeLayout(next: Layout) {
+		const remaining = tabsOf(next);
+		for (const group of groupsOf(next)) {
+			const active = group.active;
+			if (active && terminalOf(active) && !panes.some((p) => p.active === active))
+				focusTerminal = active;
+		}
+		for (const key of tabsOf(main)) {
+			const at = terminalOf(key);
+			// Task tabs only display output. The task row owns the stop action.
+			if (!at || remaining.includes(key) || jobOf(at.terminal)) continue;
+			const start = starting.get(key);
+			starting.delete(key);
+			void Promise.resolve(start)
+				.then(() => execution?.closeTerminal(at))
+				.catch((error) => report(problemOf(error, 'Could not close terminal')));
+		}
+		arrange(next);
+	}
+	function branchFor(workspaceId: string) {
+		const owner = sessions.get(workspaceId);
+		const branch =
+			runs[workspaceId]?.live.current?.branch || owner?.branch || workspaceId.slice(0, 8);
+		const repo = owner?.repoId ? (repoNames.get(owner.repoId) ?? owner.repoId) + ' / ' : '';
+		// Keep the distinguishing part of generated branch names visible in narrow tabs.
+		const label = branch.replace(/^geordi\/(?=[a-f0-9]{8}(?:-\d+)?$)/, '');
+		return { title: repo + branch, label: repo + label };
+	}
 	const panes = $derived(groupsOf(main));
 	const chatPane = $derived(panes.find((pane) => pane.tabs.includes('chat'))!);
 	const chatVisible = $derived(chatPane.active === 'chat');
 	const diffVisible = $derived(panes.some((pane) => pane.active === 'diff'));
 	let changes = $state(false);
-	function selectTab(tab: 'chat' | 'diff', selection: Omit<Arrangement, 'main'> = saved) {
+	function selectTab(tab: string, selection: Omit<Arrangement, 'main'> = saved) {
 		overlay = undefined;
 		showWork = false;
 		if (tab === 'chat' && chatVisible) return;
@@ -262,13 +363,13 @@
 	}
 	const wide = new MediaQuery('(min-width: 64rem)');
 	let width = $state(0);
-	const mainTitle = $derived(chatVisible ? 'Team Chat' : 'Diff');
+	const mainTitle = $derived(chatVisible ? 'Team Chat' : diffVisible ? 'Diff' : 'Terminal');
 	const sideTitle = $derived(showingChanges ? 'Changes' : 'Work');
 	const splits = persisted<{ team?: number }>('geordi:team-splits', {});
 	// Keep the initial sidebar at 352px plus its half of the gap until resized.
 	const share = $derived(splits.current.team ?? (width ? 1 - 356 / width : 0.7));
 	function showActivity(view: View, trigger?: HTMLElement) {
-		// The same session may be showing a terminal or a nested conversation.
+		// The same session may be showing a nested conversation.
 		if ('session' in view && !assignment && view.session === inspectedId) revealConversation?.();
 		const focused = document.activeElement;
 		overlay = {
@@ -336,6 +437,17 @@
 	/>
 {/snippet}
 
+{#if execution}
+	{#each owners as owner (owner.worktreeId)}
+		<TeamRun
+			bind:this={runs[owner.worktreeId]}
+			id={owner.worktreeId}
+			{execution}
+			show={showTerminal}
+			{report}
+		/>
+	{/each}
+{/if}
 <svelte:head><title>{title} · Geordi</title></svelte:head>
 <main class="flex h-below-bar min-w-0 flex-col overflow-hidden md:h-dvh">
 	<TitleBar>
@@ -347,10 +459,18 @@
 			<span class="truncate">{showWork ? mainTitle : sideTitle}</span>
 		</button>
 	</TitleBar>
-	{#if archiveProblems[id]}
+	{#if archiveProblems[id] || runProblem}
 		<div class="mx-2 mb-2 flex items-center gap-2">
-			<div class="min-w-0 flex-1"><Notice>{archiveProblems[id]}</Notice></div>
-			<Button variant="ghost" onclick={() => delete archiveProblems[id]}>Dismiss</Button>
+			<div class="min-w-0 flex-1"><Notice>{runProblem ?? archiveProblems[id]}</Notice></div>
+			<Button
+				variant="ghost"
+				onclick={() => {
+					if (runProblem) report(null);
+					else delete archiveProblems[id];
+				}}
+			>
+				Dismiss
+			</Button>
 		</div>
 	{/if}
 	<div class="mx-2 mb-2 flex min-h-0 flex-1" bind:clientWidth={width}>
@@ -366,9 +486,35 @@
 					class="flex min-h-0 min-w-0 flex-1 flex-col sheet"
 					inert={!!inspected}
 				>
-					<Panes layout={main} onchange={arrange} closable={(tab) => tab !== 'chat'}>
+					<Panes layout={main} onchange={changeLayout} closable={(tab) => tab !== 'chat'}>
 						{#snippet tab(key)}
-							{#if key === 'chat'}
+							{@const at = terminalOf(key)}
+							{#if at}
+								{@const job = jobOf(at.terminal)}
+								{@const checkout = runs[at.workspaceId]}
+								{@const branch = branchFor(at.workspaceId)}
+								{#if job && checkout}
+									<JobMark
+										state={checkout.runner.jobState(job)}
+										listens={!!checkout.runner.tasks.find((t) => t.name === job)?.ports.length}
+									/>
+									<span class="truncate" title={checkout.runner.labelOf(job)}>
+										{checkout.runner.labelOf(job)}
+									</span>
+								{:else}
+									{@const shells = tabsOf(main)
+										.filter((tab) => {
+											const target = terminalOf(tab);
+											return target?.workspaceId === at.workspaceId && !jobOf(target.terminal);
+										})
+										.sort()}
+									<span class="icon-[lucide--square-terminal] size-3.5 shrink-0"></span>
+									Terminal{shells.length > 1 ? ' ' + (shells.indexOf(key) + 1) : ''}
+								{/if}
+								<span class="truncate code-dense text-muted" title={branch.title}>
+									{branch.label}
+								</span>
+							{:else if key === 'chat'}
 								<span class="icon-[lucide--messages-square] size-4 shrink-0"></span>Team Chat
 							{:else}
 								<span class="icon-[lucide--file-diff] size-4 shrink-0"></span>
@@ -384,7 +530,16 @@
 							{/if}
 						{/snippet}
 						{#snippet tools(group)}
-							{#if group.active === 'chat'}
+							{@const at = terminalOf(group.active ?? '')}
+							{#if at && runs[at.workspaceId]?.live.current?.available}
+								<Button
+									size="sm"
+									variant="ghost"
+									icon="icon-[lucide--plus]"
+									label="New terminal"
+									onclick={() => openShell(at.workspaceId, undefined, true)}
+								/>
+							{:else if group.active === 'chat'}
 								<ConversationActivity />
 							{:else if group.active === 'diff' && diff?.path}
 								<DiffViewedButton
@@ -397,7 +552,16 @@
 							{/if}
 						{/snippet}
 						{#snippet window(key)}
-							{#if key === 'diff' && diff && item}
+							{@const at = terminalOf(key)}
+							{#if at && runs[at.workspaceId]?.live.current}
+								<Terminal
+									workspaceId={at.workspaceId}
+									terminal={at.terminal}
+									start={starting.get(key)}
+									autofocus={focusTerminal === key}
+									onautofocus={() => (focusTerminal = undefined)}
+								/>
+							{:else if key === 'diff' && diff && item}
 								<div class="flex min-h-0 flex-1 flex-col" inert={pending}>
 									<ReviewDiff
 										{loadContext}
@@ -418,14 +582,8 @@
 									{transcript}
 									{onstoptask}
 									onopensubagent={agentPane ? (child) => openAgent(id, { child }) : undefined}
-									onrun={runInShell && workspace?.worktree && !workspace.git?.missing
-										? async (command) => {
-												if (openAgent(id)) {
-													await tick();
-													runInShell?.(command);
-												}
-											}
-										: undefined}
+									onrun={shellFor(sessions.get(id))}
+									{shellFor}
 									onremove={(index, text, images) =>
 										threadActions?.remove({ workspaceId: id, index, text, images })}
 									openPost={selection && 'input' in selection && selection.fromChat
@@ -443,7 +601,7 @@
 							{/if}
 						{/snippet}
 						{#snippet footer(group)}
-							{#if group.id === chatPane.id}
+							{#if group.id === chatPane.id && !terminalOf(group.active ?? '')}
 								<div class="mx-auto w-full max-w-5xl px-5 pb-5">
 									{#if !chatVisible && waiting}
 										<QuestionLink worded workspaceHref={resolve('/workspaces/[id]', { id })} />
@@ -494,6 +652,7 @@
 						>
 							{#if thread}
 								<TeamThread
+									onrun={shellFor(session)}
 									{roster}
 									{thread}
 									{session}
@@ -509,7 +668,8 @@
 								{@render agentPane(
 									session,
 									visitAgent,
-									selection && 'session' in selection ? selection.target : undefined
+									selection && 'session' in selection ? selection.target : undefined,
+									shellFor(session)
 								)}
 							{/if}
 						</TeamOverlay>
@@ -551,6 +711,8 @@
 						>
 							<TeamWork
 								bind:this={workPane}
+								{runs}
+								{openShell}
 								{inspect}
 								current={inspectedId}
 								{repoId}

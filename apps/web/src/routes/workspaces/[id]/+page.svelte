@@ -14,6 +14,11 @@
 	import { watchPullActions } from '#lib/components/workspace/review.svelte.ts';
 	import {
 		answerQuestion,
+		approveRun,
+		runTasks,
+		stopJob,
+		startTerminal,
+		closeTerminal,
 		getDiff,
 		findFiles,
 		composerPaths,
@@ -30,7 +35,12 @@
 	import WaitingForView from '#lib/components/WaitingForView.svelte';
 	import { connection, follow } from '#lib/live.svelte.ts';
 	import { ownParam } from '#lib/route.svelte.ts';
-	import type { Navigation, WorkspaceLive, WorktreeChanges } from '#lib/server/views.ts';
+	import type {
+		Navigation,
+		WorkspaceLive,
+		WorktreeChanges,
+		WorktreeRun
+	} from '#lib/server/views.ts';
 	import Page from '#lib/ui/Page.svelte';
 
 	let { params } = $props();
@@ -72,7 +82,29 @@
 			<TeamChat
 				bind:this={team}
 				revealConversation={() => agent?.revealConversation()}
-				runInShell={(command) => agent?.openShell(command)}
+				execution={{
+					approveRun,
+					runTasks,
+					stopJob,
+					startTerminal,
+					closeTerminal,
+					watch: (key) =>
+						key === workspace.id
+							? {
+									get current() {
+										return {
+											available:
+												!!workspace.worktree && !workspace.git?.missing && !workspace.archivedAt,
+											branch: workspace.git?.changes?.branch ?? workspace.worktree?.branch,
+											config: workspace.git?.config ?? null,
+											terminals: workspace.terminals,
+											startingJobs: workspace.startingJobs,
+											finished: workspace.finished
+										};
+									}
+								}
+							: follow<WorktreeRun>('worktreeRun', () => key)
+				}}
 				onanswer={(workspaceId, question, answers) =>
 					answerQuestion({ workspaceId, question, answers })}
 				loadPull={getPullFiles}
@@ -103,8 +135,8 @@
 				}}
 				send={(text, mentions, extra) => postToTeam({ id: workspace.id, text, mentions, ...extra })}
 			>
-				{#snippet agentPane(member, inspect, target)}
-					<TeamAgent bind:this={agent} {member} {inspect} {target} />
+				{#snippet agentPane(member, inspect, target, onrun)}
+					<TeamAgent bind:this={agent} {onrun} {member} {inspect} {target} />
 				{/snippet}
 			</TeamChat>
 		{:else}<WorkspaceView {workspace} {frame} />{/if}

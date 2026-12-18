@@ -644,7 +644,7 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 	}
 	if (request.kind === 'approveRun') {
 		for (const command of request.commands) approvals.add(request.repoPath, command);
-		sendLive({ type: 'worktree.changed', worktreeId: request.worktreeId }); // it shows as agreed to
+		watches.approvalsChanged(request);
 		return null;
 	}
 	if (request.kind === 'portReady')

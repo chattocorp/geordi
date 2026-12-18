@@ -18,6 +18,7 @@
 	import {
 		handoffPreview,
 		scopeTitle,
+		type Member,
 		type TeamRoster,
 		pullLabel,
 		isWorking,
@@ -47,6 +48,7 @@
 		onopensubagent,
 		onstoptask,
 		onrun,
+		shellFor,
 		onremove,
 		revisit
 	}: {
@@ -62,6 +64,7 @@
 		onopensubagent?: (child: string) => void;
 		onstoptask?: (stopId: string) => Promise<void>;
 		onrun?: (command: string) => void;
+		shellFor?: (member?: Member) => ((command: string) => void) | undefined;
 		onremove?: (index: number, text: string, images: string[]) => void;
 		openPost?: number;
 		onthread: (input: number, trigger: HTMLButtonElement) => void;
@@ -214,6 +217,13 @@
 					/>
 				{/snippet}
 				{@const pullRepo = 'mentions' in post ? roster.postRepo(post) : undefined}
+				{@const senderSession =
+					'mentions' in post && post.senderSession
+						? sessions.get(post.senderSession)
+						: person && !person.sessions
+							? person
+							: undefined}
+				{@const runPost = shellFor?.(senderSession)}
 				{#snippet footer(inline: ReadonlySet<string>)}
 					{#if 'mentions' in post}
 						<MessageImages images={post.images} />
@@ -264,7 +274,13 @@
 							{/snippet}
 							{#if expanded.has(post.seq)}
 								<div class="pt-1 pr-1 pb-3">
-									<Markdown text={post.text} mentions={recipients} {pullRepo} {footer} />
+									<Markdown
+										onrun={runPost}
+										text={post.text}
+										mentions={recipients}
+										{pullRepo}
+										{footer}
+									/>
 								</div>
 							{/if}
 						</Disclosure>
@@ -329,6 +345,7 @@
 							{:else}
 								<Markdown
 									text={post.text}
+									onrun={runPost}
 									pictures={post.author
 										? resolve('/workspaces/[id]/picture', {
 												id: post.senderSession ?? post.author

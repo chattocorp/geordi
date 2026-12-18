@@ -3,6 +3,7 @@
 	import { tick, type ComponentProps } from 'svelte';
 	import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test';
 	import TeamChat from './TeamChat.svelte';
+	import type { TeamExecution } from './TeamRun.svelte';
 	import TeamAvatar from './TeamAvatar.svelte';
 	import TeamMessages from './TeamMessages.svelte';
 	import { teamRoster } from './team-work.ts';
@@ -627,6 +628,57 @@ function saveRoom(input: RoomInput) {
 			}
 		};
 	});
+	// Identical task names and a teammate sharing Linus's checkout.
+	const runTasks = fn<TeamExecution['runTasks']>(async () => []);
+	const stopJob = fn<TeamExecution['stopJob']>(async () => {});
+	const startTerminal = fn<TeamExecution['startTerminal']>(async () => {});
+	const closeTerminal = fn<TeamExecution['closeTerminal']>(async () => {});
+	const execution: TeamExecution = {
+		runTasks,
+		stopJob,
+		startTerminal,
+		closeTerminal,
+		approveRun: fn(async () => {}),
+		watch(id) {
+			const branch = id === 'Grace' ? 'feat/room-permissions' : 'rooms';
+			return {
+				current: {
+					available: true,
+					branch,
+					startingJobs: [],
+					finished: {},
+					terminals: ['run-web'],
+					config: {
+						file: '.geordi.yml',
+						problem: null,
+						teardown: null,
+						tasks: [
+							{
+								name: 'web',
+								label: 'Web server',
+								command: 'pnpm dev',
+								approved: true,
+								href: null,
+								ports: [{ name: 'http', port: id === 'Linus' ? 20000 : 20001 }],
+								needs: [],
+								default: true
+							},
+							{
+								name: 'check',
+								label: 'Check',
+								command: 'pnpm check',
+								approved: true,
+								href: null,
+								ports: [],
+								needs: ['web'],
+								default: false
+							}
+						]
+					}
+				}
+			};
+		}
+	};
 	const { Story } = defineMeta({
 		parameters: { layout: 'fullscreen' },
 		title: 'Workspace/Team chat',
@@ -678,6 +730,93 @@ function saveRoom(input: RoomInput) {
 		mentions: ['Ada']
 	};
 </script>
+
+<Story
+	name="Tasks and terminals in two checkouts"
+	args={{
+		...rooms,
+		execution,
+		chat: {
+			...rooms.chat,
+			posts: [
+				...rooms.chat.posts,
+				{
+					seq: 5,
+					at,
+					author: 'Pip',
+					senderSession: 'Pip',
+					mentions: [],
+					text: '```sh\ngit status\n```'
+				}
+			]
+		}
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const reveal = async () => {
+			const toggle = canvas.queryByRole('button', { name: 'Work' });
+			if (toggle) await userEvent.click(toggle);
+		};
+		await reveal();
+		const work = within(canvas.getByRole('tabpanel', { name: 'Work' }));
+		const card = within(work.getByRole('group', { name: 'Optional private room names' }));
+		const remote = within(work.getByRole('group', { name: 'Scoped role assignments' }));
+		await expect(remote.queryByText('Tasks')).toBeNull();
+		await expect(remote.queryByRole('button', { name: 'Open terminal' })).toBeNull();
+		await expect(await card.findByText('1 running')).toBeVisible();
+		await userEvent.click(card.getByRole('button', { name: 'Run Web server' }));
+		await expect(runTasks).toHaveBeenLastCalledWith(
+			expect.objectContaining({ workspaceId: 'Linus', tasks: ['web'], seen: { web: 'pnpm dev' } })
+		);
+		await userEvent.click(card.getByText('Tasks'));
+		await userEvent.click(card.getByRole('button', { name: 'Run Check' }));
+		await expect(runTasks).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				workspaceId: 'Linus',
+				tasks: ['check'],
+				seen: { web: 'pnpm dev', check: 'pnpm check' }
+			})
+		);
+		await userEvent.click(card.getByRole('button', { name: 'Show terminal of Web server' }));
+		const main = within(canvas.getByRole('region', { name: 'Team chat' }));
+		await waitFor(() =>
+			expect(main.getByRole('tab', { name: /Web server.*rooms/, selected: true })).toBeVisible()
+		);
+		await reveal();
+		const local = within(work.getByRole('group', { name: 'Room permissions' }));
+		await userEvent.click(local.getByText('Tasks'));
+		await userEvent.click(local.getByRole('button', { name: 'Show terminal of Web server' }));
+		await expect(main.getAllByRole('tab', { name: /Web server/ })).toHaveLength(2);
+		await waitFor(() =>
+			expect(
+				main.getByRole('tab', { name: /Web server.*room-permissions/, selected: true })
+			).toBeVisible()
+		);
+		await userEvent.click(main.getAllByRole('button', { name: 'Close' })[1]);
+		await expect(stopJob).not.toHaveBeenCalled();
+		await expect(closeTerminal).not.toHaveBeenCalled();
+		await reveal();
+		await userEvent.click(local.getByRole('button', { name: 'Stop Web server' }));
+		await expect(stopJob).toHaveBeenCalledWith({ workspaceId: 'Grace', job: 'web' });
+		await userEvent.click(card.getByRole('button', { name: 'Open terminal' }));
+		await expect(startTerminal).toHaveBeenCalledWith(
+			expect.objectContaining({ workspaceId: 'Linus' })
+		);
+		const panel = main.getByRole('tabpanel', { name: /Terminal.*rooms/ });
+		await waitFor(() => expect(panel.querySelector('.xterm-helper-textarea')).toHaveFocus());
+		await userEvent.click(main.getAllByRole('button', { name: 'Close' })[1]);
+		await waitFor(() =>
+			expect(closeTerminal).toHaveBeenCalledWith({
+				workspaceId: 'Linus',
+				terminal: startTerminal.mock.calls.at(-1)![0].terminal
+			})
+		);
+		await userEvent.click(main.getByRole('tab', { name: 'Team Chat' }));
+		await userEvent.click(await main.findByRole('button', { name: 'Run in a new terminal' }));
+		await expect(startTerminal).toHaveBeenLastCalledWith(
+			expect.objectContaining({ workspaceId: 'Linus', initialCommand: 'git status\n' })
+		);
+	}}
+/>
 
 <Story
 	name="Work card sections"

@@ -1,0 +1,26 @@
+<script lang="ts">
+	import RunPane from '@geordi/ui/RunPane.svelte';
+	import Notice from '#lib/ui/Notice.svelte';
+	import type { TaskRunner } from './task-runner.svelte.ts';
+	let { runner, configPending = false }: { runner: TaskRunner; configPending?: boolean } = $props();
+	const { tasks, config, jobState, hasTerminal, launchTasks, stop, show, readyLinks, labelOf } =
+		$derived(runner);
+</script>
+
+<RunPane
+	{tasks}
+	stateOf={jobState}
+	{hasTerminal}
+	run={(name, showTerminal) => launchTasks([name], undefined, showTerminal)}
+	{stop}
+	{show}
+	loading={configPending}
+>
+	{#each readyLinks as [name, href] (name)}
+		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the task URL belongs to its local server -->
+		<a class="item" {href} target="_blank" rel="noopener">Open {labelOf(name)} in browser</a>
+	{/each}
+	{#if config?.problem}
+		<Notice>The repository's configuration can't be read: {config.problem}</Notice>
+	{/if}
+</RunPane>

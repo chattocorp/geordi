@@ -28,6 +28,22 @@ function setup() {
 }
 
 describe('watching workspaces', () => {
+	it('refreshes only open sibling checkouts after approving a command', () => {
+		const seen: string[] = [];
+		const watches = createWatches(
+			async () => {
+				throw new Error('No files needed');
+			},
+			(id) => seen.push(id)
+		);
+		const ref = { repoPath: '/site', worktreeId: 'first' };
+		watches.set([ref, { ...ref, worktreeId: 'second' }, { repoPath: '/docs', worktreeId: 'docs' }]);
+		watches.set([{ ...ref, worktreeId: 'idle' }], 'background');
+		watches.approvalsChanged(ref);
+		expect(seen).toEqual(['first', 'second']);
+		watches.stop();
+	});
+
 	it('refreshes a watched worktree when its pull target changes', () => {
 		const { ref, watches, seen } = setup();
 		watches.set([ref, { ...ref, worktreeId: 'other' }]);

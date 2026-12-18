@@ -333,6 +333,12 @@ export function createWatches(
 				apply();
 			};
 		},
+		/** An approval applies to the whole repository. Refresh every open task list in it. */
+		approvalsChanged({ repoPath, worktreeId }: WorktreeRef) {
+			onChange(worktreeId);
+			for (const ref of wanted.open)
+				if (ref.repoPath === repoPath && ref.worktreeId !== worktreeId) onChange(ref.worktreeId);
+		},
 		/** A discovered or retargeted pull changes what this worktree is compared with. */
 		targetChanged(id: string) {
 			if (wanted.open.some((ref) => ref.worktreeId === id)) onChange(id);

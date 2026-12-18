@@ -1,5 +1,9 @@
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
+	import Button from '@geordi/ui/Button.svelte';
+	import RunTools from '@geordi/ui/RunTools.svelte';
+	import TaskList from './TaskList.svelte';
+	import type TeamRun from './TeamRun.svelte';
 	import WorkSection from './WorkSection.svelte';
 	import TeamPullSections from './TeamPullSections.svelte';
 	import TeamChanges from './TeamChanges.svelte';
@@ -30,6 +34,8 @@
 		current?: Pull['stats'] | null;
 	};
 	let {
+		runs,
+		openShell,
 		current,
 		inspect,
 		repoId,
@@ -45,6 +51,8 @@
 		scope: selectedScope,
 		work
 	}: {
+		runs: Record<string, TeamRun | undefined>;
+		openShell: (id: string) => void;
 		current?: string;
 		inspect: (event: MouseEvent, key: string) => void;
 		repoId: string;
@@ -143,6 +151,55 @@
 	</span>
 {/snippet}
 
+{#snippet tools(id: string)}
+	{@const checkout = runs[id]}
+	{#if checkout?.live.current?.available}
+		{@const runner = checkout.runner}
+		<span class="ml-auto tools">
+			<RunTools
+				tasks={runner.tasks}
+				stateOf={runner.jobState}
+				runDefault={runner.runDefault}
+				stop={runner.stop}
+			/>
+			<Button
+				variant="ghost"
+				size="sm"
+				label="Open terminal"
+				icon="icon-[lucide--square-terminal]"
+				onclick={() => openShell(id)}
+			/>
+		</span>
+	{/if}
+{/snippet}
+
+{#snippet tasks(id: string, multiple: boolean)}
+	{@const checkout = runs[id]}
+	{#if checkout?.live.current?.available}
+		{@const runner = checkout.runner}
+		{@const total = runner.tasks.length}
+		{@const running = runner.tasks.filter((t) => t.command && runner.runLive(t.name)).length}
+		{#if total || runner.config?.problem}
+			<WorkSection title="Tasks" bind:open={checkout.section.expanded}>
+				{#snippet icon()}<span class="icon-[lucide--list-checks] size-4"></span>{/snippet}
+				{#snippet summary()}
+					{#if multiple}<span class="truncate code-dense">
+							{checkout.live.current?.branch ?? id.slice(0, 8)}
+						</span>{/if}
+					<span class="ml-auto truncate" class:text-danger={!!runner.config?.problem}>
+						{runner.config?.problem
+							? 'Invalid configuration'
+							: running
+								? running + ' running'
+								: total + ' available'}
+					</span>
+				{/snippet}
+				<TaskList {runner} />
+			</WorkSection>
+		{/if}
+	{/if}
+{/snippet}
+
 {#snippet pending(tree: Tree, multiple: boolean)}
 	{#each pendingScopes as scope (scope)}
 		{@const edits = scope === 'uncommitted'}
@@ -223,8 +280,6 @@
 {#snippet card(entry: WorkGroup, ribbon?: Snippet)}
 	{@const { item, trees, agents, active } = entry}
 	{@const stats = 'number' in item ? statsOf(item) : undefined}
-	{@const branchLabel =
-		'id' in item ? item.branch : entry.worktreeIds.length > 0 && !trees.length && agents[0]?.branch}
 	{@const revealDetails = () => {
 		if (active.some((m) => sessionId(m) === thoughts.latest)) thoughts.latest = undefined;
 	}}
@@ -246,30 +301,32 @@
 					<span class="line-clamp-2 font-semibold wrap-anywhere text-ink">{item.title}</span>
 				{/snippet}
 				{@render cardHeading(item.repoId, title)}
-				{#if branchLabel}
-					<span class="-ml-1 flex min-w-0 items-center text-xs">
-						{@render branchName(branchLabel)}
-					</span>
-				{/if}
 			</h3>
 			{#if 'number' in item}{@render repositoryLink(item)}{/if}
 		</div>
 		<div class="grouped-rows">
-			{#each trees as tree (tree.id)}
-				{#if tree.pull}
+			{#each entry.worktreeIds as id (id)}
+				{@const tree = trees.find((t) => t.id === id)}
+				{@const local = runs[id]?.live.current}
+				{@const branch =
+					tree?.branch ||
+					('id' in item ? item.branch : agents.find((a) => a.worktreeId === id)?.branch) ||
+					local?.branch}
+				{#if branch || local?.available}
 					<div
 						role="presentation"
-						class="flex min-w-0 items-center gap-2 py-1 pr-2 pl-1 text-xs text-muted"
-						{@attach chosen(tree) ? reveal : undefined}
+						class="flex min-w-0 items-center gap-2 py-1 pr-1 pl-1 text-xs text-muted"
+						{@attach tree?.pull && chosen(tree) ? reveal : undefined}
 						onpointerenter={revealDetails}
 					>
-						{@render branchName(tree.branch)}
-						{#if !repeatsTotals(tree, stats)}
+						{@render branchName(branch || 'Detached HEAD')}
+						{#if tree?.pull && !repeatsTotals(tree, stats)}
 							{@render counts(tree.files, tree.added, tree.removed)}
 						{/if}
+						{@render tools(id)}
 					</div>
 				{/if}
-				{#if tree.pull || tree.unpushed}{@render pending(tree, trees.length > 1)}{/if}
+				{#if tree && (tree.pull || tree.unpushed)}{@render pending(tree, trees.length > 1)}{/if}
 			{/each}
 			{#each entry.linked ?? [] as tree (tree)}
 				{@render checkout(tree)}
@@ -300,6 +357,9 @@
 				open={(path) => openDiff(item, path)}
 			/>
 		</WorkSection>
+		{#each entry.worktreeIds as id (id)}
+			{@render tasks(id, entry.worktreeIds.length > 1)}
+		{/each}
 		{#if agents.length}
 			<WorkAgents {current} {inspect} {agents} {active} />
 		{/if}

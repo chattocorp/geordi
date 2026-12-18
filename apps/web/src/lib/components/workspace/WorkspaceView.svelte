@@ -33,7 +33,7 @@
 	import type { SubagentItem } from '#lib/server/workspaces.ts';
 	import { agentName } from '#lib/format.ts';
 	import ConversationTab from './ConversationTab.svelte';
-	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+	import { SvelteMap } from 'svelte/reactivity';
 	import {
 		add,
 		close,
@@ -49,18 +49,9 @@
 		type Layout,
 		type Zone
 	} from '#lib/layout.ts';
-	import {
-		CONFIG_FILE,
-		JOB_TERMINAL,
-		SCRIPTS,
-		dependentsOf,
-		startOrder,
-		type PortConflict,
-		type PullRequest,
-		type Script
-	} from '@geordi/protocol';
-	import JobMark, { type JobState } from '@geordi/ui/JobMark.svelte';
-	import RunPane from '@geordi/ui/RunPane.svelte';
+	import { JOB_TERMINAL, SCRIPTS, type PullRequest } from '@geordi/protocol';
+	import JobMark from '@geordi/ui/JobMark.svelte';
+	import TaskList from './TaskList.svelte';
 	import RunTools from '@geordi/ui/RunTools.svelte';
 	import RunTab from '@geordi/ui/RunTab.svelte';
 	import { setChangedFiles } from '#lib/changedFiles.ts';
@@ -71,8 +62,9 @@
 	import { problemOf } from '#lib/problem.ts';
 	import Badge from '@geordi/ui/Badge.svelte';
 	import Button from '@geordi/ui/Button.svelte';
-	import PortConflictDialog from './PortConflictDialog.svelte';
-	import Dialog from '#lib/ui/Dialog.svelte';
+	import TaskDialogs from './TaskDialogs.svelte';
+	import { newShellName } from './terminal-tabs.ts';
+	import { taskRunner, jobOf } from './task-runner.svelte.ts';
 	import CommandPalette from '#lib/ui/CommandPalette.svelte';
 	import { runShortcut } from '#lib/commands.ts';
 	import { workspaceCommands } from './commands.ts';
@@ -431,61 +423,27 @@
 	const configPending = $derived(
 		!workspace.archivedAt && (!workspace.git || workspace.git.configPending)
 	);
-	const jobOf = (terminal?: string) =>
-		terminal?.startsWith(JOB_TERMINAL) ? terminal.slice(JOB_TERMINAL.length) : undefined;
+	const runner = taskRunner(
+		id,
+		() => ({
+			config,
+			terminals: workspace.terminals,
+			startingJobs: workspace.startingJobs,
+			finished: workspace.finished
+		}),
+		{ approveRun, runTasks, stopJob },
+		{
+			show,
+			reveal: () => showTab(RUN),
+			report: (message) => (mergeProblem = message)
+		}
+	);
+	const { runLive, runDefault, launchTasks, stop, jobState, labelOf, agreedTo } = runner;
+	const jobTab = (job: string) => `terminal:${JOB_TERMINAL}${job}`;
 	function isRunTerminal(terminal: string) {
 		const job = jobOf(terminal);
 		return !!job && !SCRIPTS.some((script) => script === job);
 	}
-	function runLive(task: string) {
-		const state = jobState(task);
-		return state === 'running' || state === 'starting';
-	}
-	function runDefault() {
-		const selected = tasks.filter((task) => task.default).map((task) => task.name);
-		return selected.length ? launchTasks(selected) : showTab(RUN);
-	}
-	const jobTab = (job: string) => `terminal:${JOB_TERMINAL}${job}`;
-	/** A task runs while its terminal is there and its command has not ended in it. */
-	const isUp = (job: string) =>
-		workspace.terminals.includes(JOB_TERMINAL + job) && !(JOB_TERMINAL + job in workspace.finished);
-	/** How a task is: up once it listens on its ports; over, and how it went, once it ended. */
-	function jobState(job: string): JobState {
-		const terminal = JOB_TERMINAL + job;
-		const ended = workspace.finished[terminal];
-		if (workspace.terminals.includes(terminal) && ended !== undefined) return { ended };
-		if (workspace.startingJobs.includes(job) || openingLinks.has(job)) return 'starting';
-		return isUp(job) ? 'running' : 'stopped';
-	}
-	const labelOf = (task: string) => tasks.find((other) => other.name === task)?.label ?? task;
-
-	// The commands are in a file the agent can write, and run as the user, outside any
-	// sandbox the agent is in. So they are shown, and agreed to, before they first run: once
-	// per command and repository. The daemon keeps what was agreed to, and runs nothing else.
-	type Seen = Record<string, string>;
-	type Command = Script & { name: string; label?: string };
-	let asking = $state<{ jobs: Command[]; then: () => void } | null>(null);
-
-	/**
-	 * Does `then` once the person has agreed to `commands`, and to the teardown script that is
-	 * to clean up after what they run (it has no moment of its own to be asked in).
-	 */
-	function agreedTo(commands: Command[], then: () => void) {
-		const teardown: Command[] = config?.teardown ? [{ name: 'teardown', ...config.teardown }] : [];
-		const unseen = [...commands, ...teardown].filter((command) => !command.approved);
-		if (unseen.length === 0) return then();
-		asking = { jobs: unseen, then };
-	}
-
-	/** The tasks with a command that running `names` starts, in the order they start. */
-	const commandsFor = (names: string[]) =>
-		startOrder(tasks, names).flatMap((name) => {
-			const task = tasks.find((task) => task.name === name);
-			return task?.command
-				? [{ name, label: task.label, command: task.command, approved: task.approved }]
-				: [];
-		});
-
 	/** Runs the setup script (again): it ran by itself when the worktree was made, if agreed to. */
 	function setUp() {
 		const setup = config?.setup;
@@ -502,130 +460,12 @@
 		});
 	}
 
-	async function agree() {
-		if (!asking) return;
-		const { jobs: unseen, then } = asking;
-		asking = null;
-		mergeProblem = null;
-		try {
-			await approveRun({ workspaceId: id, commands: unseen.map((job) => job.command) });
-		} catch (error) {
-			return void (mergeProblem = problemOf(error, 'Could not run that'));
-		}
-		then();
-	}
-
-	/** Requested links without a command stay busy until their URL answers. */
-	const openingLinks = new SvelteMap<string, symbol>();
-
-	let blocked = $state<{
-		workspaceId: string;
-		conflict: PortConflict & { job: string };
-		retry: () => void;
-	} | null>(null);
-
 	/** Brings a task's terminal to the front: in the dock, unless it was put elsewhere. */
 	function show(job: string) {
 		const front = jobTab(job);
 		const at = areaOf(front) ?? 'dock';
 		if (at !== 'main' && !frame.current.open) toggleSide();
 		arrange({ [at]: open(layouts[at], front) });
-	}
-
-	async function stop(job: string) {
-		const affected = [job, ...dependentsOf(tasks, job)];
-		const pending = affected.map((name) => [name, openingLinks.get(name)] as const);
-		try {
-			await stopJob({ workspaceId: id, job });
-			for (const [name, launch] of pending) {
-				if (openingLinks.get(name) !== launch) continue;
-				openingLinks.delete(name);
-				showWhenThere.delete(name);
-			}
-		} catch (error) {
-			mergeProblem = problemOf(error, 'Could not stop the task');
-		}
-	}
-
-	/** Links that were ready when no tab could be opened for them: offered in the Tasks tab. */
-	const readyLinks = new SvelteMap<string, string>();
-
-	/** Tasks whose terminal is to come to the front as soon as it is there. */
-	const showWhenThere = new SvelteSet<string>();
-	$effect(() => {
-		for (const name of showWhenThere)
-			if (workspace.terminals.includes(JOB_TERMINAL + name)) {
-				showWhenThere.delete(name);
-				show(name);
-			}
-	});
-
-	/**
-	 * Runs tasks and what they need, once the person has agreed to every command that would
-	 * run; then opens each one's URL. `showTerminal`: bring the terminal of the (first) task
-	 * to the front once it starts.
-	 */
-	function launchTasks(names: string[], confirmation?: string, showTerminal = false) {
-		const workspaceId = id;
-		const commands = commandsFor(names);
-		const seen: Seen = Object.fromEntries(commands.map((job) => [job.name, job.command]));
-		agreedTo(commands, async () => {
-			if (showTerminal) showWhenThere.add(names[0]);
-			// a new tab has to be opened while the click still counts; where to comes later
-			// (`window` is the name of a snippet in here)
-			const tabs = new SvelteMap<string, Window | null>();
-			for (const name of names) {
-				readyLinks.delete(name);
-				const leads = tasks.find((task) => task.name === name)?.href;
-				if (leads && !('geordiDesktop' in globalThis))
-					tabs.set(name, globalThis.open('about:blank', '_blank'));
-			}
-			const links = names.filter(
-				(name) => tasks.find((task) => task.name === name)?.command === null
-			);
-			const launch = Symbol();
-			for (const name of links) openingLinks.set(name, launch);
-			mergeProblem = null;
-			try {
-				const results = await runTasks({ workspaceId, tasks: names, seen, confirmation });
-				// its terminal may be reported after this: it stays asked for, unless it did not start
-				if (results.some((result) => result.stopped || result.problem || result.conflict))
-					showWhenThere.delete(names[0]);
-				const problems = new SvelteSet<string>();
-				for (const { name, href, problem } of results) {
-					if (problem) problems.add(problem);
-					if (!href) continue;
-					const tab = tabs.get(name);
-					if (tab && !tab.closed) {
-						tab.opener = null; // what is served there has no business with this page
-						tab.location.href = href;
-						tabs.delete(name);
-					} else if ('geordiDesktop' in globalThis) globalThis.open(href, '_blank', 'noopener');
-					else {
-						readyLinks.set(name, href);
-						showTab(RUN);
-					}
-				}
-				mergeProblem = [...problems].join(' · ') || null;
-				const conflict = results.find((result) => result.conflict)?.conflict;
-				if (conflict)
-					blocked = {
-						workspaceId,
-						conflict,
-						retry: () =>
-							launchTasks(
-								results.filter((result) => result.conflict).map((result) => result.name),
-								conflict.confirmation
-							)
-					};
-			} catch (error) {
-				mergeProblem = problemOf(error, 'Could not run that');
-				showWhenThere.delete(names[0]);
-			} finally {
-				for (const tab of tabs.values()) tab?.close();
-				for (const name of links) if (openingLinks.get(name) === launch) openingLinks.delete(name);
-			}
-		});
 	}
 
 	/**
@@ -646,8 +486,7 @@
 
 	let focusTerminal = $state<string>();
 	function newTerminal(initialCommand?: string) {
-		// starts with the time, so that terminals sort, and are numbered, in the order they were opened
-		const name = `${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 4)}`;
+		const name = newShellName();
 		starting.set(
 			name,
 			startTerminal({ workspaceId: id, terminal: name, cols: 80, rows: 24, initialCommand }).catch(
@@ -1481,23 +1320,7 @@
 			{/key}
 		</div>
 	{:else if tab === RUN}
-		<RunPane
-			{tasks}
-			stateOf={jobState}
-			hasTerminal={(name) => workspace.terminals.includes(JOB_TERMINAL + name)}
-			run={(name, showTerminal) => launchTasks([name], undefined, showTerminal)}
-			{stop}
-			{show}
-			loading={configPending}
-		>
-			{#each readyLinks as [name, href] (name)}
-				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the task URL belongs to its local server -->
-				<a class="item" {href} target="_blank" rel="noopener">Open {labelOf(name)} in browser</a>
-			{/each}
-			{#if config?.problem}
-				<Notice>The repository's configuration can't be read: {config.problem}</Notice>
-			{/if}
-		</RunPane>
+		<TaskList {runner} {configPending} />
 	{:else if tab === CHANGES}
 		{#if displayed.warning}
 			<div class="px-3 pt-2"><Notice>{displayed.warning}</Notice></div>
@@ -1895,54 +1718,11 @@
 	</Split>
 </main>
 
-<!-- Before running commands nobody has agreed to yet (see `agreed`). -->
-<Dialog
-	bind:open={() => asking !== null, (open) => !open && (asking = null)}
-	label="Run {asking?.jobs.length === 1 ? 'this command' : 'these commands'}?"
-	class="max-w-lg"
->
-	<div class="space-y-4 p-6">
-		<p class="heading">Run {asking?.jobs.length === 1 ? 'this command' : 'these commands'}?</p>
-		<ul class="space-y-2">
-			{#each asking?.jobs ?? [] as job (job.name)}
-				<li class="space-y-1">
-					{#if (asking?.jobs.length ?? 0) > 1 || job.name !== 'run' || job.label}
-						<p class="label">
-							{job.name === 'teardown'
-								? 'teardown, when the workspace is archived'
-								: (job.label ?? job.name)}
-						</p>
-					{/if}
-					<pre
-						class="rounded-control bg-sunken p-3 code-dense break-all whitespace-pre-wrap">{job.command}</pre>
-				</li>
-			{/each}
-		</ul>
-		<p class="text-sm text-muted">
-			From the repository's <span class="code-dense">{config?.file ?? CONFIG_FILE}</span>, a file
-			the agent can change. They run in your own shell, with everything you are allowed to do. You
-			are asked once per command and repository.
-		</p>
-		<div class="dialog-actions">
-			<Button variant="soft" onclick={() => (asking = null)}>Cancel</Button>
-			<Button variant="primary" onclick={agree}>Run</Button>
-		</div>
-	</div>
-</Dialog>
+<TaskDialogs {runner} />
 
 <CommandPalette
 	bind:open={palette}
 	label="Go to or do in this workspace"
 	placeholder="Conversations, terminals, tasks, files…"
 	items={commandList}
-/>
-
-<PortConflictDialog
-	conflict={blocked?.workspaceId === id ? blocked.conflict : null}
-	cancel={() => (blocked = null)}
-	retry={() => {
-		const request = blocked;
-		blocked = null;
-		if (request?.workspaceId === id) request.retry();
-	}}
 />
