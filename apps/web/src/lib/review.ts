@@ -2,6 +2,18 @@ import type { PullRequest } from '@geordi/protocol';
 import type { FileDiffMetadata } from '@pierre/diffs';
 import * as v from 'valibot';
 
+// A bare number belongs to the chat's repository, including saved comparisons.
+export function teamPullKey(number: string, repoId?: string) {
+	return repoId ? repoId + '#' + number : number;
+}
+
+export function teamPullRef(key: string) {
+	const separator = key.indexOf('#');
+	return separator < 0
+		? { pull: key }
+		: { repoId: key.slice(0, separator), pull: key.slice(separator + 1) };
+}
+
 // The upstream comparison can change at either end of the pull request.
 export function pullRevision(pull?: PullRequest) {
 	return JSON.stringify([pull?.state, pull?.base, pull?.baseSha, pull?.headSha]);
