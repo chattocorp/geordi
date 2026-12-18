@@ -163,7 +163,8 @@ export function createTerminals(
 						terminal.running = true;
 						changed();
 					}
-					if (replay?.data) listener(replay.data, true);
+					// Even an empty replay tells the viewer it can now resize the shell.
+					listener(replay?.data ?? '', true);
 					for (const { data, offset } of early ?? [])
 						if (offset >= (replay?.end ?? 0)) listener(data, false);
 					early = null;

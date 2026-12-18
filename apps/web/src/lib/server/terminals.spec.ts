@@ -85,6 +85,8 @@ describe('terminals', () => {
 		daemon.scrollback = { data: '', end: 0 };
 		const { seen } = watch();
 		await settled();
+		expect(seen).toEqual([['', true]]);
+		seen.length = 0;
 		terminals.output('w:other', 'elsewhere', 0);
 		expect(seen).toEqual([]);
 	});

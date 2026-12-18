@@ -72,17 +72,34 @@
 			// Old output may contain questions to the terminal (e.g. "what are you?") that
 			// were answered long ago; answering them again would type into the shell.
 			let replaying = false;
+			// A resize can make the shell ask for the cursor position. Subscribe
+			// first so that request arrives live and xterm can answer it.
+			let attached = false;
+			function resize() {
+				if (attached && !disposed && node.clientWidth && node.clientHeight) {
+					terminalResize({ ...at, cols: term.cols, rows: term.rows }).catch(() => {});
+				}
+			}
+			function caughtUp() {
+				replaying = false;
+				attached = true;
+				resize();
+			}
 			let unfollow = () => {};
 			const watch = () => {
 				if (disposed) return;
 				unfollow = followTerminal({
 					of: workspaceId,
 					terminal,
-					open: () => term.reset(),
+					open() {
+						attached = false;
+						term.reset();
+					},
 					data(data, replay) {
 						if (!replay) return term.write(data);
+						if (!data) return caughtUp();
 						replaying = true;
-						term.write(data, () => (replaying = false));
+						term.write(data, caughtUp);
 					}
 				});
 			};
@@ -106,17 +123,9 @@
 				flush();
 			});
 
-			// Fit the shell to its tab once its open request has reached the forge.
-			const size = { cols: term.cols, rows: term.rows };
-			// Its output is followed once that is said: a terminal that is about to start is not
-			// one that isn't running, and should not begin by saying so.
-			Promise.resolve(start)
-				.then(() => terminalResize({ ...at, ...size }))
-				.catch(() => {})
-				.then(watch);
-			term.onResize(({ cols, rows }) => {
-				terminalResize({ ...at, cols, rows }).catch(() => {});
-			});
+			// Wait for the open request before asking for the shell's output.
+			Promise.resolve(start).then(watch, () => {});
+			term.onResize(resize);
 			const resized = new ResizeObserver(() => fit.fit());
 			resized.observe(node);
 
