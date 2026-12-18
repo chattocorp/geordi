@@ -1,7 +1,12 @@
 <script lang="ts">
+	import ConversationActivity from './ConversationActivity.svelte';
+	import { initConversationActivity } from './window-tools.svelte.ts';
 	import { resolve } from '$app/paths';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { persisted } from '@geordi/ui/persisted';
+	import { teamPullKey, teamPullRef } from '#lib/review.ts';
+	import { workLinks } from '#lib/workspace-links.ts';
+	import { webUrl } from '#lib/url.ts';
 	import type { TeamReference } from '#lib/server/workspace-projection.ts';
 	import TeamComposer from './TeamComposer.svelte';
 	import { tick, type ComponentProps, untrack, type Snippet } from 'svelte';
@@ -10,59 +15,59 @@
 	import { archiveProblems } from './archive.svelte.ts';
 	import TitleBar from '@geordi/ui/TitleBar.svelte';
 	import WorkspaceHeading from './WorkspaceHeading.svelte';
-	import Spinner from '@geordi/ui/Spinner.svelte';
 	import PaneTabs from '@geordi/ui/PaneTabs.svelte';
+	import Panes from '#lib/ui/Panes.svelte';
+	import { groupsOf, open, prune, singleGroup, tabsOf, type Layout } from '#lib/layout.ts';
 	import QuestionLink from '@geordi/ui/QuestionLink.svelte';
 	import type { RepoSection } from '@geordi/protocol';
 	import DiffViewedButton from './DiffViewedButton.svelte';
 	import TeamReview from './TeamReview.svelte';
-	import PullRequestTab from '@geordi/ui/PullRequestTab.svelte';
 	import ReviewDiff from './ReviewDiff.svelte';
-	import {
-		type LoadPull,
-		localComparison,
-		pullComparison,
-		reviewPreferences
-	} from './comparison.ts';
+	import type { LoadPull } from './comparison.ts';
+	import { teamComparisons, type WatchChanges } from './team-comparisons.svelte.ts';
 	import type { DiffScope, LoadDiff } from './DiffWindow.svelte';
 	import {
 		activityQuery,
 		groupWork,
-		keyOf,
-		pullOverview,
+		matches,
+		referenceFor,
+		resolveReference,
+		pullLabel,
 		scopeTitle,
 		type LoadThread,
-		isBusy,
-		isWorking,
 		sessionId,
-		sessionsOf,
+		teamRoster,
 		type Chat,
 		type Member,
+		type Pull,
 		type TeamItem
 	} from './team-work.ts';
-	import Select from '#lib/ui/Select.svelte';
 	import { createTeamDraft, type TeamDraft, type Send } from './team-draft.svelte.ts';
 	import Split from '#lib/ui/Split.svelte';
 	import type { Feedback } from './team-feedback.ts';
 	import { commentToShow } from '#lib/review-draft.svelte.ts';
 	import TeamWork, { type LoadStats } from './TeamWork.svelte';
-	import TeamAvatar from './TeamAvatar.svelte';
+	import TeamOverlay from './TeamOverlay.svelte';
 	import TeamThread, { type ThreadTarget, type WatchThread } from './TeamThread.svelte';
 	import TeamMessages from './TeamMessages.svelte';
-	import type { WorktreeChanges } from '#lib/server/views.ts';
 	let {
 		id,
 		title,
 		prompt,
 		repoId,
-		repoName = repoId,
+		repos,
 		chat,
+		workspace,
+		transcript = workspace?.transcript,
+		onstoptask,
+		runInShell,
 		leadSuggestion,
 		loadPull,
 		loadThread,
 		sections,
 		loadStats,
 		loadDiff,
+		loadContext,
 		watchChanges,
 		watchPullActions,
 		files,
@@ -78,237 +83,228 @@
 		title: string;
 		prompt?: string;
 		repoId: string;
-		repoName?: string;
+		repos?: { id: string; name: string }[];
 		chat: Chat;
+		workspace?: ComponentProps<typeof TeamMessages>['workspace'];
+		transcript?: ComponentProps<typeof TeamMessages>['transcript'];
+		onstoptask?: ComponentProps<typeof TeamMessages>['onstoptask'];
+		runInShell?: (command: string) => void;
 		leadSuggestion?: string | null;
 		loadPull: LoadPull;
 		loadThread: LoadThread;
 		sections?: RepoSection[];
 		loadStats: LoadStats;
 		loadDiff: LoadDiff;
+		loadContext?: ComponentProps<typeof ReviewDiff>['loadContext'];
 		watchPullActions?: ComponentProps<typeof TeamWork>['watchPullActions'];
-		watchChanges: (key: () => string | undefined) => {
-			current?: WorktreeChanges;
-			error?: { message: string };
-		};
+		watchChanges: WatchChanges;
 		threadActions?: ComponentProps<typeof TeamThread>['actions'];
 		watchThread?: WatchThread;
-		agentPane?: Snippet<
-			[Chat['members'][number], (key: string) => boolean, ThreadTarget | undefined]
-		>;
+		agentPane?: Snippet<[Member, (key: string) => boolean, ThreadTarget | undefined]>;
 		revealConversation?: () => void;
 		files?: ComponentProps<typeof TeamComposer>['files'];
 		paths?: ComponentProps<typeof TeamComposer>['paths'];
 		send: Send;
 		onanswer: ComponentProps<typeof TeamMessages>['onanswer'];
 	} = $props();
-	let composer: TeamComposer;
+	const repoNames = $derived(new Map(repos?.map((repo) => [repo.id, repo.name])));
+	const repoName = $derived(repoNames.get(repoId) ?? repoId);
+	initConversationActivity();
+	let composer = $state<TeamComposer>();
 	function focusComposer() {
-		threadSelection = undefined;
-		if (currentTab === 'agent') selectedTab = 'chat';
+		overlay = undefined;
 		showWork = false;
 		void tick().then(() => composer?.focus());
 	}
 	const draft: TeamDraft = createTeamDraft(
 		untrack(() => id),
 		() => chat,
-		() => (reviewing && item && ('number' in item || item.branch) ? { item, scope, local } : {}),
+		() => (diffVisible && item && ('number' in item || item.branch) ? { item, scope, local } : {}),
 		focusComposer
 	);
 	const pending = $derived(draft.pending);
-	let feed: HTMLElement;
-	let atEnd = true;
-	function trackEnd() {
-		atEnd = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
-	}
+	let feed = $state<TeamMessages>();
+	let workPane: TeamWork;
 	let showWork = $state(false);
-	let opened = $state<TeamItem | undefined>(draft.initial.item);
-	let scope = $state<DiffScope | undefined>(draft.initial.scope);
 	const prefix = $props.id();
-	let changes = $state(false);
-	let diff = $state<{ path?: string }>();
-	let inspectedId = $state<string>();
-	const sessions = $derived(chat.members.flatMap(sessionsOf));
-	const live = $derived(sessions.some(isBusy));
-	const inspected = $derived(sessions.find((s) => sessionId(s) === inspectedId));
-	const contexts = $derived(inspected ? member(inspected.id)?.sessions : undefined);
-	function sessionLabel(s: Member, compact = false) {
-		const tree = chat.work.find((tree) => tree.id === s.worktreeId);
-		const pull =
-			tree?.pull ??
-			chat.pulls.find((p) => p.worktreeId === s.worktreeId && p.state === 'open')?.number;
-		if (compact && pull) return '#' + pull;
-		return (
-			(pull ? '#' + pull + ' · ' : '') +
-			(s.branch ?? tree?.branch ?? s.worktreeId.slice(0, 8)) +
-			(s.archived ? ' (archived)' : '')
-		);
-	}
-	const tabs = $derived([
-		'chat',
-		...(opened ? ['work'] : []),
-		...(diff ? ['diff'] : []),
-		...(inspected ? ['agent'] : [])
-	]);
-	let selectedTab = $state(draft.initial.item ? 'work' : 'chat');
-	const currentTab = $derived(tabs.includes(selectedTab) ? selectedTab : 'chat');
-	function selectTab(tab: string) {
-		threadSelection = undefined;
-		selectedTab = tab;
-		changes = tab === 'diff';
-		showWork = false;
-	}
-	function closeTab(tab: string) {
-		if (currentTab === tab || (tab === 'work' && currentTab === 'diff'))
-			selectTab(tab === 'diff' ? 'work' : 'chat');
-		if (tab === 'agent') inspectedId = undefined;
-		if (tab === 'diff' || tab === 'work') diff = undefined;
-		if (tab === 'work') {
-			opened = undefined;
-			scope = undefined;
-		}
-	}
-	const { view, folds } = reviewPreferences(untrack(() => id));
-	const scrolls = new Map<string, number>();
-	const localId = $derived(opened && 'id' in opened ? opened.id : undefined);
-	const watched = untrack(() => watchChanges(() => localId));
-	const local = $derived.by(() => {
-		const view = watched.current;
-		if (!view || view.id !== localId) return;
-		if (!scope) return view;
-		const files = scope === 'unpushed' ? view.unpushedFiles : view.uncommittedFiles;
-		const unavailable =
-			view.unavailable ?? (view.files && !files ? 'Could not load this comparison.' : null);
-		return { ...view, files, unavailable };
+	type Arrangement = {
+		main: Layout;
+		review?: TeamReference;
+		diff?: { path?: string };
+	};
+	const arrangement = persisted<Arrangement>(`geordi:team-layout:${untrack(() => id)}`, {
+		main: singleGroup(['chat'], { id: 'main' })
 	});
-	const item = $derived.by(() => {
-		const target = opened;
-		if (!target) return;
-		if ('number' in target) return chat.pulls.find((p) => p.number === target.number) ?? target;
-		// Keep following the same checkout even if the agent pushes or opens a PR.
-		const tree =
-			chat.work.find((w) => w.id === target.id) ??
-			work.ongoing.find((entry) => entry.key === target.id)?.item ??
-			work.finished.find((entry) => entry.key === target.id)?.item ??
-			target;
-		return local?.branch === undefined
-			? tree
-			: { ...tree, branch: local.branch ?? 'Detached HEAD' };
-	});
-	const number = $derived(item && 'number' in item ? item.number : undefined);
-	const showingChanges = $derived(currentTab === 'diff' && changes);
-	// A comparison kept in an inactive tab must not address the next message.
-	const reviewing = $derived(currentTab === 'work' || currentTab === 'diff');
-	const work = $derived(groupWork(chat, opened && 'number' in opened ? opened : undefined));
-	const revision = $derived(item && 'number' in item ? (item.revision ?? '') : '');
-	const known = $derived(number ? chat.pullDetails[number] : undefined);
-	const remoteOnly = $derived(item && 'number' in item && !item.worktreeId);
-	const thread = $derived(
-		number && (!known || (remoteOnly && known.state === 'open' && !known.checks?.items?.length))
-			? loadThread({ id: repoId, number, kind: 'pull' })
+	const saved = $derived(arrangement.current);
+	// Remember only the reference in this browser. Keep following a checkout picked here
+	// even if its branch changes while we are looking at it.
+	let picked = $state<TeamItem | undefined>(draft.initialItem);
+	const opened = $derived(
+		saved.diff &&
+			saved.review &&
+			(picked && matches(picked, saved.review) ? picked : resolveReference(chat, saved.review))
+	);
+	const scope = $derived(
+		saved.review && 'worktree' in saved.review ? saved.review.scope : undefined
+	);
+	const diff = $derived(opened ? saved.diff : undefined);
+	type View = { input: number; fromChat?: boolean } | { session: string; target?: ThreadTarget };
+	let overlay = $state<{ view: View; trigger: HTMLElement | null; fromWork: boolean }>();
+	const selection = $derived(overlay?.view);
+	const assignment = $derived(
+		selection && 'input' in selection
+			? chat.threads?.find((t) => t.input === selection.input)
 			: undefined
 	);
-	const result = $derived(thread?.current);
-	const linked = $derived(result && 'pull' in result ? result.pull : undefined);
-	const pull = $derived(pullOverview(known, linked));
-	const problem = $derived(
-		result && 'problem' in result
-			? result.problem
-			: (thread?.error?.message ??
-					(result && !pull ? 'Pull request details are unavailable.' : undefined))
+	const inspectedId = $derived(
+		selection && 'session' in selection ? selection.session : assignment?.session
 	);
-	const review = $derived(number ? loadPull({ id: repoId, number, revision }) : undefined);
-	const displayed = $derived(
-		number
-			? pullComparison(id, number, review, pull?.base, known?.branch ?? linked?.head ?? undefined)
-			: localComparison(
-					localId ?? id,
-					local?.version ?? 0,
-					local,
-					watched.error?.message ?? local?.unavailable,
-					scope
-				)
-	);
-	const groups = $derived(local?.sections ?? sections);
-	function revisit(ref: TeamReference, target: TeamItem) {
-		openWork(target, 'pull' in ref ? undefined : ref.scope);
-		if (ref.path) openDiff(ref.path);
+	const roster = $derived(teamRoster(chat));
+	const { members, sessions } = $derived(roster);
+	const inspected = $derived(inspectedId ? sessions.get(inspectedId) : undefined);
+	// Older layouts can still contain an overview tab or a split just for it.
+	const main = $derived(prune(saved.main, (tab) => tab === 'chat' || (tab === 'diff' && !!diff)));
+	const panes = $derived(groupsOf(main));
+	const chatPane = $derived(panes.find((pane) => pane.tabs.includes('chat'))!);
+	const chatVisible = $derived(chatPane.active === 'chat');
+	const diffVisible = $derived(panes.some((pane) => pane.active === 'diff'));
+	let changes = $state(false);
+	function selectTab(tab: 'chat' | 'diff', selection: Omit<Arrangement, 'main'> = saved) {
+		overlay = undefined;
+		showWork = false;
+		if (tab === 'chat' && chatVisible) return;
+		arrange(open(main, tab), selection);
 	}
-	function openWork(next: TeamItem, nextScope?: DiffScope) {
-		if (!opened || keyOf(next) !== keyOf(opened) || scope !== nextScope) diff = undefined;
-		opened = next;
-		scope = nextScope;
-		selectTab('work');
+	function arrange(next: Layout, selection: Omit<Arrangement, 'main'> = saved) {
+		// A split can remount the virtual list at a different width.
+		const position = feed?.readingPosition();
+		if (position) void tick().then(() => feed?.restorePosition(position));
+		arrangement.current = tabsOf(next).includes('diff')
+			? { main: next, review: selection.review, diff: selection.diff }
+			: { main: next };
+	}
+	const comparisons = untrack(() =>
+		teamComparisons(
+			id,
+			repoId,
+			() => chat,
+			() => sections,
+			loadPull,
+			loadThread,
+			watchChanges
+		)
+	);
+	const work = $derived(groupWork(chat, opened));
+	const review = comparisons.follow(
+		() => work.selected,
+		() => scope
+	);
+	const { local } = $derived(review);
+	const scrolls = new Map<string, number>();
+	const item = $derived(
+		work.selected && 'id' in work.selected && local?.branch !== undefined
+			? { ...work.selected, branch: local.branch ?? 'Detached HEAD' }
+			: work.selected
+	);
+	const number = $derived(item && 'number' in item ? item.number : undefined);
+	const showingChanges = $derived(diffVisible && changes);
+	function showDiff(next: TeamItem, path?: string, part?: DiffScope) {
+		picked = next;
+		changes = showingChanges;
+		selectTab('diff', { review: referenceFor(next, part), diff: { path } });
 		draft.navigate();
 	}
+	function showPull(target?: Pull) {
+		overlay = undefined;
+		changes = false;
+		showWork = !wide.current;
+		if (target) workPane?.revealPull(target);
+	}
+	function revisit(ref: TeamReference, target: TeamItem) {
+		if ('number' in target && !ref.path) showPull(target);
+		else showDiff(target, ref.path, 'worktree' in ref ? ref.scope : undefined);
+	}
+	function repositoryPull(id: string, number: string) {
+		return resolve('/repos/[id]/[kind=thread]/[number]', { id, kind: 'pulls', number });
+	}
+	// As in the navigation view, keep progress and check updates from making
+	// every message render again. Resolve the current comparison at click time.
+	const linkable = $derived(
+		JSON.stringify(
+			chat.pulls.map(({ number, repoId: other, linkedUrl }) => {
+				const key = teamPullKey(number, other);
+				const href =
+					webUrl(chat.pullDetails[key]?.url ?? linkedUrl) ??
+					repositoryPull(other ?? repoId, number);
+				return { key, label: pullLabel(number, other), href };
+			})
+		)
+	);
+	const links = $derived(
+		workLinks(JSON.parse(linkable), (key) => {
+			const ref = teamPullRef(key);
+			showPull(chat.pulls.find((pull) => matches(pull, ref)));
+		})
+	);
 	export function revealWork(target: string) {
-		const pull = chat.pulls.find((pull) => pull.number === target);
-		if (pull) openWork(pull);
-		else {
-			changes = false;
-			showWork = true;
-		}
+		showPull(
+			chat.pulls.find((p) => p.number === target && p.state === 'open') ??
+				chat.pulls.find((p) => p.number === target)
+		);
 	}
 	function openDiff(path?: string) {
-		diff = { path };
-		selectTab('diff');
+		selectTab('diff', { review: saved.review, diff: { path } });
 	}
 	function showComment(comment: Feedback) {
 		commentToShow.id = comment.id;
-		if (!draft.sameComparison(comment)) openWork(comment.item, comment.scope);
-		openDiff(comment.path);
-	}
-	function member(key: string) {
-		return chat.members.find((m) => m.id === key);
+		if (draft.sameComparison(comment)) openDiff(comment.path);
+		else showDiff(comment.item, comment.path, comment.scope);
 	}
 	const wide = new MediaQuery('(min-width: 64rem)');
 	let width = $state(0);
-	const mainTitle = $derived(
-		currentTab === 'agent'
-			? inspected?.name
-			: currentTab === 'diff'
-				? 'Diff'
-				: currentTab === 'work'
-					? number
-						? '#' + number
-						: 'Worktree'
-					: 'Team Chat'
-	);
+	const mainTitle = $derived(chatVisible ? 'Team Chat' : 'Diff');
 	const sideTitle = $derived(showingChanges ? 'Changes' : 'Work');
 	const splits = persisted<{ team?: number }>('geordi:team-splits', {});
 	// Keep the initial sidebar at 352px plus its half of the gap until resized.
 	const share = $derived(splits.current.team ?? (width ? 1 - 356 / width : 0.7));
-	// Keep the delivery ID, so the open thread follows updates from its own session.
-	let threadSelection = $state<{ input: number; trigger: HTMLButtonElement }>();
-	const activity = $derived.by(() => {
-		const input = threadSelection?.input;
-		if (input === undefined) return;
-		const thread = chat.threads?.find((t) => t.input === input);
-		if (!thread) return;
-		const session = sessions.find((s) => sessionId(s) === thread.session);
-		return session && { thread, session };
-	});
-	function closeThread() {
-		const trigger = threadSelection?.trigger;
-		threadSelection = undefined;
-		void tick().then(() => {
-			trigger?.focus({ preventScroll: true });
-			trackEnd();
-		});
+	function showActivity(view: View, trigger?: HTMLElement) {
+		// The same session may be showing a terminal or a nested conversation.
+		if ('session' in view && !assignment && view.session === inspectedId) revealConversation?.();
+		const focused = document.activeElement;
+		overlay = {
+			view,
+			trigger: trigger ?? overlay?.trigger ?? (focused instanceof HTMLElement ? focused : null),
+			fromWork: trigger ? showWork : (overlay?.fromWork ?? showWork)
+		};
+		showWork = false;
 	}
-	let threadTarget = $state<ThreadTarget>();
-	function openAgent(key: string, target?: ThreadTarget) {
-		if (!agentPane || !sessions.some((s) => sessionId(s) === key)) return false;
-		// The existing tab may still show a terminal or a nested conversation.
-		if (key === inspectedId) revealConversation?.();
-		threadTarget = target;
-		inspectedId = key;
-		selectTab('agent');
+	function closeActivity() {
+		const previous = overlay;
+		overlay = undefined;
+		if (previous?.fromWork && !wide.current) showWork = true;
+		void tick().then(() => previous?.trigger?.focus({ preventScroll: true }));
+	}
+	function openAgent(key: string, target?: ThreadTarget, trigger?: HTMLElement) {
+		if (!agentPane || !sessions.has(key)) return false;
+		showActivity({ session: key, target }, trigger);
+		return true;
+	}
+	function visitAgent(key: string, trigger?: HTMLElement) {
+		if (key === id) {
+			selectTab('chat');
+			return true;
+		}
+		// Each session lists its active delivery last, including resumed assignments.
+		// Pin that delivery so new work cannot redirect an open reply.
+		const thread = chat.threads?.findLast((t) => t.session === key);
+		if (!thread) return openAgent(key, undefined, trigger);
+		showActivity({ input: thread.input }, trigger);
 		return true;
 	}
 	function inspect(event: MouseEvent, key: string) {
 		if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-		if (openAgent(key)) event.preventDefault();
+		const trigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : undefined;
+		if (visitAgent(key, trigger)) event.preventDefault();
 	}
 	const waiting = $derived(
 		chat.questions?.find(({ request }) => request.open && request.blocking !== false)
@@ -317,73 +313,27 @@
 	export function revealQuestion() {
 		selectTab('chat');
 		if (!waiting) return;
-		// A tab change or a live update can still be waiting to scroll to the end.
-		atEnd = false;
 		questionTarget = {
 			seq: waiting.seq,
 			done() {
 				questionTarget = undefined;
-				trackEnd();
 			}
 		};
 	}
 	function ping(key: string) {
-		composer.ping(key);
+		composer?.ping(key);
 		focusComposer();
 	}
-	$effect(() => {
-		// Keep the end in view when the chat narrows.
-		void share;
-		void currentTab;
-		void opened;
-		void showWork;
-		const last = chat.posts.at(-1);
-		const handoff = chat.handoffs?.at(-1);
-		const question = chat.questions?.at(-1);
-		if ((last || handoff || question) && atEnd)
-			void tick().then(() => {
-				// Keep the reading position while a thread or question is in use.
-				if (feed && atEnd && !activity && !feed.querySelector('form:focus-within'))
-					feed.scrollTop = feed.scrollHeight;
-			});
-	});
 </script>
 
-{#snippet repositoryLink()}
-	{#if number}
-		<Button
-			variant="ghost"
-			size="sm"
-			icon="icon-[lucide--external-link]"
-			label={'Open #' + number + ' in repository'}
-			href={resolve('/repos/[id]/[kind=thread]/[number]', {
-				id: repoId,
-				kind: 'pulls',
-				number
-			})}
-		/>
-	{/if}
-{/snippet}
-
-{#snippet reviewPane(sidebar: boolean)}
-	{#if item}
-		<TeamReview
-			{sidebar}
-			{pull}
-			{problem}
-			{scope}
-			{repositoryLink}
-			{item}
-			{work}
-			{openWork}
-			{openDiff}
-			comparison={displayed}
-			sections={groups}
-			activePath={currentTab === 'diff' ? diff?.path : undefined}
-			bind:view={view.current}
-			bind:folds={folds.current}
-		/>
-	{/if}
+{#snippet repositoryLink(pull: Pull)}
+	<Button
+		variant="ghost"
+		size="sm"
+		icon="icon-[lucide--external-link]"
+		label={'Open #' + pull.number + ' in repository'}
+		href={repositoryPull(pull.repoId ?? repoId, pull.number)}
+	/>
 {/snippet}
 
 <svelte:head><title>{title} · Geordi</title></svelte:head>
@@ -414,220 +364,156 @@
 				<section
 					aria-label="Team chat"
 					class="flex min-h-0 min-w-0 flex-1 flex-col sheet"
-					inert={!!activity}
+					inert={!!inspected}
 				>
-					<PaneTabs
-						{prefix}
-						{tabs}
-						current={currentTab}
-						onselect={selectTab}
-						closable={(tab) => tab !== 'chat'}
-						onclose={closeTab}
-					>
+					<Panes layout={main} onchange={arrange} closable={(tab) => tab !== 'chat'}>
 						{#snippet tab(key)}
 							{#if key === 'chat'}
 								<span class="icon-[lucide--messages-square] size-4 shrink-0"></span>Team Chat
-							{:else if key === 'work' && item}
-								{#if 'id' in item}
-									<span class="icon-[lucide--git-branch] size-4 shrink-0"></span>
-									<span class="max-w-48 truncate" title={item.branch || item.title}>
-										{scopeTitle(scope) ?? (item.branch || 'Worktree')}
-									</span>
-								{:else if pull}
-									<PullRequestTab {pull} />
-								{:else}
-									<span class="icon-[lucide--git-pull-request] size-4 shrink-0"
-									></span>#{item.number}
-								{/if}
-							{:else if key === 'agent'}
-								{#if inspected}
-									<TeamAvatar name={inspected.name} working={isWorking(inspected)} />
-									<span class="truncate">{inspected.name}</span>
-								{/if}
 							{:else}
 								<span class="icon-[lucide--file-diff] size-4 shrink-0"></span>
 								<span class="truncate" title={diff?.path}>
-									{diff?.path?.split('/').pop() ?? 'Combined diff'}
+									{diff?.path?.split('/').pop() ?? scopeTitle(scope) ?? 'Combined diff'}
 								</span>
-								{#if number}<span class="text-muted">#{number}</span>{/if}
+								{#if number}<span class="text-muted">{pullLabel(number, item?.repoId)}</span>
+								{:else if !diff?.path && item && 'id' in item}<span
+										class="truncate code-dense text-muted"
+									>
+										{item.branch}
+									</span>{/if}
 							{/if}
 						{/snippet}
-						{#snippet actions()}
-							{#if currentTab === 'agent' && inspected}
-								{#if contexts}
-									{@const selected = inspected}
-									<div class="flex max-w-24 min-w-0 md:max-w-52">
-										<Select
-											label="Agent worktree"
-											options={contexts.map((s) => ({
-												value: sessionId(s),
-												label: sessionLabel(s)
-											}))}
-											bind:value={inspectedId}
-										>
-											{#snippet trigger()}
-												<span class="truncate text-ink md:hidden">
-													{sessionLabel(selected, true)}
-												</span>
-												<span class="hidden truncate text-ink md:inline">
-													{sessionLabel(selected)}
-												</span>
-											{/snippet}
-											{#snippet icon(option)}
-												{#if contexts?.some((s) => sessionId(s) === option.value && isWorking(s))}
-													<Spinner label="Working" />
-												{:else}
-													<span class="icon-[lucide--git-branch] size-4 shrink-0 text-muted"></span>
-												{/if}
-											{/snippet}
-										</Select>
-									</div>
-								{:else}
-									<span
-										class={[
-											'hidden max-w-48 truncate px-2 text-xs text-muted md:block',
-											inspected.branch && 'font-mono'
-										]}
-										title={inspected.branch ?? inspected.model}
-									>
-										{inspected.branch ?? inspected.model}
-									</span>
-								{/if}
-								<Button
-									variant="ghost"
-									size="sm"
-									icon="icon-[lucide--expand]"
-									label="Open full workspace"
-									href={resolve(`/workspaces/[id]${activityQuery(inspected)}`, {
-										id: inspected.worktreeId
-									})}
-								/>
-							{:else if currentTab === 'work' && number}
-								{@render repositoryLink()}
-							{:else if currentTab === 'diff' && diff?.path}
+						{#snippet tools(group)}
+							{#if group.active === 'chat'}
+								<ConversationActivity />
+							{:else if group.active === 'diff' && diff?.path}
 								<DiffViewedButton
-									comparison={displayed}
+									comparison={review.comparison}
 									path={diff.path}
-									sections={groups}
-									view={view.current}
+									sections={review.groups}
+									view={review.view.current}
 									onopen={openDiff}
 								/>
 							{/if}
 						{/snippet}
-					</PaneTabs>
-					{#if inspected && agentPane}
-						{@const index = tabs.indexOf('agent')}
-						<div
-							class={['min-h-0 flex-1 flex-col', currentTab === 'agent' ? 'flex' : 'hidden']}
-							role="tabpanel"
-							id="{prefix}-panel-{index}"
-							aria-labelledby="{prefix}-tab-{index}"
-						>
-							{#key sessionId(inspected)}
-								{@render agentPane(inspected, openAgent, threadTarget)}
-							{/key}
-						</div>
-					{/if}
-					{#if item}
-						{#key [keyOf(item), scope].join(':')}
-							<div
-								class={['scroller min-h-0 flex-1', currentTab !== 'work' && 'hidden']}
-								role="tabpanel"
-								id="{prefix}-panel-1"
-								aria-labelledby="{prefix}-tab-1"
-								inert={pending}
-							>
-								<div class="mx-auto w-full max-w-3xl space-y-5 px-4 pt-3 pb-6 md:px-6">
-									{@render reviewPane(false)}
+						{#snippet window(key)}
+							{#if key === 'diff' && diff && item}
+								<div class="flex min-h-0 flex-1 flex-col" inert={pending}>
+									<ReviewDiff
+										{loadContext}
+										comparison={review.comparison}
+										sections={review.groups}
+										path={diff.path}
+										{scrolls}
+										loadDiff={scope ? (args) => loadDiff({ ...args, scope }) : loadDiff}
+										discussion={draft.discussion}
+									/>
 								</div>
-							</div>
-						{/key}
-					{/if}
-					{#if diff && item}
-						<div
-							class={['min-h-0 flex-1 flex-col', currentTab === 'diff' ? 'flex' : 'hidden']}
-							role="tabpanel"
-							id="{prefix}-panel-2"
-							aria-labelledby="{prefix}-tab-2"
-							inert={pending}
-						>
-							<ReviewDiff
-								comparison={displayed}
-								sections={groups}
-								path={diff.path}
-								{scrolls}
-								loadDiff={scope ? (args) => loadDiff({ ...args, scope }) : loadDiff}
-								discussion={draft.discussion}
-							/>
-						</div>
-					{/if}
-					<div
-						class={['scroller min-h-0 flex-1', currentTab !== 'chat' && 'hidden']}
-						role="tabpanel"
-						id="{prefix}-panel-0"
-						aria-labelledby="{prefix}-tab-0"
-						bind:this={feed}
-						onscroll={trackEnd}
-					>
-						<TeamMessages
-							onthread={(input, trigger) => (threadSelection = { input, trigger })}
-							{chat}
-							{id}
-							{pending}
-							{ping}
-							{revisit}
-							{onanswer}
-							{questionTarget}
-						/>
-					</div>
-					<div
-						class={[
-							'mx-auto w-full max-w-3xl px-4 pb-4 md:px-6',
-							currentTab === 'agent' && 'hidden'
-						]}
-					>
-						{#if reviewing && waiting}
-							<QuestionLink worded workspaceHref={resolve('/workspaces/[id]', { id })} />
-						{/if}
-						{#each sessions as m (sessionId(m))}
-							{#if !m.archived && ((m.lastTurn === 'failed' && m.status === 'idle') || m.silent)}
-								<a
-									class="item flex items-center gap-2 p-2 text-sm"
-									onclick={(event) => inspect(event, sessionId(m))}
-									href={resolve(`/workspaces/[id]${activityQuery(m)}`, { id: m.worktreeId })}
-								>
-									{m.name}{#if member(m.id)?.sessions}
-										({sessionLabel(m)}){/if}
-									{m.lastTurn === 'failed' ? 'could not finish' : 'finished without posting'}
-									<span class="text-muted">View activity →</span>
-								</a>
+							{:else if key === 'chat'}
+								<TeamMessages
+									{roster}
+									{links}
+									bind:this={feed}
+									{workspace}
+									{transcript}
+									{onstoptask}
+									onopensubagent={agentPane ? (child) => openAgent(id, { child }) : undefined}
+									onrun={runInShell && workspace?.worktree && !workspace.git?.missing
+										? async (command) => {
+												if (openAgent(id)) {
+													await tick();
+													runInShell?.(command);
+												}
+											}
+										: undefined}
+									onremove={(index, text, images) =>
+										threadActions?.remove({ workspaceId: id, index, text, images })}
+									openPost={selection && 'input' in selection && selection.fromChat
+										? assignment?.post
+										: undefined}
+									onthread={(input, trigger) => showActivity({ input, fromChat: true }, trigger)}
+									{chat}
+									{id}
+									{pending}
+									{ping}
+									{revisit}
+									{onanswer}
+									{questionTarget}
+								/>
 							{/if}
-						{/each}
-						<TeamComposer
-							bind:this={composer}
-							{id}
-							{draft}
-							members={chat.members}
-							{leadSuggestion}
-							{live}
-							{files}
-							{paths}
-							{send}
-							{showComment}
-							posted={() => (atEnd = true)}
-						/>
-					</div>
+						{/snippet}
+						{#snippet footer(group)}
+							{#if group.id === chatPane.id}
+								<div class="mx-auto w-full max-w-5xl px-5 pb-5">
+									{#if !chatVisible && waiting}
+										<QuestionLink worded workspaceHref={resolve('/workspaces/[id]', { id })} />
+									{/if}
+									{#each sessions as [key, m] (key)}
+										{#if !m.archived && key !== id && m.lastTurn === 'failed' && m.status === 'idle'}
+											<a
+												class="item flex items-center gap-2 p-2 text-sm"
+												onclick={(event) => inspect(event, key)}
+												href={resolve(`/workspaces/[id]${activityQuery(m)}`, { id: m.worktreeId })}
+											>
+												{m.name}{#if members.get(m.id)?.sessions}
+													({roster.sessionLabel(m)}){/if}
+												could not finish
+												<span class="text-muted">View activity →</span>
+											</a>
+										{/if}
+									{/each}
+									<TeamComposer
+										bind:this={composer}
+										{id}
+										{draft}
+										{roster}
+										{leadSuggestion}
+										stop={threadActions?.stop}
+										{files}
+										{paths}
+										{send}
+										{showComment}
+										posted={() => feed?.toLatest()}
+									/>
+								</div>
+							{/if}
+						{/snippet}
+					</Panes>
 				</section>
-				{#if activity}
-					<TeamThread
-						{...activity}
-						{chat}
-						watch={watchThread}
-						actions={threadActions}
-						{onanswer}
-						inspect={agentPane ? openAgent : undefined}
-						onclose={closeThread}
-					/>
+				{#if inspected}
+					{@const session = inspected}
+					{@const thread = assignment}
+					{#key thread?.input ?? sessionId(session)}
+						<TeamOverlay
+							{links}
+							{roster}
+							{session}
+							{thread}
+							openAgent={agentPane ? openAgent : undefined}
+							onclose={closeActivity}
+						>
+							{#if thread}
+								<TeamThread
+									{roster}
+									{thread}
+									{session}
+									{chat}
+									watch={watchThread}
+									actions={threadActions}
+									{onanswer}
+									onopensubagent={agentPane
+										? (child) => openAgent(thread.session, { input: thread.input, child })
+										: undefined}
+								/>
+							{:else if agentPane}
+								{@render agentPane(
+									session,
+									visitAgent,
+									selection && 'session' in selection ? selection.target : undefined
+								)}
+							{/if}
+						</TeamOverlay>
+					{/key}
 				{/if}
 			</div>
 		{/snippet}
@@ -651,7 +537,7 @@
 					>
 						<PaneTabs
 							prefix="{prefix}-work"
-							tabs={currentTab === 'diff' ? ['work', 'changes'] : ['work']}
+							tabs={diffVisible ? ['work', 'changes'] : ['work']}
 							current={showingChanges ? 'changes' : 'work'}
 							onselect={(tab) => (changes = tab === 'changes')}
 						>
@@ -664,27 +550,42 @@
 							class={['min-h-0 flex-1 flex-col px-2 pb-2', showingChanges ? 'hidden' : 'flex']}
 						>
 							<TeamWork
+								bind:this={workPane}
 								{inspect}
-								lead={id}
-								current={currentTab === 'agent' ? inspectedId : undefined}
+								current={inspectedId}
 								{repoId}
+								{repoNames}
 								{loadStats}
+								{comparisons}
+								openDiff={showDiff}
+								{repositoryLink}
+								activePath={diffVisible ? diff?.path : undefined}
 								{watchPullActions}
 								visible={!showingChanges && (wide.current || showWork)}
-								{openWork}
 								{work}
-								selected={reviewing ? item : undefined}
+								selected={diffVisible ? item : undefined}
 								{scope}
 							/>
 						</div>
-						{#if currentTab === 'diff'}
+						{#if diffVisible}
 							<div
 								role="tabpanel"
 								id="{prefix}-work-panel-1"
 								aria-labelledby="{prefix}-work-tab-1"
 								class={['min-h-0 flex-1 flex-col', !showingChanges ? 'hidden' : 'flex']}
 							>
-								{#if showingChanges}{@render reviewPane(true)}{/if}
+								{#if showingChanges && item}
+									<TeamReview
+										{review}
+										{scope}
+										{item}
+										{work}
+										{openDiff}
+										switchComparison={(next, part) => showDiff(next, undefined, part)}
+										activePath={diff?.path}
+										{repositoryLink}
+									/>
+								{/if}
 							</div>
 						{/if}
 					</section>

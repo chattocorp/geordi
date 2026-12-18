@@ -14,17 +14,18 @@
 		children
 	}: {
 		pull: Pull;
-		tree: Tree;
+		tree?: Tree;
 		watch: typeof watchPullActions;
 		visible: boolean;
 		children: Snippet<[ribbon?: Snippet]>;
 	} = $props();
 
-	const checkout = $derived(visible ? tree.id : undefined);
+	const checkout = $derived(visible ? tree?.id : undefined);
 	const controls = untrack(() => watch(() => checkout));
 	const ribbon = $derived.by(() => {
 		const state = controls.current;
 		if (
+			!tree ||
 			!state ||
 			state.id !== checkout ||
 			state.branch !== tree.branch ||

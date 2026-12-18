@@ -24,7 +24,7 @@
 	{#snippet fallback(didFail)}
 		{#if didFail}<span
 				aria-hidden="true"
-				class="grid size-full place-items-center rounded-control text-xs font-semibold"
+				class="grid size-full place-items-center rounded-control text-xs leading-none font-semibold"
 				style:background-color="var(--tint-{tint(id)})"
 				style:color="var(--tint-{tint(id)}-ink)"
 			>

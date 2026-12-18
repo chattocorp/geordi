@@ -103,7 +103,7 @@
 	}
 
 	/** What a repository's agent runs on, in a few words: `Opus · High`. */
-	export const presetSetup = (preset: Preset, model?: { name: string }) =>
+	export const presetSetup = (preset: Pick<Preset, 'model' | 'effort'>, model?: { name: string }) =>
 		[model?.name ?? preset.model, preset.effort && effortName(preset.effort)]
 			.filter(Boolean)
 			.join(' · ');

@@ -3,7 +3,12 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { untrack } from 'svelte';
-	import { getPullFiles, getPullStats, getRepositoryThread } from '../../repos.remote';
+	import {
+		getPullContext,
+		getPullFiles,
+		getPullStats,
+		getRepositoryThread
+	} from '../../repos.remote';
 	import TeamAgent from '#lib/components/workspace/TeamAgent.svelte';
 	import TeamChat from '#lib/components/workspace/TeamChat.svelte';
 	import { watchPullActions } from '#lib/components/workspace/review.svelte.ts';
@@ -14,6 +19,7 @@
 		composerPaths,
 		replyInThread,
 		stopAgent,
+		stopTask,
 		removeQueued,
 		postToTeam
 	} from '../../workspaces.remote';
@@ -66,9 +72,11 @@
 			<TeamChat
 				bind:this={team}
 				revealConversation={() => agent?.revealConversation()}
+				runInShell={(command) => agent?.openShell(command)}
 				onanswer={(workspaceId, question, answers) =>
 					answerQuestion({ workspaceId, question, answers })}
 				loadPull={getPullFiles}
+				loadContext={getPullContext}
 				loadThread={getRepositoryThread}
 				sections={workspace.git?.config?.sections}
 				loadStats={getPullStats}
@@ -79,7 +87,9 @@
 				title={workspace.title}
 				prompt={workspace.named ? undefined : workspace.chat.posts[0]?.text}
 				repoId={workspace.repoId}
-				repoName={navigation.current?.repos.find((repo) => repo.id === workspace.repoId)?.name}
+				repos={navigation.current?.repos}
+				{workspace}
+				onstoptask={(stopId) => stopTask({ workspaceId: workspace.id, stopId })}
 				chat={workspace.chat}
 				leadSuggestion={workspace.suggestion}
 				files={(query) => findFiles({ repoId: workspace.repoId, query })}

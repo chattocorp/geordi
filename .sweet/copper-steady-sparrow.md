@@ -10,15 +10,15 @@ When you write to a teammate in Team Chat while they work, you see their next pr
 
 You can answer questions from the coordinator and other team members directly in Team Chat. The sidebar’s Answer link takes you to the question. Your answer stays with the question in the chat history and goes only to the session that asked. It also resets the team’s handoff limit, so you don’t have to send a second message to continue.
 
-Each agent keeps the same avatar across branches. In Work, active agents type on their laptops. Hover over an avatar or focus it to see the agent’s latest progress update or details. If you prefer reduced motion, the avatars and thought bubbles stay still.
+Each agent keeps the same avatar across branches. In Work, active agents type on their laptops. A new progress update appears briefly in a thought bubble above the agent. Hover over the avatar or focus it to read the update again or see the agent’s details. If you prefer reduced motion, the avatars and thought bubbles stay still.
 
 You can keep typing when you switch workspace types or start a team chat. While an agent works, the message box and the matching Work card light up, even when a test runs in the background. Drag the divider beside the chat to set the sidebar width for both Work and Changes. Geordi remembers the width.
 
 The Team Chat tab stays visible even when it is the only tab. Select a team member to open their conversation beside it. You can switch between Conversation and Terminal in the agent’s tab. Your draft keeps its recipients and any link to a comparison while you browse other work. If a message fails to send, you can see the error in the message box.
 
-In Work, each card shows the agents on one worktree, even during research before the first edit. Select an avatar to open that agent’s conversation on this branch. Idle agents are dimmed. You can revisit finished research in History. When the team opens a pull request, the card groups it with the matching worktree. When two rows show the same changes, you see the file and line counts once. You can still open either row.
+In Work, each card shows the agents on one worktree, even during research before the first edit. Select an avatar to open that agent’s conversation on this branch. Idle agents are dimmed. When the team opens a pull request, the card groups it with the matching worktree. When two rows show the same changes, you see the file and line counts once.
 
-Select a pull request or branch in Work to open its overview beside Team Chat. You can read the pull request description and review the checks that failed or are still running. Browse files by repository section, then open a file or the combined diff. The message box stays in reach. You can open a worktree before the first edit and watch the file list update as your team works.
+Expand the sections in a Work card to read the pull request description and review the checks that failed or are still running. Browse files by repository section, then open a file or the combined diff. The message box stays in reach. You can expand Changes before the first edit and watch the file list update as your team works.
 
 You can see branch changes in the checkout owner’s conversation. Work marks additional Git worktrees it finds as **Unmanaged**. You can see their paths and review matching pull requests, even if the agent never mentioned them in chat.
 

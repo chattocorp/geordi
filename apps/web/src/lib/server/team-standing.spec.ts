@@ -64,6 +64,16 @@ it('counts open PRs once across current, earlier and linked branches', () => {
 	});
 });
 
+it('counts identical numbers in two repositories separately', () => {
+	const other = tree(pull(ready.number, { checks: failing.checks }));
+	other.upstream!.repo = 'a/client';
+	expect(teamStanding([other, tree(ready)], false, false)).toMatchObject({
+		teamOpenPulls: 2,
+		pull: null,
+		standing: { tone: 'danger' }
+	});
+});
+
 it('treats a draft as open and keeps branch-specific actions off the team row', () => {
 	const draft = tree(pull('4066', { draft: true }));
 	expect(teamStanding([tree(ready), draft], false, false)).toMatchObject({

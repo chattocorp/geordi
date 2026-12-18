@@ -50,6 +50,8 @@
 		fold?: ComponentProps<typeof PaneTabs>['fold'];
 		/** Tools for the group's active window and its other tabs, at the end of the bar. */
 		tools?: Snippet<[Group]>;
+		/** A footer shared by the tabs of one group. */
+		footer?: Snippet<[Group]>;
 	};
 	let {
 		layout,
@@ -67,7 +69,8 @@
 		empty,
 		actions,
 		fold,
-		tools
+		tools,
+		footer
 	}: Props = $props();
 
 	const uid = $props.id();
@@ -171,7 +174,8 @@
 					start(event, id) {
 						drag.tab = id;
 						drag.source = self;
-						event.dataTransfer?.setData('text/plain', id);
+						// Dropping over an editor must not insert the tab ID into its draft.
+						event.dataTransfer?.setData('application/x-geordi-tab', id);
 					},
 					end: endDrag,
 					overTab: (event, index) => overTab(event, n, index),
@@ -183,24 +187,27 @@
 			<div
 				role="presentation"
 				inert={fold?.folded}
-				class="relative min-h-0 flex-1"
+				class="relative flex min-h-0 flex-1 flex-col"
 				ondragover={(event) => over(event, n.id, zoneAt(event))}
 				ondrop={drop}
 			>
-				{#each n.tabs as id, index (id)}
-					<div
-						role="tabpanel"
-						id="{uid}-{n.id}-panel-{index}"
-						aria-labelledby="{uid}-{n.id}-tab-{index}"
-						class={['absolute inset-0 flex flex-col', id !== n.active && 'invisible']}
-					>
-						{@render window(id)}
-					</div>
-				{:else}
-					<div class="grid h-full place-items-center text-sm text-muted">
-						{@render empty?.()}
-					</div>
-				{/each}
+				<div class="relative min-h-0 flex-1">
+					{#each n.tabs as id, index (id)}
+						<div
+							role="tabpanel"
+							id="{uid}-{n.id}-panel-{index}"
+							aria-labelledby="{uid}-{n.id}-tab-{index}"
+							class={['absolute inset-0 flex flex-col', id !== n.active && 'invisible']}
+						>
+							{@render window(id)}
+						</div>
+					{:else}
+						<div class="grid h-full place-items-center text-sm text-muted">
+							{@render empty?.()}
+						</div>
+					{/each}
+				</div>
+				{@render footer?.(n)}
 				{#if droppable && target?.group === n.id && target.before === undefined}
 					<div
 						class={[

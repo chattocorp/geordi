@@ -1,13 +1,20 @@
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
+	import WorkSection from './WorkSection.svelte';
+	import TeamPullSections from './TeamPullSections.svelte';
+	import TeamChanges from './TeamChanges.svelte';
+	import type { TeamComparisons } from './team-comparisons.svelte.ts';
+	import RepoIcon from '../RepoIcon.svelte';
 	import WorkAgents from './WorkAgents.svelte';
+	import { initThoughts } from './team-thoughts.svelte.ts';
 	import TeamPullRibbon from './TeamPullRibbon.svelte';
 	import type { watchPullActions as watchActions } from './review.svelte.ts';
 	import {
-		isBusy,
 		keyOf,
 		repeatsTotals,
 		pendingScopes,
+		sessionId,
+		type ExtraTree,
 		type TeamItem,
 		type Work,
 		type WorkGroup,
@@ -17,58 +24,73 @@
 	import type { DiffScope } from './DiffWindow.svelte';
 	import Badge from '@geordi/ui/Badge.svelte';
 	import DiffStat from '@geordi/ui/DiffStat.svelte';
-	import RowLabel from '@geordi/ui/RowLabel.svelte';
 	import StatusIcon from '@geordi/ui/StatusIcon.svelte';
 
 	export type LoadStats = (args: { id: string; number: string; revision: string }) => {
 		current?: Pull['stats'] | null;
 	};
 	let {
-		lead,
 		current,
 		inspect,
 		repoId,
+		repoNames,
 		loadStats,
+		comparisons,
+		openDiff,
+		repositoryLink,
+		activePath,
 		watchPullActions,
 		visible,
-		openWork,
 		selected,
 		scope: selectedScope,
 		work
 	}: {
-		lead: string;
 		current?: string;
 		inspect: (event: MouseEvent, key: string) => void;
 		repoId: string;
+		repoNames: ReadonlyMap<string, string>;
 		loadStats: LoadStats;
+		comparisons: TeamComparisons;
+		openDiff: (item: TeamItem, path?: string, scope?: DiffScope) => void;
+		repositoryLink: Snippet<[Pull]>;
+		activePath?: string;
 		watchPullActions?: typeof watchActions;
 		visible: boolean;
-		openWork: (item: TeamItem, scope?: DiffScope) => void;
 		selected?: TeamItem;
 		scope?: DiffScope;
 		work: Work;
 	} = $props();
-	const { active, history, unmanaged, ongoing, finished } = $derived(work);
-	const hasActive = $derived(!!(active.length || unmanaged.length || ongoing.length));
-	const historyCount = $derived(history.length + finished.length);
-	let folded = $state<boolean>();
-	const collapsed = $derived(folded ?? (hasActive || history.length > 0));
+	const cards = $derived(work.cards);
+	const order = $derived(JSON.stringify(cards.map((card) => card.key)));
+
+	// Moving a keyed card on merge keeps its components, but the browser can
+	// reset the scroll position of a nested list when it moves in the DOM.
+	const positions = new WeakMap<Element, number>();
+	function remember(event: Event) {
+		if (event.target instanceof Element) positions.set(event.target, event.target.scrollTop);
+	}
+	function restore(pane: HTMLElement) {
+		void order;
+		for (const list of pane.querySelectorAll('.scroller')) {
+			const top = positions.get(list);
+			if (top && !list.scrollTop) list.scrollTop = top;
+		}
+	}
+
+	const thoughts = initThoughts(() =>
+		cards.flatMap((card) => ('active' in card ? card.active : []))
+	);
+
 	function chosen(item: TeamItem, scope?: DiffScope) {
 		return selected && keyOf(selected) === keyOf(item) && scope === selectedScope;
 	}
-	const inHistory = $derived(
-		history.some(
-			({ item, trees }) => chosen(item) || trees.some((tree) => chosen(tree, selectedScope))
-		) || finished.some(({ item }) => chosen(item))
-	);
-	$effect(() => {
-		if (inHistory) folded = false;
-	});
-	function toggleHistory() {
-		folded = !collapsed;
+
+	const pullSections = $state<Record<string, TeamPullSections>>({});
+	export function revealPull(pull: Pull) {
+		pullSections[keyOf(pull)]?.reveal();
 	}
 
-	// Links from chat and the Changes toolbar can open a card outside the viewport.
+	// Selecting a comparison can move the review to a different card.
 	function reveal(node: HTMLElement) {
 		void tick().then(() => node.scrollIntoView({ block: 'nearest' }));
 	}
@@ -81,7 +103,11 @@
 			stats.deletions !== undefined
 		)
 			return stats;
-		const extra = loadStats({ id: repoId, number: p.number, revision: p.revision ?? '' }).current;
+		const extra = loadStats({
+			id: p.repoId ?? repoId,
+			number: p.number,
+			revision: p.revision ?? ''
+		}).current;
 		if (!extra) return stats;
 		return {
 			files: stats?.files ?? extra.files,
@@ -89,77 +115,23 @@
 			deletions: stats?.deletions ?? extra.deletions
 		};
 	}
-
-	function status(p: Pull) {
-		if (p.state === 'merged') return 'Merged';
-		if (p.state === 'closed') return 'Closed';
-		if (p.state === 'linked') return 'Linked';
-		if (p.conflicts) return 'Merge conflicts';
-		if (p.checks === 'failure') return 'Checks failed';
-		if (p.review === 'changes_requested') return 'Changes requested';
-		if (p.checks === 'pending') return 'Checks running';
-		if (p.review === 'approved') return 'Approved';
-		if (p.checks === 'success') return 'Checks passed';
-		if (p.review === 'pending') return 'Awaiting review';
-		return p.draft ? 'Draft' : 'Open';
-	}
 </script>
+
+<svelte:window
+	onkeydown={(event) => {
+		if (event.key === 'Escape') thoughts.latest = thoughts.hovered = thoughts.focused = undefined;
+	}}
+/>
 
 {#snippet counts(files?: number, added?: number, removed?: number)}
 	{#if files !== undefined || added || removed}
-		<span class="ml-auto flex items-center gap-2">
+		<span class="ml-auto flex min-w-0 items-center gap-2">
 			{#if files !== undefined}
-				<span class="shrink-0">{files} {files === 1 ? 'file' : 'files'}</span>
+				<span class="truncate">{files} {files === 1 ? 'file' : 'files'}</span>
 			{/if}
 			{#if added || removed}<DiffStat added={added ?? 0} removed={removed ?? 0} />{/if}
 		</span>
 	{/if}
-{/snippet}
-
-{#snippet pullNumber(p: Pull)}
-	<span class="inline-flex shrink-0 items-center gap-0.5">
-		<StatusIcon
-			label={p.draft ? 'Draft pull request' : 'Pull request'}
-			tone={p.state === 'merged'
-				? 'merged'
-				: p.state === 'closed'
-					? 'danger'
-					: p.state === 'linked' || p.draft
-						? 'neutral'
-						: 'ok'}
-		>
-			<span
-				class={[
-					'size-4',
-					p.state === 'merged'
-						? 'icon-[lucide--git-merge]'
-						: p.state === 'closed'
-							? 'icon-[lucide--git-pull-request-closed]'
-							: p.state === 'linked'
-								? 'icon-[lucide--link]'
-								: p.draft
-									? 'icon-[lucide--git-pull-request-draft]'
-									: 'icon-[lucide--git-pull-request]'
-				]}
-			></span>
-		</StatusIcon>
-		#{p.number}
-	</span>
-{/snippet}
-
-{#snippet checks(p: Pull)}
-	{@const alert = p.conflicts || p.checks === 'failure' || p.review === 'changes_requested'}
-	{@const label = status(p)}
-	{#if p.draft && label !== 'Draft'}<span>Draft</span>{/if}
-	<span class={['inline-flex items-center gap-1', alert && 'text-danger']}>
-		{#if alert}<span class="icon-[lucide--circle-alert] size-3.5"></span>
-		{:else if p.checks === 'pending'}<span class="icon-[lucide--clock] size-3.5 text-accent-ink"
-			></span>
-		{:else if p.review === 'approved' || p.checks === 'success'}<span
-				class="icon-[lucide--check] size-4 text-ok"
-			></span>{/if}
-		{label}
-	</span>
 {/snippet}
 
 {#snippet branchName(name: string)}
@@ -168,14 +140,6 @@
 			<span class="icon-[lucide--git-branch] size-4"></span>
 		</StatusIcon>
 		<span class="truncate code-dense">{name}</span>
-	</span>
-{/snippet}
-
-{#snippet branch(tree: Tree, stats?: Pull['stats'])}
-	<span class="-ml-1 flex min-w-0 flex-1 items-center gap-x-2 text-xs">
-		{@render branchName(tree.branch)}
-
-		{#if !repeatsTotals(tree, stats)}{@render counts(tree.files, tree.added, tree.removed)}{/if}
 	</span>
 {/snippet}
 
@@ -192,7 +156,7 @@
 				class:item-active={chosen(tree, scope)}
 				aria-current={chosen(tree, scope) || undefined}
 				{@attach chosen(tree, scope) ? reveal : undefined}
-				onclick={() => openWork(tree, scope)}
+				onclick={() => openDiff(tree, undefined, scope)}
 			>
 				<span
 					class={[
@@ -216,77 +180,94 @@
 	{/each}
 {/snippet}
 
-{#snippet checkout(tree: Work['unmanaged'][number])}
-	<div class="flex min-w-0 items-center gap-2 px-2 py-1 text-xs text-muted">
-		<StatusIcon tone="neutral" label="Unmanaged worktree">
-			<span class="icon-[lucide--folder-git-2] size-4"></span>
-		</StatusIcon>
-		<div class="min-w-0 flex-1">
-			<div class="flex items-center gap-2">
+{#snippet cardHeading(otherRepo: string | undefined, title: Snippet)}
+	{@const id = otherRepo ?? repoId}
+	{@const name = repoNames.get(id) ?? id}
+	<span class="flex min-w-0 items-start gap-1.5">
+		<span class="flex h-lh shrink-0 items-center" class:text-xs={!!otherRepo} title={name}>
+			<RepoIcon {id} {name} small />
+		</span>
+		<span class="min-w-0 flex-1">
+			{#if otherRepo}<span class="block truncate text-xs text-muted" title={name}>{name}</span>{/if}
+			{@render title()}
+		</span>
+	</span>
+{/snippet}
+
+{#snippet checkout(tree: ExtraTree)}
+	<div class="min-w-0 px-2 py-1 text-xs text-muted">
+		{#snippet title()}
+			<span class="flex items-center gap-2">
 				<span class="truncate code-dense text-ink" title={tree.branch ?? undefined}>
 					{tree.branch ?? 'Detached HEAD'}
 				</span>
 				<span class="ml-auto shrink-0">
 					<Badge title="Worktree created outside Geordi">Unmanaged</Badge>
 				</span>
+			</span>
+			<span class="block truncate code-dense" title={tree.path}>{tree.path}</span>
+		{/snippet}
+		{#if tree.pull}
+			<div class="flex items-center gap-2">
+				<StatusIcon tone="neutral" label="Unmanaged worktree">
+					<span class="icon-[lucide--folder-git-2] size-4"></span>
+				</StatusIcon>
+				<div class="min-w-0 flex-1">{@render title()}</div>
 			</div>
-			<div class="truncate code-dense" title={tree.path}>{tree.path}</div>
-		</div>
+		{:else}
+			{@render cardHeading(tree.repoId, title)}
+		{/if}
 	</div>
 {/snippet}
 
-{#snippet card(entry: WorkGroup, inWork: boolean, ribbon?: Snippet)}
-	{@const { item, trees, agents } = entry}
+{#snippet card(entry: WorkGroup, ribbon?: Snippet)}
+	{@const { item, trees, agents, active } = entry}
 	{@const stats = 'number' in item ? statsOf(item) : undefined}
-	{@const live = inWork && ('id' in item || trees.length > 0 || !!item.worktreeId)}
+	{@const branchLabel =
+		'id' in item ? item.branch : entry.worktreeIds.length > 0 && !trees.length && agents[0]?.branch}
+	{@const revealDetails = () => {
+		if (active.some((m) => sessionId(m) === thoughts.latest)) thoughts.latest = undefined;
+	}}
 	<div
 		role="group"
 		aria-label={item.title}
-		data-live={(live && agents.some(isBusy)) || undefined}
+		aria-current={chosen(item) || undefined}
+		data-live={active.length > 0 || undefined}
 		class="edge-live scroll-my-2 rounded-card bg-bg p-1"
 	>
-		<button
-			type="button"
-			class="item w-full flex-col items-stretch gap-1 px-2 py-1 text-left"
-			class:item-active={chosen(item)}
-			aria-current={chosen(item) || undefined}
+		<div
+			role="presentation"
+			class="flex items-start gap-1 py-1 pr-1 pl-2"
 			{@attach chosen(item) ? reveal : undefined}
-			title={item.title}
-			onclick={() => openWork(item)}
+			onpointerenter={revealDetails}
 		>
-			<span class="line-clamp-2 font-semibold wrap-anywhere text-ink">{item.title}</span>
-			{#if 'number' in item}
-				<span class="-ml-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-					{@render pullNumber(item)}
-					{#if !ribbon}
-						{@render checks(item)}
-					{:else if item.draft}
-						<span>Draft</span>
-					{/if}
-					{#if stats}{@render counts(stats.files, stats.additions, stats.deletions)}{/if}
-				</span>
-			{:else if trees.length}
-				{@render branch(item)}
-			{:else if item.branch}
-				<span class="-ml-1 flex min-w-0 items-center text-xs text-muted">
-					{@render branchName(item.branch)}
-				</span>
-			{/if}
-		</button>
+			<h3 class="min-w-0 flex-1 space-y-1 text-sm text-muted" title={item.title}>
+				{#snippet title()}
+					<span class="line-clamp-2 font-semibold wrap-anywhere text-ink">{item.title}</span>
+				{/snippet}
+				{@render cardHeading(item.repoId, title)}
+				{#if branchLabel}
+					<span class="-ml-1 flex min-w-0 items-center text-xs">
+						{@render branchName(branchLabel)}
+					</span>
+				{/if}
+			</h3>
+			{#if 'number' in item}{@render repositoryLink(item)}{/if}
+		</div>
 		<div class="grouped-rows">
 			{#each trees as tree (tree.id)}
 				{#if tree.pull}
-					<button
-						type="button"
-						class="item w-full px-2 py-1 text-left text-xs"
-						title={tree.branch}
-						class:item-active={chosen(tree)}
-						aria-current={chosen(tree) || undefined}
+					<div
+						role="presentation"
+						class="flex min-w-0 items-center gap-2 py-1 pr-2 pl-1 text-xs text-muted"
 						{@attach chosen(tree) ? reveal : undefined}
-						onclick={() => openWork(tree)}
+						onpointerenter={revealDetails}
 					>
-						{@render branch(tree, stats)}
-					</button>
+						{@render branchName(tree.branch)}
+						{#if !repeatsTotals(tree, stats)}
+							{@render counts(tree.files, tree.added, tree.removed)}
+						{/if}
+					</div>
 				{/if}
 				{#if tree.pull || tree.unpushed}{@render pending(tree, trees.length > 1)}{/if}
 			{/each}
@@ -294,8 +275,33 @@
 				{@render checkout(tree)}
 			{/each}
 		</div>
+		{#if 'number' in item}
+			<TeamPullSections
+				bind:this={pullSections[entry.key]}
+				{item}
+				{comparisons}
+				ribbon={!!ribbon}
+			/>
+		{/if}
+		<WorkSection title="Changes">
+			{#snippet icon()}
+				<span class="icon-[lucide--files] size-4"></span>
+			{/snippet}
+			{#snippet summary()}
+				{#if 'number' in item}
+					{#if stats}{@render counts(stats.files, stats.additions, stats.deletions)}{/if}
+				{:else if trees.length}
+					{@render counts(item.files, item.added, item.removed)}
+				{/if}
+			{/snippet}
+			<TeamChanges
+				follow={() => comparisons.follow(() => item)}
+				activePath={chosen(item) ? activePath : undefined}
+				open={(path) => openDiff(item, path)}
+			/>
+		</WorkSection>
 		{#if agents.length}
-			<WorkAgents {lead} {current} {inspect} {agents} {live} />
+			<WorkAgents {current} {inspect} {agents} {active} />
 		{/if}
 		{#if ribbon}
 			<div class="p-1">{@render ribbon()}</div>
@@ -303,46 +309,27 @@
 	</div>
 {/snippet}
 
-{#if hasActive || historyCount}
-	<div class="scroller">
-		{#if hasActive}
-			<div class="space-y-2">
-				{#each ongoing as entry (entry.key)}{@render card(entry, true)}{/each}
-				{#each active as entry (entry.key)}
-					{@const { item, trees } = entry}
-					<!-- A past author can receive feedback. Only a unique current checkout can act. -->
-					{#if watchPullActions && 'number' in item && item.state === 'open' && trees.length === 1}
-						<TeamPullRibbon
-							pull={item}
-							tree={trees[0]}
-							watch={watchPullActions}
-							visible={visible || !!chosen(item)}
-						>
-							{#snippet children(ribbon)}{@render card(entry, true, ribbon)}{/snippet}
-						</TeamPullRibbon>
-					{:else}
-						{@render card(entry, true)}
-					{/if}
-				{/each}
-				{#each unmanaged as tree (tree)}
-					<div class="rounded-card bg-bg p-1">{@render checkout(tree)}</div>
-				{/each}
-			</div>
-		{/if}
-		{#if historyCount}
-			<div class="mt-2 item flex py-1">
-				<RowLabel
-					title="History"
-					fold={{ folded: collapsed, count: historyCount, toggle: toggleHistory }}
-				/>
-			</div>
-			{#if !collapsed}
-				<div class="space-y-2">
-					{#each finished as entry (entry.key)}{@render card(entry, false)}{/each}
-					{#each history as p (p.key)}{@render card(p, false)}{/each}
-				</div>
+{#if cards.length}
+	<div class="scroller space-y-2" onscrollcapture={remember} {@attach restore}>
+		<!-- Moving a card or losing its checkout must not remount its open sections. -->
+		{#each cards as entry (entry.key)}
+			{#if 'checkout' in entry}
+				<div class="rounded-card bg-bg p-1">{@render checkout(entry.checkout)}</div>
+			{:else if watchPullActions && 'number' in entry.item}
+				{@const { item, trees } = entry}
+				<!-- Only an open pull with one current checkout can act. -->
+				<TeamPullRibbon
+					pull={entry.item}
+					tree={item.state === 'open' && trees.length === 1 ? trees[0] : undefined}
+					watch={watchPullActions}
+					visible={visible || !!chosen(item)}
+				>
+					{#snippet children(ribbon)}{@render card(entry, ribbon)}{/snippet}
+				</TeamPullRibbon>
+			{:else}
+				{@render card(entry)}
 			{/if}
-		{/if}
+		{/each}
 	</div>
 {:else}
 	<div class="empty">No work yet</div>

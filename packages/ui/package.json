@@ -27,7 +27,7 @@
 		"./PaneTabs.svelte": "./src/PaneTabs.svelte",
 		"./PictureIcon.svelte": "./src/PictureIcon.svelte",
 		"./ProgressIcon.svelte": "./src/ProgressIcon.svelte",
-		"./ComparisonHeading.svelte": "./src/ComparisonHeading.svelte",
+		"./PullChecks.svelte": "./src/PullChecks.svelte",
 		"./PullRequestPane.svelte": "./src/PullRequestPane.svelte",
 		"./PullRequestTab.svelte": "./src/PullRequestTab.svelte",
 		"./QuestionLink.svelte": "./src/QuestionLink.svelte",

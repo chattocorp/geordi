@@ -1,4 +1,4 @@
-import { pullRevision } from '../review.ts';
+import { pullRevision, teamPullKey } from '../review.ts';
 import type { Changes, FileChange, PullRequest } from '@geordi/protocol';
 import type { Standing } from './standings.ts';
 import { UNTITLED, type createWorkspaces } from './workspaces.ts';
@@ -29,13 +29,18 @@ function nominate(owners: Map<string, string | null>, number: string, id: string
 
 /** Show known branch PRs first. A link posted by an agent can outlive
  * the checkout. It is a reference, never a claim about upstream state. */
-export function teamWork(chat: Team, standing: (id: string) => Standing | undefined | null) {
+export function teamWork(
+	{ replyCandidates, ...chat }: Team,
+	standing: (id: string) => Standing | undefined | null
+) {
 	// Keep descriptions and check runs out of the comparison snapshots saved in chat drafts.
 	const pullDetails: Partial<Record<string, PullRequest & { branch?: string }>> = {};
 	const pulls = new Map<
 		string,
 		{
 			number: string;
+			repoId?: string;
+			linkedUrl?: string;
 			title: string;
 			state: 'linked' | 'open' | 'closed' | 'merged';
 			recipientId?: string;
@@ -50,20 +55,24 @@ export function teamWork(chat: Team, standing: (id: string) => Standing | undefi
 	>();
 	const currentOwners = new Map<string, string | null>();
 	const pastOwners = new Map<string, string | null>();
-	const urls = new Set<string>();
+	const urls = new Map<string, string | undefined>();
 	const work = [];
-	const extraWorktrees: { path: string; branch: string | null; pull?: string }[] = [];
+	const extraWorktrees: { path: string; branch: string | null; pull?: string; repoId?: string }[] =
+		[];
 	const sessions = chat.members.flatMap((m) => m.sessions ?? [m]);
 	const owners = new Map<string, string>();
 	for (const member of sessions) {
 		const tree = member.worktreeId;
 		if ((member.sessionId ?? member.id) !== tree) continue;
 		owners.set(tree, member.id);
+		const repo = member.repoId ? { repoId: member.repoId } : {};
+		const keyFor = (number: string) => teamPullKey(number, member.repoId);
 		const current = standing(tree);
 		const remote = current?.upstream;
 		const changes = current?.changes;
 		// Git and the forge answer separately. A local branch can track a differently named remote one.
-		const onBranch = !changes || (remote?.localBranch ?? remote?.branch) === changes.branch;
+		const branch = changes ? changes.branch : member.branch;
+		const onBranch = branch === undefined || (remote?.localBranch ?? remote?.branch) === branch;
 		// A checkout created outside Geordi has no safe target for local diffs,
 		// terminals or actions. It can still have a reviewable upstream PR.
 		if (!member.archived) {
@@ -71,29 +80,31 @@ export function teamWork(chat: Team, standing: (id: string) => Standing | undefi
 				const pull = remote?.others?.find(
 					(p) => p.state === 'open' && p.branch === (upstream ?? branch)
 				);
-				extraWorktrees.push({ path, branch, ...(pull && { pull: pull.number }) });
+				extraWorktrees.push({ ...repo, path, branch, ...(pull && { pull: pull.number }) });
 			}
 		}
 		// The daemon matches the current PR by head branch. The forge matches earlier branches
 		// from this worktree's reflog. Count candidates before deduplicating the visible rows.
 		if (remote && !member.archived) {
 			if (onBranch && remote.pull && remote.pull.state !== 'unknown')
-				nominate(currentOwners, remote.pull.number, tree);
+				nominate(currentOwners, keyFor(remote.pull.number), tree);
 			for (const other of remote.others ?? []) {
 				if (
 					other.state !== 'unknown' &&
 					(changes?.branches?.includes(other.branch) ??
 						!changes?.extraBranches?.includes(other.branch))
 				)
-					nominate(pastOwners, other.number, tree);
+					nominate(pastOwners, keyFor(other.number), tree);
 			}
 		}
-		if (remote?.repoUrl) urls.add(remote.repoUrl.replace(/\/$/, ''));
+		if (remote?.repoUrl) urls.set(remote.repoUrl.replace(/\/$/, ''), member.repoId);
 		for (const pull of [remote?.pull, ...(remote?.others ?? [])]) {
 			if (!pull || pull.state === 'unknown') continue;
-			if (pull !== remote?.pull && pulls.has(pull.number)) continue;
-			pullDetails[pull.number] = pull === remote?.pull ? { ...pull, branch: remote.branch } : pull;
-			pulls.set(pull.number, {
+			const key = keyFor(pull.number);
+			if (pull !== remote?.pull && pulls.has(key)) continue;
+			pullDetails[key] = pull === remote?.pull ? { ...pull, branch: remote.branch } : pull;
+			pulls.set(key, {
+				...repo,
 				number: pull.number,
 				title: pull.title,
 				stats: pull.stats,
@@ -113,9 +124,8 @@ export function teamWork(chat: Team, standing: (id: string) => Standing | undefi
 		const unpushed = changes.unpushed ?? outgoing?.commits ?? null;
 		// Keep the checkout attached to an open PR even after the last push. A
 		// completed PR, on the other hand, only leaves new local work behind.
-		if (pull?.state !== 'open') {
-			if (!files.length && !unpushed) continue;
-			if (pull && pull.state !== 'unknown' && !changes.uncommitted && !unpushed) continue;
+		if (pull?.state !== 'open' && !changes.uncommitted && !unpushed) {
+			if (!files.length || pull?.state === 'merged' || pull?.state === 'closed') continue;
 		}
 		const pending =
 			changes.uncommitted && (pull?.state === 'open' || unpushed)
@@ -132,6 +142,7 @@ export function teamWork(chat: Team, standing: (id: string) => Standing | undefi
 			unpushedStats.added === branchStats.added &&
 			unpushedStats.removed === branchStats.removed;
 		work.push({
+			...repo,
 			id: tree,
 			...(tree !== member.id && { recipientId: member.id }),
 			name: member.name,
@@ -154,56 +165,62 @@ export function teamWork(chat: Team, standing: (id: string) => Standing | undefi
 	// A creation report can identify a teammate on a shared branch or fill a
 	// gap, e.g. for a manually created worktree.
 	const creators = new Map<string, string | null>();
-	function numberOf(link: string) {
-		for (const url of urls) {
+	function remember(number: string, repoId?: string, url?: string) {
+		const key = teamPullKey(number, repoId);
+		if (!pulls.has(key))
+			pulls.set(key, {
+				...(repoId && { repoId }),
+				number,
+				title: 'Shared in chat',
+				state: 'linked'
+			});
+		// The message may be the only source of the address, even for a known PR.
+		if (url && !pullDetails[key]?.url) pulls.get(key)!.linkedUrl = url;
+		return key;
+	}
+	function linkPull(link: string) {
+		for (const [url, repoId] of urls) {
 			if (!link.startsWith(url + '/')) continue;
-			const number = /^(?:pull|pulls|-\/merge_requests)\/(\d+)\b/.exec(
-				link.slice(url.length + 1)
-			)?.[1];
-			if (number) return number;
+			const path = /^(?:pull|pulls|-\/merge_requests)\/(\d+)\b/.exec(link.slice(url.length + 1));
+			if (path) return remember(path[1], repoId, url + '/' + path[0]);
 		}
 	}
-	const posts = chat.posts.map((post): typeof post & { linkedPulls?: string[] } => {
-		const linked = new Set<string>();
+	// Discover work once. Markdown resolves each occurrence against the resulting
+	// list, including bare numbers in messages written before the PR was known.
+	function discover(text: string) {
+		for (const match of text.matchAll(/https?:\/\/[^\s<>()]+/g)) linkPull(match[0]);
+	}
+	for (const text of replyCandidates) discover(text);
+	for (const post of chat.posts) {
 		if (post.author)
 			for (const link of post.createdPulls ?? []) {
-				const number = numberOf(link);
-				if (number) {
-					nominate(creators, number, post.author);
-					linked.add(number);
-				}
+				const key = linkPull(link);
+				if (key) nominate(creators, key, post.author);
 			}
-		for (const match of post.text.matchAll(/https?:\/\/[^\s<>()]+/g)) {
-			const number = numberOf(match[0]);
-			if (number) linked.add(number);
-		}
-		// A short reference can only select a PR this team already knows.
-		for (const match of post.text.matchAll(/(?:^|\s)#(\d+)\b/g)) {
-			if (pulls.has(match[1])) linked.add(match[1]);
-		}
-		if (post.reference && 'pull' in post.reference) linked.add(post.reference.pull);
-		for (const number of linked) {
-			if (!pulls.has(number))
-				pulls.set(number, { number, title: 'Shared in chat', state: 'linked' });
-		}
-		if (post.reference && 'pull' in post.reference) linked.delete(post.reference.pull);
-		return linked.size ? { ...post, linkedPulls: [...linked] } : post;
-	});
-	for (const [number, pull] of pulls) {
+		if (post.reference && 'pull' in post.reference)
+			remember(post.reference.pull, post.reference.repoId);
+		discover(post.text);
+	}
+	for (const [key, pull] of pulls) {
 		// Don't break a tie between current checkouts using an older checkout.
-		const current = currentOwners.get(number);
-		const tree = current === undefined ? pastOwners.get(number) : current;
+		const current = currentOwners.get(key);
+		const tree = current === undefined ? pastOwners.get(key) : current;
 		if (current) pull.worktreeId = current;
-		const creator = creators.get(number);
+		const creator = creators.get(key);
 		const teammate =
 			creator &&
-			sessions.find((m) => m.id === creator && !m.archived && (!tree || m.worktreeId === tree));
+			sessions.find(
+				(m) =>
+					m.id === creator &&
+					m.repoId === pull.repoId &&
+					!m.archived &&
+					(!tree || m.worktreeId === tree)
+			);
 		const recipient = teammate ? teammate.id : tree && owners.get(tree);
 		if (recipient) pull.recipientId = recipient;
 	}
 	return {
 		...chat,
-		posts,
 		work,
 		pulls: [...pulls.values()],
 		pullDetails,

@@ -1170,7 +1170,7 @@ it('keeps assignments in the team, including calls from other sessions and older
 	expect(agents.presets).toHaveBeenCalledWith(repoId);
 });
 
-it('lets the team lead start and supervise a separate workspace in another repository', async () => {
+it('shows cross-repository assignments as threads without giving the agent team tools', async () => {
 	const { workspaces, repos, store, agents, presets, callAs, lead } = setupTeam();
 	const call = callAs(lead);
 	const repo = repos.register(gitRepository());
@@ -1197,7 +1197,25 @@ it('lets the team lead start and supervise a separate workspace in another repos
 	const replay = createWorkspaces(store, repos, () => true);
 	expect(replay.agents.get(lead, child.id).parentId).toBe(lead);
 	expect(replay.agents.inTeam(child.id)).toBe(false);
-	expect(replay.teamChat(lead)?.members).toHaveLength(2);
+	expect(replay.agents.readChat(lead).members).toHaveLength(2);
+	expect(() => replay.agents.readChat(child.id)).toThrow(expect.objectContaining({ status: 409 }));
+	expect(() => replay.agents.postMessage(lead, 'Try', [child.id])).toThrow(
+		expect.objectContaining({ status: 400 })
+	);
+	expect(() => replay.agents.postMessage(lead, 'Try', [lead], { worktree: child.id })).toThrow(
+		expect.objectContaining({ status: 400 })
+	);
+	const chat = replay.teamChat(lead)!;
+	expect(chat.members).toHaveLength(3);
+	expect(chat.members).toContainEqual(
+		expect.objectContaining({ id: child.id, repoId: repo.id, worktreeId: child.id })
+	);
+	expect(chat.handoffs).toMatchObject([{ author: lead, mentions: [child.id], text: task.prompt }]);
+	expect(chat.threads).toContainEqual(
+		expect.objectContaining({ session: child.id, post: chat.handoffs![0].seq })
+	);
+	replay.replyInThread(child.id, chat.handoffs![0].seq, 'Please check again');
+	expect(replay.get(child.id).status).toBe('running');
 });
 
 it('serves the team tool catalogue and posts a public answer', async () => {

@@ -58,7 +58,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line=
    update({sessionUpdate:'session_info_update',title:'Ready to steer',updatedAt:'2026-11-18T21:18:40.805Z'});
    return;
   }
-  if(said.startsWith('Post immediately')){
+  if(said==='Status?' || said==='final only' || (said==='new turn' && req.method==='_session/steering')){
    if(said.endsWith('new turn')){
     done();return result({outcome:'promptRequired'});
    }
@@ -316,18 +316,18 @@ function begin(
 
 describe('a session', () => {
 	it.each(['claude', 'codex'] as const)(
-		'marks only the first new progress message after a Team Chat steer with %s',
+		'keeps buffered progress in order across a live message with %s',
 		async (agent) => {
 			const { session, kinds, events, ended } = begin('team work', {
 				launch: { ...meta({ STEERING: agent === 'codex' ? '1' : '0' }), agent }
 			});
 			await until(() => kinds().includes('title'));
-			session.say({ prompt: 'Status?', deliveryId: 'second', steeringHint: 'Post immediately' });
+			session.say({ prompt: 'Status?', deliveryId: 'second' });
 			await ended(1);
 			const method = agent === 'codex' ? '_session/steering' : 'session/prompt';
 			expect(events.filter((e) => e.kind === 'text')).toEqual([
 				{ kind: 'text', text: 'Already writing' },
-				{ kind: 'text', text: method + ' Post immediately\n\nStatus?', steeredBy: 'second' },
+				{ kind: 'text', text: method + ' Status?' },
 				{ kind: 'text', text: 'Later' },
 				{ kind: 'text', text: 'Final' }
 			]);
@@ -335,13 +335,13 @@ describe('a session', () => {
 	);
 
 	it.each(['final only', 'new turn'])(
-		'does not publish a Team Chat update when the steer ends with %s',
+		'preserves the answer when the steer ends with %s',
 		async (prompt) => {
 			const { session, kinds, events, ended } = begin('team work', {
 				launch: { ...meta({ STEERING: '1' }), agent: 'codex' }
 			});
 			await until(() => kinds().includes('title'));
-			session.say({ prompt, deliveryId: 'second', steeringHint: 'Post immediately' });
+			session.say({ prompt, deliveryId: 'second' });
 			await ended(prompt === 'new turn' ? 2 : 1);
 			expect(events.filter((e) => e.kind === 'text')).toEqual([
 				{ kind: 'text', text: 'Already writing' },

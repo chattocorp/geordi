@@ -11,7 +11,7 @@ export type TeamThread = {
 	updates: number;
 	took?: number;
 	outcome?: 'failed' | 'stopped';
-	reply?: number;
+	replies?: number[];
 	followUps?: number;
 };
 
@@ -19,7 +19,6 @@ type Active = {
 	thread: TeamThread;
 	started: number;
 	sender: string | null;
-	showAnswer: boolean;
 };
 
 /** One stretch of work per delivery, bounded by the next input or turn end.
@@ -27,34 +26,20 @@ type Active = {
 export function createTeamThreads() {
 	const active = new Map<string, Active>();
 	const history = new Map<string, TeamThread[]>();
-	// These answers are for the person, never a post to read_chat or a new turn.
-	const answers = new Map<string, TeamPost[]>();
 
-	function finish(w: Workspace, at: string, completed?: number, continuing?: number) {
+	function finish(w: Workspace, at: string, continuing?: number) {
 		const entry = active.get(w.id);
 		if (!entry) return;
 		active.delete(w.id);
 		const { thread } = entry;
 		thread.took = Date.parse(at) - entry.started;
 		if (w.lastTurn === 'failed' || w.lastTurn === 'stopped') thread.outcome = w.lastTurn;
-		const last = w.transcript.at(-1);
-		if (
-			completed &&
-			entry.showAnswer &&
-			last?.kind === 'text' &&
-			last.text.trim() &&
-			!isBrowserCompletion(last.text)
-		) {
-			const replies = answers.get(w.id) ?? [];
-			replies.push({ seq: completed, at, author: w.id, mentions: [], text: last.text });
-			answers.set(w.id, replies);
-		}
 		if (
 			thread.tools ||
 			thread.subagents ||
 			thread.updates ||
 			thread.outcome ||
-			thread.reply ||
+			w.team?.root !== w.id ||
 			thread.followUps ||
 			continuing === thread.input ||
 			w.queuedTeam?.some((q) => q.threadInput === thread.input)
@@ -67,19 +52,11 @@ export function createTeamThreads() {
 
 	return {
 		finish,
-		begin(
-			w: Workspace,
-			at: string,
-			post: number,
-			input: number,
-			sender: string | null,
-			showAnswer: boolean
-		) {
+		begin(w: Workspace, at: string, post: number, input: number, sender: string | null) {
 			active.set(w.id, {
 				thread: { post, input, session: w.id, tools: 0, subagents: 0, updates: 0 },
 				started: Date.parse(at),
-				sender,
-				showAnswer
+				sender
 			});
 		},
 		// Resume only the explicitly addressed delivery. Time between inputs does
@@ -96,8 +73,7 @@ export function createTeamThreads() {
 			active.set(id, {
 				thread,
 				started: Date.parse(at) - (previous.took ?? 0),
-				sender: null,
-				showAnswer: false
+				sender: null
 			});
 		},
 		append(id: string, item: TranscriptItem) {
@@ -108,16 +84,18 @@ export function createTeamThreads() {
 			if (item.kind === 'text' && item.text.trim() && !isBrowserCompletion(item.text))
 				entry.thread.updates++;
 		},
-		posted(id: string, post: TeamPost) {
+		posted(id: string, post: TeamPost, root: string) {
 			const entry = active.get(id);
 			if (!entry) return;
-			if (!post.mentions.length) {
-				entry.showAnswer = false;
-			} else if (
+			if (
+				id !== root &&
+				!entry.thread.followUps &&
 				post.mentions.length === 1 &&
-				(post.recipientSessions ?? post.mentions)[0] === entry.sender
+				(post.recipientSessions ?? post.mentions)[0] === (entry.sender ?? root)
 			) {
-				entry.thread.reply ??= post.seq;
+				// A user can assign work directly too. Keep the report to the
+				// coordinator in that thread, never in another checkout's thread.
+				entry.thread.replies = [...(entry.thread.replies ?? []), post.seq];
 			}
 		},
 		read(id: string) {
@@ -125,11 +103,9 @@ export function createTeamThreads() {
 			const previous = history.get(id) ?? [];
 			return current ? [...previous, { ...current.thread }] : previous;
 		},
-		answers: (id: string) => answers.get(id),
 		remove(id: string) {
 			active.delete(id);
 			history.delete(id);
-			answers.delete(id);
 		}
 	};
 }

@@ -8,21 +8,22 @@
 	import { follow } from '#lib/live.svelte.ts';
 	import type { WorkspaceLive } from '#lib/server/views.ts';
 
+	import { getConversationActivity } from './window-tools.svelte.ts';
 	import { subagentBlocks, subagents } from '#lib/transcript.ts';
 	import { startTerminal, closeTerminal, stopTask } from '../../../routes/workspaces.remote';
 	import Conversation from './Conversation.svelte';
 	import Terminal from './Terminal.svelte';
 	import MessageView from './MessageView.svelte';
 	import type { ThreadTarget } from './TeamThread.svelte';
-	import { sessionId } from './team-work.ts';
+	import { sessionId, type Member } from './team-work.ts';
 
-	type Member = NonNullable<WorkspaceLive['chat']>['members'][number];
 	let {
 		member,
 		inspect,
 		target
 	}: { member: Member; target?: ThreadTarget; inspect: (key: string) => boolean } = $props();
 	// A member sharing a checkout has its own transcript, but uses the owner's shells.
+	const activity = getConversationActivity();
 	const live = follow<WorkspaceLive>('workspace', () => member.worktreeId);
 	const workspace = $derived(live.current);
 	const id = $derived(sessionId(member));
@@ -40,7 +41,7 @@
 	const shell = $derived(
 		opening?.name ?? (selected && workspace?.terminals.includes(selected) ? selected : undefined)
 	);
-	function openShell(initialCommand?: string) {
+	export function openShell(initialCommand?: string) {
 		if (!canRun || opening) return;
 		showTerminal = true;
 		failed = false;
@@ -86,7 +87,7 @@
 				label="Agent view"
 				size="sm"
 				options={[
-					{ value: 'conversation', label: 'Conversation' },
+					{ value: 'conversation', label: agent.team?.root === id ? 'Activity' : 'Conversation' },
 					{ value: 'terminal', label: 'Terminal', icon: 'icon-[lucide--square-terminal]' }
 				]}
 				bind:value={
@@ -125,7 +126,7 @@
 		{:else}<p class="empty">Terminal closed</p>{/if}
 	{:else if child}
 		<MessageView
-			blocks={subagentBlocks(child)}
+			blocks={subagentBlocks(child, activity.current)}
 			onrun={canRun ? openShell : undefined}
 			agent={agent.agent}
 			running={child.state === 'running' || child.state === 'waiting'}
@@ -141,7 +142,8 @@
 		/>
 	{:else}
 		<Conversation
-			threadTarget={target}
+			withComposer={agent.team?.root !== id}
+			threadTarget={target?.input !== undefined ? { input: target.input } : undefined}
 			workspace={agent}
 			senders={{ ...workspace.senders, [workspace.id]: workspace.title }}
 			onrun={canRun ? openShell : undefined}

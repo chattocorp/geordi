@@ -36,11 +36,12 @@ export function teamStanding(
 		for (const pull of openTeamPulls(tree.upstream)) {
 			// A current checkout knows more than another checkout's branch history.
 			const current = tree.upstream?.pull?.number === pull.number;
-			if (!current && open.has(pull.number)) continue;
+			const key = [tree.upstream?.forge, tree.upstream?.repo, pull.number].join(':');
+			if (!current && open.has(key)) continue;
 			const { number, url, title, state, branch, base } = pull;
 			// The badge describes the published PR. Unpublished edits have their own row in Work.
 			const standing = openPullStanding(pull);
-			open.set(number, {
+			open.set(key, {
 				pull: { number, url, title, state, branch, base },
 				standing: standing ?? {
 					label: 'Draft pull request',

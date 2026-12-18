@@ -29,4 +29,4 @@
 | [FDR-026](FDR-026-preconfigured-agents.md)                | Preconfigured agents                                             | Active       | 2026-12-14    |
 | [FDR-027](FDR-027-composer-pills.md)                      | Composer pills                                                   | Active       | 2026-12-16    |
 | [FDR-028](FDR-028-copy-conversation.md)                   | Copy conversation                                                | Active       | 2026-12-15    |
-| [FDR-029](FDR-029-team-chat.md)                           | Team chat                                                        | Experimental | 2026-12-17    |
+| [FDR-029](FDR-029-team-chat.md)                           | Team chat                                                        | Experimental | 2026-12-18    |

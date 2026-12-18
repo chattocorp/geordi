@@ -130,6 +130,7 @@ export const postToTeam = command(
 			v.union([
 				v.object({
 					pull: v.pipe(v.string(), v.regex(/^\d+$/)),
+					repoId: v.optional(v.string()),
 					worktreeId: v.optional(v.string()),
 					path: v.optional(v.string())
 				}),
@@ -151,7 +152,9 @@ export const postToTeam = command(
 			const chat = domain.teamChat(id);
 			if (chat) {
 				const { pulls } = teamWork(chat, (key) => standings().get(key));
-				worktree = pulls.find((p) => p.number === reference.pull)?.worktreeId;
+				worktree = pulls.find(
+					(p) => p.number === reference.pull && p.repoId === reference.repoId
+				)?.worktreeId;
 			}
 		}
 		return domain.postToTeam(id, parts.text, mentions, {
