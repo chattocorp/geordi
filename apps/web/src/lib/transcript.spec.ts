@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { threadExchanges, toBlocks } from './transcript.ts';
+import { compactTranscript, threadExchanges, toBlocks } from './transcript.ts';
 
 const at = '2026-01-01T00:00:00Z';
 const tool = (id: string) => ({
@@ -188,4 +188,86 @@ it('shows only the replies to this assignment, including later messages in the s
 		{ root: false, request: { teamInput: 7 }, parts: [{ kind: 'text', text: 'Follow-up' }] },
 		{ root: false, request: { teamInput: 9 }, parts: [{ kind: 'tools', tools: [{ id: 'b' }] }] }
 	]);
+});
+
+describe('compactTranscript', () => {
+	const text = (value: string) => ({ kind: 'text' as const, text: value, at });
+	const turn = { kind: 'turn' as const, at };
+	const prompt = { kind: 'user' as const, teamInput: 7, text: 'Check the API', at };
+	const marker = text('::browser-complete{title="Inspected the page"}');
+
+	it('replaces progress across steering and inserts without dropping earlier answers', () => {
+		const assignment = { kind: 'insert' as const, seq: 5 };
+		const active = [
+			text('Ready'),
+			turn,
+			text('Checks passed'),
+			turn,
+			text('Reading'),
+			assignment,
+			prompt,
+			text('Testing'),
+			tool('test'),
+			marker
+		];
+		const visible = [text('Ready'), turn, text('Checks passed'), turn, assignment, prompt];
+		expect(compactTranscript(active)).toEqual([...visible, text('Testing')]);
+		expect(compactTranscript([...active, text('Done'), turn])).toEqual([
+			...visible,
+			text('Done'),
+			turn
+		]);
+		expect(compactTranscript([...active, { kind: 'error', error: 'Stopped', at }, turn])).toEqual([
+			...visible,
+			{ kind: 'error', error: 'Stopped', at },
+			turn
+		]);
+		expect(active).toContainEqual(tool('test'));
+	});
+
+	it('preserves questions and turn metadata when the only other activity is a tool', () => {
+		const question = {
+			kind: 'question' as const,
+			id: 'q',
+			at,
+			open: true,
+			questions: [],
+			answers: null
+		};
+		const usage = { totalTokens: 10, inputTokens: 8, outputTokens: 2 };
+		expect(
+			toBlocks(compactTranscript([prompt, tool('a'), question, { ...turn, usage }]))
+		).toMatchObject([
+			{ kind: 'user' },
+			{ kind: 'agent', endedAt: at, usage, parts: [{ kind: 'question', id: 'q' }] }
+		]);
+	});
+
+	it('keeps one answer per native subagent request', () => {
+		const message = (id: string, incoming = false) => ({
+			kind: 'message' as const,
+			id,
+			text: id,
+			incoming
+		});
+		const input = message('review', true);
+		expect(
+			compactTranscript([
+				message('first'),
+				input,
+				message('reading'),
+				tool('test'),
+				message('last')
+			])
+		).toEqual([message('first'), input, message('last')]);
+	});
+
+	it('keeps a thread report once even when it replaces progress', () => {
+		const items = [prompt, text('Progress'), tool('read'), text('The report'), turn];
+		expect(threadExchanges(items, 7, 'The report', false)[0].parts).toEqual([]);
+		expect(threadExchanges(items, 7, 'The report', true)[0].parts).toMatchObject([
+			{ kind: 'text', text: 'Progress' },
+			{ kind: 'tools' }
+		]);
+	});
 });

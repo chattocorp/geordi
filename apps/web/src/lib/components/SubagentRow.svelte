@@ -4,6 +4,8 @@
 	import Disclosure from '@geordi/ui/Disclosure.svelte';
 	import Button from '@geordi/ui/Button.svelte';
 	import Spinner from '@geordi/ui/Spinner.svelte';
+	import { getConversationActivity } from './workspace/window-tools.svelte.ts';
+	import { compactTranscript } from '#lib/transcript.ts';
 	import { isBrowserCompletion } from '#lib/agent-directives.ts';
 	import Markdown from './Markdown.svelte';
 	import PatchView from './PatchView.svelte';
@@ -20,6 +22,8 @@
 		pictures?: string;
 		onopen?: (id: string) => void;
 	} = $props();
+	const activity = getConversationActivity();
+	const entries = $derived(activity.current ? child.items : compactTranscript(child.items));
 	const workspaceFiles = changedFiles();
 	let open = $state(false);
 	const labels = {
@@ -56,14 +60,14 @@
 			size="sm"
 			variant="ghost"
 			icon="icon-[lucide--external-link]"
-			label="Open in tab"
+			label="Open subagent conversation"
 			onclick={() => onopen?.(child.id)}
 		/>
 	{/if}
 	{#if open}
 		<div class="ml-6 space-y-2 py-2">
 			{#if child.description}<p class="text-xs text-muted">{child.description}</p>{/if}
-			{#each child.items as entry (entry.kind + entry.id)}
+			{#each entries as entry (entry.kind + entry.id)}
 				{#if entry.kind === 'subagent'}
 					<SubagentRow child={entry} {cwd} {pictures} {onopen} />
 				{:else if entry.kind === 'message'}

@@ -17,8 +17,11 @@ export type Part =
 	| Omit<Extract<TranscriptItem, { kind: 'plan' }>, 'at'>
 	| { kind: 'error'; error: string };
 
+export type Insertion = { kind: 'insert'; seq: number };
+
 /** A user message, everything the agent did in reply to one, or something said in passing. */
 export type Block =
+	| Insertion
 	| (Pick<
 			Extract<TranscriptItem, { kind: 'user' }>,
 			'kind' | 'teamInput' | 'text' | 'from' | 'pills' | 'images' | 'senderName' | 'senderDetails'
@@ -73,12 +76,43 @@ export function childReport(item: { text: string; from?: string | null }) {
 	return { report, senderName: notice.name, text };
 }
 
+/** Keep the latest update until the answer replaces it. Use actual turn
+ * boundaries: steering and team posts split a reply into several blocks,
+ * while background turns can share a block. Native children have inputs
+ * instead of turn markers. Never change the stored transcript. */
+export function compactTranscript<
+	T extends TranscriptItem | Insertion | SubagentItem['items'][number]
+>(items: T[]): T[] {
+	const visible: T[] = [];
+	let needText = true;
+	for (let i = items.length - 1; i >= 0; i--) {
+		const item = items[i];
+		if (item.kind === 'tool') continue;
+		if (item.kind === 'turn' || (item.kind === 'message' && item.incoming)) {
+			needText = true;
+		} else if (item.kind === 'text' || item.kind === 'message') {
+			if (!needText || !item.text.trim() || isBrowserCompletion(item.text)) continue;
+			needText = false;
+		} else if (item.kind === 'error') {
+			needText = false;
+		}
+		visible.push(item);
+	}
+	return visible.reverse();
+}
+
 /** Groups a flat transcript into turns, merging consecutive tool calls into one part. */
-export function toBlocks(transcript: TranscriptItem[] | SubagentItem['items']): Block[] {
+export function toBlocks(
+	transcript: (TranscriptItem | Insertion)[] | SubagentItem['items']
+): Block[] {
 	const blocks: Block[] = [];
 	let turnNumber = 0;
 
 	for (const item of transcript) {
+		if (item.kind === 'insert') {
+			blocks.push(item);
+			continue;
+		}
 		if (item.kind === 'message') {
 			if (!item.text) continue;
 			if (item.incoming) {
@@ -115,7 +149,7 @@ export function toBlocks(transcript: TranscriptItem[] | SubagentItem['items']): 
 		if (item.kind === 'turn') {
 			turnNumber++;
 			// the reply it ends, before anything said in passing since (a compaction)
-			let agent = blocks.findLast((block) => block.kind !== 'note');
+			let agent = blocks.findLast((block) => block.kind !== 'note' && block.kind !== 'insert');
 			if (item.diff && (agent?.kind !== 'agent' || agent.changes))
 				blocks.push((agent = { kind: 'agent', parts: [] }));
 			if (agent?.kind !== 'agent') continue;
@@ -156,7 +190,13 @@ export function toBlocks(transcript: TranscriptItem[] | SubagentItem['items']): 
 
 /** Each delivery owns only the output up to the next input or turn end.
  * Other assignments, direct tab messages and background turns stay out. */
-export function threadExchanges(transcript: TranscriptItem[], input: number, reply?: string) {
+export function threadExchanges(
+	source: TranscriptItem[],
+	input: number,
+	reply?: string,
+	showActivity = true
+) {
+	const transcript = showActivity ? source : compactTranscript(source);
 	const exchanges = [];
 	for (let i = 0; i < transcript.length; i++) {
 		const request = transcript[i];
@@ -193,8 +233,8 @@ export function* subagents(
 	}
 }
 
-export function subagentBlocks(child: SubagentItem): Block[] {
-	const blocks = toBlocks(child.items);
+export function subagentBlocks(child: SubagentItem, showActivity = true): Block[] {
+	const blocks = toBlocks(showActivity ? child.items : compactTranscript(child.items));
 	const notices = {
 		failed: 'Subagent failed',
 		stopped: 'Subagent stopped',
@@ -202,7 +242,7 @@ export function subagentBlocks(child: SubagentItem): Block[] {
 	};
 	if (child.state === 'failed' || child.state === 'stopped' || child.state === 'waiting')
 		blocks.push({ kind: 'note', text: notices[child.state] });
-	else if (!blocks.length)
+	else if (!blocks.length && (showActivity || !child.items.length))
 		blocks.push({ kind: 'note', text: child.description || 'No activity reported yet.' });
 	return blocks;
 }

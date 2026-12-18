@@ -1,8 +1,30 @@
+<script module lang="ts">
+	import { resolve } from '$app/paths';
+	import type { Workspace } from '#lib/server/workspaces.ts';
+	import type { WorkspaceUpdate } from '#lib/server/views.ts';
+
+	/** The same live conversation data feeds the main chat and agent tabs. */
+	export function workspaceMessages(workspace: Workspace & Pick<WorkspaceUpdate, 'background'>) {
+		return {
+			agent: workspace.agent,
+			running: workspace.status === 'running',
+			background: workspace.background?.filter((task) => !task.session),
+			cwd: workspace.worktree?.path,
+			pictures: resolve('/workspaces/[id]/picture', { id: workspace.id }),
+			childSenders: workspace.childSenders,
+			queueSenders: workspace.sentBy.queue,
+			queueDetails: workspace.sentBy.details,
+			queue: workspace.queue,
+			queueImages: workspace.attachments.queue,
+			queuePills: workspace.queuedPills
+		};
+	}
+</script>
+
 <script lang="ts">
 	import type { Pill } from '@geordi/ui/pills';
 	import { watchScrollEdges } from '#lib/ui/scroll-edges.ts';
-	import { resolve } from '$app/paths';
-	import { onDestroy, onMount, tick, untrack } from 'svelte';
+	import { onDestroy, onMount, tick, untrack, type Snippet } from 'svelte';
 	import { Virtualizer, type VirtualizerHandle } from 'virtua/svelte';
 	import BackgroundTasks from './BackgroundTasks.svelte';
 	import { toolSummary } from '@geordi/ui/tools';
@@ -26,9 +48,15 @@
 	import Button from '@geordi/ui/Button.svelte';
 	import Spinner from '@geordi/ui/Spinner.svelte';
 	import Tooltip from '#lib/ui/Tooltip.svelte';
+	import { getConversationActivity } from './window-tools.svelte.ts';
 
 	let {
 		blocks,
+		allBlocks,
+		insert,
+		openInsert,
+		insertTarget,
+		hiddenQueue,
 		background = [],
 		onstoptask,
 		withComposer = false,
@@ -55,6 +83,12 @@
 		following = $bindable(true)
 	}: {
 		blocks: Block[];
+		/** Resolve background task links even when their calls are hidden. */
+		allBlocks?: () => Block[];
+		openInsert?: number;
+		insert?: Snippet<[number]>;
+		insertTarget?: { seq: number };
+		hiddenQueue?: ReadonlySet<number>;
 		onstoptask?: (stopId: string) => Promise<void>;
 		background?: BackgroundTask[];
 		withComposer?: boolean;
@@ -82,6 +116,9 @@
 		questionTarget?: { id: string; done(): void };
 		following?: boolean;
 	} = $props();
+
+	const activity = getConversationActivity();
+	const taskBlocks = $derived(allBlocks && !activity.current ? allBlocks() : blocks);
 
 	const pendingQuestions = $derived(
 		onanswer
@@ -117,7 +154,7 @@
 					: task.type === 'subagent'
 						? 'Subagent'
 						: 'Tool call');
-			for (const [index, block] of blocks.entries()) {
+			for (const [index, block] of taskBlocks.entries()) {
 				if (block.kind !== 'agent') continue;
 				for (const part of block.parts) {
 					if (task.type === 'subagent' && part.kind === 'subagent' && part.id === task.id)
@@ -137,8 +174,12 @@
 								task.type === 'terminal' || /^(shell|bash|exec_command)$/i.test(tool.name)
 									? 'Terminal'
 									: tool.name,
-							open: () => {
+							open: async () => {
 								following = false;
+								if (allBlocks && !activity.current) {
+									activity.current = true;
+									await tick();
+								}
 								list?.scrollToIndex(rowForBlock(index));
 								reveal = { id: tool.id, done: () => (reveal = undefined) };
 							}
@@ -184,7 +225,8 @@
 			queue,
 			queueSenders,
 			queueImages,
-			queueDetails
+			queueDetails,
+			hiddenQueue
 		).filter((row) => {
 			if (!onanswer || row.kind !== 'block' || row.block.kind !== 'agent') return true;
 			const { parts, changes } = row.block;
@@ -200,8 +242,8 @@
 		return (
 			row?.kind === 'child' ||
 			(row?.kind === 'block' &&
-				row.block.kind === 'user' &&
-				!!(row.block.from || row.block.delegated))
+				(row.block.kind === 'insert' ||
+					(row.block.kind === 'user' && !!(row.block.from || row.block.delegated))))
 		);
 	}
 	function rowForBlock(index: number) {
@@ -216,10 +258,35 @@
 			? rows.findLastIndex((row) => row.kind === 'block' && row.block.kind === 'agent')
 			: -1
 	);
+	function insertRow(seq: number) {
+		return rows.findIndex(
+			(row) => row.kind === 'block' && row.block.kind === 'insert' && row.block.seq === seq
+		);
+	}
+	// The trigger must survive a change of detail level inside its thread, even
+	// when showing tool calls pushes it out of the virtual list's viewport.
+	const mounted = $derived(
+		[replyRow, openInsert === undefined ? -1 : insertRow(openInsert)].filter((index) => index >= 0)
+	);
 	let list: VirtualizerHandle | undefined = $state();
+	$effect(() => {
+		void activity.current;
+		const index = untrack(() => (openInsert === undefined ? -1 : insertRow(openInsert)));
+		if (index < 0) return;
+		following = false;
+		void tick().then(() => list?.scrollToIndex(index, { align: 'center' }));
+	});
 	// A fresh view, including a workspace switch, starts at the latest message.
 	onMount(toLatest);
 	// Jump once per request. Transcript updates must not steal the scroll position.
+	$effect(() => {
+		const target = insertTarget;
+		if (!target || !list) return;
+		const index = untrack(() => insertRow(target.seq));
+		if (index < 0) return;
+		following = false;
+		void tick().then(() => list?.scrollToIndex(index, { align: 'start' }));
+	});
 	let shown: typeof threadTarget;
 	$effect(() => {
 		const target = threadTarget;
@@ -253,6 +320,19 @@
 			frame = 0;
 			if (following && scroller) scroller.scrollTop = scroller.scrollHeight;
 		});
+	}
+
+	export function readingPosition() {
+		if (!list || following || !rows.length) return;
+		const offset = list.getScrollOffset();
+		const index = list.findItemIndex(offset);
+		return { index, offset: offset - list.getItemOffset(index) };
+	}
+
+	export function restorePosition(position: { index: number; offset: number }) {
+		if (!list || !rows[position.index]) return;
+		following = false;
+		list.scrollToIndex(position.index, { align: 'start', offset: position.offset });
 	}
 
 	export function toLatest() {
@@ -422,7 +502,11 @@
 {/snippet}
 
 {#snippet cursor()}
-	<span class="inline-flex align-middle text-muted select-none">
+	<!-- Keep the spinner grid's first row from setting the baseline of the cap-height box. -->
+	<span
+		class="inline-flex items-center text-muted select-none"
+		style="height: 1cap; contain: layout"
+	>
 		<Spinner label="Agent working" />
 	</span>
 {/snippet}
@@ -451,7 +535,7 @@
 		{#if !part.open || !onanswer}
 			{@render question(part)}
 		{/if}
-	{:else}
+	{:else if part.kind !== 'text' || !dimmed || activity.current}
 		{#snippet footer()}{#if ending && part.kind === 'text'}{@render byline(
 					ending.reply,
 					part.text,
@@ -477,7 +561,9 @@
 	<Virtualizer
 		bind:this={list}
 		data={rows}
-		keepMounted={replyRow >= 0 ? [replyRow] : undefined}
+		getKey={(row, index) =>
+			row.kind === 'block' && row.block.kind === 'insert' ? 'insert:' + row.block.seq : index}
+		keepMounted={mounted.length ? mounted : undefined}
 		as="ol"
 		item="li"
 		onscroll={scrolled}
@@ -560,6 +646,8 @@
 							{:else}
 								<UserMessage text={block.text}>{@render body()}</UserMessage>
 							{/if}
+						{:else if block.kind === 'insert'}
+							{@render insert?.(block.seq)}
 						{:else if block.kind === 'note'}
 							<!-- something that happened to the workspace: said in passing, between the two -->
 							<p class="flex items-center gap-3 text-xs text-muted">

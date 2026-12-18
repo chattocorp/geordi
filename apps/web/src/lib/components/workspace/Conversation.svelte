@@ -2,11 +2,12 @@
 	import { tick } from 'svelte';
 	import { resolve } from '$app/paths';
 	import ForwardedQuestions from './ForwardedQuestions.svelte';
-	import MessageView from './MessageView.svelte';
+	import MessageView, { workspaceMessages } from './MessageView.svelte';
 	import type { Workspace } from '#lib/server/workspaces.ts';
 	import { draft } from '#lib/drafts.svelte.ts';
 	import ReplyComposer from '@geordi/ui/ReplyComposer.svelte';
-	import { toBlocks, type TurnChanges } from '#lib/transcript.ts';
+	import { getConversationActivity } from './window-tools.svelte.ts';
+	import { compactTranscript, toBlocks, type TurnChanges } from '#lib/transcript.ts';
 	import WithMessageImages from '#lib/components/WithMessageImages.svelte';
 	import { follow } from '#lib/live.svelte.ts';
 	import type { AgentCommand } from '@geordi/protocol';
@@ -36,6 +37,7 @@
 	 */
 	let {
 		workspace,
+		withComposer = true,
 		waiting = false,
 		questionTarget,
 		threadTarget,
@@ -55,6 +57,7 @@
 			>;
 		threadTarget?: { input: number };
 		questionTarget?: { id: string; done(): void };
+		withComposer?: boolean;
 		waiting?: boolean;
 		onrun?: (command: string) => void;
 		onopenturn?: (changes: TurnChanges) => void;
@@ -89,10 +92,12 @@
 		const workspaceId = workspace.id;
 		return (query: string) => findFiles({ workspaceId, query });
 	});
-	const cwd = $derived(workspace.worktree?.path);
 
 	const running = $derived(workspace.status === 'running');
-	const blocks = $derived(toBlocks(workspace.transcript));
+	const activity = getConversationActivity();
+	const blocks = $derived(
+		toBlocks(activity.current ? workspace.transcript : compactTranscript(workspace.transcript))
+	);
 	// Each workspace needs its own instance of the form. What is sent comes back over the
 	// page's WebSocket, so nothing on the page is reloaded after sending (SvelteKit would,
 	// and the composer would stay full and disabled until that is done).
@@ -214,23 +219,14 @@
 			{threadTarget}
 			showJump
 			{blocks}
-			withComposer={!workspace.archivedAt}
+			allBlocks={() => toBlocks(workspace.transcript)}
+			withComposer={withComposer && !workspace.archivedAt}
 			onstoptask={(stopId) => stopTask({ workspaceId: workspace.id, stopId })}
-			background={workspace.background?.filter((task) => !task.session)}
-			agent={workspace.agent}
-			{running}
-			{cwd}
-			pictures={resolve('/workspaces/[id]/picture', { id: workspace.id })}
+			{...workspaceMessages(workspace)}
 			{senders}
 			{onopensubagent}
 			{onrun}
 			{onopenturn}
-			childSenders={workspace.childSenders}
-			queueSenders={workspace.sentBy.queue}
-			queueDetails={workspace.sentBy.details}
-			queue={workspace.queue}
-			queueImages={workspace.attachments.queue}
-			queuePills={workspace.queuedPills}
 			onremove={(index, text, images) =>
 				removeQueued({ workspaceId: workspace.id, index, text, images })}
 			onanswer={(question, answers) =>
@@ -246,7 +242,7 @@
 	{/key}
 
 	<div class="relative mx-auto flex max-h-full min-h-0 w-full max-w-5xl flex-col">
-		{#if !workspace.archivedAt}
+		{#if withComposer && !workspace.archivedAt}
 			<!-- Saying something brings the reader back down, to where it and the answer appear. -->
 			<div
 				class="flex min-h-0 flex-col px-5 pb-5"

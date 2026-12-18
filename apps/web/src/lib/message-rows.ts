@@ -32,7 +32,8 @@ export function messageRows(
 	queue: string[],
 	queueSenders: (string | null)[],
 	queueImages: string[][],
-	queueDetails: (SenderDetails | null)[] = []
+	queueDetails: (SenderDetails | null)[] = [],
+	hiddenQueue?: ReadonlySet<number>
 ) {
 	const rows: Row[] = [];
 	function addChild(from: string, name: string, key: string, message: ChildMessage) {
@@ -53,6 +54,7 @@ export function messageRows(
 		else rows.push({ kind: 'block', block, index });
 	}
 	for (const [index, text] of queue.entries()) {
+		if (hiddenQueue?.has(index)) continue;
 		const from = queueSenders[index];
 		const report = childReport({ from, text });
 		const queued = { text, index, images: queueImages[index] ?? [] };
