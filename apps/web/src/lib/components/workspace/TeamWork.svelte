@@ -134,14 +134,7 @@
 {#snippet tools(id: string)}
 	{@const checkout = runs[id]}
 	{#if checkout?.live.current?.available}
-		{@const runner = checkout.runner}
 		<span class="ml-auto tools">
-			<RunTools
-				tasks={runner.tasks}
-				stateOf={runner.jobState}
-				runDefault={runner.runDefault}
-				stop={runner.stop}
-			/>
 			<Button
 				variant="ghost"
 				size="sm"
@@ -157,9 +150,7 @@
 	{@const checkout = runs[id]}
 	{#if checkout?.live.current?.available}
 		{@const runner = checkout.runner}
-		{@const total = runner.tasks.length}
-		{@const running = runner.tasks.filter((t) => t.command && runner.runLive(t.name)).length}
-		{#if total || runner.config?.problem}
+		{#if runner.tasks.length || runner.config?.problem}
 			<WorkSection
 				title="Tasks"
 				resizable
@@ -171,13 +162,20 @@
 					{#if multiple}<span class="truncate code-dense">
 							{checkout.live.current?.branch ?? id.slice(0, 8)}
 						</span>{/if}
-					<span class="ml-auto truncate" class:text-danger={!!runner.config?.problem}>
-						{runner.config?.problem
-							? 'Invalid configuration'
-							: running
-								? running + ' running'
-								: total + ' available'}
-					</span>
+					{#if runner.config?.problem}
+						<span class="ml-auto truncate text-danger">Invalid configuration</span>
+					{:else}
+						<!-- the summary's buttons act on the tasks, without folding the section -->
+						<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+						<span class="ml-auto tools" onclick={(event) => event.preventDefault()}>
+							<RunTools
+								tasks={runner.tasks}
+								stateOf={runner.jobState}
+								runDefault={runner.runDefault}
+								stop={runner.stop}
+							/>
+						</span>
+					{/if}
 				{/snippet}
 				<TaskList {runner} />
 			</WorkSection>

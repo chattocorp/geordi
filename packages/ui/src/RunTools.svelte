@@ -6,7 +6,8 @@
 
 	/**
 	 * What is done with all of a repository's tasks (FDR-006): running
-	 * the default tasks (what the shortcut does), and stopping everything that runs.
+	 * the default tasks (what the shortcut does), and stopping everything that runs. While
+	 * anything runs, the run button is gold.
 	 */
 	let {
 		tasks,
@@ -36,7 +37,7 @@
 	<Button
 		variant="ghost"
 		size="sm"
-		icon="icon-[lucide--play]"
+		icon={running.length ? 'icon-[lucide--play] text-running' : 'icon-[lucide--play]'}
 		label="Run {name}{shortcut ? ` (${hint(shortcut)})` : ''}"
 		aria-label="Run {name}"
 		onclick={runDefault}

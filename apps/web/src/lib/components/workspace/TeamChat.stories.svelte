@@ -879,7 +879,8 @@ function saveRoom(input: RoomInput) {
 		const remote = within(work.getByRole('group', { name: 'Scoped role assignments' }));
 		await expect(remote.queryByText('Tasks')).toBeNull();
 		await expect(remote.queryByRole('button', { name: 'Open terminal' })).toBeNull();
-		await expect(await card.findByText('1 running')).toBeVisible();
+		await expect(await card.findByRole('button', { name: 'Stop all' })).toBeVisible();
+		// the Tasks row runs the default tasks without opening the section
 		await userEvent.click(card.getByRole('button', { name: 'Run Web server' }));
 		await expect(runTasks).toHaveBeenLastCalledWith(
 			expect.objectContaining({ workspaceId: 'Linus', tasks: ['web'], seen: { web: 'pnpm dev' } })
