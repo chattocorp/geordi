@@ -185,6 +185,16 @@ tasks:
 		expect(others).toEqual({}); // a new setting wants parsing, and a place in this test
 		expect(parseConfig(agents.example).presets).toEqual([
 			{
+				name: 'coordinator',
+				label: 'Coordinator',
+				description:
+					'Leads Team Chat; plans the work, delegates it to the other agents and reports back.',
+				agent: 'claude',
+				model: 'opus',
+				effort: 'high',
+				instructions: expect.stringMatching(/^You lead this team\. .* small fixes\.$/s)
+			},
+			{
 				name: 'reviewer',
 				label: 'Reviewer',
 				description: 'Reviews a branch for bugs and broken conventions; changes no code.',
