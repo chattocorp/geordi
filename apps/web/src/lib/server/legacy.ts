@@ -213,6 +213,7 @@ export function createUpcaster() {
 			case 'workspace.questionForwarded':
 			case 'workspace.answered':
 			case 'workspace.restored':
+			case 'workspace.workArchived':
 			case 'workspace.archived':
 			case 'workspace.snoozed':
 			case 'workspace.locked':

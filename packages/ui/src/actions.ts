@@ -49,6 +49,13 @@ export type WorkspaceAction = {
  */
 export type ActivityId = WorkspaceAction['id'] | 'working' | 'auto-merge';
 
+/** Done with: Geordi archives it itself. */
+export const ARCHIVE: WorkspaceAction = {
+	id: 'archive',
+	label: 'Archive',
+	icon: 'icon-[lucide--archive]'
+};
+
 type State = {
 	archived?: boolean;
 	/** `null` while unknown (no daemon, or not asked yet). */
@@ -159,13 +166,8 @@ function nextActions(state: State): WorkspaceAction[] {
 					'Your last turn ended with an error before you were done. Carry on where you left off.'
 			}
 		];
-	const archive: WorkspaceAction = {
-		id: 'archive',
-		label: 'Archive',
-		icon: 'icon-[lucide--archive]'
-	};
 	// Its work is where it was headed, without a pull request: done with.
-	if (landedLocally(state)) return [archive];
+	if (landedLocally(state)) return [ARCHIVE];
 	const uncommitted = changes.uncommitted > 0;
 	// committed work that the remote doesn't have: commits ahead of it, or a branch not there at all
 	const unpushed = changes.unpushed === null ? changes.files.length > 0 : changes.unpushed > 0;
@@ -173,7 +175,7 @@ function nextActions(state: State): WorkspaceAction[] {
 	const pull = upstream?.pull;
 
 	if (!pull && !local && !changes.files.length)
-		return [{ ...archive, aside: (changes.incoming?.commits ?? 0) > 0 }];
+		return [{ ...ARCHIVE, aside: (changes.incoming?.commits ?? 0) > 0 }];
 
 	// Without a forge to send work to, committing is as far as it goes.
 	if (!upstream)
@@ -210,7 +212,7 @@ function nextActions(state: State): WorkspaceAction[] {
 		// Archive is not put forward; its dialog still says what is open, for whoever asks.
 		if (upstream.others?.some((other) => other.state === 'open'))
 			return [{ ...CARRY_ON, aside: true }];
-		return [{ ...CARRY_ON, aside: true }, archive];
+		return [{ ...CARRY_ON, aside: true }, ARCHIVE];
 	}
 
 	const number = `pull request #${pull.number}`;
@@ -329,6 +331,12 @@ export type WorkspaceStanding = {
 	hint?: { text: string; href: string };
 };
 
+export const MERGED: WorkspaceStanding = {
+	label: 'Merged',
+	tone: 'merged',
+	icon: 'icon-[lucide--git-merge]'
+};
+
 /** How to set up a forge Geordi does not know out of the box. */
 export const FORGE_SETUP_URL =
 	'https://github.com/chattocorp/geordi/blob/main/docs/self-hosting.md#self-hosted-forges';
@@ -386,8 +394,7 @@ function branchStanding(state: State): WorkspaceStanding | null {
 	// new work on a branch that is done with: that, not where the old work went, is the news
 	if (uncommitted && (pull.state === 'merged' || pull.state === 'closed'))
 		return todo('Uncommitted changes');
-	if (pull.state === 'merged')
-		return { label: 'Merged', tone: 'merged', icon: 'icon-[lucide--git-merge]' };
+	if (pull.state === 'merged') return MERGED;
 	if (pull.state === 'closed')
 		return { label: 'Closed', tone: 'neutral', icon: 'icon-[lucide--circle-slash]' };
 	return openPullStanding(pull, uncommitted, unpushed);

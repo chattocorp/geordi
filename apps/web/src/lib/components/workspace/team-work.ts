@@ -224,7 +224,8 @@ export function groupWork(chat: Chat, selected?: TeamItem) {
 	// A saved PR can outlive its checkout. Only a current branch match owns activity.
 	const pull = selected && 'number' in selected ? selected : undefined;
 	const current = pull && chat.pulls.find((p) => keyOf(p) === keyOf(pull));
-	const pulls = pull && !current ? [...chat.pulls, { ...pull, worktreeId: undefined }] : chat.pulls;
+	const shown = chat.pulls.filter((p) => !p.archived);
+	const pulls = pull && !current ? [...shown, { ...pull, worktreeId: undefined }] : shown;
 	const byTree = Map.groupBy(
 		chat.members
 			.flatMap(sessionsOf)

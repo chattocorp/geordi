@@ -30,7 +30,7 @@ import {
 	workspaces
 } from '#lib/server/app.ts';
 import { MAX_COMMENTS, reviewComment, reviewMessage } from '#lib/review.ts';
-import { requestWorkspaceAction } from '#lib/server/workspace-actions.ts';
+import { archiveTeamWork, requestWorkspaceAction } from '#lib/server/workspace-actions.ts';
 import { teamWork } from '#lib/server/team-work.ts';
 
 /** A form field holding JSON, as the hidden fields of the composer do: `[]` when empty. */
@@ -355,6 +355,16 @@ export const archiveWorkspace = command(
 	async ({ workspaceId, discard, stopAgents }) => {
 		await archive(workspaceId, discard, null, stopAgents);
 	}
+);
+
+/** Puts a merged pull request's Work card away, with its own worktree (FDR-029). */
+export const archiveWork = command(
+	v.object({
+		workspaceId: v.string(),
+		pullNumber: v.pipe(v.string(), v.regex(/^[1-9]\d*$/)),
+		repoId: v.optional(v.string())
+	}),
+	({ workspaceId, pullNumber, repoId }) => archiveTeamWork(workspaceId, pullNumber, repoId)
 );
 
 /**

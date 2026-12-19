@@ -1,5 +1,5 @@
 import { error } from '@sveltejs/kit';
-import { standings, tryUpdateWorkspace, workspaces } from './app.ts';
+import { archiveWorkspace, standings, tryUpdateWorkspace, workspaces } from './app.ts';
 import { teamWork } from './team-work.ts';
 import { views, type PullActions } from './views.ts';
 import type { ActionId } from './workspace-projection.ts';
@@ -73,4 +73,23 @@ export async function requestWorkspaceAction(
 		reference: destination.reference,
 		action
 	});
+}
+
+/**
+ * Puts a merged pull request's Work card away (FDR-029). A worktree of its own, still on
+ * the merged branch with nothing left in it, is archived with its sessions. The team's own
+ * checkout stays: removing it would end the team.
+ */
+export async function archiveTeamWork(id: string, number: string, repoId?: string) {
+	const domain = workspaces();
+	const root = domain.teamRoot(id);
+	const chat = root && domain.teamChat(root);
+	if (!root || !chat) error(409, 'No active team chat');
+	const work = teamWork(chat, (key) => standings().get(key));
+	const pull = work.pulls.find((p) => p.number === number && p.repoId === repoId);
+	if (pull?.state !== 'merged') error(409, 'Only a merged pull request can be archived.');
+	const tree = pull.worktreeId;
+	if (tree && tree !== domain.summary(root).worktreeId && !work.work.some((t) => t.id === tree))
+		await archiveWorkspace(tree, false);
+	domain.archiveWork(root, number, repoId);
 }

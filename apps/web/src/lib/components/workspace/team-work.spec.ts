@@ -319,3 +319,10 @@ it('a saved PR cannot claim the same checkout on a different branch', () => {
 		{ key: '#3', worktreeIds: [], agents: [member], active: [] }
 	]);
 });
+
+it('leaves archived pull requests out of Work', () => {
+	const pulls = chat.pulls.map((p) => (p.number === '3' ? { ...p, archived: true as const } : p));
+	const keys = groupWork({ ...chat, pulls }).cards.map((card) => card.key);
+	expect(keys).not.toContain('#3');
+	expect(groupWork(chat).cards.map((card) => card.key)).toContain('#3');
+});

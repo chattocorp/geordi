@@ -75,6 +75,7 @@
 		loadContext,
 		watchChanges,
 		watchPullActions,
+		archivePull,
 		files,
 		paths,
 		send,
@@ -101,6 +102,7 @@
 		loadDiff: LoadDiff;
 		loadContext?: ComponentProps<typeof ReviewDiff>['loadContext'];
 		watchPullActions?: ComponentProps<typeof TeamWork>['watchPullActions'];
+		archivePull?: ComponentProps<typeof TeamWork>['archivePull'];
 		watchChanges: WatchChanges;
 		threadActions?: ComponentProps<typeof TeamThread>['actions'];
 		watchThread?: WatchThread;
@@ -756,6 +758,7 @@
 								{repositoryLink}
 								activePath={diffVisible ? diff?.path : undefined}
 								{watchPullActions}
+								{archivePull}
 								visible={!showingChanges && (wide.current || showWork)}
 								{work}
 								selected={diffVisible ? item : undefined}
