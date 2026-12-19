@@ -29,6 +29,7 @@
 		compact?: boolean;
 		/** Fill the available width, including when the actions wrap below the status. */
 		fill?: boolean;
+		onstanding?(): void;
 		onopenpull?(): void;
 		onaction(action: WorkspaceAction): void;
 	};
@@ -42,6 +43,7 @@
 		askingIn,
 		compact = false,
 		fill = false,
+		onstanding,
 		onopenpull,
 		onaction
 	}: Props = $props();
@@ -167,7 +169,15 @@
 							<span class="@max-2xl/titlebar:sr-only">{standing.label}</span>
 						{/if}
 					{/snippet}
-					{#if standing.hint && !compact}
+					{#if onstanding}
+						<button
+							type="button"
+							class="inline-flex grow items-center gap-2 rounded-control px-2 py-1 font-medium hover:bg-hover hover:text-ink"
+							onclick={onstanding}
+						>
+							{@render status()}
+						</button>
+					{:else if standing.hint && !compact}
 						<a
 							href={standing.hint.href}
 							target="_blank"

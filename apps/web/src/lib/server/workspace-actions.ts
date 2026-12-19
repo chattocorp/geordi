@@ -31,9 +31,14 @@ export async function requestWorkspaceAction(
 				ribbon.branch !== expected.branch ||
 				ribbon.revision !== expected.revision)
 		)
-			error(409, 'The pull request changed. Try again from its card.');
+			error(
+				409,
+				expected.number
+					? 'The pull request changed. Try again from its card.'
+					: 'The branch changed. Try again from its card.'
+			);
 		if (ribbon?.pending.includes(action)) return;
-		if (!ribbon) {
+		if (!ribbon?.number) {
 			const branch = standings().state(tree)?.changes?.branch;
 			return { recipient: member, reference: branch ? { worktree: tree, branch } : undefined };
 		}

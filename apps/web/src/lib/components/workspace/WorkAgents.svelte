@@ -41,7 +41,10 @@
 	}
 </script>
 
-<div class="flex flex-wrap items-center gap-x-2 px-1 py-0.5" style:anchor-name="--{prefix}-agents">
+<div class="flex items-center gap-1 px-1 py-0.5" style:anchor-name="--{prefix}-agents">
+	<span class="grid size-6 shrink-0 place-items-center text-muted" role="img" aria-label="Team">
+		<span class="icon-[heroicons--user-group-solid] size-4"></span>
+	</span>
 	<div class="flex min-w-0 flex-wrap items-center">
 		{#each agents as m (sessionId(m))}
 			{@const key = sessionId(m)}

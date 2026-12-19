@@ -282,7 +282,7 @@ export const sendMessage = form(
 );
 
 const ribbonPull = v.optional(
-	v.object({ number: v.string(), branch: v.string(), revision: v.string() })
+	v.object({ number: v.nullable(v.string()), branch: v.string(), revision: v.nullable(v.string()) })
 );
 
 /** Says something to the workspace's agent without a form: what the workspace's actions do. */

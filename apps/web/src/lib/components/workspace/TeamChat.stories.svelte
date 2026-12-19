@@ -315,6 +315,35 @@ function saveRoom(input: RoomInput) {
 			]
 		}
 	};
+	const drafts = {
+		...rooms.chat,
+		members: [
+			...rooms.chat.members,
+			...['Sam', 'Kim'].map((name) => ({
+				...members[2],
+				id: name,
+				name,
+				worktreeId: 'Linus',
+				lastTurn: 'completed' as const
+			}))
+		],
+		pulls: rooms.chat.pulls.slice(0, 1),
+		work: [
+			{ ...rooms.chat.work[0], unpushed: 2 },
+			{
+				...members[0],
+				title: 'Embeddings in Git-Worktrees',
+				branch: 'geordi/d368041f',
+				files: 11,
+				added: 403,
+				removed: 38,
+				pull: null,
+				uncommitted: 0,
+				unpushed: 1
+			},
+			{ ...members[1], files: 2, added: 3, removed: 1, pull: '4050', uncommitted: 0, unpushed: 0 }
+		]
+	};
 	const run = fn(async () => {});
 	const checking: PullRequest = {
 		...rooms.chat.pullDetails['4050']!,
@@ -340,13 +369,13 @@ function saveRoom(input: RoomInput) {
 		return {
 			get current() {
 				const tree = chat.work.find((w) => w.id === key());
-				const pull = tree?.pull && chat.pullDetails[tree.pull];
-				if (!tree || !pull) return undefined;
+				const pull = tree?.pull ? (chat.pullDetails[tree.pull] ?? null) : null;
+				if (!tree) return undefined;
 				const state = {
 					changes: {
 						files: [],
-						uncommitted: 0,
-						unpushed: 0,
+						uncommitted: pull ? 0 : tree.uncommitted,
+						unpushed: pull ? 0 : tree.unpushed,
 						incoming: pull === checking ? { branch: 'origin/main', commits: 1 } : null
 					},
 					upstream: {
@@ -362,8 +391,8 @@ function saveRoom(input: RoomInput) {
 				return {
 					id: tree.id,
 					branch: tree.branch,
-					number: pull.number,
-					revision: pullRevision(pull),
+					number: pull?.number ?? null,
+					revision: pull ? pullRevision(pull) : null,
 					standing: standingOf(state),
 					actions: actionsFor(state),
 					pending: [],
@@ -3401,35 +3430,8 @@ function saveRoom(input: RoomInput) {
 	name="Work and drafts"
 	args={{
 		...rooms,
-		chat: {
-			...rooms.chat,
-			members: [
-				...rooms.chat.members,
-				...['Sam', 'Kim'].map((name) => ({
-					...members[2],
-					id: name,
-					name,
-					worktreeId: 'Linus',
-					lastTurn: 'completed' as const
-				}))
-			],
-			pulls: rooms.chat.pulls.slice(0, 1),
-			work: [
-				rooms.chat.work[0],
-				{
-					...members[0],
-					title: 'Embeddings in Git-Worktrees',
-					branch: 'geordi/d368041f',
-					files: 11,
-					added: 403,
-					removed: 38,
-					pull: null,
-					uncommitted: 0,
-					unpushed: 1
-				},
-				{ ...members[1], files: 2, added: 3, removed: 1, pull: '4050', uncommitted: 0, unpushed: 0 }
-			]
-		}
+		watchPullActions: (key) => pullControls(drafts, key),
+		chat: drafts
 	}}
 	play={async ({ canvas }) => {
 		const user = userEvent.setup();
@@ -3450,14 +3452,22 @@ function saveRoom(input: RoomInput) {
 		await expect(branch.getByText('Changes').closest('summary')).toHaveTextContent(
 			'11 files +403 −38'
 		);
-		const commits = branch.getByRole('button', { name: /1 unpushed commit/ });
+		const ribbon = within(branch.getByRole('group', { name: 'Next steps' }));
+		await expect(branch.getByRole('img', { name: 'Team' })).toBeVisible();
+		const commits = ribbon.getByRole('button', { name: /1 unpushed commit/ });
+		await expect(ribbon.getByRole('button', { name: 'Create PR' })).toBeVisible();
 		await expect(commits).not.toHaveTextContent(/files|\+403|−38/);
 		// Looking at another agent's work cannot redirect a message already in progress.
 		if (!toggle) {
 			const editor = canvas.getByRole('combobox', { name: 'Message' });
 			const submit = canvas.getByRole('button', { name: 'Send' });
 			await user.type(editor, 'Plan the next step');
+			await expect(
+				localChanges.queryByRole('button', { name: /uncommitted files|unpushed commits/ })
+			).toBeNull();
 			await user.click(localChanges.getByText('Changes'));
+			await expect(localChanges.getByRole('button', { name: /3 uncommitted files/ })).toBeVisible();
+			await expect(localChanges.getByRole('button', { name: /2 unpushed commits/ })).toBeVisible();
 			await user.click(localChanges.getByTitle('Modified: src/permissions.ts'));
 			await expect(recipient('Ada')).toBeVisible();
 			await expect(canvas.queryByTitle('Remove from message')).toBeNull();
@@ -3623,6 +3633,9 @@ function saveRoom(input: RoomInput) {
 		}
 		await backToChanges();
 		await user.click(canvas.getByRole('tab', { name: 'Work' }));
+		await expect(
+			combined.queryByRole('button', { name: /uncommitted file|unpushed commits/ })
+		).toBeNull();
 		await user.click(combined.getByText('Changes'));
 		await user.click(combined.getByRole('button', { name: 'Open combined diff' }));
 		await backToChanges();

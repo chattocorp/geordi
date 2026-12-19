@@ -326,7 +326,6 @@
 						{@render tools(id)}
 					</div>
 				{/if}
-				{#if tree && (tree.pull || tree.unpushed)}{@render pending(tree, trees.length > 1)}{/if}
 			{/each}
 			{#each entry.linked ?? [] as tree (tree)}
 				{@render checkout(tree)}
@@ -352,6 +351,11 @@
 						{@render counts(item.files, item.added, item.removed)}
 					{/if}
 				{/snippet}
+				{#each trees as tree (tree.id)}
+					{#if tree.pull || (tree.uncommitted && tree.unpushed)}
+						{@render pending(tree, trees.length > 1)}
+					{/if}
+				{/each}
 				<TeamChanges
 					follow={() => comparisons.follow(() => item)}
 					activePath={chosen(item) ? activePath : undefined}
@@ -377,12 +381,13 @@
 		{#each cards as entry (entry.key)}
 			{#if 'checkout' in entry}
 				<div class="rounded-card bg-bg p-1">{@render checkout(entry.checkout)}</div>
-			{:else if watchPullActions && 'number' in entry.item}
+			{:else if watchPullActions}
 				{@const { item, trees } = entry}
-				<!-- Only an open pull with one current checkout can act. -->
+				{@const pull = 'number' in item ? item : undefined}
 				<TeamPullRibbon
-					pull={entry.item}
-					tree={item.state === 'open' && trees.length === 1 ? trees[0] : undefined}
+					{pull}
+					openCommits={(tree) => openDiff(tree, undefined, 'unpushed')}
+					tree={(!pull || pull.state === 'open') && trees.length === 1 ? trees[0] : undefined}
 					watch={watchPullActions}
 					visible={visible || !!chosen(item)}
 				>

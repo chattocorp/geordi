@@ -538,7 +538,7 @@ const worktreeChanges = (id: string) =>
 	}) satisfies View<unknown>;
 export type WorktreeChanges = ReturnType<ReturnType<typeof worktreeChanges>['read']>;
 
-/** A visible PR card follows this checkout. No transcript, patches or PR body. */
+/** A visible Work card follows this checkout. No transcript, patches or PR body. */
 const pullActions = (id: string) =>
 	({
 		read: () => {
@@ -548,9 +548,13 @@ const pullActions = (id: string) =>
 			const pull = upstream?.pull;
 			if (
 				!changes?.branch ||
-				!upstream ||
-				pull?.state !== 'open' ||
-				(upstream.localBranch ?? upstream.branch) !== changes.branch ||
+				(pull && pull.state !== 'open') ||
+				(upstream && (upstream.localBranch ?? upstream.branch) !== changes.branch) ||
+				(!pull &&
+					!changes.files.length &&
+					!changes.uncommitted &&
+					!changes.unpushed &&
+					!changes.outgoing?.commits) ||
 				workspaces().worktreeOf(id) !== id
 			)
 				return null;
@@ -564,12 +568,14 @@ const pullActions = (id: string) =>
 			const current = { changes, upstream, failed: owner.lastTurn === 'failed' };
 			return {
 				id,
-				number: pull.number,
+				number: pull?.number ?? null,
 				branch: changes.branch,
-				revision: pullRevision(pull),
+				revision: pull ? pullRevision(pull) : null,
 				standing: standingOf(current),
 				actions: actionsFor(current).filter(
-					(action) => !working || !PUBLISHING.includes(action.id) || pending.includes(action.id)
+					(action) =>
+						(action.prompt || action.pullNumber) &&
+						(!working || !PUBLISHING.includes(action.id) || pending.includes(action.id))
 				),
 				pending,
 				unreachable: state.upstreamProblem
