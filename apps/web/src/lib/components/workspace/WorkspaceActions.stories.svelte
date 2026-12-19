@@ -501,7 +501,17 @@
 		}
 	}}
 >
-	<div class="flex w-56 flex-col gap-3">
+	<div class="flex w-56 flex-col gap-3 bg-bg">
+		{@render bar(
+			{
+				changes: { ...pushed, incoming: { branch: 'origin/main', commits: 2 } },
+				upstream: upstream({
+					checks: { state: 'pending', total: 3, failed: 0, url: null },
+					autoMerge: { enabled: false, canEnable: true, canDisable: false }
+				})
+			},
+			{ fill: true }
+		)}
 		{@render bar(
 			{
 				changes: { ...pushed, incoming: { branch: 'origin/main', commits: 1 } },

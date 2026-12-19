@@ -210,3 +210,27 @@ it('keeps classic workspace requests in the agent conversation', async () => {
 	expect(sent.at(-1)).toMatchObject({ workspaceId: id, prompt: 'Fix' });
 	expect(domain.summary(id).activeAction).toBe('fix-checks');
 });
+
+it('offers Create PR on a branch and rejects the old action once a PR opens', async () => {
+	const { lead, checkout, replay } = setup();
+	const { standing } = checkout(lead);
+	const upstream = standing.upstream!;
+	const pull = upstream.pull;
+	upstream.pull = null;
+	const view = views.pullActions(lead);
+	expect(view.read()).toBeNull();
+	standing.changes!.unpushed = 1;
+	const branch = view.read()!;
+	expect(branch.actions.map((a) => a.id)).toContain('create-pull');
+	expect(branch.number).toBeNull();
+	upstream.pull = pull;
+	await expect(
+		requestWorkspaceAction(lead, 'Publish', 'create-pull', branch)
+	).rejects.toMatchObject({ status: 409 });
+	upstream.pull = null;
+	await requestWorkspaceAction(lead, 'Publish', 'create-pull', branch);
+	expect(replay().teamChat(lead)!.posts.at(-1)).toMatchObject({
+		mentions: [lead],
+		reference: { worktree: lead, branch: 'rooms' }
+	});
+});

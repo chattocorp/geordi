@@ -3761,34 +3761,6 @@ describe('team chat', () => {
 	});
 });
 
-it('shares the branch totals only for an unpushed diff with the same base and a clean checkout', () => {
-	const { workspaces: w, repo } = setup();
-	w.preferences.set({ teamChat: true });
-	const root = w.create({ repoId: repo.id, teamChat: true, agent: 'claude', prompt: 'Start' });
-	const team = w.teamChat(root)!;
-	const file = { path: 'rooms.ts', status: 'modified' as const, added: 7, removed: 2 };
-	const outgoing = { commits: 2, files: [{ ...file, blobs: { old: 'a', new: 'b' } }] };
-	const changes = {
-		branch: 'rooms',
-		files: [file],
-		uncommitted: 0,
-		unpushed: 2,
-		outgoing: { ...outgoing, fromFork: true },
-		landed: false
-	};
-	const read = (next: Changes) => teamWork(team, () => ({ changes: next, upstream: null })).work[0];
-	const stats = { files: 1, added: 7, removed: 2 };
-	expect(read(changes)).toMatchObject({ ...stats, unpushed: 2 });
-	expect(read(changes).unpushedStats).toBeUndefined();
-	expect(read({ ...changes, outgoing, unpushed: null }).unpushedStats).toBeUndefined();
-	expect(read({ ...changes, outgoing }).unpushedStats).toEqual(stats);
-	expect(read({ ...changes, outgoing: { ...outgoing, fromFork: false } }).unpushedStats).toEqual(
-		stats
-	);
-	expect(read({ ...changes, uncommitted: 1 }).unpushedStats).toEqual(stats);
-	expect(read({ ...changes, files: [{ ...file, added: 8 }] }).unpushedStats).toEqual(stats);
-});
-
 it('attaches local changes to the open pull only while its branch matches', () => {
 	const { workspaces: w, repo } = setup();
 	w.preferences.set({ teamChat: true });
@@ -3827,13 +3799,12 @@ it('attaches local changes to the open pull only while its branch matches', () =
 	expect(teamWork(team, () => ({ changes, upstream: null })).work).toMatchObject([
 		{ title: 'rooms.ts', added: 7, removed: 2, pull: null }
 	]);
-	expect(read().work).toMatchObject([{ pull: '42', uncommittedStats: { added: 3, removed: 1 } }]);
+	expect(read().work).toMatchObject([{ pull: '42', uncommitted: 1 }]);
 	const onlyEdits = teamWork(team, () => ({
 		changes: { ...changes, unmerged: false },
 		upstream
 	})).work[0];
 	expect(onlyEdits).toMatchObject({ uncommitted: 1, files: 1, added: 7, removed: 2 });
-	expect(onlyEdits.uncommittedStats).toBeUndefined();
 	expect(read().pulls).toMatchObject([
 		{
 			number: '42',
@@ -3865,19 +3836,20 @@ it('attaches local changes to the open pull only while its branch matches', () =
 	expect(teamWork(team, () => ({ changes: mixed, upstream })).work).toMatchObject([
 		{
 			unpushed: 1,
-			unpushedStats: { files: 2, added: 5, removed: 4 },
 			uncommitted: 1,
-			uncommittedStats: { added: 3, removed: 1 }
+			files: 1,
+			added: 7,
+			removed: 2
 		}
 	]);
 	// A commit can fully revert the published PR and leave the branch diff empty.
 	const reverted = { ...mixed, files: [], uncommitted: 0 };
 	expect(teamWork(team, () => ({ changes: reverted, upstream })).work).toMatchObject([
-		{ pull: '42', unpushed: 1, unpushedStats: { files: 2, added: 5, removed: 4 } }
+		{ pull: '42', unpushed: 1 }
 	]);
 	expect(
 		teamWork(team, () => ({ changes: { ...mixed, unpushed: null }, upstream: null })).work
-	).toMatchObject([{ pull: null, unpushed: 1, unpushedStats: { files: 2, added: 5, removed: 4 } }]);
+	).toMatchObject([{ pull: null, unpushed: 1 }]);
 	changes.unpushed = 0;
 	const files = changes.files;
 	changes.files = [];

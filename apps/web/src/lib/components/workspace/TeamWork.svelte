@@ -16,13 +16,11 @@
 	import {
 		keyOf,
 		repeatsTotals,
-		pendingScopes,
 		sessionId,
 		type ExtraTree,
 		type TeamItem,
 		type Work,
 		type WorkGroup,
-		type Tree,
 		type Pull
 	} from './team-work.ts';
 	import type { DiffScope } from './DiffWindow.svelte';
@@ -92,8 +90,8 @@
 		() => cards.flatMap((card) => ('active' in card ? card.active : []))
 	);
 
-	function chosen(item: TeamItem, scope?: DiffScope) {
-		return selected && keyOf(selected) === keyOf(item) && scope === selectedScope;
+	function chosen(item: TeamItem) {
+		return selected && keyOf(selected) === keyOf(item) && !selectedScope;
 	}
 
 	const pullSections = $state<Record<string, TeamPullSections>>({});
@@ -203,43 +201,6 @@
 	{/if}
 {/snippet}
 
-{#snippet pending(tree: Tree, multiple: boolean)}
-	{#each pendingScopes as scope (scope)}
-		{@const edits = scope === 'uncommitted'}
-		{@const count = tree[scope]}
-		{@const stats = edits ? tree.uncommittedStats : tree.unpushedStats}
-		{#if count}
-			<button
-				type="button"
-				class="item w-full flex-wrap gap-y-0.5 py-1 pr-2 pl-5 text-left text-xs"
-				title={tree.branch}
-				class:item-active={chosen(tree, scope)}
-				aria-current={chosen(tree, scope) || undefined}
-				{@attach chosen(tree, scope) ? reveal : undefined}
-				onclick={() => openDiff(tree, undefined, scope)}
-			>
-				<span
-					class={[
-						'size-4 shrink-0',
-						edits ? 'icon-[lucide--file-pen-line]' : 'icon-[lucide--git-commit-horizontal]'
-					]}
-				></span>
-				<span>
-					<span class:sr-only={!multiple}>{tree.name} ·</span>
-					{count}
-					{scope}
-					{edits ? 'file' : 'commit'}{count === 1 ? '' : 's'}
-				</span>
-				{@render counts(
-					edits ? undefined : tree.unpushedStats?.files,
-					stats?.added,
-					stats?.removed
-				)}
-			</button>
-		{/if}
-	{/each}
-{/snippet}
-
 {#snippet cardHeading(otherRepo: string | undefined, title: Snippet)}
 	{@const id = otherRepo ?? repoId}
 	{@const name = repoNames.get(id) ?? id}
@@ -329,7 +290,6 @@
 						{@render tools(id)}
 					</div>
 				{/if}
-				{#if tree && (tree.pull || tree.unpushed)}{@render pending(tree, trees.length > 1)}{/if}
 			{/each}
 			{#each entry.linked ?? [] as tree (tree)}
 				{@render checkout(tree)}
@@ -343,23 +303,25 @@
 				ribbon={!!ribbon}
 			/>
 		{/if}
-		<WorkSection title="Changes">
-			{#snippet icon()}
-				<span class="icon-[lucide--files] size-4"></span>
-			{/snippet}
-			{#snippet summary()}
-				{#if 'number' in item}
-					{#if stats}{@render counts(stats.files, stats.additions, stats.deletions)}{/if}
-				{:else if trees.length}
-					{@render counts(item.files, item.added, item.removed)}
-				{/if}
-			{/snippet}
-			<TeamChanges
-				follow={() => comparisons.follow(() => item)}
-				activePath={chosen(item) ? activePath : undefined}
-				open={(path) => openDiff(item, path)}
-			/>
-		</WorkSection>
+		{#if 'number' in item ? stats?.files !== 0 : item.files > 0}
+			<WorkSection title="Changes">
+				{#snippet icon()}
+					<span class="icon-[lucide--files] size-4"></span>
+				{/snippet}
+				{#snippet summary()}
+					{#if 'number' in item}
+						{#if stats}{@render counts(stats.files, stats.additions, stats.deletions)}{/if}
+					{:else if trees.length}
+						{@render counts(item.files, item.added, item.removed)}
+					{/if}
+				{/snippet}
+				<TeamChanges
+					follow={() => comparisons.follow(() => item)}
+					activePath={chosen(item) ? activePath : undefined}
+					open={(path) => openDiff(item, path)}
+				/>
+			</WorkSection>
+		{/if}
 		{#each entry.worktreeIds as id (id)}
 			{@render tasks(id, entry.worktreeIds.length > 1)}
 		{/each}
@@ -378,12 +340,13 @@
 		{#each cards as entry (entry.key)}
 			{#if 'checkout' in entry}
 				<div class="rounded-card bg-bg p-1">{@render checkout(entry.checkout)}</div>
-			{:else if watchPullActions && 'number' in entry.item}
+			{:else if watchPullActions}
 				{@const { item, trees } = entry}
-				<!-- Only an open pull with one current checkout can act. -->
+				{@const pull = 'number' in item ? item : undefined}
 				<TeamPullRibbon
-					pull={entry.item}
-					tree={item.state === 'open' && trees.length === 1 ? trees[0] : undefined}
+					{pull}
+					openCommits={(tree) => openDiff(tree, undefined, 'unpushed')}
+					tree={(!pull || pull.state === 'open') && trees.length === 1 ? trees[0] : undefined}
 					watch={watchPullActions}
 					visible={visible || !!chosen(item)}
 				>

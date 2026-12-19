@@ -29,6 +29,7 @@
 		compact?: boolean;
 		/** Fill the available width, including when the actions wrap below the status. */
 		fill?: boolean;
+		onstanding?(): void;
 		onopenpull?(): void;
 		onaction(action: WorkspaceAction): void;
 	};
@@ -42,6 +43,7 @@
 		askingIn,
 		compact = false,
 		fill = false,
+		onstanding,
 		onopenpull,
 		onaction
 	}: Props = $props();
@@ -72,6 +74,8 @@
 		easing: cubicOut
 	});
 
+	const quiet = $derived(!standing || standing.tone === 'neutral' || standing.tone === 'accent');
+	const quietCard = $derived(fill && quiet);
 	const tones = {
 		ok: 'tone-ok',
 		danger: 'tone-danger',
@@ -150,7 +154,8 @@
 					!fill && (standing || askingIn ? (compact ? 'pl-2.5' : 'pl-3') : 'pl-1'),
 					// buttons reach the end of the pill; text keeps its distance
 					ordered.length > 0 ? 'pr-1' : compact ? 'pr-2.5' : 'pr-3',
-					tones[standing?.tone ?? 'neutral']
+					tones[standing?.tone ?? 'neutral'],
+					quietCard && 'dark:bg-frame dark:text-prose'
 				]}
 			>
 				{#if askingIn}
@@ -167,7 +172,15 @@
 							<span class="@max-2xl/titlebar:sr-only">{standing.label}</span>
 						{/if}
 					{/snippet}
-					{#if standing.hint && !compact}
+					{#if onstanding}
+						<button
+							type="button"
+							class="inline-flex grow items-center gap-2 rounded-control px-2 py-1 font-medium hover:bg-hover hover:text-ink"
+							onclick={onstanding}
+						>
+							{@render status()}
+						</button>
+					{:else if standing.hint && !compact}
 						<a
 							href={standing.hint.href}
 							target="_blank"
@@ -202,14 +215,16 @@
 						-->
 							{@const busy = pending.includes(action.id)}
 							{@const next = action === primary}
-							{@const quiet =
-								!standing || standing.tone === 'neutral' || standing.tone === 'accent'}
 							{@const filled = standing?.tone === 'ok' || standing?.tone === 'merged'}
 							<Button
 								size="sm"
 								variant={next && filled ? 'primary' : 'soft'}
 								tone={standing?.tone === 'merged' ? 'merged' : 'ok'}
-								class={['@max-md/titlebar:size-7 @max-md/titlebar:p-0', quiet && 'text-ink']}
+								class={[
+									'@max-md/titlebar:size-7 @max-md/titlebar:p-0',
+									quiet && 'text-ink',
+									quietCard && 'dark:bg-current/20 dark:hover:bg-current/30'
+								]}
 								label={action.label}
 								title={action.unavailable ?? action.label}
 								icon={action.icon}
@@ -219,7 +234,12 @@
 							>
 								<span class="@max-md/titlebar:sr-only">{action.label}</span>
 								{#if action.incomingCommits !== undefined}
-									<span class="font-normal tabular-nums opacity-60 @max-md/titlebar:sr-only">
+									<span
+										class={[
+											'font-normal tabular-nums opacity-60 @max-md/titlebar:sr-only',
+											quietCard && 'dark:opacity-80'
+										]}
+									>
 										{action.incomingCommits}
 									</span>
 									<span class="sr-only">

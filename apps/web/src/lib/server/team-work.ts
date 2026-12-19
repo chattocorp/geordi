@@ -10,15 +10,12 @@ export function pendingFiles(changes: Changes) {
 	return changes.unmerged === false ? changes.files : changes.uncommittedFiles;
 }
 
-function lineCounts(files: FileChange[]) {
+function totals(files: FileChange[]) {
 	return {
+		files: files.length,
 		added: files.reduce((sum, file) => sum + (file.added ?? 0), 0),
 		removed: files.reduce((sum, file) => sum + (file.removed ?? 0), 0)
 	};
-}
-
-function totals(files: FileChange[]) {
-	return { files: files.length, ...lineCounts(files) };
 }
 
 /** A second distinct candidate makes a match ambiguous, regardless of iteration order. */
@@ -131,16 +128,6 @@ export function teamWork(
 			changes.uncommitted && (pull?.state === 'open' || unpushed)
 				? pendingFiles(changes)
 				: undefined;
-		// Keep each comparison selectable. Only share the branch counts when both
-		// ends match, including before the first push on older daemons.
-		const branchStats = totals(files);
-		const unpushedStats = outgoing && totals(outgoing.files);
-		const sameDiff =
-			!changes.uncommitted &&
-			(outgoing?.fromFork ?? changes.unpushed === null) &&
-			unpushedStats?.files === branchStats.files &&
-			unpushedStats.added === branchStats.added &&
-			unpushedStats.removed === branchStats.removed;
 		work.push({
 			...repo,
 			id: tree,
@@ -153,13 +140,11 @@ export function teamWork(
 						? 'Local changes'
 						: member.title,
 			branch: changes.branch ?? 'Detached HEAD',
-			...branchStats,
+			...totals(files),
 			pull: pull?.state === 'open' ? pull.number : null,
 			// Git's safety check counts both paths of a rename. The diff shows a single file.
 			uncommitted: pending?.length || changes.uncommitted,
-			...(pending && pending !== files && { uncommittedStats: lineCounts(pending) }),
-			unpushed,
-			...(unpushedStats && !sameDiff && { unpushedStats })
+			unpushed
 		});
 	}
 	// A creation report can identify a teammate on a shared branch or fill a
