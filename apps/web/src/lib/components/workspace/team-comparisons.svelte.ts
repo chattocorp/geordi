@@ -139,7 +139,7 @@ export function teamComparisons(
 		};
 	}
 
-	return { details, follow, preferences };
+	return { details, follow, preferences, sections };
 }
 
 export type TeamComparisons = ReturnType<typeof teamComparisons>;

@@ -6,7 +6,7 @@
 	import type TeamRun from './TeamRun.svelte';
 	import WorkSection from './WorkSection.svelte';
 	import TeamPullSections from './TeamPullSections.svelte';
-	import TeamChanges from './TeamChanges.svelte';
+	import TeamWorkChanges from './TeamWorkChanges.svelte';
 	import type { TeamComparisons } from './team-comparisons.svelte.ts';
 	import RepoIcon from '../RepoIcon.svelte';
 	import WorkAgents from './WorkAgents.svelte';
@@ -288,28 +288,20 @@
 			/>
 		{/if}
 		{#if 'number' in item ? stats?.files !== 0 : item.files > 0}
-			<WorkSection
-				title="Changes"
-				resizable
-				bind:open={prefs.changes.current}
-				bind:height={prefs.height.current}
+			{@const checkoutId = 'number' in item ? item.worktreeId : item.id}
+			<TeamWorkChanges
+				{item}
+				{comparisons}
+				sections={checkoutId ? runs[checkoutId]?.live.current?.config?.sections : undefined}
+				activePath={chosen(item) ? activePath : undefined}
+				open={(path) => openDiff(item, path)}
 			>
-				{#snippet icon()}
-					<span class="icon-[lucide--files] size-4"></span>
-				{/snippet}
-				{#snippet summary()}
-					{#if 'number' in item}
-						{#if stats}{@render counts(stats.files, stats.additions, stats.deletions)}{/if}
-					{:else if trees.length}
-						{@render counts(item.files, item.added, item.removed)}
-					{/if}
-				{/snippet}
-				<TeamChanges
-					follow={() => comparisons.follow(() => item)}
-					activePath={chosen(item) ? activePath : undefined}
-					open={(path) => openDiff(item, path)}
-				/>
-			</WorkSection>
+				{#if 'number' in item}
+					{#if stats}{@render counts(stats.files, stats.additions, stats.deletions)}{/if}
+				{:else if trees.length}
+					{@render counts(item.files, item.added, item.removed)}
+				{/if}
+			</TeamWorkChanges>
 		{/if}
 		{#each entry.worktreeIds as id (id)}
 			{@render tasks(id, entry.worktreeIds.length > 1, prefs.taskHeight(id))}

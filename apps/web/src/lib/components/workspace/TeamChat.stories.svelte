@@ -615,7 +615,8 @@ function saveRoom(input: RoomInput) {
 		},
 		sections: [
 			{ path: 'server', title: 'Server' },
-			{ path: 'apps/frontend', title: 'Frontend' }
+			{ path: 'apps/frontend', title: 'Frontend', icon: 'apps/frontend/favicon.svg' },
+			{ path: 'docs', title: 'Docs', icon: 'docs/logo.svg' }
 		],
 		loadPull: (args) =>
 			args.number === '4042'
@@ -951,6 +952,9 @@ function saveRoom(input: RoomInput) {
 		await expect(card.queryByText(permissions.body)).toBeNull();
 		await expect(card.queryByText('Lint')).toBeNull();
 		await expect(card.queryByRole('region', { name: 'Changes' })).toBeNull();
+		const icons = files.closest('summary')!.querySelectorAll('img');
+		await expect(icons).toHaveLength(1);
+		await expect(icons[0].getAttribute('src')).toContain('path=apps%2Ffrontend%2Ffavicon.svg');
 		await userEvent.click(description);
 		await userEvent.click(checks);
 		await userEvent.click(files);

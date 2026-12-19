@@ -119,7 +119,7 @@
 </div>
 
 <TeamChanges
-	follow={() => review}
+	{review}
 	picker={scopes.length > 1 ? picker : undefined}
 	{activePath}
 	open={openDiff}
