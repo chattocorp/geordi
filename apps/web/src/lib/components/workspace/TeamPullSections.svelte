@@ -52,8 +52,6 @@
 		if (item.state === 'merged') return 'Merged';
 		if (item.state === 'closed') return 'Closed';
 		if (item.draft) return 'Draft';
-		if (item.checking) return 'Checking';
-		if (item.state === 'linked') return 'Linked';
 		if (!ribbon && item.conflicts) return 'Merge conflicts';
 		if (!ribbon && item.review === 'changes_requested') return 'Changes requested';
 		if (!ribbon && item.review === 'approved') return 'Approved';
@@ -73,7 +71,7 @@
 				? 'merged'
 				: item.state === 'closed'
 					? 'danger'
-					: item.state === 'linked' || item.draft
+					: item.draft
 						? 'neutral'
 						: 'ok'}
 		>
@@ -84,11 +82,9 @@
 						? 'icon-[lucide--git-merge]'
 						: item.state === 'closed'
 							? 'icon-[lucide--git-pull-request-closed]'
-							: item.state === 'linked'
-								? 'icon-[lucide--link]'
-								: item.draft
-									? 'icon-[lucide--git-pull-request-draft]'
-									: 'icon-[lucide--git-pull-request]'
+							: item.draft
+								? 'icon-[lucide--git-pull-request-draft]'
+								: 'icon-[lucide--git-pull-request]'
 				]}
 			></span>
 		</StatusIcon>

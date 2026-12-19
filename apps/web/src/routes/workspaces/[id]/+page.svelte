@@ -23,6 +23,7 @@
 		removeQueued,
 		postToTeam,
 		archiveWork,
+		archiveWorkspace,
 		editScratchpad
 	} from '../../workspaces.remote';
 	import { persisted } from '@geordi/ui/persisted';
@@ -124,6 +125,8 @@
 						pullNumber: pull.number,
 						repoId: pull.repoId
 					})}
+				archiveTree={(workspaceId) =>
+					archiveWorkspace({ workspaceId, discard: false, stopAgents: false })}
 				watchChanges={(key) => follow<WorktreeChanges>('worktreeChanges', key)}
 				id={workspace.id}
 				title={workspace.title}

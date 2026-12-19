@@ -1,11 +1,15 @@
 <script lang="ts">
-	import { ARCHIVE, MERGED } from '@geordi/ui/actions';
+	import { ARCHIVE, type WorkspaceStanding } from '@geordi/ui/actions';
 	import WorkspaceActions from '@geordi/ui/WorkspaceActions.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import { problemOf } from '#lib/problem.ts';
 
-	/** A merged pull request's card: what is left to do is put it away (FDR-029). */
-	let { archive }: { archive: () => Promise<unknown> } = $props();
+	/** A card with nothing left to do but put it away (FDR-029): a finished pull request, or
+	 * a worktree nobody works in. */
+	let {
+		standing = null,
+		archive
+	}: { standing?: WorkspaceStanding | null; archive: () => Promise<unknown> } = $props();
 
 	let busy = $state(false);
 	let problem = $state<string>();
@@ -26,7 +30,7 @@
 
 <WorkspaceActions
 	fill
-	standing={MERGED}
+	{standing}
 	actions={[ARCHIVE]}
 	pending={busy ? ['archive'] : []}
 	disabled={busy}

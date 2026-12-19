@@ -5,13 +5,14 @@ import { createRepos } from './repos.ts';
 import { createWorkspaces } from './workspaces.ts';
 import { views } from './views.ts';
 import type { WorktreeStanding } from './standings.ts';
-import { requestWorkspaceAction } from './workspace-actions.ts';
-import { tryUpdateWorkspace } from './app.ts';
+import { archiveTeamWork, requestWorkspaceAction } from './workspace-actions.ts';
+import { archiveWorkspace, tryUpdateWorkspace } from './app.ts';
 
 vi.mock('./app.ts', () => ({
 	workspaces: () => domain,
 	standings: () => ({ get: state, state }),
-	tryUpdateWorkspace: vi.fn()
+	tryUpdateWorkspace: vi.fn(),
+	archiveWorkspace: vi.fn()
 }));
 
 let domain: ReturnType<typeof createWorkspaces>;
@@ -233,4 +234,35 @@ it('offers Create PR on a branch and rejects the old action once a PR opens', as
 		mentions: [lead],
 		reference: { worktree: lead, branch: 'rooms' }
 	});
+});
+
+it('puts a finished PR away, and with a merge the worktree of its own', async () => {
+	const { lead, dev, checkout } = setup();
+	const tree = domain.agents.postMessage(lead, 'Rooms', [dev], { worktree: 'own' }).worktreeId!;
+	const { standing } = checkout(tree);
+	const pull = standing.upstream!.pull!;
+	const archived = () => domain.teamChat(lead)!.archivedPulls ?? [];
+	await expect(archiveTeamWork(lead, '42')).rejects.toMatchObject({ status: 409 });
+	await expect(archiveTeamWork(lead, '7')).rejects.toMatchObject({ status: 409 });
+	expect(archived()).toEqual([]);
+
+	// Closed: the work given up may still be in the worktree.
+	pull.state = 'closed';
+	await archiveTeamWork(lead, '42');
+	expect(archiveWorkspace).not.toHaveBeenCalled();
+	expect(archived()).toEqual(['42']);
+
+	pull.number = '43';
+	pull.state = 'merged';
+	await archiveTeamWork(lead, '43');
+	expect(archiveWorkspace).toHaveBeenCalledWith(tree, false);
+	expect(archived()).toEqual(['42', '43']);
+});
+
+it('keeps the checkout of the team when its merged PR is put away', async () => {
+	const { lead, checkout } = setup();
+	checkout(lead).standing.upstream!.pull!.state = 'merged';
+	await archiveTeamWork(lead, '42');
+	expect(archiveWorkspace).not.toHaveBeenCalled();
+	expect(domain.teamChat(lead)!.archivedPulls).toEqual(['42']);
 });

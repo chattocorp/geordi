@@ -1670,7 +1670,11 @@ describe('archiving', () => {
 
 		const chat = createWorkspaces(store, repos, dispatch).teamChat(root)!;
 		expect(chat.archivedPulls).toEqual(['7', 'other#7']);
-		const pull = (number: string, state: 'open' | 'merged') => ({ number, state, title: number });
+		const pull = (number: string, state: 'open' | 'merged' | 'closed') => ({
+			number,
+			state,
+			title: number
+		});
 		const standing = (id: string) =>
 			id === root
 				? ({
@@ -1684,6 +1688,12 @@ describe('archiving', () => {
 			['7', true]
 		]);
 		expect(groupWork(work).cards.map((card) => card.key)).toEqual(['#8']);
+		// A closed pull request can be put away too. Reopened, it is back.
+		const given = (state: 'open' | 'closed') =>
+			teamWork(chat, () => ({ changes: null, upstream: { pull: pull('7', state) } }) as never)
+				.pulls[0].archived;
+		expect(given('closed')).toBe(true);
+		expect(given('open')).toBeUndefined();
 	});
 
 	it('gives a held workspace nothing to do, and starts no agent in its worktree, until released', () => {
@@ -4093,7 +4103,7 @@ it('keeps linked pull requests from other checkouts alongside live team work', (
 	]);
 });
 
-it('keeps earlier PRs in place while the forge is asked about a new branch, and says so of others', () => {
+it('keeps earlier PRs while the forge is asked about a new branch, and makes no card from a report alone', () => {
 	const { workspaces: w, createTeam } = setup();
 	w.preferences.set({ teamChat: true });
 	const [root, reviewer] = createTeam('Start');
@@ -4125,23 +4135,15 @@ it('keeps earlier PRs in place while the forge is asked about a new branch, and 
 	const read = (other: Standing | null) =>
 		teamWork(w.teamChat(root)!, (id) => (id === tree ? other : { changes: null, upstream })).pulls;
 	// On a new branch, before the forge has answered about it.
-	expect(read({ changes: null, upstream: null, earlier: [merged] })).toMatchObject([
-		{ number: '41', title: 'Rooms', state: 'merged' },
-		{ number: '42', title: 'Pull request', state: 'linked', checking: true }
-	]);
-	expect(read({ changes: null, upstream: { ...upstream, others: [merged] } })).toMatchObject([
-		{ number: '41', title: 'Rooms', state: 'merged' },
-		{ number: '42', title: 'Shared in chat', state: 'linked' }
-	]);
-	expect(
-		read({ changes: null, upstream: { ...upstream, others: [merged] } })[1]
-	).not.toHaveProperty('checking');
-	// After a restart, cards keep the place they have once the forge answers.
+	// #42 was reported, but is on no branch a team worktree is or was on.
+	const known = [{ number: '41', title: 'Rooms', state: 'merged' }];
+	expect(read({ changes: null, upstream: null, earlier: [merged] })).toMatchObject(known);
+	expect(read({ changes: null, upstream: { ...upstream, others: [merged] } })).toMatchObject(known);
+	expect(read({ changes: null, upstream: { ...upstream, others: [merged] } })).toHaveLength(1);
+	// After a restart nothing is known until the forge answers. The cards then take
+	// the order in which the team shared them.
 	const open = { ...merged, number: '42', title: 'Topics', state: 'open' as const };
-	expect(read(null).map((p) => [p.number, p.title])).toEqual([
-		['41', 'Pull request'],
-		['42', 'Pull request']
-	]);
+	expect(read(null)).toEqual([]);
 	const answered = read({ changes: null, upstream: { ...upstream, pull: open, others: [merged] } });
 	expect(answered.map((p) => [p.number, p.title])).toEqual([
 		['41', 'Rooms'],
@@ -4263,13 +4265,8 @@ it('uses creation reports for teammates sharing a branch or when branch ownershi
 	w.agents.postMessage(root, 'Reviewed ' + other, []);
 	w.agents.postMessage(session, 'Opened a follow-up', [], { createdPulls: [url + '/pull/45'] });
 	const replay = createWorkspaces(store, repos, dispatch);
-	expect(read(replay).map((p) => [p.number, p.recipientId])).toEqual([
-		['42', root],
-		['44', author],
-		['45', author]
-	]);
-	replay.agents.postMessage(root, 'Opened ' + other, [], { createdPulls: [other] });
-	expect(read(replay)[1].recipientId).toBeUndefined();
+	// Two reports no longer name one creator. What was only reported has no card.
+	expect(read(replay).map((p) => [p.number, p.recipientId])).toEqual([['42', root]]);
 });
 
 it('seats repository roles before the first turn and starts only the selected lead', () => {

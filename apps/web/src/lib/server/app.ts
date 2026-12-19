@@ -474,8 +474,7 @@ async function checkTeamWorktree(id: string) {
 		.forTeamArchive(id)
 		.catch((cause) => error(503, reason(cause)));
 	const [open] = openTeamPulls(known.upstream);
-	if (open)
-		error(409, `Close or merge pull request #${open.number} before archiving this team chat.`);
+	if (open) error(409, `Close or merge pull request #${open.number} before archiving.`);
 	return known;
 }
 

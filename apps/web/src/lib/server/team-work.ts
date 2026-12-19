@@ -24,8 +24,9 @@ function nominate(owners: Map<string, string | null>, number: string, id: string
 	owners.set(number, previous === undefined || previous === id ? id : null);
 }
 
-/** Show known branch PRs first. A link posted by an agent can outlive
- * the checkout. It is a reference, never a claim about upstream state. */
+/** Work is the team's worktrees and the pull requests of the branches they are or were
+ * on (FDR-029). A link posted by an agent never makes a card: it can only say who opened
+ * a pull request Git already knows, and where it lives. */
 export function teamWork(
 	{ replyCandidates, ...chat }: Team,
 	standing: (id: string) => Standing | undefined | null
@@ -39,7 +40,7 @@ export function teamWork(
 			repoId?: string;
 			linkedUrl?: string;
 			title: string;
-			state: 'linked' | 'open' | 'closed' | 'merged';
+			state: 'open' | 'closed' | 'merged';
 			recipientId?: string;
 			worktreeId?: string;
 			stats?: PullRequest['stats'];
@@ -48,8 +49,6 @@ export function teamWork(
 			checks?: NonNullable<PullRequest['checks']>['state'];
 			review?: PullRequest['review'];
 			conflicts?: boolean;
-			/** Only linked so far: a team worktree's pull requests are still being asked for. */
-			checking?: true;
 			/** Its Work card was put away. Still known, for links in messages. */
 			archived?: true;
 		}
@@ -62,8 +61,6 @@ export function teamWork(
 		[];
 	const sessions = chat.members.flatMap((m) => m.sessions ?? [m]);
 	const owners = new Map<string, string>();
-	/** Repositories with a team worktree the forge has not answered about yet. */
-	const asking = new Set<string | undefined>();
 	for (const member of sessions) {
 		const tree = member.worktreeId;
 		if ((member.sessionId ?? member.id) !== tree) continue;
@@ -75,8 +72,6 @@ export function teamWork(
 		const changes = current?.changes;
 		// The pull requests of earlier branches stay known while the forge is asked about a new one.
 		const others = remote ? remote.others : current?.earlier;
-		// Until the forge answers, a PR the chat names may still be one of these.
-		if (!member.archived && (!current || current.earlier)) asking.add(member.repoId);
 		// Git and the forge answer separately. A local branch can track a differently named remote one.
 		const branch = changes ? changes.branch : member.branch;
 		const onBranch = branch === undefined || (remote?.localBranch ?? remote?.branch) === branch;
@@ -158,34 +153,24 @@ export function teamWork(
 	// A creation report can identify a teammate on a shared branch or fill a
 	// gap, e.g. for a manually created worktree.
 	const creators = new Map<string, string | null>();
-	/** Where the team first shared each PR: its card's place, whether the forge has answered yet or not. */
+	/** Where the team first shared each PR: its card's place among those without a checkout. */
 	const shared = new Map<string, number>();
-	/** Only what the team opened or pointed a post at becomes work. A link in a
-	 * message is often background (an earlier fix, the base): it only fills in
-	 * the address of work already known. */
-	function remember(number: string, repoId?: string, url?: string, onlyKnown = false) {
+	/** A report or a comparison gives a known PR its place. A link in prose is often
+	 * background (an earlier fix, the base) and only fills in its address. */
+	function remember(number: string, repoId?: string, url?: string, mention = false) {
 		const key = teamPullKey(number, repoId);
-		if (!onlyKnown && !shared.has(key)) shared.set(key, shared.size);
-		if (!pulls.has(key)) {
-			if (onlyKnown) return;
-			const checking = asking.has(repoId);
-			pulls.set(key, {
-				...(repoId && { repoId }),
-				number,
-				title: checking ? 'Pull request' : 'Shared in chat',
-				state: 'linked',
-				...(checking && { checking })
-			});
-		}
-		// The message may be the only source of the address, even for a known PR.
-		if (url && !pullDetails[key]?.url) pulls.get(key)!.linkedUrl = url;
+		if (!mention && !shared.has(key)) shared.set(key, shared.size);
+		const pull = pulls.get(key);
+		if (!pull) return;
+		// The message may be the only source of the address.
+		if (url && !pullDetails[key]?.url) pull.linkedUrl = url;
 		return key;
 	}
-	function linkPull(link: string, onlyKnown = false) {
+	function linkPull(link: string, mention = false) {
 		for (const [url, repoId] of urls) {
 			if (!link.startsWith(url + '/')) continue;
 			const path = /^(?:pull|pulls|-\/merge_requests)\/(\d+)\b/.exec(link.slice(url.length + 1));
-			if (path) return remember(path[1], repoId, url + '/' + path[0], onlyKnown);
+			if (path) return remember(path[1], repoId, url + '/' + path[0], mention);
 		}
 	}
 	for (const post of chat.posts) {
@@ -219,7 +204,7 @@ export function teamWork(
 			);
 		const recipient = teammate ? teammate.id : tree && owners.get(tree);
 		if (recipient) pull.recipientId = recipient;
-		if (pull.state === 'merged' && chat.archivedPulls?.includes(key)) pull.archived = true;
+		if (pull.state !== 'open' && chat.archivedPulls?.includes(key)) pull.archived = true;
 	}
 	return {
 		...chat,

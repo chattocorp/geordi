@@ -20,6 +20,7 @@
 		sessionId,
 		type ExtraTree,
 		type TeamItem,
+		type Tree,
 		type Work,
 		type WorkGroup,
 		type Pull
@@ -29,6 +30,7 @@
 	import DiffStat from '@geordi/ui/DiffStat.svelte';
 	import StatusIcon from '@geordi/ui/StatusIcon.svelte';
 	import TeamArchiveRibbon from './TeamArchiveRibbon.svelte';
+	import { CLOSED, MERGED } from '@geordi/ui/actions';
 
 	let {
 		leadId,
@@ -44,6 +46,7 @@
 		activePath,
 		watchPullActions,
 		archivePull,
+		archiveTree,
 		visible,
 		selected,
 		scope: selectedScope,
@@ -61,15 +64,17 @@
 		repositoryLink: Snippet<[Pull]>;
 		activePath?: string;
 		watchPullActions?: typeof watchActions;
-		/** Puts a merged pull request's card away, with a worktree of its own. */
+		/** Puts a finished pull request's card away; after a merge, with a worktree of its own. */
 		archivePull?: (pull: Pull) => Promise<unknown>;
+		/** Archives a teammate's worktree with its sessions, if nothing is lost by it. */
+		archiveTree?: (id: string) => Promise<unknown>;
 		visible: boolean;
 		selected?: TeamItem;
 		scope?: DiffScope;
 		work: Work;
 	} = $props();
 	const cards = $derived(work.cards);
-	const order = $derived(JSON.stringify(cards.map((card) => card.key)));
+	const order = $derived(JSON.stringify(cards.map((card) => card.card)));
 
 	// Moving a keyed card keeps its components, but the browser can
 	// reset the scroll position of a nested list when it moves in the DOM.
@@ -89,6 +94,13 @@
 		() => [leadId, current],
 		() => cards.flatMap((card) => ('active' in card ? card.active : []))
 	);
+
+	// A teammate's worktree with nothing to review and nobody at work. The lead's
+	// stays: archiving it would end the team.
+	function idle(entry: WorkGroup): entry is WorkGroup & { item: Tree } {
+		const { item } = entry;
+		return 'id' in item && item.id !== leadId && !entry.trees.length && !entry.active.length;
+	}
 
 	function chosen(item: TeamItem) {
 		return selected && keyOf(selected) === keyOf(item) && !selectedScope;
@@ -225,7 +237,7 @@
 
 {#snippet card(entry: WorkGroup, ribbon?: Snippet)}
 	{@const { item, trees, agents, active } = entry}
-	{@const prefs = comparisons.preferences(() => entry.key)}
+	{@const prefs = comparisons.preferences(() => entry.card)}
 	{@const stats = 'number' in item ? item.stats : undefined}
 	{@const revealDetails = () => {
 		if (active.some((m) => sessionId(m) === thoughts.latest)) thoughts.latest = undefined;
@@ -290,6 +302,7 @@
 			{@const checkoutId = 'number' in item ? item.worktreeId : item.id}
 			<TeamWorkChanges
 				{item}
+				card={entry.card}
 				{comparisons}
 				sections={checkoutId ? runs[checkoutId]?.live.current?.config?.sections : undefined}
 				activePath={chosen(item) ? activePath : undefined}
@@ -331,12 +344,21 @@
 {#if cards.length}
 	<div class="scroller space-y-2" onscrollcapture={remember} {@attach restore}>
 		<!-- Moving a card or losing its checkout must not remount its open sections. -->
-		{#each cards as entry (entry.key)}
+		{#each cards as entry (entry.card)}
 			{#if 'checkout' in entry}
 				<div class="rounded-card bg-bg p-1">{@render checkout(entry.checkout)}</div>
-			{:else if archivePull && 'number' in entry.item && entry.item.state === 'merged'}
+			{:else if archivePull && 'number' in entry.item && entry.item.state !== 'open'}
 				{@const pull = entry.item}
-				{#snippet ribbon()}<TeamArchiveRibbon archive={() => archivePull(pull)} />{/snippet}
+				{#snippet ribbon()}
+					<TeamArchiveRibbon
+						standing={pull.state === 'merged' ? MERGED : CLOSED}
+						archive={() => archivePull(pull)}
+					/>
+				{/snippet}
+				{@render card(entry, ribbon)}
+			{:else if archiveTree && idle(entry)}
+				{@const tree = entry.item.id}
+				{#snippet ribbon()}<TeamArchiveRibbon archive={() => archiveTree(tree)} />{/snippet}
 				{@render card(entry, ribbon)}
 			{:else if watchPullActions}
 				{@const { item, trees } = entry}

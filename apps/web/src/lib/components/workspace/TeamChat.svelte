@@ -90,6 +90,7 @@
 		watchChanges,
 		watchPullActions,
 		archivePull,
+		archiveTree,
 		files,
 		paths,
 		send,
@@ -118,6 +119,7 @@
 		loadContext?: ComponentProps<typeof ReviewDiff>['loadContext'];
 		watchPullActions?: ComponentProps<typeof TeamWork>['watchPullActions'];
 		archivePull?: ComponentProps<typeof TeamWork>['archivePull'];
+		archiveTree?: ComponentProps<typeof TeamWork>['archiveTree'];
 		watchChanges: WatchChanges;
 		threadActions?: ComponentProps<typeof TeamThread>['actions'];
 		watchThread?: WatchThread;
@@ -388,7 +390,7 @@
 	// A checkout can move to a new card while its task runner stays mounted.
 	function taskSection(tree: string) {
 		const key = () =>
-			work.cards.find((card) => 'worktreeIds' in card && card.worktreeIds.includes(tree))?.key ??
+			work.cards.find((card) => 'worktreeIds' in card && card.worktreeIds.includes(tree))?.card ??
 			tree;
 		return comparisons.preferences(key).tasks(tree);
 	}
@@ -678,6 +680,7 @@
 				activePath={diffVisible ? diff?.path : undefined}
 				{watchPullActions}
 				{archivePull}
+				{archiveTree}
 				visible={workVisible && (wide.current || showWork)}
 				{work}
 				selected={diffVisible ? item : undefined}

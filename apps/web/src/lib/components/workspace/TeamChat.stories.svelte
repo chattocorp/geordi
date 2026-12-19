@@ -960,7 +960,9 @@ function saveRoom(input: RoomInput) {
 		localStorage.setItem(
 			'geordi:work:Ada',
 			JSON.stringify({
-				'#4042': { changes: true, height: 384, description: true },
+				// The card's own sections follow its checkout. Those of the pull request follow it.
+				permissions: { changes: true, height: 384 },
+				'#4042': { description: true },
 				'#4050': { checks: true }
 			})
 		);
@@ -976,13 +978,12 @@ function saveRoom(input: RoomInput) {
 		await fireEvent.keyDown(grip, { key: 'ArrowUp' });
 		await userEvent.click(card.getByText('Changes'));
 		const saved = () => JSON.parse(localStorage.getItem('geordi:work:Ada')!);
-		await waitFor(() =>
-			expect(saved()['#4042']).toMatchObject({ changes: false, height: 352, description: true })
-		);
+		await waitFor(() => expect(saved().permissions).toMatchObject({ changes: false, height: 352 }));
+		await expect(saved()['#4042']).toEqual({ description: true });
 		await expect(saved()['#4050']).toEqual({ checks: true });
 		await userEvent.click(card.getByText('Changes'));
 		await fireEvent.dblClick(await card.findByRole('separator', { name: 'Resize Changes' }));
-		await waitFor(() => expect(saved()['#4042'].height).toBeUndefined());
+		await waitFor(() => expect(saved().permissions.height).toBeUndefined());
 	}}
 />
 
@@ -1157,9 +1158,13 @@ function saveRoom(input: RoomInput) {
 		refreshing = false;
 		await stillOpen();
 		await expect(within(card).getByTitle('Added: tests/invites.test.ts')).toBeInTheDocument();
-		// A checkout and the action ribbon may disappear as the PR is merged.
+		// Git may stop answering for a checkout while its PR is merged: the PR still names it.
 		const attached = liveChat;
-		liveChat = { ...attached, work: attached.work.filter((tree) => tree.pull !== '4050') };
+		liveChat = {
+			...attached,
+			work: attached.work.filter((tree) => tree.pull !== '4050'),
+			pulls: attached.pulls.map((p) => (p.number === '4050' ? { ...p, worktreeId: 'Linus' } : p))
+		};
 		await stillOpen();
 		liveChat = attached;
 		await stillOpen();
@@ -2198,9 +2203,12 @@ function saveRoom(input: RoomInput) {
 		await expect(work.queryByRole('group', { name: 'Check the room picker' })).toBeNull();
 		research.work = [{ ...local, pull: null }];
 		await tick();
+		// The checkout keeps its card. The merged PR gets one of its own, without the checkout.
+		await expect(picker()).toBe(merged);
 		await expect(picker()).toHaveAttribute('data-live');
-		await expect(merged).not.toHaveAttribute('data-live');
-		await expect(within(merged).queryByText('rooms')).toBeNull();
+		const done = work.getByRole('group', { name: 'Optional private room names' });
+		await expect(done).not.toHaveAttribute('data-live');
+		await expect(within(done).queryByText('rooms')).toBeNull();
 		research.work = [];
 		research.pulls = [];
 		await tick();
@@ -2296,26 +2304,38 @@ function saveRoom(input: RoomInput) {
 />
 
 <Story
-	name="Pull request still being looked up"
+	name="Cards to put away"
 	args={{
 		...rooms,
 		chat: {
 			...rooms.chat,
-			work: [],
-			pulls: [
-				{ number: '4081', state: 'linked', title: 'Pull request', checking: true },
-				{ number: '4085', state: 'linked', title: 'Shared in chat' }
+			// A lead, a teammate's worktree with nothing left in it, and a PR given up.
+			members: [
+				{ ...members[0], status: 'idle', lastTurn: 'completed', activity: undefined },
+				{ ...members[2], lastTurn: 'completed', branch: 'feat/room-permissions' }
 			],
+			work: [],
+			pulls: [{ number: '4081', state: 'closed', title: 'Room archive' }],
 			pullDetails: {}
-		}
+		},
+		archivePull: fn(() => Promise.resolve()),
+		archiveTree: fn(() => Promise.resolve())
 	}}
-	play={async ({ canvas, userEvent }) => {
+	play={async ({ args, canvas, userEvent }) => {
 		const toggle = canvas.queryByRole('button', { name: 'Work' });
 		if (toggle) await userEvent.click(toggle);
-		const checking = canvas.getByRole('group', { name: 'Pull request' });
-		await expect(within(checking).getByText('Checking')).toBeVisible();
-		const linked = canvas.getByRole('group', { name: 'Shared in chat' });
-		await expect(within(linked).getByText('Linked')).toBeVisible();
+		// The lead's own checkout stays: archiving it would end the team.
+		const lead = within(canvas.getByRole('group', { name: 'Rooms' }));
+		await expect(lead.queryByRole('button', { name: 'Archive' })).toBeNull();
+		const idle = within(canvas.getByRole('group', { name: 'Room permissions' }));
+		await userEvent.click(idle.getByRole('button', { name: 'Archive' }));
+		await expect(args.archiveTree).toHaveBeenCalledWith('Grace');
+		const closed = within(canvas.getByRole('group', { name: 'Room archive' }));
+		await expect(closed.getAllByText('Closed')[0]).toBeVisible();
+		await userEvent.click(closed.getByRole('button', { name: 'Archive' }));
+		await expect(args.archivePull).toHaveBeenCalledWith(
+			expect.objectContaining({ number: '4081' })
+		);
 	}}
 />
 
@@ -3482,7 +3502,8 @@ function saveRoom(input: RoomInput) {
 		if (toggle) await user.click(toggle);
 		await expect(canvas.getByText('.context/wt-rules')).toBeVisible();
 		const work = canvas.getByRole('tabpanel', { name: 'Work' });
-		await expect(work.querySelectorAll('img[src*="/repos/chatto/icon"]')).toHaveLength(2);
+		// Two pull requests, and the two teammates' worktrees nobody works in.
+		await expect(work.querySelectorAll('img[src*="/repos/chatto/icon"]')).toHaveLength(4);
 		await expect(work.querySelectorAll('img[src*="/repos/chatto-docs/icon"]')).toHaveLength(1);
 		const card = within(canvas.getByRole('group', { name: 'Scoped role assignments' }));
 		await expect(card.getByText('.context/wt-roles')).toBeVisible();

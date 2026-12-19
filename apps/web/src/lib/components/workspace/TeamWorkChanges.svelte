@@ -4,13 +4,14 @@
 	import { bySection } from '@geordi/ui/sections';
 	import PictureIcon from '@geordi/ui/PictureIcon.svelte';
 	import { sectionPicture } from './comparison.ts';
-	import { keyOf, type TeamItem } from './team-work.ts';
+	import type { TeamItem } from './team-work.ts';
 	import type { TeamComparisons } from './team-comparisons.svelte.ts';
 	import TeamChanges from './TeamChanges.svelte';
 	import WorkSection from './WorkSection.svelte';
 
 	let {
 		item,
+		card,
 		comparisons,
 		sections,
 		activePath,
@@ -18,6 +19,8 @@
 		children
 	}: {
 		item: TeamItem;
+		/** The card's own key: what is unfolded stays so when its checkout gets a pull request. */
+		card: string;
 		comparisons: TeamComparisons;
 		sections?: RepoSection[];
 		activePath?: string;
@@ -25,7 +28,7 @@
 		children: Snippet;
 	} = $props();
 
-	const prefs = untrack(() => comparisons.preferences(() => keyOf(item)));
+	const prefs = untrack(() => comparisons.preferences(() => card));
 	// Keep collapsed cards lazy unless the header needs the changed paths.
 	const configured = $derived(sections ?? (item.repoId ? undefined : comparisons.sections()));
 	const icons = $derived(configured?.some((section) => section.icon));
