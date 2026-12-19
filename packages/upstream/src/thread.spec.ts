@@ -101,6 +101,14 @@ describe('repositoryThread', () => {
 		});
 	});
 
+	it('reads the checks of a merged pull request too', async () => {
+		const { repositoryThread } = await withForge({ ...pull, state: 'merged' });
+		const thread = await repositoryThread('git@github.com:acme/widgets.git', 'pull', '7');
+		expect(thread.pull?.checks).toEqual([
+			{ name: 'test', state: 'failure', url: 'https://ci.test/1' }
+		]);
+	});
+
 	it('uses the PR head for untracked files and never mixes patch and file versions', async () => {
 		const blob = 'f'.repeat(40);
 		const head = 'a'.repeat(40);
