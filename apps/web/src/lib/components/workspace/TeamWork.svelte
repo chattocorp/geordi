@@ -70,7 +70,7 @@
 	const cards = $derived(work.cards);
 	const order = $derived(JSON.stringify(cards.map((card) => card.key)));
 
-	// Moving a keyed card on merge keeps its components, but the browser can
+	// Moving a keyed card keeps its components, but the browser can
 	// reset the scroll position of a nested list when it moves in the DOM.
 	const positions = new WeakMap<Element, number>();
 	function remember(event: Event) {
