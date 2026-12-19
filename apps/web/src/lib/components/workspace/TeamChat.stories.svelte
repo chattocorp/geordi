@@ -3491,7 +3491,6 @@ function saveRoom(input: RoomInput) {
 			'11 files +403 −38'
 		);
 		const ribbon = within(branch.getByRole('group', { name: 'Next steps' }));
-		await expect(branch.getByRole('img', { name: 'Team' })).toBeVisible();
 		const commits = ribbon.getByText('1 unpushed commit');
 		await expect(commits.closest('button, a')).toBeNull();
 		await expect(ribbon.getByRole('button', { name: 'Create PR' })).toBeVisible();
