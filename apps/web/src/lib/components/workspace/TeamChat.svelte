@@ -768,15 +768,10 @@
 	{/if}
 	<div class="mx-2 mb-2 flex min-h-0 flex-1" bind:clientWidth={width}>
 		{#snippet mainPane()}
-			<div
-				class={[
-					'relative isolate min-h-0 min-w-0 flex-1 lg:mr-1',
-					showWork ? 'hidden lg:flex' : 'flex'
-				]}
-			>
+			<div class="relative isolate flex min-h-0 min-w-0 flex-1">
 				<section
 					aria-label="Team chat"
-					class="flex min-h-0 min-w-0 flex-1 flex-col sheet"
+					class="flex min-h-0 min-w-0 flex-1 flex-col"
 					inert={!!inspected}
 				>
 					<Panes
@@ -869,23 +864,21 @@
 		<Split
 			dir="row"
 			a={mainPane}
-			bare
 			min={wide.current ? [320, 260] : [0, 0]}
 			minRatio={0.5}
-			fold={wide.current ? null : showWork ? 'a' : 'b'}
+			only={wide.current ? null : showWork ? 'b' : 'a'}
 			bind:ratio={() => share, (team) => (splits.current = { ...splits.current, team })}
 		>
 			{#snippet b()}
-				<div
-					class={['min-h-0 min-w-0 flex-1 flex-col lg:ml-1', showWork ? 'flex' : 'hidden lg:flex']}
-				>
+				<div class="flex min-h-0 min-w-0 flex-1 flex-col">
 					<section
 						inert={pending}
 						aria-label={showingChanges ? 'Review' : sideTitle}
-						class="flex min-h-0 flex-1 flex-col sheet-quiet"
+						class="flex min-h-0 flex-1 flex-col"
 					>
 						<Panes
 							layout={sideLayout}
+							quiet
 							onchange={(next) => changeLayout('side', next)}
 							splits="rows"
 							{closable}

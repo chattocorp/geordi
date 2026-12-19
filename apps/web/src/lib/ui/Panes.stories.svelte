@@ -108,7 +108,7 @@
 		await expect(conversation).toHaveAttribute('aria-selected', 'true');
 	}}
 >
-	<div class="flex h-80 sheet overflow-hidden">
+	<div class="flex h-80 bg-frame p-2">
 		<Panes
 			layout={single}
 			onchange={(next) => (single = next)}
@@ -157,8 +157,9 @@
 		await expect(notes.left).toBe(work.left);
 	}}
 >
-	<div class="flex h-96 w-80 sheet-quiet overflow-hidden">
+	<div class="flex h-96 w-80 bg-frame p-2">
 		<Panes
+			quiet
 			layout={docked}
 			onchange={(next) => (docked = next)}
 			splits="rows"
@@ -171,7 +172,7 @@
 </Story>
 
 <Story name="Split" asChild>
-	<div class="flex h-80 overflow-hidden card">
+	<div class="flex h-80 bg-frame p-2">
 		<Panes
 			layout={halves}
 			onchange={(next) => (halves = next)}
@@ -200,8 +201,9 @@
 		await expect(current.scrollWidth).toBeLessThanOrEqual(current.clientWidth);
 	}}
 >
-	<div class="flex h-48 w-64 sheet-quiet overflow-hidden">
+	<div class="flex h-48 w-64 bg-frame p-2">
 		<Panes
+			quiet
 			layout={narrow}
 			onchange={(next) => (narrow = next)}
 			{tab}
@@ -223,7 +225,7 @@
 		await expect(bar.getBoundingClientRect().right).toBeLessThanOrEqual(plus.left);
 	}}
 >
-	<div class="flex h-48 w-96 sheet overflow-hidden">
+	<div class="flex h-48 w-96 bg-frame p-2">
 		<Panes
 			layout={crowded}
 			onchange={(next) => (crowded = next)}
@@ -251,8 +253,9 @@
 		);
 	}}
 >
-	<div class={['flex sheet-quiet overflow-hidden', !folded && 'h-48']}>
+	<div class={['flex bg-frame p-2', !folded && 'h-48']}>
 		<Panes
+			quiet
 			layout={side}
 			onchange={(next) => (side = next)}
 			{tab}
@@ -290,8 +293,9 @@
 		);
 	}}
 >
-	<div class="flex h-48 sheet-quiet overflow-hidden">
+	<div class="flex h-48 bg-frame p-2">
 		<Panes
+			quiet
 			layout={notes}
 			onchange={(next) => (notes = next)}
 			closable={(id) => id === 'Scratchpad'}
@@ -329,8 +333,8 @@
 		await expect(canvas.getByRole('button', { name: 'Wrap lines', pressed: true })).toBeVisible();
 	}}
 >
-	<div class="flex h-48 sheet-quiet overflow-hidden">
-		<Panes layout={files} onchange={(next) => (files = next)} {tab} {window} splits={false}>
+	<div class="flex h-48 bg-frame p-2">
+		<Panes quiet layout={files} onchange={(next) => (files = next)} {tab} {window} splits={false}>
 			{#snippet tools({ active }: Group)}
 				{#if active?.endsWith('.md')}
 					<Button
@@ -373,8 +377,9 @@
 		);
 	}}
 >
-	<div class="flex h-48 sheet-quiet overflow-hidden">
+	<div class="flex h-48 bg-frame p-2">
 		<Panes
+			quiet
 			layout={dock}
 			onchange={(next) => (dock = next)}
 			{tab}
@@ -407,8 +412,9 @@
 		await expect(ask).toHaveBeenCalledWith(expect.stringContaining('.geordi.yml'));
 	}}
 >
-	<div class="flex h-48 w-120 sheet-quiet overflow-hidden">
+	<div class="flex h-48 w-120 bg-frame p-2">
 		<Panes
+			quiet
 			layout={nothing}
 			onchange={(next) => (nothing = next)}
 			{tab}

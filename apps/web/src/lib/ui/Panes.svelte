@@ -57,6 +57,8 @@
 		tools?: Snippet<[Group]>;
 		/** A footer shared by the tabs of one group. */
 		footer?: Snippet<[Group]>;
+		/** Each group is a sheet of its own: one beside what is read (`sheet-quiet`), if quiet. */
+		quiet?: boolean;
 	};
 	let {
 		layout,
@@ -76,7 +78,8 @@
 		actions,
 		fold,
 		tools,
-		footer
+		footer,
+		quiet = false
 	}: Props = $props();
 
 	const uid = $props.id();
@@ -147,7 +150,7 @@
 			{#snippet b()}{@render node(n.b)}{/snippet}
 		</Split>
 	{:else}
-		<section class="flex min-h-0 min-w-0 flex-1 flex-col">
+		<section class={['flex min-h-0 min-w-0 flex-1 flex-col', quiet ? 'sheet-quiet' : 'sheet']}>
 			{#snippet barActions()}
 				{@render tools?.(n)}
 				{#if actions && groupsOf(layout)[0]?.id === n.id}{@render actions()}{/if}

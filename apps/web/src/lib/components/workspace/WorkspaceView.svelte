@@ -1587,7 +1587,6 @@
 	<!-- room for a conversation to be read in, and for file names beside their line counts -->
 	<Split
 		dir="row"
-		bare
 		min={[320, 260]}
 		minRatio={0.5}
 		collapsed={!frame.current.open}
@@ -1597,14 +1596,10 @@
 		}
 	>
 		{#snippet a()}
-			<!-- what is read, as a sheet in the frame: as far from the window's edge as the others, -->
-			<!-- and half a gap from what is beside it, where there is something -->
+			<!-- what is read, as far from the window's edge as the sheets beside it -->
 			<div
 				bind:clientWidth={columnWidth}
-				class={[
-					'mb-2 ml-2 flex min-h-0 flex-1 flex-col sheet',
-					frame.current.open ? 'mr-1' : 'mr-2'
-				]}
+				class={['mb-2 ml-2 flex min-h-0 flex-1 flex-col', !frame.current.open && 'mr-2']}
 			>
 				<Panes
 					layout={main}
@@ -1624,10 +1619,8 @@
 		{/snippet}
 		{#snippet b()}
 			{#if workspace.worktree}
-				<!-- each a sheet of its own, like the conversation: their shapes are what parts them -->
 				<Split
 					dir="column"
-					bare
 					min={[120, 120]}
 					fold={frame.current.fold === 'side' ? 'a' : frame.current.fold === 'dock' ? 'b' : null}
 					bind:ratio={
@@ -1639,12 +1632,13 @@
 						<!-- what the workspace has done: its changes, and what they mean for the next releases -->
 						<div
 							class={[
-								'mr-2 mb-1 ml-1 flex min-h-0 flex-1 flex-col sheet-quiet',
+								'mr-2 flex min-h-0 flex-1 flex-col',
 								frame.current.fold === 'side' && 'overflow-hidden'
 							]}
 						>
 							<Panes
 								layout={layouts.side}
+								quiet
 								fold={{ folded: frame.current.fold === 'side', toggle: () => toggleFold('side') }}
 								onchange={(next) => arrange({ side: next })}
 								{tab}
@@ -1673,12 +1667,13 @@
 					{#snippet b()}
 						<div
 							class={[
-								'mt-1 mr-2 mb-2 ml-1 flex min-h-0 flex-1 flex-col sheet-quiet',
+								'mr-2 mb-2 flex min-h-0 flex-1 flex-col',
 								frame.current.fold === 'dock' && 'overflow-hidden'
 							]}
 						>
 							<Panes
 								layout={dock}
+								quiet
 								fold={{ folded: frame.current.fold === 'dock', toggle: () => toggleFold('dock') }}
 								onchange={(next) => arrange({ dock: next })}
 								{tab}

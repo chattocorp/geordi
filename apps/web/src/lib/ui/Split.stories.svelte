@@ -16,11 +16,11 @@
 </script>
 
 {#snippet pane(text: string)}
-	<div class="grid h-full place-items-center bg-sunken text-sm text-muted">{text}</div>
+	<div class="grid h-full place-items-center sheet text-sm text-muted">{text}</div>
 {/snippet}
 
 <Story name="Side by side" asChild>
-	<div class="flex h-48 card">
+	<div class="flex h-48 rounded-card bg-frame p-2">
 		<Split dir="row" bind:ratio={across}>
 			{#snippet a()}{@render pane('A')}{/snippet}
 			{#snippet b()}{@render pane('B')}{/snippet}
@@ -29,7 +29,7 @@
 </Story>
 
 <Story name="One above the other" asChild>
-	<div class="flex h-48 card">
+	<div class="flex h-48 rounded-card bg-frame p-2">
 		<Split dir="column" bind:ratio={down}>
 			{#snippet a()}{@render pane('A')}{/snippet}
 			{#snippet b()}{@render pane('B')}{/snippet}
@@ -48,7 +48,7 @@
 		await expect(divider.getBoundingClientRect().left).toBeGreaterThan(start);
 	}}
 >
-	<div class="flex h-48 w-96 card">
+	<div class="flex h-48 w-96 rounded-card bg-frame p-2">
 		<Split dir="row" bind:ratio={narrow} min={[160, 120]}>
 			{#snippet a()}{@render pane('Chat')}{/snippet}
 			{#snippet b()}{@render pane('Diff')}{/snippet}
@@ -56,9 +56,9 @@
 	</div>
 </Story>
 
-<!-- For sheets, whose shapes part them: the gap between them is what is dragged. -->
+<!-- Sheets, whose shapes part them: the gap between them is what is dragged. -->
 <Story
-	name="Without a line"
+	name="Between sheets"
 	asChild
 	play={async ({ canvas, userEvent }) => {
 		const divider = canvas.getByRole('separator');
@@ -68,16 +68,16 @@
 	}}
 >
 	<div class="flex h-48 rounded-card bg-frame p-2">
-		<Split dir="row" bind:ratio={across} bare>
-			{#snippet a()}<div class="mr-1 flex flex-1 sheet">{@render pane('A')}</div>{/snippet}
-			{#snippet b()}<div class="ml-1 flex flex-1 sheet-quiet">{@render pane('B')}</div>{/snippet}
+		<Split dir="row" bind:ratio={across}>
+			{#snippet a()}<div class="flex flex-1 sheet">{@render pane('A')}</div>{/snippet}
+			{#snippet b()}<div class="flex flex-1 sheet-quiet">{@render pane('B')}</div>{/snippet}
 		</Split>
 	</div>
 </Story>
 
 <Story name="Toggle sidebar" asChild>
 	<button class="quiet-action" onclick={() => (closed = !closed)}>Toggle sidebar</button>
-	<div class="flex h-48 card">
+	<div class="flex h-48 rounded-card bg-frame p-2">
 		<Split dir="row" ratio={0.6} collapsed={closed} min={[120, 120]}>
 			{#snippet a()}{@render pane('Conversation')}{/snippet}
 			{#snippet b()}{@render pane('Changes')}{/snippet}
@@ -92,7 +92,7 @@
 		await expect(canvas.getByText('B')).not.toBeVisible();
 	}}
 >
-	<div class="flex h-48 card">
+	<div class="flex h-48 rounded-card bg-frame p-2">
 		<Split dir="row" ratio={0.6} collapsed>
 			{#snippet a()}{@render pane('A has all the room')}{/snippet}
 			{#snippet b()}{@render pane('B')}{/snippet}
@@ -101,8 +101,8 @@
 </Story>
 
 <Story name="Conversation beside tools" asChild>
-	<div class="flex h-48 card">
-		<Split dir="row" bind:ratio={saved} minRatio={0.5} bare>
+	<div class="flex h-48 rounded-card bg-frame p-2">
+		<Split dir="row" bind:ratio={saved} minRatio={0.5}>
 			{#snippet a()}{@render pane('Conversation')}{/snippet}
 			{#snippet b()}{@render pane('Changes')}{/snippet}
 		</Split>
@@ -119,7 +119,7 @@
 		);
 	}}
 >
-	<div class="flex h-48 card">
+	<div class="flex h-48 rounded-card bg-frame p-2">
 		<Split dir="column" ratio={0.5} fold="a">
 			{#snippet a()}<div class="pane-bar px-2 text-sm">Folded to its bar</div>{/snippet}
 			{#snippet b()}{@render pane('B has the rest')}{/snippet}
@@ -143,7 +143,7 @@
 		}
 	}}
 >
-	<div class="flex h-80 card">
+	<div class="flex h-80 rounded-card bg-frame p-2">
 		<Split dir="column" ratio={0.4} fold={folded} min={[120, 120]}>
 			{#snippet a()}
 				<button class="pane-bar px-2" onclick={() => (folded = folded === 'a' ? null : 'a')}>
