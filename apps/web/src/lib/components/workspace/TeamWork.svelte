@@ -152,14 +152,19 @@
 	{/if}
 {/snippet}
 
-{#snippet tasks(id: string, multiple: boolean)}
+{#snippet tasks(id: string, multiple: boolean, height: { current: number | undefined })}
 	{@const checkout = runs[id]}
 	{#if checkout?.live.current?.available}
 		{@const runner = checkout.runner}
 		{@const total = runner.tasks.length}
 		{@const running = runner.tasks.filter((t) => t.command && runner.runLive(t.name)).length}
 		{#if total || runner.config?.problem}
-			<WorkSection title="Tasks" bind:open={checkout.section.current}>
+			<WorkSection
+				title="Tasks"
+				resizable
+				bind:open={checkout.section.current}
+				bind:height={height.current}
+			>
 				{#snippet icon()}<span class="icon-[lucide--list-checks] size-4"></span>{/snippet}
 				{#snippet summary()}
 					{#if multiple}<span class="truncate code-dense">
@@ -307,7 +312,7 @@
 			</WorkSection>
 		{/if}
 		{#each entry.worktreeIds as id (id)}
-			{@render tasks(id, entry.worktreeIds.length > 1)}
+			{@render tasks(id, entry.worktreeIds.length > 1, prefs.taskHeight(id))}
 		{/each}
 		{#if agents.length}
 			<WorkAgents {current} {inspect} {agents} {active} />
