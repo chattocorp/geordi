@@ -11,10 +11,11 @@ const [getThoughts, setThoughts] = createContext<Thoughts>();
 export { getThoughts };
 
 /** One automatic bubble across Work, even when several cards are busy. */
-export function initThoughts(leadId: () => string, active: () => Member[]) {
+export function initThoughts(visible: () => (string | undefined)[], active: () => Member[]) {
 	const thoughts = $state<Thoughts>({
-		// The lead session already streams its updates into Team Chat.
-		note: (m) => (m.asking || sessionId(m) === leadId() ? undefined : m.activity?.note)
+		// A conversation on screen already shows its updates: the lead's in
+		// Team Chat, and the one open above it.
+		note: (m) => (m.asking || visible().includes(sessionId(m)) ? undefined : m.activity?.note)
 	});
 	let notes: Record<string, string> = {};
 	let timer: ReturnType<typeof setTimeout>;

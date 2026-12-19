@@ -1,6 +1,4 @@
 <script lang="ts">
-	import ConversationActivity from './ConversationActivity.svelte';
-	import { initConversationActivity } from './window-tools.svelte.ts';
 	import { resolve } from '$app/paths';
 	import Terminal from './Terminal.svelte';
 	import TeamRun, { type TeamExecution } from './TeamRun.svelte';
@@ -122,7 +120,6 @@
 	} = $props();
 	const repoNames = $derived(new Map(repos?.map((repo) => [repo.id, repo.name])));
 	const repoName = $derived(repoNames.get(repoId) ?? repoId);
-	initConversationActivity();
 	let composer = $state<TeamComposer>();
 	function focusComposer() {
 		overlay = undefined;
@@ -574,8 +571,6 @@
 									label="New terminal"
 									onclick={() => openShell(at.workspaceId, undefined, true)}
 								/>
-							{:else if group.active === 'chat'}
-								<ConversationActivity />
 							{:else if group.active === 'diff' && diff?.path}
 								<DiffViewedButton
 									comparison={review.comparison}

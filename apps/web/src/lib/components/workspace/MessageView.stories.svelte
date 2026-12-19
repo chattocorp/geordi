@@ -3,19 +3,11 @@
 	import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 	import { subagentBlocks, toBlocks, type Block } from '#lib/transcript.ts';
 	import MessageView from './MessageView.svelte';
-	import { initConversationActivity } from './window-tools.svelte.ts';
 	import Button from '@geordi/ui/Button.svelte';
 	import Composer from '@geordi/ui/Composer.svelte';
 	import ReplyComposer from '@geordi/ui/ReplyComposer.svelte';
 
 	const { Story } = defineMeta({ title: 'Geordi/Message view', component: MessageView });
-	function showActivity() {
-		const key = 'geordi:conversation-activity';
-		const previous = localStorage.getItem(key);
-		localStorage.setItem(key, 'true');
-		return () =>
-			previous === null ? localStorage.removeItem(key) : localStorage.setItem(key, previous);
-	}
 	const openReviewer = fn();
 	const openParent = fn();
 	const openTurn = fn();
@@ -49,7 +41,6 @@
 </script>
 
 <script lang="ts">
-	initConversationActivity();
 	let working = $state(true);
 	let steered = $state(false);
 	let planFinished = $state(false);
@@ -398,7 +389,6 @@
 <Story
 	name="Copy messages"
 	asChild
-	beforeEach={showActivity}
 	play={async ({ canvas }) => {
 		await expect(
 			await canvas.findByRole('link', { name: 'https://example.com/review' })
@@ -466,7 +456,6 @@
 <Story
 	name="Inspect a finished turn"
 	asChild
-	beforeEach={showActivity}
 	play={async ({ canvas }) => {
 		const progress = 'I’ll check the changes.';
 		await waitFor(() => expect(canvas.getByText(progress)).toBeVisible());

@@ -48,11 +48,9 @@
 	import Button from '@geordi/ui/Button.svelte';
 	import Spinner from '@geordi/ui/Spinner.svelte';
 	import Tooltip from '#lib/ui/Tooltip.svelte';
-	import { getConversationActivity } from './window-tools.svelte.ts';
 
 	let {
 		blocks,
-		allBlocks,
 		insert,
 		openInsert,
 		insertTarget,
@@ -83,8 +81,6 @@
 		following = $bindable(true)
 	}: {
 		blocks: Block[];
-		/** Resolve background task links even when their calls are hidden. */
-		allBlocks?: () => Block[];
 		openInsert?: number;
 		insert?: Snippet<[number]>;
 		insertTarget?: { seq: number };
@@ -116,9 +112,6 @@
 		questionTarget?: { id: string; done(): void };
 		following?: boolean;
 	} = $props();
-
-	const activity = getConversationActivity();
-	const taskBlocks = $derived(allBlocks && !activity.current ? allBlocks() : blocks);
 
 	const pendingQuestions = $derived(
 		onanswer
@@ -154,7 +147,7 @@
 					: task.type === 'subagent'
 						? 'Subagent'
 						: 'Tool call');
-			for (const [index, block] of taskBlocks.entries()) {
+			for (const [index, block] of blocks.entries()) {
 				if (block.kind !== 'agent') continue;
 				for (const part of block.parts) {
 					if (task.type === 'subagent' && part.kind === 'subagent' && part.id === task.id)
@@ -176,10 +169,6 @@
 									: tool.name,
 							open: async () => {
 								following = false;
-								if (allBlocks && !activity.current) {
-									activity.current = true;
-									await tick();
-								}
 								list?.scrollToIndex(rowForBlock(index));
 								reveal = { id: tool.id, done: () => (reveal = undefined) };
 							}
@@ -270,7 +259,6 @@
 	);
 	let list: VirtualizerHandle | undefined = $state();
 	$effect(() => {
-		void activity.current;
 		const index = untrack(() => (openInsert === undefined ? -1 : insertRow(openInsert)));
 		if (index < 0) return;
 		following = false;
@@ -535,7 +523,7 @@
 		{#if !part.open || !onanswer}
 			{@render question(part)}
 		{/if}
-	{:else if part.kind !== 'text' || !dimmed || activity.current}
+	{:else}
 		{#snippet footer()}{#if ending && part.kind === 'text'}{@render byline(
 					ending.reply,
 					part.text,

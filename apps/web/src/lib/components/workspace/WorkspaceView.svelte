@@ -9,7 +9,6 @@
 </script>
 
 <script lang="ts">
-	import ConversationActivity from './ConversationActivity.svelte';
 	import TokenUsage from '#lib/components/TokenUsage.svelte';
 	import { restoreDiff, type Area, type Arrangement } from './diff-tabs.ts';
 	import { archiveAndNavigate, snoozeAndNavigate } from './afar.svelte.ts';
@@ -130,11 +129,7 @@
 	import { previewConversations, type ConversationSnapshot } from '@geordi/ui/pills';
 	import SourceWindow from './SourceWindow.svelte';
 	import DiffWindow from './DiffWindow.svelte';
-	import {
-		initConversationActivity,
-		initWrapLines,
-		type FileTools
-	} from './window-tools.svelte.ts';
+	import { initWrapLines, type FileTools } from './window-tools.svelte.ts';
 	import WindowTools from './WindowTools.svelte';
 	import NewWorkspace from './NewWorkspace.svelte';
 	import BranchPicker from './BranchPicker.svelte';
@@ -279,7 +274,6 @@
 	// How the windows are arranged, and the sizes of the frame, are remembered in this browser.
 	// (`id` never changes: the page creates a new view per workspace.)
 	const ribbonPosition = getRibbonPosition();
-	const activity = initConversationActivity();
 	const wrapLines = initWrapLines();
 	/** The tools of the files each window shows, for its tab bar. */
 	const windowTools = new SvelteMap<string, FileTools[]>();
@@ -1251,7 +1245,6 @@
 		{#if conversation?.tokenUsage && (tab !== CHAT || workspace.aides.length || workspace.workspaceTokenUsage?.totalTokens !== conversation.tokenUsage.totalTokens)}
 			<TokenUsage usage={conversation.tokenUsage} label="Conversation tokens" />
 		{/if}
-		{#if conversation || reviewers.has(tab)}<ConversationActivity />{/if}
 		{@const snapshot = snapshots.get(tab)}
 		{#if snapshot}<MessageCopy text={snapshot.text} label="Copy conversation" />{/if}
 		<WindowTools tools={windowTools.get(tab) ?? []} wrap={wrapLines} />
@@ -1444,7 +1437,7 @@
 	{:else if reviewer}
 		<MessageView
 			onrun={terminalsOpen ? openNewTerminal : undefined}
-			blocks={subagentBlocks(reviewer.child, activity.current)}
+			blocks={subagentBlocks(reviewer.child)}
 			onstoptask={(stopId) => stopTask({ workspaceId: reviewer.owner.id, stopId })}
 			background={reviewer.owner.background?.filter((task) => task.session === reviewer.child.id)}
 			parentAgent={{ name: reviewer.parentName, open: () => showTab(reviewer.parentTab) }}

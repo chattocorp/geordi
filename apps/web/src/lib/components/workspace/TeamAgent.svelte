@@ -5,7 +5,6 @@
 	import { follow } from '#lib/live.svelte.ts';
 	import type { WorkspaceLive } from '#lib/server/views.ts';
 
-	import { getConversationActivity } from './window-tools.svelte.ts';
 	import { subagentBlocks, subagents } from '#lib/transcript.ts';
 	import { stopTask } from '../../../routes/workspaces.remote';
 	import Conversation from './Conversation.svelte';
@@ -25,7 +24,6 @@
 		inspect: (key: string) => boolean;
 	} = $props();
 	// A member sharing a checkout has its own transcript, but uses the owner's shells.
-	const activity = getConversationActivity();
 	const live = follow<WorkspaceLive>('workspace', () => member.worktreeId);
 	const workspace = $derived(live.current);
 	const id = $derived(sessionId(member));
@@ -48,7 +46,7 @@
 {:else if workspace && agent}
 	{#if child}
 		<MessageView
-			blocks={subagentBlocks(child, activity.current)}
+			blocks={subagentBlocks(child)}
 			{onrun}
 			agent={agent.agent}
 			running={child.state === 'running' || child.state === 'waiting'}

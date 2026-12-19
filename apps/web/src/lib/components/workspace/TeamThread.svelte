@@ -19,7 +19,6 @@
 </script>
 
 <script lang="ts">
-	import { getConversationActivity } from './window-tools.svelte.ts';
 	import { resolve } from '$app/paths';
 	import { untrack, tick, type ComponentProps } from 'svelte';
 	import Markdown from '../Markdown.svelte';
@@ -72,9 +71,8 @@
 			? workspace
 			: workspace?.aides.find((a) => a.id === thread.session)
 	);
-	const activity = getConversationActivity();
 	const exchanges = $derived(
-		agent && threadExchanges(agent.transcript, thread.input, replies.at(-1)?.text, activity.current)
+		agent && threadExchanges(agent.transcript, thread.input, replies.at(-1)?.text)
 	);
 	const queued = $derived(
 		agent?.queuedTeam?.flatMap((q, index) =>
@@ -212,7 +210,7 @@
 								/>
 							{/if}
 						{:else}
-							{#if activity.current && active && !(exchange.root && replies.length)}
+							{#if active && !(exchange.root && replies.length)}
 								<p class="text-sm text-muted">Waiting for activity…</p>
 							{/if}
 						{/each}

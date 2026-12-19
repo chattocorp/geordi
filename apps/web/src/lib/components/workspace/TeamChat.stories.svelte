@@ -761,7 +761,6 @@ function saveRoom(input: RoomInput) {
 		title: 'Workspace/Team chat',
 		component: TeamChat,
 		beforeEach() {
-			localStorage.removeItem('geordi:conversation-activity');
 			// These examples share their workspace IDs, but not their open windows or drafts.
 			for (const id of ['Ada', 'Grace']) {
 				localStorage.removeItem('geordi:team-layout:' + id);
@@ -1989,8 +1988,14 @@ function saveRoom(input: RoomInput) {
 		await waitFor(() =>
 			expect(canvas.getByRole('dialog', { name: 'Reviewer conversation' })).toBeVisible()
 		);
+		// The open conversation already shows its updates, so Work leaves them out.
+		activity.note = 'I am reading the invite form.';
+		await tick();
+		await expect(work.queryByText(activity.note)).toBeNull();
 		await userEvent.click(canvas.getByRole('button', { name: 'Close conversation' }));
 		await expect(reviewer).toHaveFocus();
+		await waitFor(() => expect(work.getByText(activity.note)).toBeInTheDocument());
+		activity.note = progress;
 		await expect(card().queryByText('Changes')).toBeNull();
 		await expect(canvas.queryByRole('button', { name: 'Open combined diff' })).toBeNull();
 		research.work = [
@@ -2368,10 +2373,6 @@ function saveRoom(input: RoomInput) {
 		await expect(log.queryByRole('button', { name: /Open thread for Coordinator/ })).toBeNull();
 		await waitFor(() => expect(log.getByText('I’ll check the room policy.')).toBeVisible());
 		await expect(canvas.getAllByText('I’ll check the room policy.')).toHaveLength(1);
-		const toggle = 'Show tool calls and progress';
-		const mainToggle = canvas.getByRole('button', { name: toggle });
-		await expect(mainToggle).toHaveAttribute('aria-pressed', 'false');
-		await expect(log.queryByText('Reading the request.')).toBeNull();
 		const first = within(log.getByRole('button', { name: /Open thread for Reviewer/ }));
 		await document.fonts.ready;
 		// The larger name and the smaller labels can have the same midpoint
@@ -2410,8 +2411,7 @@ function saveRoom(input: RoomInput) {
 		await tick();
 		await expect(canvas.queryByRole('button', { name: 'Stop Coordinator' })).toBeNull();
 		await waitFor(() => expect(log.getByText('The implementation is ready.')).toBeVisible());
-		await expect(log.queryByText('I’ll check the room policy.')).toBeNull();
-		await expect(log.queryByText('Tool calls')).toBeNull();
+		await waitFor(() => expect(log.getByText('I’ll check the room policy.')).toBeVisible());
 		const developer = log.getByRole('button', { name: /Open thread for Developer/ });
 		const rows = log.getAllByRole('article');
 		await expect(rows[0]).toHaveTextContent('Restrict invitations');
@@ -2424,7 +2424,7 @@ function saveRoom(input: RoomInput) {
 		const replyLeft = textLeft(log.getByText('The background checks passed.'));
 		await expect(textLeft(within(developer).getByText('Developer'))).toBeCloseTo(replyLeft);
 		await expect(textLeft(within(rows[1]).getByText('Coordinator'))).toBeCloseTo(replyLeft);
-		await expect(log.queryByText('The review is underway.')).toBeNull();
+		await waitFor(() => expect(log.getByText('The review is underway.')).toBeVisible());
 		await expect(log.queryByText('Checking the invitation endpoint.')).toBeNull();
 		const editor = canvas.getByRole('combobox', { name: 'Message' });
 		await user.type(editor, 'Keep this draft');
@@ -2443,18 +2443,8 @@ function saveRoom(input: RoomInput) {
 		await expect(
 			pane.getByText('Enforce the rule on the server and cover suspended accounts.')
 		).toBeVisible();
-		await expect(pane.queryByText('Checking the invitation endpoint.')).toBeNull();
-		await expect(pane.queryByText('Tool calls')).toBeNull();
-		await expect(
-			pane.getByText('Only admins can send invitations now. All 42 tests passed.')
-		).toBeVisible();
-		await user.click(pane.getByRole('button', { name: toggle }));
-		await expect(pane.getByText('Checking the invitation endpoint.')).toBeVisible();
+		await waitFor(() => expect(pane.getByText('Checking the invitation endpoint.')).toBeVisible());
 		await expect(pane.getByText('Tool calls')).toBeVisible();
-		await expect(mainToggle).toHaveAttribute('aria-pressed', 'false');
-		await expect(log.queryByText('Tool calls')).toBeNull();
-		await expect(log.queryByText('I’ll check the room policy.')).toBeNull();
-		await expect(localStorage.getItem('geordi:conversation-activity')).toBeNull();
 		await expect(
 			pane.getByText('Only admins can send invitations now. All 42 tests passed.')
 		).toBeVisible();
@@ -2478,7 +2468,6 @@ function saveRoom(input: RoomInput) {
 			).toBeVisible()
 		);
 		const reply = reopened.getByRole('combobox');
-		await expect(reopened.queryByText('Tool calls')).toBeNull();
 		await expect(reply).toHaveTextContent('What about guests?');
 		await user.click(reply);
 		await user.keyboard('{Enter}');
@@ -2506,31 +2495,17 @@ function saveRoom(input: RoomInput) {
 		await user.click(canvas.getByRole('button', { name: 'Close conversation' }));
 		await expect(workDeveloper).toHaveFocus();
 		if (showWork) await user.click(canvas.getByRole('button', { name: 'Team Chat' }));
-		// A thread also starts with the chat's expanded view, then changes independently.
-		await user.click(mainToggle);
 		const continued = await openDeveloper();
 		await expect(continued.getByText('Guests cannot invite anyone.')).toBeVisible();
 		await expect(continued.getByText('Tool calls')).toBeVisible();
-		await user.click(continued.getByRole('button', { name: toggle }));
-		await expect(continued.queryByText('Tool calls')).toBeNull();
-		await expect(log.getByText('Tool calls')).toBeVisible();
-		await expect(localStorage.getItem('geordi:conversation-activity')).toBe('true');
 		await user.click(continued.getByRole('button', { name: 'Open conversation' }));
 		await waitFor(() => expect(canvas.getByText('permissions · 7')).toBeVisible());
-		await user.click(within(canvas.getByRole('dialog')).getByRole('button', { name: toggle }));
 		await user.click(
 			within(canvas.getByRole('dialog')).getByRole('button', { name: 'Coordinator' })
 		);
 		await expect(canvas.queryByRole('dialog')).toBeNull();
 		await expect(editor).toHaveTextContent('Keep this draft');
-		await expect(log.getByText('Tool calls')).toBeVisible();
-		await expect(mainToggle).toHaveAttribute('aria-pressed', 'true');
-		await expect(log.getByText('I’ll check the room policy.')).toBeVisible();
-		await expect(log.getByText('The review is underway.')).toBeVisible();
-		await user.click(mainToggle);
-		await expect(log.queryByText('Tool calls')).toBeNull();
-		await expect(log.queryByText('I’ll check the room policy.')).toBeNull();
-		await expect(log.queryByText('The review is underway.')).toBeNull();
+		await waitFor(() => expect(log.getByText('I’ll check the room policy.')).toBeVisible());
 		await expect(log.getByText('The background checks passed.')).toBeVisible();
 		// The virtual list briefly ignores clicks while the transcript changes height.
 		const reviewer = log.getByRole('button', { name: /Open thread for Reviewer/ });
