@@ -29,18 +29,3 @@ export const initWrapLines = () => setContext(key, persisted('geordi:wrap-lines'
 
 /** Whether long lines wrap; they don't outside a workspace. */
 export const getWrapLines = (): Toggle => getContext<Toggle>(key) ?? { current: false };
-
-const activity = Symbol('conversation-activity');
-
-/** The main conversation sets the browser preference. */
-export const initConversationActivity = () =>
-	setContext(activity, persisted('geordi:conversation-activity', false));
-
-export const getConversationActivity = (): Toggle =>
-	getContext<Toggle>(activity) ?? { current: false };
-
-/** Start with the chat's setting. Inspecting an assignment must leave the chat as it was. */
-export function initOverlayActivity() {
-	const local = $state({ current: getConversationActivity().current });
-	setContext(activity, local);
-}

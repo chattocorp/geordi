@@ -6,8 +6,7 @@
 	import type { Workspace } from '#lib/server/workspaces.ts';
 	import { draft } from '#lib/drafts.svelte.ts';
 	import ReplyComposer from '@geordi/ui/ReplyComposer.svelte';
-	import { getConversationActivity } from './window-tools.svelte.ts';
-	import { compactTranscript, toBlocks, type TurnChanges } from '#lib/transcript.ts';
+	import { toBlocks, type TurnChanges } from '#lib/transcript.ts';
 	import WithMessageImages from '#lib/components/WithMessageImages.svelte';
 	import { follow } from '#lib/live.svelte.ts';
 	import type { AgentCommand } from '@geordi/protocol';
@@ -94,10 +93,7 @@
 	});
 
 	const running = $derived(workspace.status === 'running');
-	const activity = getConversationActivity();
-	const blocks = $derived(
-		toBlocks(activity.current ? workspace.transcript : compactTranscript(workspace.transcript))
-	);
+	const blocks = $derived(toBlocks(workspace.transcript));
 	// Each workspace needs its own instance of the form. What is sent comes back over the
 	// page's WebSocket, so nothing on the page is reloaded after sending (SvelteKit would,
 	// and the composer would stay full and disabled until that is done).
@@ -219,7 +215,6 @@
 			{threadTarget}
 			showJump
 			{blocks}
-			allBlocks={() => toBlocks(workspace.transcript)}
 			withComposer={withComposer && !workspace.archivedAt}
 			onstoptask={(stopId) => stopTask({ workspaceId: workspace.id, stopId })}
 			{...workspaceMessages(workspace)}

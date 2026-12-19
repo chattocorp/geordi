@@ -3,8 +3,6 @@
 	import { SvelteSet, SvelteMap } from 'svelte/reactivity';
 	import type { WorkspaceLive } from '#lib/server/views.ts';
 	import type { TranscriptItem } from '#lib/server/workspaces.ts';
-	import { compactTranscript } from '#lib/transcript.ts';
-	import { getConversationActivity } from './window-tools.svelte.ts';
 	import { teamConversation, type Entry } from './team-conversation.ts';
 	import MessageView, { workspaceMessages } from './MessageView.svelte';
 	import UserMessage from '@geordi/ui/UserMessage.svelte';
@@ -96,10 +94,7 @@
 	export function toLatest() {
 		messages?.toLatest();
 	}
-	const activity = getConversationActivity();
-	const conversation = $derived(
-		teamConversation(id, activity.current ? transcript : compactTranscript(transcript), chat)
-	);
+	const conversation = $derived(teamConversation(id, transcript, chat));
 	// Ribbon actions already have a row with their PR and recipient.
 	const hiddenQueue = $derived(
 		new Set(
@@ -179,7 +174,6 @@
 	<MessageView
 		bind:this={messages}
 		blocks={conversation.blocks}
-		allBlocks={() => teamConversation(id, transcript, chat).blocks}
 		openInsert={openPost}
 		{...workspace
 			? workspaceMessages(workspace)

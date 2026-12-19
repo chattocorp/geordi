@@ -85,7 +85,7 @@
 	}
 
 	const thoughts = initThoughts(
-		() => leadId,
+		() => [leadId, current],
 		() => cards.flatMap((card) => ('active' in card ? card.active : []))
 	);
 

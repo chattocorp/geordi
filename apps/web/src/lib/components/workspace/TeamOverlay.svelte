@@ -9,8 +9,6 @@
 	import Select from '#lib/ui/Select.svelte';
 	import type { TeamThread } from '#lib/server/team-threads.ts';
 	import { setWorkLinks, type WorkLinks } from '#lib/workspace-links.ts';
-	import ConversationActivity from './ConversationActivity.svelte';
-	import { initOverlayActivity } from './window-tools.svelte.ts';
 	import TeamAvatar from './TeamAvatar.svelte';
 	import type { ThreadTarget } from './TeamThread.svelte';
 	import {
@@ -39,7 +37,6 @@
 		onclose: () => void;
 	} = $props();
 
-	initOverlayActivity();
 	setWorkLinks(() => ({ links, repoId: session.repoId }));
 	const kind = $derived(thread ? 'thread' : 'conversation');
 	const contexts = $derived(roster.members.get(session.id)?.sessions);
@@ -89,7 +86,6 @@
 			{/snippet}
 
 			{#snippet actions()}
-				<ConversationActivity />
 				{#if thread}
 					{#if openAgent}
 						<Button
