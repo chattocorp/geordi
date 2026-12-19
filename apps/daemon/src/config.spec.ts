@@ -190,12 +190,26 @@ tasks:
 		expect(parseConfig('workflow: |\n  Plan first.\n  Then build.\n').workflow).toBe(
 			'Plan first.\nThen build.'
 		);
-		expect(() => parseConfig('workflow: 3')).toThrow(/`workflow` must be text/);
-		expect(() => parseConfig("workflow: ' '")).toThrow(/`workflow` must be text/);
-		// the experimental list of steps that was removed says so, rather than being ignored
-		expect(() => parseConfig('workflow: [{ title: Review, checks: [approved] }]')).toThrow(
-			/no longer read/
-		);
+		expect(parseConfig('workflow: 3').workflow).toBeNull();
+		expect(parseConfig("workflow: ' '").workflow).toBeNull();
+		expect(parseConfig(`workflow: ${'x'.repeat(20_001)}`).workflow).toBeNull();
+	});
+
+	it('keeps the team and tasks when the workflow is an old list of steps', () => {
+		const config = parseConfig(`
+workflow: [{ title: Review, checks: [approved] }]
+agents:
+  reviewer:
+    label: Reviewer
+    description: Reviews changes.
+    provider: codex
+tasks:
+  test:
+    command: pnpm test
+`);
+		expect(config.workflow).toBeNull();
+		expect(config.presets[0].name).toBe('reviewer');
+		expect(config.tasks[0].command).toBe('pnpm test');
 	});
 
 	it('understands every setting agents are told about', () => {

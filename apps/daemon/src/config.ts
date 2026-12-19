@@ -180,14 +180,9 @@ function parsePresets(value: unknown): Preset[] {
 
 /** How the repository's team works: text for Team Chat's lead (FDR-026). */
 function parseWorkflow(value: unknown): string | null {
-	if (value === undefined) return null;
-	if (Array.isArray(value))
-		fail(
-			'`workflow` is text now: describe in words how the team works (the old list of steps is no longer read)'
-		);
-	if (typeof value !== 'string' || !value.trim() || value.length > MAX_WORKFLOW)
-		fail(`\`workflow\` must be text of at most ${MAX_WORKFLOW} characters`);
-	return (value as string).trim();
+	// An invalid workflow (including the old list of steps) must not hide the team's agents.
+	if (typeof value !== 'string' || value.length > MAX_WORKFLOW) return null;
+	return value.trim() || null;
 }
 
 function nameList(value: unknown, where: string, what: string): string[] {
