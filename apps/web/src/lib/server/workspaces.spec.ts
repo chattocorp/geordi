@@ -2,6 +2,7 @@ import { createArchiver } from './archive.ts';
 import { teamConversation } from '../components/workspace/team-conversation.ts';
 import { groupWork } from '../components/workspace/team-work.ts';
 import { teamWork } from './team-work.ts';
+import type { Standing } from './standings.ts';
 import { createImages } from './images.ts';
 import {
 	cpSync,
@@ -1655,6 +1656,34 @@ describe('archiving', () => {
 		});
 		expect(() => workspaces.send(id, 'More')).toThrow();
 		expect(createWorkspaces(store, repos, dispatch).get(id).archivedAt).not.toBeNull();
+	});
+
+	it('puts a merged pull request away from Work, once, and remembers it', () => {
+		const { store, repos, workspaces, createTeam, dispatch } = setup();
+		workspaces.preferences.set({ teamChat: true });
+		const [root, peer] = createTeam();
+		expect(() => workspaces.archiveWork(peer, '7')).toThrow();
+		workspaces.archiveWork(root, '7');
+		workspaces.archiveWork(root, '7');
+		workspaces.archiveWork(root, '7', 'other');
+		expect(store.readType('workspace.workArchived')).toHaveLength(2);
+
+		const chat = createWorkspaces(store, repos, dispatch).teamChat(root)!;
+		expect(chat.archivedPulls).toEqual(['7', 'other#7']);
+		const pull = (number: string, state: 'open' | 'merged') => ({ number, state, title: number });
+		const standing = (id: string) =>
+			id === root
+				? ({
+						changes: null,
+						upstream: { pull: pull('8', 'open'), others: [pull('7', 'merged')] }
+					} as unknown as Standing)
+				: null;
+		const work = teamWork(chat, standing);
+		expect(work.pulls.map((p) => [p.number, !!p.archived])).toEqual([
+			['8', false],
+			['7', true]
+		]);
+		expect(groupWork(work).cards.map((card) => card.key)).toEqual(['#8']);
 	});
 
 	it('gives a held workspace nothing to do, and starts no agent in its worktree, until released', () => {

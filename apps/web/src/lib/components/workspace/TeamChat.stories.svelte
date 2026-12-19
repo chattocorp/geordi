@@ -2117,13 +2117,18 @@ function saveRoom(input: RoomInput) {
 			work: [],
 			pulls: [{ ...rooms.chat.pulls[0], state: 'merged', checks: undefined, worktreeId: 'Ada' }],
 			pullDetails: { '4050': { ...ready, state: 'merged' } }
-		}
+		},
+		archivePull: fn(() => Promise.resolve())
 	}}
-	play={async ({ canvas, userEvent }) => {
+	play={async ({ args, canvas, userEvent }) => {
 		const toggle = canvas.queryByRole('button', { name: 'Work' });
 		if (toggle) await userEvent.click(toggle);
 		const card = canvas.getByRole('group', { name: 'Optional private room names' });
-		await expect(within(card).getByText('Merged')).toBeVisible();
+		await expect(within(card).getAllByText('Merged')[0]).toBeVisible();
+		await userEvent.click(within(card).getByRole('button', { name: 'Archive' }));
+		await expect(args.archivePull).toHaveBeenCalledWith(
+			expect.objectContaining({ number: '4050' })
+		);
 		await expect(card).toHaveAttribute('data-live');
 		const ada = canvas.getByRole('link', { name: 'View Ada activity' });
 		await expect(card).toContainElement(ada);

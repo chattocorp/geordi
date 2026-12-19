@@ -48,6 +48,8 @@ export function teamWork(
 			checks?: NonNullable<PullRequest['checks']>['state'];
 			review?: PullRequest['review'];
 			conflicts?: boolean;
+			/** Its Work card was put away. Still known, for links in messages. */
+			archived?: true;
 		}
 	>();
 	const currentOwners = new Map<string, string | null>();
@@ -203,6 +205,7 @@ export function teamWork(
 			);
 		const recipient = teammate ? teammate.id : tree && owners.get(tree);
 		if (recipient) pull.recipientId = recipient;
+		if (pull.state === 'merged' && chat.archivedPulls?.includes(key)) pull.archived = true;
 	}
 	return {
 		...chat,

@@ -4,6 +4,7 @@ import { copyText } from '#lib/copy-conversation.ts';
 import { promptTitle } from '#lib/prompt-title.ts';
 import { addUsage } from '#lib/tokens.ts';
 import { problemOf } from '#lib/problem.ts';
+import { teamPullKey } from '#lib/review.ts';
 import type { SnoozedUntil } from '#lib/snooze.ts';
 import { effectiveSnooze } from '#lib/family.ts';
 import { createAgentAccess, isExternal } from './agent-access.ts';
@@ -1739,6 +1740,7 @@ export function createWorkspaces(
 			);
 			return {
 				posts: posts?.slice() ?? [],
+				...(root.archivedPulls && { archivedPulls: root.archivedPulls.slice() }),
 				// Only teamWork needs these. The live view sends transcript edits separately.
 				replyCandidates: projection.replyCandidates(id),
 				...(threads.length && { threads }),
@@ -2187,6 +2189,22 @@ export function createWorkspaces(
 		refuseLocked(ids: string[]) {
 			const locked = ids.map(find).find((workspace) => workspace.locked && !workspace.archivedAt);
 			if (locked) error(409, `“${locked.title}” is locked. Unlock it to archive it.`);
+		},
+
+		/** Puts a finished pull request's Work card away (FDR-029). */
+		archiveWork(id: string, pull: string, repoId?: string, actor: string | null = null) {
+			const root = find(id);
+			if (root.team?.root !== id) error(409, 'No active team chat');
+			if (root.archivedAt) error(409, 'This team is archived');
+			if (root.archivedPulls?.includes(teamPullKey(pull, repoId))) return;
+			store.append(
+				{
+					type: 'workspace.workArchived',
+					stream: `workspace:${id}`,
+					data: { id, pull, ...(repoId && { repoId }) }
+				},
+				{ actor }
+			);
 		},
 
 		/** Marks the workspace as done with. Its conversation stays readable. */

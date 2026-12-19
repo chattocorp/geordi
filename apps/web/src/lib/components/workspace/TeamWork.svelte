@@ -27,6 +27,7 @@
 	import Badge from '@geordi/ui/Badge.svelte';
 	import DiffStat from '@geordi/ui/DiffStat.svelte';
 	import StatusIcon from '@geordi/ui/StatusIcon.svelte';
+	import TeamArchiveRibbon from './TeamArchiveRibbon.svelte';
 
 	export type LoadStats = (args: { id: string; number: string; revision: string }) => {
 		current?: Pull['stats'] | null;
@@ -45,6 +46,7 @@
 		repositoryLink,
 		activePath,
 		watchPullActions,
+		archivePull,
 		visible,
 		selected,
 		scope: selectedScope,
@@ -63,6 +65,8 @@
 		repositoryLink: Snippet<[Pull]>;
 		activePath?: string;
 		watchPullActions?: typeof watchActions;
+		/** Puts a merged pull request's card away, with a worktree of its own. */
+		archivePull?: (pull: Pull) => Promise<unknown>;
 		visible: boolean;
 		selected?: TeamItem;
 		scope?: DiffScope;
@@ -346,6 +350,10 @@
 		{#each cards as entry (entry.key)}
 			{#if 'checkout' in entry}
 				<div class="rounded-card bg-bg p-1">{@render checkout(entry.checkout)}</div>
+			{:else if archivePull && 'number' in entry.item && entry.item.state === 'merged'}
+				{@const pull = entry.item}
+				{#snippet ribbon()}<TeamArchiveRibbon archive={() => archivePull(pull)} />{/snippet}
+				{@render card(entry, ribbon)}
 			{:else if watchPullActions}
 				{@const { item, trees } = entry}
 				{@const pull = 'number' in item ? item : undefined}

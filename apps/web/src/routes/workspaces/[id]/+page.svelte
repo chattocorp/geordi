@@ -26,7 +26,8 @@
 		stopAgent,
 		stopTask,
 		removeQueued,
-		postToTeam
+		postToTeam,
+		archiveWork
 	} from '../../workspaces.remote';
 	import { persisted } from '@geordi/ui/persisted';
 	import WorkspaceView, {
@@ -115,6 +116,12 @@
 				loadStats={getPullStats}
 				loadDiff={getDiff}
 				{watchPullActions}
+				archivePull={(pull) =>
+					archiveWork({
+						workspaceId: workspace.id,
+						pullNumber: pull.number,
+						repoId: pull.repoId
+					})}
 				watchChanges={(key) => follow<WorktreeChanges>('worktreeChanges', key)}
 				id={workspace.id}
 				title={workspace.title}

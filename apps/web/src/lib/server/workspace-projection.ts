@@ -1,4 +1,5 @@
 import { childReport } from '#lib/transcript.ts';
+import { teamPullKey } from '#lib/review.ts';
 import { createTeamThreads } from './team-threads.ts';
 import type { Pill } from '@geordi/ui/pills';
 import type { SnoozedUntil } from '#lib/snooze.ts';
@@ -212,6 +213,12 @@ export type WorkspacesEvent =
 	| { type: 'workspace.locked'; stream: WorkspaceStream; data: { id: string } }
 	| { type: 'workspace.unlocked'; stream: WorkspaceStream; data: { id: string } }
 	| { type: 'workspace.restored'; stream: WorkspaceStream; data: { id: string } }
+	/** A person put a finished pull request's Work card away (FDR-029). On the team root. */
+	| {
+			type: 'workspace.workArchived';
+			stream: WorkspaceStream;
+			data: { id: string; pull: string; repoId?: string };
+	  }
 	| {
 			type: 'workspace.questionForwarded';
 			stream: WorkspaceStream;
@@ -440,6 +447,8 @@ export type Status = 'running' | 'idle';
 export type Workspace = {
 	team?: TeamMember;
 	posts?: TeamPost[];
+	/** Team pull request keys (`teamPullKey`) whose Work cards were archived. */
+	archivedPulls?: string[];
 	activeAction?: ActionId;
 	queuedPills?: Pill[][];
 	queuedActions?: (ActionId | null)[];
@@ -886,6 +895,10 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 					});
 				workspace.worktree = { ...workspace.worktree, branch: event.data.branch };
 			}
+			return;
+		}
+		if (event.type === 'workspace.workArchived') {
+			(workspace.archivedPulls ??= []).push(teamPullKey(event.data.pull, event.data.repoId));
 			return;
 		}
 		if (event.type === 'workspace.restored') {
