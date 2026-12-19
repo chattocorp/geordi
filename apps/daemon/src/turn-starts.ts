@@ -4,8 +4,10 @@ import {
 	sameAgentSettings,
 	type ForgeMessage,
 	type AgentEvent,
-	type RepoConfig
+	type RepoConfig,
+	SCRATCHPAD_TOKEN
 } from '@geordi/protocol';
+import { scratchpadFor } from './scratchpad.ts';
 import { presetInstructions, withPresets } from './presets.ts';
 import {
 	ensureWorktree,
@@ -148,6 +150,7 @@ export function turnStarts({
 			const launch = inWorktree(cwd, async () => {
 				checkStop();
 				const { config, env } = await configFor(worktree, message);
+				const scratchpad = scratchpadFor(worktreesDir, worktree.path, message.scratchpad);
 				const options = {
 					sessionId: workspaceId,
 					dir: '', // `begin` knows where
@@ -155,7 +158,7 @@ export function turnStarts({
 					settings,
 					env,
 					instructions: withPresets(
-						message.instructions,
+						message.instructions?.replaceAll(SCRATCHPAD_TOKEN, scratchpad.file),
 						presetInstructions(config.presets ?? [], {
 							preset: message.preset,
 							offer: message.offerPresets
@@ -165,7 +168,9 @@ export function turnStarts({
 					cwd: worktree.path,
 					worktree,
 					repoPath: message.repoPath,
-					writableRoots: worktree.writableRoots,
+					writableRoots: scratchpad.extra
+						? [...worktree.writableRoots, scratchpad.extra]
+						: worktree.writableRoots,
 					api: { url: apiUrl }
 				};
 				checkStop();

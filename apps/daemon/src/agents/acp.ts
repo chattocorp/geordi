@@ -333,8 +333,8 @@ export function connectAgent(
 		if (typeof mode !== 'string') throw new Error('Unknown workspace permission mode: ' + selected);
 		const setup = {
 			cwd: options.cwd,
-			...(provider === 'codex' &&
-				selected === 'auto' && { additionalDirectories: options.writableRoots }),
+			// Auto mode keeps writes to these folders and the scratchpad a team shares.
+			...(selected === 'auto' && { additionalDirectories: options.writableRoots }),
 			// Claude Code's own sandbox can't start inside Geordi's (FDR-017): every command
 			// would fail. Geordi's keeps it out of private places instead.
 			...(provider === 'claude' &&
