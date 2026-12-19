@@ -16,13 +16,11 @@
 	import {
 		keyOf,
 		repeatsTotals,
-		pendingScopes,
 		sessionId,
 		type ExtraTree,
 		type TeamItem,
 		type Work,
 		type WorkGroup,
-		type Tree,
 		type Pull
 	} from './team-work.ts';
 	import type { DiffScope } from './DiffWindow.svelte';
@@ -89,8 +87,8 @@
 		cards.flatMap((card) => ('active' in card ? card.active : []))
 	);
 
-	function chosen(item: TeamItem, scope?: DiffScope) {
-		return selected && keyOf(selected) === keyOf(item) && scope === selectedScope;
+	function chosen(item: TeamItem) {
+		return selected && keyOf(selected) === keyOf(item) && !selectedScope;
 	}
 
 	const pullSections = $state<Record<string, TeamPullSections>>({});
@@ -198,43 +196,6 @@
 			</WorkSection>
 		{/if}
 	{/if}
-{/snippet}
-
-{#snippet pending(tree: Tree, multiple: boolean)}
-	{#each pendingScopes as scope (scope)}
-		{@const edits = scope === 'uncommitted'}
-		{@const count = tree[scope]}
-		{@const stats = edits ? tree.uncommittedStats : tree.unpushedStats}
-		{#if count}
-			<button
-				type="button"
-				class="item w-full flex-wrap gap-y-0.5 py-1 pr-2 pl-5 text-left text-xs"
-				title={tree.branch}
-				class:item-active={chosen(tree, scope)}
-				aria-current={chosen(tree, scope) || undefined}
-				{@attach chosen(tree, scope) ? reveal : undefined}
-				onclick={() => openDiff(tree, undefined, scope)}
-			>
-				<span
-					class={[
-						'size-4 shrink-0',
-						edits ? 'icon-[lucide--file-pen-line]' : 'icon-[lucide--git-commit-horizontal]'
-					]}
-				></span>
-				<span>
-					<span class:sr-only={!multiple}>{tree.name} ·</span>
-					{count}
-					{scope}
-					{edits ? 'file' : 'commit'}{count === 1 ? '' : 's'}
-				</span>
-				{@render counts(
-					edits ? undefined : tree.unpushedStats?.files,
-					stats?.added,
-					stats?.removed
-				)}
-			</button>
-		{/if}
-	{/each}
 {/snippet}
 
 {#snippet cardHeading(otherRepo: string | undefined, title: Snippet)}
@@ -351,11 +312,6 @@
 						{@render counts(item.files, item.added, item.removed)}
 					{/if}
 				{/snippet}
-				{#each trees as tree (tree.id)}
-					{#if tree.pull || (tree.uncommitted && tree.unpushed)}
-						{@render pending(tree, trees.length > 1)}
-					{/if}
-				{/each}
 				<TeamChanges
 					follow={() => comparisons.follow(() => item)}
 					activePath={chosen(item) ? activePath : undefined}

@@ -290,9 +290,7 @@ function saveRoom(input: RoomInput) {
 					removed: 18,
 					pull: '4050',
 					uncommitted: 1,
-					uncommittedStats: { added: 12, removed: 3 },
-					unpushed: 2,
-					unpushedStats: { files: 1, added: 3, removed: 1 }
+					unpushed: 2
 				}
 			],
 			pulls: [
@@ -3466,8 +3464,7 @@ function saveRoom(input: RoomInput) {
 				localChanges.queryByRole('button', { name: /uncommitted files|unpushed commits/ })
 			).toBeNull();
 			await user.click(localChanges.getByText('Changes'));
-			await expect(localChanges.getByRole('button', { name: /3 uncommitted files/ })).toBeVisible();
-			await expect(localChanges.getByRole('button', { name: /2 unpushed commits/ })).toBeVisible();
+			await expect(localChanges.queryByText(/uncommitted files|unpushed commits/)).toBeNull();
 			await user.click(localChanges.getByTitle('Modified: src/permissions.ts'));
 			await expect(recipient('Ada')).toBeVisible();
 			await expect(canvas.queryByTitle('Remove from message')).toBeNull();
@@ -3637,6 +3634,7 @@ function saveRoom(input: RoomInput) {
 			combined.queryByRole('button', { name: /uncommitted file|unpushed commits/ })
 		).toBeNull();
 		await user.click(combined.getByText('Changes'));
+		await expect(combined.queryByText(/uncommitted file|unpushed commits/)).toBeNull();
 		await user.click(combined.getByRole('button', { name: 'Open combined diff' }));
 		await backToChanges();
 		const changeScope = async (name: string) => {
@@ -3658,12 +3656,7 @@ function saveRoom(input: RoomInput) {
 			expect(canvas.getByRole('tab', { name: /#4050/, selected: true })).toBeVisible()
 		);
 		await backToChanges();
-		await user.click(canvas.getByRole('tab', { name: 'Work' }));
-		const pending = canvas.getByRole('button', { name: /Linus · 1 uncommitted file/ });
-		await expect(pending).toHaveTextContent('+12 −3');
-		await expect(pending).not.toHaveTextContent('+54');
-		await expect(within(pending).getByText('Linus ·')).toHaveClass('sr-only');
-		await user.click(pending);
+		await changeScope('Uncommitted');
 		await expect(
 			canvas.getByRole('tab', { name: /Uncommitted changes/, selected: true })
 		).toBeVisible();
@@ -3675,12 +3668,7 @@ function saveRoom(input: RoomInput) {
 			})
 		);
 		await backToChanges();
-		await user.click(canvas.getByRole('tab', { name: 'Work' }));
-		const outgoing = canvas.getByRole('button', { name: /Linus · 2 unpushed commits/ });
-		await expect(within(outgoing).getByText('1 file')).toBeVisible();
-		await expect(outgoing).toHaveTextContent('+3 −1');
-		await expect(within(outgoing).getByText('Linus ·')).toHaveClass('sr-only');
-		await user.click(outgoing);
+		await changeScope('Unpushed');
 		await expect(
 			canvas.getByRole('tab', { name: /Unpushed commits/, selected: true })
 		).toBeVisible();
