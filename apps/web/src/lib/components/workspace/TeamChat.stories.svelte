@@ -1219,6 +1219,12 @@ function saveRoom(input: RoomInput) {
 		const files = card.getByRole('list');
 		const scroll = files.closest('.scroller')!;
 		await expect(scroll.scrollHeight).toBeGreaterThan(scroll.clientHeight);
+		const grip = card.getByRole('separator', { name: 'Resize Changes' });
+		const initial = scroll.clientHeight;
+		await fireEvent.keyDown(grip, { key: 'ArrowDown' });
+		await waitFor(() => expect(scroll.clientHeight).toBeGreaterThan(initial));
+		await fireEvent.dblClick(grip);
+		await waitFor(() => expect(scroll.clientHeight).toBe(initial));
 		files.lastElementChild!.scrollIntoView({ block: 'end' });
 		await waitFor(() => expect(files.children).toHaveLength(210));
 		await userEvent.click(card.getByText('Changes'));

@@ -304,7 +304,7 @@
 			/>
 		{/if}
 		{#if 'number' in item ? stats?.files !== 0 : item.files > 0}
-			<WorkSection title="Changes">
+			<WorkSection title="Changes" resizable>
 				{#snippet icon()}
 					<span class="icon-[lucide--files] size-4"></span>
 				{/snippet}
