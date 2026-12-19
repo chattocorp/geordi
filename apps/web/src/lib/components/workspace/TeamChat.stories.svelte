@@ -861,6 +861,16 @@ function saveRoom(input: RoomInput) {
 		await reveal();
 		const local = within(work.getByRole('group', { name: 'Room permissions' }));
 		await userEvent.click(local.getByText('Tasks'));
+		await fireEvent.keyDown(await local.findByRole('separator', { name: 'Resize Tasks' }), {
+			key: 'ArrowDown'
+		});
+		await waitFor(() =>
+			expect(
+				Object.values(JSON.parse(localStorage.getItem('geordi:work:Ada') ?? '{}')).some(
+					(item) => typeof (item as Record<string, unknown>)['taskHeight:Grace'] === 'number'
+				)
+			).toBe(true)
+		);
 		await userEvent.click(local.getByRole('button', { name: 'Show terminal of Web server' }));
 		await expect(main.getAllByRole('tab', { name: /Web server/ })).toHaveLength(2);
 		await waitFor(() =>
