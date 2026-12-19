@@ -10,7 +10,15 @@ export type Local = {
 };
 
 /** How a worktree's work stands: what changed in it, and its pull request, if it has one. */
-export type Standing = { changes: Changes | null; upstream: Upstream | null };
+export type Standing = {
+	changes: Changes | null;
+	upstream: Upstream | null;
+	/**
+	 * The pull requests of the branches it was on before, as last known, while the forge is
+	 * asked about the one it is on now: they stay what they were (`Upstream.others`).
+	 */
+	earlier?: NonNullable<Upstream['others']>;
+};
 
 /** A worktree's standing, with what someone looking at it needs to know about it besides. */
 export type WorktreeStanding = Local & {
@@ -142,6 +150,8 @@ export function createStandings(options: {
 			warned?: string;
 		}
 	>();
+	/** What was known of the branches a worktree was on, until the forge answers about the new one. */
+	const earlier = new Map<string, NonNullable<Upstream['others']>>();
 	const listeners = new Set<(worktreeId: string) => void>();
 	/** Looks at local Git in flight, and those to follow them. */
 	const reading = new Map<string, Promise<void>>();
@@ -198,7 +208,13 @@ export function createStandings(options: {
 		if (before && changes) {
 			const known = remotes.get(worktreeId)?.upstream;
 			if (before.branch !== changes.branch && (known?.localBranch ?? null) !== changes.branch) {
-				// on another branch: what is known upstream is not about this one
+				// on another branch: what is known upstream is not about this one, but still about
+				// the branches it was on, the one it left among them
+				const left = known?.pull ? [{ ...known.pull, branch: known.branch }] : [];
+				const others = [...left, ...((known ? known.others : earlier.get(worktreeId)) ?? [])];
+				const kept = others.filter((other) => other.branch !== changes.branch);
+				if (kept.length) earlier.set(worktreeId, kept);
+				else earlier.delete(worktreeId);
 				remotes.delete(worktreeId);
 				void lookUpstream(worktreeId, { fresh: true });
 			} else if (before.unpushed !== changes.unpushed)
@@ -278,6 +294,7 @@ export function createStandings(options: {
 						upstream?.checkedAt !== undefined &&
 						previous?.stamp === upstream.checkedAt &&
 						now() < previous.at + intervalOf(worktreeId, previous);
+					earlier.delete(worktreeId);
 					remotes.set(worktreeId, {
 						at: cached ? previous.at : now(),
 						stamp: upstream?.checkedAt,
@@ -331,8 +348,11 @@ export function createStandings(options: {
 		 */
 		get(worktreeId: string): Standing | null {
 			const local = locals.get(worktreeId);
-			if (!local || (!remotes.has(worktreeId) && !local.missing)) return null;
-			return { changes: local.changes, upstream: upstreamOf(worktreeId) };
+			const before = earlier.get(worktreeId);
+			if (!local || (!remotes.has(worktreeId) && !local.missing))
+				return before ? { changes: null, upstream: null, earlier: before } : null;
+			const upstream = upstreamOf(worktreeId);
+			return { changes: local.changes, upstream, ...(!upstream && before && { earlier: before }) };
 		},
 
 		/** Read branch history first so a newly discovered checkout or earlier branch
@@ -434,7 +454,7 @@ export function createStandings(options: {
 		async tick(reconnected = false) {
 			const inUse = worktrees();
 			const used = new Set(inUse);
-			for (const known of [locals, remotes, announced])
+			for (const known of [locals, remotes, announced, earlier])
 				for (const id of known.keys()) if (!used.has(id)) known.delete(id);
 			for (const pending of [dirty, waiting])
 				for (const id of pending) if (!used.has(id)) pending.delete(id);

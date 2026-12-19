@@ -52,6 +52,7 @@
 		if (item.state === 'merged') return 'Merged';
 		if (item.state === 'closed') return 'Closed';
 		if (item.draft) return 'Draft';
+		if (item.checking) return 'Checking';
 		if (item.state === 'linked') return 'Linked';
 		if (!ribbon && item.conflicts) return 'Merge conflicts';
 		if (!ribbon && item.review === 'changes_requested') return 'Changes requested';

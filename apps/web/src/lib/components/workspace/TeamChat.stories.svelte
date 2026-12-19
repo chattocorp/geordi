@@ -2295,6 +2295,30 @@ function saveRoom(input: RoomInput) {
 />
 
 <Story
+	name="Pull request still being looked up"
+	args={{
+		...rooms,
+		chat: {
+			...rooms.chat,
+			work: [],
+			pulls: [
+				{ number: '4081', state: 'linked', title: 'Pull request', checking: true },
+				{ number: '4085', state: 'linked', title: 'Shared in chat' }
+			],
+			pullDetails: {}
+		}
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		const checking = canvas.getByRole('group', { name: 'Pull request' });
+		await expect(within(checking).getByText('Checking')).toBeVisible();
+		const linked = canvas.getByRole('group', { name: 'Shared in chat' });
+		await expect(within(linked).getByText('Linked')).toBeVisible();
+	}}
+/>
+
+<Story
 	name="Rooms in progress"
 	play={async ({ canvas }) => {
 		run.mockClear();

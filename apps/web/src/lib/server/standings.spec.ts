@@ -374,6 +374,48 @@ describe('standings', () => {
 		expect(standings.state('a')).toMatchObject({ upstream: { branch: 'other' }, checking: false });
 	});
 
+	it('keeps the pull requests of branches it left while the forge is asked about a new one', async () => {
+		const { standings, state, release } = setup(['a'], { open: ['a'] });
+		const pull = (number: string, merged = false) => ({
+			number,
+			title: `#${number}`,
+			url: null,
+			state: merged ? ('merged' as const) : ('open' as const),
+			draft: false,
+			base: 'main',
+			checks: null,
+			review: null
+		});
+		state.upstream = upstream({
+			pull: pull('2', true),
+			others: [{ ...pull('1', true), branch: 'old' }]
+		});
+		await standings.tick();
+
+		state.local = { ...state.local, changes: changes({ branch: 'next' }) };
+		state.hold = true;
+		standings.changed('a');
+		await release();
+		const switched = standings.get('a');
+		expect(switched).toMatchObject({ changes: null, upstream: null });
+		expect(switched?.earlier?.map((p) => [p.number, p.branch])).toEqual([
+			['2', 'geordi/w'],
+			['1', 'old']
+		]);
+
+		// back on a branch it left: that one is no longer earlier
+		state.local = { ...state.local, changes: changes({ branch: 'old' }) };
+		standings.changed('a');
+		await release();
+		expect(standings.get('a')?.earlier?.map((p) => p.number)).toEqual(['2']);
+
+		state.hold = false;
+		state.upstream = upstream({ localBranch: 'old', branch: 'old', pull: pull('1', true) });
+		await standings.look('a', { fresh: true });
+		expect(standings.get('a')).toMatchObject({ upstream: { branch: 'old' } });
+		expect(standings.get('a')).not.toHaveProperty('earlier');
+	});
+
 	it('looks as of now when something may have happened upstream, and says so meanwhile', async () => {
 		const { standings, state, release } = setup(['a']);
 		state.upstream = upstream({ refreshAfterMs: 10_000 });
