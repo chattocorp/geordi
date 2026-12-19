@@ -237,8 +237,6 @@ export function groupWork(chat: Chat, selected?: TeamItem) {
 	const entries = [...chat.work.filter((tree) => !tree.pull), ...pulls].map((item) =>
 		group(chat, item, byTree)
 	);
-	const past = ({ item }: WorkGroup) =>
-		'number' in item && (item.state === 'merged' || item.state === 'closed');
 	// Reading and planning need no Git snapshot. Keep these out of the
 	// comparison picker and replace them as soon as the checkout has a diff.
 	const covered = new Set(entries.flatMap((entry) => entry.worktreeIds));
@@ -269,15 +267,16 @@ export function groupWork(chat: Chat, selected?: TeamItem) {
 	}
 	const cards = [
 		...activity.filter((a) => a.active.length),
-		...entries.filter((entry) => !past(entry)),
+		// A merged or closed PR keeps its place until someone archives it:
+		// a card that moves away under the pointer loses the reader.
+		...entries,
 		...(chat.extraWorktrees ?? [])
 			.filter((tree) => !tree.pull)
 			.map((tree) => ({
 				key: JSON.stringify([tree.repoId, tree.path]),
 				checkout: tree
 			})),
-		...activity.filter((a) => !a.active.length),
-		...entries.filter(past)
+		...activity.filter((a) => !a.active.length)
 	];
 	// Follow the selected checkout across pushes, branch changes and new PRs.
 	const selection =
