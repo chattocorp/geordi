@@ -34,6 +34,7 @@
 		current?: Pull['stats'] | null;
 	};
 	let {
+		leadId,
 		runs,
 		openShell,
 		current,
@@ -51,6 +52,7 @@
 		scope: selectedScope,
 		work
 	}: {
+		leadId: string;
 		runs: Record<string, TeamRun | undefined>;
 		openShell: (id: string) => void;
 		current?: string;
@@ -85,8 +87,9 @@
 		}
 	}
 
-	const thoughts = initThoughts(() =>
-		cards.flatMap((card) => ('active' in card ? card.active : []))
+	const thoughts = initThoughts(
+		() => leadId,
+		() => cards.flatMap((card) => ('active' in card ? card.active : []))
 	);
 
 	function chosen(item: TeamItem, scope?: DiffScope) {

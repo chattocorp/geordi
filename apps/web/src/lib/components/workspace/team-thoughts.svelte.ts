@@ -1,13 +1,21 @@
 import { createContext, onDestroy } from 'svelte';
 import { sessionId, type Member } from './team-work.ts';
 
-type Thoughts = { latest?: string; hovered?: string; focused?: string };
+type Thoughts = {
+	note: (m: Member) => string | undefined;
+	latest?: string;
+	hovered?: string;
+	focused?: string;
+};
 const [getThoughts, setThoughts] = createContext<Thoughts>();
 export { getThoughts };
 
 /** One automatic bubble across Work, even when several cards are busy. */
-export function initThoughts(active: () => Member[]) {
-	const thoughts = $state<Thoughts>({});
+export function initThoughts(leadId: () => string, active: () => Member[]) {
+	const thoughts = $state<Thoughts>({
+		// The lead session already streams its updates into Team Chat.
+		note: (m) => (m.asking || sessionId(m) === leadId() ? undefined : m.activity?.note)
+	});
 	let notes: Record<string, string> = {};
 	let timer: ReturnType<typeof setTimeout>;
 	$effect(() => {
@@ -15,7 +23,7 @@ export function initThoughts(active: () => Member[]) {
 		const next: Record<string, string> = {};
 		let latest: string | undefined;
 		for (const m of active()) {
-			const note = !m.asking && m.activity?.note;
+			const note = thoughts.note(m);
 			if (!note) continue;
 			const key = sessionId(m);
 			next[key] = note;

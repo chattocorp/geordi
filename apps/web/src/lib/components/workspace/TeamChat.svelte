@@ -735,6 +735,7 @@
 							class={['min-h-0 flex-1 flex-col px-2 pb-2', showingChanges ? 'hidden' : 'flex']}
 						>
 							<TeamWork
+								leadId={id}
 								bind:this={workPane}
 								{runs}
 								{openShell}
