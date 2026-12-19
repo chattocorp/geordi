@@ -20,7 +20,7 @@
 
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { untrack, tick, type ComponentProps } from 'svelte';
+	import { untrack, type ComponentProps } from 'svelte';
 	import Markdown from '../Markdown.svelte';
 	import MessageImages from '../MessageImages.svelte';
 	import Button from '@geordi/ui/Button.svelte';
@@ -89,25 +89,36 @@
 		) ?? []
 	);
 	let feed: HTMLElement;
-	let followReplies = false;
+	let followReplies = true;
+	let previousOffset = 0;
+
 	function toLatest() {
 		followReplies = true;
-		void tick().then(() => {
-			if (feed && followReplies) feed.scrollTop = feed.scrollHeight;
-		});
+		feed.scrollTop = feed.scrollHeight;
+		previousOffset = feed.scrollTop;
 	}
-	$effect(() => {
-		void exchanges;
-		void queued;
-		if (followReplies) toLatest();
-	});
+
+	function scrolled() {
+		const offset = feed.scrollTop;
+		// New content can move the bottom away before a pending scroll event arrives.
+		if (feed.scrollHeight - offset - feed.clientHeight < 60) followReplies = true;
+		else if (offset < previousOffset) followReplies = false;
+		previousOffset = offset;
+	}
+
+	function followActivity(viewport: HTMLElement) {
+		feed = viewport;
+		// Activity loads asynchronously, and the composer can resize the viewport.
+		const observer = new ResizeObserver(() => {
+			if (followReplies) toLatest();
+		});
+		observer.observe(feed);
+		observer.observe(feed.firstElementChild!, { box: 'border-box' });
+		return () => observer.disconnect();
+	}
 </script>
 
-<div
-	class="scroller space-y-6 p-4 @xl:p-6"
-	bind:this={feed}
-	onscroll={() => (followReplies = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 60)}
->
+{#snippet activity()}
 	{#snippet message(
 		name: string | null,
 		at: string,
@@ -247,6 +258,12 @@
 			<MessageImages images={item.images} />
 		</div>
 	{/each}
+{/snippet}
+
+<div class="scroller" {@attach followActivity} onscroll={scrolled}>
+	<div class="space-y-6 p-4 @xl:p-6">
+		{@render activity()}
+	</div>
 </div>
 {#if actions && !session.archived && exchanges?.length && !live.error}
 	<TeamThreadComposer {thread} {session} {actions} posted={toLatest} />
