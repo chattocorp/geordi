@@ -122,9 +122,10 @@ export function connect({ port, token }: { port: number; token: string }) {
  */
 export function follow<T>(view: string, key: () => string | undefined = () => '') {
 	let now = $state.raw<Followed<T>>();
+	// Only a different key is a different view: a new object it was read from is not
+	const which = $derived(key());
 
 	$effect(() => {
-		const which = key();
 		if (which === undefined) return void (now = undefined);
 		const name = `${view} ${which}`;
 		let what = followed.get(name) as Followed<T> | undefined;
