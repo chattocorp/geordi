@@ -11,7 +11,7 @@
 		minRatio?: number;
 		a: Snippet;
 		b: Snippet;
-		/** Hides `b` (and the divider), giving `a` all the room. `b` stays alive meanwhile. */
+		/** Hides `b` (and the gap), giving `a` all the room. `b` stays alive meanwhile. */
 		collapsed?: boolean;
 		/**
 		 * The least room, in pixels, that `a` and `b` need to be of use. A share is a share of
@@ -20,11 +20,11 @@
 		min?: [a: number, b: number];
 		/**
 		 * Folds one side to what it needs of itself (its own content's size, such as a tab
-		 * row), giving the other the rest; without the divider meanwhile.
+		 * row), giving the other the rest. The gap stays, but can't be dragged meanwhile.
 		 */
 		fold?: 'a' | 'b' | null;
-		/** No line between the two: for where their shapes already set them apart. */
-		bare?: boolean;
+		/** Shows one side alone, the other kept alive: for a window too narrow for both. */
+		only?: 'a' | 'b' | null;
 	};
 	let {
 		dir,
@@ -35,7 +35,7 @@
 		fold = null,
 		min = [0, 0],
 		minRatio = 0.12,
-		bare = false
+		only = null
 	}: Props = $props();
 
 	const share = $derived(Math.max(minRatio, ratio));
@@ -48,7 +48,7 @@
 	}
 	/** How each side grows: the share it has, all the room left over, or none. */
 	const flexOf = (side: 'a' | 'b', own: number) =>
-		fold === side ? '0 0 auto' : fold ? '1 1 0' : `${own} 1 0`;
+		fold === side ? '0 0 auto' : fold || only ? '1 1 0' : `${own} 1 0`;
 	const visible = sidebarMotion(() => !collapsed);
 	const bShare = $derived((1 - share) * visible.current);
 	const extent = $derived(dir === 'row' ? 'width' : 'height');
@@ -72,8 +72,6 @@
 		void tick().then(() => {
 			if (!current) return;
 			const end = panes.map((pane) => pane.getBoundingClientRect()[axis]);
-			// A narrow layout switches whole panes. Don't animate through a blank pane.
-			if (start.includes(0) || end.includes(0)) return;
 			const frame = (size: number) => ({
 				flex: `0 0 ${size}px`,
 				[axis === 'height' ? 'minHeight' : 'minWidth']: '0',
@@ -116,11 +114,12 @@
 	}
 </script>
 
+<!-- Sheets, not lines: the two are parted by the frame between them, and that gap is dragged. -->
 <div bind:this={root} class={['flex min-h-0 min-w-0 flex-1', dir === 'column' && 'flex-col']}>
 	<!-- a share below 1 would leave room unused once `b` is hidden -->
 	<div
 		bind:this={first}
-		class="flex min-h-0 min-w-0 flex-col"
+		class={['min-h-0 min-w-0 flex-col', only === 'b' ? 'hidden' : 'flex']}
 		style:flex={visible.current === 0 ? '1 1 0' : flexOf('a', 1 - bShare)}
 		style:min-width={dir === 'row' && fold !== 'a' ? `${min[0]}px` : undefined}
 		style:min-height={dir === 'column' && fold !== 'a' ? `${min[0]}px` : undefined}
@@ -137,12 +136,10 @@
 		onpointerdown={drag}
 		onkeydown={nudge}
 		class={[
-			(collapsed || fold) && 'hidden',
-			!bare && 'bg-line',
-			'relative z-10 shrink-0 touch-none select-none after:absolute focus-visible:bg-accent',
-			dir === 'row'
-				? 'w-px cursor-col-resize after:-inset-x-1 after:inset-y-0'
-				: 'h-px cursor-row-resize after:inset-x-0 after:-inset-y-1'
+			(collapsed || only) && 'hidden',
+			fold && 'invisible',
+			'relative z-10 shrink-0 touch-none rounded-full select-none focus-visible:bg-accent',
+			dir === 'row' ? 'w-2 cursor-col-resize' : 'h-2 cursor-row-resize'
 		]}
 	></div>
 	<div
@@ -150,7 +147,7 @@
 		inert={collapsed}
 		class={[
 			'min-h-0 min-w-0 flex-col',
-			visible.current === 0 ? 'hidden' : 'flex',
+			visible.current === 0 || only === 'a' ? 'hidden' : 'flex',
 			visible.current < 1 && 'overflow-clip'
 		]}
 		style:flex={flexOf('b', bShare)}
