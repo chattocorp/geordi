@@ -340,23 +340,25 @@
 				ribbon={!!ribbon}
 			/>
 		{/if}
-		<WorkSection title="Changes">
-			{#snippet icon()}
-				<span class="icon-[lucide--files] size-4"></span>
-			{/snippet}
-			{#snippet summary()}
-				{#if 'number' in item}
-					{#if stats}{@render counts(stats.files, stats.additions, stats.deletions)}{/if}
-				{:else if trees.length}
-					{@render counts(item.files, item.added, item.removed)}
-				{/if}
-			{/snippet}
-			<TeamChanges
-				follow={() => comparisons.follow(() => item)}
-				activePath={chosen(item) ? activePath : undefined}
-				open={(path) => openDiff(item, path)}
-			/>
-		</WorkSection>
+		{#if 'number' in item ? stats?.files !== 0 : item.files > 0}
+			<WorkSection title="Changes">
+				{#snippet icon()}
+					<span class="icon-[lucide--files] size-4"></span>
+				{/snippet}
+				{#snippet summary()}
+					{#if 'number' in item}
+						{#if stats}{@render counts(stats.files, stats.additions, stats.deletions)}{/if}
+					{:else if trees.length}
+						{@render counts(item.files, item.added, item.removed)}
+					{/if}
+				{/snippet}
+				<TeamChanges
+					follow={() => comparisons.follow(() => item)}
+					activePath={chosen(item) ? activePath : undefined}
+					open={(path) => openDiff(item, path)}
+				/>
+			</WorkSection>
+		{/if}
 		{#each entry.worktreeIds as id (id)}
 			{@render tasks(id, entry.worktreeIds.length > 1)}
 		{/each}

@@ -1927,14 +1927,14 @@ function saveRoom(input: RoomInput) {
 		);
 		await userEvent.click(canvas.getByRole('button', { name: 'Close conversation' }));
 		await expect(reviewer).toHaveFocus();
-		await userEvent.click(card().getByText('Changes'));
-		const detail = picker();
-		await expect(within(detail).getByText('No changes yet')).toBeVisible();
+		await expect(card().queryByText('Changes')).toBeNull();
 		await expect(canvas.queryByRole('button', { name: 'Open combined diff' })).toBeNull();
 		research.work = [
 			{ ...rooms.chat.work[0], id: 'Ada', title: 'Check the room picker', branch: 'rooms' }
 		];
 		await tick();
+		await userEvent.click(card().getByText('Changes'));
+		const detail = picker();
 		await expect(within(detail).getByTitle('Modified: src/permissions.ts')).toBeVisible();
 		await expect(picker()).toHaveAttribute('data-live');
 		await expect(card().getByText('Changes').closest('summary')).toHaveTextContent('3 files');
@@ -1979,6 +1979,7 @@ function saveRoom(input: RoomInput) {
 		research.work = [];
 		research.pulls = [];
 		await tick();
+		await expect(card().queryByText('Changes')).toBeNull();
 		await expect(card().getByRole('heading', { name: /Check the room picker/ })).toBeVisible();
 	}}
 >
