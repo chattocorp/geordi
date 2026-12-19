@@ -2,4 +2,4 @@
 type: fix
 ---
 
-Team Chat now ignores an invalid `workflow` in `.geordi.yml` so you can still start a chat with your configured agents.
+Team Chat starts with your configured agents even if the workflow in `.geordi.yml` is invalid. You can dismiss the notice about the skipped workflow.

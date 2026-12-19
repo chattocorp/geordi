@@ -3688,6 +3688,17 @@ function saveRoom(input: RoomInput) {
 />
 
 <Story
+	name="Skipped workflow"
+	args={{ ...rooms, workflowIgnored: true }}
+	play={async ({ canvas }) => {
+		await expect(canvas.getByText(/Team Chat skipped/)).toBeVisible();
+		await userEvent.click(canvas.getByRole('button', { name: 'Dismiss' }));
+		await expect(canvas.queryByText(/Team Chat skipped/)).toBeNull();
+		await expect(canvas.getByRole('region', { name: 'Team chat' })).toBeVisible();
+	}}
+/>
+
+<Story
 	name="Rooms"
 	args={rooms}
 	play={async ({ canvas, canvasElement }) => {

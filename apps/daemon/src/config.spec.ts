@@ -208,6 +208,7 @@ tasks:
     command: pnpm test
 `);
 		expect(config.workflow).toBeNull();
+		expect(config.workflowIgnored).toBe(true);
 		expect(config.presets[0].name).toBe('reviewer');
 		expect(config.tasks[0].command).toBe('pnpm test');
 	});
@@ -365,6 +366,14 @@ tasks:
 		jobs: { ':http': 0, ':live': 2, ':api': 1 },
 		spare: 3
 	};
+
+	it('reports a skipped workflow separately from a broken configuration', () => {
+		const settings = parseConfig('workflow: [review]');
+		expect(resolve({ ...found, settings }, assigned, () => false)).toMatchObject({
+			workflowIgnored: true,
+			problem: null
+		});
+	});
 
 	it("fills in the workspace's ports, and says which commands a person has agreed to", () => {
 		const config = resolve(found, assigned, (command) => command !== 'pnpm api');

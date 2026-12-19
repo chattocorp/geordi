@@ -78,6 +78,7 @@
 		repos,
 		chat,
 		workspace,
+		workflowIgnored = workspace?.git?.config?.workflowIgnored,
 		transcript = workspace?.transcript,
 		onstoptask,
 		execution,
@@ -106,6 +107,7 @@
 		repoId: string;
 		repos?: { id: string; name: string }[];
 		chat: Chat;
+		workflowIgnored?: boolean;
 		workspace?: ComponentProps<typeof TeamMessages>['workspace'];
 		transcript?: ComponentProps<typeof TeamMessages>['transcript'];
 		onstoptask?: ComponentProps<typeof TeamMessages>['onstoptask'];
@@ -201,6 +203,7 @@
 	const starting = new SvelteMap<string, Promise<unknown>>();
 	const closing = new SvelteSet<string>();
 	let focusTerminal = $state<string>();
+	let workflowDismissed = $state(false);
 	let runProblem = $state<string | null>(null);
 	function report(message: string | null) {
 		runProblem = message;
@@ -764,6 +767,15 @@
 			>
 				Dismiss
 			</Button>
+		</div>
+	{:else if workflowIgnored && !workflowDismissed}
+		<div class="mx-2 mb-2 flex items-center gap-2 px-3 text-sm text-muted">
+			<span class="icon-[lucide--info] size-4 shrink-0"></span>
+			<p role="status" class="min-w-0 flex-1">
+				Team Chat skipped the workflow in <code>.geordi.yml</code>. Describe the steps in plain text
+				under <code>workflow</code>.
+			</p>
+			<Button variant="ghost" onclick={() => (workflowDismissed = true)}>Dismiss</Button>
 		</div>
 	{/if}
 	<div class="mx-2 mb-2 flex min-h-0 flex-1" bind:clientWidth={width}>

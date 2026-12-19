@@ -58,6 +58,7 @@ export type Settings = {
 	presets: Preset[];
 	/** How the team works, for Team Chat's lead (FDR-026). */
 	workflow: string | null;
+	workflowIgnored?: boolean;
 };
 
 const fail = (message: string): never => {
@@ -300,13 +301,15 @@ export function parseConfig(text: string): Settings {
 	const [setup, teardown] = SCRIPTS.map((script) =>
 		settings[script] === undefined ? null : command(settings[script], `\`${script}\``)
 	);
+	const workflow = parseWorkflow(settings.workflow);
 	return {
 		tasks,
 		setup,
 		teardown,
 		sections: parseSections(settings.sections),
 		presets: parsePresets(settings.agents),
-		workflow: parseWorkflow(settings.workflow)
+		workflow,
+		...(settings.workflow !== undefined && workflow === null && { workflowIgnored: true })
 	};
 }
 
@@ -428,6 +431,7 @@ export function resolve(
 		sections: settings?.sections ?? [],
 		presets: settings?.presets ?? [],
 		workflow: settings?.workflow ?? null,
+		...(settings?.workflowIgnored && { workflowIgnored: true }),
 		ports: spareOf(assigned),
 		problem,
 		source,
