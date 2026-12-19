@@ -190,12 +190,27 @@ tasks:
 		expect(parseConfig('workflow: |\n  Plan first.\n  Then build.\n').workflow).toBe(
 			'Plan first.\nThen build.'
 		);
-		expect(() => parseConfig('workflow: 3')).toThrow(/`workflow` must be text/);
-		expect(() => parseConfig("workflow: ' '")).toThrow(/`workflow` must be text/);
-		// the experimental list of steps that was removed says so, rather than being ignored
-		expect(() => parseConfig('workflow: [{ title: Review, checks: [approved] }]')).toThrow(
-			/no longer read/
-		);
+		expect(parseConfig('workflow: 3').workflow).toBeNull();
+		expect(parseConfig("workflow: ' '").workflow).toBeNull();
+		expect(parseConfig(`workflow: ${'x'.repeat(20_001)}`).workflow).toBeNull();
+	});
+
+	it('keeps the team and tasks when the workflow is an old list of steps', () => {
+		const config = parseConfig(`
+workflow: [{ title: Review, checks: [approved] }]
+agents:
+  reviewer:
+    label: Reviewer
+    description: Reviews changes.
+    provider: codex
+tasks:
+  test:
+    command: pnpm test
+`);
+		expect(config.workflow).toBeNull();
+		expect(config.workflowIgnored).toBe(true);
+		expect(config.presets[0].name).toBe('reviewer');
+		expect(config.tasks[0].command).toBe('pnpm test');
 	});
 
 	it('understands every setting agents are told about', () => {
@@ -351,6 +366,14 @@ tasks:
 		jobs: { ':http': 0, ':live': 2, ':api': 1 },
 		spare: 3
 	};
+
+	it('reports a skipped workflow separately from a broken configuration', () => {
+		const settings = parseConfig('workflow: [review]');
+		expect(resolve({ ...found, settings }, assigned, () => false)).toMatchObject({
+			workflowIgnored: true,
+			problem: null
+		});
+	});
 
 	it("fills in the workspace's ports, and says which commands a person has agreed to", () => {
 		const config = resolve(found, assigned, (command) => command !== 'pnpm api');

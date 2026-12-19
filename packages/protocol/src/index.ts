@@ -444,6 +444,8 @@ export type RepoConfig = {
 	presets?: Preset[];
 	/** How the repository's team works, told to Team Chat's lead (FDR-026). */
 	workflow?: string | null;
+	/** The file specified an unusable workflow. Other settings still apply. */
+	workflowIgnored?: boolean;
 	/** The workspace's spare ports: the first, and how many. */
 	ports: { first: number; count: number } | null;
 	/** What is wrong with the file, if it can't be made sense of. */

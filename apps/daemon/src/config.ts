@@ -58,6 +58,7 @@ export type Settings = {
 	presets: Preset[];
 	/** How the team works, for Team Chat's lead (FDR-026). */
 	workflow: string | null;
+	workflowIgnored?: boolean;
 };
 
 const fail = (message: string): never => {
@@ -180,14 +181,9 @@ function parsePresets(value: unknown): Preset[] {
 
 /** How the repository's team works: text for Team Chat's lead (FDR-026). */
 function parseWorkflow(value: unknown): string | null {
-	if (value === undefined) return null;
-	if (Array.isArray(value))
-		fail(
-			'`workflow` is text now: describe in words how the team works (the old list of steps is no longer read)'
-		);
-	if (typeof value !== 'string' || !value.trim() || value.length > MAX_WORKFLOW)
-		fail(`\`workflow\` must be text of at most ${MAX_WORKFLOW} characters`);
-	return (value as string).trim();
+	// An invalid workflow (including the old list of steps) must not hide the team's agents.
+	if (typeof value !== 'string' || value.length > MAX_WORKFLOW) return null;
+	return value.trim() || null;
 }
 
 function nameList(value: unknown, where: string, what: string): string[] {
@@ -305,13 +301,15 @@ export function parseConfig(text: string): Settings {
 	const [setup, teardown] = SCRIPTS.map((script) =>
 		settings[script] === undefined ? null : command(settings[script], `\`${script}\``)
 	);
+	const workflow = parseWorkflow(settings.workflow);
 	return {
 		tasks,
 		setup,
 		teardown,
 		sections: parseSections(settings.sections),
 		presets: parsePresets(settings.agents),
-		workflow: parseWorkflow(settings.workflow)
+		workflow,
+		...(settings.workflow !== undefined && workflow === null && { workflowIgnored: true })
 	};
 }
 
@@ -433,6 +431,7 @@ export function resolve(
 		sections: settings?.sections ?? [],
 		presets: settings?.presets ?? [],
 		workflow: settings?.workflow ?? null,
+		...(settings?.workflowIgnored && { workflowIgnored: true }),
 		ports: spareOf(assigned),
 		problem,
 		source,
