@@ -74,6 +74,9 @@ describe('a command in a terminal', () => {
 	});
 });
 
+// A shell's round trip can take longer than a second on a busy CI runner.
+const SHELL = { timeout: 5_000 };
+
 it('distinguishes an idle shell from foreground and background processes on archive', async () => {
 	const id = 'workspace:shell';
 	process.env.SHELL = '/bin/sh';
@@ -133,7 +136,7 @@ it.each(['false', 'sleep 100', 'exit 7'])(
 			);
 		try {
 			open();
-			await expect.poll(() => output).toContain('first:port=39001');
+			await expect.poll(() => output, SHELL).toContain('first:port=39001');
 			expect(
 				output.startsWith(
 					'\x1b[2m' + initialCommand.replaceAll('\n', '\r\n') + '\x1b[0m\r\nfirst:port=39001'
@@ -149,7 +152,7 @@ it.each(['false', 'sleep 100', 'exit 7'])(
 				await expect.poll(() => hasTerminalActivity('workspace')).toBe(false);
 				open(); // resizing an existing terminal must not repeat its block
 				writeTerminal(id, 'echo "next:$0:$PWD:$marker:${ENV-unset}"\r');
-				await expect.poll(() => output).toContain('next:/bin/bash:/:port=39001:unset');
+				await expect.poll(() => output, SHELL).toContain('next:/bin/bash:/:port=39001:unset');
 				expect(output.match(/first:port=39001/g)).toHaveLength(1);
 			}
 			expect(readdirSync(directory).filter((name) => name.startsWith('geordi-shell-'))).toEqual([]);

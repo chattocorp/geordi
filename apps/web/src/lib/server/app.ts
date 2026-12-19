@@ -288,18 +288,28 @@ export async function tryUpdateWorkspace(id: string) {
 	const idle = workspaces()
 		.sharing(id)
 		.every((other) => other.status !== 'running');
-	if (idle)
+	if (!idle) return false;
+	let ref: WorktreeRef;
+	try {
+		ref = workspaces().ref(id);
+	} catch (cause) {
+		console.warn(`[update] ${cause instanceof Error ? cause.message : String(cause)}`);
+		return false;
+	}
+	// Under way, in the ribbon and the sidebar, until both show the branch as it is now.
+	return hub().during(ref.worktreeId, 'merge-upstream', async () => {
 		try {
-			const ref = workspaces().ref(id);
-			if (await hub().request({ kind: 'updateWorktree', ...ref }, 90_000)) {
-				void standings().look(ref.worktreeId);
-				return true;
-			}
+			if (!(await hub().request({ kind: 'updateWorktree', ...ref }, 90_000))) return false;
 		} catch (cause) {
 			// no daemon, no worktree: the agent's turn says what is wrong
 			console.warn(`[update] ${cause instanceof Error ? cause.message : String(cause)}`);
+			return false;
 		}
-	return false;
+		await standings()
+			.look(ref.worktreeId)
+			.catch(() => {});
+		return true;
+	});
 }
 
 /**

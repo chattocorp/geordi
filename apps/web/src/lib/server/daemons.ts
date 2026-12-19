@@ -330,6 +330,18 @@ export function createHub(port: number, token: string, handlers: Handlers) {
 		harnesses: () => (active?.socket.readyState === WebSocket.OPEN ? active.harnesses : null),
 
 		operations: () => operations.values(),
+		/** Shows `action` under way in a worktree for as long as `work` takes: more than one request, say. */
+		async during<T>(worktreeId: string, action: WorkspaceAction['id'], work: () => Promise<T>) {
+			const id = randomUUID();
+			operations.set(id, { worktreeId, action });
+			operationsChanged();
+			try {
+				return await work();
+			} finally {
+				operations.delete(id);
+				operationsChanged();
+			}
+		},
 		followOperations(tell: () => void) {
 			operationListeners.add(tell);
 			return () => operationListeners.delete(tell);
