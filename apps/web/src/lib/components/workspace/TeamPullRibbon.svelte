@@ -8,14 +8,12 @@
 
 	let {
 		pull,
-		openCommits,
 		tree,
 		watch,
 		visible,
 		children
 	}: {
 		pull?: Pull;
-		openCommits: (tree: Tree) => void;
 		tree?: Tree;
 		watch: typeof watchPullActions;
 		visible: boolean;
@@ -79,7 +77,6 @@
 		<WorkspaceActions
 			fill
 			standing={outgoing ?? ribbon?.standing ?? null}
-			onstanding={outgoing ? () => tree && openCommits(tree) : undefined}
 			actions={ribbon?.actions ?? []}
 			pending={ribbon?.pending}
 			disabled={ribbon?.disabled}

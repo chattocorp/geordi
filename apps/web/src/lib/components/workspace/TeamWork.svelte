@@ -345,7 +345,6 @@
 				{@const pull = 'number' in item ? item : undefined}
 				<TeamPullRibbon
 					{pull}
-					openCommits={(tree) => openDiff(tree, undefined, 'unpushed')}
 					tree={(!pull || pull.state === 'open') && trees.length === 1 ? trees[0] : undefined}
 					watch={watchPullActions}
 					visible={visible || !!chosen(item)}
