@@ -886,15 +886,8 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		}
 		if (event.type === 'workspace.left') return;
 		if (event.type === 'workspace.switched') {
-			if (workspace.worktree) {
-				if (workspace.team && workspace.worktree.branch !== event.data.branch)
-					append({
-						kind: 'note',
-						text: `Branch changed from ${workspace.worktree.branch} to ${event.data.branch}`,
-						at
-					});
+			if (workspace.worktree)
 				workspace.worktree = { ...workspace.worktree, branch: event.data.branch };
-			}
 			return;
 		}
 		if (event.type === 'workspace.workArchived') {

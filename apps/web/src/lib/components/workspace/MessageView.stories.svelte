@@ -548,7 +548,7 @@
 					kind: 'agent',
 					parts: [{ kind: 'text', text: 'The review is clean. Pushing the branch now.' }]
 				},
-				{ kind: 'note', text: 'Branch changed from geordi/fd7f263f to geordi/bump-electron' }
+				{ kind: 'note', text: 'Now compared with geordi/bump-electron' }
 			]}
 		/>
 	</div>
