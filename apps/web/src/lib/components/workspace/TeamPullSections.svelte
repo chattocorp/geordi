@@ -10,13 +10,12 @@
 	import Notice from '#lib/ui/Notice.svelte';
 	import Markdown from '../Markdown.svelte';
 	import WorkSection from './WorkSection.svelte';
-	import type { Pull } from './team-work.ts';
+	import { keyOf, type Pull } from './team-work.ts';
 	import type { TeamComparisons } from './team-comparisons.svelte.ts';
 
 	let { item, comparisons, ribbon }: { item: Pull; comparisons: TeamComparisons; ribbon: boolean } =
 		$props();
-	let description = $state(false);
-	let runs = $state(false);
+	const prefs = $derived(comparisons.preferences(() => keyOf(item)));
 	let body: HTMLDivElement;
 	let revealAfterOpen = false;
 	function scrollToDescription() {
@@ -24,8 +23,8 @@
 	}
 	export async function reveal() {
 		// A link may bring only the header into view while the body is expanding.
-		revealAfterOpen = !description;
-		description = true;
+		revealAfterOpen = !prefs.description.current;
+		prefs.description.current = true;
 		await tick();
 		scrollToDescription();
 	}
@@ -33,7 +32,9 @@
 		if (revealAfterOpen) scrollToDescription();
 		revealAfterOpen = false;
 	}
-	const { pull, problem, loading } = $derived(comparisons.details(item, description || runs, runs));
+	const showChecks = $derived(prefs.checks.current || prefs.otherChecks.current);
+	const showDetails = $derived(prefs.description.current || showChecks);
+	const { pull, problem, loading } = $derived(comparisons.details(item, showDetails, showChecks));
 	const commitChecks = $derived(pull?.commitChecks);
 	const checks = $derived(
 		pull?.checks ?? (item.checks && { state: item.checks, total: null, failed: null, url: null })
@@ -59,7 +60,11 @@
 	});
 </script>
 
-<WorkSection title={`Pull request #${item.number}`} bind:open={description} onexpanded={expanded}>
+<WorkSection
+	title={`Pull request #${item.number}`}
+	bind:open={prefs.description.current}
+	onexpanded={expanded}
+>
 	{#snippet icon()}
 		<StatusIcon
 			label={item.draft ? 'Draft pull request' : 'Pull request'}
@@ -110,7 +115,10 @@
 	</div>
 </WorkSection>
 {#if results}
-	<WorkSection title={commitChecks?.length ? 'Commit checks' : 'Checks'} bind:open={runs}>
+	<WorkSection
+		title={commitChecks?.length ? 'Commit checks' : 'Checks'}
+		bind:open={prefs.checks.current}
+	>
 		{#snippet icon()}
 			<Ring parts={results.parts} label={results.text} />
 		{/snippet}
@@ -144,7 +152,7 @@
 {#if pull?.otherChecks?.length}
 	{@const other = pull.otherChecks}
 	{@const results = describeCounts(countChecks(other))}
-	<WorkSection title="Other checks">
+	<WorkSection title="Other checks" bind:open={prefs.otherChecks.current}>
 		{#snippet icon()}
 			<Ring parts={results.parts} label={results.text} />
 		{/snippet}

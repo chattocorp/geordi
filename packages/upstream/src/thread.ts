@@ -168,7 +168,7 @@ async function readThread(
 		kind === 'pull' && provider.can('threads.reviews')
 			? quietly(() => provider.threads.reviews(ref, { perPage: ENTRIES }).page())
 			: null,
-		kind === 'pull' && thread.state === 'open' && provider.can('threads.checks')
+		kind === 'pull' && provider.can('threads.checks')
 			? quietly(async () => {
 					const sha = thread.branches?.head.sha;
 					const page =
