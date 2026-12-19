@@ -6,7 +6,7 @@
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { slide } from 'svelte/transition';
 	import { watchScrollEdges } from '#lib/ui/scroll-edges.ts';
-	import type { WorkspaceStanding } from '@geordi/ui/actions';
+	import { MERGED, type WorkspaceStanding } from '@geordi/ui/actions';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import RepoPicker from '#lib/components/workspace/RepoPicker.svelte';
 	import Badge from '@geordi/ui/Badge.svelte';
@@ -174,8 +174,7 @@
 		const kept = work.flatMap(({ pull }) => (pull && pull.state !== 'closed' ? [pull] : []));
 		if (!kept.length) return own;
 		const done = kept.filter((pull) => pull.state === 'merged').length;
-		if (done === kept.length)
-			return { label: 'Merged', tone: 'merged', icon: 'icon-[lucide--git-merge]' };
+		if (done === kept.length) return MERGED;
 		return {
 			label: `${done} of ${kept.length} merged`,
 			tone: 'neutral',
