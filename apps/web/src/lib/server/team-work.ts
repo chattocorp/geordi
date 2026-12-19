@@ -152,32 +152,31 @@ export function teamWork(
 	// A creation report can identify a teammate on a shared branch or fill a
 	// gap, e.g. for a manually created worktree.
 	const creators = new Map<string, string | null>();
-	function remember(number: string, repoId?: string, url?: string) {
+	/** Only what the team opened or pointed a post at becomes work. A link in a
+	 * message is often background (an earlier fix, the base): it only fills in
+	 * the address of work already known. */
+	function remember(number: string, repoId?: string, url?: string, onlyKnown = false) {
 		const key = teamPullKey(number, repoId);
-		if (!pulls.has(key))
+		if (!pulls.has(key)) {
+			if (onlyKnown) return;
 			pulls.set(key, {
 				...(repoId && { repoId }),
 				number,
 				title: 'Shared in chat',
 				state: 'linked'
 			});
+		}
 		// The message may be the only source of the address, even for a known PR.
 		if (url && !pullDetails[key]?.url) pulls.get(key)!.linkedUrl = url;
 		return key;
 	}
-	function linkPull(link: string) {
+	function linkPull(link: string, onlyKnown = false) {
 		for (const [url, repoId] of urls) {
 			if (!link.startsWith(url + '/')) continue;
 			const path = /^(?:pull|pulls|-\/merge_requests)\/(\d+)\b/.exec(link.slice(url.length + 1));
-			if (path) return remember(path[1], repoId, url + '/' + path[0]);
+			if (path) return remember(path[1], repoId, url + '/' + path[0], onlyKnown);
 		}
 	}
-	// Discover work once. Markdown resolves each occurrence against the resulting
-	// list, including bare numbers in messages written before the PR was known.
-	function discover(text: string) {
-		for (const match of text.matchAll(/https?:\/\/[^\s<>()]+/g)) linkPull(match[0]);
-	}
-	for (const text of replyCandidates) discover(text);
 	for (const post of chat.posts) {
 		if (post.author)
 			for (const link of post.createdPulls ?? []) {
@@ -186,8 +185,12 @@ export function teamWork(
 			}
 		if (post.reference && 'pull' in post.reference)
 			remember(post.reference.pull, post.reference.repoId);
-		discover(post.text);
 	}
+	const discover = (text: string) => {
+		for (const match of text.matchAll(/https?:\/\/[^\s<>()]+/g)) linkPull(match[0], true);
+	};
+	for (const text of replyCandidates) discover(text);
+	for (const post of chat.posts) discover(post.text);
 	for (const [key, pull] of pulls) {
 		// Don't break a tie between current checkouts using an older checkout.
 		const current = currentOwners.get(key);
