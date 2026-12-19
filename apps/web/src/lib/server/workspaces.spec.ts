@@ -3575,10 +3575,7 @@ describe('team chat', () => {
 				})
 			).toThrow(refusal(/changed worktrees/));
 		w.onBranch(api, 'other');
-		expect(w.get(api).transcript.at(-1)).toMatchObject({
-			kind: 'note',
-			text: 'Branch changed from api to other'
-		});
+		expect(w.get(api).transcript.some((b) => b.kind === 'note')).toBe(false);
 		expect(() =>
 			w.postToTeam(lead, 'Stale', [reviewer], {
 				reference: { worktree: api, branch: 'api', path: 'rooms.ts' }
