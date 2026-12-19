@@ -245,6 +245,11 @@ it, perhaps you.
 - **Web app:** Svelte 5 runes and SvelteKit remote functions (`*.remote.ts`), for what
   pages do (`command`, `form`, `query` for something asked once). What is live is a view,
   followed over the page's WebSocket (ADR-009): never `query.live`.
+  - **Avoid `$effect`.** It is the last resort, never the first. What is computed from state is
+    `$derived` (writable when it must also be set, or reset when something changes); what
+    follows from something the person did happens in its handler or a function binding;
+    what sets up a DOM element is an attachment (`{@attach}`); what runs once is `onMount`.
+    Keep an effect only to sync with something outside Svelte, and avoid writing state in it.
   - Server-only code lives in `src/lib/server/`; import it as `#lib/server/<file>.ts`.
   - Env vars are declared in `src/env.ts` and imported from `$app/env/private` (SvelteKit 3;
     `$env/*` is deprecated).

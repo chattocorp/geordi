@@ -41,11 +41,18 @@
 	const nav = follow<Navigation>('navigation');
 	const repos = $derived(nav.current?.repos ?? []);
 
+	// What went wrong belongs to the section it happened in: another section starts without it.
 	/** What came of the last test notification, if one was sent. */
-	let tested = $state<Awaited<ReturnType<typeof test>>>();
+	let tested = $derived.by((): Awaited<ReturnType<typeof test>> | undefined => {
+		void section;
+		return undefined;
+	});
 
 	let adding = $state<AddRepository>();
-	let problem = $state<string>();
+	let problem = $derived.by((): string | undefined => {
+		void section;
+		return undefined;
+	});
 
 	/** Runs something the server may refuse, and says so if it does. */
 	async function attempt(action: () => Promise<unknown>, fallback: string) {
@@ -58,12 +65,6 @@
 			return false;
 		}
 	}
-
-	// what went wrong belongs to the section it happened in
-	$effect.pre(() => {
-		void section;
-		problem = tested = undefined;
-	});
 
 	// the pane scrolls by itself: another section opens at its top
 	let pane = $state<HTMLElement>();

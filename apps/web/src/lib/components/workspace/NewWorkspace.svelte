@@ -113,9 +113,6 @@
 	let mode = $state<'workspace' | 'team'>('workspace');
 	let teamChoice = $state<HarnessChoice>();
 	const inTeam = $derived(offerTeam && mode === 'team');
-	$effect(() => {
-		if (!offerTeam) mode = 'workspace';
-	});
 	const team = $derived(
 		inTeam ? presets.current.filter((p) => harnesses?.some((h) => h.agent === p.agent)) : []
 	);

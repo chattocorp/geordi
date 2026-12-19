@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import type { OnTools } from './window-tools.svelte.ts';
 	import { getSource } from '../../../routes/workspaces.remote';
 	import FileView from './FileView.svelte';
@@ -19,10 +20,13 @@
 		ontools?: OnTools;
 	} = $props();
 	const file = $derived(getSource({ workspaceId, path }));
-	// The daemon reports when a worktree file may have changed, just as for a diff.
+	// The daemon reports when a worktree file may have changed, just as for a diff. A new
+	// query loads by itself: refresh only when the file may have changed since.
+	let loaded = untrack(() => version);
 	$effect(() => {
-		void version;
-		file.refresh();
+		if (version === loaded) return;
+		loaded = version;
+		untrack(() => file.refresh());
 	});
 </script>
 

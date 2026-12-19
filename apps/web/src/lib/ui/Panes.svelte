@@ -77,13 +77,11 @@
 
 	/** Tells our own tabs from ones dragged over from another `Panes`. */
 	const self = Symbol('panes');
-	/** Where the dragged tab would land if dropped now. */
+	/** Where the dragged tab was last over in this `Panes`. */
 	let target = $state<{ group: string; zone: Zone; before?: string | null } | null>(null);
+	/** Where the dragged tab would land if dropped now: nowhere here once the drag ended, or moved on to another `Panes`. */
+	const dropTarget = $derived(drag.over === self ? target : null);
 	const droppable = $derived(!!drag.tab && (drag.source === self || accepts(drag.tab)));
-	// the drag ended, or moved on to another `Panes`
-	$effect(() => {
-		if (drag.over !== self) target = null;
-	});
 
 	/** Near an edge, a drop splits the group on that side; elsewhere it joins the group. */
 	function zoneAt(event: DragEvent & { currentTarget: HTMLElement }): Zone {
@@ -118,8 +116,8 @@
 	function drop(event: DragEvent) {
 		event.preventDefault();
 		event.stopPropagation();
-		if (drag.tab && target && droppable) {
-			const { group, zone, before } = target;
+		if (drag.tab && dropTarget && droppable) {
+			const { group, zone, before } = dropTarget;
 			if (drag.source === self) onchange(move(layout, drag.tab, group, zone, before));
 			else onreceive?.(drag.tab, group, zone, before);
 		}
@@ -169,7 +167,7 @@
 				onselect={(id) => onchange(open(layout, id))}
 				onclose={(id) => onchange(close(layout, id))}
 				{closable}
-				before={droppable && target?.group === n.id ? target.before : undefined}
+				before={droppable && dropTarget?.group === n.id ? dropTarget.before : undefined}
 				drag={{
 					start(event, id) {
 						drag.tab = id;
@@ -208,11 +206,11 @@
 					{/each}
 				</div>
 				{@render footer?.(n)}
-				{#if droppable && target?.group === n.id && target.before === undefined}
+				{#if droppable && dropTarget?.group === n.id && dropTarget.before === undefined}
 					<div
 						class={[
 							'pointer-events-none absolute z-20 rounded-control bg-accent/15 ring-2 ring-accent/60 ring-inset',
-							overlay[target.zone]
+							overlay[dropTarget.zone]
 						]}
 					></div>
 				{/if}
