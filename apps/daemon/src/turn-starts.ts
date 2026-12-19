@@ -8,7 +8,7 @@ import {
 	SCRATCHPAD_TOKEN
 } from '@geordi/protocol';
 import { scratchpadFor } from './scratchpad.ts';
-import { presetInstructions, withPresets } from './presets.ts';
+import { repositoryInstructions, withRepository } from './presets.ts';
 import {
 	ensureWorktree,
 	fetchUpstream,
@@ -42,7 +42,7 @@ export function turnStarts({
 	configFor(
 		worktree: Worktree,
 		message: Message
-	): Promise<{ config: Pick<RepoConfig, 'presets'>; env: Record<string, string> }>;
+	): Promise<{ config: Pick<RepoConfig, 'presets' | 'workflow'>; env: Record<string, string> }>;
 	begin(id: string, meta: Meta, heard: Said[]): void;
 	emitFor(id: string): (event: AgentEvent) => void;
 }) {
@@ -157,11 +157,12 @@ export function turnStarts({
 					resumeId: message.resumeId,
 					settings,
 					env,
-					instructions: withPresets(
+					instructions: withRepository(
 						message.instructions?.replaceAll(SCRATCHPAD_TOKEN, scratchpad.file),
-						presetInstructions(config.presets ?? [], {
+						repositoryInstructions(config.presets ?? [], {
 							preset: message.preset,
-							offer: message.offerPresets
+							offer: message.offerPresets,
+							workflow: message.lead ? config.workflow : null
 						})
 					),
 					identify: message.identify,

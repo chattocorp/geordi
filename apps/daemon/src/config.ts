@@ -25,6 +25,8 @@ const MAX_PRESETS = 50;
 const MAX_DESCRIPTION = 200;
 /** Instructions are a role, not a manual: they go into every session of the agent. */
 const MAX_INSTRUCTIONS = 20_000;
+/** The workflow is read by the lead of every Team Chat, at the start of its session. */
+const MAX_WORKFLOW = 20_000;
 /** What a section's `icon` may be: a picture the worktree's are shown as. */
 const PICTURE = /\.(png|jpe?g|webp|gif|svg)$/i;
 /** A port in a URL, by its name: `{http}`. */
@@ -54,6 +56,8 @@ export type Settings = {
 	teardown: string | null;
 	sections: RepoSection[];
 	presets: Preset[];
+	/** How the team works, for Team Chat's lead (FDR-026). */
+	workflow: string | null;
 };
 
 const fail = (message: string): never => {
@@ -172,6 +176,18 @@ function parsePresets(value: unknown): Preset[] {
 			...(instructions !== undefined && { instructions: (instructions as string).trim() })
 		};
 	});
+}
+
+/** How the repository's team works: text for Team Chat's lead (FDR-026). */
+function parseWorkflow(value: unknown): string | null {
+	if (value === undefined) return null;
+	if (Array.isArray(value))
+		fail(
+			'`workflow` is text now: describe in words how the team works (the old list of steps is no longer read)'
+		);
+	if (typeof value !== 'string' || !value.trim() || value.length > MAX_WORKFLOW)
+		fail(`\`workflow\` must be text of at most ${MAX_WORKFLOW} characters`);
+	return (value as string).trim();
 }
 
 function nameList(value: unknown, where: string, what: string): string[] {
@@ -294,7 +310,8 @@ export function parseConfig(text: string): Settings {
 		setup,
 		teardown,
 		sections: parseSections(settings.sections),
-		presets: parsePresets(settings.agents)
+		presets: parsePresets(settings.agents),
+		workflow: parseWorkflow(settings.workflow)
 	};
 }
 
@@ -415,6 +432,7 @@ export function resolve(
 		teardown: script(settings?.teardown, approved),
 		sections: settings?.sections ?? [],
 		presets: settings?.presets ?? [],
+		workflow: settings?.workflow ?? null,
 		ports: spareOf(assigned),
 		problem,
 		source,

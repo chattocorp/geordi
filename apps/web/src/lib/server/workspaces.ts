@@ -456,6 +456,7 @@ export function createWorkspaces(
 			...(workspace.preset && { preset: workspace.preset.name }),
 			...(scratchpad && { scratchpad }),
 			offerPresets: !chatMember(workspace) && depthOf(workspace) < limits.depth,
+			...(chatMember(workspace)?.root === memberId(workspace) && { lead: true }),
 			...(attachments.length && { images: attachments }),
 			deliveryId,
 			prompt: history

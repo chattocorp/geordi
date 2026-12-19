@@ -1,7 +1,7 @@
 # FDR-026: Preconfigured agents
 
 **Status:** Active
-**Last reviewed:** 2026-12-14
+**Last reviewed:** 2026-12-19
 
 ## Overview
 
@@ -23,6 +23,13 @@ A repository can describe the agents that work on it: a reviewer, a docs writer,
 - `list_presets` lists a repository's agents (the caller's own by default, or any it may start agents in) with their name, label, description, provider, model and effort. It reads the file as it is now.
 - `start_agent` takes `preset`, the name of one of the target repository's agents, beside the prompt. A name that isn't on offer is refused with the names that are. The caller cannot specify a provider, model or effort alongside a preset.
 - When an agent's repository has agents, Geordi's instructions to it list them, by name and description, and ask it to prefer one that fits when it delegates. Like the rest of those instructions, the list is what it was when the session began; `list_presets` has the current one.
+
+### The team's workflow
+
+- A repository's `.geordi.yml` can describe how its team works under `workflow`: text that says the steps work goes through, which agent takes each, how work is handed over and reviewed, and when to ask the person.
+- The workflow is added to the system prompt of Team Chat's lead (FDR-029), after its role. Teammates and delegated agents don't get it: the lead tells them their part when it assigns work.
+- Like instructions, it takes effect when the lead's session is created or resumed.
+- A person can ask an agent to set up a team. The configuration reference tells it to write both: the agents, coordinator first, and a workflow that uses them.
 
 ## Design Decisions
 
@@ -73,6 +80,12 @@ A repository can describe the agents that work on it: a reviewer, a docs writer,
 **Decision:** An agent runs with the permission mode chosen in the composer (FDR-004), like any workspace.
 **Why:** No role so far needs another mode, and one more setting is one more thing to explain.
 **Tradeoff:** A reviewer can't be held to read-only access; its instructions can only ask it not to change anything.
+
+### 9. The workflow is the team's, not the coordinator's
+
+**Decision:** How the team works is a setting of its own, `workflow`, told to whichever agent leads Team Chat, rather than part of the coordinator's instructions.
+**Why:** The person can pick another lead for a chat; a process written into the coordinator's instructions would be lost with that choice. The process belongs to the team as a whole, and keeping it apart lets agents and roles change without touching it, and the other way round. Instructions say how a role does its own work; the workflow says how the work moves between roles.
+**Tradeoff:** Two places to write about the team, which could contradict each other. The configuration reference says what goes where. Only Team Chat reads the workflow: a regular workspace, which Team Chat is replacing, does not.
 
 ## Related
 
