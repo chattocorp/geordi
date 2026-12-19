@@ -3452,7 +3452,8 @@ function saveRoom(input: RoomInput) {
 		);
 		const ribbon = within(branch.getByRole('group', { name: 'Next steps' }));
 		await expect(branch.getByRole('img', { name: 'Team' })).toBeVisible();
-		const commits = ribbon.getByRole('button', { name: /1 unpushed commit/ });
+		const commits = ribbon.getByText('1 unpushed commit');
+		await expect(commits.closest('button, a')).toBeNull();
 		await expect(ribbon.getByRole('button', { name: 'Create PR' })).toBeVisible();
 		await expect(commits).not.toHaveTextContent(/files|\+403|−38/);
 		// Looking at another agent's work cannot redirect a message already in progress.
@@ -3489,9 +3490,6 @@ function saveRoom(input: RoomInput) {
 			);
 			await expect(recipient('Linus')).toBeVisible();
 		}
-		await user.click(canvas.getByRole('button', { name: /1 unpushed commit/ }));
-		await expect(canvas.getByRole('tabpanel', { name: /Unpushed commits/ })).toBeVisible();
-		await user.click(canvas.getByRole('tab', { name: 'Team Chat' }));
 	}}
 />
 
