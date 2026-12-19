@@ -1,5 +1,49 @@
 # Geordi Changelog
 
+## 0.9.0-alpha.5
+
+### Features
+
+- Work cards in Team Chat show the release notes your work adds, with the version they lead to. Open the section to read each note. ([#718](https://github.com/chattocorp/geordi/pull/718))
+- Drag the bottom of the Changes list in a work card to see more or fewer files. Double-click the handle to reset its height.
+
+  Geordi remembers which sections you opened, the height of Changes, your file view and the folders you collapsed for each work item and workspace in this browser. ([#703](https://github.com/chattocorp/geordi/pull/703))
+- When an agent sets up agents for your repository as a team, it now adds a coordinator and lists it first, so that it leads Team Chat. ([#708](https://github.com/chattocorp/geordi/pull/708))
+- Team Chat now has a Scratchpad tab beside Work. Your whole team writes the same notes, whichever worktree they work in, and the tab opens when someone writes there. ([#719](https://github.com/chattocorp/geordi/pull/719))
+- You can now drag the bottom of the Tasks list in a work card to change its height, just like Changes. Geordi remembers it for each checkout. ([#712](https://github.com/chattocorp/geordi/pull/712))
+- In Team Chat, you can drag the Scratchpad, Changes, diffs and terminals between the main area and the sidebar, and dock them below Work. Work and Team Chat stay in place. ([#719](https://github.com/chattocorp/geordi/pull/719))
+- Describe how your team works under `workflow` in `.geordi.yml`. The lead of every Team Chat follows it, and you can ask an agent to set up a team with agents and a workflow for you. ([#721](https://github.com/chattocorp/geordi/pull/721))
+- Archive a merged pull request from its card in Team Chat’s Work: the card goes away, and so does its own worktree. ([#710](https://github.com/chattocorp/geordi/pull/710))
+
+### Fixes
+
+- In Team Chat, you can now create a pull request from the worktree card. Expand Changes to go straight to the file list. ([#700](https://github.com/chattocorp/geordi/pull/700))
+- Threads in Team Chat no longer flicker and reload while their agent is at work. ([#713](https://github.com/chattocorp/geordi/pull/713))
+- Pull requests you already merged keep their place and state in Team Chat when your team starts a new pull request, instead of briefly turning into “Shared in chat” cards. After a restart, pull requests still being looked up say “Checking” and stay where they are once known. ([#722](https://github.com/chattocorp/geordi/pull/722))
+- In Team Chat, you can see which sections have changes from their icons in the Changes header. Pull request file lists also show section icons. ([#715](https://github.com/chattocorp/geordi/pull/715))
+- Team Chat starts with your configured agents even if the workflow in `.geordi.yml` is invalid. You can dismiss the notice about the skipped workflow. ([#727](https://github.com/chattocorp/geordi/pull/727))
+- Merged pull requests now stay where they are in Team Chat’s work list, until you archive them. ([#716](https://github.com/chattocorp/geordi/pull/716))
+- The file and line counts on a pull request card in Team Chat no longer flicker. ([#707](https://github.com/chattocorp/geordi/pull/707))
+- Team Chat no longer shows a Work card for every pull request someone mentions in passing. Only pull requests your team works on, opened or pointed a message at appear there. ([#720](https://github.com/chattocorp/geordi/pull/720))
+- Team chat threads open at the latest reply and keep it in view until you scroll up. ([#728](https://github.com/chattocorp/geordi/pull/728))
+- Checks of merged pull requests now load when you open them, instead of showing only a link to the forge. ([#701](https://github.com/chattocorp/geordi/pull/701))
+- Work in Team Chat now shows a card for every worktree of your team and for every pull request that is or was on one of them. A pull request an agent only links to no longer gets a placeholder card. A card keeps its place and its expanded sections when its worktree gets a pull request. You can archive closed pull requests and idle teammate worktrees from their card. ([#726](https://github.com/chattocorp/geordi/pull/726))
+- You can now archive a workspace whose agent left a Git worktree of its own inside it, as long as nothing in that worktree would be lost. Its branch stays. ([#717](https://github.com/chattocorp/geordi/pull/717))
+- Conversations show the whole turn again: what the agent says along the way and its tool calls. The toggle for this is gone. Work no longer shows the thought bubble of an agent whose conversation you have open. ([#711](https://github.com/chattocorp/geordi/pull/711))
+
+### Smaller changes
+
+- While an agent is still working, its reply no longer shows a lone copy button beneath it after a branch rename or a compaction. ([#697](https://github.com/chattocorp/geordi/pull/697))
+- The Work panel hides the Changes section until you have changed files. ([#700](https://github.com/chattocorp/geordi/pull/700))
+- Progress updates from your lead agent now appear only in Team Chat. ([#699](https://github.com/chattocorp/geordi/pull/699))
+- When Geordi syncs your branch by itself, the ribbon and the sidebar keep showing the turning arrow until your branch shows the merged commits. ([#706](https://github.com/chattocorp/geordi/pull/706))
+- The unpushed commits line on a Team Chat work card is plain text now, not a button. ([#704](https://github.com/chattocorp/geordi/pull/704))
+- Run and stop your tasks from the Tasks row in Team Chat. Its run button turns gold while anything runs. ([#724](https://github.com/chattocorp/geordi/pull/724))
+- In dark mode, the gray action ribbon stands out more clearly on Team Chat work cards. ([#700](https://github.com/chattocorp/geordi/pull/700))
+- Pull request labels in Team Chat diff tabs stay on one line. ([#709](https://github.com/chattocorp/geordi/pull/709))
+- Team Chat no longer shows a note when a branch is renamed. ([#723](https://github.com/chattocorp/geordi/pull/723))
+- Split panes in a workspace and in Team Chat are now separate sheets with a gap between them, instead of a line. ([#725](https://github.com/chattocorp/geordi/pull/725))
+
 ## 0.9.0-alpha.4
 
 ### Features
