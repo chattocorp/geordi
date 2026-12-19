@@ -22,7 +22,8 @@
 		stopTask,
 		removeQueued,
 		postToTeam,
-		archiveWork
+		archiveWork,
+		editScratchpad
 	} from '../../workspaces.remote';
 	import { persisted } from '@geordi/ui/persisted';
 	import WorkspaceView, {
@@ -78,6 +79,12 @@
 			<TeamChat
 				bind:this={team}
 				revealConversation={() => agent?.revealConversation()}
+				scratchpad={workspace.git?.scratchpad
+					? {
+							text: workspace.git.scratchpad.text,
+							save: (text) => editScratchpad({ workspaceId: workspace.id, text })
+						}
+					: undefined}
 				execution={{
 					approveRun,
 					runTasks,
@@ -93,6 +100,7 @@
 												!!workspace.worktree && !workspace.git?.missing && !workspace.archivedAt,
 											branch: workspace.git?.changes?.branch ?? workspace.worktree?.branch,
 											config: workspace.git?.config ?? null,
+											release: workspace.git?.release ?? null,
 											terminalsReady: workspace.terminalsReady,
 											terminals: workspace.terminals,
 											startingJobs: workspace.startingJobs,

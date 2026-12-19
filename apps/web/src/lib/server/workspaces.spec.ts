@@ -4082,10 +4082,8 @@ it('keeps linked pull requests from other checkouts alongside live team work', (
 		kind: 'agent',
 		parts: [{ kind: 'text', text: expect.stringContaining('Ready to review in #42.') }]
 	});
-	expect(view.pulls.map((p) => p.linkedUrl)).toEqual([
-		'https://github.com/acme/demo/pull/42',
-		'https://github.com/acme/demo/pull/43'
-	]);
+	// #43 is only mentioned: it fills no Work card.
+	expect(view.pulls.map((p) => p.linkedUrl)).toEqual(['https://github.com/acme/demo/pull/42']);
 	expect(view.pulls).toMatchObject([
 		{
 			number: '42',
@@ -4094,8 +4092,7 @@ it('keeps linked pull requests from other checkouts alongside live team work', (
 			draft: false,
 			review: null,
 			recipientId: reviewer
-		},
-		{ number: '43', title: 'Shared in chat', state: 'linked' }
+		}
 	]);
 });
 
@@ -4203,7 +4200,8 @@ it('uses creation reports for teammates sharing a branch or when branch ownershi
 				: null
 		).pulls;
 	w.agents.postMessage(root, 'Review ' + opened + ' and ' + linked, []);
-	expect(read(w).map((p) => p.recipientId)).toEqual([root, undefined]);
+	expect(read(w).map((p) => p.number)).toEqual(['42']);
+	expect(read(w)[0].recipientId).toBe(root);
 	w.agents.postMessage(teammate, 'I opened it', [], { createdPulls: [opened] });
 	expect(read(w)[0].recipientId).toBe(teammate);
 	w.agents.postMessage(session, 'Opened ' + opened + ' and ' + other, [], {
@@ -4214,12 +4212,11 @@ it('uses creation reports for teammates sharing a branch or when branch ownershi
 	const replay = createWorkspaces(store, repos, dispatch);
 	expect(read(replay).map((p) => [p.number, p.recipientId])).toEqual([
 		['42', root],
-		['43', undefined],
 		['44', author],
 		['45', author]
 	]);
 	replay.agents.postMessage(root, 'Opened ' + other, [], { createdPulls: [other] });
-	expect(read(replay)[2].recipientId).toBeUndefined();
+	expect(read(replay)[1].recipientId).toBeUndefined();
 });
 
 it('seats repository roles before the first turn and starts only the selected lead', () => {

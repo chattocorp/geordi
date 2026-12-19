@@ -16,6 +16,11 @@ export type SessionOptions = {
 	 * let a sandboxed agent run code outside its sandbox.
 	 */
 	writableRoots: string[];
+	/**
+	 * A team's scratch folder in another worktree (FDR-021), resolved when the session was
+	 * prepared. The sandbox allows it only while it still is that folder, not a link.
+	 */
+	scratchpad?: string;
 	/** The repository's own checkout, which a sandboxed agent may reach wherever it is (FDR-017). */
 	repoPath?: string;
 	/** The CLI's own ID of the conversation so far; `null` if this is its beginning. */

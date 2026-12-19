@@ -11,7 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { readScratchpad, writeScratchpad } from './scratchpad.ts';
+import { readScratchpad, scratchpadFor, writeScratchpad } from './scratchpad.ts';
 
 const worktree = () => {
 	const path = realpathSync(mkdtempSync(join(tmpdir(), 'geordi-scratchpad-')));
@@ -48,4 +48,25 @@ it('never writes through a link, of the file or of its folder', () => {
 	expect(() => writeScratchpad(tree, 'Mine')).toThrow('not a file Geordi can write to');
 	expect(readFileSync(join(outside, 'target.md'), 'utf8')).toBe('Untouched');
 	expect(readdirSync(outside)).toEqual(['target.md']);
+});
+
+it('shares the lead worktree’s scratch folder, but never one that leads elsewhere', () => {
+	const base = realpathSync(mkdtempSync(join(tmpdir(), 'geordi-worktrees-')));
+	const ref = { repoPath: '/repos/app', worktreeId: 'aaaaaaaa-lead' };
+	const lead = join(base, 'app', 'aaaaaaaa');
+	const own = join(base, 'app', 'bbbbbbbb');
+	// its own while there is no lead, or no lead worktree yet
+	expect(scratchpadFor(base, own, undefined)).toEqual({
+		file: join(own, '.context/scratchpad.md')
+	});
+	expect(scratchpadFor(base, own, ref)).toEqual({ file: join(own, '.context/scratchpad.md') });
+	mkdirSync(lead, { recursive: true });
+	expect(scratchpadFor(base, own, ref)).toEqual({
+		file: join(lead, '.context/scratchpad.md'),
+		extra: join(lead, '.context')
+	});
+	expect(scratchpadFor(base, lead, ref)).toEqual({ file: join(lead, '.context/scratchpad.md') });
+	rmSync(join(lead, '.context'), { recursive: true });
+	symlinkSync(worktree().path, join(lead, '.context'));
+	expect(scratchpadFor(base, own, ref).extra).toBeUndefined();
 });

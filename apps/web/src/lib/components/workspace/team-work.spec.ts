@@ -113,7 +113,7 @@ it('keeps an open pull from a saved draft in view until it is closed', () => {
 	expect(groupWork(chat, chat.pulls[0]).entries).toHaveLength(groupWork(chat).entries.length);
 });
 
-it('orders busy checkouts, open work, unmanaged checkouts, idle work and past PRs in one list', () => {
+it('orders busy checkouts, work (merged PRs in place), unmanaged checkouts and idle work', () => {
 	const busy = { ...chat.members[0], id: 'busy', worktreeId: 'busy', status: 'running' as const };
 	const idle = {
 		...busy,
@@ -133,11 +133,18 @@ it('orders busy checkouts, open work, unmanaged checkouts, idle work and past PR
 		{ key: busy.id },
 		{ key: '#1', linked: [linked] },
 		{ key: '#2' },
+		{ key: '#3' },
 		{ checkout },
-		{ key: idle.id },
-		{ key: '#3' }
+		{ key: idle.id }
 	]);
 	expect(work.entries.map((g) => g.key)).toEqual(['#1', '#2', '#3']);
+});
+
+it('keeps a merged PR where it was until it is archived', () => {
+	const pulls = [chat.pulls[2], chat.pulls[0], chat.pulls[1]];
+	expect(groupWork({ ...chat, pulls }).cards.map((g) => g.key)).toEqual(['#3', '#1', '#2']);
+	const archived = [{ ...chat.pulls[2], archived: true as const }, chat.pulls[0], chat.pulls[1]];
+	expect(groupWork({ ...chat, pulls: archived }).cards.map((g) => g.key)).toEqual(['#1', '#2']);
 });
 
 it('follows a live comparison by checkout or repository and PR number after selection', () => {

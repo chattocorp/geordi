@@ -16,6 +16,7 @@ import {
 	mkdirSync,
 	openSync,
 	readFileSync,
+	readdirSync,
 	realpathSync,
 	renameSync,
 	writeFileSync,
@@ -135,6 +136,32 @@ export async function linkedCheckouts(repoPath: string, path: string, hints: Wor
 			});
 	}
 	return linked;
+}
+
+/**
+ * A linked checkout at `path` (from `linkedCheckouts`), found from the repository's side:
+ * the admin directory that names it. `null` if none does, or its links don't agree.
+ */
+export function linkedWorktree(commonDir: string, path: string): Worktree | null {
+	const dotGit = join(path, '.git');
+	let names: string[];
+	try {
+		names = readdirSync(join(commonDir, 'worktrees'));
+	} catch {
+		return null;
+	}
+	for (const name of names) {
+		const adminDir = join(commonDir, 'worktrees', name);
+		try {
+			if (!same(read(join(adminDir, 'gitdir')), dotGit)) continue;
+			const worktree = { path, branch: '', adminDir, commonDir };
+			verifyLinks(worktree);
+			return worktree;
+		} catch {
+			continue;
+		}
+	}
+	return null;
 }
 
 /** The workspace's existing worktree. Throws if there is none yet, or it was tampered with. */

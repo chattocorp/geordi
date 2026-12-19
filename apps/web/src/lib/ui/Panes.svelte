@@ -34,8 +34,13 @@
 		 * `null` for after them all; not said if dropped on its window), or one of its sides.
 		 */
 		onreceive?: (tab: string, groupId: string, zone: Zone, before?: string | null) => void;
-		/** Whether a tab dropped at the side of a group opens a new group there. It does, by default. */
-		splits?: boolean;
+		/**
+		 * Whether a tab dropped at the side of a group opens a new group there: on every side
+		 * (the default), above and below only (`rows`), or not at all.
+		 */
+		splits?: boolean | 'rows';
+		/** Which tabs can be dragged. All of them, unless said otherwise. */
+		movable?: (tab: string) => boolean;
 		/** Label of the button that opens a new window. */
 		newLabel?: string;
 		/** Icon of that button (an Iconify class). */
@@ -64,6 +69,7 @@
 		accepts = () => false,
 		onreceive,
 		splits = true,
+		movable = () => true,
 		newLabel = 'New window',
 		newIcon = 'icon-[lucide--plus]',
 		empty,
@@ -89,6 +95,7 @@
 		const rect = event.currentTarget.getBoundingClientRect();
 		const x = (event.clientX - rect.left) / rect.width;
 		const y = (event.clientY - rect.top) / rect.height;
+		if (splits === 'rows') return y < 0.25 ? 'top' : y > 0.75 ? 'bottom' : 'center';
 		if (x < 0.25) return 'left';
 		if (x > 0.75) return 'right';
 		if (y < 0.25) return 'top';
@@ -170,6 +177,7 @@
 				before={droppable && dropTarget?.group === n.id ? dropTarget.before : undefined}
 				drag={{
 					start(event, id) {
+						if (!movable(id)) return event.preventDefault();
 						drag.tab = id;
 						drag.source = self;
 						// Dropping over an editor must not insert the tab ID into its draft.

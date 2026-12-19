@@ -252,6 +252,41 @@ describe('ensureWorktree', () => {
 		expect(existsSync(other.path)).toBe(true);
 	});
 
+	it('archives past nested checkouts that lose nothing, and keeps their branches', async () => {
+		const repoPath = repo();
+		const base = realpathSync(mkdtempSync(join(tmpdir(), 'geordi-base-')));
+		const ref = { repoPath, worktreeId: '12345678-nest' };
+		const team = await ensureWorktree(base, ref);
+		const git = (...args: string[]) =>
+			execFileSync('git', ['-C', team.path, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args]);
+		git('worktree', 'add', '-q', '-b', 'adr', '.context/wt-adr');
+		git('worktree', 'add', '-q', '--detach', '.context/look');
+		// a commit on no branch would be lost with the checkout
+		execFileSync('git', [
+			'-C',
+			join(team.path, '.context/look'),
+			'-c',
+			'user.name=t',
+			'-c',
+			'user.email=t@t',
+			'commit',
+			'-q',
+			'--allow-empty',
+			'-m',
+			'stray'
+		]);
+		await expect(removeWorktree(base, ref, true)).rejects.toThrow(/nested Git worktree/);
+		git('worktree', 'remove', '.context/look');
+		writeFileSync(join(team.path, '.context/wt-adr', 'draft.md'), 'unsaved');
+		await expect(removeWorktree(base, ref, true)).rejects.toThrow(/nested Git worktree/);
+		rmSync(join(team.path, '.context/wt-adr', 'draft.md'));
+		await removeWorktree(base, ref, false);
+		expect(existsSync(team.path)).toBe(false);
+		const listing = execFileSync('git', ['-C', repoPath, 'worktree', 'list'], { encoding: 'utf8' });
+		expect(listing).not.toContain('wt-adr');
+		execFileSync('git', ['-C', repoPath, 'rev-parse', '--verify', '-q', 'refs/heads/adr']);
+	});
+
 	it('lists the other branches a worktree has been on, the latest first', async () => {
 		const upstream = repo();
 		const repoPath = realpathSync(mkdtempSync(join(tmpdir(), 'geordi-clone-')));

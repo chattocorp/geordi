@@ -19,9 +19,20 @@
 	import { archiveProblems } from './archive.svelte.ts';
 	import TitleBar from '@geordi/ui/TitleBar.svelte';
 	import WorkspaceHeading from './WorkspaceHeading.svelte';
-	import PaneTabs from '@geordi/ui/PaneTabs.svelte';
 	import Panes from '#lib/ui/Panes.svelte';
-	import { add, groupsOf, open, prune, singleGroup, tabsOf, type Layout } from '#lib/layout.ts';
+	import {
+		add,
+		close,
+		groupsOf,
+		insert,
+		open,
+		prune,
+		singleGroup,
+		tabsOf,
+		type Group,
+		type Layout,
+		type Zone
+	} from '#lib/layout.ts';
 	import QuestionLink from '@geordi/ui/QuestionLink.svelte';
 	import type { RepoSection } from '@geordi/protocol';
 	import DiffViewedButton from './DiffViewedButton.svelte';
@@ -54,6 +65,11 @@
 	import TeamOverlay from './TeamOverlay.svelte';
 	import TeamThread, { type ThreadTarget, type WatchThread } from './TeamThread.svelte';
 	import TeamMessages from './TeamMessages.svelte';
+	import Scratchpad from './Scratchpad.svelte';
+	const SIDE_LABELS = { work: 'Work', changes: 'Changes', scratchpad: 'Scratchpad' };
+	/** Where these open unless moved: the sidebar. */
+	const SIDE_TABS = new Set(Object.keys(SIDE_LABELS));
+	const SIDE = singleGroup(['work'], { id: 'side' });
 	let {
 		id,
 		title,
@@ -81,7 +97,8 @@
 		agentPane,
 		threadActions,
 		watchThread,
-		revealConversation
+		revealConversation,
+		scratchpad
 	}: {
 		id: string;
 		title: string;
@@ -113,6 +130,8 @@
 			]
 		>;
 		revealConversation?: () => void;
+		/** The lead's scratchpad, the team's notes (FDR-021): `null` text while there is no file. */
+		scratchpad?: { text: string | null; save: (text: string) => Promise<unknown> };
 		files?: ComponentProps<typeof TeamComposer>['files'];
 		paths?: ComponentProps<typeof TeamComposer>['paths'];
 		send: Send;
@@ -136,11 +155,12 @@
 	);
 	const pending = $derived(draft.pending);
 	let feed = $state<TeamMessages>();
-	let workPane: TeamWork;
+	let workPane = $state<TeamWork>();
 	let showWork = $state(false);
-	const prefix = $props.id();
 	type Arrangement = {
 		main: Layout;
+		/** The sidebar: Work, and what was put beside or below it. */
+		side?: Layout;
 		review?: TeamReference;
 		diff?: { path?: string };
 	};
@@ -193,31 +213,46 @@
 	}
 
 	function exists(tab: string) {
-		if (tab === 'chat') return true;
-		if (tab === 'diff') return !!diff;
+		if (tab === 'chat' || tab === 'work') return true;
+		if (tab === 'diff' || tab === 'changes') return !!diff;
+		if (tab === 'scratchpad') return scratchpadShown;
 		const at = terminalOf(tab);
 		if (!execution || !at || !owners.some((owner) => owner.worktreeId === at.workspaceId))
 			return false;
 		const names = terminalNames(at.workspaceId);
 		return starting.has(tab) || !names || names.includes(at.terminal);
 	}
+	const sideSaved = $derived(prune(saved.side ?? SIDE, (tab) => tab !== 'chat' && exists(tab)));
 	const main = $derived.by(() => {
-		let layout = prune(saved.main, exists);
+		let layout = prune(saved.main, (tab) => tab !== 'work' && exists(tab));
 		// A shell opened in another window has no saved position here. Task logs
 		// stay closed until requested, even when the task is running.
 		for (const { worktreeId } of owners) {
 			for (const name of terminalNames(worktreeId) ?? []) {
 				if (jobOf(name)) continue;
 				const key = terminalTab(worktreeId, name);
-				if (!closing.has(key)) layout = add(layout, key);
+				if (!closing.has(key) && !tabsOf(sideSaved).includes(key)) layout = add(layout, key);
 			}
 		}
 		return layout;
 	});
+	// Work stays in the sidebar. The changes and the notes start beside it.
+	const sideLayout = $derived.by(() => {
+		let layout = sideSaved;
+		const placed = [...tabsOf(main), ...tabsOf(layout)];
+		if (!placed.includes('work')) layout = add(layout, 'work', undefined, true);
+		const home = groupsOf(layout).find((group) => group.tabs.includes('work'))?.id;
+		for (const tab of ['changes', 'scratchpad'])
+			if (exists(tab) && !placed.includes(tab)) layout = add(layout, tab, home);
+		return layout;
+	});
 	// Forget closed terminals so a later run of the same task cannot reopen a tab.
 	$effect(() => {
-		const layout = prune(saved.main, (tab) => !terminalOf(tab) || exists(tab));
-		if (layout !== saved.main) arrangement.current = { ...saved, main: layout };
+		const keep = (tab: string) => !terminalOf(tab) || exists(tab);
+		const layout = prune(saved.main, keep);
+		const side = saved.side && prune(saved.side, keep);
+		if (layout !== saved.main || side !== saved.side)
+			arrangement.current = { ...saved, main: layout, side };
 	});
 	$effect(() => {
 		for (const key of starting.keys()) {
@@ -255,14 +290,32 @@
 		if (member && !member.archived && runs[member.worktreeId]?.live.current?.available)
 			return (command: string) => openShell(member.worktreeId, command);
 	}
-	function changeLayout(next: Layout) {
-		const remaining = tabsOf(next);
-		for (const group of groupsOf(next)) {
+	type Areas = { main: Layout; side: Layout };
+	function changeLayout(area: keyof Areas, next: Layout) {
+		commit({ main, side: sideLayout, [area]: next });
+	}
+	/** A tab dropped here from the other area leaves that one. Chat and Work stay home. */
+	function receive(area: keyof Areas) {
+		return (tab: string, groupId: string, zone: Zone, before?: string | null) => {
+			const areas: Areas = { main, side: sideLayout };
+			const from = area === 'main' ? 'side' : 'main';
+			commit({
+				...areas,
+				[from]: close(areas[from], tab),
+				[area]: insert(areas[area], tab, groupId, zone, before)
+			});
+		};
+	}
+	function commit(next: Areas) {
+		const remaining = [...tabsOf(next.main), ...tabsOf(next.side)];
+		for (const group of [...groupsOf(next.main), ...groupsOf(next.side)]) {
 			const active = group.active;
 			if (active && terminalOf(active) && !panes.some((p) => p.active === active))
 				focusTerminal = active;
 		}
-		for (const key of tabsOf(main)) {
+		for (const key of [...tabsOf(main), ...tabsOf(sideLayout)]) {
+			if (key === 'scratchpad' && !remaining.includes(key))
+				scratchpadTab.current = { ...scratchpadTab.current, open: false };
 			const at = terminalOf(key);
 			// Task tabs only display output. The task row owns the stop action.
 			if (!at || remaining.includes(key) || jobOf(at.terminal)) continue;
@@ -287,24 +340,38 @@
 		const label = branch.replace(/^geordi\/(?=[a-f0-9]{8}(?:-\d+)?$)/, '');
 		return { title: repo + branch, label: repo + label };
 	}
-	const panes = $derived(groupsOf(main));
+	const panes = $derived([...groupsOf(main), ...groupsOf(sideLayout)]);
 	const chatPane = $derived(panes.find((pane) => pane.tabs.includes('chat'))!);
 	const chatVisible = $derived(chatPane.active === 'chat');
 	const diffVisible = $derived(panes.some((pane) => pane.active === 'diff'));
-	let changes = $state(false);
-	function selectTab(tab: string, selection: Omit<Arrangement, 'main'> = saved) {
-		overlay = undefined;
-		showWork = false;
-		if (tab === 'chat' && chatVisible) return;
-		arrange(open(main, tab), selection);
+	const workVisible = $derived(panes.some((pane) => pane.active === 'work'));
+	type Selection = Pick<Arrangement, 'review' | 'diff'>;
+	/** Brings a tab to the front where it is, or opens it where it belongs. */
+	function reveal(tab: string, selection: Selection = saved) {
+		const inSide =
+			tabsOf(sideLayout).includes(tab) || (!tabsOf(main).includes(tab) && SIDE_TABS.has(tab));
+		const home = groupsOf(sideLayout).find((group) => group.tabs.includes('work'))?.id;
+		arrange(
+			inSide
+				? { main, side: open(sideLayout, tab, home) }
+				: { main: open(main, tab), side: sideLayout },
+			selection
+		);
+		return inSide;
 	}
-	function arrange(next: Layout, selection: Omit<Arrangement, 'main'> = saved) {
+	function selectTab(tab: string, selection: Selection = saved) {
+		overlay = undefined;
+		if (tab === 'chat' && chatVisible) return void (showWork = false);
+		showWork = reveal(tab, selection) && !wide.current;
+	}
+	function arrange(next: Areas, selection: Selection = saved) {
 		// A split can remount the virtual list at a different width.
 		const position = feed?.readingPosition();
 		if (position) void tick().then(() => feed?.restorePosition(position));
-		arrangement.current = tabsOf(next).includes('diff')
-			? { main: next, review: selection.review, diff: selection.diff }
-			: { main: next };
+		const tabs = [...tabsOf(next.main), ...tabsOf(next.side)];
+		arrangement.current = tabs.includes('diff')
+			? { ...next, review: selection.review, diff: selection.diff }
+			: next;
 	}
 	const comparisons = untrack(() =>
 		teamComparisons(
@@ -337,17 +404,54 @@
 			: work.selected
 	);
 	const number = $derived(item && 'number' in item ? item.number : undefined);
-	const showingChanges = $derived(diffVisible && changes);
+	const showingChanges = $derived(diffVisible && panes.some((pane) => pane.active === 'changes'));
+	// The team's notes are its lead's scratchpad (FDR-021). The tab follows the file until
+	// the person opens or closes it; something written there while it is closed opens it.
+	// `known`: this browser has seen the file, so finding it on a later visit opens nothing.
+	const scratchpadTab = persisted<{ open?: boolean; known?: boolean }>(
+		untrack(() => `geordi:team-scratchpad:${id}`),
+		{}
+	);
+	const scratchpadShown = $derived(
+		!!scratchpad && (scratchpadTab.current.open ?? typeof scratchpad.text === 'string')
+	);
+	/** The chat, Work and the changes beside a diff stay; the rest can be closed. */
+	const closable = (tab: string) => tab !== 'chat' && tab !== 'work' && tab !== 'changes';
+	function showScratchpad() {
+		scratchpadTab.current = { ...scratchpadTab.current, open: true };
+		selectTab('scratchpad');
+	}
+	// What this window wrote comes back from the file, perhaps after the tab closed.
+	const written = new SvelteSet<string>();
+	function saveScratchpad(text: string) {
+		written.add(text);
+		return scratchpad!.save(text);
+	}
+	let lastScratchpad: string | null | undefined;
+	$effect(() => {
+		const text = scratchpad?.text;
+		untrack(() => {
+			const before = lastScratchpad;
+			lastScratchpad = text;
+			if (typeof text !== 'string' || text === before || written.has(text)) return;
+			written.clear();
+			const { known } = scratchpadTab.current;
+			// A new file, or one this browser never saw: an agent may write it before the
+			// worktree's first look reaches the page. Otherwise, a change while it is closed.
+			const fresh = before === null || (before === undefined && !known);
+			if (fresh || (before !== undefined && !scratchpadShown)) {
+				scratchpadTab.current = { known: true, open: true };
+				reveal('scratchpad');
+			} else if (!known) scratchpadTab.current = { ...scratchpadTab.current, known: true };
+		});
+	});
 	function showDiff(next: TeamItem, path?: string, part?: DiffScope) {
 		picked = next;
-		changes = showingChanges;
 		selectTab('diff', { review: referenceFor(next, part), diff: { path } });
 		draft.navigate();
 	}
 	function showPull(target?: Pull) {
-		overlay = undefined;
-		changes = false;
-		showWork = !wide.current;
+		selectTab('work');
 		if (target) workPane?.revealPull(target);
 	}
 	function revisit(ref: TeamReference, target: TeamItem) {
@@ -393,7 +497,9 @@
 	const wide = new MediaQuery('(min-width: 64rem)');
 	let width = $state(0);
 	const mainTitle = $derived(chatVisible ? 'Team Chat' : diffVisible ? 'Diff' : 'Terminal');
-	const sideTitle = $derived(showingChanges ? 'Changes' : 'Work');
+	const sideTitle = $derived(
+		SIDE_LABELS[groupsOf(sideLayout)[0]?.active as keyof typeof SIDE_LABELS] ?? 'Work'
+	);
 	const splits = persisted<{ team?: number }>('geordi:team-splits', {});
 	// Keep the initial sidebar at 352px plus its half of the gap until resized.
 	const share = $derived(splits.current.team ?? (width ? 1 - 356 / width : 0.7));
@@ -466,6 +572,163 @@
 	/>
 {/snippet}
 
+{#snippet paneTab(key: string)}
+	{@const at = terminalOf(key)}
+	{#if at}
+		{@const job = jobOf(at.terminal)}
+		{@const checkout = runs[at.workspaceId]}
+		{@const branch = branchFor(at.workspaceId)}
+		{#if job && checkout}
+			<JobMark
+				state={checkout.runner.jobState(job)}
+				listens={!!checkout.runner.tasks.find((t) => t.name === job)?.ports.length}
+			/>
+			<span class="truncate" title={checkout.runner.labelOf(job)}>
+				{checkout.runner.labelOf(job)}
+			</span>
+		{:else}
+			{@const shells = tabsOf(main)
+				.filter((tab) => {
+					const target = terminalOf(tab);
+					return target?.workspaceId === at.workspaceId && !jobOf(target.terminal);
+				})
+				.sort()}
+			<span class="icon-[lucide--square-terminal] size-3.5 shrink-0"></span>
+			Terminal{shells.length > 1 ? ' ' + (shells.indexOf(key) + 1) : ''}
+		{/if}
+		<span class="truncate code-dense text-muted" title={branch.title}>
+			{branch.label}
+		</span>
+	{:else if SIDE_TABS.has(key)}
+		{#if key === 'scratchpad'}<span class="icon-[lucide--notebook-pen] size-4 shrink-0"></span>{/if}
+		{SIDE_LABELS[key as keyof typeof SIDE_LABELS]}
+	{:else if key === 'chat'}
+		<span class="icon-[lucide--messages-square] size-4 shrink-0"></span>Team Chat
+	{:else}
+		<span class="icon-[lucide--file-diff] size-4 shrink-0"></span>
+		<span class="truncate" title={diff?.path}>
+			{diff?.path?.split('/').pop() ?? scopeTitle(scope) ?? 'Combined diff'}
+		</span>
+		{#if number}<span class="truncate text-muted">
+				{pullLabel(number, item?.repoId)}
+			</span>
+		{:else if !diff?.path && item && 'id' in item}<span class="truncate code-dense text-muted">
+				{item.branch}
+			</span>{/if}
+	{/if}
+{/snippet}
+
+{#snippet paneTools(group: Group)}
+	{@const at = terminalOf(group.active ?? '')}
+	{#if at && runs[at.workspaceId]?.live.current?.available}
+		<Button
+			size="sm"
+			variant="ghost"
+			icon="icon-[lucide--plus]"
+			label="New terminal"
+			onclick={() => openShell(at.workspaceId, undefined, true)}
+		/>
+	{:else if group.active === 'diff' && diff?.path}
+		<DiffViewedButton
+			comparison={review.comparison}
+			path={diff.path}
+			sections={review.groups}
+			view={review.view.current}
+			onopen={openDiff}
+		/>
+	{/if}
+{/snippet}
+
+{#snippet paneWindow(key: string)}
+	{@const at = terminalOf(key)}
+	{#if at && terminalNames(at.workspaceId)}
+		<Terminal
+			workspaceId={at.workspaceId}
+			terminal={at.terminal}
+			start={starting.get(key)}
+			autofocus={focusTerminal === key}
+			onautofocus={() => (focusTerminal = undefined)}
+		/>
+	{:else if key === 'diff' && diff && item}
+		<div class="flex min-h-0 flex-1 flex-col" inert={pending}>
+			<ReviewDiff
+				{loadContext}
+				comparison={review.comparison}
+				sections={review.groups}
+				path={diff.path}
+				{scrolls}
+				loadDiff={scope ? (args) => loadDiff({ ...args, scope }) : loadDiff}
+				discussion={draft.discussion}
+			/>
+		</div>
+	{:else if key === 'work'}
+		<div class="flex min-h-0 flex-1 flex-col px-2 pb-2">
+			<TeamWork
+				leadId={id}
+				bind:this={workPane}
+				{runs}
+				{openShell}
+				{inspect}
+				current={inspectedId}
+				{repoId}
+				{repoNames}
+				{comparisons}
+				openDiff={showDiff}
+				{repositoryLink}
+				activePath={diffVisible ? diff?.path : undefined}
+				{watchPullActions}
+				{archivePull}
+				visible={workVisible && (wide.current || showWork)}
+				{work}
+				selected={diffVisible ? item : undefined}
+				{scope}
+			/>
+		</div>
+	{:else if key === 'changes'}
+		{#if item && panes.some((pane) => pane.active === 'changes')}
+			<TeamReview
+				{review}
+				{scope}
+				{item}
+				{work}
+				{openDiff}
+				switchComparison={(next, part) => showDiff(next, undefined, part)}
+				activePath={diff?.path}
+				{repositoryLink}
+			/>
+		{/if}
+	{:else if key === 'scratchpad'}
+		{#if scratchpad}
+			<Scratchpad text={scratchpad.text ?? ''} onsave={saveScratchpad} />
+		{/if}
+	{:else if key === 'chat'}
+		<TeamMessages
+			{roster}
+			{links}
+			bind:this={feed}
+			{workspace}
+			{transcript}
+			{onstoptask}
+			onopensubagent={agentPane ? (child) => openAgent(id, { child }) : undefined}
+			onrun={shellFor(sessions.get(id))}
+			{shellFor}
+			onremove={(index, text, images) =>
+				threadActions?.remove({ workspaceId: id, index, text, images })}
+			openPost={selection && 'input' in selection && selection.fromChat
+				? assignment?.post
+				: undefined}
+			onthread={(input, trigger) => showActivity({ input, fromChat: true }, trigger)}
+			{chat}
+			{id}
+			{pending}
+			{ping}
+			{revisit}
+			{onanswer}
+			{questionTarget}
+		/>
+	{/if}
+{/snippet}
+
 {#if execution}
 	{#each owners as owner (owner.worktreeId)}
 		<TeamRun
@@ -516,120 +779,16 @@
 					class="flex min-h-0 min-w-0 flex-1 flex-col sheet"
 					inert={!!inspected}
 				>
-					<Panes layout={main} onchange={changeLayout} closable={(tab) => tab !== 'chat'}>
-						{#snippet tab(key)}
-							{@const at = terminalOf(key)}
-							{#if at}
-								{@const job = jobOf(at.terminal)}
-								{@const checkout = runs[at.workspaceId]}
-								{@const branch = branchFor(at.workspaceId)}
-								{#if job && checkout}
-									<JobMark
-										state={checkout.runner.jobState(job)}
-										listens={!!checkout.runner.tasks.find((t) => t.name === job)?.ports.length}
-									/>
-									<span class="truncate" title={checkout.runner.labelOf(job)}>
-										{checkout.runner.labelOf(job)}
-									</span>
-								{:else}
-									{@const shells = tabsOf(main)
-										.filter((tab) => {
-											const target = terminalOf(tab);
-											return target?.workspaceId === at.workspaceId && !jobOf(target.terminal);
-										})
-										.sort()}
-									<span class="icon-[lucide--square-terminal] size-3.5 shrink-0"></span>
-									Terminal{shells.length > 1 ? ' ' + (shells.indexOf(key) + 1) : ''}
-								{/if}
-								<span class="truncate code-dense text-muted" title={branch.title}>
-									{branch.label}
-								</span>
-							{:else if key === 'chat'}
-								<span class="icon-[lucide--messages-square] size-4 shrink-0"></span>Team Chat
-							{:else}
-								<span class="icon-[lucide--file-diff] size-4 shrink-0"></span>
-								<span class="truncate" title={diff?.path}>
-									{diff?.path?.split('/').pop() ?? scopeTitle(scope) ?? 'Combined diff'}
-								</span>
-								{#if number}<span class="truncate text-muted">
-										{pullLabel(number, item?.repoId)}
-									</span>
-								{:else if !diff?.path && item && 'id' in item}<span
-										class="truncate code-dense text-muted"
-									>
-										{item.branch}
-									</span>{/if}
-							{/if}
-						{/snippet}
-						{#snippet tools(group)}
-							{@const at = terminalOf(group.active ?? '')}
-							{#if at && runs[at.workspaceId]?.live.current?.available}
-								<Button
-									size="sm"
-									variant="ghost"
-									icon="icon-[lucide--plus]"
-									label="New terminal"
-									onclick={() => openShell(at.workspaceId, undefined, true)}
-								/>
-							{:else if group.active === 'diff' && diff?.path}
-								<DiffViewedButton
-									comparison={review.comparison}
-									path={diff.path}
-									sections={review.groups}
-									view={review.view.current}
-									onopen={openDiff}
-								/>
-							{/if}
-						{/snippet}
-						{#snippet window(key)}
-							{@const at = terminalOf(key)}
-							{#if at && terminalNames(at.workspaceId)}
-								<Terminal
-									workspaceId={at.workspaceId}
-									terminal={at.terminal}
-									start={starting.get(key)}
-									autofocus={focusTerminal === key}
-									onautofocus={() => (focusTerminal = undefined)}
-								/>
-							{:else if key === 'diff' && diff && item}
-								<div class="flex min-h-0 flex-1 flex-col" inert={pending}>
-									<ReviewDiff
-										{loadContext}
-										comparison={review.comparison}
-										sections={review.groups}
-										path={diff.path}
-										{scrolls}
-										loadDiff={scope ? (args) => loadDiff({ ...args, scope }) : loadDiff}
-										discussion={draft.discussion}
-									/>
-								</div>
-							{:else if key === 'chat'}
-								<TeamMessages
-									{roster}
-									{links}
-									bind:this={feed}
-									{workspace}
-									{transcript}
-									{onstoptask}
-									onopensubagent={agentPane ? (child) => openAgent(id, { child }) : undefined}
-									onrun={shellFor(sessions.get(id))}
-									{shellFor}
-									onremove={(index, text, images) =>
-										threadActions?.remove({ workspaceId: id, index, text, images })}
-									openPost={selection && 'input' in selection && selection.fromChat
-										? assignment?.post
-										: undefined}
-									onthread={(input, trigger) => showActivity({ input, fromChat: true }, trigger)}
-									{chat}
-									{id}
-									{pending}
-									{ping}
-									{revisit}
-									{onanswer}
-									{questionTarget}
-								/>
-							{/if}
-						{/snippet}
+					<Panes
+						layout={main}
+						onchange={(next) => changeLayout('main', next)}
+						{closable}
+						accepts={(tab) => tab !== 'work'}
+						onreceive={receive('main')}
+						tab={paneTab}
+						window={paneWindow}
+						tools={paneTools}
+					>
 						{#snippet footer(group)}
 							{#if group.id === chatPane.id && !terminalOf(group.active ?? '')}
 								<div class="mx-auto w-full max-w-5xl px-5 pb-5">
@@ -722,65 +881,33 @@
 				>
 					<section
 						inert={pending}
-						aria-label={showingChanges ? 'Review' : 'Work'}
+						aria-label={showingChanges ? 'Review' : sideTitle}
 						class="flex min-h-0 flex-1 flex-col sheet-quiet"
 					>
-						<PaneTabs
-							prefix="{prefix}-work"
-							tabs={diffVisible ? ['work', 'changes'] : ['work']}
-							current={showingChanges ? 'changes' : 'work'}
-							onselect={(tab) => (changes = tab === 'changes')}
+						<Panes
+							layout={sideLayout}
+							onchange={(next) => changeLayout('side', next)}
+							splits="rows"
+							{closable}
+							accepts={(tab) => tab !== 'chat'}
+							movable={(tab) => tab !== 'work'}
+							onreceive={receive('side')}
+							tab={paneTab}
+							window={paneWindow}
+							tools={paneTools}
 						>
-							{#snippet tab(key)}{key === 'work' ? 'Work' : 'Changes'}{/snippet}
-						</PaneTabs>
-						<div
-							role="tabpanel"
-							id="{prefix}-work-panel-0"
-							aria-labelledby="{prefix}-work-tab-0"
-							class={['min-h-0 flex-1 flex-col px-2 pb-2', showingChanges ? 'hidden' : 'flex']}
-						>
-							<TeamWork
-								leadId={id}
-								bind:this={workPane}
-								{runs}
-								{openShell}
-								{inspect}
-								current={inspectedId}
-								{repoId}
-								{repoNames}
-								{comparisons}
-								openDiff={showDiff}
-								{repositoryLink}
-								activePath={diffVisible ? diff?.path : undefined}
-								{watchPullActions}
-								{archivePull}
-								visible={!showingChanges && (wide.current || showWork)}
-								{work}
-								selected={diffVisible ? item : undefined}
-								{scope}
-							/>
-						</div>
-						{#if diffVisible}
-							<div
-								role="tabpanel"
-								id="{prefix}-work-panel-1"
-								aria-labelledby="{prefix}-work-tab-1"
-								class={['min-h-0 flex-1 flex-col', !showingChanges ? 'hidden' : 'flex']}
-							>
-								{#if showingChanges && item}
-									<TeamReview
-										{review}
-										{scope}
-										{item}
-										{work}
-										{openDiff}
-										switchComparison={(next, part) => showDiff(next, undefined, part)}
-										activePath={diff?.path}
-										{repositoryLink}
+							{#snippet actions()}
+								{#if scratchpad}
+									<Button
+										variant="ghost"
+										size="sm"
+										icon="icon-[lucide--notebook-pen]"
+										label="Open scratchpad"
+										onclick={showScratchpad}
 									/>
 								{/if}
-							</div>
-						{/if}
+							{/snippet}
+						</Panes>
 					</section>
 				</div>
 			{/snippet}

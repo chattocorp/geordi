@@ -96,6 +96,12 @@ export function sandboxPaths(options: SessionOptions, home: string, platform = p
 		...(options.repoPath ? [options.repoPath] : []),
 		...(options.worktree ? [options.worktree.path, options.worktree.commonDir] : [])
 	].map(real);
+	// A team's scratch folder, resolved when the session was prepared, is allowed as it is
+	// and only while it still resolves to itself: resolved once here, never followed again.
+	// A link put there later leads nowhere new: Seatbelt matches the paths an agent reaches
+	// after resolving them, and bubblewrap only binds what lies in a guarded place.
+	const shared = options.scratchpad;
+	if (shared && real(shared) === shared) allow.push(shared);
 	return { deny: [...new Set(deny)], allow: [...new Set(allow)] };
 }
 

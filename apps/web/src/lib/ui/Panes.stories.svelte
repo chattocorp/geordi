@@ -66,6 +66,7 @@
 	let notes = $state.raw<Layout>(open(singleGroup(['Changes']), 'Scratchpad'));
 	let files = $state.raw<Layout>(singleGroup(['Changes', 'notes.md']));
 	let dock = $state.raw<Layout>(singleGroup(['Tasks', 'Terminal']));
+	let docked = $state.raw<Layout>(singleGroup(['Work', 'Notes']));
 	let previewRunning = $state(false);
 	let wrap = $state(false);
 	let count = 3;
@@ -125,6 +126,47 @@
 				{/if}
 			{/snippet}
 		</Panes>
+	</div>
+</Story>
+
+<!-- A sidebar: Work stays put, and a tab dropped near the bottom docks below it. -->
+<Story
+	name="Rows with a fixed tab"
+	asChild
+	play={async ({ canvas }) => {
+		const drop = async (name: string, y: number) => {
+			const dataTransfer = new DataTransfer();
+			const to = canvas.getAllByRole('tabpanel')[0];
+			const rect = to.getBoundingClientRect();
+			await fireEvent.dragStart(canvas.getByRole('tab', { name }), { dataTransfer });
+			await fireEvent.dragOver(to, {
+				dataTransfer,
+				clientX: rect.right - 2,
+				clientY: rect.top + rect.height * y
+			});
+			await fireEvent.drop(to, { dataTransfer });
+		};
+		await drop('Work', 0.95);
+		await expect(canvas.queryByRole('separator')).toBeNull();
+		// at the right edge, still below: no columns here
+		await drop('Notes', 0.95);
+		await waitFor(() => expect(canvas.getByRole('separator')).toBeVisible());
+		const work = canvas.getByRole('tabpanel', { name: 'Work' }).getBoundingClientRect();
+		const notes = canvas.getByRole('tabpanel', { name: 'Notes' }).getBoundingClientRect();
+		await expect(notes.top).toBeGreaterThan(work.top);
+		await expect(notes.left).toBe(work.left);
+	}}
+>
+	<div class="flex h-96 w-80 sheet-quiet overflow-hidden">
+		<Panes
+			layout={docked}
+			onchange={(next) => (docked = next)}
+			splits="rows"
+			movable={(id) => id !== 'Work'}
+			closable={(id) => id !== 'Work'}
+			{tab}
+			{window}
+		/>
 	</div>
 </Story>
 

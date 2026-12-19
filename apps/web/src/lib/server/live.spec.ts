@@ -275,6 +275,7 @@ describe('live', () => {
 			available: true,
 			branch: 'rooms',
 			config: null,
+			release: null,
 			terminalsReady: true,
 			terminals: [],
 			startingJobs: [],

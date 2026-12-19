@@ -7,6 +7,7 @@
 	import WorkSection from './WorkSection.svelte';
 	import TeamPullSections from './TeamPullSections.svelte';
 	import TeamWorkChanges from './TeamWorkChanges.svelte';
+	import TeamReleaseNotes from './TeamReleaseNotes.svelte';
 	import type { TeamComparisons } from './team-comparisons.svelte.ts';
 	import RepoIcon from '../RepoIcon.svelte';
 	import WorkAgents from './WorkAgents.svelte';
@@ -70,7 +71,7 @@
 	const cards = $derived(work.cards);
 	const order = $derived(JSON.stringify(cards.map((card) => card.key)));
 
-	// Moving a keyed card on merge keeps its components, but the browser can
+	// Moving a keyed card keeps its components, but the browser can
 	// reset the scroll position of a nested list when it moves in the DOM.
 	const positions = new WeakMap<Element, number>();
 	function remember(event: Event) {
@@ -303,6 +304,20 @@
 				{/if}
 			</TeamWorkChanges>
 		{/if}
+		{#each entry.worktreeIds as id (id)}
+			{@const release = runs[id]?.live.current?.release}
+			{#if release}
+				{@const open = prefs.release(id)}
+				{@const height = prefs.releaseHeight(id)}
+				<TeamReleaseNotes
+					plan={release}
+					bind:open={open.current}
+					bind:height={height.current}
+					onopen={(path) => openDiff(item, path)}
+					onallow={(command) => runs[id]?.allowRelease(command)}
+				/>
+			{/if}
+		{/each}
 		{#each entry.worktreeIds as id (id)}
 			{@render tasks(id, entry.worktreeIds.length > 1, prefs.taskHeight(id))}
 		{/each}
