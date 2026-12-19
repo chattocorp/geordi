@@ -552,7 +552,9 @@
 								<span class="truncate" title={diff?.path}>
 									{diff?.path?.split('/').pop() ?? scopeTitle(scope) ?? 'Combined diff'}
 								</span>
-								{#if number}<span class="text-muted">{pullLabel(number, item?.repoId)}</span>
+								{#if number}<span class="truncate text-muted">
+										{pullLabel(number, item?.repoId)}
+									</span>
 								{:else if !diff?.path && item && 'id' in item}<span
 										class="truncate code-dense text-muted"
 									>
