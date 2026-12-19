@@ -10,6 +10,7 @@ import {
 	hub,
 	jobs,
 	limits,
+	pullStats,
 	repos,
 	repositoryHomes,
 	repositoryLists,
@@ -18,6 +19,7 @@ import {
 	watchers,
 	workspaces
 } from './app.ts';
+import { complete, withRead } from './pull-stats.ts';
 import { listRequest } from './repository-lists.ts';
 import type { GeordiEvent } from './events/index.ts';
 import {
@@ -43,6 +45,18 @@ export type View<T> = {
 const backgroundCount = (id: string) => hub().background(id).length;
 
 /** Regular workspaces have one checkout and can act directly on its branch. */
+/** A listing may leave out a pull request's counts: the forge reads them itself and sends them along. */
+function withStats(chat: ReturnType<typeof teamWork>, repoId: string): ReturnType<typeof teamWork> {
+	return {
+		...chat,
+		pulls: chat.pulls.map((pull) => {
+			if (complete(pull.stats)) return pull;
+			const read = pullStats().get(pull.repoId ?? repoId, pull.number, pull.revision ?? '');
+			return read ? { ...pull, stats: withRead(pull.stats, read) } : pull;
+		})
+	};
+}
+
 function workspaceStanding(workspace: WorkspaceSummary, working: boolean) {
 	const { changes, upstream } = standings().get(workspace.worktreeId) ?? {
 		changes: null,
@@ -310,7 +324,10 @@ export const workspace = (id: string) => {
 			return {
 				...workspace,
 				...(workspace.team?.root === id && {
-					chat: teamWork(workspaces().teamChat(id, backgroundCount)!, (key) => standings().get(key))
+					chat: withStats(
+						teamWork(workspaces().teamChat(id, backgroundCount)!, (key) => standings().get(key)),
+						workspace.repoId
+					)
 				}),
 				supervisor: supervisorOf(workspace),
 				workspaceTokenUsage: workspaces().workspaceTokenUsage(id),
@@ -344,6 +361,8 @@ export const workspace = (id: string) => {
 							if (workspaces().teamRoot(source) === id) changed();
 						})
 					: undefined;
+			const stopStats =
+				workspaces().teamRoot(id) === id ? pullStats().subscribe(changed) : undefined;
 			const stopSession = hub().followSession((source) => {
 				if (workspaces().teamRoot(source) === id) changed();
 				else relevant(source);
@@ -358,6 +377,7 @@ export const workspace = (id: string) => {
 				for (const follower of transcripts.values()) follower.close();
 				transcripts.clear();
 				stopStandings?.();
+				stopStats?.();
 				stopSession();
 				stopUsage();
 				notify = undefined;

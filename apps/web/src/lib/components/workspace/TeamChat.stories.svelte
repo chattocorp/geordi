@@ -20,9 +20,6 @@
 	const send = fn(async () => {});
 	const onanswer = fn(async () => {});
 	const followUp = 'Run the room permission tests and summarize the results.';
-	const loadStats = fn(({ number }: { number: string }) => ({
-		current: number === '4042' ? { files: 6, additions: 128, deletions: 34 } : null
-	}));
 	let revision = $state(1);
 	let pushed = $state(false);
 	let waitingForContext = $state(false);
@@ -153,7 +150,6 @@ function saveRoom(input: RoomInput) {
 				};
 			}
 		}),
-		loadStats,
 		sections: [
 			{ path: 'src', title: 'Application' },
 			{ path: 'tests', title: 'Tests' }
@@ -304,6 +300,7 @@ function saveRoom(input: RoomInput) {
 				},
 				{
 					number: '4042',
+					stats: { files: 6, additions: 128, deletions: 34 },
 					recipientId: 'Ada',
 					checks: 'success',
 					state: 'open',
@@ -3213,7 +3210,6 @@ function saveRoom(input: RoomInput) {
 		}}
 		leadSuggestion={followUp}
 		{loadDiff}
-		{loadStats}
 		loadThread={() => ({})}
 		loadPull={() => ({})}
 		watchChanges={() => ({})}
@@ -3442,7 +3438,6 @@ function saveRoom(input: RoomInput) {
 		repoId="chatto"
 		chat={{ members, posts: [], work: [], pullDetails: {}, pulls: [] }}
 		{loadDiff}
-		{loadStats}
 		loadThread={() => ({})}
 		loadPull={() => ({})}
 		watchChanges={() => ({})}
@@ -3735,7 +3730,6 @@ function saveRoom(input: RoomInput) {
 		pushed = false;
 		await expect(combined.getByText('Changes').closest('summary')).toHaveTextContent('2 files');
 		await expect(combined.getByText('Changes').closest('summary')).toHaveTextContent('+3 −1');
-		await expect(loadStats).not.toHaveBeenCalledWith(expect.objectContaining({ number: '4050' }));
 		await expect(remote.getByText('Changes').closest('summary')).toHaveTextContent('6 files');
 		await expect(remote.getByText('Changes').closest('summary')).toHaveTextContent('+128 −34');
 		await user.click(combined.getByRole('button', { name: 'Open combined diff' }));

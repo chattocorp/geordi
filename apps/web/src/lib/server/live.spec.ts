@@ -15,6 +15,7 @@ vi.mock('./app.ts', () => ({
 	repos: () => ({ list: () => [] }),
 	standings: () => ({ state: () => standing, get: () => standing, subscribe: () => () => {} }),
 	jobs: () => ({ subscribe: () => () => {}, starting: () => [] }),
+	pullStats: () => ({ get: () => undefined, subscribe: () => () => {} }),
 	hub: () => ({
 		background: (id: string) => background.get(id) ?? [],
 		harnesses: () => [],
