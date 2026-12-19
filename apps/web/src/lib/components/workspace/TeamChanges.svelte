@@ -1,25 +1,21 @@
 <script lang="ts">
-	import { untrack, type Snippet } from 'svelte';
+	import { type Snippet } from 'svelte';
 	import Changes from '@geordi/ui/Changes.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import { changesProps } from './comparison.ts';
 	import type { TeamComparison } from './team-comparisons.svelte.ts';
 
 	let {
-		follow,
+		review,
 		picker,
 		activePath,
 		open
 	}: {
-		follow: () => TeamComparison;
+		review: TeamComparison;
 		picker?: Snippet;
 		activePath?: string;
 		open: (path?: string) => void;
 	} = $props();
-
-	// The Changes tab reuses the open diff. A card follows its own
-	// comparison only while expanded. Both share view and fold preferences.
-	const review = untrack(() => follow());
 </script>
 
 {#if review.comparison.warning}

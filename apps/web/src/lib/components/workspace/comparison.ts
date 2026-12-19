@@ -69,8 +69,12 @@ export function loadingFile(review: Comparison, path: string) {
 	return review.number ? !!review.loading : diffsLoading.has(diffKey(review.workspaceId, path));
 }
 
+export function sectionPicture({ workspaceId, version }: Comparison, path: string) {
+	return `${resolve('/workspaces/[id]/picture', { id: workspaceId })}?file&v=${version}&path=${encodeURIComponent(path)}`;
+}
+
 export function changesProps(review: Comparison, target = review.target) {
-	const { files, error, reviewId, number, workspaceId, version } = review;
+	const { files, error, reviewId, number } = review;
 	return {
 		git: {
 			changes: files ? { files, comparisonTarget: target } : null,
@@ -78,10 +82,7 @@ export function changesProps(review: Comparison, target = review.target) {
 		},
 		viewed: (file: FileChange) => isViewed(reviewId, file, number),
 		onviewed: (file: FileChange, on: boolean) => setViewed(reviewId, file, on, number),
-		picture: number
-			? undefined
-			: (path: string) =>
-					`${resolve('/workspaces/[id]/picture', { id: workspaceId })}?file&v=${version}&path=${encodeURIComponent(path)}`
+		picture: (path: string) => sectionPicture(review, path)
 	};
 }
 

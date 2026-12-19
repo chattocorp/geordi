@@ -498,6 +498,7 @@ const worktreeRun = (id: string) =>
 				config: config
 					? {
 							tasks: config.tasks,
+							...(config.sections?.length ? { sections: config.sections } : {}),
 							file: config.file,
 							problem: config.problem,
 							teardown: config.teardown
