@@ -1,7 +1,7 @@
 import type { DaemonRequest, PullRequest, WorktreeRef } from '@geordi/protocol';
 import { randomUUID } from 'node:crypto';
 import { git } from './git.ts';
-import { existsSync, lstatSync, mkdirSync, renameSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, realpathSync, renameSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { uncommittedFiles } from './changes.ts';
@@ -9,7 +9,9 @@ import {
 	cleanMergedBranch,
 	branchBeforeCleanup,
 	describe,
+	headOf,
 	linkedCheckouts,
+	linkedWorktree,
 	verifyLinks,
 	worktreePath,
 	type Worktree
@@ -56,6 +58,25 @@ export const emptyTrash = (baseDir: string) =>
 	rm(join(baseDir, '.trash'), { recursive: true, force: true }).catch(() => {});
 
 /**
+ * Whether a nested checkout can go with its parent: it has no uncommitted or untracked
+ * files, and its commit is on a branch or tag, which outlive the checkout.
+ */
+async function disposable(repoPath: string, commonDir: string, path: string) {
+	const nested = linkedWorktree(commonDir, path);
+	if (!nested) return false;
+	try {
+		if ((await uncommittedFiles(nested)).length > 0) return false;
+		const head = headOf(nested);
+		if (head.startsWith('refs/heads/')) return true;
+		const refs = ['refs/heads', 'refs/remotes', 'refs/tags'];
+		const holder = await git(repoPath, ['for-each-ref', '--count=1', '--contains', head, ...refs]);
+		return holder.trim() !== '';
+	} catch {
+		return false; // what we can't read, we can't vouch for
+	}
+}
+
+/**
  * The workspace's worktree, if it is there and may be removed: it has no uncommitted or
  * untracked files, or `force` says to discard them. Throws if it may not.
  */
@@ -67,10 +88,15 @@ async function removable(
 	const worktree = await describe(baseDir, ref);
 	if (!existsSync(worktree.path)) return null;
 	// A nested checkout in the ignored .context directory can look completely
-	// clean to its parent. Discarding the parent would delete its files as well.
+	// clean to its parent. Discarding the parent deletes its files as well: only
+	// when that loses nothing (see `disposable`), whatever `force` says.
 	if (lstatSync(worktree.path).isDirectory()) {
-		const [child] = await linkedCheckouts(ref.repoPath, worktree.path);
-		if (child) throw new Error(`Move the nested Git worktree at ${child.path} before archiving.`);
+		const root = realpathSync(worktree.path);
+		for (const child of await linkedCheckouts(ref.repoPath, root))
+			if (!(await disposable(ref.repoPath, worktree.commonDir, join(root, child.path))))
+				throw new Error(
+					`The nested Git worktree at ${child.path} has work that is not saved elsewhere. Move it before archiving.`
+				);
 	}
 	if (!force) {
 		// if its Git metadata was tampered with, we can't tell what is in it: that takes `force`
