@@ -52,7 +52,7 @@
 	import Split from '#lib/ui/Split.svelte';
 	import type { Feedback } from './team-feedback.ts';
 	import { commentToShow } from '#lib/review-draft.svelte.ts';
-	import TeamWork, { type LoadStats } from './TeamWork.svelte';
+	import TeamWork from './TeamWork.svelte';
 	import TeamOverlay from './TeamOverlay.svelte';
 	import TeamThread, { type ThreadTarget, type WatchThread } from './TeamThread.svelte';
 	import TeamMessages from './TeamMessages.svelte';
@@ -71,7 +71,6 @@
 		loadPull,
 		loadThread,
 		sections,
-		loadStats,
 		loadDiff,
 		loadContext,
 		watchChanges,
@@ -99,7 +98,6 @@
 		loadPull: LoadPull;
 		loadThread: LoadThread;
 		sections?: RepoSection[];
-		loadStats: LoadStats;
 		loadDiff: LoadDiff;
 		loadContext?: ComponentProps<typeof ReviewDiff>['loadContext'];
 		watchPullActions?: ComponentProps<typeof TeamWork>['watchPullActions'];
@@ -751,7 +749,6 @@
 								current={inspectedId}
 								{repoId}
 								{repoNames}
-								{loadStats}
 								{comparisons}
 								openDiff={showDiff}
 								{repositoryLink}

@@ -28,12 +28,14 @@ import { loadSecret } from './secret.ts';
 import { createHub, daemonAdmission } from './daemons.ts';
 import { createJobs } from './jobs.ts';
 import { createLimits } from './limits.ts';
+import { createPullStats } from './pull-stats.ts';
 import { lazy } from './lazy.ts';
 import { createRepos } from './repos.ts';
 import { createRepositoryHomes } from './repository-home.ts';
 import { createRepositoryLists } from './repository-lists.ts';
 import {
 	branchPulls,
+	pullStats as readPullStats,
 	repositoryList,
 	repositoryOverview,
 	warmLists,
@@ -411,6 +413,18 @@ export async function releasePurgedTurnRefs() {
 
 /** The usage limits of the agents' subscriptions, as their sessions last said (`createLimits`). */
 export const limits = lazy(() => createLimits());
+
+/** The counts of pull requests their listing left out (`createPullStats`). */
+export const pullStats = lazy(() =>
+	createPullStats(async (repoId, number, revision) => {
+		const { url, problem } = await hub().request(
+			{ kind: 'origin', repoPath: repos().get(repoId).path },
+			30_000
+		);
+		if (problem || !url) return undefined;
+		return readPullStats(url, number, revision);
+	})
+);
 
 /** Each repository's home page, from its upstream forge and its README (`createRepositoryHomes`). */
 export const repositoryHomes = lazy(() =>

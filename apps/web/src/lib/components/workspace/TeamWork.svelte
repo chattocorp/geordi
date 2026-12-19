@@ -28,9 +28,6 @@
 	import DiffStat from '@geordi/ui/DiffStat.svelte';
 	import StatusIcon from '@geordi/ui/StatusIcon.svelte';
 
-	export type LoadStats = (args: { id: string; number: string; revision: string }) => {
-		current?: Pull['stats'] | null;
-	};
 	let {
 		leadId,
 		runs,
@@ -39,7 +36,6 @@
 		inspect,
 		repoId,
 		repoNames,
-		loadStats,
 		comparisons,
 		openDiff,
 		repositoryLink,
@@ -57,7 +53,6 @@
 		inspect: (event: MouseEvent, key: string) => void;
 		repoId: string;
 		repoNames: ReadonlyMap<string, string>;
-		loadStats: LoadStats;
 		comparisons: TeamComparisons;
 		openDiff: (item: TeamItem, path?: string, scope?: DiffScope) => void;
 		repositoryLink: Snippet<[Pull]>;
@@ -102,27 +97,6 @@
 	// Selecting a comparison can move the review to a different card.
 	function reveal(node: HTMLElement) {
 		void tick().then(() => node.scrollIntoView({ block: 'nearest' }));
-	}
-
-	function statsOf(p: Pull) {
-		const stats = p.stats;
-		if (
-			stats?.files !== undefined &&
-			stats.additions !== undefined &&
-			stats.deletions !== undefined
-		)
-			return stats;
-		const extra = loadStats({
-			id: p.repoId ?? repoId,
-			number: p.number,
-			revision: p.revision ?? ''
-		}).current;
-		if (!extra) return stats;
-		return {
-			files: stats?.files ?? extra.files,
-			additions: stats?.additions ?? extra.additions,
-			deletions: stats?.deletions ?? extra.deletions
-		};
 	}
 </script>
 
@@ -244,7 +218,7 @@
 {#snippet card(entry: WorkGroup, ribbon?: Snippet)}
 	{@const { item, trees, agents, active } = entry}
 	{@const prefs = comparisons.preferences(() => entry.key)}
-	{@const stats = 'number' in item ? statsOf(item) : undefined}
+	{@const stats = 'number' in item ? item.stats : undefined}
 	{@const revealDetails = () => {
 		if (active.some((m) => sessionId(m) === thoughts.latest)) thoughts.latest = undefined;
 	}}

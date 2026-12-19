@@ -6,7 +6,6 @@ import {
 	milestoneItems,
 	pullFiles,
 	pullFileText,
-	pullStats,
 	repositoryMilestones,
 	repositoryThread
 } from '@geordi/upstream';
@@ -71,15 +70,6 @@ const comparison = v.object({
 	id: v.string(),
 	number: v.pipe(v.string(), v.regex(/^\d{1,10}$/)),
 	revision: v.string()
-});
-
-/** Fill gaps in the sidebar without fetching the diff for every visible pull request. */
-export const getPullStats = query(comparison, async ({ id, number, revision }) => {
-	try {
-		return (await pullStats(await remoteOf(id), number, revision)) ?? null;
-	} catch {
-		return null;
-	}
 });
 
 // Only Git objects named by the upstream file list may be read. Keep references

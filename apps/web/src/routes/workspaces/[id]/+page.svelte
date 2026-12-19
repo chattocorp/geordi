@@ -3,12 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { untrack } from 'svelte';
-	import {
-		getPullContext,
-		getPullFiles,
-		getPullStats,
-		getRepositoryThread
-	} from '../../repos.remote';
+	import { getPullContext, getPullFiles, getRepositoryThread } from '../../repos.remote';
 	import TeamAgent from '#lib/components/workspace/TeamAgent.svelte';
 	import TeamChat from '#lib/components/workspace/TeamChat.svelte';
 	import { watchPullActions } from '#lib/components/workspace/review.svelte.ts';
@@ -112,7 +107,6 @@
 				loadContext={getPullContext}
 				loadThread={getRepositoryThread}
 				sections={workspace.git?.config?.sections}
-				loadStats={getPullStats}
 				loadDiff={getDiff}
 				{watchPullActions}
 				watchChanges={(key) => follow<WorktreeChanges>('worktreeChanges', key)}
