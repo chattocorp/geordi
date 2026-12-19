@@ -2648,9 +2648,23 @@ function saveRoom(input: RoomInput) {
 		await expect(
 			pane.getByText('Only admins can send invitations now. All 42 tests passed.')
 		).toBeVisible();
+		const activity = pane.getByText('Checking the invitation endpoint.').closest('.scroller')!;
+		const atEnd = (list: Element) =>
+			waitFor(() => expect(list.scrollHeight - list.clientHeight - list.scrollTop).toBeLessThan(1));
+		await expect(activity.scrollHeight).toBeGreaterThan(activity.clientHeight);
+		await atEnd(activity);
+		activity.scrollTop = 0;
+		await user.type(pane.getByRole('combobox'), 'What about guests?');
+		const content = activity.firstElementChild as HTMLElement;
+		content.style.paddingBottom = '150px';
+		await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+		await expect(activity.scrollTop).toBe(0);
+		activity.scrollTop = activity.scrollHeight;
+		await new Promise((resolve) => activity.addEventListener('scroll', resolve, { once: true }));
+		content.style.paddingBottom = '300px';
+		await atEnd(activity);
 		await expect(pane.queryByText('A later private request')).toBeNull();
 		await expect(pane.queryByText('Unrelated session')).toBeNull();
-		await user.type(pane.getByRole('combobox'), 'What about guests?');
 		await user.keyboard('{Escape}');
 		await expect(canvas.queryByRole('dialog')).toBeNull();
 		await expect(developer.closest('button')).toHaveFocus();
@@ -2667,6 +2681,13 @@ function saveRoom(input: RoomInput) {
 				reopened.getByText('Enforce the rule on the server and cover suspended accounts.')
 			).toBeVisible()
 		);
+		const history = reopened
+			.getByText('Checking the invitation endpoint.')
+			.closest<HTMLElement>('.scroller')!;
+		await atEnd(history);
+		history.style.maxHeight = '200px';
+		await atEnd(history);
+		history.style.removeProperty('max-height');
 		const reply = reopened.getByRole('combobox');
 		await expect(reply).toHaveTextContent('What about guests?');
 		await user.click(reply);
@@ -2913,6 +2934,9 @@ function saveRoom(input: RoomInput) {
 							transcript: [
 								request(7),
 								note('Checking the invitation endpoint.'),
+								note(
+									Array.from({ length: 60 }, (_, i) => `- Policy check ${i + 1} passed`).join('\n')
+								),
 								read('src/rooms.ts'),
 								read('src/invite.ts'),
 								{
