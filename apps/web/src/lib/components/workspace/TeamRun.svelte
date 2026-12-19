@@ -24,17 +24,19 @@
 	// not lose an approval, a pending launch or a link that is about to open.
 	let {
 		id,
+		tasks,
 		execution,
 		show,
 		report
 	}: {
 		id: string;
+		tasks: { current: boolean };
 		execution: TeamExecution;
 		show: (id: string, terminal: string) => void;
 		report: (message: string | null) => void;
 	} = $props();
 	export const live = untrack(() => execution.watch(id));
-	export const section = $state({ expanded: false });
+	export const section = untrack(() => tasks);
 	export const runner = untrack(() =>
 		taskRunner(
 			id,
@@ -42,7 +44,7 @@
 			execution,
 			{
 				show: (job) => show(id, JOB_TERMINAL + job),
-				reveal: () => (section.expanded = true),
+				reveal: () => (section.current = true),
 				report
 			}
 		)

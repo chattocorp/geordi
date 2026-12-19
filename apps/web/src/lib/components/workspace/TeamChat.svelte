@@ -321,6 +321,13 @@
 		)
 	);
 	const work = $derived(groupWork(chat, opened));
+	// A checkout can move to a new card while its task runner stays mounted.
+	function taskSection(tree: string) {
+		const key = () =>
+			work.cards.find((card) => 'worktreeIds' in card && card.worktreeIds.includes(tree))?.key ??
+			tree;
+		return comparisons.preferences(key).tasks(tree);
+	}
 	const review = comparisons.follow(
 		() => work.selected,
 		() => scope
@@ -466,6 +473,7 @@
 	{#each owners as owner (owner.worktreeId)}
 		<TeamRun
 			bind:this={runs[owner.worktreeId]}
+			tasks={taskSection(owner.worktreeId)}
 			id={owner.worktreeId}
 			{execution}
 			show={showTerminal}

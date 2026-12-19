@@ -1,10 +1,12 @@
+import { workPreferences } from './work-preferences.ts';
 import { untrack } from 'svelte';
 import type { RepoSection } from '@geordi/protocol';
 import { teamPullKey } from '#lib/review.ts';
 import type { WorktreeChanges } from '#lib/server/views.ts';
-import { localComparison, pullComparison, reviewPreferences, type LoadPull } from './comparison.ts';
+import { localComparison, pullComparison, type LoadPull } from './comparison.ts';
 import type { DiffScope } from './DiffWindow.svelte';
 import {
+	keyOf,
 	pullOverview,
 	sessionsOf,
 	type Chat,
@@ -27,7 +29,7 @@ export function teamComparisons(
 	loadThread: LoadThread,
 	watchChanges: WatchChanges
 ) {
-	const preferences = reviewPreferences(id);
+	const preferences = workPreferences(id);
 
 	// PRs without a checkout may only be known by a link in chat.
 	function details(item: Pull, fetch: boolean, checks = false) {
@@ -121,7 +123,7 @@ export function teamComparisons(
 				(opened?.repoId ? undefined : sections())
 		);
 		return {
-			...preferences,
+			...preferences(() => (opened ? keyOf(opened) : id)),
 			get local() {
 				return local;
 			},
@@ -137,7 +139,7 @@ export function teamComparisons(
 		};
 	}
 
-	return { details, follow };
+	return { details, follow, preferences };
 }
 
 export type TeamComparisons = ReturnType<typeof teamComparisons>;

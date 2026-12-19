@@ -8,6 +8,7 @@
 	let {
 		title,
 		resizable = false,
+		height = $bindable(),
 		icon,
 		summary,
 		children,
@@ -16,6 +17,7 @@
 	}: {
 		title: string;
 		resizable?: boolean;
+		height?: number;
 		icon: Snippet;
 		summary: Snippet;
 		children: Snippet;
@@ -24,14 +26,15 @@
 	} = $props();
 
 	// Let short lists fit their contents until someone chooses a height.
-	let height = $state<number>();
+	let preview = $state<number>();
+	const size = $derived(preview ?? height);
 	let measured = $state(0);
 	let start: { y: number; height: number } | undefined;
 	const minimum = 96;
 	const maximum = 1200;
 
-	function resize(value: number) {
-		height = Math.min(maximum, Math.max(minimum, value));
+	function clamp(value: number) {
+		return Math.min(maximum, Math.max(minimum, value));
 	}
 
 	function drag(event: PointerEvent & { currentTarget: HTMLElement }) {
@@ -44,7 +47,7 @@
 	function nudge(event: KeyboardEvent) {
 		if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
 		event.preventDefault();
-		resize(measured + (event.key === 'ArrowDown' ? 32 : -32));
+		height = clamp(measured + (event.key === 'ArrowDown' ? 32 : -32));
 	}
 
 	// Checks and files can arrive mid-transition. Follow their natural height.
@@ -77,10 +80,10 @@
 		>
 			<div
 				bind:clientHeight={measured}
-				style:height={height === undefined ? undefined : height + 'px'}
+				style:height={size === undefined ? undefined : size + 'px'}
 				class={[
 					'section-body flex min-w-0 flex-col overflow-hidden rounded-b-control text-xs',
-					height === undefined && 'max-h-80'
+					size === undefined && 'max-h-80'
 				]}
 			>
 				{@render children()}
@@ -98,9 +101,13 @@
 						onpointerdown={drag}
 						onpointermove={(event) => {
 							if (start && event.currentTarget.hasPointerCapture(event.pointerId))
-								resize(start.height + event.clientY - start.y);
+								preview = clamp(start.height + event.clientY - start.y);
 						}}
-						onlostpointercapture={() => (start = undefined)}
+						onlostpointercapture={() => {
+							if (preview !== undefined) height = preview;
+							preview = undefined;
+							start = undefined;
+						}}
 						ondblclick={() => (height = undefined)}
 						onkeydown={nudge}
 					>
