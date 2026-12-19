@@ -768,6 +768,7 @@ function saveRoom(input: RoomInput) {
 			// These examples share their workspace IDs, but not their open windows or drafts.
 			for (const id of ['Ada', 'Grace']) {
 				localStorage.removeItem('geordi:team-layout:' + id);
+				localStorage.removeItem('geordi:work:' + id);
 				sessionStorage.removeItem('geordi:draft:team:' + id);
 			}
 		}
@@ -895,6 +896,39 @@ function saveRoom(input: RoomInput) {
 		await expect(startTerminal).toHaveBeenLastCalledWith(
 			expect.objectContaining({ workspaceId: 'Linus', initialCommand: 'git status\n' })
 		);
+	}}
+/>
+
+<Story
+	name="Remember work card sections"
+	args={permissionsReview}
+	beforeEach={() => {
+		localStorage.setItem(
+			'geordi:work:Ada',
+			JSON.stringify({
+				'#4042': { changes: true, height: 384, description: true },
+				'#4050': { checks: true }
+			})
+		);
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		const card = within(canvas.getByRole('group', { name: permissions.title }));
+		const grip = await card.findByRole('separator', { name: 'Resize Changes' });
+		await waitFor(() => expect(grip).toHaveAttribute('aria-valuenow', '384'));
+		await expect(card.getByText(permissions.body)).toBeVisible();
+		await expect(canvas.getAllByRole('separator', { name: 'Resize Changes' })).toHaveLength(1);
+		await fireEvent.keyDown(grip, { key: 'ArrowUp' });
+		await userEvent.click(card.getByText('Changes'));
+		const saved = () => JSON.parse(localStorage.getItem('geordi:work:Ada')!);
+		await waitFor(() =>
+			expect(saved()['#4042']).toMatchObject({ changes: false, height: 352, description: true })
+		);
+		await expect(saved()['#4050']).toEqual({ checks: true });
+		await userEvent.click(card.getByText('Changes'));
+		await fireEvent.dblClick(await card.findByRole('separator', { name: 'Resize Changes' }));
+		await waitFor(() => expect(saved()['#4042'].height).toBeUndefined());
 	}}
 />
 
@@ -1219,6 +1253,12 @@ function saveRoom(input: RoomInput) {
 		const files = card.getByRole('list');
 		const scroll = files.closest('.scroller')!;
 		await expect(scroll.scrollHeight).toBeGreaterThan(scroll.clientHeight);
+		const grip = card.getByRole('separator', { name: 'Resize Changes' });
+		const initial = scroll.clientHeight;
+		await fireEvent.keyDown(grip, { key: 'ArrowDown' });
+		await waitFor(() => expect(scroll.clientHeight).toBeGreaterThan(initial));
+		await fireEvent.dblClick(grip);
+		await waitFor(() => expect(scroll.clientHeight).toBe(initial));
 		files.lastElementChild!.scrollIntoView({ block: 'end' });
 		await waitFor(() => expect(files.children).toHaveLength(210));
 		await userEvent.click(card.getByText('Changes'));

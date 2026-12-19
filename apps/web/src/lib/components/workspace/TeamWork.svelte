@@ -181,7 +181,7 @@
 		{@const total = runner.tasks.length}
 		{@const running = runner.tasks.filter((t) => t.command && runner.runLive(t.name)).length}
 		{#if total || runner.config?.problem}
-			<WorkSection title="Tasks" bind:open={checkout.section.expanded}>
+			<WorkSection title="Tasks" bind:open={checkout.section.current}>
 				{#snippet icon()}<span class="icon-[lucide--list-checks] size-4"></span>{/snippet}
 				{#snippet summary()}
 					{#if multiple}<span class="truncate code-dense">
@@ -243,6 +243,7 @@
 
 {#snippet card(entry: WorkGroup, ribbon?: Snippet)}
 	{@const { item, trees, agents, active } = entry}
+	{@const prefs = comparisons.preferences(() => entry.key)}
 	{@const stats = 'number' in item ? statsOf(item) : undefined}
 	{@const revealDetails = () => {
 		if (active.some((m) => sessionId(m) === thoughts.latest)) thoughts.latest = undefined;
@@ -304,7 +305,12 @@
 			/>
 		{/if}
 		{#if 'number' in item ? stats?.files !== 0 : item.files > 0}
-			<WorkSection title="Changes">
+			<WorkSection
+				title="Changes"
+				resizable
+				bind:open={prefs.changes.current}
+				bind:height={prefs.height.current}
+			>
 				{#snippet icon()}
 					<span class="icon-[lucide--files] size-4"></span>
 				{/snippet}

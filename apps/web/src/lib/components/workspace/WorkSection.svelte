@@ -7,6 +7,8 @@
 
 	let {
 		title,
+		resizable = false,
+		height = $bindable(),
 		icon,
 		summary,
 		children,
@@ -14,12 +16,39 @@
 		open = $bindable(false)
 	}: {
 		title: string;
+		resizable?: boolean;
+		height?: number;
 		icon: Snippet;
 		summary: Snippet;
 		children: Snippet;
 		onexpanded?: () => void;
 		open?: boolean;
 	} = $props();
+
+	// Let short lists fit their contents until someone chooses a height.
+	let preview = $state<number>();
+	const size = $derived(preview ?? height);
+	let measured = $state(0);
+	let start: { y: number; height: number } | undefined;
+	const minimum = 96;
+	const maximum = 1200;
+
+	function clamp(value: number) {
+		return Math.min(maximum, Math.max(minimum, value));
+	}
+
+	function drag(event: PointerEvent & { currentTarget: HTMLElement }) {
+		if (!event.isPrimary || event.button !== 0) return;
+		event.preventDefault();
+		event.currentTarget.setPointerCapture(event.pointerId);
+		start = { y: event.clientY, height: measured };
+	}
+
+	function nudge(event: KeyboardEvent) {
+		if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+		event.preventDefault();
+		height = clamp(measured + (event.key === 'ArrowDown' ? 32 : -32));
+	}
 
 	// Checks and files can arrive mid-transition. Follow their natural height.
 	const expand: (node: Element) => TransitionConfig = () => ({
@@ -50,9 +79,43 @@
 			onintroend={onexpanded}
 		>
 			<div
-				class="section-body flex max-h-80 min-w-0 flex-col overflow-hidden rounded-b-control text-xs"
+				bind:clientHeight={measured}
+				style:height={size === undefined ? undefined : size + 'px'}
+				class={[
+					'section-body flex min-w-0 flex-col overflow-hidden rounded-b-control text-xs',
+					size === undefined && 'max-h-80'
+				]}
 			>
 				{@render children()}
+				{#if resizable}
+					<!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
+					<div
+						role="separator"
+						tabindex="0"
+						aria-label={`Resize ${title}`}
+						aria-valuemin={Math.min(minimum, measured)}
+						aria-valuemax={maximum}
+						aria-valuenow={measured}
+						title="Drag to resize. Double-click to reset."
+						class="group/resize flex h-3 shrink-0 cursor-row-resize touch-none items-center justify-center select-none"
+						onpointerdown={drag}
+						onpointermove={(event) => {
+							if (start && event.currentTarget.hasPointerCapture(event.pointerId))
+								preview = clamp(start.height + event.clientY - start.y);
+						}}
+						onlostpointercapture={() => {
+							if (preview !== undefined) height = preview;
+							preview = undefined;
+							start = undefined;
+						}}
+						ondblclick={() => (height = undefined)}
+						onkeydown={nudge}
+					>
+						<span
+							class="h-1 w-8 rounded-full bg-faint group-hover/resize:bg-muted group-focus-visible/resize:bg-accent"
+						></span>
+					</div>
+				{/if}
 			</div>
 		</div>
 	{/if}
