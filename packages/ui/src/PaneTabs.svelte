@@ -56,12 +56,12 @@
 		moreRight = scrollLeft + clientWidth < scrollWidth - 1;
 	}
 
-	$effect(() => {
-		if (!list) return;
+	/** Fade the ends again whenever the row changes size. */
+	function resized(node: HTMLElement) {
 		const observer = new ResizeObserver(edges);
-		observer.observe(list);
+		observer.observe(node);
 		return () => observer.disconnect();
-	});
+	}
 
 	// keep the current tab in sight when there are more than the bar can show
 	$effect(() => {
@@ -90,6 +90,7 @@
 		role="tablist"
 		tabindex="-1"
 		bind:this={list}
+		{@attach resized}
 		onscroll={edges}
 		class={[
 			'scroll-fade-x flex min-w-0 flex-1 items-center gap-1 overflow-x-auto',

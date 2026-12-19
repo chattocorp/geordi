@@ -258,8 +258,8 @@
 		[replyRow, openInsert === undefined ? -1 : insertRow(openInsert)].filter((index) => index >= 0)
 	);
 	let list: VirtualizerHandle | undefined = $state();
-	$effect(() => {
-		const index = untrack(() => (openInsert === undefined ? -1 : insertRow(openInsert)));
+	onMount(() => {
+		const index = openInsert === undefined ? -1 : insertRow(openInsert);
 		if (index < 0) return;
 		following = false;
 		void tick().then(() => list?.scrollToIndex(index, { align: 'center' }));
