@@ -11,6 +11,8 @@ type ItemState = {
 	folds: { sections: string[]; dirs: string[] };
 	[task: `tasks:${string}`]: boolean;
 	[task: `taskHeight:${string}`]: number | undefined;
+	[tree: `release:${string}`]: boolean;
+	[tree: `releaseHeight:${string}`]: number | undefined;
 };
 
 // Cards and the review tab can show the same item, and the tab can switch
@@ -46,6 +48,8 @@ export function workPreferences(id: string) {
 		view: field(key, 'view', () => defaults.view.current),
 		folds: field(key, 'folds', () => defaults.folds.current),
 		tasks: (tree: string) => field(key, `tasks:${tree}`, () => false),
-		taskHeight: (tree: string) => field(key, `taskHeight:${tree}`, () => undefined)
+		taskHeight: (tree: string) => field(key, `taskHeight:${tree}`, () => undefined),
+		release: (tree: string) => field(key, `release:${tree}`, () => false),
+		releaseHeight: (tree: string) => field(key, `releaseHeight:${tree}`, () => undefined)
 	});
 }
