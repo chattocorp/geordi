@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SCRATCHPAD_TOKEN } from '@geordi/protocol';
 import { instructionsFor } from './instructions.ts';
 
 const own = { parent: null, sharesWorktree: false, mayDelegate: true, named: false };
@@ -109,5 +110,15 @@ describe('instructionsFor', () => {
 		expect(text).toContain('sees and changes the same files');
 		expect(text).toContain('cannot start further agents');
 		expect(text).not.toContain('`start_agent`');
+	});
+
+	it('points a team at its one scratchpad, which the daemon names', () => {
+		expect(instructionsFor(own)).toContain('`.context/scratchpad.md` is shared with the person');
+		const team = instructionsFor({ ...own, teamName: 'Ada' });
+		expect(team).toContain(`\`${SCRATCHPAD_TOKEN}\`, in the lead’s worktree`);
+		expect(team).not.toContain('`.context/scratchpad.md`');
+		expect(instructionsFor({ ...own, teamScratchpad: true })).toContain(
+			`\`${SCRATCHPAD_TOKEN}\`, in the lead’s worktree`
+		);
 	});
 });

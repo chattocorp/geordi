@@ -23,6 +23,11 @@
 	let revision = $state(1);
 	let pushed = $state(false);
 	let waitingForContext = $state(false);
+	let notes = $state<string | null>(null);
+	let firstNotes = $state<string>();
+	const saveNotes = fn(async (text: string) => {
+		notes = text;
+	});
 	const refresh = fn(() => {});
 	const permissionsCheckout = (id: string) => id === 'Grace' || id === 'permissions';
 	const committedName = 'export const nameOf = (room: Room) => {\n  return room.name;\n};\n';
@@ -1519,6 +1524,101 @@ function saveRoom(input: RoomInput) {
 		await expect(detail.getByTitle('Modified: src/permissions.ts')).toBeVisible();
 	}}
 />
+
+<Story
+	name="Scratchpad written before the first look"
+	asChild
+	play={async ({ canvas }) => {
+		localStorage.removeItem('geordi:team-scratchpad:Grace');
+		firstNotes = undefined;
+		await tick();
+		await expect(canvas.queryByRole('tab', { name: 'Scratchpad' })).toBeNull();
+		// The lead wrote the file before the page first heard of the worktree.
+		firstNotes = '- Plan the rooms\n';
+		await waitFor(() =>
+			expect(canvas.getByRole('tab', { name: 'Scratchpad' })).toHaveAttribute(
+				'aria-selected',
+				'true'
+			)
+		);
+	}}
+>
+	<TeamChat
+		{...rooms}
+		id="Grace"
+		scratchpad={firstNotes === undefined ? undefined : { text: firstNotes, save: saveNotes }}
+	/>
+</Story>
+
+<Story
+	name="Team scratchpad"
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		localStorage.removeItem('geordi:team-scratchpad:Ada');
+		notes = null;
+		const tab = () => canvas.queryByRole('tab', { name: 'Scratchpad' });
+		await expect(tab()).toBeNull();
+		await userEvent.click(canvas.getByRole('button', { name: 'Open scratchpad' }));
+		await waitFor(() => expect(tab()).toHaveAttribute('aria-selected', 'true'));
+		const side = within(canvas.getByRole('region', { name: 'Scratchpad' }));
+		await userEvent.click(side.getByRole('button', { name: 'Close' }));
+		await waitFor(() => expect(tab()).toBeNull());
+		// An agent writes in it: it opens again, in front.
+		notes = '- [ ] Check the invite flow\n';
+		await waitFor(() => expect(tab()).toHaveAttribute('aria-selected', 'true'));
+		await waitFor(() => expect(canvas.getByText('Check the invite flow')).toBeVisible());
+
+		// It can join the chat in the main area, and dock below Work in the sidebar: side by
+		// side, on a wide screen.
+		await import('vitest/browser')
+			.then(({ page }) => page.viewport(1400, 900))
+			.catch(() => undefined);
+		if (!matchMedia('(min-width: 64rem)').matches) return;
+		localStorage.removeItem('geordi:team-layout:Ada');
+		const main = within(canvas.getByRole('region', { name: 'Team chat' }));
+		await main.findByRole('tabpanel', { name: 'Team Chat' });
+		const drag = async (tab: HTMLElement, to: HTMLElement, y: number) => {
+			const dataTransfer = new DataTransfer();
+			const rect = to.getBoundingClientRect();
+			await fireEvent.dragStart(tab, { dataTransfer });
+			await fireEvent.dragOver(to, {
+				dataTransfer,
+				clientX: rect.left + rect.width / 2,
+				clientY: rect.top + rect.height * y
+			});
+			await fireEvent.drop(to, { dataTransfer });
+			await tick();
+		};
+		await drag(tab()!, main.getByRole('tabpanel', { name: 'Team Chat' }), 0.5);
+		await waitFor(() => expect(main.getByRole('tab', { name: 'Scratchpad' })).toBeVisible());
+		await expect(main.getByRole('tabpanel', { name: 'Scratchpad' })).toHaveTextContent(
+			'Check the invite flow'
+		);
+		// Work stays where it is.
+		await drag(
+			canvas.getByRole('tab', { name: 'Work' }),
+			main.getByRole('tabpanel', { name: 'Scratchpad' }),
+			0.5
+		);
+		await expect(main.queryByRole('tab', { name: 'Work' })).toBeNull();
+		await drag(
+			main.getByRole('tab', { name: 'Scratchpad' }),
+			canvas.getByRole('tabpanel', { name: 'Work' }),
+			0.95
+		);
+		await waitFor(() => expect(main.queryByRole('tab', { name: 'Scratchpad' })).toBeNull());
+		await expect(
+			canvas.getByRole('tabpanel', { name: 'Scratchpad' }).getBoundingClientRect().top
+		).toBeGreaterThan(canvas.getByRole('tabpanel', { name: 'Work' }).getBoundingClientRect().top);
+		await expect(canvas.getByRole('tabpanel', { name: 'Work' })).toBeVisible();
+		localStorage.removeItem('geordi:team-layout:Ada');
+		await import('vitest/browser')
+			.then(({ page }) => page.viewport(414, 896))
+			.catch(() => undefined);
+	}}
+>
+	<TeamChat {...rooms} scratchpad={{ text: notes, save: saveNotes }} />
+</Story>
 
 <Story
 	name="Sidebar pull request link"

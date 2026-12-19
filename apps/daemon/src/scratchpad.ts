@@ -10,7 +10,8 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { readText } from './changes.ts';
-import { CONTEXT_DIR, ensureContext, type Worktree } from './worktree.ts';
+import type { WorktreeRef } from '@geordi/protocol';
+import { CONTEXT_DIR, ensureContext, worktreePath, type Worktree } from './worktree.ts';
 
 /**
  * The workspace's scratchpad (FDR-021): a Markdown file in the worktree's scratch folder,
@@ -54,5 +55,31 @@ export function writeScratchpad(worktree: Worktree, text: string) {
 		ftruncateSync(fd, content.length);
 	} finally {
 		closeSync(fd);
+	}
+}
+
+/**
+ * Where a session's scratchpad is: its own worktree's, or the one it shares (a team's is its
+ * lead's). `extra` is the folder a session elsewhere may also write, when it is a real folder
+ * inside that worktree: never one the other worktree's agent pointed somewhere else.
+ */
+export function scratchpadFor(
+	worktreesDir: string,
+	own: string,
+	shared: WorktreeRef | undefined
+): { file: string; extra?: string } {
+	const fallback = { file: join(own, SCRATCHPAD_FILE) };
+	if (!shared) return fallback;
+	const path = worktreePath(worktreesDir, shared);
+	if (path === own) return fallback;
+	try {
+		const root = realpathSync(path);
+		ensureContext(root);
+		const dir = join(root, CONTEXT_DIR);
+		if (!lstatSync(dir).isDirectory() || realpathSync(dir) !== dir) return fallback;
+		return { file: join(root, SCRATCHPAD_FILE), extra: dir };
+	} catch {
+		// Its worktree is gone, or not made yet.
+		return fallback;
 	}
 }

@@ -156,6 +156,9 @@ export type FileChange = {
 export type WatchScope = 'open' | 'background';
 export type WatchRef = WorktreeRef & { includeLinked?: boolean };
 
+/** Stands in an agent's instructions for its scratchpad's absolute path, which only the daemon knows. */
+export const SCRATCHPAD_TOKEN = '$GEORDI_SCRATCHPAD';
+
 /** A literal destination in an agent's worktree command. Never a path to open. */
 export type WorktreeHint = { path: string; branch?: string };
 
@@ -1030,8 +1033,16 @@ export type ForgeMessage =
 			 * instead of the Agent SDK's `sdk-ts`. Experimental; a choice in Settings.
 			 */
 			identify?: boolean;
-			/** What the agent is told on top of its CLI's own system prompt: that it works in Geordi, and how. */
+			/**
+			 * What the agent is told on top of its CLI's own system prompt: that it works in Geordi,
+			 * and how. `SCRATCHPAD_TOKEN` in it stands for the scratchpad's absolute path.
+			 */
 			instructions?: string;
+			/**
+			 * The worktree whose scratchpad (FDR-021) this session shares: a team's is its lead's.
+			 * The daemon lets the session write its `.context` folder. Absent: its own.
+			 */
+			scratchpad?: WorktreeRef;
 			/** The repository's agent this workspace was started as: its instructions are added (FDR-026). */
 			preset?: string;
 			/** Whether to tell it of the repository's agents, for it to delegate to. */

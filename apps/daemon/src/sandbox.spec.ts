@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -56,6 +56,18 @@ describe('sandboxed', () => {
 });
 
 describe.skipIf(process.platform === 'win32')('sandboxPaths', () => {
+	it('allows a team’s scratch folder only while it is not a link', () => {
+		const shared = join(home, 'lead', '.context');
+		mkdirSync(shared, { recursive: true });
+		const paths = () =>
+			sandboxPaths(options('sandboxed', { scratchpad: shared }), home, 'darwin').allow;
+		expect(paths()).toContain(shared);
+		rmSync(shared, { recursive: true });
+		symlinkSync(join(home, 'Downloads'), shared);
+		expect(paths()).not.toContain(shared);
+		expect(paths()).not.toContain(join(home, 'Downloads'));
+	});
+
 	it('allows where the agent works, even inside a guarded place', () => {
 		const { deny, allow } = sandboxPaths(options('sandboxed'), home, 'darwin');
 		expect(deny).toContain(join(home, 'Documents'));

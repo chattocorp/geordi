@@ -405,9 +405,13 @@ export function createWorkspaces(
 			? threadPrompt(workspace.transcript, message.threadInput, message.text)
 			: message.text;
 		let target: WorktreeRef;
+		let scratchpad: WorktreeRef | undefined;
 		let attachments;
 		try {
 			target = ref(workspace.id);
+			// A team shares its lead's scratchpad (FDR-021), across worktrees and repositories.
+			const lead = workspace.team && projection.get().get(workspace.team.root);
+			if (lead && lead.id !== workspace.id) scratchpad = ref(lead.id);
 			attachments = images.map(imageStore.get);
 		} catch (error) {
 			const reason =
@@ -443,12 +447,14 @@ export function createWorkspaces(
 			...(workspace.agent === 'claude' && preferences.get().identifyClaude && { identify: true }),
 			instructions: instructionsFor({
 				teamName: chatMember(workspace)?.name,
+				teamScratchpad: !!workspace.team,
 				parent: (workspace.parentId && projection.get().get(workspace.parentId)) || null,
 				sharesWorktree: workspace.worktreeId !== workspace.id,
 				named: workspace.named,
 				mayDelegate: depthOf(workspace) < limits.depth
 			}),
 			...(workspace.preset && { preset: workspace.preset.name }),
+			...(scratchpad && { scratchpad }),
 			offerPresets: !chatMember(workspace) && depthOf(workspace) < limits.depth,
 			...(attachments.length && { images: attachments }),
 			deliveryId,
