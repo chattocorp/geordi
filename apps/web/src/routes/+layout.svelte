@@ -147,14 +147,13 @@
 	 * is open, so that agents at work don't reorder the list under the keyboard.
 	 */
 	let recency = $state.raw<string[]>([]);
-	$effect.pre(() => {
-		if (!commands) return;
-		recency = untrack(() =>
-			[...(nav.current?.workspaces ?? [])]
+	function showCommands(open: boolean) {
+		if (open && !commands)
+			recency = [...(nav.current?.workspaces ?? [])]
 				.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
-				.map(({ id }) => id)
-		);
-	});
+				.map(({ id }) => id);
+		commands = open;
+	}
 	const commandList = $derived(
 		globalCommands({
 			nav: nav.current,
@@ -223,7 +222,7 @@
 		if (event.defaultPrevented) return;
 		if (!pressed(event, 'commands')) return void runShortcut(event, commandList);
 		event.preventDefault();
-		if (!event.repeat) commands = !commands;
+		if (!event.repeat) showCommands(!commands);
 	}}
 />
 <!-- the desktop app's "Settings…" menu item asks for them this way -->
@@ -322,7 +321,7 @@
 
 <ContextMenu />
 <CommandPalette
-	bind:open={commands}
+	bind:open={() => commands, showCommands}
 	label="Go to a workspace, or do something"
 	placeholder="Workspaces and commands…"
 	items={commandList}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import type { OnTools } from './window-tools.svelte.ts';
 	import FileView from './FileView.svelte';
 	import DiffComments, { type CommentDraft } from './DiffComments.svelte';
@@ -31,11 +32,12 @@
 	const path = $derived(filePath);
 	const versions = $derived(loadDiff({ workspaceId, path }));
 
-	// Compared as a value: the data it is derived from is new with every update.
-	const current = $derived(version);
+	// A new query loads by itself: refresh only when the file may have changed since.
+	let loaded = untrack(() => version);
 	$effect(() => {
-		void current;
-		versions.refresh();
+		if (version === loaded) return;
+		loaded = version;
+		untrack(() => versions.refresh());
 	});
 
 	// Until the file's latest version shows, it can't be marked as viewed (FDR-023).
