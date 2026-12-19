@@ -41,7 +41,7 @@ const chat: Chat = {
 	})),
 	pulls: [
 		{ number: '1', title: 'Rooms', state: 'open', recipientId: 'two' },
-		{ number: '2', title: 'Roles', state: 'linked', recipientId: 'one' },
+		{ number: '2', title: 'Roles', state: 'closed', recipientId: 'one' },
 		{ number: '3', title: 'Setup', state: 'merged' }
 	],
 	work: [tree, { ...tree, id: 'two', name: 'Linus', unpushed: 1 }]
@@ -113,7 +113,7 @@ it('keeps an open pull from a saved draft in view until it is closed', () => {
 	expect(groupWork(chat, chat.pulls[0]).entries).toHaveLength(groupWork(chat).entries.length);
 });
 
-it('orders busy checkouts, work (merged PRs in place), unmanaged checkouts and idle work', () => {
+it('orders checkouts as they were made, then pull requests without one, then unmanaged checkouts', () => {
 	const busy = { ...chat.members[0], id: 'busy', worktreeId: 'busy', status: 'running' as const };
 	const idle = {
 		...busy,
@@ -130,21 +130,41 @@ it('orders busy checkouts, work (merged PRs in place), unmanaged checkouts and i
 		extraWorktrees: [checkout, linked]
 	});
 	expect(work.cards).toMatchObject([
-		{ key: busy.id },
 		{ key: '#1', linked: [linked] },
+		{ key: idle.id },
+		{ key: busy.id },
 		{ key: '#2' },
 		{ key: '#3' },
-		{ checkout },
-		{ key: idle.id }
+		{ checkout }
 	]);
 	expect(work.entries.map((g) => g.key)).toEqual(['#1', '#2', '#3']);
 });
 
-it('keeps a merged PR where it was until it is archived', () => {
+it('keeps finished PRs without a checkout in the order they were shared until archived', () => {
 	const pulls = [chat.pulls[2], chat.pulls[0], chat.pulls[1]];
-	expect(groupWork({ ...chat, pulls }).cards.map((g) => g.key)).toEqual(['#3', '#1', '#2']);
+	expect(groupWork({ ...chat, pulls }).cards.map((g) => g.key)).toEqual(['#1', '#3', '#2']);
 	const archived = [{ ...chat.pulls[2], archived: true as const }, chat.pulls[0], chat.pulls[1]];
 	expect(groupWork({ ...chat, pulls: archived }).cards.map((g) => g.key)).toEqual(['#1', '#2']);
+});
+
+it('keeps a checkout on one card, in its place, from its first turn to a merged PR', () => {
+	const [lead, dev] = chat.members;
+	const team = { ...chat, members: [lead, dev], work: [], pulls: [] };
+	const local = { ...tree, id: dev.id, pull: null };
+	const pull = { ...chat.pulls[0], worktreeId: dev.id };
+	const steps: Chat[] = [
+		// Seated, before anyone worked there.
+		team,
+		{ ...team, work: [local] },
+		{ ...team, work: [{ ...local, pull: '1' }], pulls: [pull] },
+		{ ...team, pulls: [{ ...pull, state: 'merged' }] },
+		{ ...team, pulls: [{ ...pull, state: 'merged', archived: true }] }
+	];
+	for (const step of steps)
+		expect(groupWork(step).cards.map((card) => card.card)).toEqual([lead.id, dev.id]);
+	// With local work of its own again, the checkout has its card and the merged PR another.
+	const again = groupWork({ ...team, work: [local], pulls: [{ ...pull, state: 'merged' }] });
+	expect(again.cards.map((card) => card.card)).toEqual([lead.id, dev.id, '#1']);
 });
 
 it('follows a live comparison by checkout or repository and PR number after selection', () => {
@@ -271,22 +291,24 @@ it('keeps parallel assignments with the correct session as a PR and a diff arriv
 		pulls: []
 	};
 	expect(groupWork(research).cards).toMatchObject([
+		{ key: lead.id, agents: [lead] },
 		{ item: { title: 'Rooms' } },
 		{ item: { title: 'Check permissions' } }
 	]);
 	research.posts = [{ ...assignment, summary: 'Check access' }];
-	expect(groupWork(research).cards[1]).toMatchObject({ item: { title: 'Check access' } });
+	expect(groupWork(research).cards[2]).toMatchObject({ item: { title: 'Check access' } });
 	research.pulls = [{ ...chat.pulls[0], worktreeId: 'new' }];
 	expect(groupWork(research).cards).toMatchObject([
+		{ key: lead.id },
 		{ key: dev.id },
-		{ key: '#1', agents: [second] }
+		{ key: '#1', card: 'new', agents: [second] }
 	]);
 	research.work = [
 		{ ...tree, id: 'new', recipientId: dev.id },
 		{ ...tree, id: dev.id, pull: null }
 	];
 	const work = groupWork(research);
-	expect(work.cards).toMatchObject([{ agents: [first] }, { agents: [second] }]);
+	expect(work.cards).toMatchObject([{ key: lead.id }, { agents: [first] }, { agents: [second] }]);
 });
 
 it('keeps a clean checkout on the merged card even while its agent is busy', () => {

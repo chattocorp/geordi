@@ -357,7 +357,7 @@ export const archiveWorkspace = command(
 	}
 );
 
-/** Puts a merged pull request's Work card away, with its own worktree (FDR-029). */
+/** Puts a finished pull request's Work card away; after a merge, with its own worktree (FDR-029). */
 export const archiveWork = command(
 	v.object({
 		workspaceId: v.string(),

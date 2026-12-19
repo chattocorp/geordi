@@ -76,9 +76,10 @@ export async function requestWorkspaceAction(
 }
 
 /**
- * Puts a merged pull request's Work card away (FDR-029). A worktree of its own, still on
- * the merged branch with nothing left in it, is archived with its sessions. The team's own
- * checkout stays: removing it would end the team.
+ * Puts a finished pull request's Work card away (FDR-029). After a merge, a worktree of
+ * its own, still on that branch with nothing left in it, is archived with its sessions.
+ * A closed pull request leaves its worktree, which may hold the work that was given up.
+ * The team's own checkout stays: removing it would end the team.
  */
 export async function archiveTeamWork(id: string, number: string, repoId?: string) {
 	const domain = workspaces();
@@ -87,8 +88,9 @@ export async function archiveTeamWork(id: string, number: string, repoId?: strin
 	if (!root || !chat) error(409, 'No active team chat');
 	const work = teamWork(chat, (key) => standings().get(key));
 	const pull = work.pulls.find((p) => p.number === number && p.repoId === repoId);
-	if (pull?.state !== 'merged') error(409, 'Only a merged pull request can be archived.');
-	const tree = pull.worktreeId;
+	if (!pull || pull.state === 'open')
+		error(409, 'Only a merged or closed pull request can be archived.');
+	const tree = pull.state === 'merged' && pull.worktreeId;
 	if (tree && tree !== domain.summary(root).worktreeId && !work.work.some((t) => t.id === tree))
 		await archiveWorkspace(tree, false);
 	domain.archiveWork(root, number, repoId);

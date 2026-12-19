@@ -337,6 +337,12 @@ export const MERGED: WorkspaceStanding = {
 	icon: 'icon-[lucide--git-merge]'
 };
 
+export const CLOSED: WorkspaceStanding = {
+	label: 'Closed',
+	tone: 'neutral',
+	icon: 'icon-[lucide--circle-slash]'
+};
+
 /** How to set up a forge Geordi does not know out of the box. */
 export const FORGE_SETUP_URL =
 	'https://github.com/chattocorp/geordi/blob/main/docs/self-hosting.md#self-hosted-forges';
@@ -395,8 +401,7 @@ function branchStanding(state: State): WorkspaceStanding | null {
 	if (uncommitted && (pull.state === 'merged' || pull.state === 'closed'))
 		return todo('Uncommitted changes');
 	if (pull.state === 'merged') return MERGED;
-	if (pull.state === 'closed')
-		return { label: 'Closed', tone: 'neutral', icon: 'icon-[lucide--circle-slash]' };
+	if (pull.state === 'closed') return CLOSED;
 	return openPullStanding(pull, uncommitted, unpushed);
 }
 

@@ -215,7 +215,8 @@ function group(chat: Chat, item: TeamItem, byTree: Map<string, Member[]>) {
 			: undefined;
 	// A past author on a PR without a checkout may be busy elsewhere.
 	const active = ids.length ? agents.filter(isBusy) : [];
-	return { item, trees, agents, active, key: keyOf(item), linked, worktreeIds: ids };
+	const key = keyOf(item);
+	return { item, trees, agents, active, key, card: key, linked, worktreeIds: ids };
 }
 export type WorkGroup = ReturnType<typeof group>;
 
@@ -237,8 +238,6 @@ export function groupWork(chat: Chat, selected?: TeamItem) {
 	const entries = [...chat.work.filter((tree) => !tree.pull), ...pulls].map((item) =>
 		group(chat, item, byTree)
 	);
-	// Reading and planning need no Git snapshot. Keep these out of the
-	// comparison picker and replace them as soon as the checkout has a diff.
 	const covered = new Set(entries.flatMap((entry) => entry.worktreeIds));
 	// A new worktree can have an assignment before the agent sets a title.
 	const assignments = new Map<string, string>();
@@ -248,16 +247,21 @@ export function groupWork(chat: Chat, selected?: TeamItem) {
 			if (!covered.has(id) && !assignments.has(id)) assignments.set(id, handoffPreview(post));
 		}
 	}
+	// Every worktree of the team has a card, also before its first edit and when
+	// nothing is left in it. These stay out of the comparison picker.
 	const activity = [];
 	for (const [key, sessions] of byTree) {
 		if (covered.has(key)) continue;
-		const agents = sessions.filter((s) => isBusy(s) || s.lastTurn !== null);
+		const owner = sessions.find((s) => sessionId(s) === key);
+		const worked = sessions.filter((s) => isBusy(s) || s.lastTurn !== null);
+		const agents = worked.length || !owner ? worked : [owner];
 		if (!agents.length) continue;
-		const owner = sessions.find((s) => sessionId(s) === key) ?? agents[0];
-		const title = (owner.sessionId && assignments.get(key)) || owner.title;
+		const lead = owner ?? agents[0];
+		const title = (lead.sessionId && assignments.get(key)) || lead.title;
 		activity.push({
 			key,
-			item: checkout(owner, title),
+			card: key,
+			item: checkout(lead, title),
 			agents,
 			active: agents.filter(isBusy),
 			trees: [],
@@ -265,18 +269,29 @@ export function groupWork(chat: Chat, selected?: TeamItem) {
 			linked: undefined
 		});
 	}
+	// A card keeps its place and what was unfolded in it while its checkout gets a
+	// diff, a pull request or a merge: checkouts in the order they were made, then
+	// the pull requests of branches no checkout is on any more.
+	const made = [...new Set(chat.members.flatMap(sessionsOf).map((s) => s.worktreeId))];
+	const place = (entry: { worktreeIds: string[] }) =>
+		entry.worktreeIds.length
+			? Math.min(...entry.worktreeIds.map((id) => made.indexOf(id) >>> 0))
+			: Infinity;
+	const checkouts = [...entries, ...activity].sort((a, b) => place(a) - place(b) || 0);
+	const taken = new Set<string>();
+	for (const entry of checkouts) {
+		const [tree, more] = entry.worktreeIds;
+		if (tree && !more && !taken.has(tree)) entry.card = tree;
+		taken.add(entry.card);
+	}
 	const cards = [
-		...activity.filter((a) => a.active.length),
-		// A merged or closed PR keeps its place until someone archives it:
-		// a card that moves away under the pointer loses the reader.
-		...entries,
+		...checkouts,
 		...(chat.extraWorktrees ?? [])
 			.filter((tree) => !tree.pull)
-			.map((tree) => ({
-				key: JSON.stringify([tree.repoId, tree.path]),
-				checkout: tree
-			})),
-		...activity.filter((a) => !a.active.length)
+			.map((tree) => {
+				const key = JSON.stringify([tree.repoId, tree.path]);
+				return { key, card: key, checkout: tree };
+			})
 	];
 	// Follow the selected checkout across pushes, branch changes and new PRs.
 	const selection =
