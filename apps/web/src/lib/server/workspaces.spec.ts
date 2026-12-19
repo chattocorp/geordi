@@ -4258,7 +4258,8 @@ it('seats repository roles before the first turn and starts only the selected le
 		workspaceId: id,
 		preset: 'web',
 		settings: { model: 'gpt-5', effort: 'high' },
-		offerPresets: false
+		offerPresets: false,
+		lead: true
 	});
 	const { members } = w.agents.readChat(id);
 	expect(members).toMatchObject([
@@ -4280,6 +4281,8 @@ it('seats repository roles before the first turn and starts only the selected le
 		preset: 'review',
 		settings: { model: 'sonnet', permissionMode: 'sandboxed' }
 	});
+	// only the lead is told how the team works
+	expect('lead' in sent[1]).toBe(false);
 	w.record(pip, { kind: 'text', text: 'Checking HTML' });
 	w.record(pip, {
 		kind: 'tool',

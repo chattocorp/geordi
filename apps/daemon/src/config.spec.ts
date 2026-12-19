@@ -18,10 +18,16 @@ const task = (fields: object) => ({
 
 describe('parseConfig', () => {
 	it('takes a file that says nothing, and ignores what it does not know', () => {
-		const nothing = { tasks: [], setup: null, teardown: null, sections: [], presets: [] };
+		const nothing = {
+			tasks: [],
+			setup: null,
+			teardown: null,
+			sections: [],
+			presets: [],
+			workflow: null
+		};
 		expect(parseConfig('')).toEqual(nothing);
 		expect(parseConfig('something: else')).toEqual(nothing);
-		expect(parseConfig('workflow: [{ title: Review, checks: [approved] }]')).toEqual(nothing);
 		expect(() => parseConfig('- a list')).toThrow(/settings/);
 	});
 
@@ -180,8 +186,20 @@ tasks:
 		expect(() => parseConfig('agents: [a]')).toThrow(/`agents` must be agents/);
 	});
 
+	it('reads how the team works, as text', () => {
+		expect(parseConfig('workflow: |\n  Plan first.\n  Then build.\n').workflow).toBe(
+			'Plan first.\nThen build.'
+		);
+		expect(() => parseConfig('workflow: 3')).toThrow(/`workflow` must be text/);
+		expect(() => parseConfig("workflow: ' '")).toThrow(/`workflow` must be text/);
+		// the experimental list of steps that was removed says so, rather than being ignored
+		expect(() => parseConfig('workflow: [{ title: Review, checks: [approved] }]')).toThrow(
+			/no longer read/
+		);
+	});
+
 	it('understands every setting agents are told about', () => {
-		const { tasks, setup, teardown, sections, agents, ...others } = CONFIG_SETTINGS;
+		const { tasks, setup, teardown, sections, agents, workflow, ...others } = CONFIG_SETTINGS;
 		expect(others).toEqual({}); // a new setting wants parsing, and a place in this test
 		expect(parseConfig(agents.example).presets).toEqual([
 			{
@@ -204,6 +222,7 @@ tasks:
 				instructions: expect.stringMatching(/^You review the changes .* Change nothing\.$/s)
 			}
 		]);
+		expect(parseConfig(workflow.example).workflow).toMatch(/^1\. The coordinator .*\.$/s);
 		expect(parseConfig(sections.example).sections).toEqual([
 			{ path: 'apps/web', title: 'Web app', icon: 'apps/web/static/logo.svg' },
 			{ path: 'apps/api', title: 'API' },
@@ -403,6 +422,7 @@ tasks:
 			teardown: null,
 			sections: [],
 			presets: [],
+			workflow: null,
 			ports: { first: 20000, count: 10 },
 			problem: null,
 			source: null,
