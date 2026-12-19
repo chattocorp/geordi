@@ -48,6 +48,8 @@ export function teamWork(
 			checks?: NonNullable<PullRequest['checks']>['state'];
 			review?: PullRequest['review'];
 			conflicts?: boolean;
+			/** Only linked so far: a team worktree's pull requests are still being asked for. */
+			checking?: true;
 			/** Its Work card was put away. Still known, for links in messages. */
 			archived?: true;
 		}
@@ -60,6 +62,8 @@ export function teamWork(
 		[];
 	const sessions = chat.members.flatMap((m) => m.sessions ?? [m]);
 	const owners = new Map<string, string>();
+	/** Repositories with a team worktree the forge has not answered about yet. */
+	const asking = new Set<string | undefined>();
 	for (const member of sessions) {
 		const tree = member.worktreeId;
 		if ((member.sessionId ?? member.id) !== tree) continue;
@@ -69,6 +73,10 @@ export function teamWork(
 		const current = standing(tree);
 		const remote = current?.upstream;
 		const changes = current?.changes;
+		// The pull requests of earlier branches stay known while the forge is asked about a new one.
+		const others = remote ? remote.others : current?.earlier;
+		// Until the forge answers, a PR the chat names may still be one of these.
+		if (!member.archived && (!current || current.earlier)) asking.add(member.repoId);
 		// Git and the forge answer separately. A local branch can track a differently named remote one.
 		const branch = changes ? changes.branch : member.branch;
 		const onBranch = branch === undefined || (remote?.localBranch ?? remote?.branch) === branch;
@@ -76,18 +84,16 @@ export function teamWork(
 		// terminals or actions. It can still have a reviewable upstream PR.
 		if (!member.archived) {
 			for (const { path, branch, upstream } of changes?.extraWorktrees ?? []) {
-				const pull = remote?.others?.find(
-					(p) => p.state === 'open' && p.branch === (upstream ?? branch)
-				);
+				const pull = others?.find((p) => p.state === 'open' && p.branch === (upstream ?? branch));
 				extraWorktrees.push({ ...repo, path, branch, ...(pull && { pull: pull.number }) });
 			}
 		}
 		// The daemon matches the current PR by head branch. The forge matches earlier branches
 		// from this worktree's reflog. Count candidates before deduplicating the visible rows.
-		if (remote && !member.archived) {
-			if (onBranch && remote.pull && remote.pull.state !== 'unknown')
+		if (!member.archived) {
+			if (onBranch && remote?.pull && remote.pull.state !== 'unknown')
 				nominate(currentOwners, keyFor(remote.pull.number), tree);
-			for (const other of remote.others ?? []) {
+			for (const other of others ?? []) {
 				if (
 					other.state !== 'unknown' &&
 					(changes?.branches?.includes(other.branch) ??
@@ -97,7 +103,7 @@ export function teamWork(
 			}
 		}
 		if (remote?.repoUrl) urls.set(remote.repoUrl.replace(/\/$/, ''), member.repoId);
-		for (const pull of [remote?.pull, ...(remote?.others ?? [])]) {
+		for (const pull of [remote?.pull, ...(others ?? [])]) {
 			if (!pull || pull.state === 'unknown') continue;
 			const key = keyFor(pull.number);
 			if (pull !== remote?.pull && pulls.has(key)) continue;
@@ -152,18 +158,23 @@ export function teamWork(
 	// A creation report can identify a teammate on a shared branch or fill a
 	// gap, e.g. for a manually created worktree.
 	const creators = new Map<string, string | null>();
+	/** Where the team first shared each PR: its card's place, whether the forge has answered yet or not. */
+	const shared = new Map<string, number>();
 	/** Only what the team opened or pointed a post at becomes work. A link in a
 	 * message is often background (an earlier fix, the base): it only fills in
 	 * the address of work already known. */
 	function remember(number: string, repoId?: string, url?: string, onlyKnown = false) {
 		const key = teamPullKey(number, repoId);
+		if (!onlyKnown && !shared.has(key)) shared.set(key, shared.size);
 		if (!pulls.has(key)) {
 			if (onlyKnown) return;
+			const checking = asking.has(repoId);
 			pulls.set(key, {
 				...(repoId && { repoId }),
 				number,
-				title: 'Shared in chat',
-				state: 'linked'
+				title: checking ? 'Pull request' : 'Shared in chat',
+				state: 'linked',
+				...(checking && { checking })
 			});
 		}
 		// The message may be the only source of the address, even for a known PR.
@@ -213,7 +224,10 @@ export function teamWork(
 	return {
 		...chat,
 		work,
-		pulls: [...pulls.values()],
+		// What the team shared comes first, in the order it was shared; then what only Git knows.
+		pulls: [...pulls]
+			.sort(([a], [b]) => (shared.get(a) ?? shared.size) - (shared.get(b) ?? shared.size))
+			.map(([, pull]) => pull),
 		pullDetails,
 		...(extraWorktrees.length && { extraWorktrees })
 	};

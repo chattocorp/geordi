@@ -4096,6 +4096,62 @@ it('keeps linked pull requests from other checkouts alongside live team work', (
 	]);
 });
 
+it('keeps earlier PRs in place while the forge is asked about a new branch, and says so of others', () => {
+	const { workspaces: w, createTeam } = setup();
+	w.preferences.set({ teamChat: true });
+	const [root, reviewer] = createTeam('Start');
+	const tree = w.agents.postMessage(root, 'Review', [reviewer], { worktree: 'own' }).worktreeId!;
+	const url = 'https://github.com/acme/demo';
+	w.agents.postMessage(reviewer, 'Opened', [], {
+		createdPulls: [url + '/pull/41', url + '/pull/42']
+	});
+	const merged = {
+		number: '41',
+		title: 'Rooms',
+		url: null,
+		state: 'merged' as const,
+		draft: false,
+		base: 'main',
+		checks: null,
+		review: null,
+		branch: 'rooms'
+	};
+	const upstream = {
+		repo: 'acme/demo',
+		repoUrl: url,
+		forge: 'github',
+		branch: 'main',
+		pushed: true,
+		createUrl: null,
+		pull: null
+	};
+	const read = (other: Standing | null) =>
+		teamWork(w.teamChat(root)!, (id) => (id === tree ? other : { changes: null, upstream })).pulls;
+	// On a new branch, before the forge has answered about it.
+	expect(read({ changes: null, upstream: null, earlier: [merged] })).toMatchObject([
+		{ number: '41', title: 'Rooms', state: 'merged' },
+		{ number: '42', title: 'Pull request', state: 'linked', checking: true }
+	]);
+	expect(read({ changes: null, upstream: { ...upstream, others: [merged] } })).toMatchObject([
+		{ number: '41', title: 'Rooms', state: 'merged' },
+		{ number: '42', title: 'Shared in chat', state: 'linked' }
+	]);
+	expect(
+		read({ changes: null, upstream: { ...upstream, others: [merged] } })[1]
+	).not.toHaveProperty('checking');
+	// After a restart, cards keep the place they have once the forge answers.
+	const open = { ...merged, number: '42', title: 'Topics', state: 'open' as const };
+	expect(read(null).map((p) => [p.number, p.title])).toEqual([
+		['41', 'Pull request'],
+		['42', 'Pull request']
+	]);
+	const answered = read({ changes: null, upstream: { ...upstream, pull: open, others: [merged] } });
+	expect(answered.map((p) => [p.number, p.title])).toEqual([
+		['41', 'Rooms'],
+		['42', 'Topics']
+	]);
+});
+
 it('routes PR discussions by current and earlier branches without agent posts', () => {
 	const { workspaces: w, createTeam, legacyMember } = setup();
 	w.preferences.set({ teamChat: true });
