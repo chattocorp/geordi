@@ -168,9 +168,8 @@ export function turnStarts({
 					cwd: worktree.path,
 					worktree,
 					repoPath: message.repoPath,
-					writableRoots: scratchpad.extra
-						? [...worktree.writableRoots, scratchpad.extra]
-						: worktree.writableRoots,
+					writableRoots: worktree.writableRoots,
+					...(scratchpad.extra && { scratchpad: scratchpad.extra }),
 					api: { url: apiUrl }
 				};
 				checkStop();

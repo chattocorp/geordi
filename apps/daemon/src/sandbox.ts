@@ -93,6 +93,10 @@ export function sandboxPaths(options: SessionOptions, home: string, platform = p
 		options.cwd,
 		options.dir,
 		...options.writableRoots,
+		// resolved already: a link put there since is never followed
+		...(options.scratchpad && real(options.scratchpad) === options.scratchpad
+			? [options.scratchpad]
+			: []),
 		...(options.repoPath ? [options.repoPath] : []),
 		...(options.worktree ? [options.worktree.path, options.worktree.commonDir] : [])
 	].map(real);
