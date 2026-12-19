@@ -2277,9 +2277,8 @@ function saveRoom(input: RoomInput) {
 		await expect(avatarMoves(ask)).toBe(false);
 		const lead = within(card).getByRole('link', { name: 'View Coordinator activity' });
 		await userEvent.hover(lead);
-		const tip = within(card)
-			.getByText(/I’ll check how private rooms/)
-			.closest('[role=tooltip]')!;
+		await expect(within(card).queryByText(/I’ll check how private rooms/)).toBeNull();
+		const tip = within(card).getByText('Coordinator').closest('[role=tooltip]')!;
 		await waitFor(() => expect(tip).toBeVisible());
 		await expect(tip.getBoundingClientRect().left).toBeGreaterThanOrEqual(
 			card.getBoundingClientRect().left
@@ -2298,6 +2297,7 @@ function saveRoom(input: RoomInput) {
 		const log = within(canvas.getByRole('log'));
 		await expect(log.queryByRole('button', { name: /Open thread for Coordinator/ })).toBeNull();
 		await waitFor(() => expect(log.getByText('I’ll check the room policy.')).toBeVisible());
+		await expect(canvas.getAllByText('I’ll check the room policy.')).toHaveLength(1);
 		const toggle = 'Show tool calls and progress';
 		const mainToggle = canvas.getByRole('button', { name: toggle });
 		await expect(mainToggle).toHaveAttribute('aria-pressed', 'false');

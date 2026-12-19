@@ -48,7 +48,7 @@
 			{@const busy = active.includes(m)}
 			{@const working = busy && !m.asking}
 			{@const selected = current === key}
-			{@const note = working && m.activity?.note}
+			{@const note = busy && thoughts.note(m)}
 			{@const tipId = prefix + '-note-' + key}
 			{@const open = reading ? reading === tipId : !!note && thoughts.latest === key}
 			<div class="shrink-0" {@attach () => () => forget(tipId)}>
