@@ -17,6 +17,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { JOB_TERMINAL } from '@geordi/protocol';
+	import { problemOf } from '#lib/problem.ts';
 	import { taskRunner } from './task-runner.svelte.ts';
 	import TaskDialogs from './TaskDialogs.svelte';
 
@@ -37,6 +38,12 @@
 	} = $props();
 	export const live = untrack(() => execution.watch(id));
 	export const section = untrack(() => tasks);
+	/** The person agrees to the repository's release tool being asked (FDR-007). */
+	export function allowRelease(command: string) {
+		execution
+			.approveRun({ workspaceId: id, commands: [command] })
+			.catch((error) => report(problemOf(error, 'Could not allow that')));
+	}
 	export const runner = untrack(() =>
 		taskRunner(
 			id,

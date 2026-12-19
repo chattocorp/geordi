@@ -11,7 +11,7 @@
 	import { actionsFor, standingOf } from '@geordi/ui/actions';
 	import { singleGroup, splitOf } from '#lib/layout.ts';
 	import { pullRevision } from '#lib/review.ts';
-	import type { PullRequest } from '@geordi/protocol';
+	import type { PullRequest, ReleasePlan } from '@geordi/protocol';
 	import { fuzzyMatch } from '@geordi/protocol/fuzzy';
 	import MessageView from './MessageView.svelte';
 	import type { LoadDiff } from './DiffWindow.svelte';
@@ -664,6 +664,39 @@ function saveRoom(input: RoomInput) {
 			}
 		};
 	});
+	// What Grace's work adds to the next release.
+	const gracesRelease: ReleasePlan = {
+		tool: 'sweet-release',
+		name: 'Sweet Release',
+		problem: null,
+		ask: null,
+		packages: [
+			{
+				path: '.',
+				name: 'chat',
+				version: '2.3.1',
+				bump: 'minor',
+				nextVersion: '2.4.0',
+				problems: [],
+				notes: [
+					{
+						path: '.sweet/quiet-room-owl.md',
+						type: 'feature',
+						breaking: false,
+						body: 'Room owners can decide who may post in a room.',
+						added: true
+					},
+					{
+						path: '.sweet/old-blue-fern.md',
+						type: 'fix',
+						breaking: false,
+						body: 'Invites no longer expire early.',
+						added: false
+					}
+				]
+			}
+		]
+	};
 	// Identical task names and a teammate sharing Linus's checkout.
 	const runTasks = fn<TeamExecution['runTasks']>(async () => []);
 	const stopJob = fn<TeamExecution['stopJob']>(async () => {});
@@ -685,6 +718,7 @@ function saveRoom(input: RoomInput) {
 					finished: {},
 					terminalsReady: true,
 					terminals: ['run-web'],
+					release: id === 'Grace' ? gracesRelease : null,
 					config: {
 						file: '.geordi.yml',
 						problem: null,
@@ -861,6 +895,13 @@ function saveRoom(input: RoomInput) {
 		);
 		await reveal();
 		const local = within(work.getByRole('group', { name: 'Room permissions' }));
+		await expect(local.getByText('1 note · 2.4.0')).toBeVisible();
+		await userEvent.click(local.getByText('Release notes'));
+		await expect(
+			await local.findByText('Room owners can decide who may post in a room.')
+		).toBeVisible();
+		await expect(local.queryByText('Invites no longer expire early.')).toBeNull();
+		await expect(local.getByRole('separator', { name: 'Resize Release notes' })).toBeVisible();
 		await userEvent.click(local.getByText('Tasks'));
 		await fireEvent.keyDown(await local.findByRole('separator', { name: 'Resize Tasks' }), {
 			key: 'ArrowDown'

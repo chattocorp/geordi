@@ -504,6 +504,7 @@ const worktreeRun = (id: string) =>
 							teardown: config.teardown
 						}
 					: null,
+				release: state?.release ?? null,
 				...runState(id)
 			};
 		},
