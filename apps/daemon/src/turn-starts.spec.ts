@@ -4,6 +4,8 @@ import { ensureWorktree, fetchUpstream, hasWorktree } from './worktree.ts';
 import type { Session } from './session.ts';
 
 vi.mock('./worktree.ts', () => ({
+	CONTEXT_DIR: '.context',
+	ensureContext: vi.fn(),
 	worktreePath: () => '/worktree',
 	verifyLinks: vi.fn(),
 	hasWorktree: vi.fn(),
