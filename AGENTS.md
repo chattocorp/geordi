@@ -42,6 +42,12 @@ Run from the repository root:
 
 Before finishing a task: `pnpm check && pnpm lint && pnpm test && sweet doctor`.
 
+In a sandboxed Geordi agent shell on macOS, use the workspace's `test` task for
+the `pnpm test` step. Start it with `run_task` and wait for its exit code with
+`wait_for_task`. The daemon runs the same suite outside the agent sandbox.
+The process, port and terminal tests need `ps`, and the sandbox tests need to
+start `sandbox-exec`. The agent sandbox can deny both with `EPERM`.
+
 ## Working on Geordi inside Geordi
 
 The person runs the installed app (`/Applications/Geordi.app`) all day, and agents work in
