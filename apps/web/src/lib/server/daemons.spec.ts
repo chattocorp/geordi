@@ -86,3 +86,37 @@ it('remembers which daemon can recover unfinished turns across forge restart', (
 	]);
 	store.close();
 });
+
+it('shows work under way in a worktree until it is over, also when it fails', async () => {
+	const hub = createHub(0, 'secret', {
+		agentExecutables: () => ({}),
+		admit: () => true,
+		onHello: vi.fn(),
+		onMessage: vi.fn(),
+		onUsage: vi.fn(),
+		onLimits: vi.fn(),
+		onSuggestion: vi.fn()
+	});
+	try {
+		const tell = vi.fn();
+		hub.followOperations(tell);
+		let finish!: (value: string) => void;
+		const work = hub.during(
+			'tree',
+			'merge-upstream',
+			() => new Promise<string>((r) => (finish = r))
+		);
+		expect([...hub.operations()]).toEqual([{ worktreeId: 'tree', action: 'merge-upstream' }]);
+		finish('done');
+		await expect(work).resolves.toBe('done');
+		expect([...hub.operations()]).toEqual([]);
+		expect(tell).toHaveBeenCalledTimes(2);
+
+		await expect(
+			hub.during('tree', 'merge-upstream', () => Promise.reject(new Error('no')))
+		).rejects.toThrow('no');
+		expect([...hub.operations()]).toEqual([]);
+	} finally {
+		hub.close();
+	}
+});
