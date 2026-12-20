@@ -1,6 +1,6 @@
 {
 	"name": "@geordi/web",
-	"version": "0.9.0-alpha.4",
+	"version": "0.9.0-alpha.5",
 	"private": true,
 	"type": "module",
 	"imports": {
