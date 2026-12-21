@@ -220,7 +220,16 @@
 						shortcut={branchShortcut}
 					/>
 				{/if}
-				{#if harnesses?.length}
+				{#if presets.pending}
+					<!-- Who can be picked is not known yet. About as wide as the picker, so that the row
+					     wraps alike; says so only when it takes a while. -->
+					<span
+						role="status"
+						class="flex h-8 w-96 max-w-full items-center px-2 text-sm text-muted transition-opacity delay-500 starting:opacity-0"
+					>
+						Loading agents…
+					</span>
+				{:else if harnesses?.length}
 					<HarnessPicker
 						{harnesses}
 						choice={selection}

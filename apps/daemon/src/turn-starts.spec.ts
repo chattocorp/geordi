@@ -192,7 +192,13 @@ it.each([
 	}
 );
 
-const role = { name: 'boss', label: 'Boss', description: 'Leads', agent: 'claude' as const };
+const role = {
+	name: 'boss',
+	label: 'Boss',
+	description: 'Leads',
+	agent: 'claude' as const,
+	instructions: 'Be bold.'
+};
 it.each([
 	['a role that leads', { lead: true, preset: 'boss' }, [role], true],
 	['a model picked instead of the team', { lead: true }, [role], false],
@@ -234,4 +240,44 @@ it.each([
 	});
 	const { instructions } = begin.mock.calls[0][1].options;
 	expect(!!instructions?.includes('Plan first.')).toBe(told);
+});
+
+it('tells a resumed lead the workflow, but no role, once its role is gone from the file', async () => {
+	const begin = vi.fn();
+	const { startMessage } = turnStarts({
+		worktreesDir: '/trees',
+		sessions: new Map(),
+		setups: new Map(),
+		apiUrl: '',
+		prepared: vi.fn(),
+		emitFor: () => vi.fn(),
+		begin,
+		configFor: async () => ({ config: { presets: [role], workflow: 'Plan first.' }, env: {} })
+	});
+	vi.mocked(hasWorktree).mockReturnValue(true);
+	vi.mocked(ensureWorktree).mockResolvedValueOnce({
+		path: '/worktree',
+		adminDir: '',
+		commonDir: '',
+		writableRoots: [],
+		branch: 'main',
+		created: false,
+		restored: false
+	} as Awaited<ReturnType<typeof ensureWorktree>>);
+	await startMessage({
+		type: 'agent.message',
+		agent: 'claude',
+		settings: {},
+		repoPath: '/repo',
+		worktreeId: 'w',
+		workspaceId: 'w',
+		apiToken: '',
+		resumeId: 'before',
+		prompt: 'go',
+		lead: true,
+		preset: 'gone'
+	});
+	expect(begin.mock.calls[0][1].options.instructions).toBe(
+		'# This repository’s workflow\n\nPlan first.'
+	);
 });
