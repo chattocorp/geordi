@@ -150,6 +150,9 @@ export function turnStarts({
 			const launch = inWorktree(cwd, async () => {
 				checkStop();
 				const { config, env } = await configFor(worktree, message);
+				const presets = config.presets ?? [];
+				// The workflow hands work to the team's roles: a model picked instead of them has none.
+				const leadsTeam = message.lead && (!!message.preset || !presets.length);
 				const scratchpad = scratchpadFor(worktreesDir, worktree.path, message.scratchpad);
 				const options = {
 					sessionId: workspaceId,
@@ -159,10 +162,10 @@ export function turnStarts({
 					env,
 					instructions: withRepository(
 						message.instructions?.replaceAll(SCRATCHPAD_TOKEN, scratchpad.file),
-						repositoryInstructions(config.presets ?? [], {
+						repositoryInstructions(presets, {
 							preset: message.preset,
 							offer: message.offerPresets,
-							workflow: message.lead ? config.workflow : null
+							workflow: leadsTeam ? config.workflow : null
 						})
 					),
 					identify: message.identify,

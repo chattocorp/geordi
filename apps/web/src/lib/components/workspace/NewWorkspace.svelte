@@ -111,7 +111,8 @@
 		listPresets
 	);
 	const team = $derived(alongside ? [] : availablePresets(presets.current, harnesses ?? []));
-	// A lead selection belongs to this branch. Keep the saved solo model independent.
+	// Who was picked for this branch: one of its roles to lead the team, or a model to work
+	// without it. The team is what the next workspace starts with again.
 	let lead = $derived.by((): HarnessChoice | undefined => {
 		void repoId;
 		void base;
@@ -122,7 +123,8 @@
 		const selected = lead;
 		if (
 			selected &&
-			team.some((role) => role.name === selected.preset && role.agent === selected.agent)
+			(!selected.preset ||
+				team.some((role) => role.name === selected.preset && role.agent === selected.agent))
 		)
 			return selected;
 		return { ...choice.current, agent: team[0].agent, preset: team[0].name };
@@ -183,7 +185,7 @@
 		)}
 	>
 		{#snippet header()}
-			{#if !alongside && harnesses?.length}<WorkspaceTeam
+			{#if !alongside && harnesses?.length && (!team.length || selection.preset)}<WorkspaceTeam
 					roles={presets.current}
 					available={team}
 				/>{/if}
@@ -218,16 +220,26 @@
 						shortcut={branchShortcut}
 					/>
 				{/if}
-				{#if harnesses?.length}
+				{#if presets.pending}
+					<!-- Who can be picked is not known yet. About as wide as the picker, so that the row
+					     wraps alike; says so only when it takes a while. -->
+					<span
+						role="status"
+						class="flex h-8 w-96 max-w-full items-center px-2 text-sm text-muted transition-opacity delay-500 starting:opacity-0"
+					>
+						Loading agents…
+					</span>
+				{:else if harnesses?.length}
 					<HarnessPicker
 						{harnesses}
 						choice={selection}
-						teamOnly={team.length > 0}
+						team={team.length > 0}
 						limits={limits.current}
 						presets={presets.current}
 						onchange={(next) => {
 							if (team.length) lead = next;
-							else choice.current = next;
+							// a team's lead is not remembered; a model is, for the next one without a team
+							if (!team.length || !next.preset) choice.current = next;
 						}}
 					/>
 				{:else if harnesses === null}

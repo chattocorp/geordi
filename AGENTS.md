@@ -320,6 +320,8 @@ it, perhaps you.
 - Shared tool versions live in the pnpm catalog (`pnpm-workspace.yaml`); reference them as
   `"catalog:"`.
 - Use Conventional Commits. Reference related GitHub issues and ADRs.
+- **Only the person decides to merge.** Never merge a pull request, or turn on auto-merge, before they
+  say so for that pull request.
 
 ## Releases
 

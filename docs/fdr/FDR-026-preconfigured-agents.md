@@ -1,7 +1,7 @@
 # FDR-026: Preconfigured agents
 
 **Status:** Active
-**Last reviewed:** 2026-12-19
+**Last reviewed:** 2026-12-21
 
 ## Overview
 
@@ -11,13 +11,13 @@ A repository can describe the agents that work on it: a reviewer, a docs writer,
 
 - A repository's `.geordi.yml` lists its agents under `agents`, keyed by a short name (lower case letters, digits and dashes). Each has a label to show, a description (one line: what it is for, and when to use it), a provider (Claude, Codex or OpenCode), and optionally a model, an effort and instructions. Without a model or an effort, the CLI's defaults are used.
 - The agents on offer are those of the file in the workspace's worktree, or, for a new workspace, of the branch the work starts from, the same as tasks (FDR-006). A file that doesn't parse says so, as it does for tasks, and offers no agents.
-- New workspaces start in Team Chat (FDR-029). Choose the lead from the available roles on the selected branch. When none are available, choose a model instead.
+- New workspaces start in Team Chat (FDR-029). The picker lists the available roles on the selected branch under Team lead and then all models. The first role is preselected. Pick another role to lead the team, or a model to work with it directly, without the team or a role. When no role is available, only models are listed.
 - When adding a conversation in a classic workspace, the picker lists available roles first and then models. Search finds agents by label and name.
-- Picking an agent sets the provider, model and effort to the agent's. The control shows the agent's label, and the effort choice is hidden: an agent is a fixed setup. In a classic workspace, you can also pick a model directly.
+- Picking an agent sets the provider, model and effort to the agent's. The control shows the agent's label, and the effort choice is hidden: an agent is a fixed setup. Pick a model and you can choose its effort.
 - The agent's instructions are added to the agent's system prompt, after Geordi's own instructions. They describe the role; the task is still what the person writes in the composer.
 - A workspace remembers which agent it was started as, and shows its label where it shows the model. In the reply box, model and effort can still be changed for later turns (FDR-004); the role stays.
 - Instructions take effect when the agent's session is created or resumed. A running conversation keeps the role it started with when the file changes.
-- The browser remembers the last solo model or classic conversation choice. If the remembered agent is unavailable, the composer uses the saved model for the provider when possible. Otherwise it uses the usual model defaults.
+- A model picked instead of the team holds for the current draft, and only until you choose another repository or branch. The team is the default again after that. The browser remembers the last solo model or classic conversation choice, including one made instead of a team, and offers it where no role is available. If the remembered agent is unavailable, the composer uses the saved model for the provider when possible. Otherwise it uses the usual model defaults.
 
 ### For coordinating agents (FDR-002)
 
@@ -29,6 +29,7 @@ A repository can describe the agents that work on it: a reviewer, a docs writer,
 
 - A repository's `.geordi.yml` can describe how its team works under `workflow`: text that says the steps work goes through, which agent takes each, how work is handed over and reviewed, and when to ask the person.
 - The workflow is added to the system prompt of Team Chat's lead (FDR-029), after its role. Teammates and delegated agents don't get it: the lead tells them their part when it assigns work.
+- A lead without a role doesn't get the workflow in a repository that has agents, even if it invites some of them later. In a repository with a workflow and no agents, every lead gets it.
 - Like instructions, it takes effect when the lead's session is created or resumed.
 - A person can ask an agent to set up a team. The configuration reference tells it to write both: the agents, coordinator first, and a workflow that uses them.
 
@@ -84,9 +85,15 @@ A repository can describe the agents that work on it: a reviewer, a docs writer,
 
 ### 9. The workflow is the team's, not the coordinator's
 
-**Decision:** How the team works is a setting of its own, `workflow`, told to whichever agent leads Team Chat, rather than part of the coordinator's instructions.
-**Why:** The person can pick another lead for a chat; a process written into the coordinator's instructions would be lost with that choice. The process belongs to the team as a whole, and keeping it apart lets agents and roles change without touching it, and the other way round. Instructions say how a role does its own work; the workflow says how the work moves between roles.
-**Tradeoff:** Two places to write about the team, which could contradict each other. The configuration reference says what goes where. Only Team Chat reads the workflow: a regular workspace, which Team Chat is replacing, does not.
+**Decision:** How the team works is a setting of its own, `workflow`, told to whichever role leads Team Chat, rather than part of the coordinator's instructions.
+**Why:** The person can pick another lead for a chat; a process written into the coordinator's instructions would be lost with that choice. The process belongs to the team as a whole, and keeping it apart lets agents and roles change without touching it, and the other way round. Instructions say how a role does its own work; the workflow says how the work moves between roles. A model picked instead of the team is not told it: it would hand work to roles that aren't there. Without any agents configured, the workflow can't name roles, so it is simply how work is done in the repository.
+**Tradeoff:** Two places to write about the team, which could contradict each other. The configuration reference says what goes where. Only Team Chat reads the workflow: a regular workspace, which Team Chat is replacing, does not. Rules meant for every agent don't belong in the workflow, since a model picked on its own never sees them.
+
+### 10. A model can be picked instead of the team
+
+**Decision:** The new workspace's picker lists models below the roles. Picking one starts a workspace with that model alone. The team stays the default for every new draft.
+**Why:** Not every task needs a team. A question or a small fix is quicker with one model, and a configured team shouldn't take that away. One list answers "who should do this?" without another control. The repository set up its team on purpose, so one solo task doesn't change what the next one starts with.
+**Tradeoff:** Someone who always works solo in such a repository picks the model each time.
 
 ## Related
 

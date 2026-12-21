@@ -1,0 +1,132 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { flushSync, mount, unmount } from 'svelte';
+import { page } from 'vitest/browser';
+import type { Harness, Preset } from '@geordi/protocol';
+import { listPresets } from '../../../routes/workspaces.remote';
+import NewWorkspace from './NewWorkspace.svelte';
+
+vi.mock('../../../routes/repos.remote', () => ({ registerRepo: {} }));
+vi.mock('../../../routes/workspaces.remote', () => {
+	const field = (name: string) => {
+		let text = '';
+		return {
+			as: (type: string, value?: string) => ({ name, type, value }),
+			set: (next: string) => (text = next),
+			value: () => text,
+			issues: () => undefined
+		};
+	};
+	const fields = Object.fromEntries(
+		[
+			...['prompt', 'images', 'pills', 'repoId', 'alongside', 'base', 'agent', 'model'],
+			...['effort', 'permissionMode', 'preset', 'presetLabel']
+		].map((name) => [name, field(name)])
+	);
+	return {
+		createWorkspace: { fields, pending: 0, enhance: () => ({}) },
+		findFiles: vi.fn(async () => []),
+		composerPaths: vi.fn(async () => []),
+		listBranches: vi.fn(async () => ({ start: 'main', branches: ['main', 'topic'] })),
+		listPresets: vi.fn()
+	};
+});
+vi.mock('#lib/live.svelte.ts', () => {
+	const efforts = ['medium', 'high'];
+	const harnesses: Harness[] = [
+		{
+			agent: 'claude',
+			models: ['Opus', 'Sonnet'].map((name) => ({ id: name.toLowerCase(), name, efforts })),
+			efforts,
+			permissionModes: ['sandboxed', 'full-access']
+		},
+		{ agent: 'codex', models: [], efforts: [], permissionModes: ['sandboxed'] }
+	];
+	return {
+		follow: (view: string) => ({ current: view === 'navigation' ? { harnesses } : undefined })
+	};
+});
+
+const roles: Preset[] = [
+	{ name: 'lead', label: 'Lead role', description: 'Leads', agent: 'codex' },
+	{ name: 'review', label: 'Reviewer', description: 'Reviews', agent: 'claude' }
+];
+const button = (name: RegExp) => page.getByRole('button', { name });
+const option = (name: RegExp) => page.getByRole('option', { name });
+/** What would be sent. */
+const sent = (name: string) =>
+	document.querySelector<HTMLInputElement>(`input[name="${name}"]`)?.value;
+
+/** The roles as asked for, each time to be answered by the test. */
+let lookups: PromiseWithResolvers<{ presets: Preset[]; problem: null }>[];
+let app: ReturnType<typeof mount>;
+beforeEach(() => {
+	localStorage.clear();
+	sessionStorage.clear();
+	lookups = [];
+	vi.mocked(listPresets as unknown as () => Promise<unknown>).mockImplementation(() => {
+		const lookup = Promise.withResolvers<{ presets: Preset[]; problem: null }>();
+		lookups.push(lookup);
+		return lookup.promise;
+	});
+});
+afterEach(() => unmount(app));
+
+function open(props: { alongside?: string } = {}) {
+	app = mount(NewWorkspace, {
+		target: document.body,
+		props: { repos: [{ id: 'site', name: 'site' }], ...props }
+	});
+	flushSync();
+}
+const answer = (presets: Preset[]) => lookups.at(-1)!.resolve({ presets, problem: null });
+
+it.each([{}, { alongside: 'w' }])(
+	'offers nobody to pick until the roles are known (%o)',
+	async (props) => {
+		open(props);
+		await expect.element(page.getByText('Loading agents…')).toBeInTheDocument();
+		expect(button(/^(Model|Team lead|Permission mode): /).query()).toBeNull();
+		await expect.element(button(/^(Start workspace|Send)$/)).toBeDisabled();
+		expect(sent('agent')).toBeUndefined();
+		answer([]);
+		await expect.element(button(/^Model: Opus$/)).toBeVisible();
+		expect(page.getByText('Loading agents…').query()).toBeNull();
+		await expect.element(button(/^(Start workspace|Send)$/)).toBeEnabled();
+	}
+);
+
+it('starts with the team, keeps a picked model, and has the team again on another branch', async () => {
+	open();
+	answer(roles);
+	await expect.element(button(/^Team lead: Lead role$/)).toBeVisible();
+	expect([sent('preset'), sent('agent')]).toEqual(['lead', 'codex']);
+
+	await button(/^Team lead: /).click();
+	await option(/^Claude Code Sonnet/).click();
+	await button(/^Reasoning effort/).click();
+	await option(/^High/).click();
+	await expect.element(button(/^Model: Sonnet$/)).toBeVisible();
+	expect(['preset', 'agent', 'model', 'effort'].map(sent)).toEqual([
+		'',
+		'claude',
+		'sonnet',
+		'high'
+	]);
+	expect(page.getByRole('list', { name: 'Team' }).query()).toBeNull();
+
+	await button(/^Branch: /).click();
+	await option(/^topic/).click();
+	await expect.element(page.getByText('Loading agents…')).toBeInTheDocument();
+	expect(sent('base')).toBe('topic');
+	answer(roles);
+	await expect.element(button(/^Team lead: Lead role$/)).toBeVisible();
+	expect(sent('preset')).toBe('lead');
+
+	// the model is remembered for where there is no team
+	await button(/^Branch: /).click();
+	await option(/^main/).click();
+	await expect.element(page.getByText('Loading agents…')).toBeInTheDocument();
+	answer([]);
+	await expect.element(button(/^Model: Sonnet$/)).toBeVisible();
+	expect(sent('effort')).toBe('high');
+});

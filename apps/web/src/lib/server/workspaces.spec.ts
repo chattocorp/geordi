@@ -19,6 +19,7 @@ import { execFileSync } from 'node:child_process';
 import type { Agent, AgentEvent, Changes, ForgeMessage } from '@geordi/protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { sidebarRows } from '#lib/family.ts';
+import { rosterFor } from '#lib/available-presets.ts';
 import { EventStore, type GeordiEvent } from './events/index.ts';
 import { createRepos } from './repos.ts';
 import { createWorkspaces } from './workspaces.ts';
@@ -4310,6 +4311,29 @@ it('uses creation reports for teammates sharing a branch or when branch ownershi
 	const replay = createWorkspaces(store, repos, dispatch);
 	// Two reports no longer name one creator. What was only reported has no card.
 	expect(read(replay).map((p) => [p.number, p.recipientId])).toEqual([['42', root]]);
+});
+
+it('starts a model picked instead of the team on its own, without a role', () => {
+	const { workspaces: w, repo, sent } = setup();
+	const roles = [{ name: 'lead', label: 'Ada', agent: 'claude' as const, description: 'Leads' }];
+	const id = w.create({
+		repoId: repo.id,
+		teamChat: true,
+		roster: rosterFor(roles, { name: '', agent: 'claude' })!,
+		agent: 'claude',
+		settings: { model: 'sonnet', effort: 'medium' },
+		prompt: 'Fix the typo'
+	});
+	expect(w.agents.readChat(id).members.map((m) => m.id)).toEqual([id]);
+	expect(w.list(repo.id).map((one) => one.id)).toEqual([id]);
+	expect(w.summary(id).preset).toBeUndefined();
+	expect(sent).toHaveLength(1);
+	expect(sent[0]).toMatchObject({
+		workspaceId: id,
+		settings: { model: 'sonnet', effort: 'medium' },
+		lead: true
+	});
+	expect('preset' in sent[0]).toBe(false);
 });
 
 it('seats repository roles before the first turn and starts only the selected lead', () => {
