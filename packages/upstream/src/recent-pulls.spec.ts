@@ -10,6 +10,7 @@ it('starts a new listing for a fresh read and ignores an older listing that arri
 		started.resolve();
 		return older.promise;
 	});
+	// without credentials: listed with a validator, one repository at a time
 	const provider = github({ fetch });
 	const repo = { forge: 'github', instance: 'github.com', owner: 'acme', name: 'widgets' };
 	const read = createRecentPulls();

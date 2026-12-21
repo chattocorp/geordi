@@ -2,7 +2,7 @@ import { CHECKOUT_TIMEOUT, git, quietGit } from './git.ts';
 import {
 	BRANCH_NAME,
 	NO_WORKTREE,
-	type PullRequest,
+	type KnownPull,
 	type WorktreeRef,
 	type WorktreeHint
 } from '@geordi/protocol';
@@ -284,7 +284,7 @@ export async function branchBeforeCleanup(repoPath: string, worktree: Worktree) 
 export async function cleanMergedBranch(
 	repoPath: string,
 	previous: { branch: string; tip: string } | null,
-	{ base, pull, archiveId }: { base?: string; pull?: PullRequest | null; archiveId?: string }
+	{ base, pull, archiveId }: { base?: string; pull?: KnownPull | null; archiveId?: string }
 ) {
 	if (!previous) return;
 	const { branch, tip } = previous;
@@ -425,7 +425,7 @@ export async function continueOn(
 	repoPath: string,
 	requireIdle = () => {},
 	base?: string,
-	pull?: PullRequest | null
+	pull?: KnownPull | null
 ) {
 	verifyLinks(worktree);
 	const previous = await branchBeforeCleanup(repoPath, worktree);

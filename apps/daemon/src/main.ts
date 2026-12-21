@@ -83,13 +83,14 @@ import type { Meta } from './host.ts';
 import { worktreeSessions } from './worktree-sessions.ts';
 import { update } from './update.ts';
 import {
-	cachedPull,
+	knownPull,
 	pullForContinue,
+	rememberPull,
 	markReady,
 	mergePull,
 	setAutoMerge,
 	unknownForge,
-	upstream
+	upstreamBranch
 } from './upstream.ts';
 import { createWatches } from './watch.ts';
 import { reportStalls } from './stalls.ts';
@@ -362,7 +363,7 @@ const watches = createWatches(
 function comparisonOrigin(worktree: Worktree, ref: WorktreeRef) {
 	return {
 		...ref,
-		pullBase: cachedPull(ref.worktreeId, branchOf(worktree))?.base ?? undefined
+		pullBase: knownPull(ref.worktreeId, branchOf(worktree))?.base ?? undefined
 	};
 }
 
@@ -647,7 +648,7 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 			tearDown,
 			stopSessions,
 			signal,
-			(branch) => cachedPull(worktreeId, branch)
+			(branch) => knownPull(worktreeId, branch)
 		);
 		await fileSearch.discard(worktreeId, worktreePath(worktreesDir, request));
 		setups.delete(worktreeId);
@@ -701,7 +702,7 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 		const pull =
 			byAgent || expected
 				? await pullForContinue(worktree, repoPath, expected?.pullNumber)
-				: cachedPull(worktreeId, previous);
+				: knownPull(worktreeId, previous);
 		requireIdle();
 		const result = await continueOn(worktree, repoPath, requireIdle, request.base, pull).catch(
 			(error) => {
@@ -806,14 +807,8 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 			return request.worktreeOnly
 				? readWorktreePicture(worktree, request.path)
 				: readPicture(worktree.path, request.path);
-		case 'upstream': {
-			const branch = branchOf(worktree);
-			const before = cachedPull(request.worktreeId, branch)?.base;
-			const result = await upstream(worktree, request);
-			if (cachedPull(request.worktreeId, branch)?.base !== before)
-				watches.targetChanged(request.worktreeId);
-			return result;
-		}
+		case 'upstreamBranch':
+			return upstreamBranch(worktree, request.repoPath);
 		case 'setAutoMerge':
 			return setAutoMerge(worktree, request, (cmd) => approvals.has(request.repoPath, cmd));
 		case 'markReady':
@@ -872,6 +867,11 @@ async function handle(message: ForgeMessage, removals: Map<string, AbortControll
 
 		case 'watch':
 			watches.set(message.worktrees, message.scope);
+			break;
+
+		case 'worktree.pull':
+			if (rememberPull(message.worktreeId, message.branch, message.pull))
+				watches.targetChanged(message.worktreeId);
 			break;
 
 		case 'terminal.open': {

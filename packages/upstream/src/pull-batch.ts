@@ -1,16 +1,17 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import {
+	ForgeApiError,
 	RateLimitedError,
 	threadKey,
 	type ForgeProvider,
 	type ResolvedThreadRef,
 	type Thread
 } from 'forges';
-import { graphqlOf } from '@geordi/upstream';
+import { graphqlOf } from './checks.ts';
 import type { PullRequest } from '@geordi/protocol';
 
 /**
- * Calls that arrive together (over the daemon socket, within 20ms) share one call of `run`
+ * Calls that arrive together (within 20ms) share one call of `run`
  * per provider, which answers for each of their items in order. Calls with the same key
  * share an item.
  */
@@ -80,25 +81,42 @@ async function queryBranches(provider: ForgeProvider, branches: Branch[]) {
 	return branches.map((_, i) => data[`r${i}`]?.pullRequests.nodes ?? []);
 }
 
-const findMany = batched(
-	async (provider, branches: Branch[]): Promise<(BranchPull[] | Error)[]> => {
-		try {
-			return await queryBranches(provider, branches);
-		} catch (error) {
-			// One repository that cannot be read fails the whole request: then each is asked
-			// alone. Not when refused for asking too much, which asking more would not help.
-			if (branches.length === 1 || error instanceof RateLimitedError)
-				return branches.map(() => error as Error);
-			return Promise.all(
-				branches.map((branch) =>
-					queryBranches(provider, [branch]).then(
-						([pulls]) => pulls,
-						(error: Error) => error
-					)
+/**
+ * Whether a request failed for one of the things it asked for (a repository that is gone,
+ * or not ours to read), rather than for the forge or the way there.
+ */
+export const concernsOne = (error: unknown) =>
+	error instanceof ForgeApiError &&
+	!(error instanceof RateLimitedError) &&
+	error.status !== 401 &&
+	error.status < 500;
+
+/**
+ * Asks for all items at once. One that cannot be read fails the whole request: then each is
+ * asked for alone. Not when the forge refuses us or is not there, which asking more would
+ * not help.
+ */
+async function allOrEach<T, R>(
+	items: T[],
+	ask: (items: T[]) => Promise<R[]>
+): Promise<(R | Error)[]> {
+	try {
+		return await ask(items);
+	} catch (error) {
+		if (items.length === 1 || !concernsOne(error)) return items.map(() => error as Error);
+		return Promise.all(
+			items.map((item) =>
+				ask([item]).then(
+					([answer]) => answer,
+					(error: Error) => error
 				)
-			);
-		}
+			)
+		);
 	}
+}
+
+const findMany = batched((provider, branches: Branch[]) =>
+	allOrEach(branches, (some) => queryBranches(provider, some))
 );
 
 /**
@@ -111,6 +129,71 @@ export async function findBranchPulls(
 	branch: Branch
 ): Promise<BranchPull[]> {
 	const result = await findMany(provider, JSON.stringify(branch), branch);
+	if (result instanceof Error) throw result;
+	return result;
+}
+
+/** A pull request as the listing of recent ones names it: enough to see whether it changed. */
+export type RecentPull = BranchPull & {
+	updatedAt: string;
+	headRefName: string;
+	headRefOid: string;
+	statusCheckRollup: { state: string } | null;
+};
+export type RecentPulls = { pageInfo: { hasNextPage: boolean }; nodes: RecentPull[] };
+type RepoName = { owner: string; name: string };
+
+/** One request for the most recently updated pull requests of several repositories. */
+async function queryRecent(provider: ForgeProvider, repos: RepoName[], first: number) {
+	const params = repos.map((_, i) => `, $o${i}: String!, $n${i}: String!`).join('');
+	const fields = repos.map(
+		(_, i) => `r${i}: repository(owner: $o${i}, name: $n${i}) { ...Recent }`
+	);
+	const variables = Object.fromEntries(
+		repos.flatMap(({ owner, name }, i) => [
+			[`o${i}`, owner],
+			[`n${i}`, name]
+		])
+	);
+	const data = await graphqlOf(provider)!<Record<string, { pullRequests: RecentPulls } | null>>(
+		`query RecentPulls($first: Int!${params}) { ${fields.join('\n')} }
+		fragment Recent on Repository {
+			pullRequests(first: $first, orderBy: { field: UPDATED_AT, direction: DESC }) {
+				pageInfo { hasNextPage }
+				nodes {
+					number state updatedAt headRefName headRefOid
+					headRepositoryOwner { login } headRepository { name }
+					statusCheckRollup { state }
+				}
+			}
+		}`,
+		{ first, ...variables }
+	);
+	return repos.map(
+		(_, i) => data[`r${i}`]?.pullRequests ?? { pageInfo: { hasNextPage: false }, nodes: [] }
+	);
+}
+
+/**
+ * How many of a repository's most recently updated pull requests are listed: more than change
+ * between two listings, and few enough for one request to cover many repositories. Those of
+ * older ones are found by branch.
+ */
+const RECENT = 20;
+
+const listMany = batched((provider, repos: RepoName[]) =>
+	allOrEach(repos, (some) => queryRecent(provider, some, RECENT))
+);
+
+/**
+ * A repository's most recently updated pull requests on GitHub: one GraphQL request for all
+ * repositories asked about at once.
+ */
+export async function listRecentPulls(
+	provider: ForgeProvider,
+	{ owner, name }: RepoName
+): Promise<RecentPulls> {
+	const result = await listMany(provider, JSON.stringify([owner, name]), { owner, name });
 	if (result instanceof Error) throw result;
 	return result;
 }

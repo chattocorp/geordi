@@ -34,6 +34,10 @@ The move is made in steps, each leaving Geordi working:
 2. How each workspace's branch stands upstream (standings), with the pull request's base and state sent down to the daemon for comparisons, archiving and continuing after a merge.
 3. Acting upstream: merging, auto-merge, ready for review.
 
+Steps 1 and 2 are done. For step 2, the daemon answers one question about a worktree (`upstreamBranch`: its remote, its branch there, the commit it was last pushed or fetched at), and is told of the pull request (`worktree.pull`).
+
+With one place asking, it can ask for everything at once. On GitHub, signed in, one GraphQL request every ten seconds lists the most recently updated pull requests of every repository in use, with their heads and the state of their checks. Only worktrees whose pull request changed there are looked at again; the rest is looked at every few minutes. An open pull request is still read every minute, since a conflict with a moved base is not an update of it, and every ten seconds while its checks run. Other forges, and GitHub without credentials, are listed one repository at a time, as before.
+
 Until the last step, both processes use the same code to reach upstream forges (`@geordi/upstream`).
 
 ## Consequences
@@ -41,5 +45,6 @@ Until the last step, both processes use the same code to reach upstream forges (
 - One place asks upstream forges, with one cache and one view of rate limits, whatever the number of daemons.
 - Upstream data can be synced and kept by the forge (a cache, rebuilt from upstream at will), and webhooks have somewhere to go.
 - The forge holds forge credentials, which ADR-006 avoided. For a hosted forge that is unavoidable: a forge that mirrors GitHub needs GitHub credentials.
+- Polling costs the same whatever the number of worktrees, and grows slowly with the number of repositories. It is what webhooks would replace.
 - Some upstream jobs need a round trip to a daemon for a local fact first.
 - While the move is under way, upstream code is in a shared package used by both processes, and each keeps its own view of rate limits.

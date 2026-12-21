@@ -2,7 +2,12 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { JOB_TERMINAL, type PullRequest, type Upstream } from '@geordi/protocol';
+import {
+	JOB_TERMINAL,
+	type PullRequest,
+	type Upstream,
+	type UpstreamBranch
+} from '@geordi/protocol';
 import { navigation } from './views.ts';
 import { expect, it, vi } from 'vitest';
 import {
@@ -15,13 +20,18 @@ import {
 	workspaces
 } from './app.ts';
 
-const { send, request } = vi.hoisted(() => ({
+const { send, request, branchStanding } = vi.hoisted(() => ({
+	branchStanding: vi.fn<(worktreeId: string) => Promise<Upstream | null>>(),
 	send: vi.fn(() => true),
 	request: vi.fn<(request: { kind: string; worktreeId?: string }) => Promise<unknown>>(
 		async () => true
 	)
 }));
 
+vi.mock('@geordi/upstream', async (original) => ({
+	...(await original<typeof import('@geordi/upstream')>()),
+	branchStanding
+}));
 vi.mock('./daemons.ts', async (original) => ({
 	...(await original<typeof import('./daemons.ts')>()),
 	createHub: () => ({
@@ -148,29 +158,37 @@ it('keeps the team together when a second checkout has an open PR, even after a 
 	for (const id of [tree, review]) domain.record(id, { kind: 'turn.completed' });
 	let state: PullRequest['state'] = 'merged';
 	const removed: string[] = [];
+	branchStanding.mockImplementation(async (worktreeId) => ({
+		repo: 'acme/demo',
+		repoUrl: null,
+		branch: worktreeId!,
+		forge: 'github',
+		pushed: true,
+		createUrl: null,
+		pull: {
+			number: worktreeId === tree ? '4065' : '4064',
+			state: worktreeId === tree ? state : 'merged',
+			title: 'Cleanup',
+			base: 'main',
+			url: null,
+			draft: false,
+			review: null,
+			body: 'private details',
+			checks: { state: 'pending', total: 4, failed: 0, url: null }
+		}
+	}));
 	request.mockImplementation(async ({ kind, worktreeId }) => {
 		if (kind === 'changes')
 			return { branch: worktreeId, files: [], uncommitted: 0, unpushed: 0, landed: false };
-		if (kind === 'upstream')
+		if (kind === 'upstreamBranch')
 			return {
-				repo: 'acme/demo',
-				repoUrl: null,
+				remote: 'git@github.com:acme/demo.git',
+				local: worktreeId!,
 				branch: worktreeId!,
-				forge: 'github',
-				pushed: true,
-				createUrl: null,
-				pull: {
-					number: worktreeId === tree ? '4065' : '4064',
-					state: worktreeId === tree ? state : 'merged',
-					title: 'Cleanup',
-					base: 'main',
-					url: null,
-					draft: false,
-					review: null,
-					body: 'private details',
-					checks: { state: 'pending', total: 4, failed: 0, url: null }
-				}
-			} satisfies Upstream;
+				sha: 'abc',
+				tracked: true,
+				defaultBranch: 'main'
+			} satisfies UpstreamBranch;
 		if (kind === 'removeWorktree') {
 			removed.push(worktreeId!);
 			return { branch: worktreeId };
