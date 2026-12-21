@@ -1,17 +1,19 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import type { OnTools } from './window-tools.svelte.ts';
-	import { getSource } from '../../../routes/workspaces.remote';
+	import type { Navigation } from './file-links.svelte.ts';
 	import FileView from './FileView.svelte';
 	import Loading from '@geordi/ui/Loading.svelte';
 
 	let {
+		getSource,
 		workspaceId,
 		path,
 		citation,
 		version,
 		ontools
 	}: {
+		getSource: Navigation['getSource'];
 		workspaceId: string;
 		path: string;
 		version: string | number;

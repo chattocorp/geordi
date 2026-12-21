@@ -56,6 +56,26 @@ describe('terminals', () => {
 		expect(seen).toHaveLength(1);
 	});
 
+	it('distinguishes a skipped setup from a real failure after reconnecting and retrying', () => {
+		const { terminals } = setup();
+		const at = { workspaceId: 'w', terminal: 'run-setup' };
+		const id = 'w:run-setup';
+		const run = { job: 'setup', command: 'pnpm install' };
+		terminals.opened(id, run, true);
+		terminals.ended(id, 1);
+		expect(terminals.skippedSetup('w')).toBe(true);
+		const restarted = setup().terminals;
+		restarted.reconcile([id, 'b:run-setup'], { [id]: 1, 'b:run-setup': 1 }, [id]);
+		expect(restarted.skippedSetup('w')).toBe(true);
+		expect(restarted.skippedSetup('b')).toBe(false);
+		restarted.start(at, size, run);
+		expect(restarted.isRunning(at)).toBe(true);
+		expect(restarted.skippedSetup('w')).toBe(false);
+		restarted.ended(id, 1);
+		expect(restarted.finished('w')).toEqual({ 'run-setup': 1 });
+		expect(restarted.skippedSetup('w')).toBe(false);
+	});
+
 	it('shows a terminal the daemon started by itself, and starts it again as it was', () => {
 		const { terminals, sent } = setup();
 		const setupAt = { workspaceId: 'w', terminal: 'run-setup' };

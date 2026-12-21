@@ -154,6 +154,7 @@ export type WorkspacesEvent =
 				images?: string[];
 				pills?: Pill[];
 				teamDirect?: boolean;
+				leadPost?: Pick<TeamPost, 'mentions' | 'reference'>;
 				teamPost?: number;
 				threadInput?: number;
 			};
@@ -452,7 +453,12 @@ export type Workspace = {
 	activeAction?: ActionId;
 	queuedPills?: Pill[][];
 	queuedActions?: (ActionId | null)[];
-	queuedTeam?: { direct?: boolean; post?: number; threadInput?: number }[];
+	queuedTeam?: {
+		leadPost?: Pick<TeamPost, 'mentions' | 'reference'>;
+		direct?: boolean;
+		post?: number;
+		threadInput?: number;
+	}[];
 	outputCursor?: string;
 	pendingMessages?: PendingMessage[];
 	/** When the turn that is running began, for the `turn` item that ends it. */
@@ -605,6 +611,8 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 	// Keep direct deliveries with the receiving session, separate from published
 	// posts. Only the person's timeline includes them, never read_chat.
 	const handoffs = new Map<string, TeamPost[]>();
+	// Branch notices from other checkouts belong in the person's timeline only.
+	const continuations = new Map<string, { seq: number; at: string; text: string }[]>();
 	// Keep link discovery off the full transcript on every live update.
 	const replyCandidates = new Map<string, string[]>();
 	const threads = createTeamThreads();
@@ -716,6 +724,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				teamQuestions.delete(id);
 				teamDeliveries.delete(id);
 				handoffs.delete(id);
+				continuations.delete(id);
 				threads.remove(id);
 				replyCandidates.delete(id);
 				attachedImages.delete(id);
@@ -869,6 +878,15 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			}
 			const owner = workspaces.get(workspace.worktreeId);
 			if (owner?.worktree) owner.worktree = { ...owner.worktree, branch };
+			if (!restoring && workspace.team && workspace.team.root !== id) {
+				const notes = continuations.get(id) ?? [];
+				notes.push({
+					seq,
+					at,
+					text: `${workspace.team.name} continued on a new branch, ${branch}`
+				});
+				continuations.set(id, notes);
+			}
 			append({ kind: 'note', text: `Continued on a new branch, ${branch}`, at });
 			return;
 		}
@@ -876,10 +894,14 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			for (const other of workspaces.values())
 				if (other.worktreeId === workspace.worktreeId) other.base = event.data.base ?? null;
 			// what the changes are shown against is what is reviewed: nobody changes it unseen
-			const by = byAgent(actor) ? `, as ${workspaces.get(actor)?.title ?? 'an agent'} said` : '';
+			const author = byAgent(actor) ? workspaces.get(actor) : undefined;
+			const name = byAgent(actor) ? (author?.team?.name ?? author?.title ?? 'an agent') : null;
+			const base = event.data.base;
 			append({
 				kind: 'note',
-				text: `Now compared with ${event.data.base ?? 'the main branch'}${by}`,
+				text: workspace.team
+					? `${name ?? 'You'} changed the comparison base to ${base ?? 'the default branch'}`
+					: `Now compared with ${base ?? 'the main branch'}${name ? ', as ' + name + ' said' : ''}`,
 				at
 			});
 			return;
@@ -931,6 +953,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		if (event.type === 'workspace.queued') {
 			if (workspace.team)
 				(workspace.queuedTeam ??= []).push({
+					...(event.data.leadPost && { leadPost: event.data.leadPost }),
 					direct: event.data.teamDirect,
 					post: event.data.teamPost,
 					threadInput: event.data.threadInput
@@ -1032,6 +1055,17 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				const queued = workspace.queuedTeam?.shift();
 				direct = queued?.direct;
 				post = queued?.post;
+				if (queued?.leadPost) {
+					post = seq;
+					(workspace.posts ??= []).push({
+						seq,
+						at,
+						author: null,
+						text: event.data.text,
+						...queued.leadPost,
+						...(event.data.images?.length && { images: event.data.images })
+					});
+				}
 				workspace.activeAction = workspace.queuedActions?.shift() ?? undefined;
 				workspace.queuedPills?.shift();
 				workspace.queue.shift();
@@ -1382,6 +1416,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		teamQuestions: (id: string) => teamQuestions.get(id)?.values(),
 		teamDeliveryCount: (root: string) => teamDeliveries.get(root) ?? 0,
 		threads,
+		continuations: (id: string) => continuations.get(id),
 		teamHandoffs: (id: string) => handoffs.get(id),
 		legacyItemStreamsOf: outline.streamsOf,
 		sidebarPositions: outline.sidebarPositions,

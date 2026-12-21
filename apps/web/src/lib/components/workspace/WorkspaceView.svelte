@@ -91,7 +91,8 @@
 		setBase,
 		stopTask,
 		stopJob,
-		updateWorkspace
+		updateWorkspace,
+		listBranches
 	} from '../../../routes/workspaces.remote';
 	import { addedNoteCount } from '#lib/release-notes.ts';
 	import {
@@ -115,21 +116,22 @@
 		reviewPreferences
 	} from './comparison.ts';
 	import ReviewDiff from './ReviewDiff.svelte';
-	import { getDiff, getTurnFile } from '../../../routes/workspaces.remote';
-	import PatchView from '../PatchView.svelte';
+	import { getSource, getDiff, getTurnFile } from '../../../routes/workspaces.remote';
+	import TurnWindow from './TurnWindow.svelte';
+	import { fileLinks } from './file-links.svelte.ts';
 
 	import DiffStat from '@geordi/ui/DiffStat.svelte';
 	import Changeset from './Changeset.svelte';
 	import Scratchpad from './Scratchpad.svelte';
 	import Conversation from './Conversation.svelte';
 	import { foreground } from '#lib/foreground.svelte.ts';
-	import FileView from './FileView.svelte';
-	import ConversationPreview from '@geordi/ui/ConversationPreview.svelte';
+	import SnapshotWindow from './SnapshotWindow.svelte';
+	import { conversationSnapshots } from './conversation-snapshots.ts';
 	import MessageCopy from '@geordi/ui/MessageCopy.svelte';
-	import { previewConversations, type ConversationSnapshot } from '@geordi/ui/pills';
+	import { previewConversations } from '@geordi/ui/pills';
 	import SourceWindow from './SourceWindow.svelte';
 	import DiffWindow from './DiffWindow.svelte';
-	import { initWrapLines, type FileTools } from './window-tools.svelte.ts';
+	import { fileTools } from './window-tools.svelte.ts';
 	import WindowTools from './WindowTools.svelte';
 	import NewWorkspace from './NewWorkspace.svelte';
 	import BranchPicker from './BranchPicker.svelte';
@@ -226,16 +228,7 @@
 	const SCRATCHPAD_ICON = 'icon-[lucide--notebook-pen]';
 	/** A conversation that has not begun: there is one at most. */
 	const DRAFT = 'draft';
-	// Only opaque tab IDs go in the saved layout. A snapshot belongs to this view.
-	const snapshots = new SvelteMap<string, ConversationSnapshot>();
-	function showSnapshot(snapshot: ConversationSnapshot) {
-		for (const [tab, existing] of snapshots) {
-			if (existing.text === snapshot.text) return showTab(tab);
-		}
-		const tab = 'snapshot:' + crypto.randomUUID();
-		snapshots.set(tab, snapshot);
-		showTab(tab);
-	}
+	const { snapshots, showSnapshot } = conversationSnapshots((tab) => showTab(tab));
 	const sourceOf = (tab: string) => (tab.startsWith('source:') ? tab.slice(7) : undefined);
 	const terminalOf = (tab: string) => (tab.startsWith('terminal:') ? tab.slice(9) : undefined);
 	/** An agent working alongside this workspace's own (`agent:<its workspace's ID>`). */
@@ -274,17 +267,7 @@
 	// How the windows are arranged, and the sizes of the frame, are remembered in this browser.
 	// (`id` never changes: the page creates a new view per workspace.)
 	const ribbonPosition = getRibbonPosition();
-	const wrapLines = initWrapLines();
-	/** The tools of the files each window shows, for its tab bar. */
-	const windowTools = new SvelteMap<string, FileTools[]>();
-	const toolsIn = (tab: string) => (tools: FileTools) => {
-		windowTools.set(tab, [...(windowTools.get(tab) ?? []), tools]);
-		return () => {
-			const left = (windowTools.get(tab) ?? []).filter((other) => other !== tools);
-			if (left.length) windowTools.set(tab, left);
-			else windowTools.delete(tab);
-		};
-	};
+	const { wrapLines, windowTools, toolsIn } = fileTools();
 	const arrangement = persisted<Arrangement>(`geordi:arrangement:${id}`, {});
 	const saved = $derived(restoreDiff(arrangement.current));
 	const { view: changesView, folds: changesFolds } = reviewPreferences(id);
@@ -425,35 +408,19 @@
 			startingJobs: workspace.startingJobs,
 			finished: workspace.finished
 		}),
-		{ approveRun, runTasks, stopJob },
+		{ approveRun, runSetup, runTasks, stopJob },
 		{
 			show,
 			reveal: () => showTab(RUN),
 			report: (message) => (mergeProblem = message)
 		}
 	);
-	const { runLive, runDefault, launchTasks, stop, jobState, labelOf, agreedTo } = runner;
+	const { runLive, runDefault, launchTasks, stop, jobState, labelOf, setUp } = runner;
 	const jobTab = (job: string) => `terminal:${JOB_TERMINAL}${job}`;
 	function isRunTerminal(terminal: string) {
 		const job = jobOf(terminal);
 		return !!job && !SCRIPTS.some((script) => script === job);
 	}
-	/** Runs the setup script (again): it ran by itself when the worktree was made, if agreed to. */
-	function setUp() {
-		const setup = config?.setup;
-		if (!setup) return;
-		agreedTo([{ name: 'setup', ...setup }], async () => {
-			if (!frame.current.open) toggleSide();
-			mergeProblem = null;
-			try {
-				await runSetup({ workspaceId: id, command: setup.command });
-				show('setup');
-			} catch (error) {
-				mergeProblem = problemOf(error, 'Could not set up');
-			}
-		});
-	}
-
 	/** Brings a task's terminal to the front: in the dock, unless it was put elsewhere. */
 	function show(job: string) {
 		const front = jobTab(job);
@@ -699,79 +666,22 @@
 		openDisplayedDiff(path);
 	}
 
-	// Its conversations link the files it has changed to their diffs. The list is compared as
-	// text: the changes are new with every update, and each new set renders every reply again.
-	const changedList = $derived(
-		workspace.git?.changes?.files.map((file) => file.path).join('\n') ?? ''
-	);
-	const changedPaths = $derived(new Set(changedList.split('\n').filter(Boolean)));
 	const citations = new SvelteMap<string, { line?: number }>();
-
-	// Paths its conversations name that may be files or directories: asked of the daemon
-	// together, once each, since a reply names many and renders again with every word it gets.
-	type Kind = 'file' | 'folder' | null;
-	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, never shown
-	const kinds = new Map<string, Promise<Kind>>();
-	let kindBatch: Map<string, (kind: Kind) => void> | undefined;
-	function kindOf(path: string) {
-		const known = kinds.get(path);
-		if (known) return known;
-		const answer = new Promise<Kind>((done) => {
-			if (!kindBatch) {
-				// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, never shown
-				const batch = (kindBatch = new Map());
-				queueMicrotask(() => {
-					kindBatch = undefined;
-					const paths = [...batch.keys()];
-					for (let i = 0; i < paths.length; i += 100) {
-						const some = paths.slice(i, i + 100);
-						findPaths({ workspaceId: id, paths: some }).then(
-							({ files, folders }) =>
-								some.forEach((path) =>
-									batch.get(path)!(
-										files.includes(path) ? 'file' : folders.includes(path) ? 'folder' : null
-									)
-								),
-							() => some.forEach((path) => (kinds.delete(path), batch.get(path)!(null)))
-						);
-					}
-				});
+	setChangedFiles(
+		fileLinks(
+			id,
+			() => ({
+				root: workspace.worktree?.path,
+				paths: workspace.git?.changes?.files.map((file) => file.path)
+			}),
+			{ findPaths, openFolder, revealFile },
+			openDiff,
+			(path, line) => {
+				citations.set(path, { line });
+				showTab(`source:${path}`);
 			}
-			kindBatch.set(path, done);
-		});
-		kinds.set(path, answer);
-		return answer;
-	}
-
-	setChangedFiles({
-		get paths() {
-			return changedPaths;
-		},
-		get root() {
-			return workspace.worktree?.path;
-		},
-		openSource(path, line) {
-			citations.set(path, { line });
-			showTab(`source:${path}`);
-		},
-		open: openDiff,
-		kindOf,
-		openFolder: (path) =>
-			void openFolder({ workspaceId: id, path }).catch((error) =>
-				console.warn(`Could not open ${path}:`, error)
-			),
-		download(path) {
-			const link = document.createElement('a');
-			link.href =
-				resolve('/workspaces/[id]/download', { id }) + '?' + new URLSearchParams({ path });
-			link.download = path.split('/').pop()!;
-			link.click();
-		},
-		reveal: (path) =>
-			void revealFile({ workspaceId: id, path }).catch((error) =>
-				console.warn(`Could not show ${path}:`, error)
-			)
-	});
+		)
+	);
 
 	const askingAgent = $derived([workspace, ...workspace.aides].find((agent) => agent.asking));
 	let questionTarget = $state<{ owner: string; id: string; done(): void }>();
@@ -1271,13 +1181,7 @@
 	{@const source = sourceOf(tab)}
 	{@const snapshot = snapshots.get(tab)}
 	{#if snapshot}
-		<FileView path="conversation.md" current={snapshot.text} ontools={toolsIn(tab)}>
-			{#snippet rendered()}
-				<div class="mx-auto flex max-w-3xl flex-col gap-6 wrap-anywhere">
-					<ConversationPreview text={snapshot.text} count={snapshot.count} />
-				</div>
-			{/snippet}
-		</FileView>
+		<SnapshotWindow {snapshot} ontools={toolsIn(tab)} />
 	{:else if tab === COMBINED}
 		<ReviewDiff
 			loadContext={getPullContext}
@@ -1288,30 +1192,12 @@
 		/>
 	{:else if tab === TURN && selectedTurn}
 		{@const turn = selectedTurn}
-		<div class="scroller px-3 pb-4">
-			{#key turn}
-				<header
-					class="flex items-center gap-3 px-2 py-3"
-					title="Worktree changes during this turn, including concurrent edits"
-				>
-					<h2 class="text-base heading">
-						{turn.diff.files.length}
-						{turn.diff.files.length === 1 ? 'file' : 'files'} changed
-					</h2>
-					<DiffStat added={turn.diff.added} removed={turn.diff.removed} />
-				</header>
-				<PatchView
-					diff={turn.diff}
-					collapsible
-					wrap={wrapLines.current}
-					ontools={toolsIn(tab)}
-					load={offline
-						? undefined
-						: async (path) =>
-								getTurnFile({ workspaceId: turn.workspaceId, turn: turn.number, path })}
-				/>
-			{/key}
-		</div>
+		<TurnWindow
+			{turn}
+			wrap={wrapLines.current}
+			ontools={toolsIn(tab)}
+			getTurnFile={offline ? undefined : getTurnFile}
+		/>
 	{:else if tab === RUN}
 		<TaskList {runner} {configPending} />
 	{:else if tab === CHANGES}
@@ -1336,6 +1222,7 @@
 		<!-- a pull request's target is chosen where the pull request is: then it is just a name -->
 		{#snippet compareWith(name: string)}
 			<BranchPicker
+				{listBranches}
 				repoId={workspace.repoId}
 				main={workspace.base ? undefined : name}
 				label="Compared with"
@@ -1412,6 +1299,7 @@
 		{/key}
 	{:else if source}
 		<SourceWindow
+			{getSource}
 			workspaceId={id}
 			path={source}
 			citation={citations.get(source)}
@@ -1458,7 +1346,6 @@
 			onmessagesupervisor={messageSupervisor}
 			questionTarget={questionTarget?.owner === aide.id ? questionTarget : undefined}
 			onopenturn={(changes) => openTurn(changes, aide.id)}
-			waiting={waiting(aide)}
 			onopensubagent={(child) => showTab(reviewerTab(aide.id, child))}
 			senders={{ ...workspace.senders, [workspace.id]: workspace.title }}
 		/>
@@ -1472,7 +1359,6 @@
 			questionTarget={questionTarget?.owner === id ? questionTarget : undefined}
 			onopenturn={openTurn}
 			onopendiff={openCommentedDiff}
-			waiting={waiting(workspace)}
 			onopensubagent={(child) => showTab(reviewerTab(id, child))}
 			senders={workspace.senders}
 		/>

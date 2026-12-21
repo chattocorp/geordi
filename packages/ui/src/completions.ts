@@ -10,6 +10,7 @@ export type Completion = {
 	hint?: string;
 	file?: { name: ReturnType<typeof fuzzySegments>; directory: ReturnType<typeof fuzzySegments> };
 	recipientId?: string;
+	invite?: () => { text: string; recipientId: string };
 };
 
 /**

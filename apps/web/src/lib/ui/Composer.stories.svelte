@@ -17,7 +17,7 @@
 	const slowFiles = fn(async (query: string) => [{ path: query + '.ts', indices: [0] }]);
 
 	let prompt = $state('');
-	let mode = $state('workspace');
+	let mode = $state('review');
 
 	const form = { onsubmit: (event: SubmitEvent) => event.preventDefault() };
 
@@ -95,7 +95,7 @@
 	play={async ({ canvas, userEvent }) => {
 		const text = canvas.getByRole('textbox');
 		await userEvent.type(text, 'Check ');
-		await userEvent.click(canvas.getByRole('radio', { name: 'Team Chat' }));
+		await userEvent.click(canvas.getByRole('radio', { name: 'Edit' }));
 		await expect(text).toHaveFocus();
 		await userEvent.keyboard('this');
 		await expect(text).toHaveTextContent('Check this');
@@ -106,12 +106,12 @@
 			{#snippet header()}
 				<div class="px-3">
 					<Segmented
-						label="Workspace type"
+						label="Task"
 						size="sm"
 						bind:value={mode}
 						options={[
-							{ value: 'workspace', label: 'Workspace' },
-							{ value: 'team', label: 'Team Chat' }
+							{ value: 'review', label: 'Review' },
+							{ value: 'edit', label: 'Edit' }
 						]}
 					/>
 				</div>

@@ -1,7 +1,7 @@
 # FDR-006: Repository configuration: tasks, ports, setup and teardown
 
 **Status:** Active
-**Last reviewed:** 2026-12-17
+**Last reviewed:** 2026-12-20
 
 ## Overview
 
@@ -55,11 +55,11 @@ A repository can tell Geordi how it wants to be treated, in a `.geordi.yml` at i
 
 ### Setting up and tearing down
 
-- The setup script runs once, by itself, when the daemon makes a workspace's worktree fresh from where work in the repository starts, in the workspace's directory, with its ports. It runs in a terminal tab named `setup`, which shows up in the dock by itself. Continuing a workspace, or an agent working in another's worktree, makes no new directory and runs nothing. A worktree that starts from another branch (one an agent or a person named as its base, as like as not an agent's) or is brought back from the workspace's branch gets no setup by itself: its tab says so, and its agent is told to do what it needs itself.
+- The setup script runs once, by itself, when the daemon makes a workspace's worktree fresh from where work in the repository starts, in the workspace's directory, with its ports. It runs in a terminal tab named `setup`, which opens in the dock of a regular workspace. In Team Chat the Work card offers **Output**. Continuing a workspace, or an agent working in another's worktree, makes no new directory and runs nothing. A worktree that starts from another branch (one an agent or a person named as its base, as like as not an agent's) or is brought back from the workspace's branch gets no setup by itself: its tab says so, and its agent is told to do what it needs itself.
 - The setup tab closes automatically when the script succeeds, including after a manual retry. If setup fails, the tab stays open so the person can read its output.
 - The agent's first turn waits for it. Stopping the agent meanwhile ends that turn; the setup goes on, and the next turn waits for it in turn.
 - However the setup ends, the agent then starts. If it failed, the agent is told so with its first message, with the end of what the script printed; if it was stopped (its tab closed), or nobody has agreed to it yet, the agent is told that too. A failed setup is the agent's to fix, or the person's: it does not stop the work.
-- A setup nobody has agreed to does not run: its tab says so, and where to run it. Until it is agreed to, the workspace says so in a quiet line under its title, with **Review**, which shows the script and asks, and runs it once agreed; after that it runs by itself and nothing more is said. The Tasks tab does not list the setup and teardown scripts. A setup that did not run can be run from its own terminal: a key press in a terminal that has ended starts it again.
+- A setup nobody has agreed to does not run: its tab says so, and where to run it. Select **Review** on the Work card in Team Chat (FDR-029) or under the title of a regular workspace to approve the script and run it in that checkout. Other skipped checkouts in Team Chat offer **Set up** once the command is approved. The Tasks tab does not list the setup and teardown scripts. A setup that did not run can be run from its own terminal: a key press in a terminal that has ended starts it again.
 - The teardown script runs when a person archives a workspace (with it, the workspaces its agent started), once it is clear that its worktree goes (it has no uncommitted work, or the person agreed to lose it), and before the worktree is removed: in the workspace's directory, with its ports, in a terminal tab named `teardown`. It has two minutes. Then, however it ended, the worktree is removed. An agent archiving an agent it started removes the worktree without a teardown.
 - A teardown runs only if a person has agreed to it. It has no moment of its own to be asked at, so it is asked about together with the first command a person agrees to run in the workspace: a task's, or the setup.
 

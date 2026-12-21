@@ -43,6 +43,40 @@ describe('repositoryPresets', () => {
 		stop();
 	});
 
+	it('clears stale roles and ignores late replies while changing the base branch', async () => {
+		const one = Promise.withResolvers<{ presets: Preset[] }>();
+		const two = Promise.withResolvers<{ presets: Preset[] }>();
+		let base = $state('main');
+		let presets!: ReturnType<typeof repositoryPresets>;
+		const stop = $effect.root(() => {
+			presets = repositoryPresets(
+				() => ({ repoId: 'site', base }),
+				({ base }) =>
+					base === 'main'
+						? Promise.resolve({ presets: [reviewer] })
+						: base === 'one'
+							? one.promise
+							: two.promise
+			);
+		});
+		flushSync();
+		await tick();
+		expect(presets.current).toEqual([reviewer]);
+		base = 'one';
+		flushSync();
+		expect(presets.pending).toBe(true);
+		expect(presets.current).toEqual([]);
+		base = 'two';
+		flushSync();
+		two.resolve({ presets: [] });
+		await tick();
+		one.resolve({ presets: [reviewer] });
+		await tick();
+		expect(presets.pending).toBe(false);
+		expect(presets.current).toEqual([]);
+		stop();
+	});
+
 	it('asks nothing while there is nothing to ask', () => {
 		const load = command(() => []);
 		const stop = $effect.root(() => {

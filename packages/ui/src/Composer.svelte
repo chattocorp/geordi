@@ -51,6 +51,7 @@
 		completions?: Completion[];
 		/** Only explicit choices create recipient pills. */
 		recipients?: (Completion & { recipientId: string })[];
+		invitations?: Completion[];
 		recipientIcon?: Snippet<[name: string]>;
 		pills?: Pill[];
 		paths?: CheckPaths;
@@ -78,6 +79,7 @@
 		onkeydown = submitOnEnter,
 		completions = [],
 		recipients = [],
+		invitations = [],
 		recipientIcon,
 		pills = $bindable([]),
 		paths,
@@ -213,7 +215,7 @@
 	let previous = Promise.resolve();
 	const people = $derived(
 		mention && !mention.query.includes('/') && !mention.query.startsWith('.')
-			? matching(recipients, mention.query)
+			? [...matching(recipients, mention.query), ...matching(invitations, mention.query)]
 			: []
 	);
 	const fileQuery = $derived(mention?.query || undefined);
@@ -296,6 +298,7 @@
 				);
 			return;
 		}
+		if (completion.invite) completion = completion.invite();
 		if (completion.recipientId) {
 			editor?.complete(mention.start, mention.end, completion.text, {
 				kind: 'recipient',
@@ -345,7 +348,8 @@
 			// Enter confirms a recipient even if the name is already fully typed.
 			const choosing =
 				(event.key === 'Tab' ||
-					(event.key === 'Enter' && (chosen.recipientId || chosen.text !== typed))) &&
+					(event.key === 'Enter' &&
+						(chosen.invite || chosen.recipientId || chosen.text !== typed))) &&
 				!event.shiftKey;
 			if (choosing) {
 				event.preventDefault();
@@ -441,6 +445,10 @@
 								class="mr-1 icon-[lucide--corner-down-left] size-3.5 shrink-0 text-muted"
 							></span>
 						{/if}
+					{:else if completion.invite}
+						<span class="mx-1 icon-[lucide--user-plus] size-4 shrink-0"></span>
+						<span class="truncate">{completion.text}</span>
+						<span class="truncate text-xs text-muted">{completion.description ?? ''}</span>
 					{:else if completion.recipientId}
 						{@render recipientIcon?.(completion.text.slice(1))}
 						<span class="max-w-1/2 min-w-0 shrink-0 truncate font-medium text-ink">

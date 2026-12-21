@@ -36,7 +36,10 @@
 	bind:this={dialog}
 	aria-label={label}
 	tabindex="-1"
-	onclose={() => (open = false)}
+	onclose={() => {
+		// A queued close event can arrive after the next shortcut has reopened the dialog.
+		if (!dialog.open) open = false;
+	}}
 	onclick={(event) => event.target === dialog && (open = false)}
 	class={[
 		'm-auto max-h-5/6 w-full overflow-hidden card-float p-0 text-ink outline-none backdrop:bg-bg/70',

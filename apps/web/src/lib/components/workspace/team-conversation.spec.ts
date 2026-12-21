@@ -1,0 +1,94 @@
+import { expect, it } from 'vitest';
+import { copyTeam, copyThread } from './team-conversation.ts';
+import { teamRoster, type Chat } from './team-work.ts';
+import { threadExchanges } from '#lib/transcript.ts';
+
+const at = '2026-12-21T11:00:00Z';
+const chat: Chat = {
+	members: ['Ada', 'Grace'].map((name) => ({
+		id: name,
+		name,
+		worktreeId: name,
+		title: 'Rooms',
+		status: 'running',
+		agent: 'codex',
+		archived: false,
+		lastTurn: null,
+		asking: false,
+		branch: 'rooms'
+	})),
+	work: [],
+	pulls: [],
+	pullDetails: {},
+	posts: [
+		{ seq: 1, author: null, text: 'Review', mentions: [], at },
+		{
+			seq: 3,
+			author: 'Ada',
+			text: 'Internal brief',
+			summary: 'Check permissions',
+			mentions: ['Grace'],
+			at
+		},
+		{ seq: 4, author: 'Grace', text: 'Checked', mentions: [], images: ['secret'], at },
+		{ seq: 5, author: 'Ada', text: 'Done', mentions: [], at }
+	]
+};
+const roster = teamRoster(chat);
+it('exports the public timeline once, including summaries and completed replies', () => {
+	expect(
+		copyTeam(
+			'Rooms',
+			'Ada',
+			[
+				{ kind: 'user', text: 'Review', teamPost: 1, teamSeq: 2, at },
+				{ kind: 'text', text: 'Done', teamSeq: 6, at },
+				{ kind: 'turn', agent: 'codex', teamSeq: 7, at },
+				{ kind: 'text', text: 'Still working', teamSeq: 8, at }
+			],
+			chat,
+			roster
+		)
+	).toBe(
+		[
+			'# Rooms',
+			'*Geordi conversation · 4 messages*',
+			'## You',
+			'Review',
+			'## Ada → Grace',
+			'Check permissions',
+			'## Grace',
+			'Checked',
+			'*[Image attached]*',
+			'## Ada',
+			'Done'
+		].join('\n\n')
+	);
+});
+it('keeps a thread report once, without promoting earlier progress to a final reply', () => {
+	const exchanges = threadExchanges(
+		[
+			{ kind: 'user', teamInput: 10, text: 'Envelope', at },
+			{ kind: 'text', text: 'Working', at },
+			{ kind: 'text', text: 'Checked', at },
+			{ kind: 'turn', at },
+			{ kind: 'user', teamInput: 15, threadInput: 10, text: 'Also guests?', at },
+			{ kind: 'text', text: 'Checking', at }
+		],
+		10,
+		'Checked'
+	);
+	expect(copyThread('Grace', roster, chat.posts[1], exchanges, [chat.posts[2]])).toBe(
+		[
+			'# Thread · Grace',
+			'*Geordi conversation · 3 messages*',
+			'## Ada',
+			'Internal brief',
+			'## Grace',
+			'Checked',
+			'*[Image attached]*',
+			'## You',
+			'Also guests?'
+		].join('\n\n')
+	);
+});

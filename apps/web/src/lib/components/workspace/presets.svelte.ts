@@ -16,24 +16,28 @@ export function repositoryPresets(
 	asked: () => Asked | null,
 	load: (asked: Asked) => Promise<{ presets: Preset[] }>
 ) {
-	let presets = $state<Preset[]>([]);
+	const target = $derived(asked());
+	let loaded = $state.raw<{ target: Asked; presets: Preset[] }>();
 	$effect(() => {
-		const question = asked();
+		const question = target;
 		if (!question) return;
 		let current = true;
 		untrack(() => load(question)).then(
 			(answer) => {
-				if (current) presets = answer.presets;
+				if (current) loaded = { target: question, presets: answer.presets };
 			},
 			() => {
-				if (current) presets = [];
+				if (current) loaded = { target: question, presets: [] };
 			}
 		);
 		return () => (current = false);
 	});
 	return {
 		get current() {
-			return presets;
+			return loaded?.target === target ? loaded.presets : [];
+		},
+		get pending() {
+			return !!target && loaded?.target !== target;
 		}
 	};
 }

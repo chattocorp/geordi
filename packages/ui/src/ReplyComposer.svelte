@@ -9,6 +9,10 @@
 		value = $bindable(''),
 		pills = $bindable([]),
 		running = false,
+		live,
+		placeholder,
+		recipient,
+		stopLabel = 'Stop the agent',
 		canSteer = true,
 		waiting = false,
 		empty = false,
@@ -18,10 +22,10 @@
 		sendButton = { type: 'submit', name: 'mode', value: 'steer' },
 		queueButton = { type: 'submit', name: 'mode', value: 'queue' },
 		...props
-	}: Omit<
-		ComponentProps<typeof Composer>,
-		'footer' | 'placeholder' | 'rows' | 'live' | 'onkeydown'
-	> & {
+	}: Omit<ComponentProps<typeof Composer>, 'footer' | 'placeholder' | 'rows' | 'onkeydown'> & {
+		placeholder?: string;
+		recipient?: Snippet;
+		stopLabel?: string;
 		running?: boolean;
 		canSteer?: boolean;
 		waiting?: boolean;
@@ -52,17 +56,19 @@
 	bind:value
 	bind:pills
 	rows={2}
-	live={running && !waiting}
+	live={live ?? (running && !waiting)}
 	onkeydown={keys}
-	placeholder={running
-		? canSteer
-			? 'Steer the agent, or queue a message'
-			: 'Queue a message'
-		: empty
-			? 'What should the agent do?'
-			: 'Reply to the agent'}
+	placeholder={placeholder ??
+		(running
+			? canSteer
+				? 'Steer the agent, or queue a message'
+				: 'Queue a message'
+			: empty
+				? 'What should the agent do?'
+				: 'Reply to the agent')}
 >
 	{#snippet footer()}
+		{@render recipient?.()}
 		<!-- In narrow working composers, reserve the row for Stop, Queue, and Steer. -->
 		<div
 			class={[
@@ -78,7 +84,10 @@
 		<div class="ml-auto flex h-7 items-center gap-2">
 			<!-- how to send: said while writing, and where there is room for it -->
 			<p
-				class="invisible hidden pr-1 text-xs whitespace-nowrap text-muted group-focus-within/composer:visible @4xl:block"
+				class={[
+					'invisible hidden pr-1 text-xs whitespace-nowrap text-muted group-focus-within/composer:visible',
+					recipient ? '@6xl:block' : '@4xl:block'
+				]}
 			>
 				{running
 					? !canSteer
@@ -90,7 +99,7 @@
 				<ComposerButton
 					class={secondaryAction}
 					icon="icon-[lucide--square]"
-					label="Stop the agent"
+					label={stopLabel}
 					onclick={onstop}
 				/>
 				<ComposerButton

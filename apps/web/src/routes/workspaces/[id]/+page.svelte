@@ -1,27 +1,45 @@
 <script lang="ts">
+	import { managementCommands } from '#lib/components/workspace/commands.ts';
+	import { snoozeAndNavigate } from '#lib/components/workspace/afar.svelte.ts';
+	import { getShowSnoozed } from '#lib/components/settings.svelte.ts';
+	import { RETRY } from '@geordi/ui/actions';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { untrack } from 'svelte';
 	import { getPullContext, getPullFiles, getRepositoryThread } from '../../repos.remote';
+	import SessionControls from '#lib/components/workspace/SessionControls.svelte';
 	import TeamAgent from '#lib/components/workspace/TeamAgent.svelte';
 	import TeamChat from '#lib/components/workspace/TeamChat.svelte';
 	import { watchPullActions } from '#lib/components/workspace/review.svelte.ts';
 	import {
 		answerQuestion,
+		lockWorkspace,
 		approveRun,
+		editReleaseNote,
+		listBranches,
+		setBase,
+		runSetup,
 		runTasks,
 		stopJob,
 		startTerminal,
 		closeTerminal,
 		getDiff,
 		findFiles,
+		getSource,
+		getTurnFile,
+		findPaths,
+		openFolder,
+		revealFile,
 		composerPaths,
+		say,
 		replyInThread,
 		stopAgent,
 		stopTask,
 		removeQueued,
+		removeTeamMember,
 		postToTeam,
+		continuePull,
 		archiveWork,
 		archiveWorkspace,
 		editScratchpad
@@ -55,6 +73,8 @@
 	const live = follow<WorkspaceLive>('workspace', () => id.current);
 	// the one asked for, not for a moment the one that was on screen before
 	const workspace = $derived(live.current?.id === id.current ? live.current : undefined);
+	const showSnoozed = getShowSnoozed();
+	const listed = $derived(navigation.current?.workspaces.find((w) => w.id === id.current));
 	let team = $state<TeamChat>();
 	let agent = $state<TeamAgent>();
 	$effect(() => {
@@ -77,81 +97,118 @@
 {#key id.current}
 	{#if workspace}
 		{#if workspace.chat && !workspace.archivedAt && !['activity', 'agent', 'tab'].some( (key) => page.url.searchParams.has(key) )}
-			<TeamChat
-				bind:this={team}
-				revealConversation={() => agent?.revealConversation()}
-				scratchpad={workspace.git?.scratchpad
-					? {
-							text: workspace.git.scratchpad.text,
-							save: (text) => editScratchpad({ workspaceId: workspace.id, text })
-						}
-					: undefined}
-				execution={{
-					approveRun,
-					runTasks,
-					stopJob,
-					startTerminal,
-					closeTerminal,
-					watch: (key) =>
-						key === workspace.id
+			{@const chat = workspace.chat}
+			<SessionControls {workspace}>
+				{#snippet children(controls)}
+					<TeamChat
+						management={managementCommands({
+							locked: workspace.locked,
+							snoozed: listed ? listed.snoozedUntil != null : null,
+							lock: (locked) => void lockWorkspace({ workspaceId: workspace.id, locked }),
+							snooze: (until) => {
+								if (listed) void snoozeAndNavigate(listed, until, !showSnoozed.current);
+							}
+						})}
+						navigation={{ getSource, getTurnFile, findPaths, openFolder, revealFile }}
+						{controls}
+						bind:this={team}
+						agentMarkdown={() => agent?.markdown() ?? null}
+						revealConversation={() => agent?.revealConversation()}
+						scratchpad={workspace.git?.scratchpad
 							? {
-									get current() {
-										return {
-											available:
-												!!workspace.worktree && !workspace.git?.missing && !workspace.archivedAt,
-											branch: workspace.git?.changes?.branch ?? workspace.worktree?.branch,
-											config: workspace.git?.config ?? null,
-											release: workspace.git?.release ?? null,
-											terminalsReady: workspace.terminalsReady,
-											terminals: workspace.terminals,
-											startingJobs: workspace.startingJobs,
-											finished: workspace.finished
-										};
-									}
+									text: workspace.git.scratchpad.text,
+									save: (text) => editScratchpad({ workspaceId: workspace.id, text })
 								}
-							: follow<WorktreeRun>('worktreeRun', () => key)
-				}}
-				onanswer={(workspaceId, question, answers) =>
-					answerQuestion({ workspaceId, question, answers })}
-				loadPull={getPullFiles}
-				loadContext={getPullContext}
-				loadThread={getRepositoryThread}
-				sections={workspace.git?.config?.sections}
-				loadDiff={getDiff}
-				{watchPullActions}
-				archivePull={(pull) =>
-					archiveWork({
-						workspaceId: workspace.id,
-						pullNumber: pull.number,
-						repoId: pull.repoId
-					})}
-				archiveTree={(workspaceId) =>
-					archiveWorkspace({ workspaceId, discard: false, stopAgents: false })}
-				watchChanges={(key) => follow<WorktreeChanges>('worktreeChanges', key)}
-				id={workspace.id}
-				title={workspace.title}
-				prompt={workspace.named ? undefined : workspace.chat.posts[0]?.text}
-				repoId={workspace.repoId}
-				repos={navigation.current?.repos}
-				{workspace}
-				onstoptask={(stopId) => stopTask({ workspaceId: workspace.id, stopId })}
-				chat={workspace.chat}
-				leadSuggestion={workspace.suggestion}
-				files={(query) => findFiles({ repoId: workspace.repoId, query })}
-				paths={(paths) => composerPaths({ repoId: workspace.repoId, paths })}
-				threadActions={{
-					send: replyInThread,
-					stop: stopAgent,
-					remove: removeQueued,
-					files: findFiles,
-					paths: composerPaths
-				}}
-				send={(text, mentions, extra) => postToTeam({ id: workspace.id, text, mentions, ...extra })}
-			>
-				{#snippet agentPane(member, inspect, target, onrun)}
-					<TeamAgent bind:this={agent} {onrun} {member} {inspect} {target} />
+							: undefined}
+						execution={{
+							watchSessions: (key) => follow<WorkspaceLive>('workspace', key),
+							listBranches,
+							setBase,
+							approveRun,
+							editReleaseNote,
+							runSetup,
+							runTasks,
+							stopJob,
+							startTerminal,
+							closeTerminal,
+							watch: (key) =>
+								key === workspace.id
+									? {
+											get current() {
+												return {
+													available:
+														!!workspace.worktree &&
+														!workspace.git?.missing &&
+														!workspace.archivedAt,
+													repoId: workspace.repoId,
+													base: workspace.base,
+													target: workspace.git?.changes?.comparisonTarget,
+													pullTarget: workspace.git?.upstream?.pull?.base,
+													root: workspace.worktree?.path,
+													version: workspace.git?.version,
+													paths: workspace.git?.changes?.files.map((file) => file.path),
+													branch: workspace.git?.changes?.branch ?? workspace.worktree?.branch,
+													config: workspace.git?.config ?? null,
+													release: workspace.git?.release ?? null,
+													terminalsReady: workspace.terminalsReady,
+													skippedSetup: workspace.skippedSetup,
+													terminals: workspace.terminals,
+													startingJobs: workspace.startingJobs,
+													finished: workspace.finished
+												};
+											}
+										}
+									: follow<WorktreeRun>('worktreeRun', () => key)
+						}}
+						onanswer={(workspaceId, question, answers) =>
+							answerQuestion({ workspaceId, question, answers })}
+						loadPull={getPullFiles}
+						loadContext={getPullContext}
+						loadThread={getRepositoryThread}
+						sections={workspace.git?.config?.sections}
+						loadDiff={getDiff}
+						{watchPullActions}
+						continuePull={(target) => continuePull({ workspaceId: workspace.id, ...target })}
+						archivePull={(pull) =>
+							archiveWork({
+								workspaceId: workspace.id,
+								pullNumber: pull.number,
+								repoId: pull.repoId
+							})}
+						archiveTree={(workspaceId) =>
+							archiveWorkspace({ workspaceId, discard: false, stopAgents: false })}
+						watchChanges={(key) => follow<WorktreeChanges>('worktreeChanges', key)}
+						id={workspace.id}
+						title={workspace.title}
+						prompt={workspace.named ? undefined : chat.posts[0]?.text}
+						repoId={workspace.repoId}
+						repos={navigation.current?.repos}
+						{workspace}
+						retrySession={(workspaceId) =>
+							say({ workspaceId, text: RETRY.prompt, action: RETRY.id })}
+						onstoptask={(stopId) => stopTask({ workspaceId: workspace.id, stopId })}
+						{chat}
+						harnesses={navigation.current?.harnesses ?? []}
+						removeMember={(member) => removeTeamMember({ id: workspace.id, member })}
+						leadSuggestion={workspace.suggestion}
+						files={(query) => findFiles({ workspaceId: workspace.id, query })}
+						paths={(paths) => composerPaths({ workspaceId: workspace.id, paths })}
+						threadActions={{
+							send: replyInThread,
+							stop: stopAgent,
+							remove: removeQueued,
+							files: findFiles,
+							paths: composerPaths
+						}}
+						send={(text, mentions, extra) =>
+							postToTeam({ id: workspace.id, text, mentions, ...extra })}
+					>
+						{#snippet agentPane(member, inspect, target, onrun)}
+							<TeamAgent bind:this={agent} {onrun} {member} {inspect} {target} />
+						{/snippet}
+					</TeamChat>
 				{/snippet}
-			</TeamChat>
+			</SessionControls>
 		{:else}<WorkspaceView {workspace} {frame} />{/if}
 	{:else if live.error}
 		<Page title={live.error.status === 404 ? 'No such workspace' : 'Something went wrong'}>

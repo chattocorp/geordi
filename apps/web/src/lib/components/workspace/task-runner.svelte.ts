@@ -14,6 +14,7 @@ import type { WorkspaceLive } from '#lib/server/views.ts';
 import { problemOf } from '#lib/problem.ts';
 
 export type TaskCommands = {
+	runSetup: (args: { workspaceId: string; command: string }) => Promise<unknown>;
 	approveRun: (args: { workspaceId: string; commands: string[] }) => Promise<unknown>;
 	runTasks: (args: {
 		workspaceId: string;
@@ -24,9 +25,10 @@ export type TaskCommands = {
 	stopJob: (args: { workspaceId: string; job: string }) => Promise<unknown>;
 };
 
-type TaskConfig = Pick<RepoConfig, 'tasks' | 'teardown' | 'file' | 'problem'>;
+type TaskConfig = Pick<RepoConfig, 'setup' | 'tasks' | 'teardown' | 'file' | 'problem'>;
 type State = Pick<WorkspaceLive, 'terminals' | 'startingJobs' | 'finished'> & {
 	config: TaskConfig | null;
+	skippedSetup?: boolean;
 };
 
 export const jobOf = (terminal?: string) =>
@@ -36,7 +38,7 @@ export const jobOf = (terminal?: string) =>
 export function taskRunner(
 	id: string,
 	read: () => State,
-	{ approveRun, runTasks, stopJob }: TaskCommands,
+	{ approveRun, runSetup, runTasks, stopJob }: TaskCommands,
 	{
 		show,
 		reveal,
@@ -64,6 +66,29 @@ export function taskRunner(
 		if (workspace.terminals.includes(terminal) && ended !== undefined) return { ended };
 		if (workspace.startingJobs.includes(job) || openingLinks.has(job)) return 'starting';
 		return isUp(job) ? 'running' : 'stopped';
+	}
+	const setupState = $derived.by(() => {
+		const setup = config?.setup;
+		if (!setup) return;
+		const state = jobState('setup');
+		if (!workspace.skippedSetup && state === 'running') return 'running';
+		if (!setup.approved) return 'review';
+		if (workspace.skippedSetup) return 'skipped';
+		if (typeof state === 'object' && state.ended !== 0) return 'failed';
+	});
+	function setUp() {
+		const setup = config?.setup;
+		if (!setup) return;
+		agreedTo([{ name: 'setup', ...setup }], async () => {
+			report(null);
+			showWhenThere.add('setup');
+			try {
+				await runSetup({ workspaceId: id, command: setup.command });
+			} catch (error) {
+				showWhenThere.delete('setup');
+				report(problemOf(error, 'Could not set up'));
+			}
+		});
 	}
 	const labelOf = (task: string) => tasks.find((other) => other.name === task)?.label ?? task;
 
@@ -232,7 +257,10 @@ export function taskRunner(
 			blocked = null;
 		},
 		agree,
-		agreedTo,
+		setUp,
+		get setupState() {
+			return setupState;
+		},
 		runLive,
 		runDefault,
 		launchTasks,

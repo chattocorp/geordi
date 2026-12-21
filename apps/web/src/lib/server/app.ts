@@ -222,14 +222,22 @@ export async function prepareWorktree(id: string) {
  * to a new branch off where work in the repository starts; the conversation goes on, and
  * its agent hears of it with its next message.
  */
-export async function continueWorkspace(id: string, actor: string | null = null) {
+export async function continueWorkspace(
+	id: string,
+	actor: string | null = null,
+	expected?: { branch: string; pullNumber: string }
+) {
 	const workspace = workspaces().summary(id);
 	if (workspace.archivedAt) error(409, 'This workspace is archived');
 	if (!workspace.worktree) error(409, 'This workspace has no worktree yet');
 	if (actor !== null && (actor !== id || workspace.worktreeId !== id))
 		error(409, 'Only the agent that owns this worktree can continue it');
 	const sharing = workspaces().sharing(id);
-	const busy = sharing.find((other) => other.id !== actor && other.status === 'running');
+	const busy = sharing.find(
+		(other) =>
+			other.id !== actor &&
+			(other.status === 'running' || (expected && hub().background(other.id).length > 0))
+	);
 	if (busy) error(409, `Stop the agent in “${busy.title}” first`);
 
 	// nobody in it is given anything to do until it is on its new branch, and told so
@@ -241,10 +249,13 @@ export async function continueWorkspace(id: string, actor: string | null = null)
 		let result;
 		try {
 			result = await hub().request(
-				{ kind: 'continueWorktree', ...workspaces().ref(id), byAgent: actor !== null },
+				expected
+					? { kind: 'continuePull', ...workspaces().ref(id), ...expected }
+					: { kind: 'continueWorktree', ...workspaces().ref(id), byAgent: actor !== null },
 				90_000
 			);
 		} catch (cause) {
+			if (expected) void standings().look(workspace.worktreeId, { fresh: true });
 			error(422, cause instanceof Error ? cause.message : String(cause));
 		}
 		workspaces().continued(id, result.branch, actor);
@@ -360,12 +371,12 @@ export const hub: () => ReturnType<typeof createHub> = lazy(() =>
 	createHub(GEORDI_DAEMON_PORT, loadSecret(join(GEORDI_DATA_DIR, 'daemon-token')), {
 		agentExecutables: () => workspaces().preferences.get().executables,
 		admit: daemonAdmission(store(), () => workspaces().hasRunningTurn()),
-		onHello: (_daemonId, running, runningTerminals, ended) => {
+		onHello: (_daemonId, running, runningTerminals, ended, skippedSetups) => {
 			workspaces().reconcile(running);
 			void releasePurgedTurnRefs();
 			for (const id of workspaces().unplaced())
 				prepareWorktree(id).catch((cause) => console.warn(`[worktree] ${cause?.message ?? cause}`));
-			terminals().reconcile(runningTerminals, ended);
+			terminals().reconcile(runningTerminals, ended, skippedSetups);
 			watchers().resync();
 			// a daemon is there to ask: how the workspaces stand is wanted right away
 			void standings().tick(true);
@@ -394,7 +405,7 @@ export const hub: () => ReturnType<typeof createHub> = lazy(() =>
 			else if (message.type === 'terminal.ended')
 				terminals().ended(message.terminalId, message.status);
 			else if (message.type === 'terminal.opened')
-				terminals().opened(message.terminalId, message.run);
+				terminals().opened(message.terminalId, message.run, message.skippedSetup);
 			else if (message.type === 'worktree.changed') standings().changed(message.worktreeId);
 		}
 	})

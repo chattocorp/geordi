@@ -138,12 +138,12 @@ describe('renderMarkdown', () => {
 		expect(html).not.toContain('data-file');
 	});
 
-	it('opens relative worktree links in diff panes', () => {
+	it('opens relative worktree links in diff panes unless they cite a line', () => {
 		const html = renderMarkdown('[`test`](./src/../tests/a%20b.ts:42) [read](README#usage)', {
 			root: '/work/tree',
 			file: () => 'another.ts'
 		});
-		expect(html).toContain('data-file="tests/a b.ts"><code>test</code></button>');
+		expect(html).toContain('data-source="tests/a b.ts" data-line="42"><code>test</code></button>');
 		expect(html).toContain('data-file="README">read</button>');
 		expect(renderMarkdown('[read](README)')).toContain('<a href="README"');
 	});
@@ -194,6 +194,14 @@ describe('renderMarkdown', () => {
 		expect(html).toContain('hi');
 	});
 
+	it('keeps the line in a citation even for a changed file', () => {
+		const html = renderMarkdown('`src/policy.ts:12:3`', {
+			root: '/wt',
+			file: () => 'src/policy.ts'
+		});
+		expect(html).toContain('data-path="src/policy.ts" data-line="12"');
+		expect(html).not.toContain('data-file');
+	});
 	it('links code that names a changed file to its diff', () => {
 		const file = (code: string) => (code === 'a "b".ts' ? 'a "b".ts' : undefined);
 		expect(renderMarkdown('See `a "b".ts` and `c.ts`.', { file })).toBe(

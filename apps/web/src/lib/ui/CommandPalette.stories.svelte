@@ -40,7 +40,11 @@
 		await userEvent.click(canvas.getByRole('button', { name: 'Open the palette' }));
 		const search = canvas.getByRole('combobox');
 		await waitFor(() => expect(search).toHaveFocus());
-		await userEvent.type(search, 'rweb');
+		await userEvent.keyboard('{Escape}');
+		const trigger = canvas.getByRole('button', { name: 'Open the palette' });
+		await expect(trigger).toHaveFocus();
+		await userEvent.click(trigger);
+		await userEvent.type(canvas.getByRole('combobox'), 'rweb');
 		await userEvent.keyboard('{Enter}');
 		await waitFor(() => expect(canvas.getByText('Ran: Run web')).toBeVisible());
 	}}

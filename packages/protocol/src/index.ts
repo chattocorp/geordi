@@ -664,6 +664,7 @@ export type DaemonRequest =
 	 * a new branch off where work in the repository starts. Carries compatible edits. Only the
 	 * owner agent may continue during its turn, after its pull request merged or closed.
 	 */
+	| ({ kind: 'continuePull'; branch: string; pullNumber: string } & WorktreeRef)
 	| ({ kind: 'continueWorktree'; byAgent?: boolean } & WorktreeRef)
 	/**
 	 * Makes sure the workspace's worktree is there, without a turn to make it for: a
@@ -761,6 +762,7 @@ export type DaemonResults = {
 	/** The branch the worktree was on, as with `changes`; `null` if it was not there or on none. */
 	removeWorktree: { branch: string | null };
 	prepareWorktree: { path: string; branch: string };
+	continuePull: DaemonResults['continueWorktree'];
 	continueWorktree: { branch: string; baseRef: string; baseSha: string };
 	approveRun: null;
 	portReady: boolean;
@@ -1124,6 +1126,8 @@ export type DaemonMessage =
 			terminals: string[];
 			/** Those of them whose command has ended (see `terminal.ended`), with its status. */
 			ended?: Record<string, number>;
+			/** Setup terminals showing a notice instead of running the script. */
+			skippedSetups?: string[];
 			/** The models and effort levels this daemon's agent CLIs offer. */
 			harnesses: Harness[];
 	  }
@@ -1142,6 +1146,11 @@ export type DaemonMessage =
 	 * The daemon started a terminal of its own accord: a new worktree's setup script. Those
 	 * the forge asks for, it knows of.
 	 */
-	| { type: 'terminal.opened'; terminalId: string; run?: { job: string; command: string } }
+	| {
+			type: 'terminal.opened';
+			terminalId: string;
+			skippedSetup?: boolean;
+			run?: { job: string; command: string };
+	  }
 	/** Something changed in a watched worktree's files or Git state. */
 	| { type: 'worktree.changed'; worktreeId: string };

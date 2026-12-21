@@ -189,3 +189,18 @@ it('shows only the replies to this assignment, including later messages in the s
 		{ root: false, request: { teamInput: 9 }, parts: [{ kind: 'tools', tools: [{ id: 'b' }] }] }
 	]);
 });
+
+it('counts all session turns when opening a snapshot from an assignment', () => {
+	const diff = { files: [{ operation: 'modify', path: 'x.ts' }], added: 1, removed: 1 };
+	const rows = threadExchanges(
+		[
+			{ kind: 'turn', at },
+			{ kind: 'user', text: 'Task', teamInput: 2, at },
+			{ kind: 'text', text: 'Done', at },
+			{ kind: 'turn', diff, at },
+			{ kind: 'turn', at }
+		],
+		2
+	);
+	expect(rows[0].changes).toEqual({ number: 2, diff });
+});

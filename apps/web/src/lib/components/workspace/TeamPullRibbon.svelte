@@ -1,33 +1,35 @@
 <script lang="ts">
 	import { untrack, type Snippet } from 'svelte';
-	import type { WorkspaceAction } from '@geordi/ui/actions';
+	import { problemOf } from '#lib/problem.ts';
+	import { ARCHIVE, type WorkspaceAction } from '@geordi/ui/actions';
 	import WorkspaceActions from '@geordi/ui/WorkspaceActions.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import type { watchPullActions } from './review.svelte.ts';
 	import type { Pull, Tree } from './team-work.ts';
 
 	let {
+		archive,
 		pull,
 		tree,
 		watch,
 		visible,
 		children
 	}: {
+		archive?: () => Promise<unknown>;
 		pull?: Pull;
 		tree?: Tree;
-		watch: typeof watchPullActions;
+		watch?: typeof watchPullActions;
 		visible: boolean;
 		children: Snippet<[ribbon?: Snippet]>;
 	} = $props();
 
-	const checkout = $derived(
-		visible && tree && (pull || tree.files || tree.uncommitted || tree.unpushed)
-			? tree.id
-			: undefined
-	);
-	const controls = untrack(() => watch(() => checkout));
+	// A clean checkout can still be behind its base.
+	const checkout = $derived(visible ? tree?.id : undefined);
+	const controls = untrack(() => watch?.(() => checkout));
 	const ribbon = $derived.by(() => {
-		const state = controls.current;
+		const state = controls?.current;
+		// Retry belongs to the failed session above the composer.
+		if (state?.actions.some((action) => action.id === 'retry')) return;
 		if (
 			!tree ||
 			!state ||
@@ -59,7 +61,37 @@
 			: null
 	);
 
-	function act(action: WorkspaceAction) {
+	let archiving = $state(false);
+	let archiveProblem = $state<string>();
+	const available = $derived(ribbon?.actions ?? []);
+	const actions = $derived(archive ? [...available, ARCHIVE] : available);
+	export function steps() {
+		// Closing the palette can stop the live view before its command runs.
+		// Keep the exact branch and PR revision the person picked.
+		const shown = ribbon;
+		return !archiving && !ribbon?.disabled
+			? actions
+					.filter((a) => !a.unavailable && !ribbon?.pending.includes(a.id))
+					.map((a) => ({
+						...a,
+						run: () => (shown && a.id !== 'archive' ? controls?.run(shown.id, a, shown) : act(a))
+					}))
+			: [];
+	}
+	async function act(action: WorkspaceAction) {
+		if (archiving) return;
+		if (action.id === 'archive' && archive) {
+			archiving = true;
+			archiveProblem = undefined;
+			try {
+				await archive();
+			} catch (error) {
+				archiveProblem = problemOf(error, 'Could not archive');
+			} finally {
+				archiving = false;
+			}
+			return;
+		}
 		if (
 			!ribbon ||
 			ribbon.disabled ||
@@ -68,25 +100,31 @@
 			action.unavailable
 		)
 			return;
-		void controls.run(ribbon.id, action);
+		void controls?.run(ribbon.id, action);
 	}
 </script>
 
-{#snippet actions()}
-	{#if ribbon || outgoing}
+{#snippet ribbonContent()}
+	{#if ribbon || outgoing || archive}
 		<WorkspaceActions
 			fill
 			standing={outgoing ?? ribbon?.standing ?? null}
-			actions={ribbon?.actions ?? []}
-			pending={ribbon?.pending}
-			disabled={ribbon?.disabled}
+			{actions}
+			pending={archiving ? ['archive'] : ribbon?.pending}
+			disabled={archiving || ribbon?.disabled}
 			unreachable={ribbon?.unreachable}
 			onaction={act}
 		/>
-		{#if ribbon?.problem}
+		{#if archiveProblem || ribbon?.problem}
 			<Notice>
-				{ribbon.problem}
-				<button class="quiet-action" onclick={() => ribbon && controls.dismiss(ribbon.id)}>
+				{archiveProblem ?? ribbon?.problem}
+				<button
+					class="quiet-action"
+					onclick={() => {
+						archiveProblem = undefined;
+						if (ribbon) controls?.dismiss(ribbon.id);
+					}}
+				>
 					Dismiss
 				</button>
 			</Notice>
@@ -95,7 +133,7 @@
 {/snippet}
 
 {@render children(
-	outgoing || (ribbon && (ribbon.standing || ribbon.actions.length || ribbon.problem))
-		? actions
+	archive || outgoing || (ribbon && (ribbon.standing || ribbon.actions.length || ribbon.problem))
+		? ribbonContent
 		: undefined
 )}

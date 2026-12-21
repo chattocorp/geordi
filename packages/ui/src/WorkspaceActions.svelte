@@ -27,7 +27,7 @@
 		askingIn?: string;
 		/** Small, with only the next step: for showing many at once. */
 		compact?: boolean;
-		/** Fill the available width, including when the actions wrap below the status. */
+		/** Keep the Work card ribbon on one line, shortening the status first. */
 		fill?: boolean;
 		onopenpull?(): void;
 		onaction(action: WorkspaceAction): void;
@@ -50,6 +50,8 @@
 	// Compact ribbons show the next step. Full ribbons lead with Sync whenever it is available.
 	const ordered = $derived.by(() => {
 		if (compact) return primary ? [primary] : [];
+		// Keep Continue left of Archive even when local edits make it the primary action.
+		if (actions[0]?.id === 'continue') return actions;
 		const sync = actions.find((action) => action.id === 'merge-upstream');
 		return [
 			...(sync ? [sync] : []),
@@ -64,6 +66,26 @@
 	// In compact ribbons the question icon fits beside the next step.
 	const showQuestionLabel = $derived(!compact || ordered.length === 0);
 	const linked = $derived(!compact && !!pull?.url);
+
+	// Measure the actual labels. A card can resize independently of the window,
+	// and a change of actions or a new commit count can change what fits.
+	function fitRibbon(node: HTMLElement) {
+		function fit() {
+			delete node.dataset.short;
+			delete node.dataset.icons;
+			if (node.scrollWidth <= node.clientWidth) return;
+			node.dataset.short = '';
+			if (node.scrollWidth > node.clientWidth) node.dataset.icons = '';
+		}
+		const size = new ResizeObserver(fit);
+		size.observe(node);
+		const labels = new MutationObserver(fit);
+		labels.observe(node, { childList: true, characterData: true, subtree: true });
+		return () => {
+			size.disconnect();
+			labels.disconnect();
+		};
+	}
 
 	// What changes in the ribbon arrives: it fades in, rising a little. Not on first render.
 	const arrive = () => ({
@@ -144,10 +166,11 @@
 				in:fly={arrive()}
 				role="group"
 				aria-label="Next steps"
+				{@attach fill ? fitRibbon : undefined}
 				class={[
 					// as tall when small: the pill frames its buttons (`h-7`) all round
-					'inline-flex min-h-9 max-w-full flex-wrap items-center gap-1 py-1',
-					fill ? 'min-w-0 flex-1 rounded-card pl-1' : 'shrink-0 rounded-full',
+					'inline-flex min-h-9 max-w-full items-center gap-1 rounded-full py-1',
+					fill ? 'group/ribbon min-w-0 flex-1 pl-1 whitespace-nowrap' : 'shrink-0 flex-wrap',
 					text,
 					!fill && (standing || askingIn ? (compact ? 'pl-2.5' : 'pl-3') : 'pl-1'),
 					// buttons reach the end of the pill; text keeps its distance
@@ -167,7 +190,9 @@
 					{#snippet status()}
 						<span class={['shrink-0', icon, standing.icon]}></span>
 						{#if worded}
-							<span class="@max-2xl/titlebar:sr-only">{standing.label}</span>
+							<span class="group-data-short/ribbon:sr-only @max-2xl/titlebar:sr-only">
+								{standing.label}
+							</span>
 						{/if}
 					{/snippet}
 					{#if standing.hint && !compact}
@@ -184,7 +209,7 @@
 						<span
 							class={[
 								'inline-flex items-center gap-2 pr-1.5 font-medium',
-								fill ? 'grow py-1 pl-2' : 'whitespace-nowrap'
+								fill ? 'shrink-0 pl-2' : 'whitespace-nowrap'
 							]}
 							title={standing.label}
 							role={worded ? undefined : 'img'}
@@ -211,7 +236,7 @@
 								variant={next && filled ? 'primary' : 'soft'}
 								tone={standing?.tone === 'merged' ? 'merged' : 'ok'}
 								class={[
-									'@max-md/titlebar:size-7 @max-md/titlebar:p-0',
+									'group-data-icons/ribbon:size-7 group-data-icons/ribbon:p-0 @max-md/titlebar:size-7 @max-md/titlebar:p-0',
 									quiet && 'text-ink',
 									quietCard && 'dark:bg-current/20 dark:hover:bg-current/30'
 								]}
@@ -222,11 +247,13 @@
 								{busy}
 								onclick={() => onaction(action)}
 							>
-								<span class="@max-md/titlebar:sr-only">{action.label}</span>
+								<span class="group-data-icons/ribbon:sr-only @max-md/titlebar:sr-only">
+									{action.label}
+								</span>
 								{#if action.incomingCommits !== undefined}
 									<span
 										class={[
-											'font-normal tabular-nums opacity-60 @max-md/titlebar:sr-only',
+											'font-normal tabular-nums opacity-60 group-data-icons/ribbon:sr-only @max-md/titlebar:sr-only',
 											quietCard && 'dark:opacity-80'
 										]}
 									>

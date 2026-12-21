@@ -204,6 +204,7 @@
 					{#each n.tabs as id, index (id)}
 						<div
 							role="tabpanel"
+							data-pane={id}
 							id="{uid}-{n.id}-panel-{index}"
 							aria-labelledby="{uid}-{n.id}-tab-{index}"
 							class={['absolute inset-0 flex flex-col', id !== n.active && 'invisible']}

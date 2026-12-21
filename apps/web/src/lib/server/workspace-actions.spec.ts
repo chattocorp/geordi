@@ -5,13 +5,14 @@ import { createRepos } from './repos.ts';
 import { createWorkspaces } from './workspaces.ts';
 import { views } from './views.ts';
 import type { WorktreeStanding } from './standings.ts';
-import { archiveTeamWork, requestWorkspaceAction } from './workspace-actions.ts';
-import { archiveWorkspace, tryUpdateWorkspace } from './app.ts';
+import { continueTeamWork, archiveTeamWork, requestWorkspaceAction } from './workspace-actions.ts';
+import { continueWorkspace, archiveWorkspace, tryUpdateWorkspace } from './app.ts';
 
 vi.mock('./app.ts', () => ({
 	workspaces: () => domain,
 	standings: () => ({ get: state, state }),
 	tryUpdateWorkspace: vi.fn(),
+	continueWorkspace: vi.fn(),
 	archiveWorkspace: vi.fn()
 }));
 
@@ -35,7 +36,6 @@ function setup() {
 	const sent: ForgeMessage[] = [];
 	const dispatch = (message: ForgeMessage) => (sent.push(message), true);
 	domain = createWorkspaces(store, repos, dispatch);
-	domain.preferences.set({ teamChat: true });
 	const lead = domain.create({
 		repoId: 'r',
 		agent: 'claude',
@@ -142,6 +142,55 @@ it('posts immediately and queues only on the busy session that owns this checkou
 	).toEqual(['Build', 'Address review']);
 });
 
+it('retries only the failed session before the first Git report, even across checkouts', async () => {
+	const { lead, dev, sent, replay } = setup();
+	const tree = domain.agents.postMessage(lead, 'Build', [dev], { worktree: 'own' }).worktreeId!;
+	domain.postToTeam(lead, 'Review', [dev], { worktree: lead });
+	domain.postToTeam(lead, 'Plan', []);
+	for (const id of [lead, dev, tree])
+		domain.record(id, { kind: 'turn.failed', error: 'Lost connection' });
+	for (const id of [tree, dev, lead]) {
+		await requestWorkspaceAction(id, 'Resume', 'retry');
+		expect(sent.at(-1)).toMatchObject({
+			workspaceId: id,
+			worktreeId: id === dev ? lead : id,
+			prompt: 'Resume'
+		});
+		await expect(requestWorkspaceAction(id, 'Resume', 'retry')).rejects.toMatchObject({
+			status: 409
+		});
+	}
+	expect(
+		replay()
+			.teamChat(lead)!
+			.posts.filter((p) => p.text === 'Resume')
+	).toMatchObject([
+		{ mentions: [dev], recipientSessions: [tree] },
+		{ mentions: [dev] },
+		{ mentions: [lead] }
+	]);
+	domain.record(lead, { kind: 'turn.failed', error: 'Stopped' });
+	await expect(requestWorkspaceAction(lead, 'Resume', 'retry')).rejects.toMatchObject({
+		status: 409
+	});
+});
+
+it('syncs an otherwise clean checkout and rejects a click after it catches up', async () => {
+	const { lead, checkout } = setup();
+	const { standing } = checkout(lead);
+	standing.upstream!.pull = null;
+	const ribbon = views.pullActions(lead).read()!;
+	expect(ribbon.actions).toMatchObject([{ id: 'merge-upstream', incomingCommits: 1 }]);
+	expect(ribbon.standing?.label).toBe('Behind base branch');
+	vi.mocked(tryUpdateWorkspace).mockResolvedValueOnce(true);
+	const sync = () => requestWorkspaceAction(lead, 'Sync', 'merge-upstream', ribbon);
+	await sync();
+	expect(domain.teamChat(lead)!.posts).toEqual([]);
+	standing.changes!.incoming = null;
+	await expect(sync()).rejects.toMatchObject({ status: 409 });
+	expect(tryUpdateWorkspace).toHaveBeenCalledTimes(1);
+});
+
 it('retries the failed turn even when another teammate opened the PR', async () => {
 	const { lead, dev, sent, checkout } = setup();
 	const { pull } = checkout(lead);
@@ -219,6 +268,7 @@ it('offers Create PR on a branch and rejects the old action once a PR opens', as
 	const pull = upstream.pull;
 	upstream.pull = null;
 	const view = views.pullActions(lead);
+	standing.changes!.incoming = null;
 	expect(view.read()).toBeNull();
 	standing.changes!.unpushed = 1;
 	const branch = view.read()!;
@@ -265,4 +315,33 @@ it('keeps the checkout of the team when its merged PR is put away', async () => 
 	await archiveTeamWork(lead, '42');
 	expect(archiveWorkspace).not.toHaveBeenCalled();
 	expect(domain.teamChat(lead)!.archivedPulls).toEqual(['42']);
+});
+
+it('continues only the exact current checkout of a finished team PR', async () => {
+	const { lead, dev, checkout } = setup();
+	const tree = domain.agents.postMessage(lead, 'Rooms', [dev], { worktree: 'own' }).worktreeId!;
+	const { standing } = checkout(tree);
+	const pull = standing.upstream!.pull!;
+	const target = { workspaceId: lead, worktreeId: tree, branch: 'rooms', pullNumber: '42' };
+	const refused = async (args: typeof target & { repoId?: string }) =>
+		expect(continueTeamWork(args)).rejects.toMatchObject({ status: 409 });
+	await refused(target);
+	pull.state = 'merged';
+	await refused({ ...target, repoId: 'other' });
+	await refused({ ...target, worktreeId: lead });
+	await refused({ ...target, branch: 'old' });
+	await refused({ ...target, pullNumber: '43' });
+	standing.missing = true;
+	await refused(target);
+	standing.missing = false;
+	expect(continueWorkspace).not.toHaveBeenCalled();
+	await continueTeamWork(target);
+	expect(continueWorkspace).toHaveBeenCalledWith(tree, null, { branch: 'rooms', pullNumber: '42' });
+	pull.state = 'closed';
+	standing.changes!.uncommitted = 2;
+	await continueTeamWork(target);
+	expect(continueWorkspace).toHaveBeenCalledTimes(2);
+	domain.continued(tree, 'next');
+	await refused(target);
+	expect(continueWorkspace).toHaveBeenCalledTimes(2);
 });

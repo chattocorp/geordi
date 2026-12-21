@@ -203,6 +203,48 @@ const taskInput = v.strictObject({
 
 /** Each tool: what agents are told about it, its input, and what it does for a caller. */
 const tools = {
+	add_agent: {
+		description:
+			'As team lead, recruit a new teammate and give them their first assignment. Prefer existing members from read_chat. Choose a preset from list_presets or a provider, model and effort from list_models. Omit worktree to share the lead checkout, or pass an existing team worktree ID. Returns the new member ID for post_message.',
+		input: v.strictObject({
+			prompt: startFields.prompt,
+			preset: startFields.preset,
+			agent: startFields.agent,
+			model: startFields.model,
+			effort: startFields.effort,
+			worktree: v.optional(v.string()),
+			summary: v.optional(v.pipe(v.string(), v.maxLength(200)))
+		}),
+		run: async (
+			agents: Agents,
+			caller: string,
+			{
+				prompt,
+				worktree,
+				summary,
+				...choice
+			}: {
+				prompt: string;
+				worktree?: string;
+				summary?: string;
+				preset?: string;
+				agent?: (typeof AGENTS)[number];
+				model?: string;
+				effort?: string;
+			}
+		) => {
+			if (choice.preset && (choice.agent || choice.model || choice.effort))
+				error(400, 'Choose a preset or model settings.');
+			const presets = choice.preset ? (await agents.configuration(caller)).presets : undefined;
+			return agents.addAgent(
+				caller,
+				prompt,
+				{ choice, presets, offered: agents.harnesses() },
+				worktree,
+				summary
+			);
+		}
+	},
 	start_agent: {
 		description: (kind: CallerKind, agents: Agents, team: boolean) =>
 			[
@@ -256,9 +298,10 @@ const tools = {
 				: 'List a repository’s preconfigured agents: each with its name (pass it to start_agent as preset), label, description (when to use it), agent, model and effort. Prefer one of these over choosing a model when it fits the task. Omit repository for your own.',
 		input: v.strictObject({ repository: v.optional(repositoryId) }),
 		run: async (agents: Agents, caller: string, input: { repository?: string }) => {
-			const { presets, problem } = await agents.presets(
-				agents.repositoryFor(caller, input, 'list_presets')
-			);
+			const { presets = [], problem } =
+				agents.isLead(caller) && !input.repository
+					? await agents.configuration(caller)
+					: await agents.presets(agents.repositoryFor(caller, input, 'list_presets'));
 			return {
 				presets: presets.map(({ instructions: _, ...preset }) => preset),
 				...(problem && { problem })
@@ -696,10 +739,12 @@ const workspaceTools = new Set([
 	'forward_question',
 	'name_workspace'
 ]);
-const available = (kind: CallerKind, name: string, team: boolean) =>
-	name === 'post_message' || name === 'read_chat'
-		? team
-		: kind === 'repository' || !workspaceTools.has(name);
+const available = (kind: CallerKind, name: string, team: boolean, lead: boolean) =>
+	name === 'add_agent'
+		? lead
+		: name === 'post_message' || name === 'read_chat'
+			? team
+			: kind === 'repository' || !workspaceTools.has(name);
 
 /**
  * What is wrong with a tool call, by parameter name. An unknown parameter is a mistake (a
@@ -715,7 +760,7 @@ function describeIssue(issue: v.BaseIssue<unknown>) {
 async function callTool(agents: Agents, caller: string, kind: CallerKind, params: unknown) {
 	const { name, arguments: args = {} } = (params ?? {}) as { name?: string; arguments?: unknown };
 	const tool = name && Object.hasOwn(tools, name) ? tools[name as keyof typeof tools] : null;
-	if (!name || !tool || !available(kind, name, agents.inTeam(caller)))
+	if (!name || !tool || !available(kind, name, agents.inTeam(caller), agents.isLead(caller)))
 		return content(`Unknown tool: ${name}`, true);
 
 	const input = v.safeParse(tool.input, args);
@@ -768,7 +813,7 @@ export async function handleMcp(agents: Agents, caller: string, message: Request
 			const team = agents.inTeam(caller);
 			return result(id, {
 				tools: Object.entries(tools)
-					.filter(([name]) => available(kind, name, team))
+					.filter(([name]) => available(kind, name, team, agents.isLead(caller)))
 					.map(([name, tool]) => ({
 						name,
 						description:

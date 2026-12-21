@@ -1123,7 +1123,6 @@ it('forgets a removed repository for good, though its ID is used again', () => {
 function setupTeam() {
 	const context = setup();
 	const { workspaces, caller } = context;
-	workspaces.preferences.set({ teamChat: true });
 	const repoId = workspaces.summary(caller).repoId;
 	const lead = workspaces.create({
 		teamChat: true,
@@ -1138,6 +1137,81 @@ function setupTeam() {
 	const peer = workspaces.teamChat(lead)!.members[1].id;
 	return { ...context, repoId, lead, peer };
 }
+
+it('only lets the lead recruit, starts an assignment and retains it on removal', async () => {
+	const { workspaces: w, lead, peer, callAs, call, config, store, repos } = setupTeam();
+	const input = { prompt: 'Review the patch', preset: 'reviewer' };
+	config.current.presets = [
+		{
+			name: 'reviewer',
+			label: 'Reviewer',
+			agent: 'codex',
+			model: 'gpt-5',
+			effort: 'high',
+			description: 'Checks code'
+		}
+	];
+	const before = store.readAll().length;
+	expect((await callAs(peer)('add_agent', input)).error).toMatch(/Unknown tool/);
+	expect((await call('add_agent', input)).error).toMatch(/Unknown tool/);
+	expect((await callAs(lead)('add_agent', { ...input, worktree: 'own' })).error).toBeTruthy();
+	expect((await callAs(lead)('add_agent', { ...input, preset: 'missing' })).error).toBeTruthy();
+	expect(store.readAll()).toHaveLength(before);
+	const { added } = await callAs(lead)('add_agent', input);
+	expect(added.worktreeId).toBe(lead);
+	expect(added.name).not.toBe('Reviewer');
+	expect(w.get(added.id)).toMatchObject({
+		parentId: lead,
+		worktreeId: lead,
+		agent: 'codex',
+		settings: { model: 'gpt-5', effort: 'high' },
+		status: 'running'
+	});
+	expect(w.teamChat(lead)?.threads?.some((t) => t.session === added.id)).toBe(true);
+	expect(() => w.removeMember(lead, added.id, () => false)).toThrow();
+	expect(() => w.removeMember(lead, lead, () => false)).toThrow();
+	const first = store.readAll().findLast((e) => e.type === 'workspace.message');
+	if (first?.type !== 'workspace.message' || !first.data.deliveryId)
+		throw new Error('Missing delivery');
+	w.record(added.id, { kind: 'message.received', id: first.data.deliveryId });
+	w.record(added.id, { kind: 'turn.completed' });
+	expect(() => w.removeMember(lead, added.id, () => true)).toThrow();
+	w.removeMember(lead, added.id, () => false);
+	const restored = createWorkspaces(store, repos, () => true);
+	expect(restored.agents.readChat(lead).members.map((m) => m.id)).not.toContain(added.id);
+	expect(restored.teamChat(lead)?.posts.at(-1)?.text).toBe(input.prompt);
+	expect(restored.get(added.id).archivedAt).toBeTruthy();
+	expect(restored.teamChat(lead)?.threads?.some((t) => t.session === added.id)).toBe(true);
+	expect(
+		restored
+			.get(added.id)
+			.transcript.some((item) => item.kind === 'user' && item.text.endsWith(input.prompt))
+	).toBe(true);
+	expect(() => restored.postToTeam(lead, 'Try again', [added.id])).toThrow();
+});
+
+it('creates an invited reviewer in the selected checkout only after validating every recipient', async () => {
+	const { workspaces: w, lead, peer, callAs, agents } = setupTeam();
+	const { worktreeId } = await callAs(lead)('post_message', {
+		text: 'Develop',
+		mentions: [peer],
+		worktree: 'own'
+	});
+	const recruit = {
+		choice: { agent: 'codex' as const, name: 'Ada', model: 'gpt-5' },
+		offered: agents.harnesses()
+	};
+	const options = { recruit, reference: { worktree: worktreeId, branch: 'feature' } };
+	expect(() => w.postToTeam(lead, 'Review', ['new:agent', 'missing'], options)).toThrow();
+	expect(w.teamChat(lead)?.members).toHaveLength(2);
+	w.postToTeam(lead, '@Ada Review', ['new:agent'], options);
+	const member = w.teamChat(lead)!.members.find((m) => m.name === 'Ada')!;
+	expect(member.worktreeId).toBe(worktreeId);
+	expect(w.teamChat(lead)?.posts.at(-1)?.mentions).toEqual([member.id]);
+	expect(() => w.postToTeam(lead, '@Ada Review', ['new:agent'], options)).toThrow();
+	expect(w.teamChat(lead)?.members).toHaveLength(3);
+	expect(() => w.removeMember(lead, peer, () => false)).toThrow();
+});
 
 it('keeps assignments in the team, including calls from other sessions and older clients', async () => {
 	const { workspaces, store, repos, agents, callAs, repoId, lead, peer } = setupTeam();
@@ -1166,7 +1240,8 @@ it('keeps assignments in the team, including calls from other sessions and older
 	expect(agents.presets).not.toHaveBeenCalled();
 	expect(store.readAll()).toHaveLength(before);
 	expect(workspaces.teamChat(lead)?.members.map((m) => m.name)).toEqual(['Lead', 'Reviewer']);
-	await callAs(lead)('list_presets');
+	expect(await callAs(lead)('list_presets')).toEqual({ presets: [] });
+	await callAs(lead)('list_presets', { repository: repoId });
 	expect(agents.presets).toHaveBeenCalledWith(repoId);
 });
 

@@ -15,8 +15,8 @@
 	import MessageComposer from '#lib/components/MessageComposer.svelte';
 	import ComposerButton from '@geordi/ui/ComposerButton.svelte';
 	import RepoPicker from './RepoPicker.svelte';
-	import TeamAvatar from './TeamAvatar.svelte';
-	import Segmented from '@geordi/ui/Segmented.svelte';
+	import WorkspaceTeam from './WorkspaceTeam.svelte';
+	import { availablePresets } from '#lib/available-presets.ts';
 	import BranchPicker from './BranchPicker.svelte';
 	import { follow } from '#lib/live.svelte.ts';
 	import type { Navigation } from '#lib/server/views.ts';
@@ -25,7 +25,8 @@
 		createWorkspace,
 		findFiles,
 		composerPaths,
-		listPresets
+		listPresets,
+		listBranches
 	} from '../../../routes/workspaces.remote';
 	import { repositoryPresets } from './presets.svelte.ts';
 	import HarnessPicker, { resolveChoice, type HarnessChoice } from './HarnessPicker.svelte';
@@ -109,24 +110,27 @@
 		() => (repoId && online ? { repoId, base: base || undefined } : null),
 		listPresets
 	);
-	const offerTeam = $derived(!alongside && !!offered.current?.preferences.teamChat);
-	let mode = $state<'workspace' | 'team'>('workspace');
-	let teamChoice = $state<HarnessChoice>();
-	const inTeam = $derived(offerTeam && mode === 'team');
-	const team = $derived(
-		inTeam ? presets.current.filter((p) => harnesses?.some((h) => h.agent === p.agent)) : []
-	);
-	const currentChoice = $derived(inTeam && teamChoice ? teamChoice : choice.current);
-	const selection = $derived(
-		team.length
-			? {
-					...currentChoice,
-					preset: team.find((p) => p.name === currentChoice.preset)?.name ?? team[0].name
-				}
-			: currentChoice
-	);
+	const team = $derived(alongside ? [] : availablePresets(presets.current, harnesses ?? []));
+	// A lead selection belongs to this branch. Keep the saved solo model independent.
+	let lead = $derived.by((): HarnessChoice | undefined => {
+		void repoId;
+		void base;
+		return undefined;
+	});
+	const selection = $derived.by(() => {
+		if (!team.length) return choice.current;
+		const selected = lead;
+		if (
+			selected &&
+			team.some((role) => role.name === selected.preset && role.agent === selected.agent)
+		)
+			return selected;
+		return { ...choice.current, agent: team[0].agent, preset: team[0].name };
+	});
 	const chosen = $derived(
-		harnesses?.length ? resolveChoice(harnesses, selection, undefined, presets.current) : null
+		harnesses?.length && !presets.pending
+			? resolveChoice(harnesses, selection, undefined, presets.current)
+			: null
 	);
 
 	const searchFiles = $derived.by(() => {
@@ -167,7 +171,7 @@
 		{label}
 		{focused}
 		rows={alongside ? undefined : 5}
-		placeholder={inTeam ? 'What should the team do?' : 'What should the agent do?'}
+		placeholder={alongside ? 'What should the agent do?' : 'What should we work on?'}
 		field={prompt.as('text')}
 		onkeydown={(event) => {
 			// Enter starts the workspace, but not while there is no daemon to run it
@@ -179,33 +183,10 @@
 		)}
 	>
 		{#snippet header()}
-			{#if offerTeam}
-				<div class="flex flex-wrap items-center gap-3 px-3 pt-3">
-					<Segmented
-						label="Workspace type"
-						size="sm"
-						bind:value={mode}
-						options={[
-							{ value: 'workspace', label: 'Workspace', icon: 'icon-[lucide--message-square]' },
-							{ value: 'team', label: 'Team Chat', icon: 'icon-[lucide--messages-square]' }
-						]}
-					/>
-					{#if team.length}
-						<ul aria-label="Team" class="flex min-w-0 flex-wrap gap-3">
-							{#each team as role (role.name)}
-								<li
-									title={role.description ?? role.label}
-									class="flex min-w-0 items-center gap-1.5 text-xs text-muted"
-								>
-									<TeamAvatar name={role.label} />
-									<span class="truncate">{role.label}</span>
-								</li>
-							{/each}
-						</ul>
-					{/if}
-					<input {...fields.mode.as('hidden', mode)} />
-				</div>
-			{/if}
+			{#if !alongside && harnesses?.length}<WorkspaceTeam
+					roles={presets.current}
+					available={team}
+				/>{/if}
 			<input {...fields.pills.as('hidden', '[]')} value={JSON.stringify(written.pills)} />
 			<input {...fields.repoId.as('hidden', repo?.id ?? '')} />
 			{#if alongside}<input {...fields.alongside.as('hidden', alongside)} />
@@ -230,6 +211,7 @@
 						bind:value={() => repo.id, pick}
 					/>
 					<BranchPicker
+						{listBranches}
 						repoId={repo.id}
 						bind:value={base}
 						title="The branch to start from"
@@ -244,7 +226,7 @@
 						limits={limits.current}
 						presets={presets.current}
 						onchange={(next) => {
-							if (inTeam) teamChoice = next;
+							if (team.length) lead = next;
 							else choice.current = next;
 						}}
 					/>
@@ -278,7 +260,7 @@
 					class="ml-auto"
 					disabled={!chosen}
 				>
-					{inTeam ? 'Start team chat' : prompt.value()?.trim() ? 'Make it so' : 'Start workspace'}
+					{prompt.value()?.trim() ? 'Make it so' : 'Start workspace'}
 				</ComposerButton>
 			{/if}
 		{/snippet}

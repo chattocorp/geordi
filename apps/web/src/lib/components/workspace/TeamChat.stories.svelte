@@ -2,6 +2,10 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { tick, type ComponentProps } from 'svelte';
 	import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test';
+	import HarnessPicker from './HarnessPicker.svelte';
+	import ContextMeter from './ContextMeter.svelte';
+	import { PERMISSION_MODES } from '@geordi/protocol';
+	import ContextMenu from '#lib/ui/ContextMenu.svelte';
 	import TeamChat from './TeamChat.svelte';
 	import { terminalTab } from './terminal-tabs.ts';
 	import type { TeamExecution } from './TeamRun.svelte';
@@ -120,7 +124,7 @@ function saveRoom(input: RoomInput) {
 					id,
 					version: revision,
 					sections: undefined,
-					comparisonTarget: 'main',
+					comparisonTarget: id === 'Grace' ? (comparisonBase ?? 'main') : 'main',
 					branch: permissionsCheckout(id) ? 'feat/room-permissions' : 'rooms',
 					unavailable: null,
 					unpushedFiles: pushed
@@ -707,7 +711,22 @@ function saveRoom(input: RoomInput) {
 	const stopJob = fn<TeamExecution['stopJob']>(async () => {});
 	const startTerminal = fn<TeamExecution['startTerminal']>(async () => {});
 	const closeTerminal = fn<TeamExecution['closeTerminal']>(async () => {});
+	const runSetup = fn<TeamExecution['runSetup']>(async () => {});
+	let comparisonBase = $state<string | null>(null);
+	const listBranches = fn<TeamExecution['listBranches']>(async () => ({
+		start: 'main',
+		branches: ['main', 'feat/room-permissions', 'release/2', 'rooms']
+	}));
+	const setBase = fn(async ({ base }: { workspaceId: string; base: string | null }) => {
+		comparisonBase = base;
+		revision = base ? 2 : 1;
+	});
+	const editReleaseNote = fn<TeamExecution['editReleaseNote']>(async () => {});
 	const execution: TeamExecution = {
+		editReleaseNote,
+		listBranches,
+		setBase,
+		runSetup,
 		runTasks,
 		stopJob,
 		startTerminal,
@@ -718,16 +737,29 @@ function saveRoom(input: RoomInput) {
 			return {
 				current: {
 					available: true,
+					repoId: 'chatto',
+					get base() {
+						return id === 'Grace' ? comparisonBase : null;
+					},
+					get target() {
+						return id === 'Grace' ? (comparisonBase ?? 'main') : 'main';
+					},
+					pullTarget: id === 'Linus' ? 'main' : undefined,
+					root: '/wt/' + id,
+					version: 1,
+					paths: ['src/permissions.ts'],
 					branch,
 					startingJobs: [],
 					finished: {},
 					terminalsReady: true,
+					skippedSetup: false,
 					terminals: ['run-web'],
 					release: id === 'Grace' ? gracesRelease : null,
 					config: {
 						file: '.geordi.yml',
 						problem: null,
 						teardown: null,
+						setup: null,
 						tasks: [
 							{
 								name: 'web',
@@ -751,6 +783,39 @@ function saveRoom(input: RoomInput) {
 							}
 						]
 					}
+				}
+			};
+		}
+	};
+	let setupStatus = $state<'review' | 'running' | 'failed' | 'done'>('review');
+	const setupExecution: TeamExecution = {
+		...execution,
+		approveRun: fn(async () => {}),
+		runSetup: fn(async () => {
+			setupStatus = 'running';
+		}),
+		watch(id) {
+			const run = execution.watch(id).current!;
+			if (id !== 'Grace' && id !== 'Linus') return { current: run };
+			return {
+				get current() {
+					const approved = setupStatus !== 'review';
+					const skippedSetup = id === 'Linus' || !approved;
+					const completed = !skippedSetup && setupStatus === 'done';
+					const finished: Record<string, number> = {};
+					if (skippedSetup || setupStatus === 'failed') finished['run-setup'] = 1;
+					return {
+						...run,
+						skippedSetup,
+						terminals: completed ? [] : ['run-setup'],
+						finished,
+						config: {
+							...run.config!,
+							tasks: [],
+							setup: { command: 'pnpm install', approved },
+							teardown: { command: 'pnpm clean', approved }
+						}
+					};
 				}
 			};
 		}
@@ -848,6 +913,380 @@ function saveRoom(input: RoomInput) {
 	};
 </script>
 
+<Story
+	name="Conversation snapshot"
+	asChild
+	play={async ({ canvas }) => {
+		const user = userEvent.setup();
+		const tab = canvas.getByRole('tab', { name: 'Team Chat' });
+		await fireEvent.contextMenu(tab.parentElement!);
+		await fireEvent.click(await canvas.findByRole('menuitem', { name: 'Copy conversation' }));
+		await canvas.findByText('Copied');
+		const text = await navigator.clipboard.readText();
+		expect(text).toContain('## Ada → Linus');
+		expect(text).toContain('## Linus');
+		const editor = canvas.getByRole('combobox', { name: 'Message' });
+		await user.click(editor);
+		await user.paste(text);
+		const pill = await canvas.findByRole('button', { name: 'Rooms 2.0 · 4 messages' });
+		await user.click(pill);
+		const snapshot = await canvas.findByRole('tab', { name: /Rooms 2.0/ });
+		expect(snapshot).toHaveAttribute('aria-selected', 'true');
+		expect(canvas.queryByRole('dialog')).toBeNull();
+		await user.click(canvas.getByRole('tab', { name: /Team Chat/ }));
+		await user.click(await canvas.findByRole('button', { name: 'Rooms 2.0 · 4 messages' }));
+		expect(canvas.getAllByRole('tab', { name: /Rooms 2.0/ })).toHaveLength(1);
+		await navigator.clipboard.writeText('');
+		await user.click(await canvas.findByRole('button', { name: 'Copy conversation' }));
+		expect(await navigator.clipboard.readText()).toBe(text);
+	}}
+>
+	<TeamChat {...rooms} />
+	<ContextMenu />
+</Story>
+
+<Story
+	name="Workspace command palette"
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		const page = within(document.body);
+		const shortcut = async (code: string, altKey = false) => {
+			const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+			await fireEvent.keyDown(document.activeElement ?? document.body, {
+				code,
+				metaKey: mac,
+				ctrlKey: !mac,
+				altKey
+			});
+		};
+		const find = async () => {
+			await shortcut('KeyK');
+			return await page.findByRole('combobox', { name: 'Go to or do in this workspace' });
+		};
+		const work = canvas.queryByRole('button', { name: 'Work' });
+		if (work) await userEvent.click(work);
+		const grace = within(canvas.getByRole('group', { name: 'Room permissions' }));
+		await userEvent.click(grace.getByText('Tasks'));
+		await shortcut('KeyR', true);
+		await expect(runTasks).toHaveBeenLastCalledWith(
+			expect.objectContaining({ workspaceId: 'Grace', tasks: ['web'] })
+		);
+		const search = await find();
+		await expect(page.getAllByRole('option', { name: /New terminal/ })[0]).toHaveTextContent(
+			'feat/room-permissions'
+		);
+		await userEvent.type(search, 'Run Check');
+		await userEvent.click(page.getByRole('option', { name: /Run Check.*room-permissions/ }));
+		await expect(runTasks).toHaveBeenLastCalledWith(
+			expect.objectContaining({ workspaceId: 'Grace', tasks: ['check'] })
+		);
+		await userEvent.click(canvas.getByText('Scoped role assignments'));
+		runTasks.mockClear();
+		await shortcut('KeyR', true);
+		await expect(runTasks).not.toHaveBeenCalled();
+		await userEvent.click(
+			await page.findByRole('option', { name: /Run default tasks.*room-permissions/ })
+		);
+		await expect(runTasks).toHaveBeenLastCalledWith(
+			expect.objectContaining({ workspaceId: 'Grace' })
+		);
+		const files = await find();
+		await userEvent.type(files, 'permissions.ts');
+		await userEvent.click(page.getByRole('option', { name: /permissions.ts.*room-permissions/ }));
+		await expect(await canvas.findByRole('tab', { name: /permissions.ts/ })).toHaveAttribute(
+			'aria-selected',
+			'true'
+		);
+		await shortcut('KeyR', true);
+		await expect(runTasks).toHaveBeenLastCalledWith(
+			expect.objectContaining({ workspaceId: 'Grace' })
+		);
+		await find();
+		await userEvent.click(page.getByRole('option', { name: 'Team Chat' }));
+		await waitFor(() => expect(canvas.getByRole('combobox', { name: 'Message' })).toHaveFocus());
+		await shortcut('KeyR', true);
+		await expect(runTasks).toHaveBeenLastCalledWith(
+			expect.objectContaining({ workspaceId: 'Ada' })
+		);
+		await find();
+		await userEvent.keyboard('{Escape}');
+		await waitFor(() => expect(canvas.getByRole('combobox', { name: 'Message' })).toHaveFocus());
+		await shortcut('KeyB', true);
+		await find();
+		await waitFor(() =>
+			expect(
+				page.getByRole('option', { name: work ? /Hide right sidebar/ : /Show right sidebar/ })
+			).toBeVisible()
+		);
+		await userEvent.keyboard('{Escape}');
+		await shortcut('KeyB', true);
+		await find();
+		await userEvent.click(page.getByRole('option', { name: /^Grace / }));
+		await waitFor(() =>
+			expect(canvas.getByRole('dialog', { name: 'Grace conversation' })).toBeVisible()
+		);
+		await shortcut('KeyR', true);
+		await expect(runTasks).toHaveBeenLastCalledWith(
+			expect.objectContaining({ workspaceId: 'Grace' })
+		);
+		await shortcut('Slash', true);
+		await expect(startTerminal).toHaveBeenLastCalledWith(
+			expect.objectContaining({ workspaceId: 'Grace' })
+		);
+		await find();
+		await userEvent.click(page.getByRole('option', { name: 'Team Chat' }));
+		await find();
+		await userEvent.click(page.getByRole('option', { name: /Create PR.*room-permissions/ }));
+		await expect(run).toHaveBeenCalledWith(
+			'Grace',
+			expect.objectContaining({ id: 'create-pull' }),
+			expect.objectContaining({ branch: 'feat/room-permissions' })
+		);
+		await find();
+		await userEvent.click(page.getByRole('option', { name: 'Team Chat' }));
+	}}
+>
+	<TeamChat
+		{...rooms}
+		{execution}
+		agentPane={parallelPane}
+		watchPullActions={(key) => pullControls(rooms.chat, key)}
+		harnesses={[
+			{
+				agent: 'claude',
+				models: [{ id: 'opus', name: 'Opus', efforts: ['high'] }],
+				efforts: ['high'],
+				permissionModes: [...PERMISSION_MODES]
+			}
+		]}
+	/>
+</Story>
+
+<Story
+	name="Edit a release note"
+	args={{ ...rooms, execution }}
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		const card = within(canvas.getByRole('group', { name: 'Room permissions' }));
+		const section = card.getByText('Release notes');
+		await userEvent.click(section);
+		const edit = () => card.findByRole('button', { name: 'Edit quiet-room-owl.md' });
+		await userEvent.click(await edit());
+		const input = () => card.findByRole('textbox', { name: 'Change note text' });
+		const save = () => card.getByRole('button', { name: 'Save' });
+		await expect(save()).toBeDisabled();
+		await userEvent.clear(await input());
+		await expect(save()).toBeDisabled();
+		const body = 'Choose who can post in your room.';
+		await userEvent.type(await input(), body);
+		await userEvent.click(section);
+		await waitFor(() =>
+			expect(card.queryByRole('textbox', { name: 'Change note text' })).toBeNull()
+		);
+		await userEvent.click(section);
+		await expect(await input()).toHaveValue(body);
+		editReleaseNote.mockRejectedValueOnce(new Error('The note changed.'));
+		await userEvent.click(save());
+		await expect(await card.findByText('The note changed.')).toBeVisible();
+		await expect(await input()).toHaveValue(body);
+		await userEvent.click(card.getByRole('button', { name: 'Cancel' }));
+		await userEvent.click(await edit());
+		const original = 'Room owners can decide who may post in a room.';
+		await expect(await input()).toHaveValue(original);
+		await userEvent.clear(await input());
+		await userEvent.type(await input(), body);
+		await userEvent.click(save());
+		await expect(editReleaseNote).toHaveBeenLastCalledWith({
+			workspaceId: 'Grace',
+			path: '.sweet/quiet-room-owl.md',
+			original,
+			body
+		});
+		await expect(await edit()).toBeVisible();
+	}}
+/>
+
+<Story
+	name="Compare a checkout"
+	args={{ ...rooms, execution }}
+	play={async ({ canvas, userEvent }) => {
+		comparisonBase = null;
+		revision = 1;
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		const work = within(canvas.getByRole('tabpanel', { name: 'Work' }));
+		const grace = within(work.getByRole('group', { name: 'Room permissions' }));
+		const linus = within(work.getByRole('group', { name: 'Optional private room names' }));
+		await expect(linus.queryByRole('button', { name: /Compared with/ })).toBeNull();
+		await expect(linus.getByTitle(/Set by the pull request/)).toBeVisible();
+		await expect(
+			within(work.getByRole('group', { name: 'Rooms' })).getByRole('button', {
+				name: 'Compared with: main'
+			})
+		).toBeVisible();
+		if (!toggle) {
+			await userEvent.click(grace.getByText('Changes'));
+			await userEvent.click(grace.getByRole('button', { name: 'Open combined diff' }));
+			await userEvent.click(canvas.getByRole('tab', { name: 'Work' }));
+			await userEvent.type(
+				canvas.getByRole('combobox', { name: 'Message' }),
+				'Check the release branch'
+			);
+			refresh.mockClear();
+		}
+		const picker = await grace.findByRole('button', { name: 'Compared with: main' });
+		await expect(listBranches).not.toHaveBeenCalled();
+		await userEvent.click(picker);
+		const body = within(document.body);
+		const release = await body.findByRole('option', { name: 'release/2' });
+		await expect(listBranches).toHaveBeenCalledWith('chatto');
+		await expect(body.queryByRole('option', { name: 'feat/room-permissions' })).toBeNull();
+		await userEvent.click(release);
+		await expect(setBase).toHaveBeenCalledWith({ workspaceId: 'Grace', base: 'release/2' });
+		if (!toggle) {
+			await waitFor(() => expect(refresh).toHaveBeenCalled());
+			await expect(canvas.getByRole('combobox', { name: 'Message' })).toHaveTextContent(
+				'Check the release branch'
+			);
+			await expect(
+				canvas.getByRole('tab', { name: /Combined diff/, selected: true })
+			).toBeVisible();
+		}
+		await userEvent.click(await grace.findByRole('button', { name: 'Compared with: release/2' }));
+		await userEvent.click(await body.findByRole('option', { name: 'main' }));
+		await expect(setBase).toHaveBeenLastCalledWith({ workspaceId: 'Grace', base: null });
+		await expect(listBranches).toHaveBeenCalledTimes(2);
+	}}
+/>
+<Story
+	name="Files and turn changes"
+	args={{
+		...rooms,
+		execution,
+		navigation: {
+			findPaths: async ({ paths }) => ({ files: paths, folders: [] }),
+			openFolder: async () => {},
+			revealFile: async () => {},
+			getSource: ({ workspaceId }) => ({
+				current: { content: '// ' + workspaceId + '\nexport const allowed = true;' },
+				refresh: async () => {}
+			}),
+			getTurnFile: async () => null
+		},
+		chat: {
+			...rooms.chat,
+			posts: [
+				{
+					seq: 1,
+					author: 'Grace',
+					senderSession: 'Grace',
+					at,
+					mentions: [],
+					text: 'See `src/permissions.ts:2` for the new rule.'
+				}
+			]
+		},
+		transcript: [
+			{ kind: 'user', at, teamSeq: 2, text: 'What changed in the room policy?' },
+			{
+				kind: 'text',
+				at,
+				teamSeq: 3,
+				text: 'I updated the membership check in `src/permissions.ts:1`.'
+			},
+			{
+				kind: 'turn',
+				at,
+				teamSeq: 4,
+				diff: {
+					added: 1,
+					removed: 1,
+					files: [{ path: 'src/permissions.ts', operation: 'modify', added: 1, removed: 1 }],
+					patch:
+						'diff --git a/src/permissions.ts b/src/permissions.ts\n--- a/src/permissions.ts\n+++ b/src/permissions.ts\n@@ -1 +1 @@\n-const allowed = true;\n+const allowed = isMember;\n'
+				}
+			}
+		]
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const log = within(canvas.getByRole('log'));
+		for (const [line, branch] of [
+			[2, 'feat/room-permissions'],
+			[1, 'rooms']
+		] as const) {
+			await userEvent.click(await log.findByRole('button', { name: 'src/permissions.ts:' + line }));
+			await waitFor(() =>
+				expect(
+					canvas.getByRole('tab', {
+						name: new RegExp('permissions.ts.*' + branch + '$'),
+						selected: true
+					})
+				).toBeVisible()
+			);
+			await userEvent.click(canvas.getByRole('tab', { name: 'Team Chat' }));
+		}
+		await userEvent.click(await log.findByRole('button', { name: /Review turn 1/ }));
+		await waitFor(() =>
+			expect(canvas.getByRole('heading', { name: /Ada.*Turn 1.*1 file changed/ })).toBeVisible()
+		);
+	}}
+/>
+<Story
+	name="Setup in two checkouts"
+	args={{ ...rooms, execution: setupExecution }}
+	play={async ({ canvas, userEvent }) => {
+		setupStatus = 'review';
+		const reveal = async () => {
+			const toggle = canvas.queryByRole('button', { name: 'Work' });
+			if (toggle) await userEvent.click(toggle);
+		};
+		await reveal();
+		const work = within(canvas.getByRole('tabpanel', { name: 'Work' }));
+		const card = within(work.getByRole('group', { name: 'Room permissions' }));
+		const other = within(work.getByRole('group', { name: 'Optional private room names' }));
+		const review = await card.findByRole('button', { name: 'Review' });
+		await userEvent.click(review);
+		const body = within(document.body);
+		const dialog = within(await body.findByRole('dialog'));
+		await waitFor(() => expect(dialog.getByText('pnpm install')).toBeVisible());
+		await expect(dialog.getByText('pnpm clean')).toBeVisible();
+		await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+		await expect(setupExecution.approveRun).not.toHaveBeenCalled();
+		await userEvent.click(review);
+		await userEvent.click(
+			within(await body.findByRole('dialog')).getByRole('button', { name: 'Run' })
+		);
+		await expect(setupExecution.approveRun).toHaveBeenCalledWith({
+			workspaceId: 'Grace',
+			commands: ['pnpm install', 'pnpm clean']
+		});
+		await expect(setupExecution.runSetup).toHaveBeenCalledWith({
+			workspaceId: 'Grace',
+			command: 'pnpm install'
+		});
+		await waitFor(() =>
+			expect(canvas.getByRole('tab', { name: /setup.*permissions/, selected: true })).toBeVisible()
+		);
+		await reveal();
+		await expect(card.getByText('Setting up')).toBeVisible();
+		await expect(other.getByRole('button', { name: 'Set up' })).toBeVisible();
+		setupStatus = 'failed';
+		await userEvent.click(await card.findByRole('button', { name: 'Output' }));
+		await reveal();
+		await userEvent.click(card.getByRole('button', { name: 'Retry' }));
+		await expect(setupExecution.approveRun).toHaveBeenCalledTimes(1);
+		await expect(setupExecution.runSetup).toHaveBeenCalledTimes(2);
+		setupStatus = 'done';
+		await waitFor(() =>
+			expect(canvas.queryByRole('tab', { name: /setup.*permissions/ })).toBeNull()
+		);
+		await reveal();
+		await expect(card.queryByRole('button', { name: 'Output' })).toBeNull();
+		await expect(other.getByRole('button', { name: 'Set up' })).toBeVisible();
+		setupStatus = 'review';
+	}}
+/>
 <Story
 	name="Tasks and terminals in two checkouts"
 	args={{
@@ -2268,8 +2707,62 @@ function saveRoom(input: RoomInput) {
 />
 
 <Story
+	name="Continue on a new branch"
+	args={{
+		...rooms,
+		execution,
+		chat: {
+			...rooms.chat,
+			work: [rooms.chat.work[0]],
+			pulls: [
+				{ ...rooms.chat.pulls[0], state: 'merged', worktreeId: 'Linus', checks: undefined },
+				{ ...rooms.chat.pulls[1], state: 'closed', worktreeId: 'Grace', checks: undefined },
+				rooms.chat.pulls[2]
+			],
+			pullDetails: {
+				'4050': { ...ready, state: 'merged' },
+				'4042': { ...failing, state: 'closed' }
+			}
+		},
+		archivePull: fn(async () => {}),
+		continuePull: fn(async () => {
+			throw new Error('Local changes conflict with the new branch.');
+		})
+	}}
+	play={async ({ args, canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		const work = within(canvas.getByRole('tabpanel', { name: 'Work' }));
+		const card = (name: string) => within(work.getByRole('group', { name }));
+		await expect(
+			card('Update release notes').queryByRole('button', { name: 'Continue' })
+		).toBeNull();
+		await expect(
+			await card('Optional private room names').findByRole('button', { name: 'Continue' })
+		).toBeDisabled();
+		const closed = card('Scoped role assignments');
+		const [first, second] = await closed.findAllByRole('button', { name: /^(Continue|Archive)$/ });
+		await expect(first).toHaveAccessibleName('Continue');
+		await expect(second).toHaveAccessibleName('Archive');
+		await userEvent.click(first);
+		await expect(args.continuePull).toHaveBeenCalledWith({
+			worktreeId: 'Grace',
+			pullNumber: '4042',
+			branch: 'feat/room-permissions',
+			repoId: undefined
+		});
+		await expect(
+			await closed.findByText('Local changes conflict with the new branch.')
+		).toBeVisible();
+		await userEvent.click(closed.getByRole('button', { name: 'Dismiss' }));
+		await expect(args.archivePull).not.toHaveBeenCalled();
+	}}
+/>
+<Story
 	name="Only a merged pull request"
 	args={{
+		execution,
+		continuePull: fn(async () => {}),
 		...rooms,
 		chat: {
 			...rooms.chat,
@@ -2291,6 +2784,7 @@ function saveRoom(input: RoomInput) {
 		if (toggle) await userEvent.click(toggle);
 		const card = canvas.getByRole('group', { name: 'Optional private room names' });
 		await expect(within(card).getAllByText('Merged')[0]).toBeVisible();
+		await expect(await within(card).findByRole('button', { name: 'Continue' })).toBeDisabled();
 		await userEvent.click(within(card).getByRole('button', { name: 'Archive' }));
 		await expect(args.archivePull).toHaveBeenCalledWith(
 			expect.objectContaining({ number: '4050' })
@@ -2300,6 +2794,74 @@ function saveRoom(input: RoomInput) {
 		await expect(card).toContainElement(ada);
 		await expect(avatarMoves(ada)).toBe(motionAllowed());
 		await expect(canvas.queryByRole('button', { name: /History/ })).toBeNull();
+	}}
+/>
+
+<Story
+	name="Retry and Sync"
+	args={{
+		...rooms,
+		chat: {
+			...rooms.chat,
+			members: members.map((m, i) => ({
+				...m,
+				worktreeId: i === 1 ? 'Ada' : m.id,
+				status: 'idle',
+				lastTurn: i === 2 ? 'stopped' : 'failed',
+				activity: undefined
+			})),
+			work: [],
+			pulls: [],
+			pullDetails: {}
+		},
+		retrySession: fn(async () => {}),
+		archiveTree: fn(async () => {}),
+		watchPullActions: (key) => ({
+			get current() {
+				if (key() !== 'Grace') return undefined;
+				const state = {
+					changes: {
+						files: [],
+						uncommitted: 0,
+						unpushed: 0,
+						incoming: { branch: 'origin/main', commits: 3 }
+					},
+					upstream: null
+				};
+				return {
+					id: 'Grace',
+					branch: 'rooms',
+					number: null,
+					revision: null,
+					standing: standingOf(state),
+					actions: actionsFor(state).filter((a) => a.prompt),
+					pending: [],
+					disabled: false,
+					problem: undefined,
+					unreachable: null
+				};
+			},
+			run,
+			dismiss: fn()
+		})
+	}}
+	play={async ({ args, canvas, userEvent }) => {
+		const retries = canvas.getAllByRole('button', { name: 'Retry' });
+		await expect(retries).toHaveLength(2);
+		await userEvent.click(retries[1]);
+		await expect(args.retrySession).toHaveBeenLastCalledWith('Linus');
+		await userEvent.click(retries[0]);
+		await expect(args.retrySession).toHaveBeenLastCalledWith('Ada');
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		const card = within(canvas.getByRole('group', { name: 'Room permissions' }));
+		await expect(card.getByText('Behind base branch')).toBeVisible();
+		await expect(card.getByRole('button', { name: 'Archive' })).toBeVisible();
+		await userEvent.click(card.getByRole('button', { name: 'Sync 3 incoming commits' }));
+		await expect(run).toHaveBeenLastCalledWith(
+			'Grace',
+			expect.objectContaining({ id: 'merge-upstream', incomingCommits: 3 })
+		);
 	}}
 />
 
@@ -2648,6 +3210,20 @@ function saveRoom(input: RoomInput) {
 		await expect(
 			pane.getByText('Only admins can send invitations now. All 42 tests passed.')
 		).toBeVisible();
+		const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+		await fireEvent.keyDown(document.activeElement ?? document.body, {
+			code: 'KeyK',
+			metaKey: mac,
+			ctrlKey: !mac
+		});
+		const page = within(document.body);
+		await user.click(await page.findByRole('option', { name: /Copy thread/ }));
+		const copied = await navigator.clipboard.readText();
+		expect(copied).toContain('Enforce the rule on the server and cover suspended accounts.');
+		expect(copied).toContain('Only admins can send invitations now. All 42 tests passed.');
+		expect(copied).not.toContain('Checking the invitation endpoint.');
+		expect(copied).not.toContain('A later private request');
+		expect(copied).not.toContain('No invite for suspended members.');
 		const activity = pane.getByText('Checking the invitation endpoint.').closest('.scroller')!;
 		const atEnd = (list: Element) =>
 			waitFor(() => expect(list.scrollHeight - list.clientHeight - list.scrollTop).toBeLessThan(1));
@@ -3337,6 +3913,110 @@ function saveRoom(input: RoomInput) {
 		}
 	}}
 />
+
+{#snippet options()}
+	<HarnessPicker
+		harnesses={[
+			{
+				agent: 'claude',
+				models: [{ id: 'opus', name: 'Opus', efforts: ['medium', 'high'] }],
+				efforts: ['medium', 'high'],
+				permissionModes: [...PERMISSION_MODES]
+			}
+		]}
+		choice={{ agent: 'claude', settings: { claude: { model: 'opus', effort: 'high' } } }}
+		onchange={() => {}}
+	/>
+{/snippet}
+{#snippet meter()}<ContextMeter agent="claude" usage={{ used: 70000, size: 200000 }} />{/snippet}
+<Story
+	name="Invite an agent"
+	args={{
+		...rooms,
+		id: 'Ada',
+		chat: { ...rooms.chat, members },
+		harnesses: [
+			{
+				agent: 'claude',
+				models: [{ id: 'opus', name: 'Opus', efforts: ['high'] }],
+				efforts: ['high'],
+				permissionModes: [...PERMISSION_MODES]
+			}
+		],
+		presets: [
+			{
+				name: 'reviewer',
+				agent: 'claude',
+				label: 'Reviewer',
+				description: 'Checks changes',
+				model: 'opus',
+				effort: 'high'
+			}
+		]
+	}}
+	play={async ({ canvas }) => {
+		const user = userEvent.setup();
+		send.mockClear();
+		const editor = canvas.getByRole('combobox', { name: 'Message' });
+		await user.type(editor, '@');
+		await user.click(canvas.getByRole('option', { name: 'Add agent…' }));
+		await expect(canvas.getByText('New agent')).toBeVisible();
+		await user.click(canvas.getByRole('button', { name: 'Remove @Alan' }));
+		await expect(send).not.toHaveBeenCalled();
+		await user.type(editor, '@reviewer{Enter}');
+		await user.keyboard('Check the tests');
+		await user.click(canvas.getByRole('button', { name: 'Send' }));
+		await expect(send).toHaveBeenCalledWith('@Alan Check the tests', ['new:agent'], {
+			invite: expect.objectContaining({ name: 'Alan', preset: 'reviewer', effort: 'high' })
+		});
+		await expect(canvas.queryByText('New agent')).toBeNull();
+	}}
+/>
+<Story
+	name="Lead controls"
+	asChild
+	play={async ({ canvas }) => {
+		const user = userEvent.setup();
+		send.mockClear();
+		const editor = canvas.getByRole('combobox', { name: 'Message' });
+		await user.type(editor, 'After this turn');
+		await user.click(canvas.getByRole('button', { name: 'Queue' }));
+		await expect(send).toHaveBeenCalledWith('After this turn', [], { queue: true });
+		await user.type(editor, 'One more');
+		await user.keyboard(
+			navigator.platform.includes('Mac') ? '{Meta>}{Enter}{/Meta}' : '{Control>}{Enter}{/Control}'
+		);
+		await expect(send).toHaveBeenCalledWith('One more', [], { queue: true });
+		await user.type(editor, 'Do this now{Enter}');
+		await expect(send).toHaveBeenCalledWith('Do this now', []);
+		await user.type(editor, '/co');
+		await expect(canvas.getByRole('option', { name: /compact/ })).toBeVisible();
+		await user.keyboard('{Escape}{Backspace}{Backspace}{Backspace}');
+		await user.type(editor, '@Linus{Enter}');
+		await expect(canvas.queryByRole('button', { name: 'Queue' })).toBeNull();
+		await expect(canvas.getByRole('button', { name: 'Send' })).toBeDisabled();
+		await user.click(canvas.getByRole('button', { name: 'Remove @Linus' }));
+	}}
+>
+	<TeamChat
+		{...rooms}
+		id="Ada"
+		chat={{ ...rooms.chat, members }}
+		controls={{
+			options,
+			meter,
+			completions: [{ text: '/compact', description: 'Summarize the conversation' }],
+			completionsLabel: 'Commands'
+		}}
+		threadActions={{
+			send: sendThread,
+			stop: stopSession,
+			remove: fn(async () => {}),
+			files: async () => [],
+			paths: async () => []
+		}}
+	/>
+</Story>
 
 <Story
 	name="Team composer"

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { contextMenu } from '#lib/ui/menu.svelte.ts';
 	import Spinner from '@geordi/ui/Spinner.svelte';
 	import { agentName, duration } from '#lib/format.ts';
 	import Tooltip from '#lib/ui/Tooltip.svelte';
@@ -9,11 +10,15 @@
 	import { activityQuery, sessionId, type Member } from './team-work.ts';
 
 	let {
+		leadId,
+		removeMember,
 		agents,
 		active,
 		current,
 		inspect
 	}: {
+		leadId: string;
+		removeMember?: (member: string) => void;
 		agents: Member[];
 		active: Member[];
 		current?: string;
@@ -53,6 +58,17 @@
 			{@const open = reading ? reading === tipId : !!note && thoughts.latest === key}
 			<div class="shrink-0" {@attach () => () => forget(tipId)}>
 				<a
+					{@attach contextMenu(() =>
+						removeMember && m.id !== leadId && !m.archived && !m.repoId
+							? [
+									{
+										label: 'Remove from team',
+										icon: 'icon-[lucide--user-minus]',
+										onselect: () => removeMember?.(m.id)
+									}
+								]
+							: []
+					)}
 					style:anchor-name="--{tipId}"
 					aria-describedby={tipId}
 					onmouseenter={() => {

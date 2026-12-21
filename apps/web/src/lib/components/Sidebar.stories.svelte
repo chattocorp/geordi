@@ -148,7 +148,7 @@
 			)
 		],
 		access: [],
-		preferences: { identifyClaude: false, teamChat: false },
+		preferences: { identifyClaude: false },
 		activeAgents: [],
 		harnesses: null
 	};

@@ -146,26 +146,24 @@ function withoutArchive(actions: WorkspaceAction[]): WorkspaceAction[] {
 }
 
 /** Carrying on in the workspace, on a fresh branch. */
-const CARRY_ON: WorkspaceAction = {
+export const CARRY_ON: WorkspaceAction = {
 	id: 'continue',
 	label: 'Continue',
 	icon: 'icon-[lucide--git-branch-plus]'
 };
 
+export const RETRY = {
+	id: 'retry',
+	label: 'Retry',
+	icon: 'icon-[lucide--rotate-cw]',
+	prompt: 'Your last turn ended with an error before you were done. Carry on where you left off.'
+} satisfies WorkspaceAction;
+
 function nextActions(state: State): WorkspaceAction[] {
 	const { changes, upstream } = state;
 	if (!changes) return [];
 	// Before anything else: the agent did not get to the end of what it was doing.
-	if (state.failed)
-		return [
-			{
-				id: 'retry',
-				label: 'Retry',
-				icon: 'icon-[lucide--rotate-cw]',
-				prompt:
-					'Your last turn ended with an error before you were done. Carry on where you left off.'
-			}
-		];
+	if (state.failed) return [RETRY];
 	// Its work is where it was headed, without a pull request: done with.
 	if (landedLocally(state)) return [ARCHIVE];
 	const uncommitted = changes.uncommitted > 0;

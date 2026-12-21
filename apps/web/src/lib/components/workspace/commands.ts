@@ -71,6 +71,53 @@ export function workspaceCommands(at: WorkspaceSource): Command[] {
 			run: at.newConversation
 		});
 
+	commands.push(...checkoutCommands(at));
+
+	add(
+		'Windows',
+		...at.windows.map(({ tab, label, icon }) => ({
+			id: tab,
+			label,
+			icon,
+			run: () => at.show(tab)
+		}))
+	);
+	if (at.sideOpen !== null) commands.push(sidebarCommand(at.sideOpen, at.toggleSide));
+	commands.push(...fileCommands(at.changedFiles, at.openDiff));
+
+	add(
+		'Next steps',
+		...at.actions.map((action) => ({
+			id: `action:${action.id}`,
+			label: action.label,
+			icon: action.icon,
+			run: () => at.act(action)
+		}))
+	);
+	commands.push(...managementCommands(at));
+	return commands;
+}
+
+export function checkoutCommands(
+	at: Pick<
+		WorkspaceSource,
+		| 'shells'
+		| 'canRunDefault'
+		| 'tasks'
+		| 'outputs'
+		| 'terminal'
+		| 'newTerminal'
+		| 'runDefault'
+		| 'runTask'
+		| 'show'
+		| 'stop'
+		| 'showOutput'
+	>
+): Command[] {
+	const commands: Command[] = [];
+	const add = (group: string, ...items: Omit<Command, 'group'>[]) =>
+		commands.push(...items.map((item) => ({ ...item, group })));
+
 	if (at.shells) {
 		// ahead of New terminal, which shows the same shortcut while there is no terminal yet
 		add(
@@ -133,47 +180,14 @@ export function workspaceCommands(at: WorkspaceSource): Command[] {
 			run: () => at.showOutput(name)
 		}))
 	);
-
-	add(
-		'Windows',
-		...at.windows.map(({ tab, label, icon }) => ({
-			id: tab,
-			label,
-			icon,
-			run: () => at.show(tab)
-		}))
-	);
-	if (at.sideOpen !== null)
-		add('Windows', {
-			id: 'toggle-side',
-			label: at.sideOpen ? 'Hide right sidebar' : 'Show right sidebar',
-			keywords: 'changes terminals',
-			icon: at.sideOpen ? 'icon-[lucide--panel-right-close]' : 'icon-[lucide--panel-right-open]',
-			shortcut: 'toggleSide',
-			run: at.toggleSide
-		});
-
-	add(
-		'Changed files',
-		...at.changedFiles.map((path) => ({
-			id: `diff:${path}`,
-			label: path.split('/').at(-1) ?? path,
-			icon: 'icon-[lucide--file-diff]',
-			detail: path.split('/').slice(0, -1).join('/') || undefined,
-			keywords: path,
-			run: () => at.openDiff(path)
-		}))
-	);
-
-	add(
-		'Next steps',
-		...at.actions.map((action) => ({
-			id: `action:${action.id}`,
-			label: action.label,
-			icon: action.icon,
-			run: () => at.act(action)
-		}))
-	);
+	return commands;
+}
+export function managementCommands(
+	at: Pick<WorkspaceSource, 'locked' | 'snoozed' | 'lock' | 'snooze'>
+): Command[] {
+	const commands: Command[] = [];
+	const add = (group: string, ...items: Omit<Command, 'group'>[]) =>
+		commands.push(...items.map((item) => ({ ...item, group })));
 	if (at.locked !== null)
 		add('Workspace', {
 			id: 'lock',
@@ -203,4 +217,28 @@ export function workspaceCommands(at: WorkspaceSource): Command[] {
 			});
 	}
 	return commands;
+}
+
+export function sidebarCommand(open: boolean, run: () => void): Command {
+	return {
+		group: 'Windows',
+		id: 'toggle-side',
+		label: open ? 'Hide right sidebar' : 'Show right sidebar',
+		keywords: 'changes terminals',
+		icon: open ? 'icon-[lucide--panel-right-close]' : 'icon-[lucide--panel-right-open]',
+		shortcut: 'toggleSide',
+		run
+	};
+}
+
+export function fileCommands(paths: string[], openDiff: (path: string) => void): Command[] {
+	return paths.map((path) => ({
+		group: 'Changed files',
+		id: 'diff:' + path,
+		label: path.split('/').at(-1) ?? path,
+		icon: 'icon-[lucide--file-diff]',
+		detail: path.split('/').slice(0, -1).join('/') || undefined,
+		keywords: path,
+		run: () => openDiff(path)
+	}));
 }

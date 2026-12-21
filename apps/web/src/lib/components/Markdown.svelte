@@ -13,6 +13,7 @@
 
 	/** `pictures` is where the pictures of the workspace this was written in are served. */
 	let {
+		fileLinks,
 		text,
 		pills,
 		mentions,
@@ -26,6 +27,7 @@
 		onrun,
 		documentPath
 	}: {
+		fileLinks?: ReturnType<typeof changedFiles> | null;
 		text: string;
 		pills?: Pill[];
 		mentions?: string[];
@@ -40,7 +42,8 @@
 		documentPath?: string;
 	} = $props();
 
-	const files = changedFiles();
+	const inherited = changedFiles();
+	const files = $derived(fileLinks === undefined ? inherited : (fileLinks ?? undefined));
 	const workspaces = workspaceLinksContext();
 	const work = workLinksContext();
 	let content = $state<HTMLElement>();

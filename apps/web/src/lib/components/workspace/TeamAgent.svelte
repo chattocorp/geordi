@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { copyText } from '#lib/copy-conversation.ts';
+	import { untrack } from 'svelte';
 	import { resolve } from '$app/paths';
 	import Loading from '@geordi/ui/Loading.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
@@ -12,6 +14,9 @@
 	import type { ThreadTarget } from './TeamThread.svelte';
 	import { sessionId, type Member } from './team-work.ts';
 
+	import { teamFiles } from './file-links.svelte.ts';
+	import { setChangedFiles } from '#lib/changedFiles.ts';
+	const navigation = teamFiles();
 	let {
 		onrun,
 		member,
@@ -23,8 +28,11 @@
 		target?: ThreadTarget;
 		inspect: (key: string) => boolean;
 	} = $props();
+	setChangedFiles(navigation.links(untrack(() => member.worktreeId)));
 	// A member sharing a checkout has its own transcript, but uses the owner's shells.
-	const live = follow<WorkspaceLive>('workspace', () => member.worktreeId);
+	const live = follow<WorkspaceLive>('workspace', () =>
+		member.archived ? sessionId(member) : member.worktreeId
+	);
 	const workspace = $derived(live.current);
 	const id = $derived(sessionId(member));
 	const agent = $derived(
@@ -39,6 +47,26 @@
 		for (const entry of subagents(agent.transcript)) if (entry.child.id === childId) return entry;
 	});
 	const child = $derived(reviewer?.child);
+
+	export function markdown() {
+		if (!agent || !workspace || live.error) return null;
+		if (child)
+			return copyText({
+				title: child.title || 'Subagent',
+				speaker: child.title || 'Subagent',
+				transcript: child.items,
+				parent: reviewer?.parent ? reviewer.parent.title || 'Subagent' : member.name,
+				running: child.state === 'running' || child.state === 'waiting'
+			});
+		return copyText({
+			title: member.name + ' · ' + agent.title,
+			speaker: member.name,
+			teamMember: true,
+			transcript: agent.transcript,
+			senders: workspace.senders,
+			running: member.status === 'running'
+		});
+	}
 </script>
 
 {#if live.error || (workspace && !agent)}
@@ -62,6 +90,7 @@
 		/>
 	{:else}
 		<Conversation
+			onopenturn={(changes) => navigation.turn(id, changes)}
 			withComposer={agent.team?.root !== id}
 			threadTarget={target?.input !== undefined ? { input: target.input } : undefined}
 			workspace={agent}

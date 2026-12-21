@@ -62,6 +62,7 @@ import {
 	openTerminal,
 	resizeTerminal,
 	endedTerminals,
+	skippedSetups,
 	hasTerminalActivity,
 	runningTerminals,
 	scrollbackOf,
@@ -215,8 +216,8 @@ const PORT_TAKEN = `echo "$GEORDI_PORT_TAKEN"; exit 1`;
 
 /** What the terminal of a script that did not run says instead. Words of ours, never the file's. */
 const SETUP_NOT_RUN = {
-	unagreed: `echo 'The setup script in the repository'"'"'s Geordi configuration did not run: nobody has agreed to it yet. The workspace says so at its top: review it there to see it and agree to it.'; exit 1`,
-	agents: `echo 'The setup script in the repository'"'"'s Geordi configuration did not run by itself: this directory may hold what an agent wrote (it starts from a branch other than the main one, or was brought back from this workspace'"'"'s). To run it all the same: press Enter here, then any key.'; exit 1`
+	unagreed: `echo 'The setup script in the repository'"'"'s Geordi configuration did not run: nobody has agreed to it yet. Choose Review in Work in Team Chat, or at the top of a regular workspace.'; exit 1`,
+	agents: `echo 'The setup script in the repository'"'"'s Geordi configuration did not run by itself: this directory may hold what an agent wrote (it starts from a branch other than the main one, or was brought back from this workspace'"'"'s). In Team Chat, choose Set up in Work. In a regular workspace, press Enter here, then any key.'; exit 1`
 };
 
 /** What a terminal's output and its end are sent as. */
@@ -238,7 +239,11 @@ function runScript(
 	terminalId: string,
 	command: string,
 	env: Record<string, string>,
-	{ timeoutMs, setup }: { timeoutMs?: number; setup?: string } = {}
+	{
+		timeoutMs,
+		setup,
+		skippedSetup
+	}: { timeoutMs?: number; setup?: string; skippedSetup?: boolean } = {}
 ): Promise<{ status: number | null; output: string }> {
 	const { output, exit } = relay(terminalId);
 	return new Promise((resolve) => {
@@ -252,6 +257,7 @@ function runScript(
 				cols: 120,
 				rows: 30,
 				closeOnSuccess: setup !== undefined,
+				skippedSetup,
 				command,
 				env,
 				onEnded: (status) => {
@@ -267,6 +273,7 @@ function runScript(
 		// a setup's terminal, started again, runs the setup script again
 		sendLive({
 			type: 'terminal.opened',
+			skippedSetup,
 			terminalId,
 			...(setup && { run: { job: 'setup', command: setup } })
 		});
@@ -299,7 +306,10 @@ function setUp(worktree: Worktree & { created: boolean }, ref: WorktreeRef) {
 		// one that may not run by itself doesn't; its terminal says why, and where to run it
 		const reason = !setup.approved ? 'unagreed' : !worktree.created || ref.base ? 'agents' : null;
 		if (reason) {
-			void runScript(worktree, terminalId, SETUP_NOT_RUN[reason], env, { setup: setup.command });
+			void runScript(worktree, terminalId, SETUP_NOT_RUN[reason], env, {
+				setup: setup.command,
+				skippedSetup: true
+			});
 			return { note: setupNote(setup, reason) };
 		}
 		const ran = runScript(worktree, terminalId, setup.command, env, {
@@ -512,6 +522,7 @@ function connect(delay = 500) {
 				sessions: [...sessions.keys()],
 				terminals: runningTerminals(),
 				ended: endedTerminals(),
+				skippedSetups: skippedSetups(),
 				harnesses
 			};
 			ws.send(JSON.stringify(hello));
@@ -551,6 +562,7 @@ const errorMessage = (error: unknown) => (error instanceof Error ? error.message
 function answer(request: DaemonRequest, signal?: AbortSignal) {
 	switch (request.kind) {
 		case 'prepareWorktree':
+		case 'continuePull':
 		case 'continueWorktree':
 		case 'updateWorktree':
 		case 'removeWorktree':
@@ -666,25 +678,30 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 			request.confirmation
 		);
 	}
-	if (request.kind === 'continueWorktree') {
+	if (request.kind === 'continueWorktree' || request.kind === 'continuePull') {
+		const expected = request.kind === 'continuePull' ? request : undefined;
+		const byAgent = request.kind === 'continueWorktree' && request.byAgent;
 		const { repoPath, worktreeId } = request;
 		const worktree = await locateWorktree(worktreesDir, request);
 		const previous = branchOf(worktree);
-		const busy = () => workingIn(worktree.path, request.byAgent ? worktreeId : undefined);
+		if (expected && previous !== expected.branch)
+			throw new Error('This checkout has changed branches. Check Work again.');
+		const busy = () => workingIn(worktree.path, byAgent ? worktreeId : undefined);
 		const requireIdle = () => {
 			if (branchOf(worktree) !== previous) throw new Error('The branch changed during Continue');
 			if (busy()) throw new Error('Its agent is still at work');
 		};
 		requireIdle();
 
-		const pull = request.byAgent
-			? await pullForContinue(worktree, repoPath)
-			: cachedPull(worktreeId, previous);
 		const problem = await fetchUpstream(repoPath);
-		if (problem && request.byAgent) throw new Error(problem);
+		if (problem && (byAgent || expected)) throw new Error(problem);
 		if (problem) console.warn(`could not fetch ${repoPath}: ${problem}`);
 		// what is uncommitted comes along, where the new branch has the same files underneath
 		const carried = (await uncommittedFiles(worktree)).length > 0;
+		const pull =
+			byAgent || expected
+				? await pullForContinue(worktree, repoPath, expected?.pullNumber)
+				: cachedPull(worktreeId, previous);
 		requireIdle();
 		const result = await continueOn(worktree, repoPath, requireIdle, request.base, pull).catch(
 			(error) => {

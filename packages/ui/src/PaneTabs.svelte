@@ -138,6 +138,7 @@
 				<button
 					type="button"
 					role="tab"
+					data-pane={id}
 					id="{prefix}-tab-{index}"
 					aria-selected={active}
 					aria-controls="{prefix}-panel-{index}"

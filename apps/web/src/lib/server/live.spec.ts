@@ -31,6 +31,7 @@ vi.mock('./app.ts', () => ({
 	watchers: () => ({ watch: () => () => {}, state: () => null }),
 	terminals: () => ({
 		reconciled: true,
+		skippedSetup: () => false,
 		subscribe: () => () => {},
 		running: () => [],
 		finished: () => ({})
@@ -274,13 +275,19 @@ describe('live', () => {
 		expect(view.read()).toEqual({
 			available: true,
 			branch: 'rooms',
+			root: '/wt',
+			repoId: 'r',
+			base: null,
 			config: null,
 			release: null,
 			terminalsReady: true,
 			terminals: [],
 			startingJobs: [],
+			skippedSetup: false,
 			finished: {}
 		});
+		domain.setBase('aide', 'release');
+		expect(view.read().base).toBe('release');
 		expect(views.worktreeRun('aide').read().available).toBe(false);
 		domain.record('owner', { kind: 'worktree', path: '/wt', branch: 'next' });
 		expect(view.read().branch).toBe('next');

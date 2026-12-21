@@ -2,11 +2,14 @@
 	import type { ReleasePackage, ReleasePlan } from '@geordi/protocol';
 	import Button from '@geordi/ui/Button.svelte';
 	import { addedNoteCount } from '#lib/release-notes.ts';
-	import Markdown from '../Markdown.svelte';
+	import ReleaseNote from './ReleaseNote.svelte';
+	import type { ReleaseEditor } from './release-editor.svelte.ts';
 	import WorkSection from './WorkSection.svelte';
 
 	let {
 		plan,
+		editor,
+		onsave,
 		open = $bindable(false),
 		height = $bindable(),
 		onopen,
@@ -14,6 +17,8 @@
 	}: {
 		/** What the worktree holds for the repository's next releases (FDR-007). */
 		plan: ReleasePlan;
+		editor: ReleaseEditor;
+		onsave?: (path: string, original: string, body: string) => Promise<unknown>;
 		open?: boolean;
 		height?: number;
 		/** Opens a note's file as a diff. */
@@ -25,6 +30,7 @@
 	const mine = (pkg: ReleasePackage) => pkg.notes.filter((note) => note.added);
 	// Only what this work adds to the next releases, not what was pending without it.
 	const touched = $derived(plan.packages.filter((pkg) => mine(pkg).length > 0));
+	const editorVisible = $derived(editor.visibleIn(touched));
 	const added = $derived(addedNoteCount(touched));
 	const breaking = $derived(touched.some((pkg) => mine(pkg).some((note) => note.breaking)));
 	const problems = $derived(
@@ -82,29 +88,7 @@
 						<ul class="space-y-2">
 							{#each mine(pkg) as note (note.path)}
 								<li class="space-y-1">
-									<!-- its kind, and the file it is: which opens as a diff -->
-									<button
-										type="button"
-										onclick={() => onopen(note.path)}
-										title="Open {note.path}"
-										class="group flex w-full min-w-0 items-center gap-2 text-left"
-									>
-										<span class={['dot', note.breaking ? 'bg-danger' : 'bg-accent']}></span>
-										<span
-											class={[
-												'font-medium first-letter:uppercase',
-												note.breaking ? 'text-danger' : 'text-ink'
-											]}
-										>
-											{note.type}{#if note.breaking && note.type !== 'breaking'}, breaking{/if}
-										</span>
-										<span
-											class="min-w-0 flex-1 truncate text-right code-dense text-muted group-hover:text-ink"
-										>
-											{note.path.split('/').at(-1)}
-										</span>
-									</button>
-									<Markdown text={note.body} />
+									<ReleaseNote {note} pkg={pkg.path} {editor} {editorVisible} {onopen} {onsave} />
 								</li>
 							{/each}
 						</ul>

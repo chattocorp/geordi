@@ -1,3 +1,4 @@
+import { availablePresets } from '#lib/available-presets.ts';
 import { validPills, offsetPills } from '@geordi/ui/pills';
 import { ACTION_IDS } from '@geordi/ui/actions';
 import * as v from 'valibot';
@@ -30,7 +31,11 @@ import {
 	workspaces
 } from '#lib/server/app.ts';
 import { MAX_COMMENTS, reviewComment, reviewMessage } from '#lib/review.ts';
-import { archiveTeamWork, requestWorkspaceAction } from '#lib/server/workspace-actions.ts';
+import {
+	continueTeamWork,
+	archiveTeamWork,
+	requestWorkspaceAction
+} from '#lib/server/workspace-actions.ts';
 import { teamWork } from '#lib/server/team-work.ts';
 
 /** A form field holding JSON, as the hidden fields of the composer do: `[]` when empty. */
@@ -119,11 +124,27 @@ export const replyInThread = command(
 	}
 );
 
+export const removeTeamMember = command(
+	v.object({ id: v.string(), member: v.string() }),
+	({ id, member }) =>
+		workspaces().removeMember(id, member, (key) => hub().background(key).length > 0)
+);
 export const postToTeam = command(
 	v.object({
 		id: v.string(),
 		text: v.pipe(v.string(), v.maxLength(32000)),
 		mentions: v.array(v.string()),
+		invite: v.optional(
+			v.object({
+				name: v.pipe(v.string(), v.minLength(1)),
+				agent: v.picklist(AGENTS),
+				model: v.optional(v.string()),
+				effort: v.optional(v.string()),
+				preset: v.optional(v.pipe(v.string(), v.regex(CONFIG_NAME))),
+				permissionMode: v.optional(v.picklist(PERMISSION_MODES))
+			})
+		),
+		queue: v.optional(v.boolean()),
 		images: v.optional(v.pipe(v.array(v.pipe(v.string(), v.uuid())), v.maxLength(MAX_IMAGES))),
 		pills: v.optional(v.unknown()),
 		reference: v.optional(
@@ -143,9 +164,12 @@ export const postToTeam = command(
 			])
 		)
 	}),
-	({ id, text, mentions, images, pills, reference }) => {
+	async ({ id, text, mentions, invite, queue, images, pills, reference }) => {
 		const parts = messageParts(text, pills);
 		const domain = workspaces();
+		const presets = invite?.preset
+			? (await hub().request({ kind: 'config', ...domain.ref(id) })).presets
+			: undefined;
 		// Resolve the current head in the forge. A draft can outlive a checkout.
 		let worktree: string | undefined;
 		if (reference && 'pull' in reference) {
@@ -158,6 +182,8 @@ export const postToTeam = command(
 			}
 		}
 		return domain.postToTeam(id, parts.text, mentions, {
+			...(invite && { recruit: { choice: invite, presets, offered: hub().harnesses() } }),
+			queue,
 			worktree,
 			images,
 			pills: parts.pills,
@@ -183,7 +209,6 @@ export const createWorkspace = form(
 		prompt: v.optional(words, ''),
 		/** The branch its worktree starts from; empty for where work in the repository starts. */
 		base: v.optional(v.pipe(v.string(), v.trim()), ''),
-		mode: v.optional(v.picklist(['workspace', 'team'])),
 		/**
 		 * A workspace to start this in instead, as another conversation in it, with an agent
 		 * working in its directory (FDR-002).
@@ -194,7 +219,6 @@ export const createWorkspace = form(
 		model,
 		effort,
 		permissionMode,
-		mode,
 		alongside,
 		repoId,
 		base,
@@ -217,23 +241,22 @@ export const createWorkspace = form(
 			const owner = workspaces().summary(id).worktreeId;
 			redirect(303, `/workspaces/${owner}?agent=${id}`);
 		}
-		const teamChat = mode === 'team';
-		if (teamChat && !workspaces().preferences.get().teamChat)
-			error(409, 'Team Chat is disabled in Settings.');
-		const configured = teamChat
-			? await hub().request({
-					kind: 'presets',
-					repoPath: repos().get(repoId).path,
-					...(base && { base })
-				})
-			: null;
-		if (configured?.problem) error(400, configured.problem);
-		const roster = configured?.presets.filter((p) => offered?.some((h) => h.agent === p.agent));
-		if (configured?.presets.length && !roster?.length)
-			error(409, 'No provider for this team is available');
+		const configured = await hub().request({
+			kind: 'presets',
+			repoPath: repos().get(repoId).path,
+			...(base && { base })
+		});
+		if (configured.problem) error(400, configured.problem);
+		// Check the branch and provider list again before creating any sessions.
+		const current = hub().harnesses() ?? [];
+		if (!current.some((h) => h.agent === data.agent))
+			error(409, 'The selected provider is no longer available.');
+		const roster = availablePresets(configured.presets, current);
+		if (name ? !roster.some((p) => p.name === name && p.agent === data.agent) : roster.length)
+			error(409, 'The available roles changed. Reload to review the team and try again.');
 		const id = workspaces().create({
 			roster,
-			teamChat,
+			teamChat: true,
 			...data,
 			repoId,
 			settings,
@@ -517,6 +540,16 @@ export const stopJob = command(
  * Has a workspace carry on with new work: on a new branch off the latest upstream, with its
  * conversation as it is.
  */
+export const continuePull = command(
+	v.object({
+		workspaceId: v.string(),
+		worktreeId: v.string(),
+		branch: v.pipe(v.string(), v.minLength(1)),
+		pullNumber: v.pipe(v.string(), v.regex(/^[1-9]\d*$/)),
+		repoId: v.optional(v.string())
+	}),
+	continueTeamWork
+);
 export const continueWorkspace = command(v.string(), (workspaceId) => carryOn(workspaceId));
 
 /** Brings back a workspace's worktree that was removed outside Geordi, from its branch. */

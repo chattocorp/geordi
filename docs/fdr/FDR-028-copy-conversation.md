@@ -1,7 +1,7 @@
 # FDR-028: Copy conversation
 
 **Status:** Active
-**Last reviewed:** 2026-12-15
+**Last reviewed:** 2026-12-21
 
 ## Overview
 
@@ -10,6 +10,9 @@ You can give another agent the history of a discussion or take it to another app
 ## Behavior
 
 - Right-click a conversation tab and choose **Copy conversation**. This also works for a tab in the background, a delegated agent or a native subagent. An empty conversation has nothing to copy.
+- In Team Chat, copy the main tab for the lead conversation and public posts in order. Include the short handoff shown in chat and keep the full assignment and its replies in their thread. Count a delivered post only once.
+- Right-click **Thread** and choose **Copy thread** for the assignment, replies and follow-ups. On an agent tab, **Copy conversation** takes only the open session or native subagent. Archived conversations remain available.
+- The workspace command palette offers the copy action for the open conversation or thread.
 - The tab confirms the copy or reports a clipboard failure.
 - The copy includes the title, message count and speakers in chronological order. It keeps sent messages, questions, answers and final replies, including code blocks and long passages. An image attachment gets a text placeholder.
 - Progress updates, tool calls, internal notes, drafts and queued messages stay out. A running turn contributes messages and questions already exchanged. Its final reply is available once the turn ends.

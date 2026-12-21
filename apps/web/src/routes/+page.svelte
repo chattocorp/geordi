@@ -25,10 +25,6 @@
 </script>
 
 <Page title="New workspace" width="wide">
-	{#snippet description()}
-		{#if !nav?.preferences.teamChat}Tell an agent what to do. It gets its own branch to do it on.{/if}
-	{/snippet}
-
 	{#if !nav}
 		<WaitingForView lost={connection.state === 'lost'} />
 	{:else}

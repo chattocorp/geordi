@@ -494,6 +494,13 @@ const worktreeRun = (id: string) =>
 			return {
 				available:
 					owner.worktreeId === id && !!owner.worktree && !owner.archivedAt && !state?.missing,
+				repoId: owner.repoId,
+				base: owner.base,
+				target: state?.changes?.comparisonTarget,
+				pullTarget: state?.upstream?.pull?.base,
+				root: owner.worktree?.path,
+				version: state?.version,
+				paths: state?.changes?.files.map((file) => file.path),
 				branch: state?.changes?.branch ?? owner.worktree?.branch,
 				config: config
 					? {
@@ -501,6 +508,7 @@ const worktreeRun = (id: string) =>
 							...(config.sections?.length ? { sections: config.sections } : {}),
 							file: config.file,
 							problem: config.problem,
+							setup: config.setup,
 							teardown: config.teardown
 						}
 					: null,
@@ -529,6 +537,7 @@ export type WorktreeRun = ReturnType<ReturnType<typeof worktreeRun>['read']>;
 function runState(id: string) {
 	return {
 		startingJobs: jobs().starting(id),
+		skippedSetup: terminals().skippedSetup(id),
 		terminalsReady: terminals().reconciled,
 		terminals: terminals().running(id),
 		// Finished jobs still have a terminal for reading their output.
@@ -576,7 +585,8 @@ const pullActions = (id: string) =>
 					!changes.files.length &&
 					!changes.uncommitted &&
 					!changes.unpushed &&
-					!changes.outgoing?.commits) ||
+					!changes.outgoing?.commits &&
+					!changes.incoming?.commits) ||
 				workspaces().worktreeOf(id) !== id
 			)
 				return null;
