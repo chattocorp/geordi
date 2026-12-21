@@ -82,16 +82,7 @@ import {
 import type { Meta } from './host.ts';
 import { worktreeSessions } from './worktree-sessions.ts';
 import { update } from './update.ts';
-import {
-	knownPull,
-	pullForContinue,
-	rememberPull,
-	markReady,
-	mergePull,
-	setAutoMerge,
-	unknownForge,
-	upstreamBranch
-} from './upstream.ts';
+import { knownPull, rememberPull, reviewMerge, upstreamBranch } from './upstream.ts';
 import { createWatches } from './watch.ts';
 import { reportStalls } from './stalls.ts';
 import {
@@ -563,7 +554,6 @@ const errorMessage = (error: unknown) => (error instanceof Error ? error.message
 function answer(request: DaemonRequest, signal?: AbortSignal) {
 	switch (request.kind) {
 		case 'prepareWorktree':
-		case 'continuePull':
 		case 'continueWorktree':
 		case 'updateWorktree':
 		case 'removeWorktree':
@@ -679,13 +669,16 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 			request.confirmation
 		);
 	}
-	if (request.kind === 'continueWorktree' || request.kind === 'continuePull') {
-		const expected = request.kind === 'continuePull' ? request : undefined;
-		const byAgent = request.kind === 'continueWorktree' && request.byAgent;
-		const { repoPath, worktreeId } = request;
+	if (request.kind === 'fetchUpstream') {
+		const problem = await fetchUpstream(request.repoPath);
+		if (problem) throw new Error(problem);
+		return null;
+	}
+	if (request.kind === 'continueWorktree') {
+		const { repoPath, worktreeId, byAgent, settled } = request;
 		const worktree = await locateWorktree(worktreesDir, request);
 		const previous = branchOf(worktree);
-		if (expected && previous !== expected.branch)
+		if (settled && previous !== settled.branch)
 			throw new Error('This checkout has changed branches. Check Work again.');
 		const busy = () => workingIn(worktree.path, byAgent ? worktreeId : undefined);
 		const requireIdle = () => {
@@ -695,14 +688,11 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 		requireIdle();
 
 		const problem = await fetchUpstream(repoPath);
-		if (problem && (byAgent || expected)) throw new Error(problem);
+		if (problem && settled) throw new Error(problem);
 		if (problem) console.warn(`could not fetch ${repoPath}: ${problem}`);
 		// what is uncommitted comes along, where the new branch has the same files underneath
 		const carried = (await uncommittedFiles(worktree)).length > 0;
-		const pull =
-			byAgent || expected
-				? await pullForContinue(worktree, repoPath, expected?.pullNumber)
-				: knownPull(worktreeId, previous);
+		const pull = settled ? settled.pull : knownPull(worktreeId, previous);
 		requireIdle();
 		const result = await continueOn(worktree, repoPath, requireIdle, request.base, pull).catch(
 			(error) => {
@@ -736,15 +726,13 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 	switch (request.kind) {
 		case 'changes': {
 			const origin = comparisonOrigin(worktree, request);
-			const [changes, unknown, extra] = await Promise.all([
+			const [changes, extra] = await Promise.all([
 				status(worktree, origin, request.includePending),
-				// without it, all the rest still stands
-				unknownForge(request.repoPath).catch(() => null),
 				request.includePending
 					? extraCheckouts(worktree, origin, request.worktreeHints).catch(() => ({}))
 					: {}
 			]);
-			return { ...changes, ...extra, ...(unknown && { unknownForge: unknown }) };
+			return { ...changes, ...extra };
 		}
 		case 'editReleaseNote':
 		case 'release': {
@@ -809,22 +797,8 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 				: readPicture(worktree.path, request.path);
 		case 'upstreamBranch':
 			return upstreamBranch(worktree, request.repoPath);
-		case 'setAutoMerge':
-			return setAutoMerge(worktree, request, (cmd) => approvals.has(request.repoPath, cmd));
-		case 'markReady':
-			return markReady(worktree, request);
-		case 'mergePull': {
-			const status = await mergePull(worktree, request, (cmd) =>
-				approvals.has(request.repoPath, cmd)
-			);
-			// The merge is a new commit upstream: fetching it lets every workspace of the
-			// repository see it (their watchers notice the refs change). Not waited for.
-			if (status === 'merged')
-				void fetchUpstream(request.repoPath).then((problem) => {
-					if (problem) console.warn(`could not fetch ${request.repoPath}: ${problem}`);
-				});
-			return status;
-		}
+		case 'reviewMerge':
+			return reviewMerge(worktree, request, (cmd) => approvals.has(request.repoPath, cmd));
 		case 'updateWorktree':
 			return update(worktree, request, { working: () => workingIn(worktree.path) });
 	}

@@ -20,18 +20,11 @@ import { onListenError } from './listening.ts';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createNonce, prove, verify } from '@geordi/protocol/auth';
 
-/** Only operations that change the worktree or its pull request belong in the sidebar. */
+/** Only operations that change the worktree belong in the sidebar (and its pull request: `during`). */
 function actionForRequest(request: DaemonRequest): WorkspaceAction['id'] | undefined {
 	switch (request.kind) {
-		case 'mergePull':
-			return 'merge-pull';
-		case 'setAutoMerge':
-			return request.enabled ? 'enable-auto-merge' : 'cancel-auto-merge';
-		case 'markReady':
-			return 'ready-for-review';
 		case 'updateWorktree':
 			return 'merge-upstream';
-		case 'continuePull':
 		case 'continueWorktree':
 			return 'continue';
 		case 'prepareWorktree':

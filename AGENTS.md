@@ -155,8 +155,9 @@ it, perhaps you.
   is `branch-standing.ts` there: on GitHub one request every ten seconds lists the recent
   pull requests of every repository in use (`pollPulls`), and only what changed is read.
   The forge tells the daemon of a worktree's pull request (`worktree.pull`), whose target
-  its work is compared with. Still to move: acting on a pull request, which is in the
-  daemon (`apps/daemon/src/upstream.ts`). Credentials come from `FORGES_*` variables in the
+  its work is compared with. Acting on a pull request is `acting.ts` there, called from the
+  forge's `pull-actions.ts`: the daemon only reviews what would be merged (`reviewMerge`),
+  at the commit the worktree has. The daemon never talks to a forge except through Git. Credentials come from `FORGES_*` variables in the
   environment, or the GitHub CLI's login. Upstream state is live data: asked on demand,
   cached briefly, never stored.
 - **Agent API (ADR-004, FDR-002).** Agents start and supervise other agents through an MCP

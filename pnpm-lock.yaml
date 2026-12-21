@@ -120,9 +120,6 @@ importers:
       '@geordi/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      '@geordi/upstream':
-        specifier: workspace:*
-        version: link:../../packages/upstream
       '@lydell/node-pty':
         specifier: 1.2.0-beta.18
         version: 1.2.0-beta.18
@@ -132,9 +129,6 @@ importers:
       '@parcel/watcher':
         specifier: 2.6.0
         version: 2.6.0
-      forges:
-        specifier: ^0.3.2
-        version: 0.3.2(patch_hash=7e8333916e967f1736f1ad82f2bc8e43adc7e328265274fe364949451e5ea1d4)
       yaml:
         specifier: 'catalog:'
         version: 2.9.1

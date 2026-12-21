@@ -9,8 +9,8 @@ import {
 	NO_WORKTREE,
 	REMOVE_TIMEOUT_MS,
 	UPSTREAM_TICK_MS,
+	type Changes,
 	type ForgeMessage,
-	type KnownPull,
 	type PullCheck,
 	type PullRequest,
 	type RepoIcon,
@@ -41,11 +41,14 @@ import { createRepositoryLists } from './repository-lists.ts';
 import {
 	branchPulls,
 	branchStanding,
+	knownPull,
 	onPullsChanged,
 	pollPulls,
 	pullStats as readPullStats,
 	repositoryList,
 	repositoryOverview,
+	settledPull,
+	unknownForge,
 	warmLists,
 	warmMilestones,
 	warmThreads
@@ -79,19 +82,24 @@ const reason = (error: unknown) => (error instanceof Error ? error.message : Str
  * Asks a daemon what a worktree has changed, and notes the branch it says the worktree is on,
  * which its agent may have renamed: that is what the worktree comes back from.
  */
-const changesOf = (ref: WorktreeRef) =>
-	hub()
-		.request({
+async function changesOf(ref: WorktreeRef): Promise<Changes> {
+	const [changes, unknown] = await Promise.all([
+		hub().request({
 			kind: 'changes',
 			...ref,
 			includePending:
 				!!workspaces().teamRoot(ref.worktreeId) || workspaces().isLegacyOwner(ref.worktreeId),
 			worktreeHints: workspaces().worktreeHints(ref.worktreeId)
-		})
-		.then((changes) => {
-			workspaces().onBranch(ref.worktreeId, changes.branch);
-			return changes;
-		});
+		}),
+		// without it, all the rest still stands
+		hub()
+			.request({ kind: 'origin', repoPath: ref.repoPath })
+			.then(({ url }) => (url ? unknownForge(url) : null))
+			.catch(() => null)
+	]);
+	workspaces().onBranch(ref.worktreeId, changes.branch);
+	return unknown ? { ...changes, unknownForge: unknown } : changes;
+}
 
 const webCheck = (item: PullCheck) => ({ ...item, url: webUrl(item.url) ?? undefined });
 
@@ -100,12 +108,11 @@ const toldPulls = new Map<string, Extract<ForgeMessage, { type: 'worktree.pull' 
 
 /** Tells the daemon of a worktree's pull request, if it does not know: its work is compared with the target. */
 function tellPull(worktreeId: string, branch: string, pull: PullRequest | null) {
-	const { number, state, base, mergedHead } = pull ?? {};
 	const message = {
 		type: 'worktree.pull' as const,
 		worktreeId,
 		branch,
-		pull: pull && ({ number, state, base, mergedHead } as KnownPull)
+		pull: pull && knownPull(pull)
 	};
 	if (JSON.stringify(toldPulls.get(worktreeId)) === JSON.stringify(message)) return;
 	toldPulls.set(worktreeId, message);
@@ -237,6 +244,18 @@ export async function prepareWorktree(id: string) {
 	void standings().look(ref.worktreeId);
 }
 
+/** The branch a worktree is on and its pull request, as of now: merged or closed, and the `expected` one. */
+async function settledOn(ref: WorktreeRef, expected?: { branch: string; pullNumber: string }) {
+	const branch = await hub().request({ kind: 'upstreamBranch', ...ref });
+	if (!branch || (expected && branch.local !== expected.branch))
+		throw new Error(
+			expected
+				? 'This checkout has changed branches. Check Work again.'
+				: 'Continue requires a merged or closed pull request on the current branch'
+		);
+	return { branch: branch.local, pull: await settledPull(branch, expected?.pullNumber) };
+}
+
 /**
  * Has a workspace carry on with new work (FDR-001): a daemon fetches and moves its worktree
  * to a new branch off where work in the repository starts; the conversation goes on, and
@@ -268,12 +287,10 @@ export async function continueWorkspace(
 	try {
 		let result;
 		try {
-			result = await hub().request(
-				expected
-					? { kind: 'continuePull', ...workspaces().ref(id), ...expected }
-					: { kind: 'continueWorktree', ...workspaces().ref(id), byAgent: actor !== null },
-				90_000
-			);
+			const ref = workspaces().ref(id);
+			const byAgent = actor !== null;
+			const settled = byAgent || expected ? await settledOn(ref, expected) : undefined;
+			result = await hub().request({ kind: 'continueWorktree', ...ref, byAgent, settled }, 90_000);
 		} catch (cause) {
 			if (expected) void standings().look(workspace.worktreeId, { fresh: true });
 			error(422, cause instanceof Error ? cause.message : String(cause));
