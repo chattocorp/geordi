@@ -858,12 +858,25 @@
 	asChild
 	play={async ({ canvas }) => {
 		const heading = await canvas.findByText('Background tasks');
+		const tray = heading.closest('details')!;
+		const notice = canvas.getByText('Linus could not finish');
+		const composer = canvas.getByRole('button', { name: 'Send' }).closest('form')!;
+		const checkTray = () => {
+			expect(notice.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+				tray.getBoundingClientRect().top
+			);
+			expect(tray.getBoundingClientRect().bottom).toBeGreaterThan(
+				composer.getBoundingClientRect().top
+			);
+		};
+		checkTray();
 		await expect(canvas.queryByRole('img', { name: 'Running' })).toBeNull();
 		await expect(canvas.queryByRole('button', { name: /pnpm test/ })).toBeNull();
 		await userEvent.hover(heading);
 		await expect(heading.closest('summary')).toHaveStyle('background-color: rgba(0, 0, 0, 0)');
 		await userEvent.click(heading);
 		await expect(await canvas.findByText('pnpm dev', { exact: true })).toBeVisible();
+		checkTray();
 		const testTask = await canvas.findByRole('button', { name: 'pnpm test Terminal' });
 		await expect(
 			await canvas.findByRole('button', { name: 'Review changes Subagent' })
@@ -880,11 +893,13 @@
 	}}
 >
 	<div class="mx-auto flex h-160 max-w-3xl flex-col sheet overflow-hidden">
+		{#snippet notices()}<div class="p-2 text-sm">Linus could not finish</div>{/snippet}
 		<MessageView
 			agent="codex"
 			withComposer
 			onopensubagent={openReviewer}
 			onstoptask={stopBackground}
+			{notices}
 			background={[
 				{ type: 'tool_call', id: 'tests', toolCallId: 'tests', stopId: 'stop-tests' },
 				{ type: 'subagent', id: 'review', stopId: 'stop-review' },

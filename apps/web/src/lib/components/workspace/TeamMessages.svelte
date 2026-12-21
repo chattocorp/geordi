@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { SvelteSet, SvelteMap } from 'svelte/reactivity';
 	import type { WorkspaceLive } from '#lib/server/views.ts';
@@ -47,6 +48,7 @@
 		transcript = [],
 		workspace,
 		onopensubagent,
+		notices,
 		onstoptask,
 		onrun,
 		shellFor,
@@ -63,6 +65,7 @@
 		transcript?: TranscriptItem[];
 		workspace?: WorkspaceLive;
 		onopensubagent?: (child: string) => void;
+		notices?: Snippet;
 		onstoptask?: (stopId: string) => Promise<void>;
 		onrun?: (command: string) => void;
 		shellFor?: (member?: Member) => ((command: string) => void) | undefined;
@@ -186,6 +189,7 @@
 		showJump
 		{hiddenQueue}
 		senders={workspace?.senders}
+		{notices}
 		{onstoptask}
 		{onrun}
 		{onopensubagent}

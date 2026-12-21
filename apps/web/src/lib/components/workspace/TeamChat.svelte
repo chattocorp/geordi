@@ -1270,6 +1270,45 @@
 	{/if}
 {/snippet}
 
+{#snippet notices()}
+	{#each sessions as [key, m] (key)}
+		{#if !m.archived && m.lastTurn === 'failed' && m.status === 'idle'}
+			<div class="flex items-center gap-2 p-2 text-sm">
+				<span class="icon-[lucide--triangle-alert] size-4 shrink-0 text-danger"></span>
+				<span class="min-w-0 flex-1">
+					{m.name}{#if members.get(m.id)?.sessions}
+						({roster.sessionLabel(m)}){/if} could not finish
+				</span>
+				{#if key !== id}
+					<a
+						class="quiet-action"
+						onclick={(event) => inspect(event, key)}
+						href={resolve(`/workspaces/[id]${activityQuery(m)}`, {
+							id
+						})}
+					>
+						View activity →
+					</a>
+				{/if}
+				{#if retrySession}
+					<Button size="sm" icon={RETRY.icon} busy={retrying.has(key)} onclick={() => retry(key)}>
+						{RETRY.label}
+					</Button>
+				{/if}
+			</div>
+		{/if}
+	{/each}
+	{#if chat.legacy && workspace?.forwardedQuestions.length}
+		<ForwardedQuestions requests={workspace.forwardedQuestions} {onanswer} />
+	{/if}
+	{#if chat.legacy && workspace?.supervisor}
+		<ConversationSupervisor
+			title={workspace.supervisor.title}
+			href={resolve('/workspaces/[id]', { id: workspace.supervisor.id })}
+		/>
+	{/if}
+{/snippet}
+
 {#snippet paneWindow(key: string)}
 	{@const at = terminalOf(key)}
 	{@const source = sources.get(key)}
@@ -1381,6 +1420,7 @@
 		{/if}
 	{:else if key === 'chat'}
 		<TeamMessages
+			notices={chatVisible ? notices : undefined}
 			{roster}
 			{links}
 			bind:this={feed}
@@ -1489,48 +1529,7 @@
 									{#if !chatVisible && waiting}
 										<QuestionLink worded workspaceHref={resolve('/workspaces/[id]', { id })} />
 									{/if}
-									{#each sessions as [key, m] (key)}
-										{#if !m.archived && m.lastTurn === 'failed' && m.status === 'idle'}
-											<div class="flex items-center gap-2 p-2 text-sm">
-												<span class="icon-[lucide--triangle-alert] size-4 shrink-0 text-danger"
-												></span>
-												<span class="min-w-0 flex-1">
-													{m.name}{#if members.get(m.id)?.sessions}
-														({roster.sessionLabel(m)}){/if} could not finish
-												</span>
-												{#if key !== id}
-													<a
-														class="quiet-action"
-														onclick={(event) => inspect(event, key)}
-														href={resolve(`/workspaces/[id]${activityQuery(m)}`, {
-															id
-														})}
-													>
-														View activity →
-													</a>
-												{/if}
-												{#if retrySession}
-													<Button
-														size="sm"
-														icon={RETRY.icon}
-														busy={retrying.has(key)}
-														onclick={() => retry(key)}
-													>
-														{RETRY.label}
-													</Button>
-												{/if}
-											</div>
-										{/if}
-									{/each}
-									{#if chat.legacy && workspace?.forwardedQuestions.length}
-										<ForwardedQuestions requests={workspace.forwardedQuestions} {onanswer} />
-									{/if}
-									{#if chat.legacy && workspace?.supervisor}
-										<ConversationSupervisor
-											title={workspace.supervisor.title}
-											href={resolve('/workspaces/[id]', { id: workspace.supervisor.id })}
-										/>
-									{/if}
+									{#if !chatVisible}{@render notices()}{/if}
 									<TeamComposer
 										bind:this={composer}
 										{id}
