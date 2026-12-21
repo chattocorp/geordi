@@ -408,7 +408,7 @@ export function openPullStanding(
 	pull: PullRequest,
 	uncommitted = false,
 	unpushed = false
-): WorkspaceStanding | null {
+): WorkspaceStanding {
 	if (pull.conflicts)
 		return { label: 'Conflicts', tone: 'danger', icon: 'icon-[lucide--git-merge-conflict]' };
 	if (pull.checks?.state === 'failure')
@@ -437,8 +437,8 @@ export function openPullStanding(
 			icon: 'icon-[lucide--git-merge]',
 			checks: pull.checks?.counts
 		};
-	// a draft is still being worked on: nothing to say about it yet
-	if (pull.draft) return null;
+	if (pull.draft)
+		return { label: 'Draft', tone: 'neutral', icon: 'icon-[lucide--git-pull-request-draft]' };
 	if (pull.review === 'pending' && (pull.autoMerge?.canEnable || pull.blocked === 'rules'))
 		return { label: 'Awaiting review', tone: 'neutral', icon: 'icon-[lucide--clock]' };
 	if (pull.blocked === 'behind') return todo('Behind base branch');

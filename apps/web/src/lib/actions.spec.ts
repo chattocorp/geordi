@@ -339,7 +339,13 @@ describe('standingOf', () => {
 		expect(
 			standingOf({ changes, upstream: upstream({ checks: pending, autoMerge }) })
 		).toMatchObject({ label: 'Checks running', autoMerge: true });
-		expect(standingOf({ changes, upstream: upstream({ draft: true }) })).toBeNull();
+		expect(standingOf({ changes, upstream: upstream({ draft: true }) })).toMatchObject({
+			label: 'Draft',
+			tone: 'neutral'
+		});
+		expect(label({ changes, upstream: upstream({ draft: true, checks: pending }) })).toBe(
+			'Checks running'
+		);
 	});
 
 	it('says when a pull request is ready, merged or closed', () => {

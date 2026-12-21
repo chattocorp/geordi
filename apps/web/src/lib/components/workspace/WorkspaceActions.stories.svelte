@@ -126,6 +126,26 @@
 </Story>
 
 <Story
+	name="Draft behind base branch"
+	asChild
+	play={async ({ canvas }) => {
+		await expect(canvas.getByText('Draft')).toBeVisible();
+		await expect(canvas.getByRole('button', { name: 'Sync 1 incoming commit' })).toBeVisible();
+		await expect(canvas.getByRole('button', { name: 'Ready for review' })).toBeVisible();
+	}}
+>
+	<div class="w-136">
+		{@render bar(
+			{
+				changes: { ...pushed, incoming: { branch: 'origin/main', commits: 1 } },
+				upstream: upstream({ draft: true })
+			},
+			{ fill: true }
+		)}
+	</div>
+</Story>
+
+<Story
 	name="Marking draft ready for review"
 	asChild
 	play={async ({ canvasElement }) => {
