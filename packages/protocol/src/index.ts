@@ -18,7 +18,7 @@ import type { Sound } from './sounds.ts';
  * The daemon connects to the forge over a WebSocket; each frame is one JSON message.
  * Both sides authenticate before anything else is exchanged (see `./auth.ts`). See ADR-002.
  */
-export const PROTOCOL_VERSION = 51;
+export const PROTOCOL_VERSION = 52;
 /** A first search can include a cold scan of a large checkout. */
 export const FILE_SEARCH_TIMEOUT_MS = 120_000;
 
@@ -350,6 +350,12 @@ export type UpstreamBranch = {
 	/** The branch new pull requests go to. */
 	defaultBranch: string | null;
 };
+
+/**
+ * A pull request about to be merged: the commit it is at, the branch it merges into, and
+ * the commit that is at (`base`), where the forge says.
+ */
+export type MergeCandidate = { number: string; head: string; branch: string; base?: string };
 
 /** What a daemon is told of a branch's pull request: what its work is compared with, and whether it landed. */
 export type KnownPull = Pick<PullRequest, 'number' | 'state' | 'base' | 'mergedHead'>;
@@ -687,8 +693,15 @@ export type DaemonRequest =
 	 * a new branch off where work in the repository starts. Carries compatible edits. Only the
 	 * owner agent may continue during its turn, after its pull request merged or closed.
 	 */
-	| ({ kind: 'continuePull'; branch: string; pullNumber: string } & WorktreeRef)
-	| ({ kind: 'continueWorktree'; byAgent?: boolean } & WorktreeRef)
+	| ({
+			kind: 'continueWorktree';
+			byAgent?: boolean;
+			/**
+			 * The local branch whose pull request the forge just saw merged or closed. The
+			 * worktree must still be on it, and what is upstream must have been fetched.
+			 */
+			settled?: { branch: string; pull: KnownPull };
+	  } & WorktreeRef)
 	/**
 	 * Makes sure the workspace's worktree is there, without a turn to make it for: a
 	 * workspace started without anything to do yet, or one whose worktree was removed
@@ -735,17 +748,16 @@ export type DaemonRequest =
 	/** Where the worktree's branch belongs upstream. */
 	| ({ kind: 'upstreamBranch' } & WorktreeRef)
 	/**
-	 * Merges the pull request for the workspace's branch on the upstream forge. Refused
-	 * unless it is open and at the very commit the workspace has checked out.
+	 * Looks at what merging a worktree's pull request, as `candidate` has it, would release.
+	 * Refused unless the worktree is at that very commit. `null` if there is nothing for a
+	 * person to confirm (any more, with the `confirmation` they gave). `auto`: for auto-merge.
 	 */
-	| ({ kind: 'mergePull'; pullNumber: string; confirmation?: string } & WorktreeRef)
 	| ({
-			kind: 'setAutoMerge';
-			pullNumber: string;
-			enabled: boolean;
+			kind: 'reviewMerge';
+			candidate: MergeCandidate;
+			auto: boolean;
 			confirmation?: string;
 	  } & WorktreeRef)
-	| ({ kind: 'markReady'; pullNumber: string } & WorktreeRef)
 	/**
 	 * Brings the latest of the branch the workspace's work is based on into its branch, where
 	 * git can do that by itself: nothing uncommitted, no agent at work, no conflicts.
@@ -756,6 +768,8 @@ export type DaemonRequest =
 	| ({ kind: 'findFiles'; query: string } & (WorktreeRef | { repoPath: string }))
 	/** Where a repository's `origin` remote points, for the forge to ask upstream (ADR-018). */
 	| { kind: 'origin'; repoPath: string }
+	/** Fetches from `origin`, after a merge there: every worktree of the repository then sees it. */
+	| { kind: 'fetchUpstream'; repoPath: string }
 	/** The picture a repository has of itself (a favicon, a logo); `null` if it has none. */
 	| { kind: 'repoIcon'; repoPath: string }
 	/** The branches a new worktree may start from, the most recently committed to first. */
@@ -780,7 +794,6 @@ export type DaemonResults = {
 	/** The branch the worktree was on, as with `changes`; `null` if it was not there or on none. */
 	removeWorktree: { branch: string | null };
 	prepareWorktree: { path: string; branch: string };
-	continuePull: DaemonResults['continueWorktree'];
 	continueWorktree: { branch: string; baseRef: string; baseSha: string };
 	approveRun: null;
 	portReady: boolean;
@@ -809,10 +822,8 @@ export type DaemonResults = {
 	picture: Picture | Sound | null;
 	/** `null` if the repository has no `origin`, or the worktree is on no branch. */
 	upstreamBranch: UpstreamBranch | null;
-	/** `queued` if the forge merges it later, on its own (a merge queue, say). */
-	mergePull: 'merged' | 'queued' | ReleaseReview;
-	markReady: null;
-	setAutoMerge: null | ReleaseReview;
+	reviewMerge: ReleaseReview | null;
+	fetchUpstream: null;
 	/** `false` if it was left alone: bringing it up to date takes an agent's judgement. */
 	updateWorktree: boolean;
 	terminalActivity: boolean;

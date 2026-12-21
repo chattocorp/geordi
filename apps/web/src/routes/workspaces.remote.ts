@@ -27,7 +27,6 @@ import {
 	releasePurgedTurnRefs,
 	standings,
 	terminals,
-	upstreamMayHaveChanged,
 	workspaces
 } from '#lib/server/app.ts';
 import { MAX_COMMENTS, reviewComment, reviewMessage } from '#lib/review.ts';
@@ -38,6 +37,9 @@ import {
 	requestWorkspaceAction
 } from '#lib/server/workspace-actions.ts';
 import { teamWork } from '#lib/server/team-work.ts';
+import * as pullActions from '#lib/server/pull-actions.ts';
+
+const reason = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
 /** A form field holding JSON, as the hidden fields of the composer do: `[]` when empty. */
 const json = v.pipe(
@@ -404,7 +406,7 @@ export const archiveWork = command(
 
 /**
  * Merges the workspace's pull request on the forge it is hosted on. Geordi does this
- * itself, through the daemon (ADR-006), rather than asking the agent to.
+ * itself (ADR-018), rather than asking the agent to.
  */
 export const mergePull = command(
 	v.object({
@@ -412,26 +414,10 @@ export const mergePull = command(
 		pullNumber: v.pipe(v.string(), v.regex(/^[1-9]\d*$/)),
 		confirmation: v.optional(v.string())
 	}),
-	async ({ workspaceId, pullNumber, confirmation }) => {
-		const ref = workspaces().ref(workspaceId);
-		try {
-			const status = await hub().request(
-				{ kind: 'mergePull', ...ref, pullNumber, confirmation },
-				60_000
-			);
-			// A queue acknowledgment alone doesn't tell us the new standing.
-			if (status === 'queued') await upstreamMayHaveChanged(workspaceId);
-			else if (status === 'merged') {
-				// Known at once: the look after it must not announce itself, or the ribbon would
-				// hold on to the standing from before the merge until the forge has answered.
-				standings().merged(ref.worktreeId, pullNumber);
-				void standings().look(ref.worktreeId, { fresh: true });
-			}
-			return status;
-		} catch (cause) {
-			error(502, `Could not merge: ${cause instanceof Error ? cause.message : String(cause)}`);
-		}
-	}
+	({ workspaceId, pullNumber, confirmation }) =>
+		pullActions
+			.mergePull(workspaceId, pullNumber, confirmation)
+			.catch((cause) => error(502, `Could not merge: ${reason(cause)}`))
 );
 
 export const setAutoMerge = command(
@@ -441,44 +427,20 @@ export const setAutoMerge = command(
 		enabled: v.boolean(),
 		confirmation: v.optional(v.string())
 	}),
-	async ({ workspaceId, pullNumber, enabled, confirmation }) => {
-		try {
-			return await hub().request(
-				{
-					kind: 'setAutoMerge',
-					...workspaces().ref(workspaceId),
-					pullNumber,
-					enabled,
-					confirmation
-				},
-				60_000
-			);
-		} catch (cause) {
-			error(
-				502,
-				`Could not change auto-merge: ${cause instanceof Error ? cause.message : String(cause)}`
-			);
-		} finally {
-			upstreamMayHaveChanged(workspaceId);
-		}
-	}
+	({ workspaceId, pullNumber, enabled, confirmation }) =>
+		pullActions
+			.setAutoMerge(workspaceId, pullNumber, enabled, confirmation)
+			.catch((cause) => error(502, `Could not change auto-merge: ${reason(cause)}`))
 );
 
 export const markReady = command(
 	v.object({ workspaceId: v.string(), pullNumber: v.pipe(v.string(), v.regex(/^[1-9]\d*$/)) }),
-	async ({ workspaceId, pullNumber }) => {
-		const ref = workspaces().ref(workspaceId);
-		try {
-			await hub().request({ kind: 'markReady', ...ref, pullNumber }, 60_000);
-		} catch (cause) {
-			error(
-				502,
-				`Could not mark the pull request ready for review: ${cause instanceof Error ? cause.message : String(cause)}`
-			);
-		} finally {
-			upstreamMayHaveChanged(workspaceId);
-		}
-	}
+	({ workspaceId, pullNumber }) =>
+		pullActions
+			.markReady(workspaceId, pullNumber)
+			.catch((cause) =>
+				error(502, `Could not mark the pull request ready for review: ${reason(cause)}`)
+			)
 );
 
 /**

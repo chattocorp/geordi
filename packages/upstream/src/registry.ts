@@ -3,6 +3,7 @@ import { promisify } from 'node:util';
 import { createForges, github, type Forges } from 'forges';
 import { providersFromEnv } from 'forges/env';
 import { createRateLimits } from './rate-limit.ts';
+import { hostOf } from './urls.ts';
 
 /** The token the GitHub CLI last gave us: good until it says otherwise. */
 let lastToken: string | null = null;
@@ -60,6 +61,12 @@ export function forges() {
 		}
 	);
 	return value;
+}
+
+/** The host of a remote on a forge we have no provider for: no pull requests until one is configured. */
+export async function unknownForge(remote: string): Promise<string | null> {
+	const host = hostOf(remote);
+	return host && !(await forges()).parseUrl(remote) ? host : null;
 }
 
 async function loadForges() {

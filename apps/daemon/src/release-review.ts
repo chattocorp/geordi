@@ -2,7 +2,12 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import type { ReleaseIncrease, ReleasePackage, ReleaseReview } from '@geordi/protocol';
+import type {
+	MergeCandidate,
+	ReleaseIncrease,
+	ReleasePackage,
+	ReleaseReview
+} from '@geordi/protocol';
 import { git } from './git.ts';
 import { releaseAdapter, type ReleaseAdapter } from './releases.ts';
 import { gitIn, type Worktree } from './worktree.ts';
@@ -42,11 +47,10 @@ async function adapterAt(worktree: Worktree, revision: string) {
 	return releaseAdapter(worktree, undefined, paths);
 }
 
-type Target = { number: string; head: string; base?: string; branch: string };
 const oid = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 /** The tree the merge would produce. Git says a merge has conflicts by exiting with 1. */
-async function mergeTree(worktree: Worktree, base: string, target: Target) {
+async function mergeTree(worktree: Worktree, base: string, target: MergeCandidate) {
 	try {
 		return (await gitIn(worktree, 'merge-tree', '--write-tree', base, target.head)).trim();
 	} catch (error) {
@@ -61,7 +65,7 @@ async function mergeTree(worktree: Worktree, base: string, target: Target) {
 /** Compare committed trees in a private checkout. Never switch, clean or install into the person's worktree. */
 export async function reviewRelease(
 	worktree: Worktree,
-	target: Target,
+	target: MergeCandidate,
 	approved: (command: string) => boolean,
 	auto: boolean,
 	confirmation?: string
