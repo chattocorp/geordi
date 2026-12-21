@@ -97,7 +97,7 @@ describe('repositoryOverview', () => {
 		}: {
 			anonymous?: boolean;
 			details?: Thread[];
-			pages?: { items: Thread[]; cursor?: string }[];
+			pages?: { items: Thread[]; cursor?: string; etag?: string; notModified?: boolean }[];
 		} = {}
 	) {
 		vi.resetModules();
@@ -125,7 +125,7 @@ describe('repositoryOverview', () => {
 				list: (_repo: unknown, query: ThreadQuery) => {
 					listed.push(query);
 					if (pages) {
-						const at = query.cursor ? Number(query.cursor) : 0;
+						const at = typeof query.cursor === 'string' ? Number(query.cursor) : 0;
 						return { page: async () => pages[at] };
 					}
 					const items = threads.filter(
@@ -180,6 +180,31 @@ describe('repositoryOverview', () => {
 		await branchPulls(remote, ['feat/one'], { fresh: true });
 		expect(listed).toHaveLength(2);
 		expect(await branchPulls(remote, [])).toEqual([]);
+	});
+
+	it('asks only for a newer listing of a repository’s pull requests, and keeps an unchanged one', async () => {
+		const one = thread({
+			number: '1',
+			branches: { head: { ref: 'feat/one' }, base: { ref: 'main' } }
+		});
+		const pages: { items: Thread[]; etag?: string; notModified?: boolean }[] = [
+			{ items: [one], etag: '"v1"' }
+		];
+		const details = [one];
+		const { branchPulls, listed } = await withForge([], { pages, details });
+		const remote = 'git@github.com:acme/widgets.git';
+		await branchPulls(remote, ['feat/one']);
+		pages[0] = { items: [], notModified: true };
+		for (let i = 0; i < 2; i++) {
+			const found = await branchPulls(remote, ['feat/one'], { fresh: true });
+			expect(found).toMatchObject([{ number: '1' }]);
+			expect(listed.at(-1)).toMatchObject({ cursor: { etag: '"v1"' } });
+		}
+		// checks that finish don't change the listing: they are read all the same
+		details[0] = { ...one, checks: { state: 'success' } } as Thread;
+		expect(await branchPulls(remote, ['feat/one'], { fresh: true })).toMatchObject([
+			{ checks: { state: 'success' } }
+		]);
 	});
 
 	it('keeps what it found of a branch whose pull request dropped out of the listing', async () => {

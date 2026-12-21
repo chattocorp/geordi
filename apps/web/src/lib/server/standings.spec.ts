@@ -547,3 +547,35 @@ describe('standings', () => {
 		expect(standings.get('b')).toBeNull();
 	});
 });
+
+describe('toolSaid', () => {
+	const repoUrl = 'https://github.com/a/b';
+
+	async function known(patch: Partial<Upstream> = {}) {
+		const all = setup(['w']);
+		all.state.upstream = upstream({ repoUrl, ...patch });
+		await all.standings.look('w');
+		all.state.asked = [];
+		return all;
+	}
+
+	it('looks at once, and once, for a pull request a tool names', async () => {
+		const { standings, state } = await known();
+		standings.toolSaid('w', `Creating pull request\n${repoUrl}/pull/12\n`);
+		await settled();
+		expect(state.asked).toContain('w upstream!');
+		state.asked = [];
+		standings.toolSaid('w', `${repoUrl}/pull/12`);
+		await settled();
+		expect(state.asked).toEqual([]);
+	});
+
+	it('leaves other repositories, and a pull request that is known, alone', async () => {
+		const other = await known();
+		other.standings.toolSaid('w', 'https://github.com/a/other/pull/12');
+		const open = await known({ pull: { number: '12', state: 'open' } as Upstream['pull'] });
+		open.standings.toolSaid('w', `${repoUrl}/pull/13`);
+		await settled();
+		expect([...other.state.asked, ...open.state.asked]).toEqual([]);
+	});
+});

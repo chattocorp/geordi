@@ -241,7 +241,18 @@ export function repositoryList(
 const RECENT_PULLS = 100;
 /** How long one listing of them answers for. */
 const RECENT_MS = 10_000;
-const recentListings = new Map<string, { at: number; threads: Promise<Thread[]> }>();
+type RecentListing = { threads: Thread[]; etag?: string };
+const recentListings = new Map<
+	string,
+	{
+		at: number;
+		answer: Promise<RecentListing>;
+		/** Open pull requests read in full since, by number: their checks don't change the listing. */
+		full: Map<string, Promise<Thread>>;
+	}
+>();
+/** The last listing that was read, to ask only for a newer one: `304 Not Modified` costs nothing. */
+const lastListings = new Map<string, RecentListing>();
 /** What was last found for each branch, by repository: a merged one drops out of the listing in time. */
 const lastFound = new Map<string, Map<string, PullRequest>>();
 
@@ -260,23 +271,32 @@ export async function branchPulls(
 	if (!branches.length) return [];
 	const { provider, repo } = await located(remote);
 	const key = `${repo.owner}/${repo.name} ${remote}`;
+	const readsFull = provider.authKind !== 'anonymous' && provider.can('threads.getMany');
 	let listing = recentListings.get(key);
 	if (!listing || fresh || Date.now() - listing.at >= RECENT_MS) {
-		const threads = listOf(provider, repo, 'pull_request', {
+		const last = lastListings.get(key);
+		const answer = listOf(provider, repo, 'pull_request', {
 			state: 'all',
 			sort: 'updated',
 			direction: 'desc',
-			perPage: RECENT_PULLS
-		}).then((page) => page.items);
-		listing = { at: Date.now(), threads };
-		recentListings.set(key, listing);
-		threads.catch(() => recentListings.get(key) === listing && recentListings.delete(key));
+			perPage: RECENT_PULLS,
+			...(readsFull && last?.etag && { cursor: { etag: last.etag } })
+		}).then((page) => (page.notModified && last ? last : { threads: page.items, etag: page.etag }));
+		const asked = { at: Date.now(), answer, full: new Map() };
+		listing = asked;
+		recentListings.set(key, asked);
+		answer.then(
+			// unless a newer one was asked for meanwhile
+			(read) => recentListings.get(key) === asked && lastListings.set(key, read),
+			() => recentListings.get(key) === asked && recentListings.delete(key)
+		);
 	}
-	const threads = await listing.threads;
+	const { full } = listing;
+	const { threads } = await listing.answer;
 	const known = lastFound.get(key) ?? new Map<string, PullRequest>();
 	lastFound.set(key, known);
 	const open = (thread: Thread) => (thread.state === 'open' ? 0 : 1);
-	const found: (PullRequest & { branch: string })[] = [];
+	const listed = new Map<string, Thread>();
 	for (const branch of branches) {
 		const thread = threads
 			.filter((thread) => {
@@ -286,7 +306,33 @@ export async function branchPulls(
 				return head?.ref === branch && ours;
 			})
 			.sort((a, b) => open(a) - open(b))[0];
-		if (thread) known.set(branch, summarise(thread));
+		if (thread) listed.set(branch, thread);
+	}
+
+	const unread = [...listed.values()].filter(
+		(thread) => readsFull && thread.state === 'open' && !full.has(thread.ref.number)
+	);
+	if (unread.length) {
+		const reads = provider.threads.getMany(unread.map((thread) => thread.ref));
+		unread.forEach((thread, i) =>
+			full.set(
+				thread.ref.number,
+				reads.then(
+					(results) => {
+						const result = results[i];
+						return result?.ok ? result.thread : thread;
+					},
+					// what the listing says will do
+					() => thread
+				)
+			)
+		);
+	}
+
+	const found: (PullRequest & { branch: string })[] = [];
+	for (const branch of branches) {
+		const thread = listed.get(branch);
+		if (thread) known.set(branch, summarise((await full.get(thread.ref.number)) ?? thread));
 		const pull = known.get(branch);
 		if (pull) found.push({ ...pull, branch });
 	}

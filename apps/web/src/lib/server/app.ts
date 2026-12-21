@@ -398,6 +398,8 @@ export const hub: () => ReturnType<typeof createHub> = lazy(() =>
 				domain.record(message.workspaceId, message.event, message.cursor);
 				// A checkout elsewhere need not touch a single file we watch.
 				if (owner && domain.worktreeHints(owner) !== before) void standings().look(owner);
+				if (owner && message.event.kind === 'tool.result')
+					standings().toolSaid(owner, message.event.output);
 				if (message.event.kind === 'turn.completed' || message.event.kind === 'turn.failed')
 					upstreamMayHaveChanged(message.workspaceId);
 			} else if (message.type === 'terminal.output')
