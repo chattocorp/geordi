@@ -2165,8 +2165,11 @@ function saveRoom(input: RoomInput) {
 		};
 		await drag(tab()!, main.getByRole('tabpanel', { name: 'Team Chat' }), 0.5);
 		await waitFor(() => expect(main.getByRole('tab', { name: 'Scratchpad' })).toBeVisible());
-		await expect(main.getByRole('tabpanel', { name: 'Scratchpad' })).toHaveTextContent(
-			'Check the invite flow'
+		// The editor loads anew in its new place.
+		await waitFor(() =>
+			expect(main.getByRole('tabpanel', { name: 'Scratchpad' })).toHaveTextContent(
+				'Check the invite flow'
+			)
 		);
 		// Work stays where it is.
 		await drag(
