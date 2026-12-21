@@ -375,16 +375,14 @@ export const workspace = (id: string) => {
 			const relevant = (source: string) => {
 				if (source === id || transcripts.has(source)) changed();
 			};
-			const stopStandings =
-				workspaces().teamRoot(id) === id || workspaces().isLegacyOwner(id)
-					? standings().subscribe((source) => {
-							if (source === id || workspaces().teamRoot(source) === id) changed();
-						})
-					: undefined;
-			const stopStats =
-				workspaces().teamRoot(id) === id || workspaces().isLegacyOwner(id)
-					? pullStats().subscribe(changed)
-					: undefined;
+			// A classic owner can be restored while this subscription stays open.
+			const isRoot = (workspaces().teamRoot(id) ?? workspaces().worktreeOf(id)) === id;
+			const stopStandings = isRoot
+				? standings().subscribe((source) => {
+						if (source === id || workspaces().teamRoot(source) === id) changed();
+					})
+				: undefined;
+			const stopStats = isRoot ? pullStats().subscribe(changed) : undefined;
 			const stopSession = hub().followSession((source) => {
 				if (workspaces().teamRoot(source) === id) changed();
 				else relevant(source);

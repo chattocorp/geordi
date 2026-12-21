@@ -15,7 +15,13 @@ vi.mock('./app.ts', () => ({
 	repos: () => ({ list: () => [] }),
 	standings: () => ({ state: () => standing, get: () => standing, subscribe: () => () => {} }),
 	jobs: () => ({ subscribe: () => () => {}, starting: () => [] }),
-	pullStats: () => ({ get: () => undefined, subscribe: () => () => {} }),
+	pullStats: () => ({
+		get: () => undefined,
+		subscribe: (notify: () => void) => {
+			statsListeners.add(notify);
+			return () => statsListeners.delete(notify);
+		}
+	}),
 	hub: () => ({
 		background: (id: string) => background.get(id) ?? [],
 		harnesses: () => [],
@@ -39,6 +45,7 @@ vi.mock('./app.ts', () => ({
 }));
 const watchState = vi.fn<() => { missing: boolean } | null>(() => null);
 let standing: WorktreeStanding | null = null;
+const statsListeners = new Set<() => void>();
 const sessionListeners = new Set<(id: string) => void>();
 const background = new Map<string, { id: string; label: string }[]>();
 
@@ -144,6 +151,32 @@ describe('live', () => {
 		expect(got.at(-1)).toEqual({ id: 7, value: { key: 'a', count: 2 } });
 	});
 
+	it('follows pull counts after restoring a classic workspace in place', () => {
+		const store = new EventStore<GeordiEvent>(':memory:');
+		const domain = createWorkspaces(store, createRepos(store), () => true);
+		vi.mocked(app.workspaces).mockReturnValue(domain);
+		store.append({
+			type: 'workspace.created',
+			stream: 'workspace:old',
+			data: { id: 'old', repoId: 'repo', title: 'Classic', agent: 'claude' }
+		});
+		domain.archive('old');
+		const view = workspace('old');
+		const changed = vi.fn();
+		const stop = view.also(changed);
+		try {
+			view.read();
+			domain.restore('old');
+			expect(view.read().chat?.legacy).toBe(true);
+			changed.mockClear();
+			for (const notify of statsListeners) notify();
+			expect(changed).toHaveBeenCalledOnce();
+		} finally {
+			stop();
+			store.close();
+		}
+		expect(statsListeners.has(changed)).toBe(false);
+	});
 	it.each([true, false])(
 		'keeps an individually restored conversation active until its owner returns (team: %s)',
 		(team) => {

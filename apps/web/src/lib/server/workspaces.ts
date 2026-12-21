@@ -1792,19 +1792,30 @@ export function createWorkspaces(
 		const legacy = forPerson && isLegacyOwner(id);
 		if (!legacy && root.team?.root !== id) return null;
 		const posts = root.posts;
-		const names = new Set<string>();
-		function legacyName(w: Workspace) {
-			const label = w.preset?.label;
-			const name = label && !names.has(label) ? label : nextName(names);
-			names.add(name);
-			return name;
+		// Reserve names in creation order, including archived siblings. Only active
+		// conversations belong in the classic chat.
+		const legacyNames = new Map<string, string>();
+		function legacyTeam() {
+			const team: Workspace[] = [];
+			const names = new Set<string>();
+			for (const w of projection.get().values()) {
+				if (w.team || w.worktreeId !== id) continue;
+				const label = w.preset?.label;
+				const name = label && !names.has(label) ? label : nextName(names);
+				names.add(name);
+				if (!w.archivedAt) {
+					legacyNames.set(w.id, name);
+					team.push(w);
+				}
+			}
+			return team;
 		}
 		const snapshot = (w: Workspace, tasks: number) => ({
 			id: memberId(w),
 			...(w.repoId !== root.repoId && { repoId: w.repoId }),
 			...(w.team?.memberId && { sessionId: w.id }),
 			...(forPerson && w.tokenUsage && { tokenUsage: w.tokenUsage }),
-			name: w.team?.name ?? legacyName(w),
+			name: w.team?.name ?? legacyNames.get(w.id)!,
 			...(legacy && w.id !== id && { description: w.title }),
 			...(w.team?.description && { description: w.team.description }),
 			...(w.settings.model && { model: w.settings.model }),
@@ -1824,12 +1835,7 @@ export function createWorkspaces(
 			branch: worktreeOf(w).branch ?? undefined
 		});
 		const team = legacy
-			? [
-					root,
-					...[...projection.get().values()].filter(
-						(w) => w.id !== id && !w.team && !w.archivedAt && w.worktreeId === id
-					)
-				]
+			? legacyTeam()
 			: [...projection.get().values()].filter((w) => w.team?.root === id);
 		// Questions and direct deliveries belong only in the person's timeline.
 		const threads = team.flatMap((w) => projection.threads.read(w.id));

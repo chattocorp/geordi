@@ -1,16 +1,23 @@
 import * as v from 'valibot';
 import { perWorkspace } from './per-workspace.svelte.ts';
-import { reviewComment, type ReviewComment } from './review.ts';
+import { reviewComment } from './review.ts';
 
 /**
  * Comments on each workspace's changes that are not sent yet (FDR-023). They are this
  * browser's, like the arrangement of a window: kept in localStorage, and shared by its windows.
  */
 
+// Only the local draft needs to know which comparison to reopen.
+const draftComment = v.object({
+	...reviewComment.entries,
+	scope: v.optional(v.picklist(['uncommitted', 'unpushed']))
+});
+type DraftComment = v.InferOutput<typeof draftComment>;
+
 const drafts = perWorkspace(
 	'geordi:review:',
-	v.array(reviewComment),
-	(): ReviewComment[] => [],
+	v.array(draftComment),
+	(): DraftComment[] => [],
 	(list) => !list.length
 );
 const save = drafts.set;
@@ -19,11 +26,11 @@ const save = drafts.set;
 export const commentToShow = $state<{ id?: string }>({});
 
 /** The workspace's comments not sent yet, in the order they were written. */
-export function draftComments(workspaceId: string): ReviewComment[] {
+export function draftComments(workspaceId: string): DraftComment[] {
 	return drafts.get(workspaceId);
 }
 
-export function addComment(workspaceId: string, comment: Omit<ReviewComment, 'id'>) {
+export function addComment(workspaceId: string, comment: Omit<DraftComment, 'id'>) {
 	save(workspaceId, [...draftComments(workspaceId), { ...comment, id: crypto.randomUUID() }]);
 }
 

@@ -123,7 +123,7 @@ export function createTeamDraft(
 			return {
 				...c,
 				item,
-				ref: c.pull ? 'PR #' + c.pull : referenceLabel({ item }),
+				ref: c.pull ? 'PR #' + c.pull : referenceLabel({ item, scope: c.scope }),
 				recipientId: id
 			};
 		});
@@ -217,7 +217,7 @@ export function createTeamDraft(
 			const { item, scope } = current();
 			if (!item) return;
 			if (legacy) {
-				addComment(id, comment);
+				addComment(id, { ...comment, scope });
 				onadd();
 				return;
 			}

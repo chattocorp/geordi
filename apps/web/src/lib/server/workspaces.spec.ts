@@ -4425,6 +4425,23 @@ describe('legacy workspace presentation', () => {
 		}
 		expect(sent).toHaveLength(before);
 	});
+	it('reserves classic names when a sibling conversation is archived', () => {
+		const { workspaces: w, create, store, repos, dispatch } = setup();
+		const root = create('');
+		const first = w.join(root);
+		const next = w.join(root);
+		const before = w.workspaceChat(root)!.members.map((m) => m.name);
+		w.archive(first);
+		const replay = createWorkspaces(store, repos, dispatch);
+		for (const domain of [w, replay]) {
+			expect(domain.workspaceChat(root)?.members).toMatchObject([
+				{ id: root, name: before[0] },
+				{ id: next, name: before[2] }
+			]);
+		}
+		replay.restore(first);
+		expect(replay.workspaceChat(root)?.members.map((m) => m.name)).toEqual(before);
+	});
 	it('groups only active conversations in the same checkout and keeps replies independent', () => {
 		const { workspaces: w, create, repo } = setup();
 		const root = create('');
