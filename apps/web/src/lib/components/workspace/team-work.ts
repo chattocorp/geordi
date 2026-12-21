@@ -1,3 +1,4 @@
+import { resolve } from '$app/paths';
 import { countChecks, type PullRequest } from '@geordi/protocol';
 import type { ThreadCheck } from '@geordi/upstream';
 import type { TeamReference } from '#lib/server/workspace-projection.ts';
@@ -90,6 +91,13 @@ export function handoffPreview(post: Chat['posts'][number]) {
 	if (post.summary) return post.summary;
 	const text = post.text.trim().slice(0, 180);
 	return (text.replace(/^(@[^\s,:]+[,:]?\s+)+/, '') || text).split('\n', 1)[0];
+}
+
+/** Paths in a post start from its sender's checkout. Each post has its own address,
+ * since an agent may write the same file again. */
+export function postPictures(post: Chat['posts'][number]) {
+	const id = post.senderSession ?? post.author;
+	return id ? `${resolve('/workspaces/[id]/picture', { id })}?at=${post.seq}` : undefined;
 }
 
 export function isBusy(member: Member) {

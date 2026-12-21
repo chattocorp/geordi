@@ -1,6 +1,5 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { resolve } from '$app/paths';
 	import { SvelteSet, SvelteMap } from 'svelte/reactivity';
 	import type { WorkspaceLive } from '#lib/server/views.ts';
 	import type { TranscriptItem } from '#lib/server/workspaces.ts';
@@ -17,6 +16,7 @@
 	import {
 		handoffPreview,
 		scopeTitle,
+		postPictures,
 		type Member,
 		type TeamRoster,
 		pullLabel,
@@ -231,6 +231,7 @@
 						? null
 						: undefined}
 				{@const runPost = shellFor?.(senderSession)}
+				{@const pictures = 'mentions' in post ? postPictures(post) : undefined}
 				{#snippet footer(inline: ReadonlySet<string>)}
 					{#if 'mentions' in post}
 						<MessageImages images={post.images} />
@@ -285,6 +286,7 @@
 										fileLinks={postFiles}
 										onrun={runPost}
 										text={post.text}
+										{pictures}
 										mentions={recipients}
 										{pullRepo}
 										{footer}
@@ -355,13 +357,7 @@
 									fileLinks={postFiles}
 									text={post.text}
 									onrun={runPost}
-									pictures={post.author
-										? resolve('/workspaces/[id]/picture', {
-												id: post.senderSession ?? post.author
-											}) +
-											'?at=' +
-											post.seq
-										: undefined}
+									{pictures}
 									preserveLineBreaks={!post.author}
 									mentions={recipients.length ? recipients : undefined}
 									{header}
