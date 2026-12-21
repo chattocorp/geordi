@@ -3433,7 +3433,11 @@ function saveRoom(input: RoomInput) {
 		const continued = await openDeveloper();
 		await expect(continued.getByText('Guests cannot invite anyone.')).toBeVisible();
 		await expect(continued.getByText('Tool calls')).toBeVisible();
-		await user.click(continued.getByRole('button', { name: 'Open conversation' }));
+		await user.click(continued.getByRole('link', { name: 'Expand thread' }));
+		await user.click(continued.getByRole('link', { name: 'Collapse thread' }));
+		await expect(continued.getByRole('link', { name: 'Expand thread' })).toBeVisible();
+		await fireEvent.contextMenu(continued.getByRole('tab').parentElement!);
+		await user.click(await canvas.findByRole('menuitem', { name: 'Show full conversation' }));
 		await waitFor(() => expect(canvas.getByText('permissions · 7')).toBeVisible());
 		await user.click(
 			within(canvas.getByRole('dialog')).getByRole('button', { name: 'Coordinator' })
@@ -3691,6 +3695,7 @@ function saveRoom(input: RoomInput) {
 			<p>{member.sessionId ?? member.id} · {target?.child ?? target?.input}</p>
 		{/snippet}
 	</TeamChat>
+	<ContextMenu />
 </Story>
 
 <Story

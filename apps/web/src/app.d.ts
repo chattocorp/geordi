@@ -6,8 +6,8 @@ declare global {
 		// interface Locals {}
 		// interface PageData {}
 		interface PageState {
-			/** The windows a workspace showed at this step of the history (shallow routing). */
-			windows?: { shown: string[]; diffPath?: string };
+			/** How many steps back the chat is, under the threads and conversations opened over it. */
+			overlays?: number;
 		}
 		// interface Platform {}
 	}

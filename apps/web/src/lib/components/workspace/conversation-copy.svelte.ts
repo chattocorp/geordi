@@ -1,8 +1,10 @@
 import { onDestroy } from 'svelte';
-import { contextMenu } from '#lib/ui/menu.svelte.ts';
+import { contextMenu, type MenuEntry } from '#lib/ui/menu.svelte.ts';
 export function conversationCopy(
 	read: () => string | null | undefined,
-	label: () => string = () => 'Copy conversation'
+	label: () => string = () => 'Copy conversation',
+	/** What else the tab's menu offers. */
+	more: () => MenuEntry[] = () => []
 ) {
 	let feedback = $state<'Copied' | 'Copy failed' | ''>('');
 	let reset: ReturnType<typeof setTimeout>;
@@ -23,7 +25,7 @@ export function conversationCopy(
 		if (!tab) return;
 		return contextMenu(() => {
 			const item = command();
-			return item ? [item] : [];
+			return item ? [...more(), item] : more();
 		})(tab);
 	}
 	function command() {

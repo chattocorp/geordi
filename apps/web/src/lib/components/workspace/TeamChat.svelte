@@ -89,6 +89,7 @@
 	import MessageCopy from '@geordi/ui/MessageCopy.svelte';
 	import { previewConversations } from '@geordi/ui/pills';
 	import TeamOverlay from './TeamOverlay.svelte';
+	import { withActivity, type Activity, type ActivityView } from './activity-location.ts';
 	import TeamThread, { type ThreadTarget, type WatchThread } from './TeamThread.svelte';
 	import TeamMessages from './TeamMessages.svelte';
 	import Scratchpad from './Scratchpad.svelte';
@@ -179,7 +180,8 @@
 		alongside?: Snippet;
 		workSearch?: string;
 		navigateChanges?: (tree?: string) => void;
-		navigateActivity?: (key?: string) => void;
+		/** Puts what is open over the chat in the address: a step of its own, or in place. */
+		navigateActivity?: (activity?: Activity, replace?: boolean) => void;
 		agentPane?: Snippet<
 			[
 				Member,
@@ -240,21 +242,21 @@
 		saved.review && 'worktree' in saved.review ? saved.review.scope : undefined
 	);
 	const diff = $derived(opened ? saved.diff : undefined);
-	type View = { input: number; fromChat?: boolean } | { session: string; target?: ThreadTarget };
+	type View = ActivityView & { fromChat?: boolean };
 	let expanded = $state(false);
 	function dismissActivity() {
+		if (!overlay) return;
 		overlay = undefined;
-		if (expanded) {
-			expanded = false;
-			navigateActivity?.();
-		}
+		expanded = false;
+		navigateActivity?.();
 	}
 	function toggleActivity() {
 		expanded = !expanded;
-		navigateActivity?.(expanded ? inspectedId : undefined);
+		navigateActivity?.(activity, true);
 	}
 	let overlay = $state<{ view: View; trigger: HTMLElement | null; fromWork: boolean }>();
 	const selection = $derived(overlay?.view);
+	const activity = $derived(selection && { ...selection, expanded });
 	const assignment = $derived(
 		selection && 'input' in selection
 			? chat.threads?.find((t) => t.input === selection.input)
@@ -305,7 +307,18 @@
 	const chatCopy = conversationCopy(() => copyTeam(title, id, transcript ?? [], chat, roster));
 	const overlayCopy = conversationCopy(
 		() => (assignment ? (threadPane?.markdown() ?? null) : (agentMarkdown?.() ?? null)),
-		() => (assignment ? 'Copy thread' : 'Copy conversation')
+		() => (assignment ? 'Copy thread' : 'Copy conversation'),
+		() => {
+			const thread = assignment;
+			if (!thread || !agentPane) return [];
+			return [
+				{
+					label: 'Show full conversation',
+					icon: 'icon-[lucide--message-square]',
+					onselect: () => openAgent(thread.session, { input: thread.input })
+				}
+			];
+		}
 	);
 	const sources = new SvelteMap<string, { tree: string; path: string; line?: number }>();
 	let turn = $state.raw<TurnChanges & { workspaceId: string; label: string }>();
@@ -698,13 +711,6 @@
 	// Keep the initial sidebar at 352px plus its half of the gap until resized.
 	const share = $derived(splits.current.team ?? (width ? 1 - 356 / width : 0.7));
 	function showActivity(view: View, trigger?: HTMLElement) {
-		if (expanded) {
-			if ('session' in view) navigateActivity?.(view.session);
-			else {
-				expanded = false;
-				navigateActivity?.();
-			}
-		}
 		focusedTree = undefined;
 		focusedTab = 'chat';
 		// The same session may be showing a nested conversation.
@@ -715,6 +721,7 @@
 			trigger: trigger ?? overlay?.trigger ?? (focused instanceof HTMLElement ? focused : null),
 			fromWork: trigger ? showWork : (overlay?.fromWork ?? showWork)
 		};
+		navigateActivity?.(activity);
 		showWork = false;
 	}
 	function closeActivity() {
@@ -762,26 +769,23 @@
 		return chat.questions?.find(({ request }) => request.open && request.blocking !== false);
 	});
 	let questionTarget = $state<ComponentProps<typeof TeamMessages>['questionTarget']>();
-	// Browser history and direct links always target the full session, not its latest thread.
-	export function syncActivity(key: string | null) {
-		if (!key) {
-			if (expanded) {
-				expanded = false;
-				closeActivity();
-			}
+	/** Follows the address: a link, or a step through the browser's history. */
+	export function syncActivity(next?: Activity) {
+		if (!next) {
+			if (overlay) closeActivity();
 			return;
 		}
-		if (!sessions.has(key) || !agentPane) return;
-		if (expanded && inspectedId === key) return;
-		expanded = false;
+		if (withActivity('', activity) === withActivity('', next)) return;
+		if ('session' in next && (!sessions.has(next.session) || !agentPane)) return;
 		if (tabsOf(main).includes('draft') || tabsOf(sideLayout).includes('draft'))
 			commit({ main: close(main, 'draft'), side: close(sideLayout, 'draft') });
-		if (chat.legacy && key === id) {
+		if (chat.legacy && 'session' in next && next.session === id && !next.target) {
 			selectTab('chat');
 			return;
 		}
-		showActivity({ session: key });
-		expanded = true;
+		const { expanded: full, ...view } = next;
+		expanded = full;
+		showActivity(view);
 	}
 	export function revealQuestion() {
 		if (chat.legacy && !waiting) {

@@ -12,6 +12,7 @@
 	import TokenUsage from '../TokenUsage.svelte';
 	import TeamAvatar from './TeamAvatar.svelte';
 	import type { ThreadTarget } from './TeamThread.svelte';
+	import { withActivity } from './activity-location.ts';
 	import {
 		activityQuery,
 		isWorking,
@@ -49,6 +50,9 @@
 
 	setWorkLinks(() => ({ links, repoId: session.repoId }));
 	const kind = $derived(thread ? 'thread' : 'conversation');
+	const expandedQuery = $derived(
+		thread ? withActivity('', { input: thread.input, expanded: true }) : activityQuery(session)
+	);
 	const contexts = $derived(roster.members.get(session.id)?.sessions);
 	const prefix = $props.id();
 	let pane: HTMLDialogElement;
@@ -103,18 +107,7 @@
 			{/snippet}
 
 			{#snippet actions()}
-				{#if thread}
-					{#if openAgent}
-						<Button
-							size="sm"
-							variant="ghost"
-							icon="icon-[lucide--arrow-up-right]"
-							onclick={() => openAgent?.(thread.session, { input: thread.input })}
-						>
-							Open conversation
-						</Button>
-					{/if}
-				{:else}
+				{#if !thread}
 					{#if session.tokenUsage}
 						<TokenUsage usage={session.tokenUsage} label="Conversation tokens" />
 					{/if}
@@ -157,25 +150,20 @@
 							{session.branch ?? session.model}
 						</span>
 					{/if}
+				{/if}
+				{#if toggle}
 					<Button
 						variant="ghost"
 						size="sm"
 						icon={expanded ? 'icon-[lucide--shrink]' : 'icon-[lucide--expand]'}
-						label={expanded ? 'Collapse conversation' : 'Expand conversation'}
+						label={expanded ? `Collapse ${kind}` : `Expand ${kind}`}
 						onclick={(event) => {
-							if (
-								!toggle ||
-								event.button ||
-								event.metaKey ||
-								event.ctrlKey ||
-								event.shiftKey ||
-								event.altKey
-							)
+							if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
 								return;
 							event.preventDefault();
 							toggle();
 						}}
-						href={resolve(`/workspaces/[id]${activityQuery(session)}`, {
+						href={resolve(`/workspaces/[id]${expandedQuery}`, {
 							id: leadId ?? session.worktreeId
 						})}
 					/>
