@@ -188,6 +188,9 @@
 		await expect(row('Run Web server')).not.toHaveClass('bg-hover');
 		// running the defaults names the shortcut
 		const runDefault = canvas.getByRole('button', { name: 'Run Geordi' });
+		// its icon is the one of the task that is starting
+		await expect(runDefault.firstElementChild).toHaveClass('icon-[lucide--refresh-cw]');
+		await expect(runDefault.firstElementChild).not.toHaveClass('text-running');
 		await expect(runDefault.title).toMatch(/^Run Geordi \(.+R\)$/);
 		await userEvent.click(runDefault);
 		await expect(canvas.getByText('Run default')).toBeVisible();

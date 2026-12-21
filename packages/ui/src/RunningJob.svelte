@@ -1,8 +1,8 @@
 <script module lang="ts">
+	import { progressIcon } from './ProgressIcon.svelte';
+
 	export function runningJobIcon(listens: boolean) {
-		return listens
-			? 'icon-[lucide--play] text-running'
-			: 'icon-[lucide--refresh-cw] motion-safe:animate-checks-spin text-running';
+		return `${listens ? 'icon-[lucide--play]' : progressIcon} text-running`;
 	}
 </script>
 
