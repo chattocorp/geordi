@@ -26,7 +26,7 @@
 	import { checkRepoForge, removeRepo } from '../../routes/repos.remote';
 	import { issueAccess, revokeAccess } from '../../routes/access.remote';
 	import { setAgentExecutables, setPreferences } from '../../routes/preferences.remote';
-	import { getRibbonPosition, sections, settingsPath, type Section } from './settings.svelte.ts';
+	import { sections, settingsPath, type Section } from './settings.svelte.ts';
 
 	let { section }: { section: Section } = $props();
 
@@ -37,7 +37,6 @@
 		return updates?.subscribe((state) => (updateState = state));
 	});
 
-	const ribbonPosition = getRibbonPosition();
 	const nav = follow<Navigation>('navigation');
 	const repos = $derived(nav.current?.repos ?? []);
 
@@ -124,22 +123,6 @@
 						/>
 					</div>
 					<PalettePicker bind:value={theme.palette} />
-					<div class="flex items-center justify-between gap-4 pt-6">
-						<div>
-							<p class="text-sm font-medium">Action ribbon position</p>
-							<p class="text-sm text-muted">
-								Choose which right edge the workspace actions align with.
-							</p>
-						</div>
-						<Segmented
-							label="Action ribbon position"
-							bind:value={ribbonPosition.current}
-							options={[
-								{ value: 'pane', label: 'Main pane' },
-								{ value: 'window', label: 'Window' }
-							]}
-						/>
-					</div>
 					<div class="flex items-center justify-between gap-4 pt-6">
 						<div>
 							<p class="text-sm font-medium">Low Battery Anxiety mode</p>

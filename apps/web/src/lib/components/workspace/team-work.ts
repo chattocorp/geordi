@@ -53,9 +53,36 @@ export type Selection = { item?: TeamItem; scope?: DiffScope };
 
 export function activityQuery(member: Member) {
 	const id = sessionId(member);
-	return member.worktreeId === id
-		? ('?activity=1' as const)
-		: (`?activity=1&agent=${encodeURIComponent(id)}` as const);
+	return `?agent=${encodeURIComponent(id)}` as const;
+}
+
+/** Resolve only work that belongs to this chat. A missing target opens Work.
+ * A clean checkout still has a conversation but no entry in chat.work. */
+export function workDestination(
+	chat: Chat,
+	id: string,
+	repoId: string,
+	search: string
+): TeamItem | 'all' | undefined {
+	const params = new URLSearchParams(search);
+	const tab = params.get('tab');
+	const changes = params.get('changes');
+	if (changes !== null || tab === 'changes') {
+		const tree = changes ?? id;
+		const owner = chat.members
+			.flatMap(sessionsOf)
+			.find((s) => !s.archived && s.worktreeId === tree && sessionId(s) === tree);
+		if (!owner) return 'all';
+		return chat.work.find((w) => w.id === tree) ?? checkout(owner, owner.title);
+	}
+	const number = params.get('work');
+	const pulls = chat.pulls.filter((p) => !p.archived);
+	if (number !== null) {
+		if (!number || number === 'all') return 'all';
+		const repo = params.get('repo') ?? repoId;
+		return pulls.find((p) => p.number === number && (p.repoId ?? repoId) === repo) ?? 'all';
+	}
+	if (tab === 'pr') return pulls.find((p) => p.worktreeId === (params.get('tree') ?? id)) ?? 'all';
 }
 
 // Older agents can send a full brief without a summary. Keep its opening line.

@@ -12,7 +12,7 @@ A repository can tell Geordi how it wants to be treated, in a `.geordi.yml` at i
 ### The file
 
 - `.geordi.yml` is YAML. Settings Geordi doesn't know are ignored. The earlier settings (`run`, `jobs`, `urls`, a top-level `default` and `ports`) and a `.geordi.toml` are no longer read: a workspace that has them is told so, and what to say instead.
-- `tasks:` names what a workspace runs or opens, each under its name, in the order the Tasks tab shows them. A task has a `command`, a `url`, or both, and may have a `label` (shown instead of its key; dependencies, ports, approvals and terminals keep the key), `needs` and `default: true`. Labels that begin alike with `/` (`Sorties / Ring 1`) make a task group in the Tasks tab, which folds (per browser) and stands where its first task would; each task in it is named by the rest of its label (`Ring 1`). The default tasks stay first, under their full labels.
+- `tasks:` names what a workspace runs or opens, each under its name, in the order the Tasks section shows them. A task has a `command`, a `url`, or both, and may have a `label` (shown instead of its key; dependencies, ports, approvals and terminals keep the key), `needs` and `default: true`. Labels that begin alike with `/` (`Sorties / Ring 1`) make a task group in the Tasks section, which folds (per browser) and stands where its first task would; each task in it is named by the rest of its label (`Ring 1`). The default tasks stay first, under their full labels.
 - `ports:` names the ports a task's command listens on: `ports: [http, live]`, as many as it needs. A task without `ports` gets none.
 - `url:` is where to look at a task: any `http` or `https` address. One on this machine (`localhost`) is opened once something answers on its port; any other is opened as it is. In a URL, `{http}` is the port named `http`, as in `GEORDI_PORT_HTTP`, and the task with the URL needs the one that lists it. More places to look are tasks of their own, each with its `url`.
 - `sections:` names the repository's parts, in order: each a `path` (a directory) with a `title`. The Changes tab groups a workspace's changed files under those titles when they touch two or more of them; see "Repository sections" below.
@@ -39,14 +39,14 @@ A repository can tell Geordi how it wants to be treated, in a `.geordi.yml` at i
 
 ### Running
 
-- Repository agents can list, run, wait for and stop tasks in their current worktree through MCP. Agents that share a worktree see the same tasks and terminals. Running a task requires the same command approvals as the Tasks tab.
+- Repository agents can list, run, wait for and stop tasks in their current worktree through MCP. Agents that share a worktree see the same tasks and terminals. Running a task requires the same command approvals as the Tasks section.
 - An agent can use `wait_for_task` to wait for a command to finish. It gets the exit code and up to 40 lines of output (4,000 characters) while the terminal is available. The agent can also ask after the command has finished. Waiting never starts or stops a task.
 - Each wait lasts up to 45 seconds. If the task is still running, the agent can wait again. A stopped task or a task that has never run has no result. A task that only opens a link has no command to wait for.
 
-- The **Tasks** tab in the dock lists the tasks one row each: the default tasks first, then the rest, each in file order. The URL of a task that runs something sits at the end of its row. A row's mark says how its task is: a quiet dot while stopped (it turns into what the row does where one points at it), then starting, running (a gold play mark where it listens on ports and is ready to look at, the turning arrows of something under way, in gold, where it has none and simply works), ended (with its status), so that what runs stands out. Running a task starts what it needs, then its command, and opens its URL once that answers. A task with only a URL that needs nothing just opens it. A URL's icon is gold while what it needs runs: it opens at once.
+- The **Tasks** section of a Work card lists the tasks one row each: the default tasks first, then the rest, each in file order. The URL of a task that runs something sits at the end of its row. A row's mark says how its task is: a quiet dot while stopped (it turns into what the row does where one points at it), then starting, running (a gold play mark where it listens on ports and is ready to look at, the turning arrows of something under way, in gold, where it has none and simply works), ended (with its status), so that what runs stands out. Running a task starts what it needs, then its command, and opens its URL once that answers. A task with only a URL that needs nothing just opens it. A URL's icon is gold while what it needs runs: it opens at once.
 - Pointing at a task highlights the tasks it needs, and what those need in turn, as the sidebar does with a workspace's parent. Selecting a task's row runs it, also again once it ended (one that runs is reused). At rest a row is its mark, its name and its only link; pointing at it (or focusing it) adds its terminal, running or from the last run, and a stop button while it runs, taking no room until then. A middle click on a task goes to its terminal: one that has not run yet starts first. Its ports show when you point at the row.
-- The keyboard shortcut ⌥⌘R (Ctrl+Alt+R elsewhere) runs every `default` task together, and shows beside each. Shared dependencies start once; running commands are reused. With no default tasks, it shows the Tasks tab. Only the tasks run open browser tabs; a timeout says which port did not answer.
-- In the pane that contains Tasks, the buttons to run the default tasks and stop all tasks sit beside the tabs. In the dock, they sit to the left of the New terminal button.
+- The keyboard shortcut ⌥⌘R (Ctrl+Alt+R elsewhere) runs every `default` task together, and shows beside each. Shared dependencies start once; running commands are reused. With no default tasks, it shows the Tasks section. Only the tasks run open browser tabs; a timeout says which port did not answer.
+- The buttons to run the default tasks and stop all tasks sit beside the Tasks heading.
 - Each command runs in the user's shell in the workspace directory. Starting one leaves the current pane in place. Closing a task's terminal tab hides its output; the task keeps running, and its row shows the same terminal again.
 - If one of a task's ports is busy, a dialog names the task, port and identified listener. You can cancel or stop the displayed process and retry. Geordi checks the listener again before sending a termination request and waits for the port to become free. When it cannot identify the listener, you can free the port yourself and retry.
 - Running a task first runs the tasks it needs, each once the ones before it are up. A task is up when something listens on all of its ports, or as soon as it has started if it has none. One whose ports never answer (it listens elsewhere, or late) is taken to be up after half a minute, if it still runs.
@@ -55,11 +55,11 @@ A repository can tell Geordi how it wants to be treated, in a `.geordi.yml` at i
 
 ### Setting up and tearing down
 
-- The setup script runs once, by itself, when the daemon makes a workspace's worktree fresh from where work in the repository starts, in the workspace's directory, with its ports. It runs in a terminal tab named `setup`, which opens in the dock of a regular workspace. In Team Chat the Work card offers **Output**. Continuing a workspace, or an agent working in another's worktree, makes no new directory and runs nothing. A worktree that starts from another branch (one an agent or a person named as its base, as like as not an agent's) or is brought back from the workspace's branch gets no setup by itself: its tab says so, and its agent is told to do what it needs itself.
+- The setup script runs once, by itself, when the daemon makes a workspace's worktree fresh from where work in the repository starts, in the workspace's directory, with its ports. It runs in a terminal tab named `setup`. Select **Output** on the Work card to see it. Continuing a workspace, or an agent working in another's worktree, makes no new directory and runs nothing. A worktree that starts from another branch (one an agent or a person named as its base, as like as not an agent's) or is brought back from the workspace's branch gets no setup by itself: its tab says so, and its agent is told to do what it needs itself.
 - The setup tab closes automatically when the script succeeds, including after a manual retry. If setup fails, the tab stays open so the person can read its output.
 - The agent's first turn waits for it. Stopping the agent meanwhile ends that turn; the setup goes on, and the next turn waits for it in turn.
 - However the setup ends, the agent then starts. If it failed, the agent is told so with its first message, with the end of what the script printed; if it was stopped (its tab closed), or nobody has agreed to it yet, the agent is told that too. A failed setup is the agent's to fix, or the person's: it does not stop the work.
-- A setup nobody has agreed to does not run: its tab says so, and where to run it. Select **Review** on the Work card in Team Chat (FDR-029) or under the title of a regular workspace to approve the script and run it in that checkout. Other skipped checkouts in Team Chat offer **Set up** once the command is approved. The Tasks tab does not list the setup and teardown scripts. A setup that did not run can be run from its own terminal: a key press in a terminal that has ended starts it again.
+- A setup nobody has agreed to does not run: its tab says so, and where to run it. Select **Review** on the Work card in Team Chat (FDR-029) to approve the script and run it in that checkout. Other skipped checkouts in Team Chat offer **Set up** once the command is approved. The Tasks section does not list the setup and teardown scripts. A setup that did not run can be run from its own terminal: a key press in a terminal that has ended starts it again.
 - The teardown script runs when a person archives a workspace (with it, the workspaces its agent started), once it is clear that its worktree goes (it has no uncommitted work, or the person agreed to lose it), and before the worktree is removed: in the workspace's directory, with its ports, in a terminal tab named `teardown`. It has two minutes. Then, however it ended, the worktree is removed. An agent archiving an agent it started removes the worktree without a teardown.
 - A teardown runs only if a person has agreed to it. It has no moment of its own to be asked at, so it is asked about together with the first command a person agrees to run in the workspace: a task's, or the setup.
 
@@ -152,14 +152,13 @@ A repository can tell Geordi how it wants to be treated, in a `.geordi.yml` at i
 ### 12. YAML, and tasks only
 
 **Decision:** The file is YAML (`.geordi.yml`), and says what to run under `tasks`. The earlier settings (`run`, `jobs`, `urls`, `default`, `ports`) and the TOML file are no longer read; a workspace that still has them is told so, with what to say instead.
-**Why:** One way to say a thing. Two ways meant two parsers, two layouts of the Tasks tab and two sets of rules for agents to learn; the old ones could say neither several ports for one command, nor none.
+**Why:** One way to say a thing. Two ways meant two parsers, two layouts of the Tasks section and two sets of rules for agents to learn; the old ones could say neither several ports for one command, nor none.
 **Tradeoff:** A repository with the old settings has nothing to run until its file is rewritten. Its ports carry over: a task's first port takes the one the task had.
 
-### 13. A tab, not a button and a menu
+### 13. Keep tasks with their checkout
 
-**Decision:** What a workspace runs is shown in a tab of its own in the dock, with every task and how each is, instead of a Run button with a menu beside the dock's tabs.
-**Why:** A menu shows how things are only while it is open, and a button says one thing at a time. What runs is ongoing state, worth seeing at a glance, next to the terminals it runs in; and the tab bar stays for tabs.
-**Tradeoff:** Running a task with the mouse takes two clicks when another tab is selected. The keyboard shortcut works from anywhere in the workspace.
+**Decision:** Each Work card lists its checkout’s tasks in a collapsible section (FDR-029). When the list is empty, you can ask the checkout’s agent to add tasks.
+**Why:** The same command can run on different branches. Keeping it with the branch makes the target clear and leaves running tasks visible while you work.
 
 ### 14. Ports are named, the workspace's, and a workspace has spare ones besides
 
@@ -170,12 +169,12 @@ A repository can tell Geordi how it wants to be treated, in a `.geordi.yml` at i
 ### 15. One URL per task
 
 **Decision:** A task has at most one `url`. Another place to look is a task of its own, whose URL uses the port of the task it looks at (and so needs it).
-**Why:** One way to write a link, and one kind of row in the Tasks tab. A link of its own gets a label, a `default` and a row like any task, with nothing new to learn.
+**Why:** One way to write a link, and one kind of row in the Tasks section. A link of its own gets a label, a `default` and a row like any task, with nothing new to learn.
 **Tradeoff:** The links of one server are rows of their own, not grouped under it.
 
 ### 16. Task groups come from the labels
 
-**Decision:** Tasks whose labels begin alike with `/` (`Sorties / Ring 1`) are a group in the Tasks tab, which folds. There is no `group` setting and no nesting of tasks.
+**Decision:** Tasks whose labels begin alike with `/` (`Sorties / Ring 1`) are a group in the Tasks section, which folds. There is no `group` setting and no nesting of tasks.
 **Why:** A long list needs groups, a short one nothing new: a simple file stays as it is, and a long one says what belongs together where it names it. One more setting, or tasks under a group's key, would ask that of every file.
 **Tradeoff:** A label with `/` in it for another reason makes a group; a task is in one group at most.
 

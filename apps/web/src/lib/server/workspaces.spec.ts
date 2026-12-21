@@ -248,6 +248,33 @@ describe('workspaces', () => {
 		]);
 	});
 
+	it('counts each team session once across branches, archive and replay', () => {
+		const { workspaces: w, createTeam, store, repos, dispatch } = setup();
+		const [lead, dev] = createTeam('Plan');
+		w.agents.postMessage(lead, 'Build', [dev]);
+		const other = w.agents.postMessage(lead, 'Review', [dev], { worktree: 'own' }).worktreeId!;
+		expect(w.workspaceTokenUsage(lead)).toBeUndefined();
+		const usage = { totalTokens: 30, inputTokens: 20, outputTokens: 10 };
+		const review = { totalTokens: 41, inputTokens: 35, outputTokens: 6, cachedReadTokens: 11 };
+		w.record(dev, { kind: 'turn.completed', usage });
+		w.record(other, { kind: 'turn.failed', error: 'Stopped', usage: review });
+		w.record(lead, { kind: 'turn.completed', usage });
+		const total = { totalTokens: 101, inputTokens: 75, outputTokens: 26, cachedReadTokens: 11 };
+		expect(w.workspaceTokenUsage(lead)).toEqual(total);
+		expect(w.workspaceTokenUsage(other)).toEqual(review);
+		expect(
+			w
+				.workspaceChat(lead)!
+				.members.find((m) => m.id === dev)
+				?.sessions?.map((s) => s.tokenUsage)
+		).toEqual([usage, review]);
+		expect(w.teamChat(lead)!.members[0]).not.toHaveProperty('tokenUsage');
+		w.archive(lead);
+		const replay = createWorkspaces(store, repos, dispatch);
+		expect(replay.workspaceTokenUsage(lead)).toEqual(total);
+		expect(replay.archived().find((entry) => entry.id === lead)?.tokenUsage).toEqual(total);
+	});
+
 	it('totals reported tokens by conversation and worktree across archive and replay', () => {
 		const { workspaces, create, store, repos, dispatch } = setup();
 		const root = create('Build');

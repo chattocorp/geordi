@@ -9,6 +9,7 @@
 	import { untrack } from 'svelte';
 	import { getPullContext, getPullFiles, getRepositoryThread } from '../../repos.remote';
 	import SessionControls from '#lib/components/workspace/SessionControls.svelte';
+	import { sessionsOf, sessionId } from '#lib/components/workspace/team-work.ts';
 	import TeamAgent from '#lib/components/workspace/TeamAgent.svelte';
 	import ArchivedChat from '#lib/components/workspace/ArchivedChat.svelte';
 	import TeamChat from '#lib/components/workspace/TeamChat.svelte';
@@ -16,6 +17,7 @@
 	import {
 		answerQuestion,
 		restoreWorkspace,
+		restoreWorktree,
 		lockWorkspace,
 		approveRun,
 		editReleaseNote,
@@ -46,11 +48,9 @@
 		archiveWorkspace,
 		editScratchpad
 	} from '../../workspaces.remote';
-	import { persisted } from '@geordi/ui/persisted';
+
 	import NewWorkspace from '#lib/components/workspace/NewWorkspace.svelte';
-	import WorkspaceView, {
-		type WorkspaceFrame
-	} from '#lib/components/workspace/WorkspaceView.svelte';
+	import ConversationPage from '#lib/components/workspace/ConversationPage.svelte';
 	import WaitingForView from '#lib/components/WaitingForView.svelte';
 	import { connection, follow } from '#lib/live.svelte.ts';
 	import { ownParam } from '#lib/route.svelte.ts';
@@ -63,13 +63,6 @@
 	import Page from '#lib/ui/Page.svelte';
 
 	let { params } = $props();
-	// The frame belongs to this browser and survives the keyed workspace view below.
-	const frame = persisted<WorkspaceFrame>('geordi:frame', {
-		side: 0.28,
-		changes: 0.45,
-		open: true,
-		fold: null
-	});
 	// not another route's `id`, which this page sees while it is being left (see `ownParam`)
 	const id = ownParam('/workspaces/[id]', () => params.id);
 	const navigation = follow<Navigation>('navigation');
@@ -81,20 +74,48 @@
 	let team = $state<TeamChat>();
 	let agent = $state<TeamAgent>();
 	$effect(() => {
+		const root = workspace?.activeChatId;
+		if (!root || page.params.id !== id.current) return;
+		void goto(resolve(`/workspaces/[id]?agent=${encodeURIComponent(id.current)}`, { id: root }), {
+			replace: true
+		});
+	});
+
+	const location = $derived(page.shallow?.url ?? page.url);
+	const activity = $derived(location.searchParams.get('agent'));
+	// A redirect after joining can arrive before the socket delivers the new session.
+	const requestedSession = $derived(
+		activity
+			? workspace?.chat?.members.flatMap(sessionsOf).find((m) => sessionId(m) === activity)
+			: undefined
+	);
+	const readyActivity = $derived(requestedSession ? activity : null);
+	const archivedActivity = $derived(requestedSession?.archived);
+	function navigateActivity(key?: string) {
+		if ((key ?? null) === activity) return;
+		const search = key ? (`?agent=${encodeURIComponent(key)}` as const) : '';
+		void goto(resolve(`/workspaces/[id]${search}`, { id: id.current }), {
+			shallow: true,
+			replace: !key,
+			state: page.state
+		});
+	}
+	$effect(() => {
 		if (!team || page.params.id !== id.current) return;
-		const work = page.url.searchParams.get('work');
-		const legacyAgent = workspace?.chat?.legacy && page.url.searchParams.get('agent');
-		if (
-			legacyAgent &&
-			legacyAgent !== workspace?.id &&
-			!workspace?.aides.some((a) => a.id === legacyAgent)
-		)
+		const key = readyActivity;
+		if (key && archivedActivity) {
+			void goto(resolve('/workspaces/[id]', { id: key }), { replace: true });
 			return;
-		if (!legacyAgent && !work && !page.url.searchParams.has('question')) return;
+		}
+		const current = team;
+		untrack(() => current.syncActivity(key));
+	});
+	$effect(() => {
+		if ((!team && !agent) || page.params.id !== id.current) return;
+		if (!location.searchParams.has('question')) return;
 		untrack(() => {
-			if (legacyAgent) team?.revealLegacyAgent(legacyAgent);
-			else if (work) team?.revealWork(work);
-			else team?.revealQuestion();
+			if (team) team.revealQuestion();
+			else agent?.revealQuestion();
 			void goto(resolve('/workspaces/[id]', { id: id.current }), {
 				shallow: true,
 				replace: true,
@@ -116,7 +137,7 @@
 				chat={workspace.chat}
 				restore={restoreWorkspace}
 			/>
-		{:else if workspace.chat && (workspace.chat.legacy || !page.url.searchParams.has('agent')) && !['activity', 'tab'].some( (key) => page.url.searchParams.has(key) )}
+		{:else if workspace.chat}
 			{@const chat = workspace.chat}
 			<SessionControls {workspace}>
 				{#snippet children(controls)}
@@ -132,6 +153,16 @@
 						navigation={{ getSource, getTurnFile, findPaths, openFolder, revealFile }}
 						{controls}
 						bind:this={team}
+						{navigateActivity}
+						workSearch={location.search}
+						navigateChanges={(tree) => {
+							const query = tree ? (`?changes=${encodeURIComponent(tree)}` as const) : '';
+							void goto(resolve(`/workspaces/[id]${query}`, { id: workspace.id }), {
+								shallow: true,
+								replace: !tree,
+								state: page.state
+							});
+						}}
 						agentMarkdown={() => agent?.markdown() ?? null}
 						revealConversation={() => agent?.revealConversation()}
 						scratchpad={workspace.git?.scratchpad
@@ -139,6 +170,9 @@
 									text: workspace.git.scratchpad.text,
 									save: (text) => editScratchpad({ workspaceId: workspace.id, text })
 								}
+							: undefined}
+						restoreTree={connection.state === 'connected' && navigation.current?.harnesses
+							? restoreWorktree
 							: undefined}
 						execution={{
 							watchSessions: (key) => follow<WorkspaceLive>('workspace', key),
@@ -156,6 +190,8 @@
 									? {
 											get current() {
 												return {
+													...(workspace.worktree &&
+														workspace.git?.missing && { missing: true as const }),
 													available:
 														!!workspace.worktree &&
 														!workspace.git?.missing &&
@@ -245,7 +281,19 @@
 					</TeamChat>
 				{/snippet}
 			</SessionControls>
-		{:else}<WorkspaceView {workspace} {frame} />{/if}
+		{:else if workspace.activeChatId}
+			<Page title={workspace.title}><WaitingForView lost={connection.state === 'lost'} /></Page>
+		{:else}
+			<ConversationPage
+				title={workspace.title}
+				repo={navigation.current?.repos.find((r) => r.id === workspace.repoId)?.name}
+				subtitle={workspace.team?.name ?? 'Conversation'}
+				usage={workspace.tokenUsage}
+				label="Conversation tokens"
+			>
+				<TeamAgent bind:this={agent} standalone={workspace} />
+			</ConversationPage>
+		{/if}
 	{:else if live.error}
 		<Page title={live.error.status === 404 ? 'No such workspace' : 'Something went wrong'}>
 			<p class="text-sm text-muted">{live.error.message}</p>

@@ -1,6 +1,7 @@
 import { error } from '@sveltejs/kit';
 import {
 	continueWorkspace,
+	hub,
 	archiveWorkspace,
 	standings,
 	tryUpdateWorkspace,
@@ -9,6 +10,36 @@ import {
 import { teamWork } from './team-work.ts';
 import { views, type PullActions } from './views.ts';
 import type { ActionId } from './workspace-projection.ts';
+
+// Explicit recovery must never create a new branch from the repository base.
+export async function restoreMissingWorktree(id: string) {
+	const domain = workspaces();
+	const owner = domain.summary(id);
+	if (
+		owner.archivedAt ||
+		owner.worktreeId !== id ||
+		!owner.worktree?.branch ||
+		!standings().state(id)?.missing
+	)
+		error(409, 'This worktree is no longer missing or cannot be restored.');
+	const sessions = domain.sharing(id);
+	if (sessions.some((s) => s.status === 'running' || hub().background(s.id).length))
+		error(409, 'Wait for the agents in this worktree to finish.');
+	const release = domain.hold(
+		sessions.map((s) => s.id),
+		'being restored'
+	);
+	try {
+		const tree = await hub().request(
+			{ kind: 'prepareWorktree', ...domain.ref(id), requireBranch: true },
+			90_000
+		);
+		domain.record(id, { kind: 'worktree', ...tree });
+		void standings().look(id);
+	} finally {
+		release();
+	}
+}
 
 /** Use the checkout the person saw, even when the same teammate works on several PRs. */
 export async function requestWorkspaceAction(

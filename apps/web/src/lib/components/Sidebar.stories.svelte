@@ -324,7 +324,7 @@
 	play={async ({ canvas }) => {
 		await expect(canvas.getByRole('link', { name: '#4065' })).toHaveAttribute(
 			'href',
-			'/workspaces/cleanup?work=4065'
+			'/workspaces/cleanup?work=4065&repo=sample'
 		);
 		await expect(canvas.getByRole('img', { name: 'Checks running' })).toBeVisible();
 		await expect(canvas.getByRole('link', { name: '2 PRs' })).toHaveAttribute(
@@ -353,7 +353,7 @@
 			workspaces: [
 				workspace('cleanup', 'Frontend cleanup survey', {
 					teamOpenPulls: 1,
-					pull: pullOf('4065', 'Split up the timeline', 'timeline', 'main'),
+					pull: pullOf('4065', 'Split up the timeline', 'timeline', 'main', { repoId: 'sample' }),
 					standing: {
 						label: 'Checks running',
 						tone: 'neutral',
@@ -444,7 +444,7 @@
 		// which opens its workspace at the pull request
 		await expect(canvas.getByRole('link', { name: '#4012' })).toHaveAttribute(
 			'href',
-			expect.stringMatching(/\/workspaces\/titles\?tab=pr$/)
+			expect.stringMatching(/\/workspaces\/titles\?work=4012$/)
 		);
 		await expect(canvas.getByText('#4014')).toBeVisible();
 		// a goal with a pull request of its own stands as that does, like any row

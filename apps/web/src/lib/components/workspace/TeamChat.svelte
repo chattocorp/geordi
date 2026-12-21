@@ -36,7 +36,7 @@
 	import Notice from '#lib/ui/Notice.svelte';
 	import { archiveProblems } from './archive.svelte.ts';
 	import TitleBar from '@geordi/ui/TitleBar.svelte';
-	import WorkspaceHeading from './WorkspaceHeading.svelte';
+	import TeamHeading from './TeamHeading.svelte';
 	import Panes from '#lib/ui/Panes.svelte';
 	import {
 		add,
@@ -52,7 +52,7 @@
 		type Zone
 	} from '#lib/layout.ts';
 	import QuestionLink from '@geordi/ui/QuestionLink.svelte';
-	import type { RepoSection } from '@geordi/protocol';
+	import type { RepoSection, TurnUsage } from '@geordi/protocol';
 	import DiffViewedButton from './DiffViewedButton.svelte';
 	import TeamReview from './TeamReview.svelte';
 	import ReviewDiff from './ReviewDiff.svelte';
@@ -61,6 +61,8 @@
 	import type { DiffScope, LoadDiff } from './DiffWindow.svelte';
 	import {
 		activityQuery,
+		workDestination,
+		keyOf,
 		groupWork,
 		matches,
 		referenceFor,
@@ -102,6 +104,7 @@
 		repos,
 		chat,
 		workspace,
+		usage = workspace?.workspaceTokenUsage,
 		workflowIgnored = workspace?.git?.config?.workflowIgnored,
 		transcript = workspace?.transcript,
 		management = [],
@@ -124,11 +127,15 @@
 		continuePull,
 		archivePull,
 		archiveTree,
+		restoreTree,
 		files,
 		paths,
 		send,
 		onanswer,
 		agentPane,
+		navigateActivity,
+		navigateChanges,
+		workSearch = '',
 		alongside,
 		threadActions,
 		watchThread,
@@ -143,6 +150,7 @@
 		repos?: { id: string; name: string }[];
 		chat: Chat;
 		workflowIgnored?: boolean;
+		usage?: TurnUsage;
 		workspace?: ComponentProps<typeof TeamMessages>['workspace'];
 		transcript?: ComponentProps<typeof TeamMessages>['transcript'];
 		management?: Command[];
@@ -164,10 +172,14 @@
 		continuePull?: ComponentProps<typeof TeamWork>['continuePull'];
 		archivePull?: ComponentProps<typeof TeamWork>['archivePull'];
 		archiveTree?: ComponentProps<typeof TeamWork>['archiveTree'];
+		restoreTree?: ComponentProps<typeof TeamWork>['restoreTree'];
 		watchChanges: WatchChanges;
 		threadActions?: ComponentProps<typeof TeamThread>['actions'];
 		watchThread?: WatchThread;
 		alongside?: Snippet;
+		workSearch?: string;
+		navigateChanges?: (tree?: string) => void;
+		navigateActivity?: (key?: string) => void;
 		agentPane?: Snippet<
 			[
 				Member,
@@ -189,7 +201,7 @@
 	const repoName = $derived(repoNames.get(repoId) ?? repoId);
 	let composer = $state<TeamComposer>();
 	function focusComposer() {
-		overlay = undefined;
+		dismissActivity();
 		showWork = false;
 		// A terminal can hide the composer while a diff stays open in another pane.
 		if (!composer) selectTab('chat');
@@ -229,6 +241,18 @@
 	);
 	const diff = $derived(opened ? saved.diff : undefined);
 	type View = { input: number; fromChat?: boolean } | { session: string; target?: ThreadTarget };
+	let expanded = $state(false);
+	function dismissActivity() {
+		overlay = undefined;
+		if (expanded) {
+			expanded = false;
+			navigateActivity?.();
+		}
+	}
+	function toggleActivity() {
+		expanded = !expanded;
+		navigateActivity?.(expanded ? inspectedId : undefined);
+	}
 	let overlay = $state<{ view: View; trigger: HTMLElement | null; fromWork: boolean }>();
 	const selection = $derived(overlay?.view);
 	const assignment = $derived(
@@ -430,6 +454,13 @@
 	}
 	function commit(next: Areas) {
 		const remaining = [...tabsOf(next.main), ...tabsOf(next.side)];
+		if (
+			linkedDiff &&
+			![...groupsOf(next.main), ...groupsOf(next.side)].some((group) => group.active === 'diff')
+		) {
+			linkedDiff = false;
+			navigateChanges?.();
+		}
 		for (const group of [...groupsOf(next.main), ...groupsOf(next.side)]) {
 			const active = group.active;
 			if (active && terminalOf(active) && !panes.some((p) => p.active === active))
@@ -487,7 +518,7 @@
 		return inSide;
 	}
 	function selectTab(tab: string, selection: Selection = saved) {
-		overlay = undefined;
+		dismissActivity();
 		if (tab === 'chat' && chatVisible) {
 			focusedTab = 'chat';
 			focusedTree = undefined;
@@ -616,12 +647,38 @@
 			showPull(chat.pulls.find((pull) => matches(pull, ref)));
 		})
 	);
-	export function revealWork(target: string) {
-		showPull(
-			chat.pulls.find((p) => p.number === target && p.state === 'open') ??
-				chat.pulls.find((p) => p.number === target)
-		);
-	}
+	// The forge may report the requested PR after the first workspace view.
+	// Only a new URL or a change of destination should move the person's focus.
+	let linkedDiff = false;
+	const destination = $derived(workDestination(chat, id, repoId, workSearch));
+	const destinationKey = $derived(
+		destination && destination !== 'all' ? keyOf(destination) : destination
+	);
+	$effect(() => {
+		const search = workSearch;
+		const key = destinationKey;
+		if (!key) {
+			if (linkedDiff && !search) untrack(() => selectTab('chat'));
+			linkedDiff = false;
+			return;
+		}
+		untrack(() => {
+			const target = destination;
+			if (!target) return;
+			if (target !== 'all' && 'id' in target) {
+				linkedDiff = true;
+				showDiff(target);
+				return;
+			}
+			linkedDiff = false;
+			selectTab('chat');
+			selectTab('work');
+			if (target !== 'all')
+				void tick().then(() => {
+					if (workSearch === search) workPane?.revealPull(target, true);
+				});
+		});
+	});
 	function openDiff(path?: string) {
 		selectTab('diff', { review: saved.review, diff: { path } });
 	}
@@ -641,6 +698,13 @@
 	// Keep the initial sidebar at 352px plus its half of the gap until resized.
 	const share = $derived(splits.current.team ?? (width ? 1 - 356 / width : 0.7));
 	function showActivity(view: View, trigger?: HTMLElement) {
+		if (expanded) {
+			if ('session' in view) navigateActivity?.(view.session);
+			else {
+				expanded = false;
+				navigateActivity?.();
+			}
+		}
 		focusedTree = undefined;
 		focusedTab = 'chat';
 		// The same session may be showing a nested conversation.
@@ -657,7 +721,7 @@
 		focusedTree = undefined;
 		focusedTab = 'chat';
 		const previous = overlay;
-		overlay = undefined;
+		dismissActivity();
 		if (previous?.fromWork && !wide.current) showWork = true;
 		void tick().then(() => previous?.trigger?.focus({ preventScroll: true }));
 	}
@@ -698,11 +762,26 @@
 		return chat.questions?.find(({ request }) => request.open && request.blocking !== false);
 	});
 	let questionTarget = $state<ComponentProps<typeof TeamMessages>['questionTarget']>();
-	export function revealLegacyAgent(key: string) {
-		if (!chat.legacy || !sessions.has(key)) return;
+	// Browser history and direct links always target the full session, not its latest thread.
+	export function syncActivity(key: string | null) {
+		if (!key) {
+			if (expanded) {
+				expanded = false;
+				closeActivity();
+			}
+			return;
+		}
+		if (!sessions.has(key) || !agentPane) return;
+		if (expanded && inspectedId === key) return;
+		expanded = false;
 		if (tabsOf(main).includes('draft') || tabsOf(sideLayout).includes('draft'))
 			commit({ main: close(main, 'draft'), side: close(sideLayout, 'draft') });
-		visitAgent(key);
+		if (chat.legacy && key === id) {
+			selectTab('chat');
+			return;
+		}
+		showActivity({ session: key });
+		expanded = true;
 	}
 	export function revealQuestion() {
 		if (chat.legacy && !waiting) {
@@ -755,6 +834,18 @@
 			else showWork = !showWork;
 		})
 	);
+	async function askForTasks(tree: string, text: string) {
+		const owner = sessions.get(tree);
+		const branch = runs[tree]?.live.current?.branch;
+		if (!owner || !branch) throw new Error('Checkout unavailable. Try again when it is ready.');
+		await send(text, [owner.id], {
+			...(tree === id && { queue: true }),
+			reference: { worktree: tree, branch }
+		});
+		selectTab('chat');
+		await tick();
+		feed?.toLatest();
+	}
 	function revealSection(tree: string, section: 'tasks' | 'release') {
 		const card = work.cards.find((c) => 'worktreeIds' in c && c.worktreeIds.includes(tree));
 		if (!card) return;
@@ -850,7 +941,7 @@
 					icon: 'icon-[lucide--package]',
 					run: () => revealSection(tree, 'release')
 				});
-			if (run?.runner.tasks.length || run?.runner.config?.problem)
+			if (live?.available && run?.runner.config)
 				add({
 					group: 'Windows',
 					id: 'tasks',
@@ -1229,6 +1320,7 @@
 	{:else if key === 'work'}
 		<div class="flex min-h-0 flex-1 flex-col px-2 pb-2">
 			<TeamWork
+				{askForTasks}
 				leadId={id}
 				removeMember={removeMember
 					? (member) => {
@@ -1246,13 +1338,24 @@
 				{repoId}
 				{repoNames}
 				{comparisons}
-				openDiff={showDiff}
+				openDiff={(item, path, part) => {
+					if (
+						'id' in item &&
+						!path &&
+						!part &&
+						navigateChanges &&
+						new URLSearchParams(workSearch).get('changes') !== item.id
+					)
+						navigateChanges(item.id);
+					else showDiff(item, path, part);
+				}}
 				{repositoryLink}
 				activePath={diffVisible ? diff?.path : undefined}
 				{watchPullActions}
 				{continuePull}
 				{archivePull}
 				{archiveTree}
+				{restoreTree}
 				visible={palette || (workVisible && (wide.current ? !collapsed : showWork))}
 				{work}
 				selected={diffVisible ? item : undefined}
@@ -1326,10 +1429,13 @@
 	class="flex h-below-bar min-w-0 flex-col overflow-hidden md:h-dvh"
 >
 	<TitleBar>
-		<div class="min-w-0 flex-1">
-			<WorkspaceHeading {title} {prompt} />
-			<p class="truncate text-xs text-muted" title={repoName}>{repoName} · Team Chat</p>
-		</div>
+		<TeamHeading
+			{title}
+			{prompt}
+			repo={repoName}
+			{usage}
+			label={chat.legacy ? 'Workspace tokens' : 'Team tokens'}
+		/>
 		<button class="quiet-action max-w-1/2 lg:hidden" onclick={() => (showWork = !showWork)}>
 			<span class="truncate">{showWork ? mainTitle : sideTitle}</span>
 		</button>
@@ -1397,7 +1503,7 @@
 														class="quiet-action"
 														onclick={(event) => inspect(event, key)}
 														href={resolve(`/workspaces/[id]${activityQuery(m)}`, {
-															id: m.worktreeId
+															id
 														})}
 													>
 														View activity →
@@ -1452,6 +1558,9 @@
 					{#key thread?.input ?? sessionId(session)}
 						<TeamOverlay
 							copy={overlayCopy}
+							leadId={id}
+							{expanded}
+							toggle={toggleActivity}
 							{links}
 							{roster}
 							{session}

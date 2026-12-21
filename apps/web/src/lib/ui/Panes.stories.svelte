@@ -38,7 +38,7 @@
 </script>
 
 <script lang="ts">
-	let single = $state.raw<Layout>(singleGroup(['Conversation', 'WorkspaceView.svelte']));
+	let single = $state.raw<Layout>(singleGroup(['Conversation', 'TeamChat.svelte']));
 	let folded = $state(false);
 	let halves = $state.raw<Layout>(split);
 	let crowded = $state.raw<Layout>(
@@ -86,10 +86,10 @@
 	name="Tabs"
 	asChild
 	play={async ({ canvas, userEvent }) => {
-		const file = canvas.getByRole('tab', { name: 'WorkspaceView.svelte' });
+		const file = canvas.getByRole('tab', { name: 'TeamChat.svelte' });
 		await userEvent.click(file);
 		await expect(file).toHaveAttribute('aria-selected', 'true');
-		await expect(canvas.getByRole('tabpanel', { name: 'WorkspaceView.svelte' })).toBeVisible();
+		await expect(canvas.getByRole('tabpanel', { name: 'TeamChat.svelte' })).toBeVisible();
 		await userEvent.click(canvas.getByRole('button', { name: 'New window' }));
 		const added = canvas.getByRole('tab', { name: /^Tab / });
 		const conversation = canvas.getByRole('tab', { name: 'Conversation' });

@@ -211,7 +211,11 @@ export function createWorkspaces(
 		};
 	}
 
-	/** Reported usage across conversations in a worktree, including archived ones. */
+	// Count each session once, including archived sessions on other branches.
+	function usageOwner(w: Workspace) {
+		return w.team?.root ?? w.worktreeId;
+	}
+
 	function sumTokenUsage(members: Iterable<Workspace>) {
 		let usage: TurnUsage | undefined;
 		for (const member of members) if (member.tokenUsage) usage = addUsage(usage, member.tokenUsage);
@@ -1782,10 +1786,10 @@ export function createWorkspaces(
 	function chatView(
 		id: string,
 		backgroundCount: (sessionId: string) => number,
-		includeLegacy: boolean
+		forPerson: boolean
 	) {
 		const root = find(id);
-		const legacy = includeLegacy && isLegacyOwner(id);
+		const legacy = forPerson && isLegacyOwner(id);
 		if (!legacy && root.team?.root !== id) return null;
 		const posts = root.posts;
 		const names = new Set<string>();
@@ -1799,6 +1803,7 @@ export function createWorkspaces(
 			id: memberId(w),
 			...(w.repoId !== root.repoId && { repoId: w.repoId }),
 			...(w.team?.memberId && { sessionId: w.id }),
+			...(forPerson && w.tokenUsage && { tokenUsage: w.tokenUsage }),
 			name: w.team?.name ?? legacyName(w),
 			...(legacy && w.id !== id && { description: w.title }),
 			...(w.team?.description && { description: w.team.description }),
@@ -1956,19 +1961,20 @@ export function createWorkspaces(
 
 		workspaceTokenUsage(id: string) {
 			const workspace = find(id);
-			if (workspace.id !== workspace.worktreeId) return workspace.tokenUsage;
+			if (usageOwner(workspace) !== id) return workspace.tokenUsage;
 			return sumTokenUsage(
-				[...projection.get().values()].filter((member) => member.worktreeId === id)
+				[...projection.get().values()].filter((member) => usageOwner(member) === id)
 			);
 		},
 
 		archived: () => {
 			const all = [...projection.get().values()];
-			const members = Map.groupBy(all, (workspace) => workspace.worktreeId);
+			const members = Map.groupBy(all, usageOwner);
 			return all
-				.flatMap(({ id, title, repoId, worktreeId, archivedAt, tokenUsage }) => {
+				.flatMap((workspace) => {
+					const { id, title, repoId, archivedAt, tokenUsage } = workspace;
 					if (!archivedAt) return [];
-					const usage = id === worktreeId ? sumTokenUsage(members.get(id)!) : tokenUsage;
+					const usage = id === usageOwner(workspace) ? sumTokenUsage(members.get(id)!) : tokenUsage;
 					return [{ id, title, repoId, archivedAt, ...(usage && { tokenUsage: usage }) }];
 				})
 				.sort((a, b) => b.archivedAt.localeCompare(a.archivedAt));

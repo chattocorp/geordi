@@ -9,6 +9,7 @@
 	import Select from '#lib/ui/Select.svelte';
 	import type { TeamThread } from '#lib/server/team-threads.ts';
 	import { setWorkLinks, type WorkLinks } from '#lib/workspace-links.ts';
+	import TokenUsage from '../TokenUsage.svelte';
 	import TeamAvatar from './TeamAvatar.svelte';
 	import type { ThreadTarget } from './TeamThread.svelte';
 	import {
@@ -27,6 +28,9 @@
 		session,
 		thread,
 		openAgent,
+		leadId,
+		expanded = false,
+		toggle,
 		children,
 		onclose
 	}: {
@@ -35,6 +39,9 @@
 		roster: TeamRoster;
 		session: Member;
 		thread?: TeamThread;
+		leadId?: string;
+		expanded?: boolean;
+		toggle?: () => void;
 		openAgent?: (id: string, target?: ThreadTarget) => void;
 		children: Snippet;
 		onclose: () => void;
@@ -76,7 +83,10 @@
 		open
 		aria-label="{session.name} {kind}"
 		tabindex="-1"
-		class="absolute inset-y-0 right-0 left-auto m-0 flex h-full w-full max-w-2xl flex-col sheet p-0 text-ink shadow-card-float outline-none @xl:w-4/5"
+		class={[
+			'absolute inset-y-0 right-0 left-auto m-0 flex h-full w-full flex-col sheet p-0 text-ink outline-none',
+			expanded ? 'max-w-none' : 'max-w-2xl shadow-card-float @xl:w-4/5'
+		]}
 		in:fly={{ x: 40, duration: prefersReducedMotion.current ? 0 : 160 }}
 	>
 		<PaneTabs {prefix} tabs={[kind]} current={kind}>
@@ -105,6 +115,9 @@
 						</Button>
 					{/if}
 				{:else}
+					{#if session.tokenUsage}
+						<TokenUsage usage={session.tokenUsage} label="Conversation tokens" />
+					{/if}
 					{#if contexts}
 						<div class="flex max-w-24 min-w-0 md:max-w-52">
 							<Select
@@ -147,10 +160,23 @@
 					<Button
 						variant="ghost"
 						size="sm"
-						icon="icon-[lucide--expand]"
-						label="Open full workspace"
+						icon={expanded ? 'icon-[lucide--shrink]' : 'icon-[lucide--expand]'}
+						label={expanded ? 'Collapse conversation' : 'Expand conversation'}
+						onclick={(event) => {
+							if (
+								!toggle ||
+								event.button ||
+								event.metaKey ||
+								event.ctrlKey ||
+								event.shiftKey ||
+								event.altKey
+							)
+								return;
+							event.preventDefault();
+							toggle();
+						}}
 						href={resolve(`/workspaces/[id]${activityQuery(session)}`, {
-							id: session.worktreeId
+							id: leadId ?? session.worktreeId
 						})}
 					/>
 				{/if}

@@ -2,7 +2,7 @@ import { availablePresets } from '#lib/available-presets.ts';
 import { validPills, offsetPills } from '@geordi/ui/pills';
 import { ACTION_IDS } from '@geordi/ui/actions';
 import * as v from 'valibot';
-import { error, redirect } from '@sveltejs/kit';
+import { error, isHttpError, redirect } from '@sveltejs/kit';
 import { command, form, query } from '$app/server';
 import {
 	AGENTS,
@@ -34,6 +34,7 @@ import { MAX_COMMENTS, reviewComment, reviewMessage } from '#lib/review.ts';
 import {
 	continueTeamWork,
 	archiveTeamWork,
+	restoreMissingWorktree,
 	requestWorkspaceAction
 } from '#lib/server/workspace-actions.ts';
 import { teamWork } from '#lib/server/team-work.ts';
@@ -563,8 +564,9 @@ export const continueWorkspace = command(v.string(), (workspaceId) => carryOn(wo
 /** Brings back a workspace's worktree that was removed outside Geordi, from its branch. */
 export const restoreWorktree = command(v.string(), async (workspaceId) => {
 	try {
-		await prepareWorktree(workspaceId);
+		await restoreMissingWorktree(workspaceId);
 	} catch (cause) {
+		if (isHttpError(cause)) throw cause;
 		error(
 			502,
 			`Could not restore the worktree: ${cause instanceof Error ? cause.message : String(cause)}`

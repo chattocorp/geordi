@@ -263,6 +263,7 @@ export function sidebarRows<T extends SidebarWorkspace>(
 
 /** A workspace's pull request, as the sidebar knows it (FDR-024). */
 export type SidebarPull = {
+	repoId?: string;
 	number: string;
 	url: string | null;
 	title: string;

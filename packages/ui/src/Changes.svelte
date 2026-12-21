@@ -32,6 +32,7 @@
 		activePath?: string;
 		onopen(path: string): void;
 		onopencombined?: () => void;
+		combinedHref?: string;
 		/** The files as one list, in Git's order, or arranged in their directories. */
 		view?: View;
 		/**
@@ -62,6 +63,7 @@
 		activePath,
 		onopen,
 		onopencombined,
+		combinedHref,
 		view = $bindable('list'),
 		target,
 		sections = [],
@@ -203,7 +205,21 @@
 							variant="ghost"
 							icon="icon-[lucide--files]"
 							label="Open combined diff"
-							onclick={onopencombined}
+							href={combinedHref}
+							onclick={(event) => {
+								if (combinedHref) {
+									if (
+										event.metaKey ||
+										event.ctrlKey ||
+										event.shiftKey ||
+										event.altKey ||
+										event.button
+									)
+										return;
+									event.preventDefault();
+								}
+								onopencombined?.();
+							}}
 						/>
 					{/if}
 					<Segmented label="Show the changes" icons bind:value={view} options={views} />

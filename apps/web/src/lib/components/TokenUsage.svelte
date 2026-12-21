@@ -12,3 +12,10 @@
 <span class="shrink-0 text-xs whitespace-nowrap text-muted tabular-nums" title={description}>
 	<span class="sr-only">{label} </span>{tokens(usage.inputTokens)} in · {tokens(usage.outputTokens)} out
 </span>
+
+<style>
+	/* The desktop title bar otherwise consumes the hover for the exact counts. */
+	:global(.window-drag) span[title] {
+		-webkit-app-region: no-drag;
+	}
+</style>
