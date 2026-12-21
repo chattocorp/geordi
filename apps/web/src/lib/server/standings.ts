@@ -60,6 +60,10 @@ const FIRST_AT_ONCE = 8;
 /** How many known worktrees are asked about upstream per `CI_REFRESH_MS`. */
 const PULL_BATCH = 20;
 
+/** A pull request's address, as forges write them: its repository's, and its number. */
+const PULL_URL =
+	/(https?:\/\/[^\s"'<>()]+?)\/(?:pull|pulls|-\/merge_requests|pull-requests)\/(\d+)/g;
+
 /** How long an answer from the forge is good for when archiving. */
 const CHECKED_MS = 30_000;
 /** How long archiving waits for the forge before it says so. */
@@ -203,6 +207,8 @@ export function createStandings(options: {
 	const dirty = new Set<string>();
 	/** Worktrees whose local Git a tick found due, waiting for a free look. */
 	const waiting = new Set<string>();
+	/** The pull requests an agent's tools named in a worktree without one, each looked for once. */
+	const named = new Map<string, Set<string>>();
 	/** The last check of each worktree before archiving it. */
 	const checks = new Map<string, Check>();
 	let watched = '';
@@ -406,6 +412,26 @@ export function createStandings(options: {
 		return due.slice(0, Math.max(0, AT_ONCE - reading.size)).map(startLocal);
 	}
 
+	/** Looks at a worktree now, locally and upstream: see `look`. */
+	async function look(
+		worktreeId: string,
+		{ fresh = false, announce = false }: { fresh?: boolean; announce?: boolean } = {}
+	) {
+		const token = Symbol();
+		if (announce) {
+			announced.set(worktreeId, token);
+			tell(worktreeId);
+		}
+		try {
+			await Promise.all([lookLocal(worktreeId), lookUpstream(worktreeId, { fresh, again: true })]);
+		} finally {
+			if (announced.get(worktreeId) === token) {
+				announced.delete(worktreeId);
+				tell(worktreeId);
+			}
+		}
+	}
+
 	return {
 		/**
 		 * How a worktree stands; `null` until both local Git and the forge were asked. Half
@@ -486,26 +512,23 @@ export function createStandings(options: {
 		 * something may just have happened there that nothing here shows (a pull request
 		 * opened, a review). `announce`: say that what is known may be out of date meanwhile.
 		 */
-		async look(
-			worktreeId: string,
-			{ fresh = false, announce = false }: { fresh?: boolean; announce?: boolean } = {}
-		) {
-			const token = Symbol();
-			if (announce) {
-				announced.set(worktreeId, token);
-				tell(worktreeId);
-			}
-			try {
-				await Promise.all([
-					lookLocal(worktreeId),
-					lookUpstream(worktreeId, { fresh, again: true })
-				]);
-			} finally {
-				if (announced.get(worktreeId) === token) {
-					announced.delete(worktreeId);
-					tell(worktreeId);
-				}
-			}
+		look,
+
+		/**
+		 * An agent's tool said something in a worktree. Where that names a pull request of its
+		 * repository and the worktree has none open that we know of, it may just have been
+		 * opened: looked for at once, rather than at the end of the turn.
+		 */
+		toolSaid(worktreeId: string, output: string) {
+			const upstream = remotes.get(worktreeId)?.upstream;
+			if (!upstream?.repoUrl || upstream.pull?.state === 'open') return;
+			const seen = named.get(worktreeId) ?? new Set<string>();
+			const before = seen.size;
+			for (const [, url, number] of output.matchAll(PULL_URL))
+				if (url.toLowerCase() === upstream.repoUrl.toLowerCase()) seen.add(number);
+			if (seen.size === before) return;
+			named.set(worktreeId, seen);
+			void look(worktreeId, { fresh: true });
 		},
 
 		/**
@@ -537,7 +560,7 @@ export function createStandings(options: {
 		async tick(reconnected = false) {
 			const inUse = worktrees();
 			const used = new Set(inUse);
-			for (const known of [locals, remotes, announced, earlier])
+			for (const known of [locals, remotes, announced, earlier, named])
 				for (const id of known.keys()) if (!used.has(id)) known.delete(id);
 			for (const pending of [dirty, waiting])
 				for (const id of pending) if (!used.has(id)) pending.delete(id);
