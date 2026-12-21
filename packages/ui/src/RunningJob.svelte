@@ -1,3 +1,11 @@
+<script module lang="ts">
+	export function runningJobIcon(listens: boolean) {
+		return listens
+			? 'icon-[lucide--play] text-running'
+			: 'icon-[lucide--refresh-cw] motion-safe:animate-checks-spin text-running';
+	}
+</script>
+
 <script lang="ts">
 	/**
 	 * Something that runs, in gold. One that listens on ports is ready to be looked at: a play
@@ -12,13 +20,7 @@
 </script>
 
 <span
-	class={[
-		'shrink-0 text-running',
-		listens
-			? 'bar-running icon-[lucide--play]'
-			: 'icon-[lucide--refresh-cw] motion-safe:animate-checks-spin',
-		size
-	]}
+	class={['shrink-0', runningJobIcon(listens), listens && 'bar-running', size]}
 	role="img"
 	aria-label={label}
 	title={label}

@@ -1370,6 +1370,47 @@ function saveRoom(input: RoomInput) {
 	}}
 />
 <Story
+	name="Task header status"
+	globals={{ theme: 'dark' }}
+	args={{
+		...rooms,
+		execution: {
+			...execution,
+			watch(id) {
+				const run = execution.watch(id).current!;
+				const terminals =
+					id === 'Ada' ? ['run-check'] : id === 'Linus' ? ['run-check', 'run-web'] : [];
+				return { current: { ...run, terminals, release: null } };
+			}
+		}
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		const card = (name: string) => within(canvas.getByRole('group', { name }));
+		const run = async (name: string) =>
+			(await card(name).findByRole('button', { name: 'Run Web server' })).firstElementChild;
+		const busy = await run('Rooms');
+		expect(busy).toHaveClass(
+			'icon-[lucide--refresh-cw]',
+			'text-running',
+			'motion-safe:animate-checks-spin'
+		);
+		expect(await run('Optional private room names')).toHaveClass(
+			'icon-[lucide--play]',
+			'text-running'
+		);
+		const idle = await run('Room permissions');
+		expect(idle).toHaveClass('icon-[lucide--play]');
+		expect(idle).not.toHaveClass('text-running');
+		await userEvent.click(card('Rooms').getByRole('button', { name: 'Run Web server' }));
+		expect(runTasks).toHaveBeenLastCalledWith(
+			expect.objectContaining({ workspaceId: 'Ada', tasks: ['web'] })
+		);
+		await userEvent.click(card('Rooms').getByText('Tasks'));
+	}}
+/>
+<Story
 	name="Tasks and terminals in two checkouts"
 	args={{
 		...rooms,

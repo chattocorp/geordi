@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Task } from '@geordi/protocol';
+	import { runningJobIcon } from './RunningJob.svelte';
 	import Button from './Button.svelte';
 	import type { JobState } from './JobMark.svelte';
 	import { hint, type ShortcutId } from './keys.ts';
@@ -28,6 +29,10 @@
 	const defaults = $derived(tasks.filter((task) => task.default));
 	const live = (state: JobState) => state === 'running' || state === 'starting';
 	const running = $derived(tasks.filter((task) => task.command && live(stateOf(task.name))));
+	// Only a service that is already listening earns the gold play icon.
+	const ready = $derived(
+		running.some((task) => task.ports.length > 0 && stateOf(task.name) === 'running')
+	);
 	const name = $derived(
 		defaults.length === 1 ? (defaults[0].label ?? defaults[0].name) : 'default tasks'
 	);
@@ -37,7 +42,7 @@
 	<Button
 		variant="ghost"
 		size="sm"
-		icon={running.length ? 'icon-[lucide--play] text-running' : 'icon-[lucide--play]'}
+		icon={running.length ? runningJobIcon(ready) : 'icon-[lucide--play]'}
 		label="Run {name}{shortcut ? ` (${hint(shortcut)})` : ''}"
 		aria-label="Run {name}"
 		onclick={runDefault}
