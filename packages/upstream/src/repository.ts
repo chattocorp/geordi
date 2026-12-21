@@ -8,7 +8,7 @@ import {
 } from 'forges';
 import type { ForgeDiagnostic, PullRequest, RepoOrigin } from '@geordi/protocol';
 import { createReadAhead } from './ahead.ts';
-import { forges } from './registry.ts';
+import { forges, limits } from './registry.ts';
 import { summarise } from './pulls.ts';
 import { hostOf, withoutCredentials } from './urls.ts';
 import { itemOf, type RepositoryItem, type Why } from './items.ts';
@@ -262,12 +262,16 @@ export async function branchPulls(
 	const key = `${repo.owner}/${repo.name} ${remote}`;
 	let listing = recentListings.get(key);
 	if (!listing || fresh || Date.now() - listing.at >= RECENT_MS) {
-		const threads = listOf(provider, repo, 'pull_request', {
-			state: 'all',
-			sort: 'updated',
-			direction: 'desc',
-			perPage: RECENT_PULLS
-		}).then((page) => page.items);
+		const threads = limits
+			.read(new URL(provider.baseUrl).host, () =>
+				listOf(provider, repo, 'pull_request', {
+					state: 'all',
+					sort: 'updated',
+					direction: 'desc',
+					perPage: RECENT_PULLS
+				})
+			)
+			.then((page) => page.items);
 		listing = { at: Date.now(), threads };
 		recentListings.set(key, listing);
 		threads.catch(() => recentListings.get(key) === listing && recentListings.delete(key));
