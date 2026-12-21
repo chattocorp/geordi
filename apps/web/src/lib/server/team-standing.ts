@@ -51,11 +51,7 @@ export function teamStanding(
 					base,
 					...(tree.repoId && { repoId: tree.repoId })
 				},
-				standing: standing ?? {
-					label: 'Draft pull request',
-					tone: 'neutral',
-					icon: 'icon-[lucide--git-pull-request-draft]'
-				}
+				standing
 			});
 		}
 	}
