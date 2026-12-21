@@ -242,6 +242,11 @@ export const workspace = (id: string) => {
 		affects(event) {
 			if (event.type === 'workspace.restored' && workspaces().worktreeOf(event.data.id) === id)
 				return true;
+			if (
+				(event.type === 'workspace.created' || event.type === 'workspace.restored') &&
+				workspaces().parentOf(event.data.id) === id
+			)
+				return true;
 			if (event.type === 'workspace.created' && event.data.worktreeId === id) return true;
 			// An archived aide can still contribute to the workspace total.
 			if (event.type === 'workspace.purged') return true;
@@ -284,6 +289,7 @@ export const workspace = (id: string) => {
 		},
 		read: () => {
 			const workspace = workspaces().summary(id);
+			const chat = workspaces().workspaceChat(id, backgroundCount);
 			owner = workspace.worktreeId;
 			// Archived conversations can outlive the local repository. Start following Git
 			// only once the conversation is active and has a worktree to show again.
@@ -323,9 +329,9 @@ export const workspace = (id: string) => {
 			}
 			return {
 				...workspace,
-				...(workspace.team?.root === id && {
+				...(chat && {
 					chat: withStats(
-						teamWork(workspaces().teamChat(id, backgroundCount)!, (key) => standings().get(key)),
+						teamWork(chat, (key) => standings().get(key)),
 						workspace.repoId
 					)
 				}),
@@ -356,13 +362,15 @@ export const workspace = (id: string) => {
 				if (source === id || transcripts.has(source)) changed();
 			};
 			const stopStandings =
-				workspaces().teamRoot(id) === id
+				workspaces().teamRoot(id) === id || workspaces().isLegacyOwner(id)
 					? standings().subscribe((source) => {
-							if (workspaces().teamRoot(source) === id) changed();
+							if (source === id || workspaces().teamRoot(source) === id) changed();
 						})
 					: undefined;
 			const stopStats =
-				workspaces().teamRoot(id) === id ? pullStats().subscribe(changed) : undefined;
+				workspaces().teamRoot(id) === id || workspaces().isLegacyOwner(id)
+					? pullStats().subscribe(changed)
+					: undefined;
 			const stopSession = hub().followSession((source) => {
 				if (workspaces().teamRoot(source) === id) changed();
 				else relevant(source);

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { fade } from 'svelte/transition';
+	import { prefersReducedMotion } from 'svelte/motion';
 	import { tick, type Snippet } from 'svelte';
 	import Button from '@geordi/ui/Button.svelte';
 	import Spinner from '@geordi/ui/Spinner.svelte';
@@ -419,10 +421,10 @@
 	</div>
 {/snippet}
 
-{#if cards.length}
-	<div class="scroller space-y-2" onscrollcapture={remember} {@attach restore}>
-		<!-- Moving a card or losing its checkout must not remount its open sections. -->
-		{#each cards as entry (entry.card)}
+<div class="scroller space-y-2" onscrollcapture={remember} {@attach restore}>
+	<!-- Moving a card or losing its checkout must not remount its open sections. -->
+	{#each cards as entry (entry.card)}
+		<div transition:fade={{ duration: prefersReducedMotion.current ? 0 : 150 }}>
 			{#if 'checkout' in entry}
 				<div class="rounded-card bg-bg p-1">{@render checkout(entry.checkout)}</div>
 			{:else if archivePull && 'number' in entry.item && entry.item.state !== 'open'}
@@ -471,8 +473,8 @@
 			{:else}
 				{@render card(entry)}
 			{/if}
-		{/each}
-	</div>
-{:else}
-	<div class="empty">No work yet</div>
-{/if}
+		</div>
+	{:else}
+		<div class="empty">No work yet</div>
+	{/each}
+</div>

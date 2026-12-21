@@ -345,3 +345,18 @@ it('continues only the exact current checkout of a finished team PR', async () =
 	await refused(target);
 	expect(continueWorkspace).toHaveBeenCalledTimes(2);
 });
+
+it('routes a legacy Work card to the existing session and rejects a stale checkout', async () => {
+	const { sent, checkout, replay } = setup();
+	const id = domain.create({ repoId: 'r', agent: 'claude', prompt: '' });
+	const { pull } = checkout(id);
+	await expect(
+		requestWorkspaceAction(id, 'Fix #42', 'fix-checks', { ...pull, branch: 'old' })
+	).rejects.toMatchObject({ status: 409 });
+	await requestWorkspaceAction(id, 'Fix #42', 'fix-checks', pull);
+	expect(sent.filter((m) => m.type === 'agent.message')).toMatchObject([
+		{ workspaceId: id, worktreeId: id, prompt: 'Fix #42' }
+	]);
+	expect(replay().workspaceChat(id)).toMatchObject({ legacy: true, posts: [] });
+	expect(domain.teamRoot(id)).toBeUndefined();
+});

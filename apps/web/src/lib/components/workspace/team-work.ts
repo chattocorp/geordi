@@ -134,7 +134,7 @@ export function matches(item: TeamItem, ref: TeamReference) {
 
 // A worktree can be busy before Git reports any changed files. Its ID is
 // enough to open and follow the same live comparison as a populated checkout.
-function checkout(owner: Member, title: string): Tree {
+export function checkout(owner: Member, title: string): Tree {
 	return {
 		id: owner.worktreeId,
 		...(owner.repoId && { repoId: owner.repoId }),
@@ -231,7 +231,9 @@ export function groupWork(chat: Chat, selected?: TeamItem) {
 		chat.members
 			.flatMap(sessionsOf)
 			.filter(
-				(s) => !s.archived && (isBusy(s) || s.lastTurn !== null || sessionId(s) === s.worktreeId)
+				(s) =>
+					!s.archived &&
+					(chat.legacy || isBusy(s) || s.lastTurn !== null || sessionId(s) === s.worktreeId)
 			),
 		(s) => s.worktreeId
 	);
@@ -254,7 +256,7 @@ export function groupWork(chat: Chat, selected?: TeamItem) {
 		if (covered.has(key)) continue;
 		const owner = sessions.find((s) => sessionId(s) === key);
 		const worked = sessions.filter((s) => isBusy(s) || s.lastTurn !== null);
-		const agents = worked.length || !owner ? worked : [owner];
+		const agents = chat.legacy ? sessions : worked.length || !owner ? worked : [owner];
 		if (!agents.length) continue;
 		const lead = owner ?? agents[0];
 		const title = (lead.sessionId && assignments.get(key)) || lead.title;

@@ -4372,3 +4372,50 @@ it('seats repository roles before the first turn and starts only the selected le
 	expect(w.agents.readChat(id).messages).toEqual([chat.posts[0]]);
 	expect(w.agents.readChat(pip).messages).toEqual(chat.posts);
 });
+
+describe('legacy workspace presentation', () => {
+	it('keeps the original session, role, queue and transcript across replay without granting team access', () => {
+		const { workspaces: w, repo, sent, store, repos, dispatch } = setup();
+		const id = w.create({
+			repoId: repo.id,
+			agent: 'claude',
+			preset: { name: 'review', label: 'Reviewer' },
+			prompt: 'Check this'
+		});
+		w.send(id, 'Afterwards');
+		const before = sent.length;
+		for (const domain of [w, createWorkspaces(store, repos, dispatch)]) {
+			expect(domain.workspaceChat(id)).toMatchObject({
+				legacy: true,
+				posts: [],
+				members: [{ id, name: 'Reviewer', worktreeId: id, status: 'running' }]
+			});
+			expect(domain.teamChat(id)).toBeNull();
+			expect(domain.teamRoot(id)).toBeUndefined();
+			expect(domain.get(id).queue).toEqual(['Afterwards']);
+			expect(domain.get(id).transcript).toMatchObject([{ kind: 'user', text: 'Check this' }]);
+			expect(() => domain.agents.readChat(id)).toThrow();
+		}
+		expect(sent).toHaveLength(before);
+	});
+	it('groups only active conversations in the same checkout and keeps replies independent', () => {
+		const { workspaces: w, create, repo } = setup();
+		const root = create('');
+		const aide = w.join(root);
+		const parent = create('');
+		const child = w.agents.start(parent, { worktree: 'own', prompt: 'Help' }).id;
+		const external = w.create({ repoId: repo.id, agent: 'claude', prompt: '' }, 'external:client');
+		const archived = create('');
+		w.archive(archived);
+		expect(w.workspaceChat(root)?.members.map((m) => m.id)).toEqual([root, aide]);
+		w.send(aide, 'Only here');
+		expect(w.get(root).transcript).toEqual([]);
+		expect(w.get(aide).transcript).toMatchObject([{ kind: 'user', text: 'Only here' }]);
+		expect(w.teamChat(root)).toBeNull();
+		for (const id of [parent, child, external])
+			expect(w.workspaceChat(id)?.members.map((m) => m.id)).toEqual([id]);
+		for (const id of [aide, archived]) expect(w.workspaceChat(id)).toBeNull();
+		w.restore(archived);
+		expect(w.workspaceChat(archived)?.legacy).toBe(true);
+	});
+});

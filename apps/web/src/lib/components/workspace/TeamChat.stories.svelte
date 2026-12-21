@@ -5,7 +5,9 @@
 	import HarnessPicker from './HarnessPicker.svelte';
 	import ContextMeter from './ContextMeter.svelte';
 	import { PERMISSION_MODES } from '@geordi/protocol';
+	import { addComment, draftComments, dropComments } from '#lib/review-draft.svelte.ts';
 	import ContextMenu from '#lib/ui/ContextMenu.svelte';
+	import ArchivedChat from './ArchivedChat.svelte';
 	import TeamChat from './TeamChat.svelte';
 	import { terminalTab } from './terminal-tabs.ts';
 	import type { TeamExecution } from './TeamRun.svelte';
@@ -22,6 +24,9 @@
 	const progress =
 		'I found a clipboard helper. I’m checking which of the ten copy buttons can use it.';
 	const send = fn(async () => {});
+	const restoreArchived = fn(async () => {
+		throw new Error('The original branch is missing.');
+	});
 	const onanswer = fn(async () => {});
 	const followUp = 'Run the room permission tests and summarize the results.';
 	let revision = $state(1);
@@ -895,6 +900,7 @@ function saveRoom(input: RoomInput) {
 			}
 		]
 	};
+	let extraCard = $state(false);
 	let linkedTeam: TeamChat;
 	let starting = $state(true);
 	let threadReply = $state('');
@@ -4776,3 +4782,185 @@ function saveRoom(input: RoomInput) {
 		await expect(canvas.getByRole('tab', { name: 'Team Chat', selected: true })).toBeVisible();
 	}}
 />
+
+<Story
+	name="Legacy shared workspace"
+	asChild
+	beforeEach={() => {
+		const key = 'geordi:draft:reply:Ada';
+		sessionStorage.setItem(
+			key,
+			JSON.stringify({
+				text: 'Check @README.md',
+				images: [],
+				pills: [{ kind: 'file', from: 6, to: 16 }]
+			})
+		);
+		addComment('Ada', {
+			path: 'src/rooms.ts',
+			range: { start: 3, end: 3 },
+			body: 'Check the default.',
+			quote: '+return true;'
+		});
+		return () => {
+			sessionStorage.removeItem(key);
+			dropComments(
+				'Ada',
+				draftComments('Ada').map((c) => c.id)
+			);
+		};
+	}}
+	play={async ({ canvas, userEvent }) => {
+		send.mockClear();
+		expect(canvas.queryByTitle('Choose a recipient')).toBeNull();
+		const show = canvas.queryByRole('button', { name: 'Work' });
+		if (show) await userEvent.click(show);
+		await userEvent.click(canvas.getByRole('link', { name: 'View Linus activity' }));
+		expect(await canvas.findByRole('dialog', { name: 'Linus conversation' })).toBeVisible();
+		await userEvent.keyboard('{Escape}');
+		expect(canvas.getByText('README.md')).toBeVisible();
+		expect(canvas.getByText('rooms.ts:3')).toBeVisible();
+		expect(send).not.toHaveBeenCalled();
+		await userEvent.click(canvas.getByRole('button', { name: 'Send' }));
+		await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+		expect(send).toHaveBeenCalledWith(
+			expect.stringContaining('Check the default.\n\nCheck @README.md'),
+			['Ada'],
+			expect.objectContaining({ pills: [expect.objectContaining({ kind: 'file' })] })
+		);
+		await waitFor(() => expect(draftComments('Ada')).toEqual([]));
+	}}
+>
+	<TeamChat
+		{...rooms}
+		agentPane={parallelPane}
+		chat={{
+			...rooms.chat,
+			legacy: true,
+			posts: [],
+			members: [
+				{ ...members[0], status: 'idle', activity: undefined },
+				{ ...members[1], worktreeId: 'Ada', status: 'idle', lastTurn: null }
+			],
+			pulls: [],
+			work: []
+		}}
+		transcript={[
+			{ kind: 'user', at, text: 'Make room names optional.' },
+			{ kind: 'text', at, text: 'Private rooms can now be created without a name.' },
+			{ kind: 'turn', at }
+		]}
+	/>
+</Story>
+
+<Story
+	name="Work card transitions"
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		const show = canvas.queryByRole('button', { name: 'Work' });
+		if (show) await userEvent.click(show);
+		const stable = canvas.getByRole('group', { name: 'Room permissions' });
+		const added = () => canvas.queryByRole('group', { name: 'Review invitations' });
+		extraCard = true;
+		await tick();
+		const card = added()!;
+		await expect(card).toBeInTheDocument();
+		await waitFor(() => expect(card).toBeVisible());
+		extraCard = false;
+		await tick();
+		if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+			expect(card.closest('[inert]')).not.toBeNull();
+		await waitFor(() => expect(added()).toBeNull());
+		expect(canvas.getByRole('group', { name: 'Room permissions' })).toBe(stable);
+	}}
+>
+	<TeamChat
+		{...rooms}
+		chat={{
+			...rooms.chat,
+			pulls: extraCard
+				? [{ number: '4085', title: 'Review invitations', state: 'open' }, ...rooms.chat.pulls]
+				: rooms.chat.pulls
+		}}
+	/>
+</Story>
+
+<Story
+	name="Archived workspace"
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		restoreArchived.mockClear();
+		expect(canvas.queryByRole('button', { name: 'Send' })).toBeNull();
+		expect(canvas.queryByText('Work')).toBeNull();
+		await userEvent.click(await canvas.findByRole('button', { name: /Open thread for Linus/ }));
+		const pane = within(await canvas.findByRole('dialog', { name: 'Linus thread' }));
+		await waitFor(() =>
+			expect(pane.getByText('The room settings guide is up to date.')).toBeVisible()
+		);
+		expect(pane.queryByRole('textbox')).toBeNull();
+		await userEvent.keyboard('{Escape}');
+		await userEvent.click(canvas.getByRole('button', { name: 'Restore' }));
+		expect(restoreArchived).toHaveBeenCalledWith('Ada');
+		expect(await canvas.findByRole('alert')).toHaveTextContent('The original branch is missing.');
+		expect(canvas.getByText('Please update the guide, too.')).toBeVisible();
+	}}
+>
+	<ArchivedChat
+		id="Ada"
+		title="Private room names"
+		repo="chatto"
+		restore={restoreArchived}
+		chat={{
+			...rooms.chat,
+			work: [],
+			pulls: [],
+			members: members
+				.slice(0, 2)
+				.map((m) => ({ ...m, status: 'idle', archived: true, activity: undefined })),
+			posts: [
+				{
+					seq: 1,
+					at,
+					author: null,
+					text: 'Can people create a private room without a name?',
+					mentions: []
+				},
+				{
+					seq: 2,
+					at,
+					author: 'Ada',
+					text: 'Yes. The picker shows the participants when a private room has no name. Public rooms still need a name.',
+					mentions: []
+				},
+				{ seq: 3, at, author: null, text: 'Please update the guide, too.', mentions: [] }
+			],
+			handoffs: [
+				{
+					seq: 4,
+					at,
+					author: 'Ada',
+					mentions: ['Linus'],
+					text: 'Document how unnamed private rooms appear in the room picker.'
+				}
+			],
+			threads: [
+				{ post: 4, input: 4, session: 'Linus', tools: 1, updates: 1, subagents: 0, took: 12000 }
+			]
+		}}
+		watchThread={(key) => ({
+			current: {
+				id: key()!,
+				aides: [],
+				transcript: [
+					{
+						kind: 'user',
+						teamInput: 4,
+						at,
+						text: 'Document how unnamed private rooms appear in the room picker.'
+					},
+					{ kind: 'text', at, text: 'The room settings guide is up to date.' }
+				]
+			}
+		})}
+	/>
+</Story>

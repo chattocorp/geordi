@@ -5,14 +5,17 @@
 
 ## Overview
 
-New workspaces you start in Geordi open in Team Chat. You can work with one lead and invite teammates later, or start with the roles configured for the repository. Existing workspaces keep their conversations, controls and permissions.
+New workspaces you start in Geordi open in Team Chat. You can work with one lead and invite teammates later, or start with the roles configured for the repository. Active classic workspaces open in Team Chat with their original conversation and permissions.
 
 ## Behavior
 
 - With repository agents, the chat starts with one member per available role on the selected branch. The first available agent leads unless you choose another. Unavailable roles are listed separately. When no role is available, choose a model and effort for a single lead. Geordi remembers your solo model separately from the team lead.
 - Changing the repository or base branch refreshes the available roles and keeps the draft. A prompt from an issue or pull request stays editable. Only the lead receives the first message.
 - Select **Start workspace** with an empty composer to prepare a checkout without starting a turn. With a prompt, select **Make it so**.
-- A new conversation in a classic workspace continues to use that workspace’s checkout. External clients keep their existing sessions and access rules.
+- An active classic workspace opens in Team Chat. The lead keeps its role label when present. Its transcript, unsent reply, review comments, pending questions and queued messages belong to the same session. Opening the workspace starts no work and adds no agents.
+- Use **New conversation** to start a second conversation in the same checkout. Open any additional conversation from its avatar on the Work card. Replies go directly to that session. Workspaces with their own checkout stay separate, including delegated and externally started workspaces. Explicit activity and tab links in active workspaces retain the classic view.
+- Open an archived workspace to read its conversation and threads, even when the checkout is gone. Classic conversations keep their separate archive entries. **Restore** prepares the original checkout before you can reply or use Work again. If restoration fails, you can still read the conversation.
+- Work cards fade in and out when they appear and disappear. With reduced motion enabled they change immediately.
 - In a new chat the configured roles share the lead’s worktree, including uncommitted changes. Existing sessions keep their checkouts.
 - The lead can assign a second pull request to the same developer in a new worktree. The team can send the same reviewer to either worktree. Each member has one conversation per worktree and can work on both branches at once. A direct ping without a worktree goes to the original conversation.
 - To invite a teammate, type `@` or select the recipient in the composer. Choose **Add agent…** and select a provider, model and effort, or search for a repository role. You can invite another agent with a role already on the team. The new name stays in your draft until you send the first assignment. Removing the pill cancels the invitation.
@@ -132,6 +135,12 @@ New workspaces you start in Geordi open in Team Chat. You can work with one lead
 **Decision:** Use the recipient picker and the existing model controls. Only the person and the lead can recruit. The first message opens an ordinary assignment thread.
 **Why:** You can bring in a specialist while writing a request, without setting up a roster first. Abandoned drafts use no sessions. Existing limits on simultaneous assignments and agent messages apply.
 **Tradeoff:** You can invite one new teammate per message. A name already taken while you were writing requires a new invitation.
+
+### 9. Show classic conversations together by checkout
+
+**Decision:** Use the existing conversation directly. Deliver replies and reviews to its original agent and keep its existing tools, access rights and draft storage.
+**Why:** You can continue a running turn without creating a second session or publishing old messages to a team.
+**Tradeoff:** Classic conversations stay independent. You cannot address another agent with a mention or invite teammates through the chat.
 
 ## Related
 

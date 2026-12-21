@@ -45,7 +45,7 @@
 	} = $props();
 	const { data, context, people, pending, problem, hasMessage, empty, recipients, mentions } =
 		$derived(draft);
-	const { comments } = $derived(data);
+	const comments = $derived(draft.comments);
 	const item = $derived(context.item);
 	const { nameOf, sessions, live } = $derived(roster);
 	// The member summary can refer to another checkout. Only the original
@@ -176,7 +176,7 @@
 				{files}
 				{paths}
 				{invitations}
-				recipients={people}
+				recipients={draft.legacy ? [] : people}
 				placeholder="Message"
 				disabled={pending}
 			>
@@ -198,11 +198,15 @@
 											title={[recipient, comment.ref, location, comment.quote, comment.body].join(
 												'\n'
 											)}
+											disabled={!!comment.pull && !('number' in comment.item)}
 											onclick={() => showComment(comment)}
 										>
 											<span class="icon-[lucide--message-square-text] size-4 shrink-0 text-muted"
 											></span>
-											{#if 'number' in comment.item}
+											{#if comment.pull && !('number' in comment.item)}<span class="text-muted">
+													#{comment.pull}
+												</span>
+											{:else if 'number' in comment.item}
 												<span class="shrink-0 text-muted">
 													{pullLabel(comment.item.number, comment.item.repoId)}
 												</span>
@@ -217,18 +221,18 @@
 													Earlier version
 												</span>{/if}
 										</button>
-										<Select
-											label={'Recipient for ' + comment.ref + ', ' + location}
-											title="Change comment recipient"
-											{options}
-											bind:value={comment.recipientId}
-										>
-											{#snippet trigger()}
-												<span class="truncate font-medium text-accent-ink">
-													{recipient}
-												</span>
-											{/snippet}
-										</Select>
+										{#if !draft.legacy}<Select
+												label={'Recipient for ' + comment.ref + ', ' + location}
+												title="Change comment recipient"
+												{options}
+												bind:value={comment.recipientId}
+											>
+												{#snippet trigger()}
+													<span class="truncate font-medium text-accent-ink">
+														{recipient}
+													</span>
+												{/snippet}
+											</Select>{/if}
 										<ComposerButton
 											variant="ghost"
 											icon="icon-[lucide--x]"
@@ -275,7 +279,7 @@
 						/>
 					{/if}
 					<div class="flex min-w-0 items-center gap-1">
-						{#if !mentions.length && (!comments.length || hasMessage)}
+						{#if !draft.legacy && !mentions.length && (!comments.length || hasMessage)}
 							<span class="shrink-0 pl-2 text-xs text-muted">
 								{comments.length ? 'Message to' : 'To'}
 							</span>

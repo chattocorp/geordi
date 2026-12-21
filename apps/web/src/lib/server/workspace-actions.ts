@@ -19,7 +19,7 @@ export async function requestWorkspaceAction(
 ) {
 	const domain = workspaces();
 	const root = domain.teamRoot(id);
-	if (!root) {
+	if (!root && !(expected && domain.isLegacyOwner(id))) {
 		if (expected) error(409, 'This team is no longer available.');
 		if (action === 'merge-upstream' && (await tryUpdateWorkspace(id))) return;
 		return domain.send(id, prompt, null, [], action);
@@ -38,7 +38,7 @@ export async function requestWorkspaceAction(
 			session.queuedActions?.includes(action)
 		)
 			error(409, 'This turn is no longer waiting for a retry.');
-		if (!expected) {
+		if (!expected && root) {
 			domain.postToTeam(root, prompt, [member], { worktree: tree, action });
 			return;
 		}
@@ -67,7 +67,7 @@ export async function requestWorkspaceAction(
 			const branch = standings().state(tree)?.changes?.branch;
 			return { recipient: member, reference: branch ? { worktree: tree, branch } : undefined };
 		}
-		const chat = domain.teamChat(root);
+		const chat = domain.workspaceChat(root ?? id);
 		const pull =
 			chat &&
 			teamWork(chat, (key) => standings().get(key)).pulls.find(
@@ -93,6 +93,10 @@ export async function requestWorkspaceAction(
 		destination = target();
 		if (!destination) return;
 	}
+	if (!root) {
+		if (!domain.isLegacyOwner(id)) error(409, 'This workspace changed. Try again.');
+		return domain.send(id, prompt, null, [], action);
+	}
 	domain.postToTeam(root, prompt, [destination.recipient], {
 		worktree: tree,
 		reference: destination.reference,
@@ -116,7 +120,7 @@ export async function continueTeamWork({
 	repoId?: string;
 }) {
 	const domain = workspaces();
-	const chat = domain.teamChat(workspaceId);
+	const chat = domain.workspaceChat(workspaceId);
 	if (!chat || domain.summary(workspaceId).archivedAt) error(409, 'No active team chat');
 	const pull = teamWork(chat, (key) => standings().get(key)).pulls.find(
 		(p) => p.number === pullNumber && p.repoId === repoId
@@ -141,8 +145,8 @@ export async function continueTeamWork({
  */
 export async function archiveTeamWork(id: string, number: string, repoId?: string) {
 	const domain = workspaces();
-	const root = domain.teamRoot(id);
-	const chat = root && domain.teamChat(root);
+	const root = domain.teamRoot(id) ?? (domain.isLegacyOwner(id) ? id : undefined);
+	const chat = root && domain.workspaceChat(root);
 	if (!root || !chat) error(409, 'No active team chat');
 	const work = teamWork(chat, (key) => standings().get(key));
 	const pull = work.pulls.find((p) => p.number === number && p.repoId === repoId);

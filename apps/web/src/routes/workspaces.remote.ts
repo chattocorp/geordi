@@ -167,6 +167,14 @@ export const postToTeam = command(
 	async ({ id, text, mentions, invite, queue, images, pills, reference }) => {
 		const parts = messageParts(text, pills);
 		const domain = workspaces();
+		if (domain.isLegacyOwner(id)) {
+			if (!parts.text.trim() && !images?.length) error(400, 'Write something first');
+			if (invite || mentions.some((member) => member !== id))
+				error(409, 'Choose the current conversation.');
+			if (queue) domain.send(id, parts.text, null, images, undefined, parts.pills);
+			else domain.steer(id, parts.text, null, images, parts.pills);
+			return;
+		}
 		const presets = invite?.preset
 			? (await hub().request({ kind: 'config', ...domain.ref(id) })).presets
 			: undefined;

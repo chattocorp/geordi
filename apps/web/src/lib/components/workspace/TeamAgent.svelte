@@ -91,7 +91,7 @@
 	{:else}
 		<Conversation
 			onopenturn={(changes) => navigation.turn(id, changes)}
-			withComposer={agent.team?.root !== id}
+			withComposer={workspace.chat?.legacy ? workspace.id !== id : agent.team?.root !== id}
 			threadTarget={target?.input !== undefined ? { input: target.input } : undefined}
 			workspace={agent}
 			senders={{ ...workspace.senders, [workspace.id]: workspace.title }}

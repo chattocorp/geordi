@@ -31,7 +31,7 @@
 		onclose
 	}: {
 		copy: ConversationCopy;
-		links: WorkLinks;
+		links?: WorkLinks;
 		roster: TeamRoster;
 		session: Member;
 		thread?: TeamThread;

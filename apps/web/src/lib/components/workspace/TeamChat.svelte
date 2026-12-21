@@ -27,6 +27,8 @@
 	import { workLinks } from '#lib/workspace-links.ts';
 	import { webUrl } from '#lib/url.ts';
 	import type { TeamReference } from '#lib/server/workspace-projection.ts';
+	import ForwardedQuestions from './ForwardedQuestions.svelte';
+	import ConversationSupervisor from './ConversationSupervisor.svelte';
 	import TeamComposer from './TeamComposer.svelte';
 	import { tick, type ComponentProps, untrack, type Snippet } from 'svelte';
 	import { RETRY } from '@geordi/ui/actions';
@@ -127,6 +129,7 @@
 		send,
 		onanswer,
 		agentPane,
+		alongside,
 		threadActions,
 		watchThread,
 		agentMarkdown,
@@ -164,6 +167,7 @@
 		watchChanges: WatchChanges;
 		threadActions?: ComponentProps<typeof TeamThread>['actions'];
 		watchThread?: WatchThread;
+		alongside?: Snippet;
 		agentPane?: Snippet<
 			[
 				Member,
@@ -179,7 +183,7 @@
 		files?: ComponentProps<typeof TeamComposer>['files'];
 		paths?: ComponentProps<typeof TeamComposer>['paths'];
 		send: Send;
-		onanswer: ComponentProps<typeof TeamMessages>['onanswer'];
+		onanswer: NonNullable<ComponentProps<typeof TeamMessages>['onanswer']>;
 	} = $props();
 	const repoNames = $derived(new Map(repos?.map((repo) => [repo.id, repo.name])));
 	const repoName = $derived(repoNames.get(repoId) ?? repoId);
@@ -328,6 +332,7 @@
 	});
 	setChangedFiles(navigationFor.links(untrack(() => id)));
 	function exists(tab: string) {
+		if (tab === 'draft') return !!chat.legacy && !!alongside;
 		if (tab === 'turn') return !!turn;
 		if (snapshots.has(tab) || sources.has(tab)) return true;
 		if (tab === 'chat' || tab === 'work') return true;
@@ -658,10 +663,11 @@
 	}
 	function openAgent(key: string, target?: ThreadTarget, trigger?: HTMLElement) {
 		if (!agentPane || !sessions.has(key)) return false;
+		if (chat.legacy && key === id && !target) return visitAgent(key, trigger);
 		showActivity({ session: key, target }, trigger);
 		return true;
 	}
-	function visitAgent(key: string, trigger?: HTMLElement) {
+	function visitAgent(key: string, trigger?: HTMLElement): boolean {
 		if (key === id) {
 			selectTab('chat');
 			return true;
@@ -678,15 +684,39 @@
 		const trigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : undefined;
 		if (visitAgent(key, trigger)) event.preventDefault();
 	}
-	const waiting = $derived(
-		chat.questions?.find(({ request }) => request.open && request.blocking !== false)
-	);
+	const waiting = $derived.by(() => {
+		if (chat.legacy) {
+			const request = transcript?.find(
+				(item) =>
+					item.kind === 'question' &&
+					item.open &&
+					item.route !== 'parent' &&
+					item.blocking !== false
+			);
+			return request?.kind === 'question' ? { request, workspaceId: id, seq: 0 } : undefined;
+		}
+		return chat.questions?.find(({ request }) => request.open && request.blocking !== false);
+	});
 	let questionTarget = $state<ComponentProps<typeof TeamMessages>['questionTarget']>();
+	export function revealLegacyAgent(key: string) {
+		if (!chat.legacy || !sessions.has(key)) return;
+		if (tabsOf(main).includes('draft') || tabsOf(sideLayout).includes('draft'))
+			commit({ main: close(main, 'draft'), side: close(sideLayout, 'draft') });
+		visitAgent(key);
+	}
 	export function revealQuestion() {
+		if (chat.legacy && !waiting) {
+			const aide = workspace?.aides.find((a) => a.asking);
+			if (aide) {
+				visitAgent(aide.id);
+				return;
+			}
+		}
 		selectTab('chat');
 		if (!waiting) return;
 		questionTarget = {
 			seq: waiting.seq,
+			lead: waiting.workspaceId === id ? waiting.request.id : undefined,
 			done() {
 				questionTarget = undefined;
 			}
@@ -931,7 +961,15 @@
 						run: () => openAgent(key, { child: child.id })
 					});
 		}
-		if (harnesses?.length && !draft.data.invite && !pending)
+		if (chat.legacy && alongside)
+			conversations.push({
+				group: 'Conversations',
+				id: 'draft',
+				label: 'New conversation',
+				icon: 'icon-[lucide--plus]',
+				run: () => selectTab('draft')
+			});
+		else if (harnesses?.length && !draft.data.invite && !pending)
 			conversations.push({
 				group: 'Conversations',
 				id: 'invite',
@@ -1049,7 +1087,8 @@
 	{@const at = terminalOf(key)}
 	{@const source = sources.get(key)}
 	{@const snapshot = snapshots.get(key)}
-	{#if snapshot}<span class="icon-[lucide--messages-square] size-4 shrink-0"></span><span
+	{#if key === 'draft'}<span class="icon-[lucide--message-square] size-4"></span>New conversation
+	{:else if snapshot}<span class="icon-[lucide--messages-square] size-4 shrink-0"></span><span
 			class="truncate"
 			title={snapshot.title}
 		>
@@ -1144,7 +1183,10 @@
 	{@const at = terminalOf(key)}
 	{@const source = sources.get(key)}
 	{@const snapshot = snapshots.get(key)}
-	{#if snapshot}<SnapshotWindow {snapshot} ontools={toolsIn(key)} />
+	{#if key === 'draft' && alongside}<div class="flex min-h-0 flex-1 flex-col justify-end">
+			<div class="mx-auto w-full max-w-5xl px-5 pb-5">{@render alongside()}</div>
+		</div>
+	{:else if snapshot}<SnapshotWindow {snapshot} ontools={toolsIn(key)} />
 	{:else if source && navigation}
 		{@const live = runs[source.tree]?.live.current}
 		{#if live?.available}
@@ -1325,6 +1367,8 @@
 				>
 					<Panes
 						layout={main}
+						newTab={chat.legacy && alongside ? () => 'draft' : undefined}
+						newLabel="New conversation"
 						onchange={(next) => changeLayout('main', next)}
 						{closable}
 						accepts={(tab) => tab !== 'work'}
@@ -1334,7 +1378,7 @@
 						tools={paneTools}
 					>
 						{#snippet footer(group)}
-							{#if group.id === chatPane.id && !terminalOf(group.active ?? '')}
+							{#if group.id === chatPane.id && group.active !== 'draft' && !terminalOf(group.active ?? '')}
 								<div data-pane="chat" class="mx-auto w-full max-w-5xl px-5 pb-5">
 									{#if !chatVisible && waiting}
 										<QuestionLink worded workspaceHref={resolve('/workspaces/[id]', { id })} />
@@ -1372,6 +1416,15 @@
 											</div>
 										{/if}
 									{/each}
+									{#if chat.legacy && workspace?.forwardedQuestions.length}
+										<ForwardedQuestions requests={workspace.forwardedQuestions} {onanswer} />
+									{/if}
+									{#if chat.legacy && workspace?.supervisor}
+										<ConversationSupervisor
+											title={workspace.supervisor.title}
+											href={resolve('/workspaces/[id]', { id: workspace.supervisor.id })}
+										/>
+									{/if}
 									<TeamComposer
 										bind:this={composer}
 										{id}

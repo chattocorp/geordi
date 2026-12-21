@@ -58,8 +58,8 @@
 		roster: TeamRoster;
 		id: string;
 		pending: boolean;
-		ping: (id: string) => void;
-		onanswer: (workspaceId: string, question: string, answers: string[]) => unknown;
+		ping?: (id: string) => void;
+		onanswer?: (workspaceId: string, question: string, answers: string[]) => unknown;
 		transcript?: TranscriptItem[];
 		workspace?: WorkspaceLive;
 		onopensubagent?: (child: string) => void;
@@ -69,8 +69,8 @@
 		onremove?: (index: number, text: string, images: string[]) => void;
 		openPost?: number;
 		onthread: (input: number, trigger: HTMLButtonElement) => void;
-		questionTarget?: { seq: number; done(): void };
-		revisit: (ref: TeamReference, target: TeamItem) => void;
+		questionTarget?: { seq: number; lead?: string; done(): void };
+		revisit?: (ref: TeamReference, target: TeamItem) => void;
 	} = $props();
 	setWorkLinks(() => ({ links }));
 	const { members, sessions } = $derived(roster);
@@ -112,7 +112,7 @@
 	export function restorePosition(position: Parameters<MessageView['restorePosition']>[0]) {
 		messages?.restorePosition(position);
 	}
-	const question = $derived(chat.questions?.find((q) => q.seq === questionTarget?.seq));
+
 	function handoff(
 		post?: Entry
 	): post is Post & { author: string; mentions: [string, ...string[]] } {
@@ -145,7 +145,7 @@
 </script>
 
 {#snippet jump(ref: TeamReference)}
-	{@const target = resolveReference(chat, ref)}
+	{@const target = revisit && resolveReference(chat, ref)}
 	<button
 		disabled={!target}
 		title={!target
@@ -156,7 +156,7 @@
 					? 'Open pull request'
 					: 'Show changes'}
 		class="mt-1 quiet-action max-w-full text-xs"
-		onclick={() => target && revisit(ref, target)}
+		onclick={() => target && revisit?.(ref, target)}
 	>
 		<span
 			class={[
@@ -182,7 +182,7 @@
 		{...workspace
 			? workspaceMessages(workspace)
 			: { agent: lead.agent, running: root?.status === 'running' }}
-		withComposer
+		withComposer={!!onanswer}
 		showJump
 		{hiddenQueue}
 		senders={workspace?.senders}
@@ -190,11 +190,11 @@
 		{onrun}
 		{onopensubagent}
 		{onremove}
-		onanswer={(key, answers) => onanswer(id, key, answers)}
-		questionTarget={questionTarget && question?.workspaceId === id
-			? { id: question.request.id, done: questionTarget.done }
+		onanswer={onanswer ? (key, answers) => onanswer?.(id, key, answers) : undefined}
+		questionTarget={questionTarget?.lead
+			? { id: questionTarget.lead, done: questionTarget.done }
 			: undefined}
-		insertTarget={question?.workspaceId !== id ? questionTarget : undefined}
+		insertTarget={questionTarget?.lead ? undefined : questionTarget}
 	>
 		{#snippet insert(seq)}
 			{@const post = conversation.entries.get(seq)}
@@ -236,14 +236,14 @@
 				{#if handoff(post) && !assigned}
 					{@const sender = post.author}
 					<article class="@container flex items-start gap-3.5">
-						<button
-							class="grid size-8 shrink-0 place-items-center rounded-control hover:bg-hover"
-							title={'Ping ' + author}
-							disabled={pending || !person || person.archived}
-							onclick={() => ping(sender)}
-						>
-							{@render avatar()}
-						</button>
+						{#if ping}<button
+								class="grid size-8 shrink-0 place-items-center rounded-control hover:bg-hover"
+								title={'Ping ' + author}
+								disabled={pending || !person || person.archived}
+								onclick={() => ping?.(sender)}
+							>
+								{@render avatar()}
+							</button>{:else}{@render avatar()}{/if}
 						<Disclosure
 							class="min-w-0 flex-1"
 							summaryClass="min-h-8 py-1 pr-1 text-xs text-muted hover:bg-hover"
@@ -305,13 +305,13 @@
 						<div class="min-w-0 flex-1">
 							{#snippet header(remaining: string[])}
 								{#if !grouped}<header class="mb-1 flex flex-wrap items-baseline gap-2 text-sm">
-										{#if post.author && !person?.archived}
+										{#if ping && post.author && !person?.archived}
 											{@const sender = post.author}
 											<button
 												class="font-semibold hover:text-accent-ink"
 												title={'Ping ' + author}
 												disabled={pending}
-												onclick={() => ping(sender)}
+												onclick={() => ping?.(sender)}
 											>
 												{author}
 											</button>
@@ -340,11 +340,11 @@
 								<QuestionCard
 									questions={request.questions}
 									answers={request.answers}
-									open={request.open}
+									open={request.open && !!onanswer}
 									delivery={request.delivery}
 									blocking={request.blocking}
 									onreveal={questionTarget?.seq === post.seq ? questionTarget.done : undefined}
-									onanswer={(answers) => onanswer(post.workspaceId, request.id, answers)}
+									onanswer={(answers) => onanswer?.(post.workspaceId, request.id, answers)}
 								/>
 							{:else}
 								<Markdown

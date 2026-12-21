@@ -10,10 +10,12 @@
 	import { getPullContext, getPullFiles, getRepositoryThread } from '../../repos.remote';
 	import SessionControls from '#lib/components/workspace/SessionControls.svelte';
 	import TeamAgent from '#lib/components/workspace/TeamAgent.svelte';
+	import ArchivedChat from '#lib/components/workspace/ArchivedChat.svelte';
 	import TeamChat from '#lib/components/workspace/TeamChat.svelte';
 	import { watchPullActions } from '#lib/components/workspace/review.svelte.ts';
 	import {
 		answerQuestion,
+		restoreWorkspace,
 		lockWorkspace,
 		approveRun,
 		editReleaseNote,
@@ -45,6 +47,7 @@
 		editScratchpad
 	} from '../../workspaces.remote';
 	import { persisted } from '@geordi/ui/persisted';
+	import NewWorkspace from '#lib/components/workspace/NewWorkspace.svelte';
 	import WorkspaceView, {
 		type WorkspaceFrame
 	} from '#lib/components/workspace/WorkspaceView.svelte';
@@ -80,9 +83,17 @@
 	$effect(() => {
 		if (!team || page.params.id !== id.current) return;
 		const work = page.url.searchParams.get('work');
-		if (!work && !page.url.searchParams.has('question')) return;
+		const legacyAgent = workspace?.chat?.legacy && page.url.searchParams.get('agent');
+		if (
+			legacyAgent &&
+			legacyAgent !== workspace?.id &&
+			!workspace?.aides.some((a) => a.id === legacyAgent)
+		)
+			return;
+		if (!legacyAgent && !work && !page.url.searchParams.has('question')) return;
 		untrack(() => {
-			if (work) team?.revealWork(work);
+			if (legacyAgent) team?.revealLegacyAgent(legacyAgent);
+			else if (work) team?.revealWork(work);
 			else team?.revealQuestion();
 			void goto(resolve('/workspaces/[id]', { id: id.current }), {
 				shallow: true,
@@ -96,7 +107,16 @@
 <!-- A workspace's windows, layout and terminal are its own: start afresh for each one. -->
 {#key id.current}
 	{#if workspace}
-		{#if workspace.chat && !workspace.archivedAt && !['activity', 'agent', 'tab'].some( (key) => page.url.searchParams.has(key) )}
+		{#if workspace.archivedAt}
+			<ArchivedChat
+				id={workspace.id}
+				title={workspace.title}
+				repo={navigation.current?.repos.find((r) => r.id === workspace.repoId)?.name}
+				{workspace}
+				chat={workspace.chat}
+				restore={restoreWorkspace}
+			/>
+		{:else if workspace.chat && (workspace.chat.legacy || !page.url.searchParams.has('agent')) && !['activity', 'tab'].some( (key) => page.url.searchParams.has(key) )}
 			{@const chat = workspace.chat}
 			<SessionControls {workspace}>
 				{#snippet children(controls)}
@@ -188,8 +208,10 @@
 							say({ workspaceId, text: RETRY.prompt, action: RETRY.id })}
 						onstoptask={(stopId) => stopTask({ workspaceId: workspace.id, stopId })}
 						{chat}
-						harnesses={navigation.current?.harnesses ?? []}
-						removeMember={(member) => removeTeamMember({ id: workspace.id, member })}
+						harnesses={chat.legacy ? [] : (navigation.current?.harnesses ?? [])}
+						removeMember={chat.legacy
+							? undefined
+							: (member) => removeTeamMember({ id: workspace.id, member })}
 						leadSuggestion={workspace.suggestion}
 						files={(query) => findFiles({ workspaceId: workspace.id, query })}
 						paths={(paths) => composerPaths({ workspaceId: workspace.id, paths })}
@@ -203,6 +225,20 @@
 						send={(text, mentions, extra) =>
 							postToTeam({ id: workspace.id, text, mentions, ...extra })}
 					>
+						{#snippet alongside()}
+							<NewWorkspace
+								repos={[
+									{
+										id: workspace.repoId,
+										name:
+											navigation.current?.repos.find((r) => r.id === workspace.repoId)?.name ??
+											workspace.repoId
+									}
+								]}
+								alongside={workspace.id}
+								focused
+							/>
+						{/snippet}
 						{#snippet agentPane(member, inspect, target, onrun)}
 							<TeamAgent bind:this={agent} {onrun} {member} {inspect} {target} />
 						{/snippet}
