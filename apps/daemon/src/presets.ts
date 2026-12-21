@@ -2,8 +2,8 @@ import type { Preset } from '@geordi/protocol';
 
 /**
  * What an agent is told of the repository's agents (FDR-026), after Geordi's instructions:
- * the role it was started as, the agents it may delegate to, and, for Team Chat's lead, how
- * the team works. Read when its session begins; a running session keeps what it began with.
+ * the role it was started as, the agents it may delegate to, and, for the lead of a team, how
+ * it works. Read when its session begins; a running session keeps what it began with.
  */
 export function repositoryInstructions(
 	presets: Preset[],

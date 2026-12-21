@@ -444,7 +444,7 @@ export type RepoConfig = {
 	sections?: RepoSection[];
 	/** The repository's agents, in the order the file names them (FDR-026). */
 	presets?: Preset[];
-	/** How the repository's team works, told to Team Chat's lead (FDR-026). */
+	/** How the repository's team works, told to the lead of a team (FDR-026). */
 	workflow?: string | null;
 	/** The file specified an unusable workflow. Other settings still apply. */
 	workflowIgnored?: boolean;
@@ -486,12 +486,12 @@ export const CONFIG_SETTINGS = {
 			'sections:\n  - path: apps/web\n    title: Web app\n    icon: apps/web/static/logo.svg\n  - path: apps/api\n    title: API\n  - path: docs\n    title: Documentation'
 	},
 	agents: {
-		does: "Agents set up for this repository's recurring roles (a reviewer, a docs writer), keyed by name (lower case letters, digits and dashes). People pick one in the composer instead of a model; coordinating agents start one with `start_agent`'s `preset` (see `list_presets`). Each has a `label` (its display name), a `description` (one line, at most 200 characters: what it is for and when to use it; this is what coordinating agents choose by, so write it for them), a `provider` (`claude`, `codex` or `opencode`), and optionally a `model` (as its CLI knows it; the CLI's default if left out), an `effort` (the CLI's default if left out) and `instructions`, which are added to the agent's system prompt: say who it is and how it works, not what to do this time (the person or the coordinator says that). A running conversation keeps the instructions it started with. Take `model` and `effort` from `list_models`, by their ids; `check_configuration` says when one is not on offer. These are Geordi's agents, each started as a workspace of its own: not a coding CLI's subagents (such as `.claude/agents`), which Geordi does not read. When you set up several agents to work as a team, always include a coordinator (`coordinator`) that plans, delegates to the others and reports to the person, and name it first: Team Chat makes the first agent its lead. Say how the team works together under `workflow`, not in the coordinator's instructions.",
+		does: "Agents set up for this repository's recurring roles (a reviewer, a docs writer), keyed by name (lower case letters, digits and dashes). People pick one in the composer to lead the team, or a plain model to work without it; coordinating agents start one with `start_agent`'s `preset` (see `list_presets`). Each has a `label` (its display name), a `description` (one line, at most 200 characters: what it is for and when to use it; this is what coordinating agents choose by, so write it for them), a `provider` (`claude`, `codex` or `opencode`), and optionally a `model` (as its CLI knows it; the CLI's default if left out), an `effort` (the CLI's default if left out) and `instructions`, which are added to the agent's system prompt: say who it is and how it works, not what to do this time (the person or the coordinator says that). A running conversation keeps the instructions it started with. Take `model` and `effort` from `list_models`, by their ids; `check_configuration` says when one is not on offer. These are Geordi's agents, each started as a workspace of its own: not a coding CLI's subagents (such as `.claude/agents`), which Geordi does not read. When you set up several agents to work as a team, always include a coordinator (`coordinator`) that plans, delegates to the others and reports to the person, and name it first: Team Chat makes the first agent its lead. Say how the team works together under `workflow`, not in the coordinator's instructions.",
 		example:
 			'agents:\n  coordinator:\n    label: Coordinator\n    description: Leads Team Chat; plans the work, delegates it to the other agents and reports back.\n    provider: claude\n    model: opus\n    effort: high\n    instructions: |\n      You lead this team. Keep the person informed in a few lines, and decide with them what\n      is theirs to decide. Write code yourself only for small fixes.\n  reviewer:\n    label: Reviewer\n    description: Reviews a branch for bugs and broken conventions; changes no code.\n    provider: claude\n    model: opus\n    effort: high\n    instructions: |\n      You review the changes on this branch against its base. Read the diff, then the code\n      around it. Report each bug with the file and line, most severe first. Change nothing.'
 	},
 	workflow: {
-		does: "How the repository's team works, in words, for the lead of every Team Chat: it is added to the lead's system prompt when its session begins (a running conversation keeps the workflow it started with). Describe the process, not a role: the steps work goes through, which agent takes each (by its name under `agents`), how work is handed over and reviewed, when a pull request is opened, and when to ask the person. Keep each agent's `instructions` to how that role does its own work and the process here, so that either can change without the other. When a person asks you to set up a team, write both: `agents`, with the coordinator first, and a `workflow` that uses them. Ask the person how they like to work rather than guessing, and keep it short: it goes into every Team Chat.",
+		does: "How the repository's team works, in words, for the agent that leads it in Team Chat: it is added to the lead's system prompt when its session begins (a running conversation keeps the workflow it started with). A person can also pick a plain model instead of the team: where the repository has `agents`, that model is not told the workflow. Describe the process, not a role: the steps work goes through, which agent takes each (by its name under `agents`), how work is handed over and reviewed, when a pull request is opened, and when to ask the person. Keep each agent's `instructions` to how that role does its own work and the process here, so that either can change without the other. When a person asks you to set up a team, write both: `agents`, with the coordinator first, and a `workflow` that uses them. Ask the person how they like to work rather than guessing, and keep it short: it goes into every Team Chat the team works in.",
 		example:
 			'workflow: |\n  1. The coordinator agrees on a plan with the person before any code is written.\n  2. The work is done on a branch of its own, with a draft pull request.\n  3. The reviewer reviews every branch before it is ready; what it finds is fixed and\n     reviewed again.\n  4. The coordinator tells the person when the pull request is ready to merge.\n  Ask the person before changing a public API or adding a dependency.'
 	}
@@ -1060,7 +1060,10 @@ export type ForgeMessage =
 			preset?: string;
 			/** Whether to tell it of the repository's agents, for it to delegate to. */
 			offerPresets?: boolean;
-			/** Whether it leads a Team Chat: it is told the repository's workflow (FDR-026). */
+			/**
+			 * Whether it leads a Team Chat: it is told the repository's workflow, unless it is a
+			 * model picked instead of the repository's agents (FDR-026).
+			 */
 			lead?: boolean;
 			prompt: string;
 			deliveryId?: string;

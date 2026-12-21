@@ -25,7 +25,7 @@ const MAX_PRESETS = 50;
 const MAX_DESCRIPTION = 200;
 /** Instructions are a role, not a manual: they go into every session of the agent. */
 const MAX_INSTRUCTIONS = 20_000;
-/** The workflow is read by the lead of every Team Chat, at the start of its session. */
+/** The workflow is read by the lead of a team in Team Chat, at the start of its session. */
 const MAX_WORKFLOW = 20_000;
 /** What a section's `icon` may be: a picture the worktree's are shown as. */
 const PICTURE = /\.(png|jpe?g|webp|gif|svg)$/i;

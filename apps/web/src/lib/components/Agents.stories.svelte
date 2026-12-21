@@ -261,12 +261,14 @@
 			placeholder="What should we work on?"
 			form={{ onsubmit: (event: SubmitEvent) => event.preventDefault() }}
 		>
-			{#snippet header()}<WorkspaceTeam {roles} {available} />{/snippet}
+			{#snippet header()}
+				{#if !available.length || presetChoice.preset}<WorkspaceTeam {roles} {available} />{/if}
+			{/snippet}
 			{#snippet footer()}
 				<HarnessPicker
 					harnesses={installed}
 					presets={roles}
-					teamOnly={!!available.length}
+					team={!!available.length}
 					choice={available.length ? presetChoice : choice}
 					onchange={(next) => {
 						if (available.length) presetChoice = next;
@@ -297,6 +299,33 @@
 		await userEvent.click(await canvas.findByRole('option', { name: /Docs writer/ }));
 		expect(canvas.getByRole('button', { name: 'Team lead: Docs writer' })).toBeVisible();
 		expect(canvas.getByRole('textbox')).toHaveTextContent('Review the branch');
+	}}
+>
+	{@render creation(presets)}
+</Story>
+<!-- a model instead of the team: nobody else starts, so the team is not shown -->
+<Story
+	name="Choose a model instead of the team"
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole('button', { name: /^Team lead: / }));
+		expect(await canvas.findByText('Team lead')).toBeVisible();
+		expect(canvas.getByText('Models')).toBeVisible();
+		await userEvent.click(canvas.getByRole('option', { name: /^Claude Code Sonnet/ }));
+		expect(canvas.getByRole('button', { name: 'Model: Sonnet' })).toBeVisible();
+		expect(canvas.getByRole('button', { name: /^Reasoning effort/ })).toBeVisible();
+		expect(canvas.queryByRole('list', { name: 'Team' })).toBeNull();
+
+		await userEvent.click(canvas.getByRole('button', { name: 'Model: Sonnet' }));
+		await userEvent.click(await canvas.findByRole('option', { name: /Reviewer/ }));
+		expect(canvas.getByRole('button', { name: 'Team lead: Reviewer' })).toBeVisible();
+		expect(canvas.queryByRole('button', { name: /^Reasoning effort/ })).toBeNull();
+		expect(canvas.getByRole('list', { name: 'Team' })).toBeVisible();
+
+		await userEvent.click(canvas.getByRole('button', { name: 'Team lead: Reviewer' }));
+		await userEvent.type(await canvas.findByRole('combobox'), 'claude-next-9');
+		await userEvent.click(await canvas.findByRole('option', { name: /with Claude/ }));
+		expect(canvas.getByRole('button', { name: 'Model: claude-next-9' })).toBeVisible();
 	}}
 >
 	{@render creation(presets)}

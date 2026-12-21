@@ -1,4 +1,4 @@
-import { availablePresets } from '#lib/available-presets.ts';
+import { availablePresets, rosterFor } from '#lib/available-presets.ts';
 import { validPills, offsetPills } from '@geordi/ui/pills';
 import { ACTION_IDS } from '@geordi/ui/actions';
 import * as v from 'valibot';
@@ -207,7 +207,7 @@ export const createWorkspace = form(
 		pills: json,
 		agent: v.picklist(AGENTS),
 		...agentSettings,
-		/** One of the repository's agents (FDR-026), by name; empty for none. */
+		/** One of the repository's agents (FDR-026), by name; empty for a model without the team. */
 		preset: v.optional(
 			v.union([v.literal(''), v.pipe(v.string(), v.regex(CONFIG_NAME, 'That is no agent'))]),
 			''
@@ -260,8 +260,11 @@ export const createWorkspace = form(
 		const current = hub().harnesses() ?? [];
 		if (!current.some((h) => h.agent === data.agent))
 			error(409, 'The selected provider is no longer available.');
-		const roster = availablePresets(configured.presets, current);
-		if (name ? !roster.some((p) => p.name === name && p.agent === data.agent) : roster.length)
+		const roster = rosterFor(availablePresets(configured.presets, current), {
+			name,
+			agent: data.agent
+		});
+		if (!roster)
 			error(409, 'The available roles changed. Reload to review the team and try again.');
 		const id = workspaces().create({
 			roster,
