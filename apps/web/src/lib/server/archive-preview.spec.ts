@@ -185,6 +185,8 @@ it('keeps the team together when a second checkout has an open PR, even after a 
 	expect(preview.concerns).toEqual([]);
 	expect(row()?.actions).toMatchObject([{ id: 'archive' }]);
 	state = 'open';
+	// noticed since the preview, whose answer then no longer counts
+	await standings().look(tree, { fresh: true });
 	const blocked = { status: 409, body: { message: expect.stringMatching(/#4065/) } };
 	await expect(archiveWorkspace(lead, preview.discard)).rejects.toMatchObject(blocked);
 	await expect(concernsAboutArchiving(lead)).rejects.toMatchObject(blocked);

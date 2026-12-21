@@ -169,6 +169,8 @@ export type Changes = {
 	 * one Geordi made: the agent may rename it, or switch to another.
 	 */
 	branch: string | null;
+	/** The commit the worktree is on. */
+	head?: string;
 	/** The branch used for the file comparison. */
 	comparisonTarget?: string;
 	/** Every file that differs from the merge base with that target, committed or not. */
