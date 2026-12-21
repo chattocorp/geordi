@@ -18,7 +18,7 @@ import type { Sound } from './sounds.ts';
  * The daemon connects to the forge over a WebSocket; each frame is one JSON message.
  * Both sides authenticate before anything else is exchanged (see `./auth.ts`). See ADR-002.
  */
-export const PROTOCOL_VERSION = 50;
+export const PROTOCOL_VERSION = 51;
 /** A first search can include a cold scan of a large checkout. */
 export const FILE_SEARCH_TIMEOUT_MS = 120_000;
 
@@ -315,7 +315,7 @@ export type Upstream = {
 	repo: string;
 	repoUrl: string | null;
 	branch: string;
-	/** Local branch and time of the daemon read. Cached answers keep their original time. */
+	/** The local branch, and when the forge was asked. An answer from before keeps its time. */
 	localBranch?: string;
 	checkedAt?: number;
 	/** How soon to look again: soon while checks run, rarely once the pull request is merged or closed. */
@@ -327,11 +327,32 @@ export type Upstream = {
 	pull: PullRequest | null;
 	/**
 	 * The pull requests of the other branches the worktree has been on (`Changes.branches`,
-	 * FDR-024), the newest first, each with the branch it is from. Asked by the forge, not
-	 * the daemon; only archiving warns about them. Absent where there are none.
+	 * FDR-024), the newest first, each with the branch it is from. Only archiving warns about
+	 * them. Absent where there are none.
 	 */
 	others?: (PullRequest & { branch: string })[];
 };
+
+/**
+ * Where the branch a worktree is on belongs upstream, as Git has it on the daemon's machine:
+ * what the forge needs to ask how it stands there (ADR-018).
+ */
+export type UpstreamBranch = {
+	/** Where the repository's `origin` points. */
+	remote: string;
+	/** The branch's name here, and the one it goes by upstream. */
+	local: string;
+	branch: string;
+	/** The commit it is at upstream, as last pushed or fetched; `null` if it is not there. */
+	sha: string | null;
+	/** Git was told which remote it goes to: it may have been upstream though it no longer is. */
+	tracked: boolean;
+	/** The branch new pull requests go to. */
+	defaultBranch: string | null;
+};
+
+/** What a daemon is told of a branch's pull request: what its work is compared with, and whether it landed. */
+export type KnownPull = Pick<PullRequest, 'number' | 'state' | 'base' | 'mergedHead'>;
 
 /** Wake often enough to see ten-second deadlines without delaying a whole extra cycle. */
 export const UPSTREAM_TICK_MS = 2_000;
@@ -711,13 +732,8 @@ export type DaemonRequest =
 	 * if there is no such file, or it is neither a picture nor a sound (shown as a player). Set worktreeOnly for pictures in repository documents.
 	 */
 	| ({ kind: 'picture'; path: string; worktreeOnly?: boolean } & WorktreeRef)
-	/** The workspace's branch on the repository's upstream forge. */
-	| ({
-			kind: 'upstream';
-			includeChecks?: boolean;
-			/** Ask the forge now, rather than answer from what was learnt a moment ago. */
-			fresh?: boolean;
-	  } & WorktreeRef)
+	/** Where the worktree's branch belongs upstream. */
+	| ({ kind: 'upstreamBranch' } & WorktreeRef)
 	/**
 	 * Merges the pull request for the workspace's branch on the upstream forge. Refused
 	 * unless it is open and at the very commit the workspace has checked out.
@@ -791,8 +807,8 @@ export type DaemonResults = {
 	openFolder: null;
 	reveal: null;
 	picture: Picture | Sound | null;
-	/** `null` if the repository has no remote on a forge we know. */
-	upstream: Upstream | null;
+	/** `null` if the repository has no `origin`, or the worktree is on no branch. */
+	upstreamBranch: UpstreamBranch | null;
 	/** `queued` if the forge merges it later, on its own (a merge queue, say). */
 	mergePull: 'merged' | 'queued' | ReleaseReview;
 	markReady: null;
@@ -1079,6 +1095,8 @@ export type ForgeMessage =
 	 * stops watching any that are listed in neither.
 	 */
 	| { type: 'watch'; worktrees: WatchRef[]; scope?: WatchScope }
+	/** The pull request of the (local) branch a worktree is on, when it is another or changed. */
+	| { type: 'worktree.pull'; worktreeId: string; branch: string; pull: KnownPull | null }
 	/**
 	 * Starts a shell in the workspace's directory. A workspace can have several terminals.
 	 * With `run`, it runs one of the repository's jobs instead (or, as job `setup`, its setup

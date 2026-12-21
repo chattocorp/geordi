@@ -1,4 +1,4 @@
-import type { DaemonRequest, PullRequest, WorktreeRef } from '@geordi/protocol';
+import type { DaemonRequest, KnownPull, WorktreeRef } from '@geordi/protocol';
 import { randomUUID } from 'node:crypto';
 import { git } from './git.ts';
 import { existsSync, lstatSync, mkdirSync, realpathSync, renameSync } from 'node:fs';
@@ -137,7 +137,7 @@ export async function archiveWorktree(
 	tearDown: (tree: Worktree, ref: WorktreeRef) => Promise<void>,
 	stopSessions: (path: string) => Promise<void>,
 	signal?: AbortSignal,
-	pullFor?: (branch: string | null) => PullRequest | null | undefined
+	pullFor?: (branch: string | null) => KnownPull | null | undefined
 ) {
 	signal?.throwIfAborted();
 	const path = worktreePath(baseDir, request);

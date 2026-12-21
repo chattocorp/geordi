@@ -151,9 +151,12 @@ it, perhaps you.
 - **Upstream forges (ADR-006, ADR-018).** Geordi talks to the forge a repository is hosted on
   through the `forges` library (`@geordi/upstream`: the registry, rate limits, repository
   reads): never a forge-specific client. The forge does the talking; the daemon does what
-  needs a machine and answers local facts (`origin`). Being moved over in steps: a
-  workspace's pull request and acting on it are still in the daemon
-  (`apps/daemon/src/upstream.ts`). Credentials come from `FORGES_*` variables in the
+  needs a machine and answers local facts (`origin`, `upstreamBranch`). How branches stand
+  is `branch-standing.ts` there: on GitHub one request every ten seconds lists the recent
+  pull requests of every repository in use (`pollPulls`), and only what changed is read.
+  The forge tells the daemon of a worktree's pull request (`worktree.pull`), whose target
+  its work is compared with. Still to move: acting on a pull request, which is in the
+  daemon (`apps/daemon/src/upstream.ts`). Credentials come from `FORGES_*` variables in the
   environment, or the GitHub CLI's login. Upstream state is live data: asked on demand,
   cached briefly, never stored.
 - **Agent API (ADR-004, FDR-002).** Agents start and supervise other agents through an MCP
@@ -201,8 +204,9 @@ it, perhaps you.
   is kept in one place in the forge, `standings.ts`, for the sidebar and for whoever has a
   workspace open: both show the same answer. Local Git and the upstream forge are asked
   separately, so that neither waits for the other; local Git when the daemon says a
-  worktree changed, upstream now and then (the stalest first) and at once when something
-  may show there: a push, another branch, the end of a turn, a merge (`look`). A lookup
+  worktree changed, upstream now and then (the stalest first), when polling shows that its
+  pull request changed (`pullsChanged`), and at once when something may show there: a push,
+  another branch, the end of a turn, a merge (`look`). A lookup
   that fails keeps what was known and says so (`upstreamProblem`). In memory only;
   `standingOf` puts it into an icon and words.
 - **Repository home page (FDR-013).** `/repos/[id]`: the overview is the `repository` view,

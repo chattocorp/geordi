@@ -5,11 +5,16 @@ import { createStandings } from './standings.ts';
 import { join } from 'node:path';
 import { error } from '@sveltejs/kit';
 import {
+	CI_REFRESH_MS,
 	NO_WORKTREE,
 	REMOVE_TIMEOUT_MS,
 	UPSTREAM_TICK_MS,
+	type ForgeMessage,
+	type KnownPull,
 	type PullCheck,
+	type PullRequest,
 	type RepoIcon,
+	type Upstream,
 	type WorktreeRef
 } from '@geordi/protocol';
 import {
@@ -35,6 +40,9 @@ import { createRepositoryHomes } from './repository-home.ts';
 import { createRepositoryLists } from './repository-lists.ts';
 import {
 	branchPulls,
+	branchStanding,
+	onPullsChanged,
+	pollPulls,
 	pullStats as readPullStats,
 	repositoryList,
 	repositoryOverview,
@@ -87,54 +95,68 @@ const changesOf = (ref: WorktreeRef) =>
 
 const webCheck = (item: PullCheck) => ({ ...item, url: webUrl(item.url) ?? undefined });
 
-function upstreamOf(ref: WorktreeRef, fresh = false) {
-	return hub()
-		.request({
-			kind: 'upstream',
-			includeChecks: watchers().isWatched(ref.worktreeId),
-			fresh,
-			...ref
-		})
-		.then((upstream) => {
-			if (!upstream) return null;
-			const { pull } = upstream;
-			return {
-				...upstream,
-				repoUrl: webUrl(upstream.repoUrl),
-				createUrl: webUrl(upstream.createUrl),
-				pull: pull && {
-					...pull,
-					url: webUrl(pull.url),
-					otherChecks: pull.otherChecks?.map(webCheck),
-					commitChecks: pull.commitChecks?.map(webCheck),
-					checks: pull.checks && {
-						...pull.checks,
-						url: webUrl(pull.checks.url),
-						items: pull.checks.items?.map(webCheck)
-					}
-				}
-			};
-		});
+/** What the daemon was told of each worktree's pull request (`worktree.pull`). */
+const toldPulls = new Map<string, Extract<ForgeMessage, { type: 'worktree.pull' }>>();
+
+/** Tells the daemon of a worktree's pull request, if it does not know: its work is compared with the target. */
+function tellPull(worktreeId: string, branch: string, pull: PullRequest | null) {
+	const { number, state, base, mergedHead } = pull ?? {};
+	const message = {
+		type: 'worktree.pull' as const,
+		worktreeId,
+		branch,
+		pull: pull && ({ number, state, base, mergedHead } as KnownPull)
+	};
+	if (JSON.stringify(toldPulls.get(worktreeId)) === JSON.stringify(message)) return;
+	toldPulls.set(worktreeId, message);
+	hub().send(message);
 }
 
 /**
- * The pull requests of the other branches a worktree has been on (FDR-024), the newest
- * first, for archiving to warn about. The forge asks for them itself (ADR-018): never acted on, so
- * nothing ties them to the daemon, which still looks up the pull request of the branch the
- * worktree is on (with its checks, and what merging it needs).
+ * How a worktree stands upstream: the daemon says where its branch belongs there, the rest
+ * is asked from here (ADR-018). With the pull requests of the other `branches` it has been
+ * on (FDR-024), the newest first, for archiving to warn about.
  */
-async function othersOf(ref: WorktreeRef, branches: string[], fresh: boolean) {
-	const { url, problem } = await hub().request({ kind: 'origin', repoPath: ref.repoPath });
-	if (problem) throw new Error(problem);
-	if (!url) return [];
-	const pulls = await branchPulls(url, branches, { fresh });
-	return pulls
-		.map((pull) => ({
-			...pull,
-			url: webUrl(pull.url),
-			checks: pull.checks && { ...pull.checks, url: webUrl(pull.checks.url) }
+async function upstreamOf(
+	ref: WorktreeRef,
+	fresh: boolean,
+	branches: string[]
+): Promise<Upstream | null> {
+	const { worktreeId } = ref;
+	const branch = await hub().request({ kind: 'upstreamBranch', ...ref });
+	if (!branch) return null;
+	const [upstream, pulls] = await Promise.all([
+		branchStanding(worktreeId, branch, { fresh, includeChecks: watchers().isWatched(worktreeId) }),
+		branchPulls(branch.remote, branches, { fresh })
+	]);
+	if (!upstream) return null;
+	const { pull } = upstream;
+	tellPull(worktreeId, branch.local, pull);
+	const others = pulls
+		.filter((other) => other.number !== pull?.number)
+		.map((other) => ({
+			...other,
+			url: webUrl(other.url),
+			checks: other.checks && { ...other.checks, url: webUrl(other.checks.url) }
 		}))
 		.sort((a, b) => Number(b.number) - Number(a.number) || b.number.localeCompare(a.number));
+	return {
+		...upstream,
+		repoUrl: webUrl(upstream.repoUrl),
+		createUrl: webUrl(upstream.createUrl),
+		pull: pull && {
+			...pull,
+			url: webUrl(pull.url),
+			otherChecks: pull.otherChecks?.map(webCheck),
+			commitChecks: pull.commitChecks?.map(webCheck),
+			checks: pull.checks && {
+				...pull.checks,
+				url: webUrl(pull.checks.url),
+				items: pull.checks.items?.map(webCheck)
+			}
+		},
+		...(others.length && { others })
+	};
 }
 
 /**
@@ -162,15 +184,7 @@ export const standings = lazy(() => {
 						return { changes: null, unavailable, missing: unavailable === NO_WORKTREE };
 					}
 				),
-		loadUpstream: async (id, fresh, branches) => {
-			const ref = workspaces().ref(id);
-			const upstream = await upstreamOf(ref, fresh);
-			if (!upstream || !branches.length) return upstream;
-			const others = (await othersOf(ref, branches, fresh)).filter(
-				(other) => other.number !== upstream.pull?.number
-			);
-			return others.length ? { ...upstream, others } : upstream;
-		},
+		loadUpstream: async (id, fresh, branches) => upstreamOf(workspaces().ref(id), fresh, branches),
 		busy: (id) =>
 			workspaces()
 				.sharing(id)
@@ -198,6 +212,11 @@ export const standings = lazy(() => {
 		}
 	});
 	setInterval(() => void standings.tick(), UPSTREAM_TICK_MS).unref();
+	onPullsChanged(standings.pullsChanged);
+	setInterval(
+		() => void pollPulls().catch((cause) => console.warn(`[upstream] ${reason(cause)}`)),
+		CI_REFRESH_MS
+	).unref();
 	// not from in here: what it asks (`watchers`) asks for this in turn
 	setImmediate(() => void standings.tick());
 	return standings;
@@ -379,6 +398,10 @@ export const hub: () => ReturnType<typeof createHub> = lazy(() =>
 				prepareWorktree(id).catch((cause) => console.warn(`[worktree] ${cause?.message ?? cause}`));
 			terminals().reconcile(runningTerminals, ended, skippedSetups);
 			watchers().resync();
+			// before it is asked to compare anything: a daemon that restarted knows of none
+			for (const [id, message] of toldPulls)
+				if (workspaces().sharing(id).length) hub().send(message);
+				else toldPulls.delete(id);
 			// a daemon is there to ask: how the workspaces stand is wanted right away
 			void standings().tick(true);
 			// and the repositories' home pages, before anyone opens one

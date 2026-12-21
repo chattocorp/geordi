@@ -209,6 +209,8 @@ export function createStandings(options: {
 	const waiting = new Set<string>();
 	/** The pull requests an agent's tools named in a worktree without one, each looked for once. */
 	const named = new Map<string, Set<string>>();
+	/** Worktrees whose pull request changed since they were last looked at. */
+	const stale = new Set<string>();
 	/** The last check of each worktree before archiving it. */
 	const checks = new Map<string, Check>();
 	let watched = '';
@@ -265,7 +267,7 @@ export function createStandings(options: {
 				remotes.delete(worktreeId);
 				void lookUpstream(worktreeId, { fresh: true });
 			} else if (before.unpushed !== changes.unpushed)
-				// pushed: the daemon knows what that means for the pull request
+				// pushed: that may mean something for the pull request
 				void lookUpstream(worktreeId, { again: true });
 			else if (JSON.stringify(otherBranches(before)) !== JSON.stringify(otherBranches(changes)))
 				// another branch it has been on: archiving warns about its pull request (FDR-024)
@@ -303,7 +305,7 @@ export function createStandings(options: {
 		await lookUpstream(worktreeId, { fresh: true });
 		const remote = remotes.get(worktreeId);
 		const upstream = upstreamOf(worktreeId);
-		// a daemon that is rate limited may answer with what it knew before
+		// while we are rate limited, the answer may be what was known before
 		const old = !remote?.failures && stamp !== undefined && remote?.stamp === stamp;
 		if (old || (remote?.failures && isPauseError(remote.warned ?? '')))
 			throw new Error(
@@ -346,6 +348,7 @@ export function createStandings(options: {
 	): Promise<void> {
 		const running = looks.get(worktreeId);
 		if (running && !again) return running.promise;
+		stale.delete(worktreeId);
 		const token = Symbol();
 		const settle = (apply: () => boolean) => {
 			if (looks.get(worktreeId)?.token !== token) return;
@@ -358,9 +361,9 @@ export function createStandings(options: {
 				settle(() => {
 					const previous = remotes.get(worktreeId);
 					const same = !!previous?.answered && sameUpstream(previous.upstream, upstream);
-					// The daemon's own earlier answer (asked because of a push, say) is due again when
-					// that one was. Unless it already is: then the daemon is not asking the forge for
-					// now (rate limited), and asking it again at once would not help.
+					// An answer from before (asked because of a push, say) is due again when that one
+					// was. Unless it already is: then the forge is not asked for now (rate limited),
+					// and looking again at once would not help.
 					const cached =
 						upstream?.checkedAt !== undefined &&
 						previous?.stamp === upstream.checkedAt &&
@@ -532,6 +535,22 @@ export function createStandings(options: {
 		},
 
 		/**
+		 * Pull requests of these branches of a repository (`repoUrl`) changed: looks at the
+		 * worktrees that are, or were, on one of them. One being looked at already is looked
+		 * at again with the next tick: that look may be what noticed, or have come too early.
+		 */
+		pullsChanged(repoUrl: string, branches: string[]) {
+			const changed = new Set(branches);
+			for (const [id, { upstream }] of remotes) {
+				if (upstream?.repoUrl?.toLowerCase() !== repoUrl.toLowerCase()) continue;
+				const own = [upstream.branch, ...otherBranches(locals.get(id)?.changes)];
+				if (!own.some((branch) => changed.has(branch))) continue;
+				if (looks.has(id)) stale.add(id);
+				else void lookUpstream(id);
+			}
+		},
+
+		/**
 		 * The worktree's pull request was merged from here: shown at once, rather than once the
 		 * forge has been asked again (a look that started before the merge no longer counts).
 		 */
@@ -562,7 +581,7 @@ export function createStandings(options: {
 			const used = new Set(inUse);
 			for (const known of [locals, remotes, announced, earlier, named])
 				for (const id of known.keys()) if (!used.has(id)) known.delete(id);
-			for (const pending of [dirty, waiting])
+			for (const pending of [dirty, waiting, stale])
 				for (const id of pending) if (!used.has(id)) pending.delete(id);
 			const key = inUse.join(' ');
 			if (reconnected || key !== watched) {
@@ -601,7 +620,7 @@ export function createStandings(options: {
 					first.push(id);
 					continue;
 				}
-				const interval = intervalOf(id, remote);
+				const interval = stale.has(id) ? 0 : intervalOf(id, remote);
 				if (remote.at + interval <= time) due.push({ id, due: remote.at + interval });
 			}
 			await Promise.all([

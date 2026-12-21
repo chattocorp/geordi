@@ -659,3 +659,42 @@ describe('toolSaid', () => {
 		expect([...other.state.asked, ...open.state.asked]).toEqual([]);
 	});
 });
+
+describe('pullsChanged', () => {
+	const repoUrl = 'https://github.com/a/b';
+	const looks = (asked: string[]) => asked.filter((entry) => entry.includes('upstream'));
+
+	it('looks at the worktrees that are or were on a branch whose pull request changed', async () => {
+		const { standings, state } = setup(['w']);
+		state.upstream = upstream({ repoUrl, refreshAfterMs: 300_000 });
+		state.local = { ...state.local, changes: changes({ branches: ['geordi/before'] }) };
+		await standings.look('w');
+		state.asked = [];
+		standings.pullsChanged('https://github.com/a/other', ['geordi/w']);
+		standings.pullsChanged(repoUrl, ['someone/else']);
+		expect(state.asked).toEqual([]);
+		standings.pullsChanged(repoUrl, ['geordi/w']);
+		await settled();
+		expect(looks(state.asked)).toHaveLength(1);
+		standings.pullsChanged(repoUrl, ['geordi/before']);
+		await settled();
+		expect(looks(state.asked)).toHaveLength(2);
+	});
+
+	it('leaves a look under way alone, and follows it with another', async () => {
+		const { standings, state, release } = setup(['w']);
+		state.upstream = upstream({ repoUrl, refreshAfterMs: 300_000 });
+		await standings.look('w');
+		state.asked = [];
+		state.hold = true;
+		void standings.look('w', { fresh: true });
+		standings.pullsChanged(repoUrl, ['geordi/w']);
+		expect(looks(state.asked)).toHaveLength(1);
+		state.hold = false;
+		await release();
+		await standings.tick();
+		expect(looks(state.asked)).toHaveLength(2);
+		await standings.tick();
+		expect(looks(state.asked)).toHaveLength(2);
+	});
+});

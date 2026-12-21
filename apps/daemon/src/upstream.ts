@@ -1,198 +1,32 @@
 import { reviewRelease } from './release-review.ts';
-import { quietGit } from './git.ts';
-import { CI_REFRESH_MS, countChecks, type Upstream } from '@geordi/protocol';
+import { originOf, quietGit } from './git.ts';
+import type { KnownPull, UpstreamBranch } from '@geordi/protocol';
 import {
 	MergeMethodRequiredError,
-	type ResolvedThreadRef,
 	type ForgeProvider,
 	type MergeMethod,
 	type Thread
 } from 'forges';
-import { findBranchPulls, readPull, rollupCounts } from './pull-batch.ts';
 import {
+	findPull,
 	forges,
 	graphqlOf,
-	groupPullChecks,
-	toPullCheck,
 	hostOf,
-	limits,
-	mergeUnknown,
+	isFor,
+	pullRef,
+	readThread,
 	summarise,
-	withKnownMergeability,
-	type GitHubPull
+	type GitHubPull,
+	type Repo
 } from '@geordi/upstream';
-import { createRecentPulls } from './recent-pulls.ts';
-import { upstreamBranchOf, gitIn, headOf, type Worktree } from './worktree.ts';
+import { upstreamBranchOf, branchOf, gitIn, headOf, type Worktree } from './worktree.ts';
 
 /**
  * Talks to the forge a repository is hosted on (ADR-006), through the `forges` library so
- * that GitHub is just the first of many. Runs in the daemon: that is where the repository,
- * its remotes and the user's credentials are.
+ * that GitHub is just the first of many. How branches stand there is the forge's to ask
+ * (ADR-018, `@geordi/upstream`): what is here is the local side of that, and acting on a
+ * pull request, which is still to move.
  */
-
-/**
- * How long an answer is reused, by what it says. Looking again mostly costs nothing (the
- * repository's pull requests are listed with a validator: see `recent-pulls.ts`), but each
- * look is work here too. A pull request that was merged or closed hardly changes again, and
- * a push or another branch is noticed here without asking: after a push, a branch without
- * a pull request is looked at as often as an open one for a while (`PUSHED_MS`), since one
- * is usually opened next.
- */
-const OPEN_MS = CI_REFRESH_MS;
-const NO_PULL_MS = 20_000;
-const PUSHED_MS = 60_000;
-const SETTLED_MS = 60_000;
-const FRESH_ANONYMOUS_MS = 5 * 60_000;
-/**
- * How often an open pull request is read in full though the listing says it is unchanged:
- * whether it conflicts with its base changes when the base moves, which does not count as
- * an update of the pull request.
- */
-const OPEN_READ_MS = 60_000;
-/**
- * How many times in a row an open pull request is read again at the next look while the
- * forge is still working out whether it can be merged (GitHub does so lazily). After that,
- * it is read as usual: a forge that never says must not cost a full read at every look.
- */
-const UNSETTLED_READS = 3;
-/** How many of a repository's most recently updated pull requests are gone through for the branch. */
-const SEARCH_LIMIT = 100;
-
-const recentPulls = createRecentPulls();
-
-/** Background standings need only counts. An open workspace also requests individual checks. */
-async function checksFor(
-	provider: ForgeProvider,
-	repo: Repo,
-	pull: Thread,
-	includeChecks: boolean
-) {
-	const counts = rollupCounts(pull);
-	const sha = pull.branches?.head.sha;
-	if (
-		(!includeChecks && (counts || pull.state !== 'open')) ||
-		(!pull.checks && !(includeChecks && graphqlOf(provider))) ||
-		!sha ||
-		!provider.can('checks.list')
-	)
-		return { counts };
-	try {
-		const page = await provider.checks.list(repo, sha);
-		if (
-			!page.cursor &&
-			!page.warnings?.some((warning) => warning.code === 'checks_unreadable') &&
-			page.items.length
-		) {
-			if (!includeChecks) return { counts: countChecks(page.items) };
-			const { items, ...groups } = await groupPullChecks(provider, pull, page.items);
-			return {
-				counts: counts ?? (items.length ? countChecks(items) : undefined),
-				items: items.map(toPullCheck),
-				...groups
-			};
-		}
-		if (includeChecks && graphqlOf(provider) && page.items.length)
-			return { counts, commitChecks: page.items.map(toPullCheck) };
-	} catch {
-		// The pull request summary is still available.
-	}
-	return { counts };
-}
-
-type Repo = Parameters<ForgeProvider['threads']['list']>[0];
-
-/** Whether a pull request is for `branch` of this very repository (a fork may have a branch of the same name). */
-function isFor(thread: Thread, repo: Repo, branch: string): boolean {
-	const head = thread.branches?.head;
-	const ours = !head?.repo || (head.repo.owner === repo.owner && head.repo.name === repo.name);
-	return head?.ref === branch && ours;
-}
-
-/** Where a repository's pull request `number` is. */
-function pullRef(repo: Repo, number: string): ResolvedThreadRef {
-	return { forge: repo.forge, instance: repo.instance, repo, kind: 'pull_request', number };
-}
-
-/** A pull request in full, with its checks and reviews: batched with others where the forge can. */
-async function readThread(provider: ForgeProvider, ref: Thread['ref']) {
-	return (
-		(provider.forge === 'github' &&
-		provider.authKind !== 'anonymous' &&
-		provider.can('threads.getMany')
-			? await readPull(provider, ref)
-			: null) ?? provider.threads.get(ref)
-	);
-}
-
-/** Of the pull requests for a branch, the open one if there is one, otherwise the most recent. */
-function pickFor(threads: Thread[], repo: Repo, branch: string): Thread | undefined {
-	const open = (thread: Thread) => (thread.state === 'open' ? 0 : 1);
-	return threads
-		.filter((thread) => isFor(thread, repo, branch))
-		.sort((a, b) => open(a) - open(b))[0];
-}
-
-/**
- * The pull request for a branch, with its checks and reviews: the open one if there is one,
- * otherwise the most recently updated.
- *
- * `forges` has no way to ask for a branch's pull request. Signed in to GitHub, we ask its
- * GraphQL API (one request for every branch asked about at once); elsewhere we search where
- * the forge's search understands `head:<branch>` (GitHub without credentials), and otherwise
- * go through the repository's recent pull requests.
- */
-async function findPull(
-	provider: ForgeProvider,
-	repo: Repo,
-	branch: string
-): Promise<Thread | null> {
-	const get = (ref: Thread['ref']) => readThread(provider, ref);
-	const order = { sort: 'updated', direction: 'desc' } as const;
-
-	if (graphqlOf(provider)) {
-		const same = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowerCase();
-		const ours = (
-			await findBranchPulls(provider, { owner: repo.owner, name: repo.name, branch })
-		).filter(
-			(pull) =>
-				same(pull.headRepositoryOwner?.login, repo.owner) &&
-				same(pull.headRepository?.name, repo.name)
-		);
-		const found = ours.find((pull) => pull.state === 'OPEN') ?? ours[0];
-		const thread = found && (await get(pullRef(repo, String(found.number))));
-		return thread && isFor(thread, repo, branch) ? thread : null;
-	}
-
-	if (provider.can('search.threads')) {
-		const query = { repo, kind: 'pull_request', queryRaw: `head:${branch}`, perPage: 5 } as const;
-		const found = await provider.search.threads({ ...query, ...order }).page();
-		const understood = !found.warnings?.some((warning) => warning.code === 'filter_unsupported');
-		if (understood) {
-			// Search results are summaries, and `head:` may match more than the exact branch.
-			// An open pull request counts for more than one that was closed, however recently
-			// someone commented on that.
-			const open = (thread: Thread) => (thread.state === 'open' ? 0 : 1);
-			for (const candidate of found.items.toSorted((a, b) => open(a) - open(b))) {
-				const thread = await get(candidate.ref);
-				if (isFor(thread, repo, branch)) return thread;
-			}
-			return null;
-		}
-	}
-
-	let searched = 0;
-	let closed: Thread | undefined;
-	const recent = provider.threads.list(repo, { kind: 'pull_request', state: 'all', ...order });
-	for await (const thread of recent) {
-		if (isFor(thread, repo, branch)) {
-			// the list is a summary; checks and reviews come with the full pull request
-			if (thread.state === 'open') return get(thread.ref);
-			closed ??= thread;
-		}
-		if (++searched >= SEARCH_LIMIT) break;
-	}
-	return closed ? get(closed.ref) : null;
-}
 
 /**
  * The host of the repository's `origin` remote, if it is one we have no provider for:
@@ -237,269 +71,52 @@ export async function pullForContinue(worktree: Worktree, repoPath: string, expe
 	return summarise(pull);
 }
 
-type Cached = {
-	/** A change was made here (a merge, auto-merge, ready for review): read it again. */
-	invalidated?: boolean;
-	includeChecks: boolean;
-	key: string;
-	at: number;
-	/** When the pull request was last read in full, and when the forge said it was last updated then. */
-	readAt?: number;
-	updatedAt?: number;
-	/** How many reads in a row found its forge still working out whether it can be merged. */
-	unsettled: number;
-	pushedSha: string | null;
-	fastUntil: number;
-	value: Upstream | null;
-};
-const cache = new Map<string, Cached>();
-/** What each worktree's last failed lookup said, so that the log says it once. */
-const failures = new Map<string, string>();
-/** Lookups under way, by worktree and whether with checks: calls that arrive meanwhile share them. */
-const looking = new Map<string, Promise<Upstream | null>>();
-const lookingKey = (id: string, includeChecks = false) => `${id} ${includeChecks}`;
+/**
+ * The pull request of the branch each worktree is on, as the forge last told us
+ * (`worktree.pull`): its target is what the worktree's work is compared with.
+ */
+const known = new Map<string, { branch: string; pull: KnownPull | null }>();
 
-/** The last known comparison target, including while a fresh lookup is in flight. */
-export function cachedPull(id: string, branch: string | null) {
-	const known = cache.get(id)?.value;
-	return known?.localBranch === branch ? known?.pull : undefined;
+/** Notes what the forge knows. Returns whether that changes what the work is compared with. */
+export function rememberPull(id: string, branch: string, pull: KnownPull | null): boolean {
+	const before = known.get(id)?.pull?.base;
+	known.set(id, { branch, pull });
+	return before !== pull?.base;
+}
+
+/** The pull request of the branch a worktree is on, as last known; `undefined` if nobody has said. */
+export function knownPull(id: string, branch: string | null): KnownPull | null | undefined {
+	const last = known.get(id);
+	return last?.branch === branch ? last?.pull : undefined;
 }
 
 /**
- * After a change made here: the next look reads again, and no lookup that began before
- * answers it. Keep the comparison available until the next read replaces it.
+ * Where the branch a worktree is on belongs upstream, for the forge to ask about it
+ * (ADR-018). `null` if there is no `origin`, or it is on no branch.
  */
-function invalidate(id: string) {
-	const cached = cache.get(id);
-	if (cached) cache.set(id, { ...cached, invalidated: true });
-	looking.delete(lookingKey(id, false));
-	looking.delete(lookingKey(id, true));
-}
-
-type Request = {
-	repoPath: string;
-	worktreeId: string;
-	fresh?: boolean;
-	includeChecks?: boolean;
-};
-
-/**
- * How the workspace's branch stands upstream. `null` if the repository has no `origin`
- * remote on a forge we know. Reuses an answer for as long as it says (`refreshAfterMs`).
- * Calls that arrive while a lookup is under way share it, unless asked to look afresh: an
- * answer to that must not come from a lookup that began before it.
- */
-export function upstream(
+export async function upstreamBranch(
 	worktree: Worktree,
-	request: Request,
-	now = Date.now()
-): Promise<Upstream | null> {
-	const key = lookingKey(request.worktreeId, request.includeChecks);
-	const shared = !request.fresh && looking.get(key);
-	if (shared) return shared;
-	const lookup = lookUpstream(worktree, request, now).finally(() => {
-		if (looking.get(key) === lookup) looking.delete(key);
-	});
-	looking.set(key, lookup);
-	return lookup;
-}
-
-async function lookUpstream(
-	worktree: Worktree,
-	{ repoPath, worktreeId, fresh: asked, includeChecks = false }: Request,
-	now: number
-): Promise<Upstream | null> {
-	const found = await locate(worktree, repoPath);
-	if (!found) {
-		cache.delete(worktreeId);
-		return null;
-	}
-	const { remote, provider, repo, branch } = found;
-	const anonymous = provider.authKind === 'anonymous';
-	const host = new URL(provider.baseUrl).host;
-	const pushedSha = await quietGit(
-		repoPath,
-		'rev-parse',
-		'--verify',
-		'--quiet',
-		`refs/remotes/origin/${branch}`
-	);
-	const pushed = pushedSha !== null;
-
-	const local = found.head.slice('refs/heads/'.length);
-	const base: Upstream = {
-		localBranch: local,
-		checkedAt: now,
-		forge: provider.forge,
-		repo: `${repo.owner}/${repo.name}`,
-		repoUrl: provider.urlFor({ repo }) ?? null,
+	repoPath: string
+): Promise<UpstreamBranch | null> {
+	const { url, problem } = await originOf(repoPath);
+	if (problem) throw new Error(problem);
+	const local = branchOf(worktree);
+	// a detached HEAD has no branch to have a pull request
+	if (!url || !local) return null;
+	const branch = await upstreamBranchOf(repoPath, local);
+	const [sha, remote, start] = await Promise.all([
+		quietGit(repoPath, 'rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}`),
+		quietGit(repoPath, 'config', '--get', `branch.${local}.remote`),
+		quietGit(repoPath, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD')
+	]);
+	return {
+		remote: url,
+		local,
 		branch,
-		pushed,
-		createUrl: null,
-		pull: null
+		sha,
+		tracked: !!remote,
+		defaultBranch: start?.replace(/^origin\//, '') ?? null
 	};
-	// A branch that is not upstream has no pull request to look for: unless it once was.
-	// Forges delete a branch when its pull request is merged, and the next fetch forgets
-	// it here; the pull request is still there, and still this branch's. What is left of
-	// the push is that Git was told where the branch goes, or that we saw its pull request.
-	const key = JSON.stringify([remote, branch, local]);
-	const tracks = !pushed && (await quietGit(repoPath, 'config', '--get', `branch.${local}.remote`));
-	const cached = cache.get(worktreeId);
-	const baseline = cached?.key === key ? cached : undefined;
-	const previous = baseline?.value;
-	if (!pushed && !previous?.pull && !tracks) {
-		// Remember the unpushed branch so its first push is an observed change.
-		cache.set(worktreeId, {
-			key,
-			at: now,
-			includeChecks: false,
-			unsettled: 0,
-			pushedSha,
-			fastUntil: 0,
-			value: null
-		});
-		return base;
-	}
-
-	// Asked to look now (something may just have happened there that nothing here shows: a
-	// pull request opened, a review), we do. Not without credentials: those few requests
-	// are for looking now and then. A cold read establishes the baseline; only an observed
-	// push opens the window in which a branch without a pull request is looked at often.
-	const sameHead = baseline?.pushedSha === pushedSha;
-	const fastUntil = sameHead ? baseline.fastUntil : baseline && pushed ? now + PUSHED_MS : 0;
-	const normal = previous?.refreshAfterMs ?? NO_PULL_MS;
-	const fresh = anonymous ? FRESH_ANONYMOUS_MS : asked ? 0 : normal;
-	if (
-		cached &&
-		!cached.invalidated &&
-		(!includeChecks || cached.includeChecks) &&
-		previous &&
-		(sameHead || anonymous) &&
-		previous.pushed === pushed &&
-		now - cached.at < fresh
-	)
-		return previous;
-
-	try {
-		const value = await limits.read(host, lookUp);
-		failures.delete(worktreeId);
-		return value;
-	} catch (error) {
-		// Rate limited: what we last knew will do, until the forge lets us ask again.
-		if (previous && limits.paused(host)) return previous;
-		const message = error instanceof Error ? error.message : String(error);
-		if (failures.get(worktreeId) !== message) {
-			failures.set(worktreeId, message);
-			console.warn(`[upstream] Could not look up ${base.repo} ${branch}: ${message}`);
-		}
-		throw error;
-	}
-
-	async function lookUp(): Promise<Upstream> {
-		const known = previous?.pull ?? null;
-		// The repository's recently updated pull requests say whether this one changed. Asked
-		// to look now, or after a change made here, a listing from before will not do.
-		const listing = provider.can('threads.list')
-			? await recentPulls(
-					provider,
-					repo,
-					(asked || baseline?.invalidated) && !anonymous ? 0 : CI_REFRESH_MS,
-					now
-				)
-			: null;
-		const listed = listing && pickFor(listing.threads, repo, branch);
-		// What we know must be read again anyway, whatever the listing says: what was changed
-		// here; and of an open pull request, a new head (a push lists it as updated only once
-		// the forge has caught up), its checks and whether it conflicts with its base, which
-		// change without it counting as updated.
-		const unsettled = baseline?.unsettled ?? 0;
-		const due =
-			!baseline?.readAt ||
-			!!baseline.invalidated ||
-			(includeChecks && !baseline.includeChecks) ||
-			(known?.state === 'open' &&
-				(!sameHead ||
-					known.checks?.state === 'pending' ||
-					!!known.checks?.counts?.pending ||
-					(unsettled > 0 && unsettled <= UNSETTLED_READS) ||
-					now - baseline.readAt >= OPEN_READ_MS));
-		/** `undefined`: what we know stands. */
-		let pull: Thread | null | undefined;
-		if (listed) {
-			const same =
-				known?.number === listed.ref.number && baseline?.updatedAt === listed.updatedAt?.getTime();
-			pull = same && !due ? undefined : await readThread(provider, listed.ref);
-		} else if (
-			asked &&
-			!anonymous &&
-			pushed &&
-			!known &&
-			(graphqlOf(provider) || provider.can('search.threads'))
-		) {
-			// A PR opened during this turn may not be in the repository listing yet.
-			pull = await findPull(provider, repo, branch);
-		} else if (listing && (listing.complete || baseline)) {
-			// Not among the recently updated: there is none, or it has not changed since we read it.
-			pull = !known ? null : due ? await readKnown(known.number) : undefined;
-		} else pull = await findPull(provider, repo, branch);
-
-		const reread = pull !== undefined;
-		const unknown = !!pull && mergeUnknown(pull);
-		const defaultBranch =
-			reread &&
-			!pull &&
-			pushed &&
-			(await quietGit(repoPath, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD'));
-		const read = pull
-			? summarise(pull, await checksFor(provider, repo, pull, includeChecks))
-			: null;
-		// Not knowing for a moment whether it can be merged does not make it mergeable.
-		const summary = !reread ? known : read && unknown ? withKnownMergeability(read, known) : read;
-		const refreshAfterMs = anonymous
-			? FRESH_ANONYMOUS_MS
-			: summary?.state === 'open'
-				? OPEN_MS
-				: summary
-					? SETTLED_MS
-					: now < fastUntil
-						? OPEN_MS
-						: NO_PULL_MS;
-		const value: Upstream = {
-			...base,
-			refreshAfterMs,
-			pull: summary,
-			createUrl: reread
-				? (defaultBranch &&
-						provider.urlFor({
-							compare: { repo, base: defaultBranch.replace(/^origin\//, ''), head: branch }
-						})) ||
-					null
-				: (previous?.createUrl ?? null)
-		};
-		// An overlapping refresh (or a merge) may have superseded this read.
-		const latest = cache.get(worktreeId);
-		if (latest === cached || (latest && !latest.invalidated && latest.at < now))
-			cache.set(worktreeId, {
-				key,
-				at: now,
-				includeChecks: reread ? includeChecks : !!baseline?.includeChecks,
-				readAt: reread ? now : baseline?.readAt,
-				updatedAt: reread ? (listed?.updatedAt ?? pull?.updatedAt)?.getTime() : baseline?.updatedAt,
-				unsettled: reread ? (unknown ? unsettled + 1 : 0) : unsettled,
-				value,
-				pushedSha,
-				fastUntil
-			});
-		return value;
-	}
-
-	/** The pull request we know of, read again; or, closed or retargeted, its successor. */
-	async function readKnown(number: string): Promise<Thread | null> {
-		const pull = await readThread(provider, pullRef(repo, number));
-		return pull?.state === 'open' && isFor(pull, repo, branch)
-			? pull
-			: await findPull(provider, repo, branch);
-	}
 }
 
 async function selectedPull(provider: ForgeProvider, repo: Repo, branch: string, number: string) {
@@ -590,13 +207,11 @@ export async function setAutoMerge(
 	worktree: Worktree,
 	{
 		repoPath,
-		worktreeId,
 		pullNumber,
 		enabled,
 		confirmation
 	}: {
 		repoPath: string;
-		worktreeId: string;
 		pullNumber: string;
 		enabled: boolean;
 		confirmation?: string;
@@ -661,21 +276,19 @@ export async function setAutoMerge(
 			);
 		}
 	}
-	invalidate(worktreeId);
 	return null;
 }
 
 /** Mark the open pull request the person saw ready, if it still belongs to this branch. */
 export async function markReady(
 	worktree: Worktree,
-	{ repoPath, worktreeId, pullNumber }: { repoPath: string; worktreeId: string; pullNumber: string }
+	{ repoPath, pullNumber }: { repoPath: string; pullNumber: string }
 ) {
 	const found = await locate(worktree, repoPath);
 	if (!found) throw new Error('This workspace has no branch on a forge Geordi knows');
 	const { provider, repo, branch } = found;
 	const pull = await provider.threads.get(pullRef(repo, pullNumber));
 	await markDraftReady(provider, repo, branch, pull);
-	invalidate(worktreeId);
 	return null;
 }
 
@@ -753,10 +366,9 @@ export async function mergePull(
 	worktree: Worktree,
 	{
 		repoPath,
-		worktreeId,
 		pullNumber,
 		confirmation
-	}: { repoPath: string; worktreeId: string; pullNumber: string; confirmation?: string },
+	}: { repoPath: string; pullNumber: string; confirmation?: string },
 	approved: (command: string) => boolean
 ) {
 	const found = await locate(worktree, repoPath);
@@ -782,6 +394,5 @@ export async function mergePull(
 	if (review) return review;
 	const ref = pullRef(repo, pullNumber);
 	const { status } = await merge(provider.threads, ref, commit, target.method);
-	invalidate(worktreeId);
 	return status;
 }
