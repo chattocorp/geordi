@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Task } from '@geordi/protocol';
+	import { progressIcon } from './ProgressIcon.svelte';
 	import { runningJobIcon } from './RunningJob.svelte';
 	import Button from './Button.svelte';
 	import type { JobState } from './JobMark.svelte';
@@ -7,8 +8,9 @@
 
 	/**
 	 * What is done with all of a repository's tasks (FDR-006): running
-	 * the default tasks (what the shortcut does), and stopping everything that runs. While
-	 * anything runs, the run button is gold.
+	 * the default tasks (what the shortcut does), and stopping everything that runs. The
+	 * run button shows how they are with the icons the tasks have themselves (`JobMark`):
+	 * what is starting first, then what listens, then what works away.
 	 */
 	let {
 		tasks,
@@ -29,10 +31,11 @@
 	const defaults = $derived(tasks.filter((task) => task.default));
 	const live = (state: JobState) => state === 'running' || state === 'starting';
 	const running = $derived(tasks.filter((task) => task.command && live(stateOf(task.name))));
-	// Only a service that is already listening earns the gold play icon.
-	const ready = $derived(
-		running.some((task) => task.ports.length > 0 && stateOf(task.name) === 'running')
-	);
+	const icon = $derived.by(() => {
+		if (!running.length) return 'icon-[lucide--play]';
+		if (running.some((task) => stateOf(task.name) === 'starting')) return progressIcon;
+		return runningJobIcon(running.some((task) => task.ports.length > 0));
+	});
 	const name = $derived(
 		defaults.length === 1 ? (defaults[0].label ?? defaults[0].name) : 'default tasks'
 	);
@@ -42,7 +45,7 @@
 	<Button
 		variant="ghost"
 		size="sm"
-		icon={running.length ? runningJobIcon(ready) : 'icon-[lucide--play]'}
+		{icon}
 		label="Run {name}{shortcut ? ` (${hint(shortcut)})` : ''}"
 		aria-label="Run {name}"
 		onclick={runDefault}

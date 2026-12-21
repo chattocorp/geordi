@@ -1,3 +1,8 @@
+<script module lang="ts">
+	/** The turning arrows of something under way, for what draws its icon itself (a `Button`). */
+	export const progressIcon = 'icon-[lucide--refresh-cw] motion-safe:animate-checks-spin';
+</script>
+
 <script lang="ts">
 	let { label, class: size = 'size-3.5' }: { label?: string; class?: string } = $props();
 </script>
@@ -7,5 +12,5 @@
 	aria-label={label}
 	aria-hidden={label ? undefined : true}
 	title={label}
-	class={['icon-[lucide--refresh-cw] shrink-0 motion-safe:animate-checks-spin', size]}
+	class={['shrink-0', progressIcon, size]}
 ></span>
