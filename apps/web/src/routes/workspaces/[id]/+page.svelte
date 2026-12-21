@@ -10,6 +10,11 @@
 	import { getPullContext, getPullFiles, getRepositoryThread } from '../../repos.remote';
 	import SessionControls from '#lib/components/workspace/SessionControls.svelte';
 	import { sessionsOf, sessionId } from '#lib/components/workspace/team-work.ts';
+	import {
+		readActivity,
+		withActivity,
+		type Activity
+	} from '#lib/components/workspace/activity-location.ts';
 	import TeamAgent from '#lib/components/workspace/TeamAgent.svelte';
 	import ArchivedChat from '#lib/components/workspace/ArchivedChat.svelte';
 	import TeamChat from '#lib/components/workspace/TeamChat.svelte';
@@ -82,33 +87,60 @@
 	});
 
 	const location = $derived(page.shallow?.url ?? page.url);
-	const activity = $derived(location.searchParams.get('agent'));
+	const activity = $derived(readActivity(location.search));
+	const activitySearch = $derived(withActivity('', activity));
 	// A redirect after joining can arrive before the socket delivers the new session.
-	const requestedSession = $derived(
-		activity
-			? workspace?.chat?.members.flatMap(sessionsOf).find((m) => sessionId(m) === activity)
-			: undefined
-	);
-	const readyActivity = $derived(requestedSession ? activity : null);
-	const archivedActivity = $derived(requestedSession?.archived);
-	function navigateActivity(key?: string) {
-		if ((key ?? null) === activity) return;
-		const search = key ? (`?agent=${encodeURIComponent(key)}` as const) : '';
-		void goto(resolve(`/workspaces/[id]${search}`, { id: id.current }), {
-			shallow: true,
-			replace: !key,
-			state: page.state
+	const session = $derived.by(() => {
+		if (!activity || !('session' in activity)) return;
+		const key = activity.session;
+		return workspace?.chat?.members.flatMap(sessionsOf).find((m) => sessionId(m) === key);
+	});
+	const ready = $derived.by(() => {
+		if (!activity || !('input' in activity)) return !!session;
+		const { input } = activity;
+		return !!workspace?.chat?.threads?.some((t) => t.input === input);
+	});
+	const readyActivity = $derived(ready ? activitySearch : '');
+	const archivedActivity = $derived(!!activity?.expanded && !!session?.archived);
+	// Going back takes a moment. What follows it must start from where it ends.
+	let steps: Promise<unknown> = Promise.resolve();
+	function step(run: () => unknown) {
+		steps = steps
+			.then(() => (page.params.id === id.current ? run() : undefined))
+			.catch((error) => console.error(error));
+	}
+	function goBack(count: number) {
+		return new Promise<void>((done) => {
+			// SvelteKit updates the page right after the event.
+			addEventListener('popstate', () => setTimeout(done), { once: true });
+			setTimeout(done, 1000);
+			history.go(-count);
+		});
+	}
+	function navigateActivity(next?: Activity, replace = false) {
+		step(() => {
+			if (withActivity('', next) === activitySearch) return;
+			const depth = page.state.overlays;
+			if (!next && depth) return goBack(depth);
+			let overlays: number | undefined;
+			if (next && replace) overlays = depth;
+			// A direct link has no chat under it to go back to.
+			else if (next && (depth || !activity)) overlays = (depth ?? 0) + 1;
+			return goto(
+				resolve(`/workspaces/[id]${withActivity(location.search, next)}`, { id: id.current }),
+				{ shallow: true, replace: replace || !next, state: { overlays } }
+			);
 		});
 	}
 	$effect(() => {
 		if (!team || page.params.id !== id.current) return;
-		const key = readyActivity;
-		if (key && archivedActivity) {
-			void goto(resolve('/workspaces/[id]', { id: key }), { replace: true });
+		const next = readActivity(readyActivity);
+		if (next && 'session' in next && archivedActivity) {
+			void goto(resolve('/workspaces/[id]', { id: next.session }), { replace: true });
 			return;
 		}
 		const current = team;
-		untrack(() => current.syncActivity(key));
+		untrack(() => current.syncActivity(next));
 	});
 	$effect(() => {
 		if ((!team && !agent) || page.params.id !== id.current) return;
@@ -118,8 +150,7 @@
 			else agent?.revealQuestion();
 			void goto(resolve('/workspaces/[id]', { id: id.current }), {
 				shallow: true,
-				replace: true,
-				state: page.state
+				replace: true
 			});
 		});
 	});
@@ -136,6 +167,10 @@
 				{workspace}
 				chat={workspace.chat}
 				restore={restoreWorkspace}
+				bind:openThread={
+					() => (activity && 'input' in activity ? activity.input : undefined),
+					(input) => navigateActivity(input === undefined ? undefined : { input, expanded: false })
+				}
 			/>
 		{:else if workspace.chat}
 			{@const chat = workspace.chat}
@@ -154,14 +189,15 @@
 						{controls}
 						bind:this={team}
 						{navigateActivity}
-						workSearch={location.search}
+						workSearch={withActivity(location.search)}
 						navigateChanges={(tree) => {
 							const query = tree ? (`?changes=${encodeURIComponent(tree)}` as const) : '';
-							void goto(resolve(`/workspaces/[id]${query}`, { id: workspace.id }), {
-								shallow: true,
-								replace: !tree,
-								state: page.state
-							});
+							step(() =>
+								goto(resolve(`/workspaces/[id]${query}`, { id: id.current }), {
+									shallow: true,
+									replace: !tree
+								})
+							);
 						}}
 						agentMarkdown={() => agent?.markdown() ?? null}
 						revealConversation={() => agent?.revealConversation()}

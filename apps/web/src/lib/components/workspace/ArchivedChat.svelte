@@ -22,6 +22,7 @@
 		workspace,
 		usage = workspace?.workspaceTokenUsage,
 		restore,
+		openThread = $bindable(),
 		watchThread
 	}: {
 		id: string;
@@ -31,6 +32,8 @@
 		usage?: TurnUsage;
 		workspace?: WorkspaceLive;
 		restore: (id: string) => Promise<unknown>;
+		/** The assignment whose thread is open. */
+		openThread?: number;
 		watchThread?: WatchThread;
 	} = $props();
 	let busy = $state(false);
@@ -48,8 +51,8 @@
 	}
 	const roster = $derived(chat && teamRoster(chat));
 	const positions = new Map<number, number>();
-	let selected = $state<{ input: number; trigger: HTMLButtonElement }>();
-	const thread = $derived(chat?.threads?.find((t) => t.input === selected?.input));
+	let trigger: HTMLButtonElement | undefined;
+	const thread = $derived(chat?.threads?.find((t) => t.input === openThread));
 	const session = $derived(thread && roster?.sessions.get(thread.session));
 	let pane = $state<TeamThread>();
 	const copy = conversationCopy(
@@ -57,8 +60,7 @@
 		() => 'Copy thread'
 	);
 	function close() {
-		const trigger = selected?.trigger;
-		selected = undefined;
+		openThread = undefined;
 		void tick().then(() => trigger?.focus({ preventScroll: true }));
 	}
 </script>
@@ -81,7 +83,10 @@
 			{workspace}
 			transcript={workspace?.transcript}
 			pending={false}
-			onthread={(input, trigger) => (selected = { input, trigger })}
+			onthread={(input, button) => {
+				trigger = button;
+				openThread = input;
+			}}
 		/>
 	{:else if workspace}
 		<MessageView
