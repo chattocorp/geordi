@@ -62,7 +62,13 @@
 	}
 
 	async function onkeydown(event: KeyboardEvent) {
-		if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+		if (event.key === 'Escape' && !event.isComposing) {
+			event.preventDefault();
+			event.stopPropagation();
+			// Restore focus before removing the search field.
+			search?.closest('dialog')?.close();
+			open = false;
+		} else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
 			event.preventDefault();
 			const step = event.key === 'ArrowDown' ? 1 : -1;
 			select((active + step + matches.length) % Math.max(1, matches.length));

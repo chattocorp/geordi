@@ -416,6 +416,12 @@ describe('upstream', () => {
 			await expect(check()).rejects.toThrow('merged or closed');
 			github.pulls[1].state = 'closed';
 			await expect(check()).resolves.toMatchObject({ state: 'closed', number: '43' });
+			await expect(pullForContinue(worktree, ref.repoPath, '42')).rejects.toThrow(
+				'pull request on this branch changed'
+			);
+			await expect(pullForContinue(worktree, ref.repoPath, '43')).resolves.toMatchObject({
+				number: '43'
+			});
 		} finally {
 			vi.unstubAllGlobals();
 		}

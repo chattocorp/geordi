@@ -11,12 +11,13 @@ A repository can describe the agents that work on it: a reviewer, a docs writer,
 
 - A repository's `.geordi.yml` lists its agents under `agents`, keyed by a short name (lower case letters, digits and dashes). Each has a label to show, a description (one line: what it is for, and when to use it), a provider (Claude, Codex or OpenCode), and optionally a model, an effort and instructions. Without a model or an effort, the CLI's defaults are used.
 - The agents on offer are those of the file in the workspace's worktree, or, for a new workspace, of the branch the work starts from, the same as tasks (FDR-006). A file that doesn't parse says so, as it does for tasks, and offers no agents.
-- In the composer, the list of who does the work has two groups: the repository's agents first, each with its provider's mark and its model and effort in muted text, then the models, as today (FDR-004). Search finds agents by label and name. A repository without agents shows the list as it was, with no group headings.
-- Picking an agent sets the provider, model and effort to the agent's. The control shows the agent's label, and the effort choice is hidden: an agent is a fixed setup. To run something else, pick a model instead.
+- New workspaces start in Team Chat (FDR-029). Choose the lead from the available roles on the selected branch. When none are available, choose a model instead.
+- When adding a conversation in a classic workspace, the picker lists available roles first and then models. Search finds agents by label and name.
+- Picking an agent sets the provider, model and effort to the agent's. The control shows the agent's label, and the effort choice is hidden: an agent is a fixed setup. In a classic workspace, you can also pick a model directly.
 - The agent's instructions are added to the agent's system prompt, after Geordi's own instructions. They describe the role; the task is still what the person writes in the composer.
 - A workspace remembers which agent it was started as, and shows its label where it shows the model. In the reply box, model and effort can still be changed for later turns (FDR-004); the role stays.
 - Instructions take effect when the agent's session is created or resumed. A running conversation keeps the role it started with when the file changes.
-- The browser remembers the last choice, agent or model, as it does today. If the remembered agent is unavailable, the composer uses the saved model for the provider when possible. Otherwise it uses the usual model defaults.
+- The browser remembers the last solo model or classic conversation choice. If the remembered agent is unavailable, the composer uses the saved model for the provider when possible. Otherwise it uses the usual model defaults.
 
 ### For coordinating agents (FDR-002)
 

@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import type { ComponentProps } from 'svelte';
-	import { expect, fn, userEvent, within } from 'storybook/test';
+	import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import type { PullRequest, Upstream } from '@geordi/protocol';
 	import { actionsFor, standingOf } from '@geordi/ui/actions';
@@ -356,6 +356,51 @@
 		},
 		{ pending: ['merge-upstream'] }
 	)}
+</Story>
+
+<Story
+	name="Work card width"
+	asChild
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const card = canvas.getByRole('group', { name: 'Next steps' });
+		const status = canvas.getByText('Behind base branch');
+		const sync = canvas.getByRole('button', { name: 'Sync 3 incoming commits' });
+		const archive = canvas.getByRole('button', { name: 'Archive' });
+		const wrapper = card.parentElement!;
+		try {
+			for (const [width, showStatus, showLabels] of [
+				[480, true, true],
+				[320, false, true],
+				[180, false, false],
+				[480, true, true]
+			] as const) {
+				wrapper.style.width = width + 'px';
+				await waitFor(() => {
+					expect(status.offsetWidth > 1).toBe(showStatus);
+					expect(within(sync).getByText('Sync').offsetWidth > 1).toBe(showLabels);
+					expect(within(archive).getByText('Archive').offsetWidth > 1).toBe(showLabels);
+					expect(card.scrollWidth).toBe(card.clientWidth);
+					expect(card.clientHeight).toBeLessThan(sync.offsetHeight * 2);
+				});
+				// Let the browser finish delivering this resize before the next one.
+				await new Promise(requestAnimationFrame);
+			}
+		} finally {
+			wrapper.style.removeProperty('width');
+		}
+	}}
+>
+	{@const state = {
+		changes: {
+			files: [],
+			uncommitted: 0,
+			unpushed: 0,
+			incoming: { branch: 'origin/main', commits: 3 }
+		},
+		upstream: null
+	}}
+	<WorkspaceActions fill standing={standingOf(state)} actions={actionsFor(state)} {onaction} />
 </Story>
 
 <Story

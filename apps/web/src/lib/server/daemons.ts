@@ -31,6 +31,7 @@ function actionForRequest(request: DaemonRequest): WorkspaceAction['id'] | undef
 			return 'ready-for-review';
 		case 'updateWorktree':
 			return 'merge-upstream';
+		case 'continuePull':
 		case 'continueWorktree':
 			return 'continue';
 		case 'prepareWorktree':
@@ -68,7 +69,8 @@ type Handlers = {
 		daemonId: string,
 		running: string[],
 		terminals: string[],
-		ended: Record<string, number>
+		ended: Record<string, number>,
+		skippedSetups: string[]
 	): void;
 	onMessage(message: DaemonMessage): void;
 	/** How full a workspace's agent's context is, as it just said. */
@@ -207,7 +209,13 @@ export function createHub(port: number, token: string, handlers: Handlers) {
 				socket.once('close', () => clearInterval(heartbeat));
 				changed();
 				console.log(`[daemons] ${message.daemonId} connected`);
-				handlers.onHello(message.daemonId, message.running, message.terminals, message.ended ?? {});
+				handlers.onHello(
+					message.daemonId,
+					message.running,
+					message.terminals,
+					message.ended ?? {},
+					message.skippedSetups ?? []
+				);
 				return;
 			}
 

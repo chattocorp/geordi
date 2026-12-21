@@ -1,3 +1,4 @@
+import { INVITEE, nextName, type Invitation } from '#lib/team-invite.ts';
 import type { Pill } from '@geordi/ui/pills';
 import { questionLabel } from '#lib/question-label.ts';
 import { copyText } from '#lib/copy-conversation.ts';
@@ -570,7 +571,11 @@ export function createWorkspaces(
 		images: string[] = [],
 		action?: ActionId,
 		pills: Pill[] = [],
-		origin: { teamPost?: number; threadInput?: number } = {}
+		origin: {
+			leadPost?: Pick<TeamPost, 'mentions' | 'reference'>;
+			teamPost?: number;
+			threadInput?: number;
+		} = {}
 	) {
 		imageStore.resolve(images);
 		const workspace = find(id);
@@ -749,10 +754,12 @@ export function createWorkspaces(
 			teamChat,
 			roster,
 			role,
+			invitedName,
 			teammate,
 			...workspace
 		}: NewWorkspace & {
 			role?: string;
+			invitedName?: string;
 			teammate?: Workspace;
 			parentId?: string;
 			worktreeId?: string;
@@ -761,7 +768,6 @@ export function createWorkspaces(
 		},
 		actor: string | null = null
 	): string {
-		if (teamChat && !preferences.get().teamChat) error(409, 'Team Chat is disabled in Settings.');
 		// Each preset starts in the lead's checkout. A ping can open another
 		// session for the same member in a different checkout.
 		if (teamChat && roster?.length) {
@@ -799,18 +805,6 @@ export function createWorkspaces(
 		const source = rest.parentId ?? rest.worktreeId;
 		const parent = source ? projection.get().get(source) : undefined;
 		const root = teamChat ? id : parent?.repoId === repoId ? chatMember(parent)?.root : undefined;
-		const names = [
-			'Ada',
-			'Linus',
-			'Grace',
-			'Alan',
-			'Margaret',
-			'Edsger',
-			'Barbara',
-			'Dennis',
-			'Frances',
-			'Ken'
-		];
 		const used = new Set(
 			root
 				? [...projection.get().values()]
@@ -820,11 +814,12 @@ export function createWorkspaces(
 		);
 		const label = rest.preset?.label;
 		const name =
-			label && !used.has(label)
+			invitedName ??
+			(label && !used.has(label)
 				? label
 				: label && rest.preset && !used.has(rest.preset.name)
 					? rest.preset.name
-					: (names.find((n) => !used.has(n)) ?? 'Agent-' + id.slice(0, 8));
+					: nextName(used));
 		const team = teammate?.team
 			? { ...teammate.team, memberId: memberId(teammate) }
 			: root
@@ -1114,6 +1109,7 @@ export function createWorkspaces(
 		);
 		return { root, members: Map.groupBy(members, memberId) };
 	}
+	type Recruitment = { choice: Partial<Invitation>; presets?: Preset[]; offered: Harness[] | null };
 	function post(
 		id: string,
 		author: string | null,
@@ -1123,6 +1119,8 @@ export function createWorkspaces(
 			images = [],
 			pills = [],
 			action,
+			recruit,
+			queue,
 			reference,
 			summary,
 			worktree,
@@ -1132,6 +1130,8 @@ export function createWorkspaces(
 			worktree?: string;
 			base?: string;
 			action?: ActionId;
+			recruit?: Recruitment;
+			queue?: boolean;
 			reference?: TeamReference;
 			summary?: string;
 			images?: string[];
@@ -1181,6 +1181,52 @@ export function createWorkspaces(
 			)
 				error(409, 'The worktree changed branches. Reopen the comparison.');
 		}
+		let seat: (NewWorkspace & { role?: string; invitedName?: string }) | undefined;
+		if (recruit) {
+			if (
+				(author && author !== root.id) ||
+				fresh ||
+				owner?.team?.delegated ||
+				!mentions.includes(INVITEE) ||
+				queue
+			)
+				error(400, 'Invite a teammate to an existing checkout in this repository.');
+			if (depthOf(root) + 1 > limits.depth) error(403, 'Agent depth limit reached');
+			refuseHeld('repo:' + root.repoId);
+			const { choice, offered, presets } = recruit;
+			const preset = presets?.find((p) => p.name === choice.preset);
+			if (choice.preset && !preset) error(409, 'This role is no longer available.');
+			const agent = preset?.agent ?? choice.agent ?? root.agent;
+			const harness = offered?.find((h) => h.agent === agent);
+			if (!harness) error(409, 'This provider is unavailable.');
+			if (
+				choice.name &&
+				choice.name !==
+					nextName(
+						[...projection.get().values()]
+							.filter((w) => w.team?.root === root.id)
+							.map((w) => w.team?.name)
+					)
+			)
+				error(409, 'The team changed. Remove the invitation and add the agent again.');
+			const settings = chosenOf({
+				...settingsFor(agent, author && !preset ? root : null, preset ?? choice, harness),
+				permissionMode: author
+					? root.settings.permissionMode
+					: (choice.permissionMode ?? root.settings.permissionMode)
+			});
+			seat = {
+				repoId: root.repoId,
+				agent,
+				settings,
+				prompt: '',
+				invitedName: choice.name,
+				...(preset && {
+					preset: { name: preset.name, label: preset.label },
+					role: preset.description
+				})
+			};
+		}
 		const addresses = [...new Set(mentions.length ? mentions : author ? [] : [root.id])];
 		if (from && addresses.length) ensureTeamBudget(root.id, addresses.length);
 		if (reference?.path && addresses.length !== 1)
@@ -1188,28 +1234,42 @@ export function createWorkspaces(
 		refuseHeld(root.id);
 		// Validate the full fan-out before creating any sessions. A bare ping goes
 		// to the original session, never to whichever branch was last busy.
-		const plans = addresses.map((key) => {
-			const sessions = members.get(key);
-			if (!sessions || key === from) error(400, 'Choose another member of this team');
-			const member = sessions[0];
-			// A person can discuss another repository with the lead. Never start a
-			// session in a foreign checkout or move a supervised agent into the team.
-			const session =
-				target === undefined || member.team?.delegated || owner?.team?.delegated
-					? member
-					: sessions.find((w) => w.worktreeId === target);
-			refuseHeld(member.id);
-			if (session) {
-				refuseHeld(session.id);
-				refuseHeld(session.worktreeId);
-			} else {
-				if (depthOf(root) + 1 > limits.depth) error(403, 'Agent depth limit reached');
-				refuseHeld(`repo:${root.repoId}`);
-				chosenOf(member.settings);
+		const plans = addresses
+			.filter((key) => !seat || key !== INVITEE)
+			.map((key) => {
+				const sessions = members.get(key);
+				if (!sessions || key === from) error(400, 'Choose another member of this team');
+				const member = sessions[0];
+				// A person can discuss another repository with the lead. Never start a
+				// session in a foreign checkout or move a supervised agent into the team.
+				const session =
+					target === undefined || member.team?.delegated || owner?.team?.delegated
+						? member
+						: sessions.find((w) => w.worktreeId === target);
+				refuseHeld(member.id);
+				if (session) {
+					refuseHeld(session.id);
+					refuseHeld(session.worktreeId);
+				} else {
+					if (depthOf(root) + 1 > limits.depth) error(403, 'Agent depth limit reached');
+					refuseHeld(`repo:${root.repoId}`);
+					chosenOf(member.settings);
+				}
+				return { member, session };
+			});
+		// A queued reply is still retractable. Publish it only when the lead takes it.
+		if (queue) {
+			if (author || plans.length !== 1 || plans[0].session?.id !== root.id)
+				error(400, 'Only replies to the lead can be queued here.');
+			if (root.status !== 'idle' || root.queue.length) {
+				send(root.id, text, null, images, undefined, pills, {
+					leadPost: { mentions, ...(reference && { reference }) }
+				});
+				return { posted: true, pinged: [root.team?.name] };
 			}
-			return { member, session };
-		});
+		}
 		const starting = new Map<string, number>();
+		if (seat) starting.set(root.id, 1);
 		for (const { session } of plans) {
 			const parent = session ? session.parentId : root.id;
 			if (parent && session?.status !== 'running')
@@ -1239,6 +1299,20 @@ export function createWorkspaces(
 					)
 				)
 		);
+		let added;
+		if (seat) {
+			const worktreeId = owner?.id ?? root.id;
+			const member = find(
+				create(
+					{ ...seat, parentId: root.id, worktreeId, base: (owner ?? root).base ?? undefined },
+					author
+				)
+			);
+			const index = addresses.indexOf(INVITEE);
+			addresses[index] = member.id;
+			recipients.splice(index, 0, member);
+			added = { id: member.id, name: member.team!.name, worktreeId };
+		}
 		if (!author) nameAfter(root, text);
 		const [posted] = store.append(
 			{
@@ -1270,6 +1344,7 @@ export function createWorkspaces(
 		}
 		return {
 			posted: true,
+			...(added && { added }),
 			pinged: recipients.map((w) => w.team?.name),
 			...(target !== undefined && {
 				worktreeId: recipients[0].worktreeId,
@@ -1299,6 +1374,16 @@ export function createWorkspaces(
 	 * is for whoever started it, directly or not.
 	 */
 	const agents = {
+		isLead: (id: string) => chatMember(projection.get().get(id))?.root === id,
+		addAgent(
+			id: string,
+			prompt: string,
+			recruit: Recruitment,
+			worktree?: string,
+			summary?: string
+		) {
+			return post(id, id, prompt, [INVITEE], { recruit, worktree, summary });
+		},
 		inTeam: (id: string) => !!chatMember(projection.get().get(id)),
 		postMessage: (
 			id: string,
@@ -1692,11 +1777,41 @@ export function createWorkspaces(
 		access,
 		preferences,
 		agents,
+		removeMember(id: string, key: string, busy: (id: string) => boolean) {
+			const { root, members } = teamOf(id);
+			const sessions = members.get(key);
+			if (root.id !== id || key === id || !sessions)
+				error(400, 'Choose an active teammate other than the lead.');
+			for (const w of sessions) {
+				refuseHeld(w.id);
+				refuseHeld(w.worktreeId);
+				if (w.id === w.worktreeId) error(409, 'Finish and archive this agent’s worktree first.');
+				if (
+					w.locked ||
+					w.status !== 'idle' ||
+					w.queue.length ||
+					w.pendingMessages?.length ||
+					busy(w.id) ||
+					childrenOf(w.id).length
+				)
+					error(409, 'Finish outstanding work and unlock this agent before removal.');
+			}
+			store.append(
+				sessions.map((w) => ({
+					type: 'workspace.archived' as const,
+					stream: `workspace:${w.id}` as const,
+					data: { id: w.id }
+				})),
+				{ actor: null }
+			);
+		},
 		postToTeam: (
 			id: string,
 			text: string,
 			mentions: string[],
 			options?: {
+				recruit?: Recruitment;
+				queue?: boolean;
 				images?: string[];
 				pills?: Pill[];
 				reference?: TeamReference;
@@ -1734,7 +1849,8 @@ export function createWorkspaces(
 			});
 			const team = [...projection.get().values()].filter((w) => w.team?.root === id);
 			// Questions and direct deliveries belong only in the person's timeline.
-			const threads = team.flatMap((w) => (w.archivedAt ? [] : projection.threads.read(w.id)));
+			const threads = team.flatMap((w) => projection.threads.read(w.id));
+			const continuations = team.flatMap((w) => projection.continuations(w.id) ?? []);
 			const handoffs = team.flatMap((w) => projection.teamHandoffs(w.id) ?? []);
 			const questions = team.flatMap((w) =>
 				Array.from(projection.teamQuestions(w.id) ?? [], ({ seq, request }) => ({
@@ -1751,6 +1867,7 @@ export function createWorkspaces(
 				// Only teamWork needs these. The live view sends transcript edits separately.
 				replyCandidates: projection.replyCandidates(id),
 				...(threads.length && { threads }),
+				...(continuations.length && { continuations }),
 				...(handoffs.length && { handoffs: handoffs.sort((a, b) => a.seq - b.seq) }),
 				...(questions.length && { questions: questions.sort((a, b) => a.seq - b.seq) }),
 				members: [...Map.groupBy(team, memberId).values()].map((group) => {

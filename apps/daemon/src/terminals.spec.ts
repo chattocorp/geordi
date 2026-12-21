@@ -7,12 +7,13 @@ import {
 	hasTerminalActivity,
 	openTerminal,
 	scrollbackOf,
+	skippedSetups,
 	writeTerminal
 } from './terminals.ts';
 
 describe('a command in a terminal', () => {
 	/** Runs `command` in a terminal, in a plain shell; resolves when the command has ended. */
-	function run(id: string, command: string, closeOnSuccess = false) {
+	function run(id: string, command: string, closeOnSuccess = false, skippedSetup = false) {
 		process.env.SHELL = '/bin/sh';
 		const cwd = mkdtempSync(join(tmpdir(), 'geordi-terminal-'));
 		let output = '';
@@ -21,7 +22,15 @@ describe('a command in a terminal', () => {
 			openTerminal(
 				id,
 				cwd,
-				{ cols: 80, rows: 24, command, closeOnSuccess, env: { WHO: 'geordi' }, onEnded: resolve },
+				{
+					cols: 80,
+					rows: 24,
+					command,
+					closeOnSuccess,
+					skippedSetup,
+					env: { WHO: 'geordi' },
+					onEnded: resolve
+				},
 				() => {},
 				(data) => (output += data),
 				exited.resolve
@@ -29,6 +38,17 @@ describe('a command in a terminal', () => {
 		);
 		return { ended, exited: exited.promise, output: () => output };
 	}
+
+	it('reports setup notices only until they are replaced by the real command', async () => {
+		const id = 'checkout:run-setup';
+		const notice = run(id, 'exit 1', true, true);
+		expect(await notice.ended).toBe(1);
+		expect(skippedSetups()).toContain(id);
+		const retry = run(id, 'exit 0', true);
+		expect(skippedSetups()).not.toContain(id);
+		expect(await retry.ended).toBe(0);
+		await retry.exited;
+	});
 
 	it('says when the command has ended, and how, while its output stays to be read', async () => {
 		const { ended, output } = run('t:a', 'echo "hi $WHO"; exit 3', true);

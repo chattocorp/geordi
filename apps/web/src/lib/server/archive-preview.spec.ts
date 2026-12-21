@@ -125,7 +125,6 @@ it('removes a repository with a shared worktree, preserving its conversations', 
 
 it('keeps the team together when a second checkout has an open PR, even after a clean preview', async () => {
 	const domain = workspaces();
-	domain.preferences.set({ teamChat: true });
 	const lead = domain.create({
 		repoId: repository().id,
 		teamChat: true,

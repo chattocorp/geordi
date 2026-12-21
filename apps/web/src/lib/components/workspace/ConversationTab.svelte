@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { onDestroy } from 'svelte';
+	import { conversationCopy } from './conversation-copy.svelte.ts';
 	import { copyText, type ConversationSource } from '#lib/copy-conversation.ts';
-	import { contextMenu } from '#lib/ui/menu.svelte.ts';
+
 	import type { Agent } from '@geordi/protocol';
 	import AgentAvatar from '@geordi/ui/AgentAvatar.svelte';
 	import { agentName } from '#lib/format.ts';
@@ -22,41 +22,13 @@
 		title?: string;
 		running: boolean;
 	} = $props();
-	let feedback = $state<'Copied' | 'Copy failed' | ''>('');
-	let reset: ReturnType<typeof setTimeout>;
-	onDestroy(() => clearTimeout(reset));
-	async function copy(markdown: string) {
-		clearTimeout(reset);
-		try {
-			await navigator.clipboard.writeText(markdown);
-			feedback = 'Copied';
-		} catch {
-			feedback = 'Copy failed';
-		}
-		reset = setTimeout(() => (feedback = ''), 1800);
-	}
-	// The shared tab owns the button and its padding. Include both and keyboard invocation.
-	function menu(node: HTMLElement) {
-		const tab = node.closest<HTMLElement>('[role=tab]')?.parentElement;
-		if (!tab) return;
-		return contextMenu(() => {
-			if (!source) return [];
-			const markdown = copyText({ ...source(), speaker: agentName[agent], running });
-			return [
-				{
-					label: 'Copy conversation',
-					icon: 'icon-[lucide--copy]',
-					disabled: !markdown,
-					onselect: () => {
-						if (markdown) void copy(markdown);
-					}
-				}
-			];
-		})(tab);
-	}
+	const action = conversationCopy(() =>
+		source ? copyText({ ...source(), speaker: agentName[agent], running }) : undefined
+	);
+	const feedback = $derived(action.feedback);
 </script>
 
-<span class="grid size-3.5 shrink-0 place-items-center" {@attach menu}>
+<span class="grid size-3.5 shrink-0 place-items-center" {@attach action.menu}>
 	{#if feedback}
 		<span
 			class={[

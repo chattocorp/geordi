@@ -19,7 +19,9 @@
 		type TeamRoster
 	} from './team-work.ts';
 
+	import type { ConversationCopy } from './conversation-copy.svelte.ts';
 	let {
+		copy,
 		links,
 		roster,
 		session,
@@ -28,6 +30,7 @@
 		children,
 		onclose
 	}: {
+		copy: ConversationCopy;
 		links: WorkLinks;
 		roster: TeamRoster;
 		session: Member;
@@ -68,6 +71,7 @@
 		onclick={onclose}
 	></button>
 	<dialog
+		data-checkout={session.worktreeId}
 		bind:this={pane}
 		open
 		aria-label="{session.name} {kind}"
@@ -77,12 +81,15 @@
 	>
 		<PaneTabs {prefix} tabs={[kind]} current={kind}>
 			{#snippet tab()}
-				{#if thread}
-					<span class="icon-[lucide--messages-square] size-4 shrink-0"></span>Thread
-				{:else}
-					<TeamAvatar name={session.name} working={isWorking(session)} />
-					<span class="truncate">{session.name}</span>
-				{/if}
+				<span class="contents" {@attach copy.menu}>
+					{#if copy.feedback}<span class="text-xs" role="status">{copy.feedback}</span>{/if}
+					{#if thread}
+						<span class="icon-[lucide--messages-square] size-4 shrink-0"></span>Thread
+					{:else}
+						<TeamAvatar name={session.name} working={isWorking(session)} />
+						<span class="truncate">{session.name}</span>
+					{/if}
+				</span>
 			{/snippet}
 
 			{#snippet actions()}

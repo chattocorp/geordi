@@ -1,5 +1,20 @@
 <script lang="ts">
+	import { INVITEE } from '#lib/team-invite.ts';
+	import { sidebarCommand, fileCommands } from './commands.ts';
+	import { pressed } from '@geordi/ui/keys';
+	import CommandPalette from '#lib/ui/CommandPalette.svelte';
+	import { runShortcut, type Command } from '#lib/commands.ts';
+	import { teamCheckoutCommands, scopedCommands } from './team-commands.ts';
+	import { subagents } from '#lib/transcript.ts';
+	import { addedNoteCount } from '#lib/release-notes.ts';
 	import { resolve } from '$app/paths';
+	import { fileLinks, setTeamFiles, type Navigation } from './file-links.svelte.ts';
+	import { setChangedFiles, type ChangedFiles } from '#lib/changedFiles.ts';
+	import type { TurnChanges } from '#lib/transcript.ts';
+	import { fileTools } from './window-tools.svelte.ts';
+	import WindowTools from './WindowTools.svelte';
+	import SourceWindow from './SourceWindow.svelte';
+	import TurnWindow from './TurnWindow.svelte';
 	import Terminal from './Terminal.svelte';
 	import TeamRun, { type TeamExecution } from './TeamRun.svelte';
 	import { newShellName, terminalTab, terminalOf } from './terminal-tabs.ts';
@@ -14,6 +29,7 @@
 	import type { TeamReference } from '#lib/server/workspace-projection.ts';
 	import TeamComposer from './TeamComposer.svelte';
 	import { tick, type ComponentProps, untrack, type Snippet } from 'svelte';
+	import { RETRY } from '@geordi/ui/actions';
 	import Button from '@geordi/ui/Button.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import { archiveProblems } from './archive.svelte.ts';
@@ -62,6 +78,12 @@
 	import type { Feedback } from './team-feedback.ts';
 	import { commentToShow } from '#lib/review-draft.svelte.ts';
 	import TeamWork from './TeamWork.svelte';
+	import { conversationCopy } from './conversation-copy.svelte.ts';
+	import { copyTeam } from './team-conversation.ts';
+	import { conversationSnapshots } from './conversation-snapshots.ts';
+	import SnapshotWindow from './SnapshotWindow.svelte';
+	import MessageCopy from '@geordi/ui/MessageCopy.svelte';
+	import { previewConversations } from '@geordi/ui/pills';
 	import TeamOverlay from './TeamOverlay.svelte';
 	import TeamThread, { type ThreadTarget, type WatchThread } from './TeamThread.svelte';
 	import TeamMessages from './TeamMessages.svelte';
@@ -80,8 +102,15 @@
 		workspace,
 		workflowIgnored = workspace?.git?.config?.workflowIgnored,
 		transcript = workspace?.transcript,
+		management = [],
+		retrySession,
 		onstoptask,
+		navigation,
 		execution,
+		controls,
+		harnesses,
+		presets = workspace?.git?.config?.presets,
+		removeMember,
 		leadSuggestion,
 		loadPull,
 		loadThread,
@@ -90,6 +119,7 @@
 		loadContext,
 		watchChanges,
 		watchPullActions,
+		continuePull,
 		archivePull,
 		archiveTree,
 		files,
@@ -99,6 +129,7 @@
 		agentPane,
 		threadActions,
 		watchThread,
+		agentMarkdown,
 		revealConversation,
 		scratchpad
 	}: {
@@ -111,8 +142,15 @@
 		workflowIgnored?: boolean;
 		workspace?: ComponentProps<typeof TeamMessages>['workspace'];
 		transcript?: ComponentProps<typeof TeamMessages>['transcript'];
+		management?: Command[];
+		retrySession?: (id: string) => Promise<unknown>;
 		onstoptask?: ComponentProps<typeof TeamMessages>['onstoptask'];
+		navigation?: Navigation;
 		execution?: TeamExecution;
+		controls?: ComponentProps<typeof TeamComposer>['controls'];
+		presets?: ComponentProps<typeof TeamComposer>['presets'];
+		harnesses?: ComponentProps<typeof TeamComposer>['harnesses'];
+		removeMember?: (member: string) => Promise<unknown>;
 		leadSuggestion?: string | null;
 		loadPull: LoadPull;
 		loadThread: LoadThread;
@@ -120,6 +158,7 @@
 		loadDiff: LoadDiff;
 		loadContext?: ComponentProps<typeof ReviewDiff>['loadContext'];
 		watchPullActions?: ComponentProps<typeof TeamWork>['watchPullActions'];
+		continuePull?: ComponentProps<typeof TeamWork>['continuePull'];
 		archivePull?: ComponentProps<typeof TeamWork>['archivePull'];
 		archiveTree?: ComponentProps<typeof TeamWork>['archiveTree'];
 		watchChanges: WatchChanges;
@@ -133,6 +172,7 @@
 				((command: string) => void) | undefined
 			]
 		>;
+		agentMarkdown?: () => string | null;
 		revealConversation?: () => void;
 		/** The lead's scratchpad, the team's notes (FDR-021): `null` text while there is no file. */
 		scratchpad?: { text: string | null; save: (text: string) => Promise<unknown> };
@@ -211,13 +251,85 @@
 		runProblem = message;
 	}
 
+	const retrying = new SvelteSet<string>();
+	async function retry(key: string) {
+		if (!retrySession || retrying.has(key)) return;
+		retrying.add(key);
+		report(null);
+		try {
+			await retrySession(key);
+		} catch (error) {
+			report(problemOf(error, 'Could not retry this turn.'));
+		} finally {
+			retrying.delete(key);
+		}
+	}
+
 	// A browser can reconnect to the forge before the daemon reports its shells.
 	function terminalNames(workspaceId: string) {
 		const live = runs[workspaceId]?.live;
 		return !live?.error && live?.current?.terminalsReady ? live.current.terminals : undefined;
 	}
 
+	const { wrapLines, toolsIn, windowTools } = fileTools();
+	const { snapshots, showSnapshot } = conversationSnapshots(selectTab);
+	let threadPane = $state<TeamThread>();
+	const chatCopy = conversationCopy(() => copyTeam(title, id, transcript ?? [], chat, roster));
+	const overlayCopy = conversationCopy(
+		() => (assignment ? (threadPane?.markdown() ?? null) : (agentMarkdown?.() ?? null)),
+		() => (assignment ? 'Copy thread' : 'Copy conversation')
+	);
+	const sources = new SvelteMap<string, { tree: string; path: string; line?: number }>();
+	let turn = $state.raw<TurnChanges & { workspaceId: string; label: string }>();
+	const threadPositions = new Map<number, number>();
+	// Each session has its own turn numbers, even when it shares files with another.
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- cache only, never rendered
+	const fileCache = new Map<string, ChangedFiles>();
+	const navigationFor = setTeamFiles({
+		turn(session, changes) {
+			const member = sessions.get(session);
+			if (!member) return;
+			turn = {
+				...changes,
+				workspaceId: session,
+				label: [member.name, 'Turn ' + changes.number, member.branch].filter(Boolean).join(' · ')
+			};
+			selectTab('turn');
+		},
+		links(tree) {
+			let known = fileCache.get(tree);
+			if (known) return known;
+			const source = (path: string, line?: number) => {
+				const key = 'source:' + tree + ':' + path;
+				sources.set(key, { tree, path, line });
+				selectTab(key);
+			};
+			known = fileLinks(
+				tree,
+				() => {
+					const live = runs[tree]?.live.current;
+					return live?.available ? live : {};
+				},
+				untrack(() => navigation) ?? {
+					findPaths: async () => ({ files: [], folders: [] }),
+					openFolder: async () => {},
+					revealFile: async () => {}
+				},
+				(path) => {
+					const item = chat.work.find((item) => item.id === tree);
+					if (item && runs[tree]?.live.current?.paths?.includes(path)) showDiff(item, path);
+					else source(path);
+				},
+				source
+			);
+			fileCache.set(tree, known);
+			return known;
+		}
+	});
+	setChangedFiles(navigationFor.links(untrack(() => id)));
 	function exists(tab: string) {
+		if (tab === 'turn') return !!turn;
+		if (snapshots.has(tab) || sources.has(tab)) return true;
 		if (tab === 'chat' || tab === 'work') return true;
 		if (tab === 'diff' || tab === 'changes') return !!diff;
 		if (tab === 'scratchpad') return scratchpadShown;
@@ -319,6 +431,11 @@
 				focusTerminal = active;
 		}
 		for (const key of [...tabsOf(main), ...tabsOf(sideLayout)]) {
+			if (!remaining.includes(key)) {
+				sources.delete(key);
+				snapshots.delete(key);
+				if (key === 'turn') turn = undefined;
+			}
 			if (key === 'scratchpad' && !remaining.includes(key))
 				scratchpadTab.current = { ...scratchpadTab.current, open: false };
 			const at = terminalOf(key);
@@ -366,8 +483,17 @@
 	}
 	function selectTab(tab: string, selection: Selection = saved) {
 		overlay = undefined;
-		if (tab === 'chat' && chatVisible) return void (showWork = false);
-		showWork = reveal(tab, selection) && !wide.current;
+		if (tab === 'chat' && chatVisible) {
+			focusedTab = 'chat';
+			focusedTree = undefined;
+			showWork = false;
+			return;
+		}
+		const side = reveal(tab, selection);
+		if (side) collapsed = false;
+		showWork = side && !wide.current;
+		focusedTab = tab;
+		focusedTree = undefined;
 	}
 	function arrange(next: Areas, selection: Selection = saved) {
 		// A split can remount the virtual list at a different width.
@@ -499,6 +625,7 @@
 		if (draft.sameComparison(comment)) openDiff(comment.path);
 		else showDiff(comment.item, comment.path, comment.scope);
 	}
+	let collapsed = $state(false);
 	const wide = new MediaQuery('(min-width: 64rem)');
 	let width = $state(0);
 	const mainTitle = $derived(chatVisible ? 'Team Chat' : diffVisible ? 'Diff' : 'Terminal');
@@ -509,6 +636,8 @@
 	// Keep the initial sidebar at 352px plus its half of the gap until resized.
 	const share = $derived(splits.current.team ?? (width ? 1 - 356 / width : 0.7));
 	function showActivity(view: View, trigger?: HTMLElement) {
+		focusedTree = undefined;
+		focusedTab = 'chat';
 		// The same session may be showing a nested conversation.
 		if ('session' in view && !assignment && view.session === inspectedId) revealConversation?.();
 		const focused = document.activeElement;
@@ -520,6 +649,8 @@
 		showWork = false;
 	}
 	function closeActivity() {
+		focusedTree = undefined;
+		focusedTab = 'chat';
 		const previous = overlay;
 		overlay = undefined;
 		if (previous?.fromWork && !wide.current) showWork = true;
@@ -565,6 +696,343 @@
 		composer?.ping(key);
 		focusComposer();
 	}
+	let palette = $state(false);
+	let choose = $state<'terminal' | 'runDefault'>();
+	let focusedTab = $state('chat');
+	let focusedTree = $state<string>();
+	function trackFocus(event: Event) {
+		if (!(event.target instanceof Element)) return;
+		const el =
+			event.target.closest<HTMLElement>('dialog[data-checkout]') ??
+			event.target.closest<HTMLElement>('[data-checkout],[data-pane]');
+		if (!el) return;
+		focusedTree = el.dataset.checkout;
+		focusedTab = el.dataset.pane ?? 'work';
+	}
+	function context() {
+		if (focusedTree !== undefined) return focusedTree;
+		if (inspected && focusedTab === 'chat') return inspected.worktreeId;
+
+		if (focusedTab === 'work') return '';
+		if (focusedTab === 'diff' || focusedTab === 'changes')
+			return (item && ('id' in item ? item.id : item.worktreeId)) || '';
+		if (focusedTab === 'turn') return turn && sessions.get(turn.workspaceId)?.worktreeId;
+		return terminalOf(focusedTab)?.workspaceId ?? sources.get(focusedTab)?.tree ?? id;
+	}
+	const sideCommand = $derived(
+		sidebarCommand(wide.current ? !collapsed : showWork, () => {
+			if (wide.current) collapsed = !collapsed;
+			else showWork = !showWork;
+		})
+	);
+	function revealSection(tree: string, section: 'tasks' | 'release') {
+		const card = work.cards.find((c) => 'worktreeIds' in c && c.worktreeIds.includes(tree));
+		if (!card) return;
+		comparisons.preferences(() => card.card)[section](tree).current = true;
+		selectTab('work');
+		focusedTree = tree;
+		workPane?.revealCard(card.card);
+	}
+	function checkout(tree: string) {
+		const run = runs[tree];
+		if (!run) return [];
+		const active = panes
+			.map((p) => terminalOf(p.active ?? ''))
+			.find((t) => t?.workspaceId === tree && !jobOf(t.terminal));
+		return teamCheckoutCommands(tree, run, active?.terminal, openShell, showTerminal, () =>
+			revealSection(tree, 'tasks')
+		);
+	}
+	function keyboard(event: KeyboardEvent) {
+		if (event.defaultPrevented || (!palette && document.querySelector('dialog:modal'))) return;
+		if (pressed(event, 'palette')) {
+			if (!event.repeat) {
+				choose = undefined;
+				palette = !palette;
+			}
+		} else if (palette) return;
+		else if (pressed(event, 'toggleSide')) runShortcut(event, [sideCommand]);
+		else {
+			const action = pressed(event, 'terminal')
+				? 'terminal'
+				: pressed(event, 'runDefault')
+					? 'runDefault'
+					: undefined;
+			if (!action) return;
+			const tree = context();
+			if (tree) {
+				if (!runShortcut(event, checkout(tree))) return;
+			} else if (!event.repeat) {
+				choose = action;
+				palette = true;
+			}
+		}
+		event.preventDefault();
+		event.stopPropagation();
+	}
+	function checkoutLabel(tree: string) {
+		const branch = branchFor(tree).title;
+		return owners.some((o) => o.worktreeId !== tree && branchFor(o.worktreeId).title === branch)
+			? sessions.get(tree)?.name + ' · ' + branch
+			: branch;
+	}
+	const commands = $derived.by(() => {
+		const current = context();
+		const result: Command[] = [];
+		const ordered = owners.toSorted(
+			(a, b) => Number(b.worktreeId === current) - Number(a.worktreeId === current)
+		);
+		for (const owner of ordered) {
+			const tree = owner.worktreeId;
+			const run = runs[tree];
+			const live = run?.live.current;
+			const detail = checkoutLabel(tree);
+			const words = [
+				...Array.from(sessions.values())
+					.filter((m) => m.worktreeId === tree)
+					.map((m) => m.name),
+				repoNames.get(owner.repoId ?? repoId) ?? repoName,
+				...chat.pulls
+					.filter((p) => p.worktreeId === tree || work.forItem(p).worktreeIds.includes(tree))
+					.map((p) => '#' + p.number)
+			].join(' ');
+			const list = checkout(tree);
+			if (choose) {
+				const match = list.find((c) => c.shortcut === choose);
+				if (match)
+					result.push({
+						...match,
+						id: tree,
+						detail,
+						keywords: words,
+						shortcut: undefined,
+						unlisted: false
+					});
+				continue;
+			}
+			const add = (cmd: Command) => list.push(cmd);
+			const release = live?.release;
+			if (release && (release.problem || release.ask || addedNoteCount(release.packages)))
+				add({
+					group: 'Windows',
+					id: 'notes',
+					label: 'Release notes',
+					icon: 'icon-[lucide--package]',
+					run: () => revealSection(tree, 'release')
+				});
+			if (run?.runner.tasks.length || run?.runner.config?.problem)
+				add({
+					group: 'Windows',
+					id: 'tasks',
+					label: 'Tasks',
+					icon: 'icon-[lucide--play]',
+					run: () => revealSection(tree, 'tasks')
+				});
+			const local = chat.work.find((t) => t.id === tree);
+			if (local && live?.available) {
+				list.push(...fileCommands(live.paths ?? [], (path) => showDiff(local, path)));
+				if (local.files)
+					add({
+						group: 'Windows',
+						id: 'combined',
+						label: 'Combined diff',
+						icon: 'icon-[lucide--files]',
+						run: () => showDiff(local)
+					});
+			}
+			for (const [tab, source] of sources)
+				if (source.tree === tree)
+					add({ group: 'Windows', id: tab, label: source.path, run: () => selectTab(tab) });
+			result.push(...scopedCommands(list, tree, detail, words, current === tree));
+		}
+		if (choose) return result;
+		const conversations: Command[] = [
+			{
+				group: 'Conversations',
+				id: 'chat',
+				label: 'Team Chat',
+				icon: 'icon-[lucide--messages-square]',
+				run: () => {
+					selectTab('chat');
+					focusComposer();
+				}
+			}
+		];
+		const copy = palette && (inspected ? overlayCopy : chatCopy).command();
+		if (copy && !copy.disabled)
+			conversations.push({
+				group: 'Conversations',
+				id: 'copy-conversation',
+				label: copy.label,
+				detail: inspected?.name ?? 'Team Chat',
+				icon: 'icon-[lucide--copy]',
+				run: copy.onselect
+			});
+		for (const [tab, snapshot] of snapshots)
+			result.push({
+				group: 'Windows',
+				id: tab,
+				label: snapshot.title,
+				detail: snapshot.count,
+				run: () => selectTab(tab)
+			});
+		for (const [key, m] of [...sessions].sort(
+			([, a], [, b]) => Number(b.worktreeId === current) - Number(a.worktreeId === current)
+		)) {
+			const detail = roster.sessionLabel({
+				...m,
+				branch: runs[m.worktreeId]?.live.current?.branch ?? m.branch
+			});
+			const location = branchFor(m.worktreeId).title;
+			const keywords = [
+				m.title,
+				location,
+				m.agent,
+				m.description,
+				roster.sessionLabel(m),
+				repoNames.get(m.repoId ?? repoId) ?? repoName
+			].join(' ');
+			if (agentPane)
+				conversations.push({
+					group: 'Conversations',
+					id: 'agent:' + key,
+					label: m.name,
+					detail: m.repoId ? location : detail,
+					icon: 'icon-[lucide--message-square]',
+					keywords,
+					run: () => openAgent(key)
+				});
+			if (
+				retrySession &&
+				!m.archived &&
+				m.status === 'idle' &&
+				m.lastTurn === 'failed' &&
+				!retrying.has(key)
+			)
+				result.push({
+					group: 'Next steps',
+					id: 'retry:' + key,
+					label: RETRY.label,
+					icon: RETRY.icon,
+					detail: m.name + ' · ' + detail,
+					run: () => retry(key)
+				});
+			const owner = m.worktreeId === id ? workspace : runs[m.worktreeId]?.conversations?.current;
+			const history =
+				owner?.id === key ? owner.transcript : owner?.aides.find((a) => a.id === key)?.transcript;
+			if (agentPane && history)
+				for (const { child } of subagents(history))
+					conversations.push({
+						group: 'Conversations',
+						id: JSON.stringify([key, child.id]),
+						label: child.title || 'Subagent',
+						detail: m.name + ' · ' + detail,
+						keywords,
+						run: () => openAgent(key, { child: child.id })
+					});
+		}
+		if (harnesses?.length && !draft.data.invite && !pending)
+			conversations.push({
+				group: 'Conversations',
+				id: 'invite',
+				label: 'Add agent…',
+				keywords: 'New conversation',
+				icon: 'icon-[lucide--user-plus]',
+				run: () => {
+					selectTab('chat');
+					void tick().then(() => composer?.ping(INVITEE));
+				}
+			});
+		result.push(sideCommand, {
+			group: 'Windows',
+			id: 'work',
+			label: 'Work',
+			run: () => selectTab('work')
+		});
+		if (scratchpad)
+			result.push({ group: 'Windows', id: 'scratchpad', label: 'Scratchpad', run: showScratchpad });
+		if (turn)
+			result.push({
+				group: 'Windows',
+				id: 'turn',
+				label: turn.label,
+				run: () => selectTab('turn')
+			});
+		for (const entry of work.cards.toSorted(
+			(a, b) =>
+				Number('worktreeIds' in b && !!current && b.worktreeIds.includes(current)) -
+				Number('worktreeIds' in a && !!current && a.worktreeIds.includes(current))
+		)) {
+			if (!('item' in entry)) continue;
+			const { item: target, card } = entry;
+			const pull = 'number' in target ? target : undefined;
+			const tree = entry.worktreeIds.length === 1 ? entry.worktreeIds[0] : undefined;
+			const detail = [
+				pull && '#' + pull.number,
+				tree ? checkoutLabel(tree) : (repoNames.get(target.repoId ?? repoId) ?? repoName)
+			]
+				.filter(Boolean)
+				.join(' · ');
+			const keywords = target.title + ' ' + (repoNames.get(target.repoId ?? repoId) ?? repoName);
+			const add = (command: Command) =>
+				result.push({
+					...command,
+					id: JSON.stringify(['card', card, command.id]),
+					detail,
+					keywords
+				});
+			if (pull) {
+				add({
+					group: 'Windows',
+					id: 'pr',
+					label: 'Pull request #' + pull.number,
+					run: () => {
+						showPull(pull);
+						focusedTree = tree;
+					}
+				});
+				if (pull.stats?.files !== 0)
+					add({ group: 'Windows', id: 'diff', label: 'Combined diff', run: () => showDiff(pull) });
+			}
+			if ('id' in target ? target.files : target.stats?.files !== 0)
+				add({
+					group: 'Windows',
+					id: 'changes',
+					label: 'Changes',
+					run: () => {
+						selectTab('work');
+						focusedTree = tree;
+						comparisons.preferences(() => card).changes.current = true;
+						workPane?.revealCard(card);
+					}
+				});
+			for (const action of workPane?.steps(card) ?? [])
+				add({
+					group: 'Next steps',
+					id: action.id,
+					label: action.label,
+					icon: action.icon,
+					run: () => {
+						selectTab('work');
+						focusedTree = tree;
+						workPane?.revealCard(card);
+						void action.run();
+					}
+				});
+		}
+		return [...conversations, ...result, ...management].sort((a, b) =>
+			a.group === b.group ? 0 : groups.indexOf(a.group) - groups.indexOf(b.group)
+		);
+	});
+	const groups = [
+		'Conversations',
+		'Terminals',
+		'Tasks',
+		'Windows',
+		'Changed files',
+		'Next steps',
+		'Workspace'
+	];
 </script>
 
 {#snippet repositoryLink(pull: Pull)}
@@ -579,7 +1047,27 @@
 
 {#snippet paneTab(key: string)}
 	{@const at = terminalOf(key)}
-	{#if at}
+	{@const source = sources.get(key)}
+	{@const snapshot = snapshots.get(key)}
+	{#if snapshot}<span class="icon-[lucide--messages-square] size-4 shrink-0"></span><span
+			class="truncate"
+			title={snapshot.title}
+		>
+			{snapshot.title}
+		</span>
+	{:else if source}
+		<span class="icon-[lucide--file-text] size-4 shrink-0"></span><span
+			class="truncate"
+			title={source.path}
+		>
+			{source.path.split('/').at(-1)}
+		</span>
+		{#if owners.length > 1}<span class="truncate code-dense text-muted">
+				{branchFor(source.tree).label}
+			</span>{/if}
+	{:else if key === 'turn'}<span class="icon-[lucide--file-diff] size-4 shrink-0"></span>Turn
+		changes
+	{:else if at}
 		{@const job = jobOf(at.terminal)}
 		{@const checkout = runs[at.workspaceId]}
 		{@const branch = branchFor(at.workspaceId)}
@@ -608,7 +1096,9 @@
 		{#if key === 'scratchpad'}<span class="icon-[lucide--notebook-pen] size-4 shrink-0"></span>{/if}
 		{SIDE_LABELS[key as keyof typeof SIDE_LABELS]}
 	{:else if key === 'chat'}
-		<span class="icon-[lucide--messages-square] size-4 shrink-0"></span>Team Chat
+		<span class="icon-[lucide--messages-square] size-4 shrink-0" {@attach chatCopy.menu}></span>Team
+		Chat
+		{#if chatCopy.feedback}<span role="status" class="text-xs">{chatCopy.feedback}</span>{/if}
 	{:else}
 		<span class="icon-[lucide--file-diff] size-4 shrink-0"></span>
 		<span class="truncate" title={diff?.path}>
@@ -625,7 +1115,13 @@
 
 {#snippet paneTools(group: Group)}
 	{@const at = terminalOf(group.active ?? '')}
-	{#if at && runs[at.workspaceId]?.live.current?.available}
+	{@const snapshot = snapshots.get(group.active ?? '')}
+	{#if snapshot}<MessageCopy text={snapshot.text} label="Copy conversation" />{/if}
+	{#if snapshot || group.active === 'turn' || sources.has(group.active ?? '')}<WindowTools
+			tools={windowTools.get(group.active ?? '') ?? []}
+			wrap={wrapLines}
+		/>
+	{:else if at && runs[at.workspaceId]?.live.current?.available}
 		<Button
 			size="sm"
 			variant="ghost"
@@ -646,7 +1142,29 @@
 
 {#snippet paneWindow(key: string)}
 	{@const at = terminalOf(key)}
-	{#if at && terminalNames(at.workspaceId)}
+	{@const source = sources.get(key)}
+	{@const snapshot = snapshots.get(key)}
+	{#if snapshot}<SnapshotWindow {snapshot} ontools={toolsIn(key)} />
+	{:else if source && navigation}
+		{@const live = runs[source.tree]?.live.current}
+		{#if live?.available}
+			<SourceWindow
+				getSource={navigation.getSource}
+				workspaceId={source.tree}
+				path={source.path}
+				citation={source}
+				version={live.version ?? 0}
+				ontools={toolsIn(key)}
+			/>
+		{:else}<Notice>Checkout unavailable</Notice>{/if}
+	{:else if key === 'turn' && turn}<TurnWindow
+			{turn}
+			label={turn.label}
+			wrap={wrapLines.current}
+			getTurnFile={navigation?.getTurnFile}
+			ontools={toolsIn(key)}
+		/>
+	{:else if at && terminalNames(at.workspaceId)}
 		<Terminal
 			workspaceId={at.workspaceId}
 			terminal={at.terminal}
@@ -670,6 +1188,14 @@
 		<div class="flex min-h-0 flex-1 flex-col px-2 pb-2">
 			<TeamWork
 				leadId={id}
+				removeMember={removeMember
+					? (member) => {
+							report(null);
+							void removeMember?.(member).catch((error) =>
+								report(problemOf(error, 'Could not remove this agent.'))
+							);
+						}
+					: undefined}
 				bind:this={workPane}
 				{runs}
 				{openShell}
@@ -682,9 +1208,10 @@
 				{repositoryLink}
 				activePath={diffVisible ? diff?.path : undefined}
 				{watchPullActions}
+				{continuePull}
 				{archivePull}
 				{archiveTree}
-				visible={workVisible && (wide.current || showWork)}
+				visible={palette || (workVisible && (wide.current ? !collapsed : showWork))}
 				{work}
 				selected={diffVisible ? item : undefined}
 				{scope}
@@ -738,6 +1265,7 @@
 {#if execution}
 	{#each owners as owner (owner.worktreeId)}
 		<TeamRun
+			searching={palette && owner.worktreeId !== id}
 			bind:this={runs[owner.worktreeId]}
 			tasks={taskSection(owner.worktreeId)}
 			id={owner.worktreeId}
@@ -748,7 +1276,13 @@
 	{/each}
 {/if}
 <svelte:head><title>{title} · Geordi</title></svelte:head>
-<main class="flex h-below-bar min-w-0 flex-col overflow-hidden md:h-dvh">
+<svelte:window onkeydowncapture={keyboard} />
+<main
+	{@attach previewConversations(showSnapshot)}
+	onpointerdowncapture={trackFocus}
+	onfocusincapture={trackFocus}
+	class="flex h-below-bar min-w-0 flex-col overflow-hidden md:h-dvh"
+>
 	<TitleBar>
 		<div class="min-w-0 flex-1">
 			<WorkspaceHeading {title} {prompt} />
@@ -801,22 +1335,41 @@
 					>
 						{#snippet footer(group)}
 							{#if group.id === chatPane.id && !terminalOf(group.active ?? '')}
-								<div class="mx-auto w-full max-w-5xl px-5 pb-5">
+								<div data-pane="chat" class="mx-auto w-full max-w-5xl px-5 pb-5">
 									{#if !chatVisible && waiting}
 										<QuestionLink worded workspaceHref={resolve('/workspaces/[id]', { id })} />
 									{/if}
 									{#each sessions as [key, m] (key)}
-										{#if !m.archived && key !== id && m.lastTurn === 'failed' && m.status === 'idle'}
-											<a
-												class="item flex items-center gap-2 p-2 text-sm"
-												onclick={(event) => inspect(event, key)}
-												href={resolve(`/workspaces/[id]${activityQuery(m)}`, { id: m.worktreeId })}
-											>
-												{m.name}{#if members.get(m.id)?.sessions}
-													({roster.sessionLabel(m)}){/if}
-												could not finish
-												<span class="text-muted">View activity →</span>
-											</a>
+										{#if !m.archived && m.lastTurn === 'failed' && m.status === 'idle'}
+											<div class="flex items-center gap-2 p-2 text-sm">
+												<span class="icon-[lucide--triangle-alert] size-4 shrink-0 text-danger"
+												></span>
+												<span class="min-w-0 flex-1">
+													{m.name}{#if members.get(m.id)?.sessions}
+														({roster.sessionLabel(m)}){/if} could not finish
+												</span>
+												{#if key !== id}
+													<a
+														class="quiet-action"
+														onclick={(event) => inspect(event, key)}
+														href={resolve(`/workspaces/[id]${activityQuery(m)}`, {
+															id: m.worktreeId
+														})}
+													>
+														View activity →
+													</a>
+												{/if}
+												{#if retrySession}
+													<Button
+														size="sm"
+														icon={RETRY.icon}
+														busy={retrying.has(key)}
+														onclick={() => retry(key)}
+													>
+														{RETRY.label}
+													</Button>
+												{/if}
+											</div>
 										{/if}
 									{/each}
 									<TeamComposer
@@ -824,6 +1377,9 @@
 										{id}
 										{draft}
 										{roster}
+										{controls}
+										{harnesses}
+										{presets}
 										{leadSuggestion}
 										stop={threadActions?.stop}
 										{files}
@@ -842,6 +1398,7 @@
 					{@const thread = assignment}
 					{#key thread?.input ?? sessionId(session)}
 						<TeamOverlay
+							copy={overlayCopy}
 							{links}
 							{roster}
 							{session}
@@ -851,6 +1408,8 @@
 						>
 							{#if thread}
 								<TeamThread
+									bind:this={threadPane}
+									positions={threadPositions}
 									onrun={shellFor(session)}
 									{roster}
 									{thread}
@@ -881,6 +1440,7 @@
 			a={mainPane}
 			min={wide.current ? [320, 260] : [0, 0]}
 			minRatio={0.5}
+			collapsed={wide.current && collapsed}
 			only={wide.current ? null : showWork ? 'b' : 'a'}
 			bind:ratio={() => share, (team) => (splits.current = { ...splits.current, team })}
 		>
@@ -922,3 +1482,9 @@
 		</Split>
 	</div>
 </main>
+<CommandPalette
+	bind:open={palette}
+	label="Go to or do in this workspace"
+	placeholder={choose ? 'Choose a checkout…' : 'Conversations, terminals, tasks, files…'}
+	items={palette ? commands : []}
+/>

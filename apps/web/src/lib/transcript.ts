@@ -167,8 +167,10 @@ export function toBlocks(
  * Other assignments, direct tab messages and background turns stay out. */
 export function threadExchanges(transcript: TranscriptItem[], input: number, reply?: string) {
 	const exchanges = [];
+	let number = 0;
 	for (let i = 0; i < transcript.length; i++) {
 		const request = transcript[i];
+		if (request.kind === 'turn') number++;
 		if (request.kind !== 'user') continue;
 		const root = request.teamInput === input;
 		if (!root && request.threadInput !== input) continue;
@@ -182,9 +184,19 @@ export function threadExchanges(transcript: TranscriptItem[], input: number, rep
 		const items = transcript.slice(i + 1, end);
 		// Some agents repeat the exact handoff in their closing message.
 		const last = items.at(-1);
-		if (root && reply && last?.kind === 'text' && last.text.trim() === reply.trim()) items.pop();
+		const echoed = root && reply && last?.kind === 'text' && last.text.trim() === reply.trim();
+		if (echoed) items.pop();
 		const parts = toBlocks(items).flatMap((block) => (block.kind === 'agent' ? block.parts : []));
-		exchanges.push({ request, root, parts });
+		const turn = transcript[end];
+		const changes =
+			turn?.kind === 'turn' && turn.diff ? { number: number + 1, diff: turn.diff } : undefined;
+		exchanges.push({
+			request,
+			root,
+			parts,
+			hasFinalReply: turn?.kind === 'turn' && !echoed,
+			...(changes && { changes })
+		});
 		i = end - 1;
 	}
 	return exchanges;

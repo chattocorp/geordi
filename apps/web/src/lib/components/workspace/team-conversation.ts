@@ -1,3 +1,6 @@
+import { copyText, conversationWriter } from '#lib/copy-conversation.ts';
+import { handoffPreview, type TeamRoster } from './team-work.ts';
+import type { threadExchanges } from '#lib/transcript.ts';
 import { toBlocks, type Insertion } from '#lib/transcript.ts';
 import type { TranscriptItem } from '#lib/server/workspaces.ts';
 import type { Chat } from './team-work.ts';
@@ -9,7 +12,7 @@ const normalize = (text: string) => text.trim().replaceAll('\r\n', '\n');
 
 /** Start with the normal conversation. Interleave team events by log sequence,
  * including messages between two other agents that never reach the lead. */
-export function teamConversation(id: string, transcript: TranscriptItem[], chat: Chat) {
+function teamTimeline(id: string, transcript: TranscriptItem[], chat: Chat) {
 	const entries = new Map<number, Entry>();
 	const reports = new Set<number>();
 	const assignments = Map.groupBy(
@@ -53,14 +56,24 @@ export function teamConversation(id: string, transcript: TranscriptItem[], chat:
 		published.length = 0;
 		spoken.clear();
 	}
-	const iterator = entries.values();
+	const timeline = chat.continuations?.length
+		? [...entries.values(), ...chat.continuations].sort((a, b) => a.seq - b.seq)
+		: entries;
+	const iterator = timeline.values();
 	let next = iterator.next();
 	function through(seq: number) {
 		while (!next.done && next.value.seq <= seq) {
-			const post = next.value;
-			if ('mentions' in post && (post.senderSession ?? post.author) === id && !post.mentions.length)
-				published.push(post);
-			ordered.push({ kind: 'insert', seq: post.seq });
+			const item = next.value;
+			const post = entries.get(item.seq);
+			if (post) {
+				if (
+					'mentions' in post &&
+					(post.senderSession ?? post.author) === id &&
+					!post.mentions.length
+				)
+					published.push(post);
+				ordered.push({ kind: 'insert', seq: post.seq });
+			} else if (!('author' in item)) ordered.push({ kind: 'note', text: item.text, at: item.at });
 			next = iterator.next();
 		}
 	}
@@ -78,8 +91,69 @@ export function teamConversation(id: string, transcript: TranscriptItem[], chat:
 	}
 	through(Infinity);
 	finish();
-	const blocks = toBlocks(
-		ordered.filter((item) => item.kind !== 'insert' || !echoes.has(item.seq))
-	);
-	return { blocks, entries, assignments };
+	const timelineItems = ordered.filter((item) => item.kind !== 'insert' || !echoes.has(item.seq));
+	return { timelineItems, entries, assignments };
+}
+export function teamConversation(id: string, transcript: TranscriptItem[], chat: Chat) {
+	const { timelineItems, entries, assignments } = teamTimeline(id, transcript, chat);
+	return { blocks: toBlocks(timelineItems), entries, assignments };
+}
+
+export function copyTeam(
+	title: string,
+	id: string,
+	transcript: TranscriptItem[],
+	chat: Chat,
+	roster: TeamRoster
+) {
+	const { timelineItems, entries } = teamTimeline(id, transcript, chat);
+	return copyText({
+		title,
+		speaker: roster.nameOf(id),
+		teamMember: true,
+		transcript: timelineItems,
+		running: roster.sessions.get(id)?.status === 'running',
+		insert(seq, writer) {
+			const post = entries.get(seq);
+			if (!post) return;
+			const who = post.author ? roster.nameOf(post.author) : 'You';
+			if ('request' in post) return writer.question(who, post.request);
+			if (post.author && post.mentions.length) {
+				writer.add(who + ' → ' + post.mentions.map(roster.nameOf).join(', '), handoffPreview(post));
+			} else writer.message(who, post.text, post.images?.length);
+		}
+	});
+}
+
+export function copyThread(
+	speaker: string,
+	roster: TeamRoster,
+	request: Post | undefined,
+	exchanges: ReturnType<typeof threadExchanges>,
+	replies: Post[]
+) {
+	const writer = conversationWriter('Thread · ' + speaker);
+	if (request)
+		writer.message(
+			request.author ? roster.nameOf(request.author) : 'You',
+			request.text,
+			request.images?.length
+		);
+	for (const exchange of exchanges) {
+		if (!exchange.root)
+			writer.message('You', exchange.request.text, exchange.request.images?.length);
+		let reply = '';
+		for (const part of exchange.parts) {
+			if (part.kind === 'question') {
+				writer.question(speaker, part);
+				reply = '';
+			}
+			if (part.kind === 'text') reply = part.text;
+			if (part.kind === 'error') reply = '';
+		}
+		if (exchange.hasFinalReply) writer.add(speaker, reply);
+		if (exchange.root)
+			for (const post of replies) writer.message(speaker, post.text, post.images?.length);
+	}
+	return writer.finish();
 }

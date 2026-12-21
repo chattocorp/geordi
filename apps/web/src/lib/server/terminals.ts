@@ -14,6 +14,7 @@ type Terminal = {
 	 * goes on running until someone closes it: its output is there to be read.
 	 */
 	ended?: number;
+	skippedSetup?: boolean;
 	size: TerminalSize;
 	viewers: Set<Viewer>;
 	/** For a job's terminal: the job, and its command as the person who started it saw it. */
@@ -88,6 +89,7 @@ export function createTerminals(
 		// one whose command has ended is started again: the daemon puts a new one in its place
 		if (terminal.running && terminal.ended === undefined) return;
 		delete terminal.ended;
+		delete terminal.skippedSetup;
 		terminal.running = dispatch({
 			type: 'terminal.open',
 			terminalId,
@@ -264,10 +266,18 @@ export function createTerminals(
 			if (terminal) emit(terminal, data, offset);
 		},
 
+		/** A setup notice stays in the terminal until the script is run manually. */
+		skippedSetup(workspaceId: string) {
+			const terminal = terminals.get(
+				terminalIdOf({ workspaceId, terminal: JOB_TERMINAL + 'setup' })
+			);
+			return !!(terminal?.running && terminal.skippedSetup);
+		},
 		/** A daemon started a terminal of its own accord: a new worktree's setup script. */
-		opened(terminalId: string, run?: Terminal['run']) {
+		opened(terminalId: string, run?: Terminal['run'], skippedSetup = false) {
 			const terminal = get(terminalId);
 			if (run) terminal.run = run;
+			terminal.skippedSetup = skippedSetup;
 			delete terminal.ended;
 			if (terminal.running) return;
 			terminal.running = true;
@@ -283,13 +293,14 @@ export function createTerminals(
 		 * A daemon (re)connected and says which terminals it is running. Others have ended
 		 * while we weren't connected; ones we don't know are from before we restarted.
 		 */
-		reconcile(running: string[], ended: Record<string, number> = {}) {
+		reconcile(running: string[], ended: Record<string, number> = {}, skippedSetups: string[] = []) {
 			for (const [id, terminal] of terminals) if (!running.includes(id)) exit(terminal);
 			for (const id of running) {
 				// An older daemon can still have terminals from the removed workflow feature.
 				if (/:run-workflow\.\d+\.\d+$/.test(id)) continue;
 				const terminal = get(id);
 				terminal.running = true;
+				terminal.skippedSetup = skippedSetups.includes(id);
 				if (id in ended) terminal.ended = ended[id];
 				else delete terminal.ended;
 			}

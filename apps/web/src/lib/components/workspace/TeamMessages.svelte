@@ -26,10 +26,13 @@
 		type Chat,
 		type TeamItem
 	} from './team-work.ts';
+	import { teamFiles, hasTeamFiles } from './file-links.svelte.ts';
+
 	import Markdown from '../Markdown.svelte';
 	import MessageImages from '../MessageImages.svelte';
 	import QuestionCard from '../QuestionCard.svelte';
 
+	const navigation = hasTeamFiles() ? teamFiles() : undefined;
 	let {
 		links,
 		chat,
@@ -172,6 +175,7 @@
 {/snippet}
 <div role="log" class="@container relative flex min-h-0 flex-1 flex-col">
 	<MessageView
+		onopenturn={navigation ? (changes) => navigation.turn(id, changes) : undefined}
 		bind:this={messages}
 		blocks={conversation.blocks}
 		openInsert={openPost}
@@ -217,6 +221,11 @@
 						: person && !person.sessions
 							? person
 							: undefined}
+				{@const postFiles = senderSession
+					? navigation?.links(senderSession.worktreeId)
+					: post.author
+						? null
+						: undefined}
 				{@const runPost = shellFor?.(senderSession)}
 				{#snippet footer(inline: ReadonlySet<string>)}
 					{#if 'mentions' in post}
@@ -269,6 +278,7 @@
 							{#if expanded.has(post.seq)}
 								<div class="pt-1 pr-1 pb-3">
 									<Markdown
+										fileLinks={postFiles}
 										onrun={runPost}
 										text={post.text}
 										mentions={recipients}
@@ -338,6 +348,7 @@
 								/>
 							{:else}
 								<Markdown
+									fileLinks={postFiles}
 									text={post.text}
 									onrun={runPost}
 									pictures={post.author

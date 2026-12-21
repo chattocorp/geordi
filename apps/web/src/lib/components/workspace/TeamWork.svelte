@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
 	import Button from '@geordi/ui/Button.svelte';
+	import Spinner from '@geordi/ui/Spinner.svelte';
 	import RunTools from '@geordi/ui/RunTools.svelte';
+	import BranchPicker from './BranchPicker.svelte';
 	import TaskList from './TaskList.svelte';
 	import type TeamRun from './TeamRun.svelte';
 	import WorkSection from './WorkSection.svelte';
@@ -34,6 +36,7 @@
 
 	let {
 		leadId,
+		removeMember,
 		runs,
 		openShell,
 		current,
@@ -45,6 +48,7 @@
 		repositoryLink,
 		activePath,
 		watchPullActions,
+		continuePull,
 		archivePull,
 		archiveTree,
 		visible,
@@ -53,6 +57,7 @@
 		work
 	}: {
 		leadId: string;
+		removeMember?: (member: string) => void;
 		runs: Record<string, TeamRun | undefined>;
 		openShell: (id: string) => void;
 		current?: string;
@@ -64,6 +69,12 @@
 		repositoryLink: Snippet<[Pull]>;
 		activePath?: string;
 		watchPullActions?: typeof watchActions;
+		continuePull?: (args: {
+			worktreeId: string;
+			branch: string;
+			pullNumber: string;
+			repoId?: string;
+		}) => Promise<unknown>;
 		/** Puts a finished pull request's card away; after a merge, with a worktree of its own. */
 		archivePull?: (pull: Pull) => Promise<unknown>;
 		/** Archives a teammate's worktree with its sessions, if nothing is lost by it. */
@@ -73,6 +84,14 @@
 		scope?: DiffScope;
 		work: Work;
 	} = $props();
+	let ribbons = $state<Record<string, TeamPullRibbon | TeamArchiveRibbon | undefined>>({});
+	let nodes = $state<Record<string, HTMLElement | undefined>>({});
+	export function steps(card: string) {
+		return ribbons[card]?.steps() ?? [];
+	}
+	export function revealCard(card: string) {
+		void tick().then(() => nodes[card]?.scrollIntoView({ block: 'nearest' }));
+	}
 	const cards = $derived(work.cards);
 	const order = $derived(JSON.stringify(cards.map((card) => card.card)));
 
@@ -162,6 +181,31 @@
 	{@const checkout = runs[id]}
 	{#if checkout?.live.current?.available}
 		{@const runner = checkout.runner}
+		{@const setup = runner.setupState}
+		{#if setup}
+			<div class="flex flex-wrap items-center gap-1 px-2 py-1 text-xs text-muted">
+				{#if setup === 'running'}<Spinner label="Running" />Setting up
+				{:else if setup === 'failed'}<StatusIcon tone="danger" label="Failed">
+						<span class="icon-[lucide--circle-alert] size-4"></span>
+					</StatusIcon>Setup failed
+				{:else}<span class="icon-[lucide--package-check] size-4"></span>Setup not run{/if}
+				{#if multiple}<span class="min-w-0 truncate code-dense">
+						{checkout.live.current.branch ?? id.slice(0, 8)}
+					</span>{/if}
+				<span class="ml-auto tools">
+					{#if setup === 'running' || setup === 'failed'}<Button
+							size="sm"
+							variant="ghost"
+							onclick={() => runner.show('setup')}
+						>
+							Output
+						</Button>{/if}
+					{#if setup !== 'running'}<Button size="sm" onclick={runner.setUp}>
+							{setup === 'review' ? 'Review' : setup === 'failed' ? 'Retry' : 'Set up'}
+						</Button>{/if}
+				</span>
+			</div>
+		{/if}
 		{#if runner.tasks.length || runner.config?.problem}
 			<WorkSection
 				title="Tasks"
@@ -245,6 +289,8 @@
 	<div
 		role="group"
 		aria-label={item.title}
+		bind:this={nodes[entry.card]}
+		data-checkout={entry.worktreeIds.length === 1 ? entry.worktreeIds[0] : ''}
 		aria-current={chosen(item) || undefined}
 		data-live={active.length > 0 || undefined}
 		class="edge-live scroll-my-2 rounded-card bg-bg p-1"
@@ -267,6 +313,7 @@
 			{#each entry.worktreeIds as id (id)}
 				{@const tree = trees.find((t) => t.id === id)}
 				{@const local = runs[id]?.live.current}
+				{@const run = runs[id]}
 				{@const branch =
 					tree?.branch ||
 					('id' in item ? item.branch : agents.find((a) => a.worktreeId === id)?.branch) ||
@@ -277,8 +324,36 @@
 						class="flex min-w-0 items-center gap-2 py-1 pr-1 pl-1 text-xs text-muted"
 						{@attach tree?.pull && chosen(tree) ? reveal : undefined}
 						onpointerenter={revealDetails}
+						data-checkout={id}
 					>
 						{@render branchName(branch || 'Detached HEAD')}
+						{#if run && local?.available && (local.pullTarget || local.target)}
+							{@const target = local.pullTarget || local.target}
+							<span class="icon-[lucide--arrow-left] size-3.5 shrink-0" aria-hidden="true"></span>
+							{#if local.pullTarget || tree?.pull}
+								<span
+									class="min-w-0 truncate code-dense"
+									title={'Compared with ' + target + ' · Set by the pull request'}
+								>
+									{target}
+								</span>
+							{:else}
+								<BranchPicker
+									listBranches={run.listBranches}
+									repoId={local.repoId}
+									{target}
+									main={local.base === target ? undefined : target}
+									without={local.branch ?? undefined}
+									label="Compared with"
+									icon=""
+									title={'Compared with ' + target}
+									bind:value={
+										() => (local.base === target ? local.base : ''),
+										(value) => void run.changeBase(value)
+									}
+								/>
+							{/if}
+						{/if}
 						{#if tree?.pull && !repeatsTotals(tree, stats)}
 							{@render counts(tree.files, tree.added, tree.removed)}
 						{/if}
@@ -316,12 +391,15 @@
 			</TeamWorkChanges>
 		{/if}
 		{#each entry.worktreeIds as id (id)}
-			{@const release = runs[id]?.live.current?.release}
-			{#if release}
+			{@const run = runs[id]}
+			{@const release = run?.live.current?.release}
+			{#if release && run}
 				{@const open = prefs.release(id)}
 				{@const height = prefs.releaseHeight(id)}
 				<TeamReleaseNotes
 					plan={release}
+					editor={run.releaseEditor}
+					onsave={run.live.current?.available ? run.saveNote : undefined}
 					bind:open={open.current}
 					bind:height={height.current}
 					onopen={(path) => openDiff(item, path)}
@@ -333,7 +411,7 @@
 			{@render tasks(id, entry.worktreeIds.length > 1, prefs.taskHeight(id))}
 		{/each}
 		{#if agents.length}
-			<WorkAgents {current} {inspect} {agents} {active} />
+			<WorkAgents {leadId} {removeMember} {current} {inspect} {agents} {active} />
 		{/if}
 		{#if ribbon}
 			<div class="p-1">{@render ribbon()}</div>
@@ -349,23 +427,42 @@
 				<div class="rounded-card bg-bg p-1">{@render checkout(entry.checkout)}</div>
 			{:else if archivePull && 'number' in entry.item && entry.item.state !== 'open'}
 				{@const pull = entry.item}
+				{@const tree = pull.worktreeId}
+				{@const local = tree ? runs[tree]?.live.current : undefined}
+				{@const branch = local?.available ? local.branch : undefined}
 				{#snippet ribbon()}
 					<TeamArchiveRibbon
+						bind:this={ribbons[entry.card]}
+						continuation={continuePull && tree && branch
+							? {
+									...work.continuation(tree),
+									run: () =>
+										continuePull({
+											worktreeId: tree,
+											branch,
+											pullNumber: pull.number,
+											repoId: pull.repoId
+										})
+								}
+							: undefined}
 						standing={pull.state === 'merged' ? MERGED : CLOSED}
 						archive={() => archivePull(pull)}
 					/>
 				{/snippet}
 				{@render card(entry, ribbon)}
-			{:else if archiveTree && idle(entry)}
-				{@const tree = entry.item.id}
-				{#snippet ribbon()}<TeamArchiveRibbon archive={() => archiveTree(tree)} />{/snippet}
-				{@render card(entry, ribbon)}
-			{:else if watchPullActions}
+			{:else if watchPullActions || (archiveTree && idle(entry))}
 				{@const { item, trees } = entry}
 				{@const pull = 'number' in item ? item : undefined}
+				{@const idleTree = idle(entry) ? entry.item.id : undefined}
 				<TeamPullRibbon
+					bind:this={ribbons[entry.card]}
 					{pull}
-					tree={(!pull || pull.state === 'open') && trees.length === 1 ? trees[0] : undefined}
+					archive={archiveTree && idleTree ? () => archiveTree(idleTree) : undefined}
+					tree={'id' in item
+						? item
+						: item.state === 'open' && trees.length === 1
+							? trees[0]
+							: undefined}
 					watch={watchPullActions}
 					visible={visible || !!chosen(item)}
 				>

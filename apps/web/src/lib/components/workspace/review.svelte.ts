@@ -42,8 +42,7 @@ export function watchPullActions(key: () => string | undefined) {
 				problem: reviewProblems[view.id]
 			};
 		},
-		run(id: string, action: WorkspaceAction) {
-			const view = live.current;
+		run(id: string, action: WorkspaceAction, view = live.current) {
 			if (!view || view.id !== id) return;
 			const { number, branch, revision } = view;
 			return runPullAction(id, action, { number, branch, revision });

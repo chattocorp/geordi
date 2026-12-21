@@ -1,3 +1,5 @@
+import { INVITEE, type Invitation } from '#lib/team-invite.ts';
+import { problemOf } from '#lib/problem.ts';
 import { untrack } from 'svelte';
 import { offsetPills, type Pill } from '@geordi/ui/pills';
 import { fence } from '#lib/review.ts';
@@ -20,11 +22,18 @@ import {
 export type Send = (
 	text: string,
 	mentions: string[],
-	extra?: { images?: string[]; pills?: Pill[]; reference?: TeamReference }
+	extra?: {
+		invite?: Invitation;
+		queue?: boolean;
+		images?: string[];
+		pills?: Pill[];
+		reference?: TeamReference;
+	}
 ) => Promise<unknown>;
 
 type Context = Selection & { recipients?: string[] };
 type Draft = {
+	invite?: Invitation;
 	text: string;
 	images: string[];
 	pills: Pill[];
@@ -91,6 +100,7 @@ export function createTeamDraft(
 	const key = 'geordi:draft:team:' + id;
 	const saved = untrack(() => restore(key, chat(), id));
 	const data = $state({
+		invite: saved.invite,
 		text: saved.text,
 		images: saved.images,
 		pills: saved.pills,
@@ -200,7 +210,7 @@ export function createTeamDraft(
 		}
 	});
 
-	async function submit(send: Send, posted: () => void) {
+	async function submit(send: Send, posted: () => void, queue = false) {
 		if (empty || pending) return;
 		pending = true;
 		problem = '';
@@ -225,14 +235,31 @@ export function createTeamDraft(
 				problem = 'Choose an active agent for each comment.';
 				return;
 			}
-			if (targets.some((target) => !people.some((p) => p.recipientId === target))) {
+			const invite = mentions.includes(INVITEE) ? data.invite : undefined;
+			if (invite && !hasMessage) {
+				problem = 'Write a first assignment for the new agent.';
+				return;
+			}
+			if (
+				targets.some(
+					(target) =>
+						!(invite && target === INVITEE) && !people.some((p) => p.recipientId === target)
+				)
+			) {
 				problem = 'Choose an active agent for your message.';
 				return;
 			}
 			for (const post of posts) {
 				const { text: message, mentions, reference, withDraft } = post;
-				if (reference || (withDraft && (pills.length || images.length))) {
+				if (
+					(invite && withDraft) ||
+					queue ||
+					reference ||
+					(withDraft && (pills.length || images.length))
+				) {
 					await send(message, mentions, {
+						...(invite && withDraft && { invite }),
+						...(queue && { queue }),
 						...(reference && { reference }),
 						...(withDraft && images.length && { images }),
 						...(withDraft &&
@@ -250,8 +277,8 @@ export function createTeamDraft(
 				}
 				posted();
 			}
-		} catch {
-			problem = 'Could not send. Check the recipients and try again.';
+		} catch (error) {
+			problem = 'Could not send. ' + problemOf(error, 'Check the recipients and try again.');
 		} finally {
 			pending = false;
 		}

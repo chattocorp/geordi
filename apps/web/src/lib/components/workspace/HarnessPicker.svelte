@@ -1,4 +1,5 @@
 <script lang="ts" module>
+	import { availablePresets } from '#lib/available-presets.ts';
 	import {
 		MODEL_SETTING,
 		defaultPermissionMode,
@@ -176,9 +177,7 @@
 	const SEPARATOR = '/';
 	/** What marks a repository's agent among the options: no agent's name has it. */
 	const PRESET = '@';
-	const offeredPresets = $derived(
-		presets.filter((one) => harnesses.some((harness) => harness.agent === one.agent))
-	);
+	const offeredPresets = $derived(availablePresets(presets, harnesses));
 	const presetOptions = $derived(
 		offeredPresets.map((one): SelectOption => ({
 			value: PRESET + one.name,

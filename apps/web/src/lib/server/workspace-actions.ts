@@ -1,5 +1,11 @@
 import { error } from '@sveltejs/kit';
-import { archiveWorkspace, standings, tryUpdateWorkspace, workspaces } from './app.ts';
+import {
+	continueWorkspace,
+	archiveWorkspace,
+	standings,
+	tryUpdateWorkspace,
+	workspaces
+} from './app.ts';
 import { teamWork } from './team-work.ts';
 import { views, type PullActions } from './views.ts';
 import type { ActionId } from './workspace-projection.ts';
@@ -18,8 +24,25 @@ export async function requestWorkspaceAction(
 		if (action === 'merge-upstream' && (await tryUpdateWorkspace(id))) return;
 		return domain.send(id, prompt, null, [], action);
 	}
-	const { worktreeId: tree, team } = domain.summary(id);
+	const session = domain.summary(id);
+	const { worktreeId: tree, team } = session;
 	const member = team?.memberId ?? id;
+
+	// A failed session can predate the first Git report or share a checkout
+	// with another failed session. Never resolve a Retry via the PR author.
+	if (action === 'retry') {
+		if (
+			session.archivedAt ||
+			session.status !== 'idle' ||
+			session.lastTurn !== 'failed' ||
+			session.queuedActions?.includes(action)
+		)
+			error(409, 'This turn is no longer waiting for a retry.');
+		if (!expected) {
+			domain.postToTeam(root, prompt, [member], { worktree: tree, action });
+			return;
+		}
+	}
 
 	const target = () => {
 		const ribbon = views.pullActions(tree).read();
@@ -38,6 +61,8 @@ export async function requestWorkspaceAction(
 					: 'The branch changed. Try again from its card.'
 			);
 		if (ribbon?.pending.includes(action)) return;
+		if (expected && action === 'merge-upstream' && !ribbon?.actions.some((a) => a.id === action))
+			error(409, 'Sync is no longer available for this checkout.');
 		if (!ribbon?.number) {
 			const branch = standings().state(tree)?.changes?.branch;
 			return { recipient: member, reference: branch ? { worktree: tree, branch } : undefined };
@@ -73,6 +98,39 @@ export async function requestWorkspaceAction(
 		reference: destination.reference,
 		action
 	});
+}
+
+// A previous PR can still name its author after the checkout has moved on.
+// Only a unique, current checkout may follow the card onto a new branch.
+export async function continueTeamWork({
+	workspaceId,
+	worktreeId,
+	branch,
+	pullNumber,
+	repoId
+}: {
+	workspaceId: string;
+	worktreeId: string;
+	branch: string;
+	pullNumber: string;
+	repoId?: string;
+}) {
+	const domain = workspaces();
+	const chat = domain.teamChat(workspaceId);
+	if (!chat || domain.summary(workspaceId).archivedAt) error(409, 'No active team chat');
+	const pull = teamWork(chat, (key) => standings().get(key)).pulls.find(
+		(p) => p.number === pullNumber && p.repoId === repoId
+	);
+	if (!pull || pull.archived || pull.state === 'open' || pull.worktreeId !== worktreeId)
+		error(409, 'This pull request no longer has a unique, finished checkout.');
+	const state = standings().state(worktreeId);
+	if (
+		state?.missing ||
+		state?.changes?.branch !== branch ||
+		domain.summary(worktreeId).worktree?.branch !== branch
+	)
+		error(409, 'The checkout changed. Try again from Work.');
+	await continueWorkspace(worktreeId, null, { branch, pullNumber });
 }
 
 /**

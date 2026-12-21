@@ -7,6 +7,10 @@
 		type Preset
 	} from '@geordi/protocol';
 	import { expect, userEvent, within } from 'storybook/test';
+	import WorkspaceTeam from './workspace/WorkspaceTeam.svelte';
+	import { availablePresets } from '#lib/available-presets.ts';
+	import Composer from '@geordi/ui/Composer.svelte';
+	import ComposerButton from '@geordi/ui/ComposerButton.svelte';
 	import Providers from './Providers.svelte';
 	import AgentAvatar from '@geordi/ui/AgentAvatar.svelte';
 	import HarnessPicker, { type HarnessChoice } from './workspace/HarnessPicker.svelte';
@@ -246,4 +250,65 @@
 		{identifyClaude}
 		onidentify={(on) => (identifyClaude = on)}
 	/>
+</Story>
+
+{#snippet creation(roles: Preset[])}
+	{@const installed = harnesses.slice(0, 2)}
+	{@const available = availablePresets(roles, installed)}
+	<div class="mx-auto max-w-3xl">
+		<Composer
+			rows={5}
+			placeholder="What should we work on?"
+			form={{ onsubmit: (event: SubmitEvent) => event.preventDefault() }}
+		>
+			{#snippet header()}<WorkspaceTeam {roles} {available} />{/snippet}
+			{#snippet footer()}
+				<HarnessPicker
+					harnesses={installed}
+					presets={roles}
+					teamOnly={!!available.length}
+					choice={available.length ? presetChoice : choice}
+					onchange={(next) => {
+						if (available.length) presetChoice = next;
+						else choice = next;
+					}}
+				/>
+				<ComposerButton
+					type="submit"
+					variant="primary"
+					icon="icon-[lucide--arrow-up]"
+					class="ml-auto"
+				>
+					Start workspace
+				</ComposerButton>
+			{/snippet}
+		</Composer>
+	</div>
+{/snippet}
+
+<Story
+	name="Choose a lead"
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		expect(canvas.getByRole('status')).toHaveTextContent('Chores');
+		expect(canvas.getByRole('list', { name: 'Team' })).not.toHaveTextContent('Chores');
+		await userEvent.type(canvas.getByRole('textbox'), 'Review the branch');
+		await userEvent.click(canvas.getByRole('button', { name: 'Team lead: Reviewer' }));
+		await userEvent.click(await canvas.findByRole('option', { name: /Docs writer/ }));
+		expect(canvas.getByRole('button', { name: 'Team lead: Docs writer' })).toBeVisible();
+		expect(canvas.getByRole('textbox')).toHaveTextContent('Review the branch');
+	}}
+>
+	{@render creation(presets)}
+</Story>
+<Story
+	name="No available roles"
+	asChild
+	play={async ({ canvas }) => {
+		expect(canvas.getByRole('status')).toHaveTextContent('Choose a model');
+		expect(canvas.getByRole('button', { name: 'Model: Opus' })).toBeVisible();
+		expect(canvas.queryByRole('list', { name: 'Team' })).toBeNull();
+	}}
+>
+	{@render creation(presets.slice(2))}
 </Story>

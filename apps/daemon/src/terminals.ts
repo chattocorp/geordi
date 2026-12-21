@@ -28,6 +28,7 @@ type Terminal = {
 	end: number;
 	/** The status the command it was opened to run ended with, once it has. */
 	ended?: number;
+	skippedSetup?: boolean;
 };
 
 /**
@@ -60,12 +61,14 @@ export function openTerminal(
 		initialCommand,
 		command,
 		closeOnSuccess = false,
+		skippedSetup,
 		env = {},
 		onEnded
 	}: TerminalSize & {
 		initialCommand?: string;
 		command?: string;
 		closeOnSuccess?: boolean;
+		skippedSetup?: boolean;
 		/** On top of our own environment. */ env?: Record<string, string>;
 		onEnded?: (status: number | null) => void;
 	},
@@ -164,6 +167,7 @@ export function openTerminal(
 	};
 
 	const terminal: Terminal = {
+		skippedSetup,
 		pty,
 		shell: command ? null : basename(shell),
 		scrollback: '',
@@ -207,6 +211,8 @@ export const resizeTerminal = (id: string, { cols, rows }: TerminalSize) =>
 
 export const closeTerminal = (id: string) => terminals.get(id)?.pty.kill();
 
+export const skippedSetups = () =>
+	[...terminals].filter(([, terminal]) => terminal.skippedSetup).map(([id]) => id);
 export const runningTerminals = () => [...terminals.keys()];
 
 /** The running terminals whose command has ended, with the status it ended with. */

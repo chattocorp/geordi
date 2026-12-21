@@ -1,8 +1,9 @@
 <script lang="ts">
 	import type { ReleasePackage, ReleasePlan } from '@geordi/protocol';
-	import { problemOf } from '#lib/problem.ts';
+
 	import { addedNoteCount } from '#lib/release-notes.ts';
-	import Markdown from '#lib/components/Markdown.svelte';
+	import ReleaseNote from './ReleaseNote.svelte';
+	import { ReleaseEditor } from './release-editor.svelte.ts';
 	import Badge from '@geordi/ui/Badge.svelte';
 	import Button from '@geordi/ui/Button.svelte';
 
@@ -17,37 +18,11 @@
 	};
 	let { plan, onopen, onallow, onsave }: Props = $props();
 
-	let editing = $state<{ path: string; pkg: string } | null>(null);
-	let original = $state('');
-	let draft = $state('');
-	let saving = $state(false);
-	let problem = $state('');
-	function edit(pkg: string, path: string, body: string) {
-		editing = { pkg, path };
-		original = draft = body;
-		problem = '';
-	}
-	async function save(path: string) {
-		saving = true;
-		problem = '';
-		try {
-			await onsave(path, original, draft);
-			editing = null;
-		} catch (error) {
-			problem = problemOf(error, 'Could not save the note.');
-		} finally {
-			saving = false;
-		}
-	}
-
+	const editor = new ReleaseEditor();
 	const mine = (pkg: ReleasePackage) => pkg.notes.filter((note) => note.added);
 	// only what this workspace changes about the next releases: that is what it is about
 	const touched = $derived(plan.packages.filter((pkg) => mine(pkg).length > 0));
-	const editorVisible = $derived(
-		touched.some(
-			(pkg) => pkg.path === editing?.pkg && mine(pkg).some((note) => note.path === editing?.path)
-		)
-	);
+	const editorVisible = $derived(editor.visibleIn(touched));
 	const added = $derived(addedNoteCount(touched));
 	const troubled = $derived(plan.packages.filter((pkg) => pkg.problems.length > 0));
 	// nothing to show but what will be: said once, in the middle of the pane
@@ -83,70 +58,7 @@
 		<ul class="space-y-2">
 			{#each mine(pkg) as note (note.path)}
 				<li class="rounded-card bg-sunken px-4 pt-2.5 pb-3.5">
-					<!-- its kind, and the file it is: which opens as a diff -->
-					<div class="flex items-center gap-1 pb-2">
-						<button
-							type="button"
-							onclick={() => onopen(note.path)}
-							title="Open {note.path}"
-							class="group flex min-w-0 flex-1 items-center gap-2 text-left text-xs"
-						>
-							<span class={['dot', note.breaking ? 'bg-danger' : 'bg-accent']}></span>
-							<span
-								class={[
-									'font-medium first-letter:uppercase',
-									note.breaking ? 'text-danger' : 'text-ink'
-								]}
-							>
-								{note.type}{#if note.breaking && note.type !== 'breaking'}, breaking{/if}
-							</span>
-							<span
-								class="min-w-0 flex-1 truncate text-right code-dense text-muted group-hover:text-ink"
-							>
-								{note.path.split('/').at(-1)}
-							</span>
-							<span
-								class="icon-[lucide--chevron-right] size-3 shrink-0 text-muted group-hover:text-ink"
-							></span>
-						</button>
-						{#if !editorVisible}
-							<Button
-								label="Edit {note.path.split('/').at(-1)}"
-								size="sm"
-								variant="ghost"
-								icon="icon-[lucide--pencil]"
-								onclick={() => edit(pkg.path, note.path, note.body)}
-							/>
-						{/if}
-					</div>
-					{#if editing?.pkg === pkg.path && editing.path === note.path}
-						<textarea
-							class="w-full input"
-							aria-label="Change note text"
-							rows="5"
-							bind:value={draft}
-							disabled={saving}
-							{@attach (element) => {
-								element.focus();
-							}}></textarea>
-						{#if problem}<p role="alert" class="text-xs text-danger">{problem}</p>{/if}
-						<div class="mt-2 flex justify-end gap-2">
-							<Button size="sm" variant="ghost" disabled={saving} onclick={() => (editing = null)}>
-								Cancel
-							</Button>
-							<Button
-								size="sm"
-								variant="primary"
-								busy={saving}
-								disabled={!draft.trim() || draft === original}
-								onclick={() => save(note.path)}
-							>
-								Save
-							</Button>
-						</div>
-					{:else}
-						<Markdown text={note.body} />
-					{/if}
+					<ReleaseNote {note} pkg={pkg.path} {editor} {editorVisible} {onopen} {onsave} />
 				</li>
 			{/each}
 		</ul>

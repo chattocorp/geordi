@@ -1,3 +1,4 @@
+import { SvelteMap } from 'svelte/reactivity';
 import { getContext, setContext } from 'svelte';
 import { persisted } from '@geordi/ui/persisted';
 
@@ -29,3 +30,18 @@ export const initWrapLines = () => setContext(key, persisted('geordi:wrap-lines'
 
 /** Whether long lines wrap; they don't outside a workspace. */
 export const getWrapLines = (): Toggle => getContext<Toggle>(key) ?? { current: false };
+
+export function fileTools() {
+	const wrapLines = initWrapLines();
+	/** The tools of the files each window shows, for its tab bar. */
+	const windowTools = new SvelteMap<string, FileTools[]>();
+	const toolsIn = (tab: string) => (tools: FileTools) => {
+		windowTools.set(tab, [...(windowTools.get(tab) ?? []), tools]);
+		return () => {
+			const left = (windowTools.get(tab) ?? []).filter((other) => other !== tools);
+			if (left.length) windowTools.set(tab, left);
+			else windowTools.delete(tab);
+		};
+	};
+	return { wrapLines, windowTools, toolsIn };
+}

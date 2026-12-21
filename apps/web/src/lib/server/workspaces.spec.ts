@@ -1660,7 +1660,6 @@ describe('archiving', () => {
 
 	it('puts a merged pull request away from Work, once, and remembers it', () => {
 		const { store, repos, workspaces, createTeam, dispatch } = setup();
-		workspaces.preferences.set({ teamChat: true });
 		const [root, peer] = createTeam();
 		expect(() => workspaces.archiveWork(peer, '7')).toThrow();
 		workspaces.archiveWork(root, '7');
@@ -2466,7 +2465,6 @@ describe('messages with images', () => {
 	);
 	it('validates attachments before publishing and replays team messages with their comparison', () => {
 		const { store, repos, workspaces: w, createTeam, sent, dispatch } = setup();
-		w.preferences.set({ teamChat: true });
 		const [root, peer] = createTeam();
 		const reference = {
 			worktree: root,
@@ -2673,7 +2671,6 @@ describe('purging archived workspaces', () => {
 
 	it('keeps a team post’s image until the chat itself is purged', () => {
 		const { store, repos, createTeam, workspaces, dispatch } = setup();
-		workspaces.preferences.set({ teamChat: true });
 		const [root, peer] = createTeam();
 		const images = createImages(store);
 		const image = images.add(png);
@@ -2854,7 +2851,6 @@ describe('team chat', () => {
 
 	it('shows the lead’s closing answer once to the person and keeps the thread across a restart', () => {
 		const { workspaces: w, createTeam, sent, store, repos, dispatch } = setup();
-		w.preferences.set({ teamChat: true });
 		const [lead, dev] = createTeam('Check invitations');
 		w.record(lead, { kind: 'text', text: 'Reading the policy' });
 		w.record(lead, { kind: 'tool', id: 'tool', name: 'Read', input: 'private input' });
@@ -2890,9 +2886,48 @@ describe('team chat', () => {
 		expect(sent).toHaveLength(previous);
 	});
 
+	it('shares a comparison base only within the selected checkout and records who changed it', () => {
+		const { workspaces: w, createTeam, legacyMember, store, repos, dispatch } = setup();
+		const [lead, dev] = createTeam();
+		const other = legacyMember(lead, 'Reviewer');
+		w.setBase(dev, 'release', dev);
+		w.setBase(other, 'feature');
+		for (const current of [w, createWorkspaces(store, repos, dispatch)]) {
+			expect(current.get(lead).base).toBe('release');
+			expect(current.get(dev).base).toBe('release');
+			expect(current.get(other).base).toBe('feature');
+			expect(current.get(lead).transcript.at(-1)).toMatchObject({
+				kind: 'note',
+				text: 'Linus changed the comparison base to release'
+			});
+			expect(current.get(other).transcript.at(-1)).toMatchObject({
+				kind: 'note',
+				text: 'You changed the comparison base to feature'
+			});
+		}
+	});
+	it('keeps queued lead replies retractable and publishes each once at delivery', () => {
+		const { workspaces: w, createTeam, store, repos, dispatch } = setup();
+		const [lead, dev] = createTeam('First');
+		expect(() => w.postToTeam(lead, 'Wrong session', [dev], { queue: true })).toThrow();
+		w.postToTeam(lead, 'Cancel', [], { queue: true });
+		w.postToTeam(lead, 'Next', [], { queue: true });
+		w.postToTeam(lead, 'Private', [lead], { queue: true });
+		expect(w.get(lead).queue).toEqual(['Cancel', 'Next', 'Private']);
+		w.dequeue(lead, 0, 'Cancel');
+		const replay = createWorkspaces(store, repos, dispatch);
+		expect(replay.agents.readChat(dev).messages.map((p) => p.text)).toEqual(['First']);
+		replay.record(lead, { kind: 'turn.completed' });
+		expect(replay.get(lead).queue).toEqual(['Private']);
+		replay.record(lead, { kind: 'turn.completed' });
+		for (const current of [replay, createWorkspaces(store, repos, dispatch)]) {
+			expect(current.agents.readChat(dev).messages.map((p) => p.text)).toEqual(['First', 'Next']);
+			expect(conversation(current, lead)).toEqual(['First', 'Next', 'Private']);
+		}
+	});
+
 	it('shows all lead turns in order without publishing them or repeating team posts', () => {
 		const { workspaces: w, createTeam, store, repos, dispatch } = setup();
-		w.preferences.set({ teamChat: true });
 		const [lead, dev] = createTeam('First');
 		w.agents.postMessage(lead, ' Posted answer ', []);
 		w.agents.postMessage(lead, 'Another update', []);
@@ -2943,7 +2978,6 @@ describe('team chat', () => {
 
 	it('threads reports by delivery and session, even on parallel branches and direct handoffs', () => {
 		const { workspaces: w, createTeam, store, repos, dispatch } = setup();
-		w.preferences.set({ teamChat: true });
 		const [lead, dev] = createTeam('Plan');
 		w.agents.postMessage(lead, 'Build', [dev]);
 		const other = w.agents.postMessage(lead, 'Build', [dev], { worktree: 'own' }).worktreeId!;
@@ -2968,7 +3002,6 @@ describe('team chat', () => {
 
 	it('keeps the composer available when the lead finishes with only a closing answer', () => {
 		const { workspaces: w, createTeam } = setup();
-		w.preferences.set({ teamChat: true });
 		const [lead] = createTeam('Plan');
 		const { input } = w.teamChat(lead)!.threads![0];
 		w.record(lead, { kind: 'text', text: 'Start with the model.' });
@@ -2979,7 +3012,6 @@ describe('team chat', () => {
 
 	it('keeps follow-ups in the selected session and out of the team feed across replay', () => {
 		const { workspaces: w, createTeam, sent, store, repos, dispatch } = setup();
-		w.preferences.set({ teamChat: true });
 		const [lead, dev] = createTeam('Plan');
 		w.agents.postMessage(lead, 'Build on the shared branch', [dev]);
 		const other = w.agents.postMessage(lead, 'Review permissions', [dev], {
@@ -3020,7 +3052,6 @@ describe('team chat', () => {
 
 	it('keeps direct and queued replies in the lead conversation without publishing them', () => {
 		const { workspaces: w, createTeam, sent, store, repos, dispatch } = setup();
-		w.preferences.set({ teamChat: true });
 		const [lead] = createTeam('Plan');
 		const { input } = w.teamChat(lead)!.threads![0];
 		w.replyInThread(lead, input, 'Please check first');
@@ -3051,7 +3082,6 @@ describe('team chat', () => {
 
 	it('attaches a queued action to the right post only when it is delivered', () => {
 		const { workspaces: w, createTeam, store, repos, dispatch } = setup();
-		w.preferences.set({ teamChat: true });
 		const [lead] = createTeam('Inspect the CI logs');
 		w.postToTeam(lead, 'Skip', [], { action: 'fix-checks' });
 		w.postToTeam(lead, 'Repair', [], { action: 'fix-checks' });
@@ -3069,7 +3099,6 @@ describe('team chat', () => {
 
 	it('replays earlier chats including turns with legacy visibility flags', () => {
 		const { workspaces: w, createTeam, store, repos, dispatch } = setup();
-		w.preferences.set({ teamChat: true });
 		const [id] = createTeam('First');
 		const stream = `workspace:${id}` as const;
 		const [post] = store.append({
@@ -3117,7 +3146,6 @@ describe('team chat', () => {
 
 	it('treats a teammate’s answer in a thread as a reply without publishing a chat message', () => {
 		const { workspaces: w, createTeam } = setup();
-		w.preferences.set({ teamChat: true });
 		const [lead, dev] = createTeam('Start');
 		w.postToTeam(lead, 'Review the picker', [dev]);
 		w.record(dev, { kind: 'text', text: 'Read the report in this thread.' });
@@ -3132,7 +3160,6 @@ describe('team chat', () => {
 
 	it('keeps progress in the conversation and shows the lead’s answer after steering across reconnects', () => {
 		const { workspaces: w, createTeam, sent, store, repos, dispatch } = setup();
-		w.preferences.set({ teamChat: true });
 		const [lead, dev] = createTeam('Build the menu');
 		acknowledgePrompt(w, sent.at(-1));
 		w.postToTeam(lead, 'Status?', []);
@@ -3157,7 +3184,6 @@ describe('team chat', () => {
 
 	it('keeps all reports from a directly addressed session on its own assignment', () => {
 		const { workspaces: w, createTeam, store, repos, dispatch } = setup();
-		w.preferences.set({ teamChat: true });
 		const [lead, dev] = createTeam('Rooms');
 		w.agents.postMessage(lead, 'Build here', [dev]);
 		const peer = w.agents.postMessage(lead, 'Build there', [dev], { worktree: 'own' }).worktreeId!;
@@ -3187,7 +3213,6 @@ describe('team chat', () => {
 
 	it('shows direct assignments and follow-ups around the public update without publishing or resending them', () => {
 		const { workspaces: w, createTeam, legacyMember, sent, store, repos, dispatch } = setup();
-		w.preferences.set({ teamChat: true });
 		const [lead, reviewer] = createTeam('Rooms');
 		const dev = legacyMember(lead, 'developer');
 		w.agents.send(lead, dev, 'Split the list');
@@ -3212,8 +3237,7 @@ describe('team chat', () => {
 	});
 
 	it('recognizes old deliveries without duplicating pings or showing automatic question notices', () => {
-		const { workspaces: w, createTeam, store, repos, dispatch } = setup();
-		w.preferences.set({ teamChat: true });
+		const { createTeam, store, repos, dispatch } = setup();
 		const [lead, dev] = createTeam();
 		for (const text of [
 			'Split the list',
@@ -3236,7 +3260,6 @@ describe('team chat', () => {
 
 	it('shows a queued handoff once on delivery and uses the member’s identity across sessions', () => {
 		const { workspaces: w, createTeam, store, repos, dispatch } = setup();
-		w.preferences.set({ teamChat: true });
 		const [lead, dev] = createTeam();
 		const session = w.agents.postMessage(lead, 'Build', [dev], { worktree: 'own' }).worktreeId!;
 		w.agents.send(lead, session, 'Skip', false);
@@ -3255,7 +3278,6 @@ describe('team chat', () => {
 
 	it('shows the lead’s questions in order and answers only the asking session across replay', () => {
 		const { workspaces: w, createTeam, sent, store, repos, dispatch } = setup();
-		w.preferences.set({ teamChat: true });
 		const [lead, dev] = createTeam('Rooms');
 		const questions = [
 			{ question: 'Which name?', multiSelect: false, options: [{ label: 'API' }] }
@@ -3305,7 +3327,6 @@ describe('team chat', () => {
 
 	it('shows nonblocking questions without marking the team as waiting, and removes expired ones', () => {
 		const { workspaces: w, createTeam } = setup();
-		w.preferences.set({ teamChat: true });
 		const [lead] = createTeam('Rooms');
 		w.record(lead, {
 			kind: 'question',
@@ -3319,24 +3340,31 @@ describe('team chat', () => {
 		expect(w.teamChat(lead)?.questions).toBeUndefined();
 	});
 
-	it('gates only creation and preserves existing teams after disabling and restarting', () => {
-		const { workspaces: w, createTeam, store, repos, dispatch, create } = setup();
-		const start = () => createTeam('Start');
-		expect(() => start()).toThrow(refusal(/Team Chat is disabled/));
-		w.preferences.set({ teamChat: true });
-		expect(w.teamChat(create('Ordinary'))).toBeNull();
-		const [id, member] = start();
-		w.preferences.set({ teamChat: false });
-		expect(() => start()).toThrow(refusal(/Team Chat is disabled/));
-		const replay = createWorkspaces(store, repos, dispatch);
-		expect(replay.preferences.get().teamChat).toBe(false);
-		replay.postToTeam(id, 'Still here', [member]);
-		expect(replay.teamChat(id)?.posts.at(-1)?.text).toBe('Still here');
-	});
+	it.each([true, false])(
+		'ignores the old Team Chat flag (%s) and keeps existing sessions interactive',
+		(teamChat) => {
+			const { createTeam, store, repos, dispatch, create, repo } = setup();
+			const classic = create('Ordinary');
+			const [id, member] = createTeam('Start');
+			store.append({
+				type: 'preferences.changed',
+				stream: 'preferences',
+				data: { teamChat, identifyClaude: true }
+			});
+			const replay = createWorkspaces(store, repos, dispatch);
+			expect(replay.preferences.get()).toEqual({ identifyClaude: true });
+			expect(replay.teamChat(classic)).toBeNull();
+			replay.postToTeam(id, 'Still here', [member]);
+			expect(replay.teamChat(id)?.posts.at(-1)?.text).toBe('Still here');
+			const solo = replay.create({ repoId: repo.id, agent: 'claude', teamChat: true, prompt: '' });
+			expect(replay.teamChat(solo)?.members).toHaveLength(1);
+			expect(replay.teamChat(solo)?.posts).toEqual([]);
+			expect(replay.get(solo).transcript).toEqual([]);
+		}
+	);
 
 	it('continues one member on a new branch without moving the team or its earlier review', () => {
 		const { workspaces: w, createTeam, store, repos, dispatch } = setup();
-		w.preferences.set({ teamChat: true });
 		const [root, dev] = createTeam();
 		const peer = w.agents.postMessage(root, 'Build picker', [dev], { worktree: 'own' }).worktreeId!;
 		w.agents.name(root, 'Rooms');
@@ -3348,6 +3376,13 @@ describe('team chat', () => {
 
 		const replay = createWorkspaces(store, repos, dispatch);
 		replay.agents.name(peer, 'Validation');
+		for (const current of [w, replay]) {
+			const chat = teamWork(current.teamChat(root)!, () => null);
+			const { blocks } = teamConversation(root, current.get(root).transcript, chat);
+			expect(blocks.filter((b) => b.kind === 'note')).toEqual([
+				{ kind: 'note', text: 'Linus continued on a new branch, validation' }
+			]);
+		}
 		expect(() => replay.agents.name(root, 'Another title')).toThrow(refusal(/already has a name/));
 		expect(replay.teamChat(root)).toMatchObject({
 			members: [
@@ -3363,7 +3398,6 @@ describe('team chat', () => {
 
 	it('shares the lead checkout, keeps sessions distinct and can add a reviewer to another branch', () => {
 		const { workspaces: w, createTeam, sent, store, repos, dispatch } = setup();
-		w.preferences.set({ teamChat: true });
 		const [root, dev, reviewer] = createTeam('Rooms', ['Lead', 'Developer', 'Reviewer']);
 		w.record(root, { kind: 'worktree', path: '/wt/rooms', branch: 'rooms' });
 		w.agents.postMessage(root, 'Implement the new roles', [dev]);
@@ -3405,7 +3439,6 @@ describe('team chat', () => {
 
 	it('keeps successful worktree commands as PR hints for the shared checkout across replay', () => {
 		const { workspaces: w, createTeam, store, repos, dispatch, create } = setup();
-		w.preferences.set({ teamChat: true });
 		const [lead, dev] = createTeam('Rooms');
 		w.agents.postMessage(lead, 'Implement', [dev]);
 		const other = create('Other');
@@ -3442,7 +3475,6 @@ describe('team chat', () => {
 
 	it('runs one developer and reviewer on two branches and resumes each conversation separately', () => {
 		const { workspaces: w, createTeam, sent, store, repos, dispatch } = setup();
-		w.preferences.set({ teamChat: true });
 		const [lead, dev, review] = createTeam('Rooms', ['Lead', 'Developer', 'Reviewer']);
 		w.record(lead, { kind: 'worktree', path: '/wt/main', branch: 'rooms' });
 		w.agents.postMessage(lead, 'Build the UI', [dev]);
@@ -3534,7 +3566,6 @@ describe('team chat', () => {
 
 	it('routes reviews of two PRs to the same reviewer in separate sessions and rejects stale drafts', () => {
 		const { workspaces: w, createTeam, sent } = setup();
-		w.preferences.set({ teamChat: true });
 		const [lead, dev, reviewer] = createTeam('', ['Lead', 'Developer', 'Reviewer']);
 		const api = w.agents.postMessage(lead, 'Build the API', [dev], { worktree: 'own' }).worktreeId!;
 		w.record(api, { kind: 'worktree', path: '/wt/api', branch: 'api' });
@@ -3596,7 +3627,6 @@ describe('team chat', () => {
 
 	it('refuses invalid targets before creating sessions', () => {
 		const { workspaces: w, createTeam, create, sent } = setup();
-		w.preferences.set({ teamChat: true });
 		const [lead, dev, reviewer] = createTeam('', ['Lead', 'Developer', 'Reviewer']);
 		const other = create('unrelated');
 		const send = (worktree: string, recipients = [reviewer]) =>
@@ -3623,7 +3653,6 @@ describe('team chat', () => {
 
 	it('keeps handoffs in the chat but only sends their full text to the recipients', () => {
 		const { workspaces: w, createTeam, sent, store, repos, dispatch } = setup();
-		w.preferences.set({ teamChat: true });
 		const [root, dev, reviewer] = createTeam('Rooms', ['Lead', 'Developer', 'Reviewer']);
 		const text = 'Check all the changes in the room picker.';
 		const summary = 'Review the picker';
@@ -3643,7 +3672,6 @@ describe('team chat', () => {
 
 	it('shares 100 deliveries across the team and its worktrees, counting each recipient once', () => {
 		const { workspaces: w, createTeam, store, repos, dispatch, sent } = setup();
-		w.preferences.set({ teamChat: true });
 		const [lead, dev, reviewer] = createTeam('', ['Lead', 'Developer', 'Reviewer']);
 		const [other, peer] = createTeam();
 		const tree = w.agents.postMessage(lead, 'Build', [dev], { worktree: 'own' }).worktreeId!;
@@ -3671,7 +3699,6 @@ describe('team chat', () => {
 
 	it('counts direct handoffs and resets on human thread replies only when submitted', () => {
 		const { workspaces: w, createTeam, store, repos, dispatch } = setup();
-		w.preferences.set({ teamChat: true });
 		const [lead, dev] = createTeam();
 		w.agents.postMessage(lead, 'Build', [dev]);
 		const { input } = w.teamChat(lead)!.threads![0];
@@ -3694,7 +3721,6 @@ describe('team chat', () => {
 
 	it('resets the team budget on a person’s answer, including after replay', () => {
 		const { workspaces: w, createTeam, store, repos, dispatch } = setup();
-		w.preferences.set({ teamChat: true });
 		const [lead, dev] = createTeam('Check usernames');
 		const request = {
 			kind: 'question' as const,
@@ -3718,7 +3744,6 @@ describe('team chat', () => {
 
 	it('archives the team together and keeps its public posts on replay', async () => {
 		const { workspaces: w, createTeam, store, repos, dispatch } = setup();
-		w.preferences.set({ teamChat: true });
 		const [root, peer] = createTeam();
 		w.agents.postMessage(peer, 'Published', []);
 		await createArchiver({
@@ -3734,7 +3759,6 @@ describe('team chat', () => {
 	});
 	it('keeps reviews together for the person and separate for agents, including after replay', () => {
 		const { workspaces: w, sent, createTeam, store, repos, dispatch } = setup();
-		w.preferences.set({ teamChat: true });
 		const [root, linus, grace] = createTeam('', ['Ada', 'Linus', 'Grace']);
 		const start = sent.length;
 		expect(() =>
@@ -3768,7 +3792,6 @@ describe('team chat', () => {
 	});
 	it('publishes separately from private turns and only wakes explicit recipients', () => {
 		const { workspaces: w, createTeam, sent, create } = setup();
-		w.preferences.set({ teamChat: true });
 		const [root, child, sibling] = createTeam('Plan', ['Ada', 'Linus', 'Grace']);
 		const other = create('Separate');
 		w.agents.send(root, child, 'Private task');
@@ -3799,7 +3822,6 @@ describe('team chat', () => {
 
 it('attaches local changes to the open pull only while its branch matches', () => {
 	const { workspaces: w, repo } = setup();
-	w.preferences.set({ teamChat: true });
 	const root = w.create({ repoId: repo.id, teamChat: true, agent: 'claude', prompt: 'Start' });
 	const team = w.teamChat(root)!;
 	const changes = {
@@ -3909,7 +3931,6 @@ it('attaches local changes to the open pull only while its branch matches', () =
 
 it('moves activity off a merged pull as soon as the checkout changes branch', () => {
 	const { workspaces: w, createTeam } = setup();
-	w.preferences.set({ teamChat: true });
 	const [root] = createTeam('Start', ['Ada']);
 	w.record(root, { kind: 'worktree', path: '/wt/rooms', branch: 'local-rooms' });
 	const pull = {
@@ -3972,7 +3993,6 @@ it('moves activity off a merged pull as soon as the checkout changes branch', ()
 
 it('keeps a delegated checkout, its PR and its owner in the originating team across replay', () => {
 	const { workspaces: w, store, repos, createTeam, dispatch, sent } = setup();
-	w.preferences.set({ teamChat: true });
 	const [lead] = createTeam('Build');
 	const path = mkdtempSync(join(tmpdir(), 'geordi-repo-'));
 	execFileSync('git', ['init', '-q', path]);
@@ -4046,7 +4066,6 @@ it('keeps a delegated checkout, its PR and its owner in the originating team acr
 
 it('keeps linked pull requests from other checkouts alongside live team work', () => {
 	const { workspaces: w, createTeam } = setup();
-	w.preferences.set({ teamChat: true });
 	const [root, reviewer] = createTeam('Start');
 	const tree = w.agents.postMessage(root, 'Review', [reviewer], { worktree: 'own' }).worktreeId!;
 	w.agents.postMessage(
@@ -4105,7 +4124,6 @@ it('keeps linked pull requests from other checkouts alongside live team work', (
 
 it('keeps earlier PRs while the forge is asked about a new branch, and makes no card from a report alone', () => {
 	const { workspaces: w, createTeam } = setup();
-	w.preferences.set({ teamChat: true });
 	const [root, reviewer] = createTeam('Start');
 	const tree = w.agents.postMessage(root, 'Review', [reviewer], { worktree: 'own' }).worktreeId!;
 	const url = 'https://github.com/acme/demo';
@@ -4153,7 +4171,6 @@ it('keeps earlier PRs while the forge is asked about a new branch, and makes no 
 
 it('routes PR discussions by current and earlier branches without agent posts', () => {
 	const { workspaces: w, createTeam, legacyMember } = setup();
-	w.preferences.set({ teamChat: true });
 	const [root] = createTeam('Start', ['Ada']);
 	const first = legacyMember(root, 'Rooms');
 	const second = legacyMember(root, 'API');
@@ -4219,7 +4236,6 @@ it('routes PR discussions by current and earlier branches without agent posts', 
 
 it('uses creation reports for teammates sharing a branch or when branch ownership is unclear', () => {
 	const { workspaces: w, createTeam, store, repos, dispatch } = setup();
-	w.preferences.set({ teamChat: true });
 	const [root, teammate, author] = createTeam('Start', ['Ada', 'Linus', 'Grace']);
 	const session = w.agents.postMessage(root, 'Other branch', [author], {
 		worktree: 'own'
@@ -4289,7 +4305,6 @@ it('seats repository roles before the first turn and starts only the selected le
 			effort: 'high'
 		}
 	];
-	w.preferences.set({ teamChat: true });
 	const id = w.create({
 		repoId: repo.id,
 		teamChat: true,

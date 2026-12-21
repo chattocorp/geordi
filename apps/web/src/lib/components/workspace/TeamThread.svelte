@@ -19,6 +19,7 @@
 </script>
 
 <script lang="ts">
+	import { copyThread } from './team-conversation.ts';
 	import { resolve } from '$app/paths';
 	import { untrack, type ComponentProps } from 'svelte';
 	import Markdown from '../Markdown.svelte';
@@ -33,9 +34,14 @@
 	import type TeamMessages from './TeamMessages.svelte';
 	import TeamThreadComposer, { type ThreadActions } from './TeamThreadComposer.svelte';
 	import AgentPart from './AgentPart.svelte';
+	import TurnButton from './TurnButton.svelte';
 	import TeamAvatar from './TeamAvatar.svelte';
 
+	import { teamFiles } from './file-links.svelte.ts';
+	import { setChangedFiles } from '#lib/changedFiles.ts';
+	const navigation = teamFiles();
 	let {
+		positions,
 		thread,
 		session,
 		chat,
@@ -46,6 +52,7 @@
 		onopensubagent,
 		watch = watchWorkspace
 	}: {
+		positions: Map<number, number>;
 		thread: TeamThread;
 		session: Member;
 		chat: Chat;
@@ -56,15 +63,23 @@
 		onopensubagent?: (child: string) => void;
 		watch?: WatchThread;
 	} = $props();
+	setChangedFiles(navigation.links(untrack(() => session.worktreeId)));
 
 	function post(seq?: number) {
 		if (seq === undefined) return;
 		return chat.posts.find((p) => p.seq === seq) ?? chat.handoffs?.find((p) => p.seq === seq);
 	}
 	const request = $derived(post(thread.post));
+	const requestFiles = $derived.by(() => {
+		if (!request?.author) return;
+		const sender = roster.sessions.get(request.senderSession ?? request.author);
+		return sender && (request.senderSession || !sender.sessions)
+			? navigation.links(sender.worktreeId)
+			: null;
+	});
 	const replies = $derived(thread.replies?.map(post).filter((p) => p !== undefined) ?? []);
 	const working = $derived(thread.took === undefined);
-	const live = untrack(() => watch(() => session.worktreeId));
+	const live = untrack(() => watch(() => (session.archived ? thread.session : session.worktreeId)));
 	const workspace = $derived(live.current);
 	const agent = $derived(
 		workspace?.id === thread.session
@@ -74,6 +89,12 @@
 	const exchanges = $derived(
 		agent && threadExchanges(agent.transcript, thread.input, replies.at(-1)?.text)
 	);
+	export function markdown() {
+		return !live.error && exchanges?.length
+			? copyThread(session.name, roster, request, exchanges, replies)
+			: null;
+	}
+
 	const queued = $derived(
 		agent?.queuedTeam?.flatMap((q, index) =>
 			q.threadInput === thread.input
@@ -108,13 +129,28 @@
 
 	function followActivity(viewport: HTMLElement) {
 		feed = viewport;
+		const input = thread.input;
+		let offset = positions.get(input);
+		if (offset !== undefined) {
+			followReplies = false;
+			previousOffset = offset;
+		}
 		// Activity loads asynchronously, and the composer can resize the viewport.
 		const observer = new ResizeObserver(() => {
 			if (followReplies) toLatest();
+			else if (offset !== undefined && exchanges) {
+				// The first paint can contain only the loading indicator.
+				feed.scrollTop = offset;
+				offset = undefined;
+			}
 		});
 		observer.observe(feed);
 		observer.observe(feed.firstElementChild!, { box: 'border-box' });
-		return () => observer.disconnect();
+		return () => {
+			if (followReplies) positions.delete(input);
+			else positions.set(input, previousOffset);
+			observer.disconnect();
+		};
 	}
 </script>
 
@@ -148,7 +184,13 @@
 						})}
 					</time>
 				</header>
-				<Markdown {text} {pills} {pullRepo} preserveLineBreaks={!name} />
+				<Markdown
+					fileLinks={name ? requestFiles : undefined}
+					{text}
+					{pills}
+					{pullRepo}
+					preserveLineBreaks={!name}
+				/>
 				<MessageImages {images} />
 			</div>
 		</article>
@@ -176,7 +218,7 @@
 				{@const sent = exchange.request}
 				{@render message(null, sent.at, sent.text, sent.images, sent.pills)}
 			{/if}
-			{#if parts.length || (exchange.root && replies.length) || latest}
+			{#if exchange.changes || parts.length || (exchange.root && replies.length) || latest}
 				<article class="flex items-start gap-3">
 					<TeamAvatar name={session.name} compact working={active && !session.asking} />
 					<div class="min-w-0 flex-1 space-y-2">
@@ -231,6 +273,12 @@
 								<MessageImages images={reply.images} />
 							{/each}
 						{/if}
+						{#if exchange.changes}<div class="text-xs">
+								<TurnButton
+									turn={exchange.changes}
+									onopenturn={(changes) => navigation.turn(thread.session, changes)}
+								/>
+							</div>{/if}
 					</div>
 				</article>
 			{/if}

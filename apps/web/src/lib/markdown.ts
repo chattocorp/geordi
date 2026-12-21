@@ -248,15 +248,17 @@ md.core.ruler.after('linkify', 'workspace_links', (state) => {
 				const doc = (state.env as Options).documentPath;
 				const path = citation?.file ?? (doc ? documentLink(href, doc) : root && diffLink(href));
 				if (!path) continue;
+				const line =
+					citation?.line ?? (!doc ? /:(\d+)(?::\d+)?$/.exec(decoded(href))?.[1] : undefined);
 				tag = 'button';
 				const title = token.attrGet('title');
 				token.tag = 'button';
 				token.attrs = [
 					['type', 'button'],
-					[citation || doc ? 'data-source' : 'data-file', path]
+					[citation || doc || line ? 'data-source' : 'data-file', path]
 				];
 				if (title !== null) token.attrSet('title', title);
-				if (citation?.line) token.attrSet('data-line', citation.line);
+				if (line) token.attrSet('data-line', line);
 			} else if (token.type === 'link_close') {
 				if (punctuation) {
 					const suffix = new state.Token('text', '', 0);
@@ -375,6 +377,12 @@ const codeInline = md.renderer.rules.code_inline!;
 md.renderer.rules.code_inline = (tokens, index, options, env, self) => {
 	const code = codeInline(tokens, index, options, env, self);
 	if (tokens[index].meta?.inLink) return code;
+	const citation = worktreePath(tokens[index].content, (env as Options | undefined)?.root);
+	if (citation?.line)
+		return code.replace(
+			'<code',
+			`<code data-path="${escapeHtml(citation.path)}" data-line="${citation.line}"`
+		);
 	const path = (env as Options | undefined)?.file?.(tokens[index].content);
 	if (!path) {
 		// another workspace's branch: to that workspace

@@ -304,6 +304,13 @@ export function groupWork(chat: Chat, selected?: TeamItem) {
 		entries,
 		cards,
 		selected: selection,
+		// Local edits can give the checkout a separate card from its finished PR.
+		continuation(tree: string) {
+			return {
+				busy: byTree.get(tree)?.some(isBusy) ?? false,
+				dirty: !!chat.work.find((t) => t.id === tree)?.uncommitted
+			};
+		},
 		forItem(item: TeamItem) {
 			const key = 'id' in item && item.pull ? pullLabel(item.pull, item.repoId) : keyOf(item);
 			// A saved comment can still refer to a checkout after its last push.

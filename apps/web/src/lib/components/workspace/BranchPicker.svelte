@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import Select from '#lib/ui/Select.svelte';
-	import { listBranches } from '../../../routes/workspaces.remote';
+	import type { DaemonResults } from '@geordi/protocol';
 
 	/**
 	 * The one way to choose a branch of a repository: to start a worktree from, or to compare
@@ -10,6 +10,8 @@
 	 * branches come and go.
 	 */
 	let {
+		listBranches,
+		target,
 		repoId,
 		value = $bindable(''),
 		main,
@@ -19,6 +21,9 @@
 		without,
 		shortcut
 	}: {
+		listBranches: (id: string) => Promise<DaemonResults['branches']>;
+		/** A Work card already knows the effective target. Fetch choices only on opening. */
+		target?: string;
 		repoId: string;
 		/** A branch's name, or `''` for the one work starts from. */
 		value: string;
@@ -51,21 +56,26 @@
 			() => {}
 		);
 	}
-	$effect(load);
+	$effect(() => {
+		if (!target) load();
+	});
 
 	const known = $derived(found?.repoId === repoId ? found : null);
-	const start = $derived(known?.start ?? main);
+	const start = $derived(known ? known.start : main);
+	const selected = $derived(target ?? (value || start));
 	const options = $derived([
-		...(start ? [{ value: '', label: start }] : []),
+		...(start && start !== without ? [{ value: '', label: start }] : []),
 		...(known?.branches ?? [])
 			.filter((branch) => branch !== known?.start && branch !== without)
 			.map((branch) => ({ value: branch, label: branch })),
 		// one chosen before is still what it is, listed or not
-		...(value && !known?.branches.includes(value) ? [{ value, label: value }] : [])
+		...(value && value !== without && value !== start && !known?.branches.includes(value)
+			? [{ value, label: value }]
+			: [])
 	]);
 </script>
 
-{#if options.length > 0}
+{#if options.length > 0 || target}
 	<Select
 		{label}
 		{title}
@@ -81,8 +91,8 @@
 		}
 	>
 		{#snippet trigger()}
-			<span class={[icon, 'size-3.5 shrink-0']}></span>
-			<span class="truncate text-ink">{value || start}</span>
+			{#if icon}<span class={[icon, 'size-3.5 shrink-0']}></span>{/if}
+			<span class={['truncate text-ink', target && 'code-dense']}>{selected}</span>
 		{/snippet}
 	</Select>
 {/if}

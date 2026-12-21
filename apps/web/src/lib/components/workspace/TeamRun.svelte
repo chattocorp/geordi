@@ -1,7 +1,17 @@
 <script module lang="ts">
-	import type { WorktreeRun } from '#lib/server/views.ts';
+	import type { DaemonResults } from '@geordi/protocol';
+	import type { WorkspaceLive, WorktreeRun } from '#lib/server/views.ts';
 	import type { TaskCommands } from './task-runner.svelte.ts';
 	export type TeamExecution = TaskCommands & {
+		editReleaseNote: (args: {
+			workspaceId: string;
+			path: string;
+			original: string;
+			body: string;
+		}) => Promise<unknown>;
+		listBranches: (id: string) => Promise<DaemonResults['branches']>;
+		setBase: (args: { workspaceId: string; base: string | null }) => Promise<unknown>;
+		watchSessions?: (key: () => string | undefined) => { current?: WorkspaceLive };
 		watch: (id: string) => { current?: WorktreeRun; error?: { message: string } | null };
 		startTerminal: (args: {
 			workspaceId: string;
@@ -15,6 +25,7 @@
 </script>
 
 <script lang="ts">
+	import { ReleaseEditor } from './release-editor.svelte.ts';
 	import { untrack } from 'svelte';
 	import { JOB_TERMINAL } from '@geordi/protocol';
 	import { problemOf } from '#lib/problem.ts';
@@ -25,19 +36,41 @@
 	// not lose an approval, a pending launch or a link that is about to open.
 	let {
 		id,
+		searching,
 		tasks,
 		execution,
 		show,
 		report
 	}: {
 		id: string;
+		searching: boolean;
 		tasks: { current: boolean };
 		execution: TeamExecution;
 		show: (id: string, terminal: string) => void;
 		report: (message: string | null) => void;
 	} = $props();
+	export const conversations = untrack(() =>
+		execution.watchSessions?.(() => (searching ? id : undefined))
+	);
 	export const live = untrack(() => execution.watch(id));
+	export const releaseEditor = new ReleaseEditor();
+	export function saveNote(path: string, original: string, body: string) {
+		return execution.editReleaseNote({ workspaceId: id, path, original, body });
+	}
 	export const section = untrack(() => tasks);
+	export function listBranches(repoId: string) {
+		return execution.listBranches(repoId);
+	}
+	export async function changeBase(base: string) {
+		const current = live.current;
+		if (!current?.available || current.pullTarget) return;
+		report(null);
+		try {
+			await execution.setBase({ workspaceId: id, base: base || null });
+		} catch (error) {
+			report(problemOf(error, 'Could not change the comparison branch'));
+		}
+	}
 	/** The person agrees to the repository's release tool being asked (FDR-007). */
 	export function allowRelease(command: string) {
 		execution
