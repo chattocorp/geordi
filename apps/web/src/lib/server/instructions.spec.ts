@@ -100,6 +100,17 @@ describe('instructionsFor', () => {
 		expect(instructionsFor(own)).toContain('The person comes first');
 	});
 
+	it('has pictures from other agents reach the person before a question about them', () => {
+		for (const lead of [own, { ...own, teamName: 'Ada' }]) {
+			const text = instructionsFor(lead);
+			expect(text).toContain('as unseen by the person');
+			expect(text).toContain('A question form shows no pictures');
+			const child = instructionsFor({ ...lead, parent: { title: 'x' } });
+			expect(child).toContain('Markdown image with its absolute path');
+			expect(child).not.toContain('as unseen by the person');
+		}
+	});
+
 	it('says so when the directory is shared, and when there is no delegating', () => {
 		const text = instructionsFor({
 			parent: { title: 'x' },

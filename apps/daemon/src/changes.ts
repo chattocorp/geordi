@@ -634,6 +634,7 @@ async function readStatus(
 
 	return {
 		branch: branchOf(worktree),
+		head: tip,
 		comparisonTarget: name,
 		files,
 		unmerged,

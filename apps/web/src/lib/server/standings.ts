@@ -1,4 +1,5 @@
 import { CI_REFRESH_MS, type Changes, type Upstream } from '@geordi/protocol';
+import { isPauseError } from '@geordi/upstream';
 
 /** What a daemon says of a worktree's files and branch. */
 export type Local = {
@@ -63,6 +64,18 @@ const PULL_BATCH = 20;
 const PULL_URL =
 	/(https?:\/\/[^\s"'<>()]+?)\/(?:pull|pulls|-\/merge_requests|pull-requests)\/(\d+)/g;
 
+/** How long an answer from the forge is good for when archiving. */
+const CHECKED_MS = 30_000;
+/** How long archiving waits for the forge before it says so. */
+const ARCHIVE_WAIT_MS = 5_000;
+
+type Check = {
+	/** The branches and commit it was about. */
+	key: string;
+	done: Promise<Upstream | null>;
+	answer?: { at: number; upstream: Upstream | null };
+};
+
 /** Limit both starts per polling interval and reads still waiting for a provider. */
 function readBudget(limit: number, now: () => number) {
 	let starts: number[] = [];
@@ -92,6 +105,32 @@ const sameUpstream = (a: Upstream | null, b: Upstream | null) =>
 function otherBranches(changes?: Changes | null) {
 	const visited = changes?.branches ?? [];
 	return changes?.extraBranches ? [...new Set([...visited, ...changes.extraBranches])] : visited;
+}
+
+/**
+ * Whether everything the worktree was on is known to be merged, up to the commit it is on.
+ * That is final, so the forge need not be asked again.
+ */
+function allMerged(changes: Changes, upstream: Upstream | null) {
+	const others = upstream?.others ?? [];
+	return (
+		upstream?.pull?.state === 'merged' &&
+		!!changes.head &&
+		upstream.pull.mergedHead === changes.head &&
+		others.every((pull) => pull.state === 'merged') &&
+		otherBranches(changes).every((branch) => others.some((pull) => pull.branch === branch))
+	);
+}
+
+/** Rejects with `message` if `work` takes longer than `ms`. The work itself goes on. */
+async function within<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
+	const late = Promise.withResolvers<never>();
+	const timer = setTimeout(() => late.reject(new Error(message)), ms);
+	try {
+		return await Promise.race([work, late.promise]);
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 /**
@@ -170,6 +209,8 @@ export function createStandings(options: {
 	const waiting = new Set<string>();
 	/** The pull requests an agent's tools named in a worktree without one, each looked for once. */
 	const named = new Map<string, Set<string>>();
+	/** The last check of each worktree before archiving it. */
+	const checks = new Map<string, Check>();
 	let watched = '';
 	const poll = readBudget(PULL_BATCH, now);
 
@@ -254,6 +295,30 @@ export function createStandings(options: {
 			});
 		reading.set(worktreeId, read);
 		return read;
+	}
+
+	/** Asks the forge now, and rejects unless it answered for certain. */
+	async function verifyUpstream(worktreeId: string): Promise<Upstream | null> {
+		const stamp = remotes.get(worktreeId)?.stamp;
+		await lookUpstream(worktreeId, { fresh: true });
+		const remote = remotes.get(worktreeId);
+		const upstream = upstreamOf(worktreeId);
+		// a daemon that is rate limited may answer with what it knew before
+		const old = !remote?.failures && stamp !== undefined && remote?.stamp === stamp;
+		if (old || (remote?.failures && isPauseError(remote.warned ?? '')))
+			throw new Error(
+				'The forge is limiting Geordi’s requests, so open pull requests cannot be checked. Try archiving again in a minute.'
+			);
+		if (
+			!remote?.answered ||
+			remote.failures ||
+			looks.has(worktreeId) ||
+			upstream !== remote.upstream ||
+			upstream?.pull?.state === 'unknown' ||
+			upstream?.others?.some((pull) => pull.state === 'unknown')
+		)
+			throw new Error('Could not verify the team’s pull requests. Try archiving again.');
+		return upstream;
 	}
 
 	/** Looks at a worktree's local Git. A look in flight may have missed what prompted this one: another follows it. */
@@ -381,8 +446,13 @@ export function createStandings(options: {
 			return { changes: local.changes, upstream, ...(!upstream && before && { earlier: before }) };
 		},
 
-		/** Read branch history first so a newly discovered checkout or earlier branch
-		 * is included in the decision, even on the first read after a restart. */
+		/**
+		 * How a worktree stands, sure enough to remove it. Reads local Git first, so that a
+		 * newly discovered checkout or earlier branch is included in the decision, even on
+		 * the first read after a restart. The forge is not asked again about merged work, nor
+		 * within seconds of an answer (the preview's, say). Rejects rather than keep the
+		 * person waiting; a check that takes longer goes on, and trying again picks it up.
+		 */
 		async forTeamArchive(worktreeId: string): Promise<Standing> {
 			const previous = locals.get(worktreeId);
 			await lookLocal(worktreeId);
@@ -392,19 +462,32 @@ export function createStandings(options: {
 			// A failed local read keeps the previous snapshot for display only.
 			if (local === previous)
 				throw new Error('Could not verify the team’s branches. Try archiving again.');
-			await lookUpstream(worktreeId, { fresh: true });
-			const remote = remotes.get(worktreeId);
-			const upstream = upstreamOf(worktreeId);
-			if (
-				!remote?.answered ||
-				remote.failures ||
-				looks.has(worktreeId) ||
-				upstream !== remote.upstream ||
-				upstream?.pull?.state === 'unknown' ||
-				upstream?.others?.some((pull) => pull.state === 'unknown')
-			)
-				throw new Error('Could not verify the team’s pull requests. Try archiving again.');
-			return { changes: local.changes, upstream };
+			const { changes } = local;
+			const known = upstreamOf(worktreeId);
+			if (allMerged(changes, known)) return { changes, upstream: known };
+
+			const key = JSON.stringify([changes.branch, changes.head, otherBranches(changes)]);
+			let check = checks.get(worktreeId);
+			const usable =
+				check?.key === key &&
+				(!check.answer ||
+					(now() - check.answer.at < CHECKED_MS &&
+						remotes.get(worktreeId)?.upstream === check.answer.upstream));
+			if (!check || !usable) {
+				const started: Check = { key, done: verifyUpstream(worktreeId) };
+				check = started;
+				checks.set(worktreeId, started);
+				started.done.then(
+					(upstream) => (started.answer = { at: now(), upstream }),
+					() => checks.get(worktreeId) === started && checks.delete(worktreeId)
+				);
+			}
+			const upstream = await within(
+				check.done,
+				ARCHIVE_WAIT_MS,
+				'The forge is taking long to say whether pull requests are open. Try archiving again in a moment.'
+			);
+			return { changes, upstream };
 		},
 
 		/** The same, with all that someone looking at the worktree is shown. */

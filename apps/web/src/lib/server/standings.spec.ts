@@ -1,5 +1,5 @@
 import type { Changes, Upstream } from '@geordi/protocol';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createStandings, type Local } from './standings.ts';
 
 /** Lets pending loads settle. */
@@ -80,11 +80,91 @@ describe('standings', () => {
 		state.upstream = upstream();
 		await standings.forTeamArchive('a');
 		expect(state.asked).toContain('a upstream! old,linked');
+		state.now += 30_000;
 		state.offline = 'Forge unavailable';
 		await expect(standings.forTeamArchive('a')).rejects.toThrow(/verify/);
 		state.offline = null;
 		state.local = { changes: null, unavailable: 'Daemon offline', missing: false };
 		await expect(standings.forTeamArchive('a')).rejects.toThrow(/branches/);
+	});
+
+	it('reuses a check for some seconds, unless the branch moved', async () => {
+		const { standings, state } = setup(['a']);
+		const asked = () => state.asked.filter((each) => each.startsWith('a upstream!')).length;
+		state.local.changes = changes({ head: 'one' });
+		state.upstream = upstream();
+		await standings.forTeamArchive('a');
+		await standings.forTeamArchive('a');
+		expect(asked()).toBe(1);
+		state.now += 1000;
+		state.local = { ...state.local, changes: changes({ head: 'two' }) };
+		await standings.forTeamArchive('a');
+		expect(asked()).toBe(2);
+		state.now += 30_000;
+		await standings.forTeamArchive('a');
+		expect(asked()).toBe(3);
+	});
+
+	it('does not reuse a check once a later look found something else', async () => {
+		const { standings, state } = setup(['a']);
+		state.upstream = upstream();
+		await standings.forTeamArchive('a');
+		state.now += 1000;
+		const pull = { number: '1', state: 'open' } as Upstream['pull'];
+		state.upstream = upstream({ pull });
+		await standings.look('a', { fresh: true });
+		state.now += 1000;
+		expect((await standings.forTeamArchive('a')).upstream?.pull).toEqual(pull);
+	});
+
+	it('does not ask the forge about merged work, unless there is more than was merged', async () => {
+		const { standings, state } = setup(['a']);
+		const merged = { number: '1', state: 'merged', mergedHead: 'one' } as Upstream['pull'];
+		state.local.changes = changes({ head: 'one' });
+		state.upstream = upstream({ pull: merged });
+		await standings.look('a', { fresh: true });
+		await settled();
+		state.offline = 'Forge unavailable';
+		expect((await standings.forTeamArchive('a')).upstream?.pull).toEqual(merged);
+		state.local = { ...state.local, changes: changes({ head: 'two' }) };
+		await expect(standings.forTeamArchive('a')).rejects.toThrow(/verify/);
+		state.local = { ...state.local, changes: changes({ head: 'one', branches: ['old'] }) };
+		await expect(standings.forTeamArchive('a')).rejects.toThrow(/verify/);
+	});
+
+	it('says when the forge limits requests, also if a daemon answers with what it knew', async () => {
+		const { standings, state } = setup(['a']);
+		state.offline = 'api.github.com is rate limiting us until 2026-12-21T20:11:56.605Z';
+		await expect(standings.forTeamArchive('a')).rejects.toThrow(/limiting/);
+		state.offline = null;
+		state.upstream = upstream({ checkedAt: 7 });
+		await standings.forTeamArchive('a');
+		state.now += 30_000;
+		await expect(standings.forTeamArchive('a')).rejects.toThrow(/limiting/);
+	});
+
+	it('stops waiting for a slow forge, and picks up its answer when tried again', async () => {
+		const { standings, state, release } = setup(['a']);
+		await standings.look('a', { fresh: true });
+		await settled();
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			state.now += 1000;
+			state.upstream = upstream();
+			const first = expect(standings.forTeamArchive('a')).rejects.toThrow(/taking long/);
+			// local Git answers at once, the forge does not
+			state.hold = true;
+			await vi.advanceTimersByTimeAsync(5_000);
+			await first;
+		} finally {
+			vi.useRealTimers();
+		}
+		state.hold = false;
+		const asked = state.asked.filter((each) => each === 'a upstream!').length;
+		const second = standings.forTeamArchive('a');
+		await release();
+		expect((await second).upstream).toMatchObject({ branch: 'geordi/w' });
+		expect(state.asked.filter((each) => each === 'a upstream!')).toHaveLength(asked);
 	});
 
 	it('looks at everything at first: local Git a few at a time, upstream all at once', async () => {

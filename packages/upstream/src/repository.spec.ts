@@ -104,6 +104,7 @@ describe('repositoryOverview', () => {
 		const listed: ThreadQuery[] = [];
 		const searched: string[] = [];
 		const provider = {
+			baseUrl: 'https://api.github.com',
 			authKind: anonymous ? 'anonymous' : 'token',
 			can: () => true,
 			forge: 'github',
@@ -143,6 +144,7 @@ describe('repositoryOverview', () => {
 			}
 		};
 		vi.doMock('./registry.ts', () => ({
+			limits: { read: (_host: string, work: () => unknown) => work() },
 			forges: async () => ({
 				parseUrl: () => ({ provider, repo: { owner: 'acme', name: 'widgets' } })
 			})

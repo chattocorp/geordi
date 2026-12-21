@@ -29,6 +29,13 @@ export function pauseUntil(response: Response, body = '', now = Date.now()): num
 	return undefined;
 }
 
+/** What a read is refused with while its host is paused. */
+const pauseError = (host: string, until: number) =>
+	new Error(`${host} is rate limiting us until ${new Date(until).toISOString()}`);
+
+/** Whether a lookup failed for a rate limit, going by its message: a daemon's errors arrive as text. */
+export const isPauseError = (message: string) => message.includes(' is rate limiting us until ');
+
 const SECONDARY = /secondary rate limit|abuse detection/i;
 
 /** The longest pause for a forge that names no time, however often it refuses us. */
@@ -117,6 +124,15 @@ function createSlots() {
 export function createRateLimits(now = () => Date.now()) {
 	/** Until when, by host and then by bucket (`''`: all of the host's). */
 	const pauses = new Map<string, Map<string, number>>();
+	/** Reads to give up on when their host refuses us. */
+	const reads = new Set<{ host: string; refuse(until: number): void }>();
+	/** Until when reads of `host` are paused, if they are. */
+	const paused = (host: string) => {
+		let until = 0;
+		for (const [bucket, time] of pauses.get(host) ?? [])
+			if (bucket !== 'search') until = Math.max(until, time);
+		return until > now() ? until : null;
+	};
 	/** How many times in a row a host refused us with budget left. */
 	const refusals = new Map<string, number>();
 	const slots = new Map<string, ReturnType<typeof createSlots>>();
@@ -156,6 +172,9 @@ export function createRateLimits(now = () => Date.now()) {
 			);
 		}
 		buckets.set(bucket, Math.max(until, pause));
+		// a budget used up by an answer that still came does not spoil that answer
+		if (refused && bucket !== 'search')
+			for (const read of reads) if (read.host === host) read.refuse(Math.max(until, pause));
 		return refused ? { until: Math.max(until, pause), message: messageOf(body) } : undefined;
 	}
 
@@ -170,11 +189,7 @@ export function createRateLimits(now = () => Date.now()) {
 			try {
 				const known = pauses.get(host);
 				const until = Math.max(known?.get('') ?? 0, known?.get(bucketOf(url)) ?? 0);
-				if (until > now())
-					return refusal(
-						until,
-						`${host} is rate limiting us until ${new Date(until).toISOString()}`
-					);
+				if (until > now()) return refusal(until, pauseError(host, until).message);
 				const response = await globalThis.fetch(input, init);
 				const refused = await note(response, url, init?.method ?? request?.method ?? 'GET');
 				return refused ? refusal(refused.until, refused.message) : response;
@@ -182,12 +197,22 @@ export function createRateLimits(now = () => Date.now()) {
 				slot.free();
 			}
 		},
-		/** Until when reads of `host` are paused, if they are. */
-		paused: (host: string) => {
-			let until = 0;
-			for (const [bucket, time] of pauses.get(host) ?? [])
-				if (bucket !== 'search') until = Math.max(until, time);
-			return until > now() ? until : null;
+		paused,
+		/**
+		 * Reads from `host`, unless it is paused. Rejects as soon as the host refuses us,
+		 * and says until when (`isPauseError`).
+		 */
+		async read<T>(host: string, work: () => Promise<T>): Promise<T> {
+			const until = paused(host);
+			if (until) throw pauseError(host, until);
+			const refused = Promise.withResolvers<never>();
+			const read = { host, refuse: (time: number) => refused.reject(pauseError(host, time)) };
+			reads.add(read);
+			try {
+				return await Promise.race([work(), refused.promise]);
+			} finally {
+				reads.delete(read);
+			}
 		}
 	};
 }

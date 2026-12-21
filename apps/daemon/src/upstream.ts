@@ -381,10 +381,7 @@ async function lookUpstream(
 		return previous;
 
 	try {
-		const paused = limits.paused(host);
-		if (paused)
-			throw new Error(`${host} is rate limiting us until ${new Date(paused).toISOString()}`);
-		const value = await lookUp();
+		const value = await limits.read(host, lookUp);
 		failures.delete(worktreeId);
 		return value;
 	} catch (error) {

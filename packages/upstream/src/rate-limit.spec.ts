@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createRateLimits, pauseUntil } from './rate-limit.ts';
+import { createRateLimits, isPauseError, pauseUntil } from './rate-limit.ts';
 
 const response = (status: number, headers: Record<string, string> = {}) =>
 	new Response('{}', { status, headers });
@@ -76,6 +76,23 @@ describe('createRateLimits', () => {
 		vi.stubGlobal('fetch', async () => response(200, used('graphql')));
 		await limits.fetch('https://api.github.com/graphql');
 		expect(limits.paused('api.github.com')).toBe(2_000_000);
+		vi.restoreAllMocks();
+	});
+
+	it('gives up on a read as soon as its host refuses us', async () => {
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		vi.stubGlobal('fetch', async () => response(403, { 'retry-after': '60' }));
+		const limits = createRateLimits(() => 1_000_000);
+		const work = vi.fn(async () => {
+			await limits.fetch('https://api.github.com/graphql');
+			await new Promise(() => {}); // the library, waiting to try again
+		});
+		const problem = await limits.read('api.github.com', work).catch((error) => error.message);
+		expect(isPauseError(problem)).toBe(true);
+		// paused now: not even tried
+		await expect(limits.read('api.github.com', work)).rejects.toThrow(/rate limiting us/);
+		expect(work).toHaveBeenCalledTimes(1);
+		expect(await limits.read('gitlab.com', async () => 'fine')).toBe('fine');
 		vi.restoreAllMocks();
 	});
 

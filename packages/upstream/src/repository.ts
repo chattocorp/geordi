@@ -8,7 +8,7 @@ import {
 } from 'forges';
 import type { ForgeDiagnostic, PullRequest, RepoOrigin } from '@geordi/protocol';
 import { createReadAhead } from './ahead.ts';
-import { forges } from './registry.ts';
+import { forges, limits } from './registry.ts';
 import { summarise } from './pulls.ts';
 import { hostOf, withoutCredentials } from './urls.ts';
 import { itemOf, type RepositoryItem, type Why } from './items.ts';
@@ -275,13 +275,17 @@ export async function branchPulls(
 	let listing = recentListings.get(key);
 	if (!listing || fresh || Date.now() - listing.at >= RECENT_MS) {
 		const last = lastListings.get(key);
-		const answer = listOf(provider, repo, 'pull_request', {
-			state: 'all',
-			sort: 'updated',
-			direction: 'desc',
-			perPage: RECENT_PULLS,
-			...(readsFull && last?.etag && { cursor: { etag: last.etag } })
-		}).then((page) => (page.notModified && last ? last : { threads: page.items, etag: page.etag }));
+		const answer = limits
+			.read(new URL(provider.baseUrl).host, () =>
+				listOf(provider, repo, 'pull_request', {
+					state: 'all',
+					sort: 'updated',
+					direction: 'desc',
+					perPage: RECENT_PULLS,
+					...(readsFull && last?.etag && { cursor: { etag: last.etag } })
+				})
+			)
+			.then((page) => (page.notModified && last ? last : { threads: page.items, etag: page.etag }));
 		const asked = { at: Date.now(), answer, full: new Map() };
 		listing = asked;
 		recentListings.set(key, asked);

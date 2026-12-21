@@ -29,6 +29,7 @@
 	import Spinner from '@geordi/ui/Spinner.svelte';
 	import { duration } from '#lib/format.ts';
 	import { threadExchanges } from '#lib/transcript.ts';
+	import { postPictures } from './team-work.ts';
 	import type { TeamThread } from '#lib/server/team-threads.ts';
 	import QuestionCard from '../QuestionCard.svelte';
 	import type TeamMessages from './TeamMessages.svelte';
@@ -161,7 +162,8 @@
 		text: string,
 		images?: string[],
 		pills?: Pill[],
-		pullRepo?: string
+		pullRepo?: string,
+		pictures?: string
 	)}
 		<article class="flex items-start gap-3">
 			{#if name}
@@ -189,6 +191,7 @@
 					{text}
 					{pills}
 					{pullRepo}
+					{pictures}
 					preserveLineBreaks={!name}
 				/>
 				<MessageImages {images} />
@@ -202,7 +205,8 @@
 			request.text,
 			request.images,
 			undefined,
-			roster.postRepo(request)
+			roster.postRepo(request),
+			postPictures(request)
 		)}
 	{/if}
 	{#if live.error || (workspace && !exchanges?.length)}
@@ -269,7 +273,12 @@
 						{/each}
 						{#if exchange.root && replies.length}
 							{#each replies as reply (reply.seq)}
-								<Markdown {onrun} text={reply.text} pullRepo={roster.postRepo(reply)} />
+								<Markdown
+									{onrun}
+									text={reply.text}
+									pictures={postPictures(reply)}
+									pullRepo={roster.postRepo(reply)}
+								/>
 								<MessageImages images={reply.images} />
 							{/each}
 						{/if}
