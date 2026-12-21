@@ -79,6 +79,9 @@ export default defineConfig({
 				plugins: [storybookTest({ configDir: `${import.meta.dirname}/.storybook` })],
 				test: {
 					name: 'storybook',
+					// After the other projects: beside a second browser that loads every story, each
+					// real click in the `client` tests took seconds on CI, up to their timeout.
+					sequence: { groupOrder: 1 },
 					// Stories render; they don't need to assert anything themselves.
 					expect: { requireAssertions: false },
 					browser: {

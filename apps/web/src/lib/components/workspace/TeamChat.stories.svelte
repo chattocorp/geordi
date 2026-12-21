@@ -2165,8 +2165,11 @@ function saveRoom(input: RoomInput) {
 		};
 		await drag(tab()!, main.getByRole('tabpanel', { name: 'Team Chat' }), 0.5);
 		await waitFor(() => expect(main.getByRole('tab', { name: 'Scratchpad' })).toBeVisible());
-		await expect(main.getByRole('tabpanel', { name: 'Scratchpad' })).toHaveTextContent(
-			'Check the invite flow'
+		// The editor loads anew in its new place.
+		await waitFor(() =>
+			expect(main.getByRole('tabpanel', { name: 'Scratchpad' })).toHaveTextContent(
+				'Check the invite flow'
+			)
 		);
 		// Work stays where it is.
 		await drag(
@@ -3717,7 +3720,7 @@ function saveRoom(input: RoomInput) {
 					seq: 2,
 					author: 'Ada',
 					mentions: ['Linus'],
-					text: 'Check who can invite members.\n\nCover private rooms and disabled accounts in the tests.',
+					text: 'Check who can invite members.\n\nCover private rooms and disabled accounts in the tests.\n\n![Invite dialog](.context/invite.png)',
 					at
 				},
 				{
@@ -3741,6 +3744,9 @@ function saveRoom(input: RoomInput) {
 		await expect(entries[1]).not.toHaveTextContent('disabled accounts');
 		await userEvent.click(brief);
 		await expect(entries[1]).toHaveTextContent('disabled accounts');
+		// The mock has no such file. The page then shows its path, not a link to it.
+		await waitFor(() => expect(entries[1]).toHaveTextContent('.context/invite.png'));
+		await expect(within(entries[1]).queryByRole('link', { name: 'Invite dialog' })).toBeNull();
 		await userEvent.click(brief);
 	}}
 />
