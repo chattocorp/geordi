@@ -12,12 +12,7 @@
 	import RepoIcon from '#lib/components/RepoIcon.svelte';
 	import SidebarToggle from '#lib/components/SidebarToggle.svelte';
 	import Sidebar from '#lib/components/Sidebar.svelte';
-	import {
-		initRibbonPosition,
-		initShowSnoozed,
-		openSettings,
-		sections
-	} from '#lib/components/settings.svelte.ts';
+	import { initShowSnoozed, openSettings, sections } from '#lib/components/settings.svelte.ts';
 	import CommandPalette from '#lib/ui/CommandPalette.svelte';
 	import { runShortcut } from '#lib/commands.ts';
 	import { globalCommands } from '#lib/components/commands.ts';
@@ -46,7 +41,7 @@
 	// everything live on the page comes over one connection: this is where it starts
 	// svelte-ignore state_referenced_locally
 	connect(data.live);
-	initRibbonPosition();
+
 	const lost = $derived(connection.state === 'lost');
 	const nav = follow<Navigation>('navigation');
 

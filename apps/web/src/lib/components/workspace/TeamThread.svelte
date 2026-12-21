@@ -37,9 +37,9 @@
 	import TurnButton from './TurnButton.svelte';
 	import TeamAvatar from './TeamAvatar.svelte';
 
-	import { teamFiles } from './file-links.svelte.ts';
+	import { teamFiles, hasTeamFiles } from './file-links.svelte.ts';
 	import { setChangedFiles } from '#lib/changedFiles.ts';
-	const navigation = teamFiles();
+	const navigation = hasTeamFiles() ? teamFiles() : undefined;
 	let {
 		positions,
 		thread,
@@ -58,12 +58,12 @@
 		chat: Chat;
 		roster: TeamRoster;
 		actions?: ThreadActions;
-		onanswer: ComponentProps<typeof TeamMessages>['onanswer'];
+		onanswer?: ComponentProps<typeof TeamMessages>['onanswer'];
 		onrun?: (command: string) => void;
 		onopensubagent?: (child: string) => void;
 		watch?: WatchThread;
 	} = $props();
-	setChangedFiles(navigation.links(untrack(() => session.worktreeId)));
+	if (navigation) setChangedFiles(navigation.links(untrack(() => session.worktreeId)));
 
 	function post(seq?: number) {
 		if (seq === undefined) return;
@@ -74,7 +74,7 @@
 		if (!request?.author) return;
 		const sender = roster.sessions.get(request.senderSession ?? request.author);
 		return sender && (request.senderSession || !sender.sessions)
-			? navigation.links(sender.worktreeId)
+			? navigation?.links(sender.worktreeId)
 			: null;
 	});
 	const replies = $derived(thread.replies?.map(post).filter((p) => p !== undefined) ?? []);
@@ -243,10 +243,10 @@
 								<QuestionCard
 									questions={part.questions}
 									answers={part.answers}
-									open={part.open}
+									open={part.open && !!onanswer}
 									delivery={part.delivery}
 									blocking={part.blocking}
-									onanswer={(answers) => onanswer(thread.session, part.id, answers)}
+									onanswer={(answers) => onanswer?.(thread.session, part.id, answers)}
 								/>
 							{:else}
 								<AgentPart
@@ -273,7 +273,7 @@
 								<MessageImages images={reply.images} />
 							{/each}
 						{/if}
-						{#if exchange.changes}<div class="text-xs">
+						{#if navigation && exchange.changes}<div class="text-xs">
 								<TurnButton
 									turn={exchange.changes}
 									onopenturn={(changes) => navigation.turn(thread.session, changes)}
@@ -288,19 +288,19 @@
 		<div class="ml-auto message ring-1 ring-line">
 			<div class="flex items-center justify-between">
 				<p class="label">Queued</p>
-				<Button
-					variant="ghost"
-					size="sm"
-					icon="icon-[lucide--x]"
-					label="Don't send this"
-					onclick={() =>
-						actions?.remove({
-							workspaceId: thread.session,
-							index: item.index,
-							text: item.text,
-							images: item.images
-						})}
-				/>
+				{#if actions}<Button
+						variant="ghost"
+						size="sm"
+						icon="icon-[lucide--x]"
+						label="Don't send this"
+						onclick={() =>
+							actions?.remove({
+								workspaceId: thread.session,
+								index: item.index,
+								text: item.text,
+								images: item.images
+							})}
+					/>{/if}
 			</div>
 			{#if item.text}<Markdown text={item.text} pills={item.pills} preserveLineBreaks dimmed />{/if}
 			<MessageImages images={item.images} />

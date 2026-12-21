@@ -21,7 +21,8 @@
 	function scrollToDescription() {
 		body?.closest('details')?.scrollIntoView({ block: 'nearest' });
 	}
-	export async function reveal() {
+	export async function reveal(checks = false) {
+		if (checks) prefs.checks.current = true;
 		// A link may bring only the header into view while the body is expanding.
 		revealAfterOpen = !prefs.description.current;
 		prefs.description.current = true;

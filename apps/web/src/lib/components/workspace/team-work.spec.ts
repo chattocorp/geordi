@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import {
 	groupWork,
+	workDestination,
 	referenceFor,
 	isBusy,
 	isWorking,
@@ -354,4 +355,29 @@ it('leaves archived pull requests out of Work', () => {
 	const keys = groupWork({ ...chat, pulls }).cards.map((card) => card.key);
 	expect(keys).not.toContain('#3');
 	expect(groupWork(chat).cards.map((card) => card.key)).toContain('#3');
+});
+
+it('resolves a PR in its own repository and excludes archived or stale links', () => {
+	const local = { ...chat.pulls[0], worktreeId: 'one' };
+	const other = { ...local, repoId: 'client', worktreeId: 'two' };
+	const view = { ...chat, pulls: [other, local, { ...chat.pulls[1], archived: true as const }] };
+	const target = (search: string) => workDestination(view, 'one', 'home', search);
+	expect(target('?work=1')).toBe(local);
+	expect(target('?work=1&repo=client')).toBe(other);
+	expect(target('?tab=pr')).toBe(local);
+	expect(target('?tab=pr&tree=two')).toBe(other);
+	for (const search of ['?work=2', '?work=all', '?work=1&repo=missing', '?work=99'])
+		expect(target(search)).toBe('all');
+	expect(target('?agent=two')).toBeUndefined();
+});
+it('opens combined changes only for managed active checkouts, even when clean', () => {
+	const target = (search: string) => workDestination(chat, 'one', 'home', search);
+	expect(target('?changes=two')).toBe(chat.work[1]);
+	expect(target('?tab=changes')).toBe(tree);
+	expect(target('?changes=reviewer')).toBe('all');
+	expect(target('?changes=missing')).toBe('all');
+	expect(workDestination({ ...chat, work: [] }, 'one', 'home', '?changes=two')).toMatchObject({
+		id: 'two',
+		files: 0
+	});
 });

@@ -7,7 +7,6 @@
 	import Changes from '@geordi/ui/Changes.svelte';
 	import Select from '#lib/ui/Select.svelte';
 	import type { PullFile } from '@geordi/upstream';
-	import ChangesScope from './ChangesScope.svelte';
 	import DiffViewedButton from './DiffViewedButton.svelte';
 	import ReviewDiff from './ReviewDiff.svelte';
 	import { changesProps, pullComparison, localComparison } from './comparison.ts';
@@ -202,13 +201,22 @@
 				onopen={(path) => (openedPath = path)}
 			>
 				{#snippet scope()}
-					<ChangesScope
-						pulls={reviewPulls}
-						picked={pickedPull}
-						onpick={(number) => {
-							pickedPull = number;
-							openedPath = undefined;
-						}}
+					<Select
+						label="Changes to show"
+						options={[
+							{ value: '', label: 'Workspace changes' },
+							...reviewPulls.map((p) => ({
+								value: p.number,
+								label: '#' + p.number + ' ' + p.title
+							}))
+						]}
+						bind:value={
+							() => pickedPull ?? '',
+							(value) => {
+								pickedPull = value || null;
+								openedPath = undefined;
+							}
+						}
 					/>
 				{/snippet}
 			</Changes>

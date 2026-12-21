@@ -23,7 +23,7 @@ export function teamCheckoutCommands(
 	const defaults = runner.tasks.some((t) => t.default);
 	return checkoutCommands({
 		shells,
-		canRunDefault: runner.tasks.length > 0 || !!runner.config?.problem,
+		canRunDefault: !!runner.config,
 		tasks: runner.tasks.map(({ name, label, command }) => ({
 			name,
 			label: label ?? name,

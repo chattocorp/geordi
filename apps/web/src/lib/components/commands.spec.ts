@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { runShortcut, type Command } from '#lib/commands.ts';
 import { globalCommands, type Everywhere } from './commands.ts';
-import { workspaceCommands, type WorkspaceSource } from './workspace/commands.ts';
+import { checkoutCommands, fileCommands, type CheckoutSource } from './workspace/commands.ts';
 import type { Navigation } from '#lib/server/views.ts';
 
 // Cmd on a Mac, Ctrl elsewhere: wherever the tests run
@@ -122,38 +122,33 @@ it('lists all repositories by name, saying which is shown alone', () => {
 	]);
 });
 
-const workspace = (at: Partial<WorkspaceSource> = {}): WorkspaceSource =>
-	new Proxy(
-		{
-			conversations: [],
-			canBegin: true,
-			shells: [],
-			canRunDefault: false,
-			tasks: [],
-			outputs: [],
-			windows: [],
-			sideOpen: true,
-			changedFiles: [],
-			actions: [],
-			locked: null,
-			...at
-		} as WorkspaceSource,
-		{ get: (target, name) => (name in target ? target[name as keyof WorkspaceSource] : vi.fn()) }
-	);
-
+const workspace = (at: Partial<CheckoutSource> = {}): CheckoutSource => ({
+	shells: [],
+	tasks: [],
+	outputs: [],
+	canRunDefault: false,
+	show: vi.fn(),
+	terminal: vi.fn(),
+	newTerminal: vi.fn(),
+	runDefault: vi.fn(),
+	runTask: vi.fn(),
+	stop: vi.fn(),
+	showOutput: vi.fn(),
+	...at
+});
 it('goes to a terminal by shortcut, and only lists what is there', () => {
-	const commands = workspaceCommands(workspace({ shells: [{ tab: 'terminal:1', title: 'zsh' }] }));
+	const commands = checkoutCommands(workspace({ shells: [{ tab: 'terminal:1', title: 'zsh' }] }));
 	expect(commands.find((command) => command.shortcut === 'terminal')?.id).toBe('terminal');
 	expect(commands.filter((command) => command.unlisted).map((command) => command.id)).toEqual([
 		'terminal'
 	]);
-	expect(workspaceCommands(workspace({ shells: null })).some((c) => c.id === 'terminal')).toBe(
+	expect(checkoutCommands(workspace({ shells: null })).some((c) => c.id === 'terminal')).toBe(
 		false
 	);
 });
 
 it('lists changed files by name, with their folder beside them', () => {
-	const [file] = workspaceCommands(workspace({ changedFiles: ['src/lib/a.ts'] })).filter(
+	const [file] = fileCommands(['src/lib/a.ts'], vi.fn()).filter(
 		(command) => command.group === 'Changed files'
 	);
 	expect([file.label, file.detail, file.keywords]).toEqual(['a.ts', 'src/lib', 'src/lib/a.ts']);
@@ -161,7 +156,7 @@ it('lists changed files by name, with their folder beside them', () => {
 
 it('runs a task or stops it, and opens one that is only a URL', () => {
 	const runTask = vi.fn();
-	const commands = workspaceCommands(
+	const commands = checkoutCommands(
 		workspace({
 			runTask,
 			tasks: [

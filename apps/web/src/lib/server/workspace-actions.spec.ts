@@ -5,18 +5,26 @@ import { createRepos } from './repos.ts';
 import { createWorkspaces } from './workspaces.ts';
 import { views } from './views.ts';
 import type { WorktreeStanding } from './standings.ts';
-import { continueTeamWork, archiveTeamWork, requestWorkspaceAction } from './workspace-actions.ts';
+import {
+	restoreMissingWorktree,
+	continueTeamWork,
+	archiveTeamWork,
+	requestWorkspaceAction
+} from './workspace-actions.ts';
 import { continueWorkspace, archiveWorkspace, tryUpdateWorkspace } from './app.ts';
 
 vi.mock('./app.ts', () => ({
 	workspaces: () => domain,
-	standings: () => ({ get: state, state }),
+	standings: () => ({ get: state, state, look }),
+	hub: () => ({ request, background: () => [] }),
 	tryUpdateWorkspace: vi.fn(),
 	continueWorkspace: vi.fn(),
 	archiveWorkspace: vi.fn()
 }));
 
 let domain: ReturnType<typeof createWorkspaces>;
+const request = vi.fn();
+const look = vi.fn();
 const trees = new Map<string, WorktreeStanding>();
 const state = (key: string) => trees.get(key) ?? null;
 
@@ -344,4 +352,55 @@ it('continues only the exact current checkout of a finished team PR', async () =
 	domain.continued(tree, 'next');
 	await refused(target);
 	expect(continueWorkspace).toHaveBeenCalledTimes(2);
+});
+
+it('routes a legacy Work card to the existing session and rejects a stale checkout', async () => {
+	const { sent, checkout, replay } = setup();
+	const id = domain.create({ repoId: 'r', agent: 'claude', prompt: '' });
+	const { pull } = checkout(id);
+	await expect(
+		requestWorkspaceAction(id, 'Fix #42', 'fix-checks', { ...pull, branch: 'old' })
+	).rejects.toMatchObject({ status: 409 });
+	await requestWorkspaceAction(id, 'Fix #42', 'fix-checks', pull);
+	expect(sent.filter((m) => m.type === 'agent.message')).toMatchObject([
+		{ workspaceId: id, worktreeId: id, prompt: 'Fix #42' }
+	]);
+	expect(replay().workspaceChat(id)).toMatchObject({ legacy: true, posts: [] });
+	expect(domain.teamRoot(id)).toBeUndefined();
+});
+
+it('restores a missing checkout from its branch and releases the hold after a failed attempt', async () => {
+	const { lead, dev, checkout } = setup();
+	const { standing } = checkout(lead);
+	await expect(restoreMissingWorktree(lead)).rejects.toMatchObject({ status: 409 });
+	standing.missing = true;
+	await expect(restoreMissingWorktree(dev)).rejects.toMatchObject({ status: 409 });
+	expect(request).not.toHaveBeenCalled();
+	request.mockRejectedValueOnce(new Error('The local branch rooms is missing.'));
+	await expect(restoreMissingWorktree(lead)).rejects.toThrow('branch rooms is missing');
+	expect(look).not.toHaveBeenCalled();
+	request.mockResolvedValueOnce({ path: '/restored', branch: 'rooms' });
+	const pending = restoreMissingWorktree(lead);
+	await expect(restoreMissingWorktree(lead)).rejects.toThrow();
+	await pending;
+	expect(request).toHaveBeenCalledTimes(2);
+	expect(request).toHaveBeenCalledWith(
+		expect.objectContaining({
+			kind: 'prepareWorktree',
+			worktreeId: lead,
+			branch: 'rooms',
+			requireBranch: true
+		}),
+		90000
+	);
+	expect(domain.summary(lead).worktree).toMatchObject({ path: '/restored', branch: 'rooms' });
+	expect(look).toHaveBeenCalledWith(lead);
+});
+
+it('refuses recovery while another agent in the checkout is working', async () => {
+	const { lead, dev, checkout } = setup();
+	checkout(lead).standing.missing = true;
+	domain.record(dev, { kind: 'turn.started' });
+	await expect(restoreMissingWorktree(lead)).rejects.toMatchObject({ status: 409 });
+	expect(request).not.toHaveBeenCalled();
 });

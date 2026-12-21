@@ -112,10 +112,11 @@ it, perhaps you.
   history; the daemon holds nothing but running processes.
   - Forge: `daemons.ts` (WebSocket server) and `workspaces.ts` (domain) in
     `apps/web/src/lib/server/`, wired together in `app.ts`.
-  - A **workspace** (FDR-001) is one conversation with one agent, in a worktree on its own
-    branch. There are no sessions: a second agent is a second workspace, which may work in
-    another's worktree (`worktreeId`): such an agent is shown in that workspace, as a
-    conversation tab (`agent:<id>`), and not in the sidebar (`withAides` in `#lib/family.ts`). The daemon derives a worktree from that ID
+  - A **workspace** (FDR-001) holds one conversation with one agent. A teammate can
+    have sessions in multiple worktrees (ADR-020). Each session is a workspace with
+    a worktree of its own or one shared with other sessions (`worktreeId`). Team Chat
+    groups sessions under the team root, or under the worktree owner for classic
+    workspaces (`withAides` in `#lib/family.ts`). The daemon derives a worktree from that ID
     (`worktree.ts`). Events from before this model are translated on replay (`legacy.ts`).
   - Every workspace is in a repository. Projects (FDR-012, withdrawn), workspaces in none,
     are gone: replay leaves them out, with the agents in their folders (`legacy.ts`).
@@ -297,17 +298,13 @@ it, perhaps you.
   `#lib/theme.svelte.ts`) live in localStorage; what belongs to the installation
   (repositories; choices in `preferences.ts`, such as telling Claude Code that Geordi started
   it) is events.
-- **Workspace UI:** components in `#lib/components/workspace/`. The frame is fixed, three
-  areas: main | side above dock. Each is a `Panes` with its own layout tree (`#lib/layout.ts`,
-  pure functions); only the main area can be split, the two beside it are one row of tabs
-  each (`splits={false}`). Windows are tabs named after what they show: `chat` (pinned to
-  the main area), `agent:<id>` (an agent working alongside), `draft` (a conversation not
-  begun yet), `changes`, `changeset`, `scratchpad` (opened from the upper-right pane header; FDR-021: the worktree's `.context/scratchpad.md`, never an event, read and written by the daemon (`scratchpad.ts`), sent with the view's `git` when the file changes, so that agents can write it too), `diff` (one tab titled with the selected filename) and `terminal:<name>`. All but `chat`
-  can be dragged to any area, and into another order (`Panes` props `accepts`/`onreceive`,
-  shared drag state in `drag.svelte.ts`). Which windows exist follows from the workspace's
-  state; only their arrangement is a per-browser preference (`persisted`), not an event.
-  The ribbon at the top (`WorkspaceActions`) says where the work stands and what to do
-  next, from `@geordi/ui/actions`.
+- **Workspace UI:** components in `#lib/components/workspace/` (FDR-029). `TeamChat`
+  shows the lead conversation and Work, including for active classic workspaces.
+  `TeamAgent` shows individual conversations over the chat. `ConversationPage` hosts
+  archived chats and sessions restored without their team. Work cards group changes,
+  tasks, release notes, agents and the action ribbon for each checkout or pull request.
+  `TeamRun` follows a checkout independently of its card. The main and side areas use
+  `Panes` and `#lib/layout.ts`. Tab arrangements are per-browser preferences.
 - **Diffs** are rendered by `@geordi/ui/DiffView.svelte` with `@pierre/diffs`
   (https://diffs.com) from both whole file versions, which is what makes context
   expandable. It renders into a shadow root; style it through its `--diffs-*` properties.
@@ -315,7 +312,7 @@ it, perhaps you.
   `#lib/components/Markdown.svelte`. An image in it is shown only if it is a file where the
   agent works: the daemon reads it (`picture.ts`, pictures only) and the forge serves it at
   `/workspaces/[id]/picture`. Never load one from the web: displaying output must not send
-  anything anywhere. In an agent reply, a closed `sh` fence has a Run button that opens a fresh interactive terminal in the workspace dock (FDR-020).
+  anything anywhere. In an agent reply, a closed `sh` fence has a Run button that opens a fresh interactive terminal in the workspace (FDR-020).
 - Shared tool versions live in the pnpm catalog (`pnpm-workspace.yaml`); reference them as
   `"catalog:"`.
 - Use Conventional Commits. Reference related GitHub issues and ADRs.

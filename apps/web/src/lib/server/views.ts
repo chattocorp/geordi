@@ -131,7 +131,12 @@ export const navigation = () => {
 				const team =
 					workspace.team &&
 					teamStanding(
-						trees.map((tree) => standings().state(tree.id)),
+						trees.map((tree) => {
+							const state = standings().state(tree.id);
+							return state && tree.repoId !== workspace.repoId
+								? { ...state, repoId: tree.repoId }
+								: state;
+						}),
 						members.some((m) => m.locked),
 						rest === 'failed'
 					);
@@ -233,6 +238,7 @@ export const workspace = (id: string) => {
 		return follower.read();
 	};
 	let owner = id;
+	let root = id;
 	let notify: (() => void) | undefined;
 	let unwatch: (() => void) | undefined;
 	let ancestors = new Set<string>();
@@ -240,7 +246,15 @@ export const workspace = (id: string) => {
 	return {
 		incremental: true,
 		affects(event) {
-			if (event.type === 'workspace.restored' && workspaces().worktreeOf(event.data.id) === id)
+			if (
+				event.type === 'workspace.restored' &&
+				(event.data.id === root || workspaces().worktreeOf(event.data.id) === id)
+			)
+				return true;
+			if (
+				(event.type === 'workspace.created' || event.type === 'workspace.restored') &&
+				workspaces().parentOf(event.data.id) === id
+			)
 				return true;
 			if (event.type === 'workspace.created' && event.data.worktreeId === id) return true;
 			// An archived aide can still contribute to the workspace total.
@@ -284,7 +298,9 @@ export const workspace = (id: string) => {
 		},
 		read: () => {
 			const workspace = workspaces().summary(id);
+			const chat = workspaces().workspaceChat(id, backgroundCount);
 			owner = workspace.worktreeId;
+			root = workspace.team?.root ?? owner;
 			// Archived conversations can outlive the local repository. Start following Git
 			// only once the conversation is active and has a worktree to show again.
 			if (workspace.archivedAt) {
@@ -323,9 +339,13 @@ export const workspace = (id: string) => {
 			}
 			return {
 				...workspace,
-				...(workspace.team?.root === id && {
+				// The owner can be restored while this session is already open.
+				...(!workspace.archivedAt &&
+					root !== id &&
+					workspaces().brief(root)?.archivedAt === null && { activeChatId: root }),
+				...(chat && {
 					chat: withStats(
-						teamWork(workspaces().teamChat(id, backgroundCount)!, (key) => standings().get(key)),
+						teamWork(chat, (key) => standings().get(key)),
 						workspace.repoId
 					)
 				}),
@@ -355,14 +375,14 @@ export const workspace = (id: string) => {
 			const relevant = (source: string) => {
 				if (source === id || transcripts.has(source)) changed();
 			};
-			const stopStandings =
-				workspaces().teamRoot(id) === id
-					? standings().subscribe((source) => {
-							if (workspaces().teamRoot(source) === id) changed();
-						})
-					: undefined;
-			const stopStats =
-				workspaces().teamRoot(id) === id ? pullStats().subscribe(changed) : undefined;
+			// A classic owner can be restored while this subscription stays open.
+			const isRoot = (workspaces().teamRoot(id) ?? workspaces().worktreeOf(id)) === id;
+			const stopStandings = isRoot
+				? standings().subscribe((source) => {
+						if (source === id || workspaces().teamRoot(source) === id) changed();
+					})
+				: undefined;
+			const stopStats = isRoot ? pullStats().subscribe(changed) : undefined;
 			const stopSession = hub().followSession((source) => {
 				if (workspaces().teamRoot(source) === id) changed();
 				else relevant(source);
@@ -427,8 +447,11 @@ const archive = () => ({
 	affects: (event: GeordiEvent) => {
 		const source = tokenUsageSource(event);
 		if (source) {
-			const owner = workspaces().worktreeOf(source);
-			return !!(owner && workspaces().brief(owner)?.archivedAt);
+			const owner = workspaces().teamRoot(source) ?? workspaces().worktreeOf(source);
+			return !!(
+				workspaces().brief(source)?.archivedAt ||
+				(owner && workspaces().brief(owner)?.archivedAt)
+			);
 		}
 		return [
 			'workspace.archived',
@@ -492,6 +515,10 @@ const worktreeRun = (id: string) =>
 			const state = watchers().state(id);
 			const config = state?.config;
 			return {
+				...(owner.worktreeId === id &&
+					owner.worktree &&
+					!owner.archivedAt &&
+					state?.missing && { missing: true as const }),
 				available:
 					owner.worktreeId === id && !!owner.worktree && !owner.archivedAt && !state?.missing,
 				repoId: owner.repoId,

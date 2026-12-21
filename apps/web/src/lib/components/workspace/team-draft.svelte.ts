@@ -2,12 +2,14 @@ import { INVITEE, type Invitation } from '#lib/team-invite.ts';
 import { problemOf } from '#lib/problem.ts';
 import { untrack } from 'svelte';
 import { offsetPills, type Pill } from '@geordi/ui/pills';
-import { fence } from '#lib/review.ts';
+import { addComment, draftComments, editComment, dropComments } from '#lib/review-draft.svelte.ts';
+import { fence, reviewMessage } from '#lib/review.ts';
 import type { TeamReference } from '#lib/server/workspace-projection.ts';
 import type { WorktreeChanges } from '#lib/server/views.ts';
 import type { CommentDraft } from './DiffComments.svelte';
 import { recipientIds, teamPosts, type Feedback } from './team-feedback.ts';
 import {
+	checkout,
 	matches,
 	keyOf,
 	pullLabel,
@@ -64,6 +66,7 @@ function restore(key: string, chat: Chat, id: string): Draft {
 					...offsetPills(saved.pills ?? [], name.length + 1)
 				];
 			}
+			saved.pills ??= [];
 			saved.comments ??= [];
 			for (const comment of saved.comments)
 				comment.recipientId ??= ownerOf(chat, comment.item)?.id ?? id;
@@ -97,7 +100,8 @@ export function createTeamDraft(
 	current: () => Selection & { local?: WorktreeChanges },
 	onadd: () => void
 ) {
-	const key = 'geordi:draft:team:' + id;
+	const legacy = untrack(() => chat().legacy);
+	const key = (legacy ? 'geordi:draft:reply:' : 'geordi:draft:team:') + id;
 	const saved = untrack(() => restore(key, chat(), id));
 	const data = $state({
 		invite: saved.invite,
@@ -105,6 +109,24 @@ export function createTeamDraft(
 		images: saved.images,
 		pills: saved.pills,
 		comments: saved.comments
+	});
+	// A classic conversation and its activity link share the original review store.
+	const comments = $derived.by((): Feedback[] => {
+		if (!legacy) return data.comments;
+		const view = chat();
+		const owner = view.members[0];
+		return draftComments(id).map((c) => {
+			const item =
+				(c.pull
+					? view.pulls.find((p) => p.number === c.pull)
+					: view.work.find((t) => t.id === id)) ?? checkout(owner, owner.title);
+			return {
+				...c,
+				item,
+				ref: c.pull ? 'PR #' + c.pull : referenceLabel({ item, scope: c.scope }),
+				recipientId: id
+			};
+		});
 	});
 	const addresses = $derived(data.pills.filter((p) => p.kind === 'recipient'));
 	const mentions = $derived(recipientIds(addresses));
@@ -117,14 +139,14 @@ export function createTeamDraft(
 		}
 		return !!data.text.slice(from).trim();
 	});
-	const empty = $derived(!hasMessage && !data.comments.length);
+	const empty = $derived(!hasMessage && !comments.length);
 	let pending = $state(false);
 	let problem = $state('');
 	let detached = $state(saved.attach === false);
 	let pinned = $state<Context | undefined>(saved.context);
 	const people = $derived(
 		chat()
-			.members.filter((m) => !m.archived)
+			.members.filter((m) => !m.archived && (!legacy || m.id === id))
 			.map((m) => ({
 				text: '@' + m.name,
 				description: m.description ?? m.model,
@@ -135,7 +157,7 @@ export function createTeamDraft(
 	// An empty composer follows the review. Once writing starts, even "no
 	// comparison" is a choice. Keep it independent of the current sidebar.
 	const suggestion = $derived.by((): Context => {
-		if (data.comments.length) return { recipients: recipientIds(data.comments) };
+		if (comments.length) return { recipients: recipientIds(comments) };
 		const { item, scope } = current();
 		if (detached || !item) return {};
 		const owner = ownerOf(chat(), item);
@@ -153,7 +175,7 @@ export function createTeamDraft(
 	$effect(() => {
 		try {
 			const { item: opened } = current();
-			if (!empty || mentions.length)
+			if (legacy ? data.text || data.images.length : !empty || mentions.length)
 				sessionStorage.setItem(
 					key,
 					JSON.stringify({ ...data, opened, context: pinned } satisfies Draft)
@@ -167,12 +189,16 @@ export function createTeamDraft(
 	function sameComparison(comment: Feedback) {
 		const { item, scope } = current();
 		return (
-			!!item && scope === comment.scope && matches(item, referenceFor(comment.item, comment.scope))
+			!!item &&
+			(!comment.pull || 'number' in comment.item) &&
+			scope === comment.scope &&
+			matches(item, referenceFor(comment.item, comment.scope))
 		);
 	}
 	$effect(() => {
+		if (legacy) return;
 		const { local } = current();
-		for (const comment of data.comments) {
+		for (const comment of comments) {
 			if (comment.earlier) continue;
 			const source = comment.item;
 			if ('number' in source) {
@@ -186,10 +212,15 @@ export function createTeamDraft(
 		}
 	});
 	const discussion: CommentDraft = $derived({
-		comments: data.comments.filter(sameComparison),
+		comments: comments.filter(sameComparison),
 		add(comment, version) {
 			const { item, scope } = current();
 			if (!item) return;
+			if (legacy) {
+				addComment(id, { ...comment, scope });
+				onadd();
+				return;
+			}
 			data.comments.push({
 				...comment,
 				id: crypto.randomUUID(),
@@ -202,11 +233,13 @@ export function createTeamDraft(
 			onadd();
 		},
 		edit(key, body) {
-			const comment = data.comments.find((c) => c.id === key);
+			if (legacy) return editComment(id, key, body);
+			const comment = comments.find((c) => c.id === key);
 			if (comment) comment.body = body;
 		},
 		remove(key) {
-			data.comments = data.comments.filter((c) => c.id !== key);
+			if (legacy) return dropComments(id, [key]);
+			data.comments = comments.filter((c) => c.id !== key);
 		}
 	});
 
@@ -219,19 +252,31 @@ export function createTeamDraft(
 			// The message carries the names in place. Routing already has their IDs.
 			const pills = data.pills.filter((p) => p.kind !== 'recipient');
 			const reference = context.item ? referenceFor(context.item, context.scope) : undefined;
-			const posts = teamPosts(
-				data.comments,
-				targets,
-				!hasMessage ? '' : pills.length ? text : text.trim(),
-				!!images.length,
-				reference,
-				referenceLabel(context)
-			);
+			// Classic reviews belong to one session, even across several comparisons.
+			const posts =
+				legacy && comments.length
+					? [
+							{
+								text: reviewMessage(comments, text),
+								mentions: [id],
+								withDraft: true,
+								commentIds: comments.map((c) => c.id),
+								reference: undefined
+							}
+						]
+					: teamPosts(
+							comments,
+							targets,
+							!hasMessage ? '' : pills.length ? text : text.trim(),
+							!!images.length,
+							reference,
+							referenceLabel(context)
+						);
 			if (posts.some((post) => post.text.length > 32000)) {
 				problem = 'Message too long. Select fewer lines or shorten your message.';
 				return;
 			}
-			if (data.comments.some((c) => !people.some((p) => p.recipientId === c.recipientId))) {
+			if (comments.some((c) => !people.some((p) => p.recipientId === c.recipientId))) {
 				problem = 'Choose an active agent for each comment.';
 				return;
 			}
@@ -267,8 +312,10 @@ export function createTeamDraft(
 					});
 				} else await send(message, mentions);
 				// Only discard what was accepted. Retrying must not repeat earlier reviews.
-				data.comments = data.comments.filter((c) => !post.commentIds.includes(c.id));
-				if (withDraft || !data.comments.length) {
+				if (legacy) {
+					if (post.commentIds.length) dropComments(id, post.commentIds);
+				} else data.comments = comments.filter((c) => !post.commentIds.includes(c.id));
+				if (withDraft || !comments.length) {
 					data.images = [];
 					data.pills = [];
 					data.text = '';
@@ -285,6 +332,10 @@ export function createTeamDraft(
 	}
 
 	return {
+		legacy,
+		get comments() {
+			return comments;
+		},
 		data,
 		initialItem: saved.opened,
 		submit,

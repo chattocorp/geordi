@@ -26,7 +26,7 @@ type Row = {
 
 /** One row per team. Keep checkout-specific actions on the Work cards. */
 export function teamStanding(
-	trees: (WorktreeStanding | null)[],
+	trees: ((WorktreeStanding & { repoId?: string }) | null)[],
 	locked: boolean,
 	failed: boolean
 ): Row {
@@ -42,7 +42,15 @@ export function teamStanding(
 			// The badge describes the published PR. Unpublished edits have their own row in Work.
 			const standing = openPullStanding(pull);
 			open.set(key, {
-				pull: { number, url, title, state, branch, base },
+				pull: {
+					number,
+					url,
+					title,
+					state,
+					branch,
+					base,
+					...(tree.repoId && { repoId: tree.repoId })
+				},
 				standing: standing ?? {
 					label: 'Draft pull request',
 					tone: 'neutral',

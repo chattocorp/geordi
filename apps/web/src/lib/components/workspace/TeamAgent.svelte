@@ -14,31 +14,46 @@
 	import type { ThreadTarget } from './TeamThread.svelte';
 	import { sessionId, type Member } from './team-work.ts';
 
-	import { teamFiles } from './file-links.svelte.ts';
+	import { teamFiles, hasTeamFiles } from './file-links.svelte.ts';
 	import { setChangedFiles } from '#lib/changedFiles.ts';
-	const navigation = teamFiles();
+	const navigation = hasTeamFiles() ? teamFiles() : undefined;
 	let {
 		onrun,
 		member,
+		standalone,
 		inspect,
 		target
-	}: {
+	}: (
+		| { member: Member; standalone?: never; inspect: (key: string) => boolean }
+		| { standalone: WorkspaceLive; member?: never; inspect?: never }
+	) & {
 		onrun?: (command: string) => void;
-		member: Member;
 		target?: ThreadTarget;
-		inspect: (key: string) => boolean;
 	} = $props();
-	setChangedFiles(navigation.links(untrack(() => member.worktreeId)));
-	// A member sharing a checkout has its own transcript, but uses the owner's shells.
-	const live = follow<WorkspaceLive>('workspace', () =>
-		member.archived ? sessionId(member) : member.worktreeId
+	const tree = untrack(() => member?.worktreeId);
+	if (navigation && tree) setChangedFiles(navigation.links(tree));
+	// An individually restored session already has its own live transcript.
+	const live = follow<WorkspaceLive>(
+		'workspace',
+		() => member && (member.archived ? sessionId(member) : member.worktreeId)
 	);
-	const workspace = $derived(live.current);
-	const id = $derived(sessionId(member));
+	const workspace = $derived(standalone ?? live.current);
+	const id = $derived(member ? sessionId(member) : standalone!.id);
+	const name = $derived(member ? member.name : (standalone!.team?.name ?? standalone!.title));
 	const agent = $derived(
 		workspace?.id === id ? workspace : workspace?.aides.find((a) => a.id === id)
 	);
 	let childId = $derived(target?.child);
+	let questionTarget = $state<{ id: string; done(): void }>();
+	export function revealQuestion() {
+		const question = agent?.transcript.find(
+			(item) =>
+				item.kind === 'question' && item.open && item.route !== 'parent' && item.blocking !== false
+		);
+		if (question?.kind !== 'question') return;
+		childId = undefined;
+		questionTarget = { id: question.id, done: () => (questionTarget = undefined) };
+	}
 	export function revealConversation() {
 		childId = undefined;
 	}
@@ -55,16 +70,16 @@
 				title: child.title || 'Subagent',
 				speaker: child.title || 'Subagent',
 				transcript: child.items,
-				parent: reviewer?.parent ? reviewer.parent.title || 'Subagent' : member.name,
+				parent: reviewer?.parent ? reviewer.parent.title || 'Subagent' : name,
 				running: child.state === 'running' || child.state === 'waiting'
 			});
 		return copyText({
-			title: member.name + ' · ' + agent.title,
-			speaker: member.name,
+			title: name + ' · ' + agent.title,
+			speaker: name,
 			teamMember: true,
 			transcript: agent.transcript,
 			senders: workspace.senders,
-			running: member.status === 'running'
+			running: agent.status === 'running'
 		});
 	}
 </script>
@@ -79,7 +94,7 @@
 			agent={agent.agent}
 			running={child.state === 'running' || child.state === 'waiting'}
 			parentAgent={{
-				name: reviewer?.parent ? reviewer.parent.title || 'Subagent' : member.name,
+				name: reviewer?.parent ? reviewer.parent.title || 'Subagent' : name,
 				open: () => (childId = reviewer?.parent?.id)
 			}}
 			onstoptask={(stopId) => stopTask({ workspaceId: id, stopId })}
@@ -90,8 +105,9 @@
 		/>
 	{:else}
 		<Conversation
-			onopenturn={(changes) => navigation.turn(id, changes)}
-			withComposer={agent.team?.root !== id}
+			{questionTarget}
+			onopenturn={navigation ? (changes) => navigation.turn(id, changes) : undefined}
+			withComposer={workspace.chat?.legacy ? workspace.id !== id : agent.team?.root !== id}
 			threadTarget={target?.input !== undefined ? { input: target.input } : undefined}
 			workspace={agent}
 			senders={{ ...workspace.senders, [workspace.id]: workspace.title }}
@@ -99,7 +115,7 @@
 			onmessagesupervisor={(event, supervisor) => {
 				if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button)
 					return;
-				if (inspect(supervisor.id)) event.preventDefault();
+				if (inspect?.(supervisor.id)) event.preventDefault();
 			}}
 			onopensubagent={(id) => (childId = id)}
 		/>

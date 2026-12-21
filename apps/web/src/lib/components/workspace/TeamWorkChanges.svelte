@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { untrack, type Snippet } from 'svelte';
 	import type { RepoSection } from '@geordi/protocol';
 	import { bySection } from '@geordi/ui/sections';
@@ -11,6 +12,7 @@
 
 	let {
 		item,
+		leadId,
 		card,
 		comparisons,
 		sections,
@@ -19,6 +21,7 @@
 		children
 	}: {
 		item: TeamItem;
+		leadId: string;
 		/** The card's own key: what is unfolded stays so when its checkout gets a pull request. */
 		card: string;
 		comparisons: TeamComparisons;
@@ -64,5 +67,12 @@
 		{/if}
 		{@render children()}
 	{/snippet}
-	<TeamChanges {review} {activePath} {open} />
+	<TeamChanges
+		combinedHref={'id' in item
+			? resolve(`/workspaces/[id]?changes=${encodeURIComponent(item.id)}`, { id: leadId })
+			: undefined}
+		{review}
+		{activePath}
+		{open}
+	/>
 </WorkSection>

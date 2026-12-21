@@ -83,7 +83,7 @@
 						}
 					}}
 					onblur={() => (thoughts.focused = undefined)}
-					href={resolve(`/workspaces/[id]${activityQuery(m)}`, { id: m.worktreeId })}
+					href={resolve(`/workspaces/[id]${activityQuery(m)}`, { id: leadId })}
 					onclick={(event) => inspect(event, key)}
 					aria-current={selected ? 'true' : undefined}
 					aria-label={'View ' + m.name + ' activity'}

@@ -27,6 +27,8 @@
 	import { workLinks } from '#lib/workspace-links.ts';
 	import { webUrl } from '#lib/url.ts';
 	import type { TeamReference } from '#lib/server/workspace-projection.ts';
+	import ForwardedQuestions from './ForwardedQuestions.svelte';
+	import ConversationSupervisor from './ConversationSupervisor.svelte';
 	import TeamComposer from './TeamComposer.svelte';
 	import { tick, type ComponentProps, untrack, type Snippet } from 'svelte';
 	import { RETRY } from '@geordi/ui/actions';
@@ -34,7 +36,7 @@
 	import Notice from '#lib/ui/Notice.svelte';
 	import { archiveProblems } from './archive.svelte.ts';
 	import TitleBar from '@geordi/ui/TitleBar.svelte';
-	import WorkspaceHeading from './WorkspaceHeading.svelte';
+	import TeamHeading from './TeamHeading.svelte';
 	import Panes from '#lib/ui/Panes.svelte';
 	import {
 		add,
@@ -50,7 +52,7 @@
 		type Zone
 	} from '#lib/layout.ts';
 	import QuestionLink from '@geordi/ui/QuestionLink.svelte';
-	import type { RepoSection } from '@geordi/protocol';
+	import type { RepoSection, TurnUsage } from '@geordi/protocol';
 	import DiffViewedButton from './DiffViewedButton.svelte';
 	import TeamReview from './TeamReview.svelte';
 	import ReviewDiff from './ReviewDiff.svelte';
@@ -59,6 +61,8 @@
 	import type { DiffScope, LoadDiff } from './DiffWindow.svelte';
 	import {
 		activityQuery,
+		workDestination,
+		keyOf,
 		groupWork,
 		matches,
 		referenceFor,
@@ -100,6 +104,7 @@
 		repos,
 		chat,
 		workspace,
+		usage = workspace?.workspaceTokenUsage,
 		workflowIgnored = workspace?.git?.config?.workflowIgnored,
 		transcript = workspace?.transcript,
 		management = [],
@@ -122,11 +127,16 @@
 		continuePull,
 		archivePull,
 		archiveTree,
+		restoreTree,
 		files,
 		paths,
 		send,
 		onanswer,
 		agentPane,
+		navigateActivity,
+		navigateChanges,
+		workSearch = '',
+		alongside,
 		threadActions,
 		watchThread,
 		agentMarkdown,
@@ -140,6 +150,7 @@
 		repos?: { id: string; name: string }[];
 		chat: Chat;
 		workflowIgnored?: boolean;
+		usage?: TurnUsage;
 		workspace?: ComponentProps<typeof TeamMessages>['workspace'];
 		transcript?: ComponentProps<typeof TeamMessages>['transcript'];
 		management?: Command[];
@@ -161,9 +172,14 @@
 		continuePull?: ComponentProps<typeof TeamWork>['continuePull'];
 		archivePull?: ComponentProps<typeof TeamWork>['archivePull'];
 		archiveTree?: ComponentProps<typeof TeamWork>['archiveTree'];
+		restoreTree?: ComponentProps<typeof TeamWork>['restoreTree'];
 		watchChanges: WatchChanges;
 		threadActions?: ComponentProps<typeof TeamThread>['actions'];
 		watchThread?: WatchThread;
+		alongside?: Snippet;
+		workSearch?: string;
+		navigateChanges?: (tree?: string) => void;
+		navigateActivity?: (key?: string) => void;
 		agentPane?: Snippet<
 			[
 				Member,
@@ -179,13 +195,13 @@
 		files?: ComponentProps<typeof TeamComposer>['files'];
 		paths?: ComponentProps<typeof TeamComposer>['paths'];
 		send: Send;
-		onanswer: ComponentProps<typeof TeamMessages>['onanswer'];
+		onanswer: NonNullable<ComponentProps<typeof TeamMessages>['onanswer']>;
 	} = $props();
 	const repoNames = $derived(new Map(repos?.map((repo) => [repo.id, repo.name])));
 	const repoName = $derived(repoNames.get(repoId) ?? repoId);
 	let composer = $state<TeamComposer>();
 	function focusComposer() {
-		overlay = undefined;
+		dismissActivity();
 		showWork = false;
 		// A terminal can hide the composer while a diff stays open in another pane.
 		if (!composer) selectTab('chat');
@@ -225,6 +241,18 @@
 	);
 	const diff = $derived(opened ? saved.diff : undefined);
 	type View = { input: number; fromChat?: boolean } | { session: string; target?: ThreadTarget };
+	let expanded = $state(false);
+	function dismissActivity() {
+		overlay = undefined;
+		if (expanded) {
+			expanded = false;
+			navigateActivity?.();
+		}
+	}
+	function toggleActivity() {
+		expanded = !expanded;
+		navigateActivity?.(expanded ? inspectedId : undefined);
+	}
 	let overlay = $state<{ view: View; trigger: HTMLElement | null; fromWork: boolean }>();
 	const selection = $derived(overlay?.view);
 	const assignment = $derived(
@@ -328,6 +356,7 @@
 	});
 	setChangedFiles(navigationFor.links(untrack(() => id)));
 	function exists(tab: string) {
+		if (tab === 'draft') return !!chat.legacy && !!alongside;
 		if (tab === 'turn') return !!turn;
 		if (snapshots.has(tab) || sources.has(tab)) return true;
 		if (tab === 'chat' || tab === 'work') return true;
@@ -425,6 +454,13 @@
 	}
 	function commit(next: Areas) {
 		const remaining = [...tabsOf(next.main), ...tabsOf(next.side)];
+		if (
+			linkedDiff &&
+			![...groupsOf(next.main), ...groupsOf(next.side)].some((group) => group.active === 'diff')
+		) {
+			linkedDiff = false;
+			navigateChanges?.();
+		}
 		for (const group of [...groupsOf(next.main), ...groupsOf(next.side)]) {
 			const active = group.active;
 			if (active && terminalOf(active) && !panes.some((p) => p.active === active))
@@ -482,7 +518,7 @@
 		return inSide;
 	}
 	function selectTab(tab: string, selection: Selection = saved) {
-		overlay = undefined;
+		dismissActivity();
 		if (tab === 'chat' && chatVisible) {
 			focusedTab = 'chat';
 			focusedTree = undefined;
@@ -611,12 +647,38 @@
 			showPull(chat.pulls.find((pull) => matches(pull, ref)));
 		})
 	);
-	export function revealWork(target: string) {
-		showPull(
-			chat.pulls.find((p) => p.number === target && p.state === 'open') ??
-				chat.pulls.find((p) => p.number === target)
-		);
-	}
+	// The forge may report the requested PR after the first workspace view.
+	// Only a new URL or a change of destination should move the person's focus.
+	let linkedDiff = false;
+	const destination = $derived(workDestination(chat, id, repoId, workSearch));
+	const destinationKey = $derived(
+		destination && destination !== 'all' ? keyOf(destination) : destination
+	);
+	$effect(() => {
+		const search = workSearch;
+		const key = destinationKey;
+		if (!key) {
+			if (linkedDiff && !search) untrack(() => selectTab('chat'));
+			linkedDiff = false;
+			return;
+		}
+		untrack(() => {
+			const target = destination;
+			if (!target) return;
+			if (target !== 'all' && 'id' in target) {
+				linkedDiff = true;
+				showDiff(target);
+				return;
+			}
+			linkedDiff = false;
+			selectTab('chat');
+			selectTab('work');
+			if (target !== 'all')
+				void tick().then(() => {
+					if (workSearch === search) workPane?.revealPull(target, true);
+				});
+		});
+	});
 	function openDiff(path?: string) {
 		selectTab('diff', { review: saved.review, diff: { path } });
 	}
@@ -636,6 +698,13 @@
 	// Keep the initial sidebar at 352px plus its half of the gap until resized.
 	const share = $derived(splits.current.team ?? (width ? 1 - 356 / width : 0.7));
 	function showActivity(view: View, trigger?: HTMLElement) {
+		if (expanded) {
+			if ('session' in view) navigateActivity?.(view.session);
+			else {
+				expanded = false;
+				navigateActivity?.();
+			}
+		}
 		focusedTree = undefined;
 		focusedTab = 'chat';
 		// The same session may be showing a nested conversation.
@@ -652,16 +721,17 @@
 		focusedTree = undefined;
 		focusedTab = 'chat';
 		const previous = overlay;
-		overlay = undefined;
+		dismissActivity();
 		if (previous?.fromWork && !wide.current) showWork = true;
 		void tick().then(() => previous?.trigger?.focus({ preventScroll: true }));
 	}
 	function openAgent(key: string, target?: ThreadTarget, trigger?: HTMLElement) {
 		if (!agentPane || !sessions.has(key)) return false;
+		if (chat.legacy && key === id && !target) return visitAgent(key, trigger);
 		showActivity({ session: key, target }, trigger);
 		return true;
 	}
-	function visitAgent(key: string, trigger?: HTMLElement) {
+	function visitAgent(key: string, trigger?: HTMLElement): boolean {
 		if (key === id) {
 			selectTab('chat');
 			return true;
@@ -678,15 +748,54 @@
 		const trigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : undefined;
 		if (visitAgent(key, trigger)) event.preventDefault();
 	}
-	const waiting = $derived(
-		chat.questions?.find(({ request }) => request.open && request.blocking !== false)
-	);
+	const waiting = $derived.by(() => {
+		if (chat.legacy) {
+			const request = transcript?.find(
+				(item) =>
+					item.kind === 'question' &&
+					item.open &&
+					item.route !== 'parent' &&
+					item.blocking !== false
+			);
+			return request?.kind === 'question' ? { request, workspaceId: id, seq: 0 } : undefined;
+		}
+		return chat.questions?.find(({ request }) => request.open && request.blocking !== false);
+	});
 	let questionTarget = $state<ComponentProps<typeof TeamMessages>['questionTarget']>();
+	// Browser history and direct links always target the full session, not its latest thread.
+	export function syncActivity(key: string | null) {
+		if (!key) {
+			if (expanded) {
+				expanded = false;
+				closeActivity();
+			}
+			return;
+		}
+		if (!sessions.has(key) || !agentPane) return;
+		if (expanded && inspectedId === key) return;
+		expanded = false;
+		if (tabsOf(main).includes('draft') || tabsOf(sideLayout).includes('draft'))
+			commit({ main: close(main, 'draft'), side: close(sideLayout, 'draft') });
+		if (chat.legacy && key === id) {
+			selectTab('chat');
+			return;
+		}
+		showActivity({ session: key });
+		expanded = true;
+	}
 	export function revealQuestion() {
+		if (chat.legacy && !waiting) {
+			const aide = workspace?.aides.find((a) => a.asking);
+			if (aide) {
+				visitAgent(aide.id);
+				return;
+			}
+		}
 		selectTab('chat');
 		if (!waiting) return;
 		questionTarget = {
 			seq: waiting.seq,
+			lead: waiting.workspaceId === id ? waiting.request.id : undefined,
 			done() {
 				questionTarget = undefined;
 			}
@@ -725,6 +834,18 @@
 			else showWork = !showWork;
 		})
 	);
+	async function askForTasks(tree: string, text: string) {
+		const owner = sessions.get(tree);
+		const branch = runs[tree]?.live.current?.branch;
+		if (!owner || !branch) throw new Error('Checkout unavailable. Try again when it is ready.');
+		await send(text, [owner.id], {
+			...(tree === id && { queue: true }),
+			reference: { worktree: tree, branch }
+		});
+		selectTab('chat');
+		await tick();
+		feed?.toLatest();
+	}
 	function revealSection(tree: string, section: 'tasks' | 'release') {
 		const card = work.cards.find((c) => 'worktreeIds' in c && c.worktreeIds.includes(tree));
 		if (!card) return;
@@ -820,7 +941,7 @@
 					icon: 'icon-[lucide--package]',
 					run: () => revealSection(tree, 'release')
 				});
-			if (run?.runner.tasks.length || run?.runner.config?.problem)
+			if (live?.available && run?.runner.config)
 				add({
 					group: 'Windows',
 					id: 'tasks',
@@ -931,7 +1052,15 @@
 						run: () => openAgent(key, { child: child.id })
 					});
 		}
-		if (harnesses?.length && !draft.data.invite && !pending)
+		if (chat.legacy && alongside)
+			conversations.push({
+				group: 'Conversations',
+				id: 'draft',
+				label: 'New conversation',
+				icon: 'icon-[lucide--plus]',
+				run: () => selectTab('draft')
+			});
+		else if (harnesses?.length && !draft.data.invite && !pending)
 			conversations.push({
 				group: 'Conversations',
 				id: 'invite',
@@ -1049,7 +1178,8 @@
 	{@const at = terminalOf(key)}
 	{@const source = sources.get(key)}
 	{@const snapshot = snapshots.get(key)}
-	{#if snapshot}<span class="icon-[lucide--messages-square] size-4 shrink-0"></span><span
+	{#if key === 'draft'}<span class="icon-[lucide--message-square] size-4"></span>New conversation
+	{:else if snapshot}<span class="icon-[lucide--messages-square] size-4 shrink-0"></span><span
 			class="truncate"
 			title={snapshot.title}
 		>
@@ -1140,11 +1270,53 @@
 	{/if}
 {/snippet}
 
+{#snippet notices()}
+	{#each sessions as [key, m] (key)}
+		{#if !m.archived && m.lastTurn === 'failed' && m.status === 'idle'}
+			<div class="flex items-center gap-2 p-2 text-sm">
+				<span class="icon-[lucide--triangle-alert] size-4 shrink-0 text-danger"></span>
+				<span class="min-w-0 flex-1">
+					{m.name}{#if members.get(m.id)?.sessions}
+						({roster.sessionLabel(m)}){/if} could not finish
+				</span>
+				{#if key !== id}
+					<a
+						class="quiet-action"
+						onclick={(event) => inspect(event, key)}
+						href={resolve(`/workspaces/[id]${activityQuery(m)}`, {
+							id
+						})}
+					>
+						View activity →
+					</a>
+				{/if}
+				{#if retrySession}
+					<Button size="sm" icon={RETRY.icon} busy={retrying.has(key)} onclick={() => retry(key)}>
+						{RETRY.label}
+					</Button>
+				{/if}
+			</div>
+		{/if}
+	{/each}
+	{#if chat.legacy && workspace?.forwardedQuestions.length}
+		<ForwardedQuestions requests={workspace.forwardedQuestions} {onanswer} />
+	{/if}
+	{#if chat.legacy && workspace?.supervisor}
+		<ConversationSupervisor
+			title={workspace.supervisor.title}
+			href={resolve('/workspaces/[id]', { id: workspace.supervisor.id })}
+		/>
+	{/if}
+{/snippet}
+
 {#snippet paneWindow(key: string)}
 	{@const at = terminalOf(key)}
 	{@const source = sources.get(key)}
 	{@const snapshot = snapshots.get(key)}
-	{#if snapshot}<SnapshotWindow {snapshot} ontools={toolsIn(key)} />
+	{#if key === 'draft' && alongside}<div class="flex min-h-0 flex-1 flex-col justify-end">
+			<div class="mx-auto w-full max-w-5xl px-5 pb-5">{@render alongside()}</div>
+		</div>
+	{:else if snapshot}<SnapshotWindow {snapshot} ontools={toolsIn(key)} />
 	{:else if source && navigation}
 		{@const live = runs[source.tree]?.live.current}
 		{#if live?.available}
@@ -1187,6 +1359,7 @@
 	{:else if key === 'work'}
 		<div class="flex min-h-0 flex-1 flex-col px-2 pb-2">
 			<TeamWork
+				{askForTasks}
 				leadId={id}
 				removeMember={removeMember
 					? (member) => {
@@ -1204,13 +1377,24 @@
 				{repoId}
 				{repoNames}
 				{comparisons}
-				openDiff={showDiff}
+				openDiff={(item, path, part) => {
+					if (
+						'id' in item &&
+						!path &&
+						!part &&
+						navigateChanges &&
+						new URLSearchParams(workSearch).get('changes') !== item.id
+					)
+						navigateChanges(item.id);
+					else showDiff(item, path, part);
+				}}
 				{repositoryLink}
 				activePath={diffVisible ? diff?.path : undefined}
 				{watchPullActions}
 				{continuePull}
 				{archivePull}
 				{archiveTree}
+				{restoreTree}
 				visible={palette || (workVisible && (wide.current ? !collapsed : showWork))}
 				{work}
 				selected={diffVisible ? item : undefined}
@@ -1236,6 +1420,7 @@
 		{/if}
 	{:else if key === 'chat'}
 		<TeamMessages
+			notices={chatVisible ? notices : undefined}
 			{roster}
 			{links}
 			bind:this={feed}
@@ -1284,10 +1469,13 @@
 	class="flex h-below-bar min-w-0 flex-col overflow-hidden md:h-dvh"
 >
 	<TitleBar>
-		<div class="min-w-0 flex-1">
-			<WorkspaceHeading {title} {prompt} />
-			<p class="truncate text-xs text-muted" title={repoName}>{repoName} · Team Chat</p>
-		</div>
+		<TeamHeading
+			{title}
+			{prompt}
+			repo={repoName}
+			{usage}
+			label={chat.legacy ? 'Workspace tokens' : 'Team tokens'}
+		/>
 		<button class="quiet-action max-w-1/2 lg:hidden" onclick={() => (showWork = !showWork)}>
 			<span class="truncate">{showWork ? mainTitle : sideTitle}</span>
 		</button>
@@ -1325,6 +1513,8 @@
 				>
 					<Panes
 						layout={main}
+						newTab={chat.legacy && alongside ? () => 'draft' : undefined}
+						newLabel="New conversation"
 						onchange={(next) => changeLayout('main', next)}
 						{closable}
 						accepts={(tab) => tab !== 'work'}
@@ -1334,44 +1524,12 @@
 						tools={paneTools}
 					>
 						{#snippet footer(group)}
-							{#if group.id === chatPane.id && !terminalOf(group.active ?? '')}
+							{#if group.id === chatPane.id && group.active !== 'draft' && !terminalOf(group.active ?? '')}
 								<div data-pane="chat" class="mx-auto w-full max-w-5xl px-5 pb-5">
 									{#if !chatVisible && waiting}
 										<QuestionLink worded workspaceHref={resolve('/workspaces/[id]', { id })} />
 									{/if}
-									{#each sessions as [key, m] (key)}
-										{#if !m.archived && m.lastTurn === 'failed' && m.status === 'idle'}
-											<div class="flex items-center gap-2 p-2 text-sm">
-												<span class="icon-[lucide--triangle-alert] size-4 shrink-0 text-danger"
-												></span>
-												<span class="min-w-0 flex-1">
-													{m.name}{#if members.get(m.id)?.sessions}
-														({roster.sessionLabel(m)}){/if} could not finish
-												</span>
-												{#if key !== id}
-													<a
-														class="quiet-action"
-														onclick={(event) => inspect(event, key)}
-														href={resolve(`/workspaces/[id]${activityQuery(m)}`, {
-															id: m.worktreeId
-														})}
-													>
-														View activity →
-													</a>
-												{/if}
-												{#if retrySession}
-													<Button
-														size="sm"
-														icon={RETRY.icon}
-														busy={retrying.has(key)}
-														onclick={() => retry(key)}
-													>
-														{RETRY.label}
-													</Button>
-												{/if}
-											</div>
-										{/if}
-									{/each}
+									{#if !chatVisible}{@render notices()}{/if}
 									<TeamComposer
 										bind:this={composer}
 										{id}
@@ -1399,6 +1557,9 @@
 					{#key thread?.input ?? sessionId(session)}
 						<TeamOverlay
 							copy={overlayCopy}
+							leadId={id}
+							{expanded}
+							toggle={toggleActivity}
 							{links}
 							{roster}
 							{session}

@@ -15,7 +15,13 @@ vi.mock('./app.ts', () => ({
 	repos: () => ({ list: () => [] }),
 	standings: () => ({ state: () => standing, get: () => standing, subscribe: () => () => {} }),
 	jobs: () => ({ subscribe: () => () => {}, starting: () => [] }),
-	pullStats: () => ({ get: () => undefined, subscribe: () => () => {} }),
+	pullStats: () => ({
+		get: () => undefined,
+		subscribe: (notify: () => void) => {
+			statsListeners.add(notify);
+			return () => statsListeners.delete(notify);
+		}
+	}),
 	hub: () => ({
 		background: (id: string) => background.get(id) ?? [],
 		harnesses: () => [],
@@ -28,7 +34,7 @@ vi.mock('./app.ts', () => ({
 			return () => sessionListeners.delete(notify);
 		}
 	}),
-	watchers: () => ({ watch: () => () => {}, state: () => null }),
+	watchers: () => ({ watch: () => () => {}, state: watchState }),
 	terminals: () => ({
 		reconciled: true,
 		skippedSetup: () => false,
@@ -37,7 +43,9 @@ vi.mock('./app.ts', () => ({
 		finished: () => ({})
 	})
 }));
+const watchState = vi.fn<() => { missing: boolean } | null>(() => null);
 let standing: WorktreeStanding | null = null;
+const statsListeners = new Set<() => void>();
 const sessionListeners = new Set<(id: string) => void>();
 const background = new Map<string, { id: string; label: string }[]>();
 
@@ -142,6 +150,96 @@ describe('live', () => {
 		await settled();
 		expect(got.at(-1)).toEqual({ id: 7, value: { key: 'a', count: 2 } });
 	});
+
+	it('follows pull counts after restoring a classic workspace in place', () => {
+		const store = new EventStore<GeordiEvent>(':memory:');
+		const domain = createWorkspaces(store, createRepos(store), () => true);
+		vi.mocked(app.workspaces).mockReturnValue(domain);
+		store.append({
+			type: 'workspace.created',
+			stream: 'workspace:old',
+			data: { id: 'old', repoId: 'repo', title: 'Classic', agent: 'claude' }
+		});
+		domain.archive('old');
+		const view = workspace('old');
+		const changed = vi.fn();
+		const stop = view.also(changed);
+		try {
+			view.read();
+			domain.restore('old');
+			expect(view.read().chat?.legacy).toBe(true);
+			changed.mockClear();
+			for (const notify of statsListeners) notify();
+			expect(changed).toHaveBeenCalledOnce();
+		} finally {
+			stop();
+			store.close();
+		}
+		expect(statsListeners.has(changed)).toBe(false);
+	});
+	it.each([true, false])(
+		'keeps an individually restored conversation active until its owner returns (team: %s)',
+		(team) => {
+			const store = new EventStore<GeordiEvent>(':memory:');
+			const repos = createRepos(store);
+			const domain = createWorkspaces(store, repos, () => true);
+			vi.mocked(app.workspaces).mockReturnValue(domain);
+			const repoId = 'example';
+			store.append({
+				type: 'repo.registered',
+				stream: 'repo:example',
+				data: { id: repoId, name: repoId, path: '/example' }
+			});
+			for (const id of ['lead', 'peer']) {
+				store.append({
+					type: 'workspace.created',
+					stream: `workspace:${id}`,
+					data: {
+						id,
+						repoId,
+						title: id,
+						agent: 'claude',
+						...(!team && id === 'peer' && { worktreeId: 'lead' }),
+						...(team && { team: { root: 'lead', name: id } })
+					}
+				});
+			}
+			domain.send('peer', 'Keep this conversation');
+			domain.record('peer', { kind: 'turn.completed' });
+			domain.archive('peer');
+			domain.archive('lead');
+			const view = workspace('peer');
+			expect(view.read().archivedAt).toBeTruthy();
+			domain.restore('peer');
+			const solo = view.read();
+			expect(solo.archivedAt).toBeNull();
+			expect(solo.activeChatId).toBeUndefined();
+			expect(solo.chat).toBeUndefined();
+			expect(
+				views
+					.navigation()
+					.read()
+					.workspaces.map((w) => w.id)
+			).toEqual(['peer']);
+			domain.send('peer', 'Continue here');
+			expect(domain.get('peer').transcript).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({ text: 'Keep this conversation' }),
+					expect.objectContaining({ text: 'Continue here' })
+				])
+			);
+			expect(domain.get('lead').archivedAt).toBeTruthy();
+			const [event] = store.append({
+				type: 'workspace.restored',
+				stream: 'workspace:lead',
+				data: { id: 'lead' }
+			});
+			expect(view.affects(event)).toBe(true);
+			expect(view.read().activeChatId).toBe('lead');
+			expect(domain.workspaceChat('lead')?.members.some((m) => m.id === 'peer')).toBe(true);
+			store.close();
+		}
+	);
 
 	it('groups work in another repository under the same team from the first live message', () => {
 		const store = new EventStore<GeordiEvent>(':memory:');
@@ -268,6 +366,8 @@ describe('live', () => {
 				}
 			});
 		const view = views.worktreeRun('owner');
+		watchState.mockReturnValueOnce({ missing: true });
+		expect(view.read()).not.toHaveProperty('missing');
 		expect(view.read().available).toBe(false);
 		domain.record('owner', { kind: 'worktree', path: '/wt', branch: 'rooms' });
 		domain.record('owner', { kind: 'turn.started' });
@@ -286,6 +386,8 @@ describe('live', () => {
 			skippedSetup: false,
 			finished: {}
 		});
+		watchState.mockReturnValueOnce({ missing: true });
+		expect(view.read()).toMatchObject({ available: false, missing: true, branch: 'rooms' });
 		domain.setBase('aide', 'release');
 		expect(view.read().base).toBe('release');
 		expect(views.worktreeRun('aide').read().available).toBe(false);

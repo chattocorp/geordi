@@ -5,11 +5,11 @@
 
 ## Overview
 
-The top bar of a workspace shows what could or should happen next: publish the work, fix what is failing, merge, archive. One click sets it in motion. People use it to move a workspace along without having to work out its state, or to phrase the same instructions again and again.
+Each Work card in Team Chat (FDR-029) shows what could or should happen next: publish the work, fix what is failing, merge, archive. One click sets it in motion. People use it to move a workspace along without having to work out its state, or to phrase the same instructions again and again.
 
 ## Behavior
 
-- The top bar says where the workspace stands in a few words ("Changes to publish", "Checks failing", "Ready to merge", "Merged"), coloured by how that should feel, with a link to the pull request if there is one, and the actions right beside it as one unit.
+- The action ribbon says where the checkout or pull request stands in a few words ("Changes to publish", "Checks failing", "Ready to merge", "Merged"), coloured by how that should feel, with a link to the pull request if there is one, and the actions right beside it as one unit.
 - The actions follow from where the workspace's changes and its pull request stand. The most pressing one is shown as the main action at the far right; other actions sit to its left.
 
   | When                                                                                                     | Action           |
@@ -30,7 +30,7 @@ The top bar of a workspace shows what could or should happen next: publish the w
 - An action that has been asked for and is not done yet is shown as under way and can't be asked for twice.
 - Ready for review marks the open GitHub pull request ready through the upstream forge. A forge error appears in the workspace.
 - **Auto-merge** asks GitHub to merge the workspace pull request when its requirements pass. The action appears when GitHub allows it, the branch is published, and no fixes are pending. GitHub keeps the request through Geordi restarts. The ribbon shows **Checks running** while checks are pending. People with permission can select **Disable Auto-merge** while auto-merge is enabled.
-- Merge PR is done by Geordi itself, through the upstream forge's API: without an agent turn. Merge PR and enabling auto-merge check the pending release plan first (FDR-007). It merges only a pull request that is at the very commit the workspace has, the one way the repository allows, or squashed where it allows several. If the forge refuses, the top bar says why.
+- Merge PR is done by Geordi itself, through the upstream forge's API: without an agent turn. Merge PR and enabling auto-merge check the pending release plan first (FDR-007). It merges only a pull request that is at the very commit the workspace has, the one way the repository allows, or squashed where it allows several. If the forge refuses, the Work card says why.
 - A clean workspace with no pull request offers a gray **Archive** button.
 - Archive checks the workspace and its descendants. It opens a dialog only for active agents or unfinished Git work (FDR-001). It is also always available as a quiet button, not only when it is the obvious next step.
 - Nothing is offered while Geordi doesn't know the workspace's changes (no daemon connected).

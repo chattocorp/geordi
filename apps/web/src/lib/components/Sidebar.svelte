@@ -756,9 +756,10 @@
 			</Badge>
 		{:else if shown.pull}
 			<Badge
-				href={workspace.teamOpenPulls
-					? `${href}?work=${encodeURIComponent(shown.pull.number)}`
-					: `${href}?tab=pr`}
+				href={href +
+					'?work=' +
+					encodeURIComponent(shown.pull.number) +
+					(shown.pull.repoId ? '&repo=' + encodeURIComponent(shown.pull.repoId) : '')}
 				title="Show the pull request"
 			>
 				#{shown.pull.number}

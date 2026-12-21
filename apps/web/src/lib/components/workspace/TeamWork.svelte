@@ -1,9 +1,12 @@
 <script lang="ts">
+	import { fade } from 'svelte/transition';
+	import { prefersReducedMotion } from 'svelte/motion';
 	import { tick, type Snippet } from 'svelte';
 	import Button from '@geordi/ui/Button.svelte';
 	import Spinner from '@geordi/ui/Spinner.svelte';
 	import RunTools from '@geordi/ui/RunTools.svelte';
 	import BranchPicker from './BranchPicker.svelte';
+	import TaskHint from './TaskHint.svelte';
 	import TaskList from './TaskList.svelte';
 	import type TeamRun from './TeamRun.svelte';
 	import WorkSection from './WorkSection.svelte';
@@ -31,11 +34,13 @@
 	import Badge from '@geordi/ui/Badge.svelte';
 	import DiffStat from '@geordi/ui/DiffStat.svelte';
 	import StatusIcon from '@geordi/ui/StatusIcon.svelte';
+	import TeamRestoreRibbon from './TeamRestoreRibbon.svelte';
 	import TeamArchiveRibbon from './TeamArchiveRibbon.svelte';
 	import { CLOSED, MERGED } from '@geordi/ui/actions';
 
 	let {
 		leadId,
+		askForTasks,
 		removeMember,
 		runs,
 		openShell,
@@ -51,12 +56,14 @@
 		continuePull,
 		archivePull,
 		archiveTree,
+		restoreTree,
 		visible,
 		selected,
 		scope: selectedScope,
 		work
 	}: {
 		leadId: string;
+		askForTasks: (tree: string, text: string) => Promise<void>;
 		removeMember?: (member: string) => void;
 		runs: Record<string, TeamRun | undefined>;
 		openShell: (id: string) => void;
@@ -79,15 +86,17 @@
 		archivePull?: (pull: Pull) => Promise<unknown>;
 		/** Archives a teammate's worktree with its sessions, if nothing is lost by it. */
 		archiveTree?: (id: string) => Promise<unknown>;
+		restoreTree?: (id: string) => Promise<unknown>;
 		visible: boolean;
 		selected?: TeamItem;
 		scope?: DiffScope;
 		work: Work;
 	} = $props();
 	let ribbons = $state<Record<string, TeamPullRibbon | TeamArchiveRibbon | undefined>>({});
+	let recoveries = $state<Record<string, TeamRestoreRibbon | undefined>>({});
 	let nodes = $state<Record<string, HTMLElement | undefined>>({});
 	export function steps(card: string) {
-		return ribbons[card]?.steps() ?? [];
+		return (recoveries[card] ?? ribbons[card])?.steps() ?? [];
 	}
 	export function revealCard(card: string) {
 		void tick().then(() => nodes[card]?.scrollIntoView({ block: 'nearest' }));
@@ -126,8 +135,8 @@
 	}
 
 	const pullSections = $state<Record<string, TeamPullSections>>({});
-	export function revealPull(pull: Pull) {
-		pullSections[keyOf(pull)]?.reveal();
+	export function revealPull(pull: Pull, checks = false) {
+		pullSections[keyOf(pull)]?.reveal(checks);
 	}
 
 	// Selecting a comparison can move the review to a different card.
@@ -206,10 +215,11 @@
 				</span>
 			</div>
 		{/if}
-		{#if runner.tasks.length || runner.config?.problem}
+		{#if runner.config}
+			{@const empty = !runner.tasks.length && !runner.config.problem}
 			<WorkSection
 				title="Tasks"
-				resizable
+				resizable={!empty}
 				bind:open={checkout.section.current}
 				bind:height={height.current}
 			>
@@ -220,7 +230,7 @@
 						</span>{/if}
 					{#if runner.config?.problem}
 						<span class="ml-auto truncate text-danger">Invalid configuration</span>
-					{:else}
+					{:else if !empty}
 						<!-- the summary's buttons act on the tasks, without folding the section -->
 						<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 						<span class="ml-auto tools" onclick={(event) => event.preventDefault()}>
@@ -233,7 +243,11 @@
 						</span>
 					{/if}
 				{/snippet}
-				<TaskList {runner} />
+				{#if empty}
+					<div class="mx-auto overflow-y-auto pt-2 text-muted">
+						<TaskHint ask={(text) => askForTasks(id, text)} />
+					</div>
+				{:else}<TaskList {runner} />{/if}
 			</WorkSection>
 		{/if}
 	{/if}
@@ -281,6 +295,7 @@
 
 {#snippet card(entry: WorkGroup, ribbon?: Snippet)}
 	{@const { item, trees, agents, active } = entry}
+	{@const missing = entry.worktreeIds.find((id) => runs[id]?.live.current?.missing)}
 	{@const prefs = comparisons.preferences(() => entry.card)}
 	{@const stats = 'number' in item ? item.stats : undefined}
 	{@const revealDetails = () => {
@@ -370,12 +385,13 @@
 				bind:this={pullSections[entry.key]}
 				{item}
 				{comparisons}
-				ribbon={!!ribbon}
+				ribbon={!!ribbon || !!missing}
 			/>
 		{/if}
 		{#if 'number' in item ? stats?.files !== 0 : item.files > 0}
 			{@const checkoutId = 'number' in item ? item.worktreeId : item.id}
 			<TeamWorkChanges
+				{leadId}
 				{item}
 				card={entry.card}
 				{comparisons}
@@ -413,16 +429,22 @@
 		{#if agents.length}
 			<WorkAgents {leadId} {removeMember} {current} {inspect} {agents} {active} />
 		{/if}
-		{#if ribbon}
+		{#if missing}
+			<TeamRestoreRibbon
+				bind:this={recoveries[entry.card]}
+				tree={missing}
+				restore={active.some((agent) => agent.worktreeId === missing) ? undefined : restoreTree}
+			/>
+		{:else if ribbon}
 			<div class="p-1">{@render ribbon()}</div>
 		{/if}
 	</div>
 {/snippet}
 
-{#if cards.length}
-	<div class="scroller space-y-2" onscrollcapture={remember} {@attach restore}>
-		<!-- Moving a card or losing its checkout must not remount its open sections. -->
-		{#each cards as entry (entry.card)}
+<div class="scroller space-y-2" onscrollcapture={remember} {@attach restore}>
+	<!-- Moving a card or losing its checkout must not remount its open sections. -->
+	{#each cards as entry (entry.card)}
+		<div transition:fade={{ duration: prefersReducedMotion.current ? 0 : 150 }}>
 			{#if 'checkout' in entry}
 				<div class="rounded-card bg-bg p-1">{@render checkout(entry.checkout)}</div>
 			{:else if archivePull && 'number' in entry.item && entry.item.state !== 'open'}
@@ -471,8 +493,8 @@
 			{:else}
 				{@render card(entry)}
 			{/if}
-		{/each}
-	</div>
-{:else}
-	<div class="empty">No work yet</div>
-{/if}
+		</div>
+	{:else}
+		<div class="empty">No work yet</div>
+	{/each}
+</div>

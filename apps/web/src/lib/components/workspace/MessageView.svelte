@@ -56,6 +56,7 @@
 		insertTarget,
 		hiddenQueue,
 		background = [],
+		notices,
 		onstoptask,
 		withComposer = false,
 		showJump = false,
@@ -85,6 +86,7 @@
 		insert?: Snippet<[number]>;
 		insertTarget?: { seq: number };
 		hiddenQueue?: ReadonlySet<number>;
+		notices?: Snippet;
 		onstoptask?: (stopId: string) => Promise<void>;
 		background?: BackgroundTask[];
 		withComposer?: boolean;
@@ -696,9 +698,6 @@
 		/>
 	</div>
 {/if}
-{#if backgroundRows.length}
-	<BackgroundTasks rows={backgroundRows} {onstoptask} {withComposer} />
-{/if}
 {#if pendingQuestions.length}
 	<section
 		aria-label="Pending questions"
@@ -714,4 +713,10 @@
 		{/each}
 		<div aria-hidden="true"></div>
 	</section>
+{/if}
+{#if notices}
+	<div class="mx-auto w-full max-w-5xl shrink-0 px-5">{@render notices()}</div>
+{/if}
+{#if backgroundRows.length}
+	<BackgroundTasks rows={backgroundRows} {onstoptask} {withComposer} />
 {/if}

@@ -113,3 +113,10 @@ it('waits for all checkouts to settle before offering Archive', () => {
 		{ id: 'archive' }
 	]);
 });
+
+it('retains the repository of a single PR in another checkout', () => {
+	expect(teamStanding([{ ...tree(ready), repoId: 'client' }], false, false).pull).toMatchObject({
+		number: '4065',
+		repoId: 'client'
+	});
+});

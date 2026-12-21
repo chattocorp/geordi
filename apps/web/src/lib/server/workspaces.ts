@@ -211,7 +211,11 @@ export function createWorkspaces(
 		};
 	}
 
-	/** Reported usage across conversations in a worktree, including archived ones. */
+	// Count each session once, including archived sessions on other branches.
+	function usageOwner(w: Workspace) {
+		return w.team?.root ?? w.worktreeId;
+	}
+
 	function sumTokenUsage(members: Iterable<Workspace>) {
 		let usage: TurnUsage | undefined;
 		for (const member of members) if (member.tokenUsage) usage = addUsage(usage, member.tokenUsage);
@@ -1773,6 +1777,103 @@ export function createWorkspaces(
 		store.append({ type: 'workspace.suggested', stream: `workspace:${id}`, data: { id, text } });
 	}
 
+	// Presentation only. Never grant team tools or change the session's supervisor.
+	function isLegacyOwner(id: string) {
+		const w = projection.get().get(id);
+		return !!w && !w.team && !w.archivedAt && w.worktreeId === id;
+	}
+
+	function chatView(
+		id: string,
+		backgroundCount: (sessionId: string) => number,
+		forPerson: boolean
+	) {
+		const root = find(id);
+		const legacy = forPerson && isLegacyOwner(id);
+		if (!legacy && root.team?.root !== id) return null;
+		const posts = root.posts;
+		// Reserve names in creation order, including archived siblings. Only active
+		// conversations belong in the classic chat.
+		const legacyNames = new Map<string, string>();
+		function legacyTeam() {
+			const team: Workspace[] = [];
+			const names = new Set<string>();
+			for (const w of projection.get().values()) {
+				if (w.team || w.worktreeId !== id) continue;
+				const label = w.preset?.label;
+				const name = label && !names.has(label) ? label : nextName(names);
+				names.add(name);
+				if (!w.archivedAt) {
+					legacyNames.set(w.id, name);
+					team.push(w);
+				}
+			}
+			return team;
+		}
+		const snapshot = (w: Workspace, tasks: number) => ({
+			id: memberId(w),
+			...(w.repoId !== root.repoId && { repoId: w.repoId }),
+			...(w.team?.memberId && { sessionId: w.id }),
+			...(forPerson && w.tokenUsage && { tokenUsage: w.tokenUsage }),
+			name: w.team?.name ?? legacyNames.get(w.id)!,
+			...(legacy && w.id !== id && { description: w.title }),
+			...(w.team?.description && { description: w.team.description }),
+			...(w.settings.model && { model: w.settings.model }),
+			...(w.settings.effort && { effort: w.settings.effort }),
+			...(w.status === 'running' && {
+				turnStartedAt: w.turnStartedAt,
+				activity: teamActivity(w.transcript, worktreeOf(w).path ?? undefined)
+			}),
+			agent: w.agent,
+			title: w.title,
+			status: w.status,
+			...(tasks && { backgroundCount: tasks }),
+			asking: w.asking,
+			archived: !!w.archivedAt,
+			lastTurn: w.lastTurn,
+			worktreeId: w.worktreeId,
+			branch: worktreeOf(w).branch ?? undefined
+		});
+		const team = legacy
+			? legacyTeam()
+			: [...projection.get().values()].filter((w) => w.team?.root === id);
+		// Questions and direct deliveries belong only in the person's timeline.
+		const threads = team.flatMap((w) => projection.threads.read(w.id));
+		const continuations = team.flatMap((w) => projection.continuations(w.id) ?? []);
+		const handoffs = team.flatMap((w) => projection.teamHandoffs(w.id) ?? []);
+		const questions = team.flatMap((w) =>
+			Array.from(projection.teamQuestions(w.id) ?? [], ({ seq, request }) => ({
+				seq,
+				author: memberId(w),
+				workspaceId: w.id,
+				at: request.at,
+				request
+			}))
+		);
+		return {
+			...(legacy && { legacy: true as const }),
+			posts: posts?.slice() ?? [],
+			...(root.archivedPulls && { archivedPulls: root.archivedPulls.slice() }),
+			// Only teamWork needs these. The live view sends transcript edits separately.
+			replyCandidates: projection.replyCandidates(id),
+			...(threads.length && { threads }),
+			...(continuations.length && { continuations }),
+			...(handoffs.length && { handoffs: handoffs.sort((a, b) => a.seq - b.seq) }),
+			...(questions.length && { questions: questions.sort((a, b) => a.seq - b.seq) }),
+			members: [...Map.groupBy(team, memberId).values()].map((group) => {
+				// Background work can outlive a turn. The session still accepts a new message.
+				const sessions = group.map((w) => snapshot(w, w.archivedAt ? 0 : backgroundCount(w.id)));
+				const current =
+					sessions.find((s) => !s.archived && s.status === 'running' && !s.asking) ??
+					sessions.find((s) => !s.archived && s.asking) ??
+					sessions.find((s) => s.backgroundCount) ??
+					sessions.find((s) => !s.archived) ??
+					sessions[0];
+				return { ...current, ...(sessions.length > 1 && { sessions }) };
+			})
+		};
+	}
+
 	return {
 		access,
 		preferences,
@@ -1821,68 +1922,11 @@ export function createWorkspaces(
 		) => post(id, null, text, mentions, options),
 		teamRoot: (id: string) => projection.get().get(id)?.team?.root,
 		worktreeHints: projection.worktreeHints,
-		teamChat(id: string, backgroundCount: (sessionId: string) => number = () => 0) {
-			const root = find(id);
-			if (root.team?.root !== id) return null;
-			const posts = root.posts;
-			const snapshot = (w: Workspace, tasks: number) => ({
-				id: memberId(w),
-				...(w.repoId !== root.repoId && { repoId: w.repoId }),
-				...(w.team?.memberId && { sessionId: w.id }),
-				name: w.team!.name,
-				...(w.team?.description && { description: w.team.description }),
-				...(w.settings.model && { model: w.settings.model }),
-				...(w.settings.effort && { effort: w.settings.effort }),
-				...(w.status === 'running' && {
-					turnStartedAt: w.turnStartedAt,
-					activity: teamActivity(w.transcript, worktreeOf(w).path ?? undefined)
-				}),
-				agent: w.agent,
-				title: w.title,
-				status: w.status,
-				...(tasks && { backgroundCount: tasks }),
-				asking: w.asking,
-				archived: !!w.archivedAt,
-				lastTurn: w.lastTurn,
-				worktreeId: w.worktreeId,
-				branch: worktreeOf(w).branch ?? undefined
-			});
-			const team = [...projection.get().values()].filter((w) => w.team?.root === id);
-			// Questions and direct deliveries belong only in the person's timeline.
-			const threads = team.flatMap((w) => projection.threads.read(w.id));
-			const continuations = team.flatMap((w) => projection.continuations(w.id) ?? []);
-			const handoffs = team.flatMap((w) => projection.teamHandoffs(w.id) ?? []);
-			const questions = team.flatMap((w) =>
-				Array.from(projection.teamQuestions(w.id) ?? [], ({ seq, request }) => ({
-					seq,
-					author: memberId(w),
-					workspaceId: w.id,
-					at: request.at,
-					request
-				}))
-			);
-			return {
-				posts: posts?.slice() ?? [],
-				...(root.archivedPulls && { archivedPulls: root.archivedPulls.slice() }),
-				// Only teamWork needs these. The live view sends transcript edits separately.
-				replyCandidates: projection.replyCandidates(id),
-				...(threads.length && { threads }),
-				...(continuations.length && { continuations }),
-				...(handoffs.length && { handoffs: handoffs.sort((a, b) => a.seq - b.seq) }),
-				...(questions.length && { questions: questions.sort((a, b) => a.seq - b.seq) }),
-				members: [...Map.groupBy(team, memberId).values()].map((group) => {
-					// Background work can outlive a turn. The session still accepts a new message.
-					const sessions = group.map((w) => snapshot(w, w.archivedAt ? 0 : backgroundCount(w.id)));
-					const current =
-						sessions.find((s) => !s.archived && s.status === 'running' && !s.asking) ??
-						sessions.find((s) => !s.archived && s.asking) ??
-						sessions.find((s) => s.backgroundCount) ??
-						sessions.find((s) => !s.archived) ??
-						sessions[0];
-					return { ...current, ...(sessions.length > 1 && { sessions }) };
-				})
-			};
-		},
+		isLegacyOwner,
+		teamChat: (id: string, backgroundCount: (sessionId: string) => number = () => 0) =>
+			chatView(id, backgroundCount, false),
+		workspaceChat: (id: string, backgroundCount: (sessionId: string) => number = () => 0) =>
+			chatView(id, backgroundCount, true),
 		parentOf: (id: string) => projection.get().get(id)?.parentId,
 		forwardedQuestions: (id: string) =>
 			childrenOf(id)
@@ -1923,19 +1967,20 @@ export function createWorkspaces(
 
 		workspaceTokenUsage(id: string) {
 			const workspace = find(id);
-			if (workspace.id !== workspace.worktreeId) return workspace.tokenUsage;
+			if (usageOwner(workspace) !== id) return workspace.tokenUsage;
 			return sumTokenUsage(
-				[...projection.get().values()].filter((member) => member.worktreeId === id)
+				[...projection.get().values()].filter((member) => usageOwner(member) === id)
 			);
 		},
 
 		archived: () => {
 			const all = [...projection.get().values()];
-			const members = Map.groupBy(all, (workspace) => workspace.worktreeId);
+			const members = Map.groupBy(all, usageOwner);
 			return all
-				.flatMap(({ id, title, repoId, worktreeId, archivedAt, tokenUsage }) => {
+				.flatMap((workspace) => {
+					const { id, title, repoId, archivedAt, tokenUsage } = workspace;
 					if (!archivedAt) return [];
-					const usage = id === worktreeId ? sumTokenUsage(members.get(id)!) : tokenUsage;
+					const usage = id === usageOwner(workspace) ? sumTokenUsage(members.get(id)!) : tokenUsage;
 					return [{ id, title, repoId, archivedAt, ...(usage && { tokenUsage: usage }) }];
 				})
 				.sort((a, b) => b.archivedAt.localeCompare(a.archivedAt));
@@ -2318,7 +2363,7 @@ export function createWorkspaces(
 		/** Puts a finished pull request's Work card away (FDR-029). */
 		archiveWork(id: string, pull: string, repoId?: string, actor: string | null = null) {
 			const root = find(id);
-			if (root.team?.root !== id) error(409, 'No active team chat');
+			if (root.team?.root !== id && !isLegacyOwner(id)) error(409, 'No active team chat');
 			if (root.archivedAt) error(409, 'This team is archived');
 			if (root.archivedPulls?.includes(teamPullKey(pull, repoId))) return;
 			store.append(

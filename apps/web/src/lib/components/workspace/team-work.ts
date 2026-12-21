@@ -53,9 +53,36 @@ export type Selection = { item?: TeamItem; scope?: DiffScope };
 
 export function activityQuery(member: Member) {
 	const id = sessionId(member);
-	return member.worktreeId === id
-		? ('?activity=1' as const)
-		: (`?activity=1&agent=${encodeURIComponent(id)}` as const);
+	return `?agent=${encodeURIComponent(id)}` as const;
+}
+
+/** Resolve only work that belongs to this chat. A missing target opens Work.
+ * A clean checkout still has a conversation but no entry in chat.work. */
+export function workDestination(
+	chat: Chat,
+	id: string,
+	repoId: string,
+	search: string
+): TeamItem | 'all' | undefined {
+	const params = new URLSearchParams(search);
+	const tab = params.get('tab');
+	const changes = params.get('changes');
+	if (changes !== null || tab === 'changes') {
+		const tree = changes ?? id;
+		const owner = chat.members
+			.flatMap(sessionsOf)
+			.find((s) => !s.archived && s.worktreeId === tree && sessionId(s) === tree);
+		if (!owner) return 'all';
+		return chat.work.find((w) => w.id === tree) ?? checkout(owner, owner.title);
+	}
+	const number = params.get('work');
+	const pulls = chat.pulls.filter((p) => !p.archived);
+	if (number !== null) {
+		if (!number || number === 'all') return 'all';
+		const repo = params.get('repo') ?? repoId;
+		return pulls.find((p) => p.number === number && (p.repoId ?? repoId) === repo) ?? 'all';
+	}
+	if (tab === 'pr') return pulls.find((p) => p.worktreeId === (params.get('tree') ?? id)) ?? 'all';
 }
 
 // Older agents can send a full brief without a summary. Keep its opening line.
@@ -134,7 +161,7 @@ export function matches(item: TeamItem, ref: TeamReference) {
 
 // A worktree can be busy before Git reports any changed files. Its ID is
 // enough to open and follow the same live comparison as a populated checkout.
-function checkout(owner: Member, title: string): Tree {
+export function checkout(owner: Member, title: string): Tree {
 	return {
 		id: owner.worktreeId,
 		...(owner.repoId && { repoId: owner.repoId }),
@@ -231,7 +258,9 @@ export function groupWork(chat: Chat, selected?: TeamItem) {
 		chat.members
 			.flatMap(sessionsOf)
 			.filter(
-				(s) => !s.archived && (isBusy(s) || s.lastTurn !== null || sessionId(s) === s.worktreeId)
+				(s) =>
+					!s.archived &&
+					(chat.legacy || isBusy(s) || s.lastTurn !== null || sessionId(s) === s.worktreeId)
 			),
 		(s) => s.worktreeId
 	);
@@ -254,7 +283,7 @@ export function groupWork(chat: Chat, selected?: TeamItem) {
 		if (covered.has(key)) continue;
 		const owner = sessions.find((s) => sessionId(s) === key);
 		const worked = sessions.filter((s) => isBusy(s) || s.lastTurn !== null);
-		const agents = worked.length || !owner ? worked : [owner];
+		const agents = chat.legacy ? sessions : worked.length || !owner ? worked : [owner];
 		if (!agents.length) continue;
 		const lead = owner ?? agents[0];
 		const title = (lead.sessionId && assignments.get(key)) || lead.title;

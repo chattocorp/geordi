@@ -76,7 +76,8 @@ const changesOf = (ref: WorktreeRef) =>
 		.request({
 			kind: 'changes',
 			...ref,
-			includePending: !!workspaces().teamRoot(ref.worktreeId),
+			includePending:
+				!!workspaces().teamRoot(ref.worktreeId) || workspaces().isLegacyOwner(ref.worktreeId),
 			worktreeHints: workspaces().worktreeHints(ref.worktreeId)
 		})
 		.then((changes) => {

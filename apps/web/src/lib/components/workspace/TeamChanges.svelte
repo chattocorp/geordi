@@ -7,11 +7,13 @@
 
 	let {
 		review,
+		combinedHref,
 		picker,
 		activePath,
 		open
 	}: {
 		review: TeamComparison;
+		combinedHref?: string;
 		picker?: Snippet;
 		activePath?: string;
 		open: (path?: string) => void;
@@ -27,6 +29,7 @@
 	scope={picker}
 	sections={review.groups}
 	onopen={open}
+	{combinedHref}
 	onopencombined={() => open()}
 	bind:view={review.view.current}
 	bind:folds={review.folds.current}
