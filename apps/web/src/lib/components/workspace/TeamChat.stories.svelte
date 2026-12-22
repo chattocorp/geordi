@@ -1438,7 +1438,13 @@ function saveRoom(input: RoomInput) {
 			expect.objectContaining({ workspaceId: 'Linus', tasks: ['web'], seen: { web: 'pnpm dev' } })
 		);
 		await userEvent.click(card.getByText('Tasks'));
-		await userEvent.click(card.getByRole('button', { name: 'Run Check' }));
+		// Its rows reach both edges, like those of the other sections, and are square there too.
+		const run = card.getByRole('button', { name: 'Run Check' });
+		const row = run.parentElement!.getBoundingClientRect();
+		const header = card.getByText('Tasks').closest('summary')!.getBoundingClientRect();
+		await expect([row.left, row.right]).toEqual([header.left, header.right]);
+		await expect(getComputedStyle(run.parentElement!).borderRadius).toBe('0px');
+		await userEvent.click(run);
 		await expect(runTasks).toHaveBeenLastCalledWith(
 			expect.objectContaining({
 				workspaceId: 'Linus',
@@ -1587,6 +1593,14 @@ function saveRoom(input: RoomInput) {
 			const [sign, name] = row.children;
 			await expect(middle(sign)).toBe(middle(files.previousElementSibling!));
 			await expect(name.getBoundingClientRect().left).toBe(files.getBoundingClientRect().left);
+		}
+		// Rows that reach both edges of the section have square corners.
+		for (const row of [
+			card.getByText('Unit tests').parentElement!,
+			changes.getByText('Frontend').closest('.item')!,
+			changes.getByTitle('Modified: server/rooms/permissions.go').parentElement!
+		]) {
+			await expect(getComputedStyle(row).borderRadius).toBe('0px');
 		}
 		const size = getComputedStyle(description).fontSize;
 		for (const text of [permissions.body, 'Unit tests', 'Frontend', 'permissions.go']) {

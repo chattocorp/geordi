@@ -15,12 +15,17 @@
 	{stop}
 	{show}
 	loading={configPending}
+	flush
 >
 	{#each readyLinks as [name, href] (name)}
 		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the task URL belongs to its local server -->
-		<a class="item" {href} target="_blank" rel="noopener">Open {labelOf(name)} in browser</a>
+		<a class="item px-2 py-1.5" {href} target="_blank" rel="noopener">
+			Open {labelOf(name)} in browser
+		</a>
 	{/each}
 	{#if config?.problem}
-		<Notice>The repository's configuration can't be read: {config.problem}</Notice>
+		<div class="px-2">
+			<Notice>The repository's configuration can't be read: {config.problem}</Notice>
+		</div>
 	{/if}
 </RunPane>

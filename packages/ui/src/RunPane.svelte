@@ -24,6 +24,7 @@
 		stop,
 		show,
 		loading = false,
+		flush = false,
 		children
 	}: {
 		tasks: Task[];
@@ -39,6 +40,8 @@
 		show: (task: string) => void;
 		/** The repository's configuration isn't known yet: its tasks are still to come. */
 		loading?: boolean;
+		/** In a `fold-body`: its rows reach both edges. */
+		flush?: boolean;
 		children?: Snippet;
 	} = $props();
 
@@ -144,7 +147,7 @@
 	{/if}
 {/snippet}
 
-{#snippet taskRow(task: Task, label: string)}
+{#snippet taskRow(task: Task, label: string, grouped = false)}
 	{@const state = stateOf(task.name)}
 	{@const terminal = !!task.command && hasTerminal(task.name)}
 	<!-- the URL of a task that runs something sits at the end of its row -->
@@ -155,7 +158,8 @@
 		<div
 			{@attach pointing(task.name)}
 			class={[
-				'group/task relative item h-8 gap-1 pr-1 pl-1 text-ink',
+				'group/task relative item h-8 gap-1 pr-1 text-ink',
+				grouped ? 'pl-5' : 'pl-1',
 				needed.includes(task.name) && 'bg-hover'
 			]}
 		>
@@ -174,7 +178,7 @@
 					if (terminal) show(task.name);
 					else run(task.name, true);
 				}}
-				class="absolute inset-0 rounded-control"
+				class="absolute inset-0 rounded-item focus-visible:-outline-offset-2"
 			></button>
 			<!-- what is not running is quiet until one points at it, when it says the row runs it -->
 			<span class="pointer-events-none grid size-6 shrink-0 place-items-center text-muted">
@@ -242,7 +246,7 @@
 	</li>
 {/snippet}
 
-<div class="scroller flex flex-col gap-3 p-2">
+<div class={['scroller flex flex-col gap-3', flush ? 'overflow-x-hidden pb-1' : 'p-2']}>
 	{@render children?.()}
 
 	{#if loading}
@@ -281,9 +285,9 @@
 						</div>
 						<!-- its tasks, under the group's name -->
 						{#if open}
-							<ul aria-label={entry.group} class="mt-px space-y-px pl-4">
+							<ul aria-label={entry.group} class="mt-px space-y-px">
 								{#each entry.tasks as { task, label } (task.name)}
-									{@render taskRow(task, label)}
+									{@render taskRow(task, label, true)}
 								{/each}
 							</ul>
 						{/if}
