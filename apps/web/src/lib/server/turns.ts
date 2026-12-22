@@ -48,10 +48,8 @@ export function turnsOf(transcript: TranscriptItem[]): Turn[] {
 				error: null
 			};
 			turns.push(current);
-		} else if (item.kind === 'turn') {
-			if (!item.carriedOn) current = null;
-		}
-		if (item.kind === 'text' || item.kind === 'error' || item.kind === 'question') {
+		} else if (item.kind === 'turn') current = null;
+		else if (item.kind === 'text' || item.kind === 'error' || item.kind === 'question') {
 			if (!current) turns.push((current = { at: item.at, message: null, reply: '', error: null }));
 			if (item.kind === 'text') current.reply = item.text;
 			else if (item.kind === 'error') current.error = errorText(item);

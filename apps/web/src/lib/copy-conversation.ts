@@ -79,7 +79,6 @@ export function copyText({
 				reply = '';
 				break;
 			case 'turn':
-				if (item.carriedOn) break;
 				add(!teamMember && item.agent ? agentName[item.agent] : speaker, reply);
 				reply = '';
 				break;

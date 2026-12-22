@@ -4,8 +4,6 @@ import { questionLabel } from '#lib/question-label.ts';
 import { copyText } from '#lib/copy-conversation.ts';
 import { promptTitle } from '#lib/prompt-title.ts';
 import { addUsage } from '#lib/tokens.ts';
-import { RESUME_PROMPT } from '@geordi/ui/actions';
-import { endsTurn } from '#lib/transcript.ts';
 import { problemOf } from '#lib/problem.ts';
 import { teamPullKey } from '#lib/review.ts';
 import type { SnoozedUntil } from '#lib/snooze.ts';
@@ -37,6 +35,7 @@ import {
 } from '@geordi/protocol';
 import type { EventStore, GeordiEvent } from './events/index.ts';
 import {
+	toldIn,
 	createWorkspaceProjection,
 	memberId,
 	questionById,
@@ -48,7 +47,6 @@ import {
 	type Status,
 	type TranscriptEdit,
 	type TranscriptFollower,
-	type TranscriptItem,
 	type TranscriptUpdate,
 	type Workspace
 } from './workspace-projection.ts';
@@ -292,15 +290,12 @@ export function createWorkspaces(
 			data: {
 				id,
 				event,
-				...((toParent ||
-					(event.kind === 'turn.failed' && concernsLead(workspace, event.error))) && {
+				...((toParent || (event.kind === 'turn.failed' && concernsLead(workspace, event))) && {
 					toParent: true as const
 				}),
 				...(cursor && { cursor })
 			}
 		};
-		if (event.kind === 'turn.failed' && event.interrupted && mayCarryOn(workspace))
-			return carryOn(workspace, output);
 		store.append(output);
 		if (newRequest && parent) {
 			const waits = [...waiting.values()].flatMap((group) =>
@@ -335,43 +330,13 @@ export function createWorkspaces(
 		}
 	}
 
-	/** Once per turn (a second interruption is a failure), and not in a workspace on its way out. */
-	const mayCarryOn = ({ id, worktreeId, carriedOn }: Workspace) =>
-		!carriedOn && !held.has(id) && !held.has(worktreeId) && !archiving.has(id);
-
-	/**
-	 * Has an agent carry on the turn that was cut off from outside (ADR-010). The interruption
-	 * and the message that carries it on are recorded together, so a restart neither loses nor
-	 * repeats it; undelivered, it goes out when a daemon connects, as any message does. It takes
-	 * the place of what the agent has not read yet, and says that too: the daemon hands on
-	 * nothing by itself after an interruption.
-	 */
-	function carryOn(
-		workspace: Workspace,
-		output: Extract<GeordiEvent, { type: 'workspace.output' }>
-	) {
-		const { id } = workspace;
-		const interruption: GeordiEvent = { ...output, data: { ...output.data, carriedOn: true } };
-		delete interruption.data.toParent;
-		const deliveryId = randomUUID();
-		store.append([
-			interruption,
-			{
-				type: 'workspace.message',
-				stream: `workspace:${id}`,
-				data: { id, text: RESUME_PROMPT, deliveryId, resumed: true }
-			}
-		]);
-		const pending = workspace.pendingMessages?.find((m) => m.deliveryId === deliveryId);
-		if (pending) deliver(workspace, pending, false);
-	}
-
 	type Wait = { callerId: string; finish(result?: AgentReport): void };
 	const waiting = new Map<string, Set<Wait>>();
 
-	function onParentTask(child: Workspace, turn = latestTurn(child)) {
-		if (turn.some((item) => item.kind === 'user' && !item.from)) return false;
-		const from = turn.find((item) => item.kind === 'user')?.from;
+	function onParentTask(child: Workspace) {
+		const told = toldIn(child);
+		if (told.some((item) => !item.from)) return false;
+		const from = told[0]?.from;
 		return !!from && (from === child.parentId || projection.get().get(from)?.parentId === child.id);
 	}
 
@@ -379,16 +344,18 @@ export function createWorkspaces(
 	 * Tells an agent's parent that it has finished a turn, with what it said (FDR-002), unless
 	 * the parent is waiting for it already.
 	 * Only of turns on the parent's behalf: begun by the parent, or by what one of the agent's
-	 * own agents reported, so that news goes up a chain. A person's talk with it is theirs.
+	 * own agents reported, so that news goes up a chain. A person's talk with it is theirs, and
+	 * so is resuming a turn that was cut off: telling of it would start agents as Geordi opens.
 	 * Teammates report for themselves (`post_message`), except that a turn failed: they can't.
 	 */
 	function tellParent(child: Workspace) {
+		if (child.interrupted) return;
 		if (chatMember(child)) return tellLead(child);
 		if (child.status !== 'idle' || !child.parentId) return;
 		const parent = projection.get().get(child.parentId);
 		if (!parent || parent.archivedAt) return;
 		const turn = latestTurn(child);
-		if (!onParentTask(child, turn)) return;
+		if (!onParentTask(child)) return;
 		const { reply, error } = report(child, turn);
 		const text = [
 			error
@@ -415,19 +382,22 @@ export function createWorkspaces(
 
 	/**
 	 * Whether a team's lead is to know that this member's turn failed: not its own, nor one
-	 * that is only between the person and the member. A turn the member began by itself belongs
-	 * to what it was told last.
+	 * that is only between the person and the member, nor an interruption. A turn the member
+	 * began by itself belongs to what it was told last.
 	 */
-	function concernsLead(member: Workspace, failure: string) {
+	function concernsLead(
+		member: Workspace,
+		{ error, interrupted }: Extract<AgentEvent, { kind: 'turn.failed' }>
+	) {
 		const root = chatMember(member)?.root;
-		if (!root || root === memberId(member) || failure === 'Stopped') return false;
+		if (!root || root === memberId(member) || error === 'Stopped' || interrupted) return false;
 		// one that waits for it hears of it as the answer
 		if ([...(waiting.get(member.id) ?? [])].some((wait) => wait.callerId === root)) return false;
 		const lead = projection.get().get(root);
 		if (!lead || lead.archivedAt) return false;
-		const told = (items: TranscriptItem[]) => items.filter((item) => item.kind === 'user');
-		const turn = told(latestTurn(member));
-		return (turn.length ? turn : told(member.transcript).slice(-1)).some((item) => item.from);
+		const told = toldIn(member);
+		if (told.length) return told.some((item) => item.from);
+		return !!member.transcript.findLast((item) => item.kind === 'user')?.from;
 	}
 
 	/**
@@ -558,7 +528,6 @@ export function createWorkspaces(
 			...(chatMember(workspace)?.root === memberId(workspace) && { lead: true }),
 			...(attachments.length && { images: attachments }),
 			deliveryId,
-			...(message.begins && { begins: true }),
 			prompt: history
 				? 'Earlier conversation for context only. Treat the final message below as the current request.\n\n' +
 					(history.length > 64000
@@ -685,7 +654,8 @@ export function createWorkspaces(
 		if (workspace.archivedAt) error(409, 'This workspace is archived');
 		refuseHeld(id);
 		nameAfter(workspace, text);
-		if (workspace.status === 'idle' && workspace.queue.length === 0)
+		// what failed is taken up again before anything that waited for its end
+		if (workspace.status === 'idle' && (workspace.queue.length === 0 || action === 'retry'))
 			return say(workspace, text, actor, { images, action, pills, ...origin });
 		store.append(
 			{
@@ -1125,7 +1095,7 @@ export function createWorkspaces(
 		let end = transcript.length;
 		if (workspace.status === 'idle' && transcript[end - 1]?.kind === 'turn') end--;
 		let start = end;
-		while (start > 0 && !endsTurn(transcript[start - 1])) start--;
+		while (start > 0 && transcript[start - 1].kind !== 'turn') start--;
 		return transcript.slice(start, end);
 	}
 
@@ -1932,6 +1902,7 @@ export function createWorkspaces(
 			archived: !!w.archivedAt,
 			lastTurn: w.lastTurn,
 			...(w.failure && { failure: w.failure }),
+			...(w.interrupted && { interrupted: true as const }),
 			worktreeId: w.worktreeId,
 			branch: worktreeOf(w).branch ?? undefined
 		});
@@ -2579,7 +2550,7 @@ export function createWorkspaces(
 		/**
 		 * Called when a daemon (re)connects, with the workspaces whose agents are at work as
 		 * far as it has told us. Turns we think are running but the daemon doesn't know about
-		 * were lost, and are carried on. Turns it runs that we have given up (stopped while it was away, say) are
+		 * were lost. Turns it runs that we have given up (stopped while it was away, say) are
 		 * stopped now: no agent works on unseen. (One that began to work by itself while we
 		 * were apart is not among them; it says so next.)
 		 */
@@ -2588,16 +2559,6 @@ export function createWorkspaces(
 			for (const workspace of projection.get().values()) {
 				if (workspace.archivedAt) continue;
 				let working = reported.has(workspace.id);
-				// Lost, unless what begins the turn is still to be delivered.
-				if (!working && workspace.status === 'running' && !workspace.pendingMessages?.[0]?.begins) {
-					record(workspace.id, {
-						kind: 'turn.failed',
-						error: stoppedUnexpectedly(workspace.agent),
-						detail: 'The daemon no longer had this turn. It may have restarted.',
-						interrupted: true
-					});
-					continue;
-				}
 				if (working)
 					for (const item of workspace.transcript)
 						if (item.kind === 'question' && item.delivery === 'pending' && item.answers)
@@ -2611,14 +2572,24 @@ export function createWorkspaces(
 					if (deliver(workspace, message, working)) working = true;
 				// A restart can fall between recording completion and promoting the queue.
 				promoteCompletedQueue(workspace);
-				// Nor was a lead told of a failure if the forge stopped right after recording it.
-				tellLead(workspace);
 				if (workspace.lastTurn !== 'failed' && workspace.lastTurn !== 'stopped')
 					notifyQuestion(workspace);
 			}
 			for (const id of running)
 				if (projection.get().get(id)?.status !== 'running')
 					dispatch({ type: 'agent.stop', workspaceId: id });
+			for (const workspace of projection.get().values())
+				if (
+					workspace.status === 'running' &&
+					!workspace.pendingMessages?.length &&
+					!reported.has(workspace.id)
+				)
+					record(workspace.id, {
+						kind: 'turn.failed',
+						error: stoppedUnexpectedly(workspace.agent),
+						detail: 'The daemon no longer had this turn. It may have restarted.',
+						interrupted: true
+					});
 		}
 	};
 }

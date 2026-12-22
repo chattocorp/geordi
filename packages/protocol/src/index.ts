@@ -18,7 +18,7 @@ import type { Sound } from './sounds.ts';
  * The daemon connects to the forge over a WebSocket; each frame is one JSON message.
  * Both sides authenticate before anything else is exchanged (see `./auth.ts`). See ADR-002.
  */
-export const PROTOCOL_VERSION = 53;
+export const PROTOCOL_VERSION = 52;
 /** A first search can include a cold scan of a large checkout. */
 export const FILE_SEARCH_TIMEOUT_MS = 120_000;
 
@@ -1032,7 +1032,7 @@ export type AgentEvent =
 			error: string;
 			/** What there is to know beyond that: an exit code, what the CLI wrote to its standard error. */
 			detail?: string;
-			/** Cut off from outside (a reboot, a killed process), so the forge may carry it on (ADR-010). */
+			/** Cut off from outside (a reboot, a killed process), so the person may resume it (ADR-010). */
 			interrupted?: true;
 			usage?: TurnUsage;
 	  };
@@ -1112,11 +1112,6 @@ export type ForgeMessage =
 			prompt: string;
 			deliveryId?: string;
 			images?: MessageImage[];
-			/**
-			 * It begins a turn, rather than being said during one. When a turn was cut off, the
-			 * forge says with such a message all that is to be heard next.
-			 */
-			begins?: true;
 	  } & WorktreeRef)
 	/** Stops what the agent is doing. Its CLI goes on running, to be told what to do instead. */
 	| { type: 'agent.stopTask'; workspaceId: string; stopId: string }

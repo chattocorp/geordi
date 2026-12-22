@@ -76,7 +76,7 @@ export type Meta = {
 
 export type Said = Pick<
 	Extract<ForgeMessage, { type: 'agent.message' }>,
-	'deliveryId' | 'prompt' | 'images' | 'begins'
+	'deliveryId' | 'prompt' | 'images'
 >;
 
 /** What a daemon tells a session. */
@@ -126,8 +126,7 @@ let interrupted = false;
 /** Whether we are ending the process group ourselves. */
 let killing = false;
 // A signal meant to end the session reaches the whole process group, the CLI with it. We
-// stay, to note how it ended. Nothing more is read for a CLI on its way out (`input`): what
-// is said from now on is the next session's to hear.
+// stay, to note how it ended.
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const)
 	process.on(signal, () => {
 		if (interrupted || killing || ending || existsSync(file('stopped'))) return;
@@ -322,7 +321,7 @@ function safely(what: string, run: () => void) {
 
 /** Passes on what the daemon has written since last time. */
 function input() {
-	if (ending || interrupted) return;
+	if (ending) return;
 	for (const { line, end } of linesFrom(file('in.jsonl'), consumed)) {
 		consumed = end;
 		safely('could not do as told', () => obey(JSON.parse(line)));

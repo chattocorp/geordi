@@ -69,6 +69,8 @@ type State = {
 	upstream: Upstream | null;
 	/** Whether the agent's latest turn failed (and was not just stopped). */
 	failed?: boolean;
+	/** Whether it failed because it was cut off from outside. */
+	interrupted?: boolean;
 	/** Whether an agent started the workspace: its work goes back to that one. */
 	child?: boolean;
 	/** Whether a person locked it against archiving (FDR-015): archiving is not offered. */
@@ -159,22 +161,24 @@ export const RETRY = {
 	prompt: 'Your last turn ended with an error before you were done. Carry on where you left off.'
 } satisfies WorkspaceAction;
 
-/**
- * What Geordi tells an agent whose turn was cut off from outside (a reboot, a killed process),
- * to have it carry on: `RETRY`, without anyone asking for it.
- */
-export const RESUME_PROMPT =
-	'Geordi: your last turn was cut off from outside before you were done (the computer may have restarted). Commands that were running have stopped. Carry on where you left off.';
+/** `RETRY` for a turn that was cut off from outside: a reboot, a killed process (ADR-010). */
+export const RESUME = {
+	id: RETRY.id,
+	label: 'Resume',
+	icon: 'icon-[lucide--play]',
+	prompt:
+		'Your last turn was cut off from outside before you were done (the computer may have restarted). Commands that were running have stopped. Carry on where you left off.'
+} satisfies WorkspaceAction;
 
-/** The same for one that had done nothing yet about what it was told, which follows. */
-export const RESTART_PROMPT =
-	'Geordi: your last turn was cut off from outside before you did anything (the computer may have restarted). This is what you were told and have not acted on yet:';
+/** How to have an agent go on whose last turn failed. */
+export const retryOf = ({ interrupted }: { interrupted?: boolean }) =>
+	interrupted ? RESUME : RETRY;
 
 function nextActions(state: State): WorkspaceAction[] {
 	const { changes, upstream } = state;
 	if (!changes) return [];
 	// Before anything else: the agent did not get to the end of what it was doing.
-	if (state.failed) return [RETRY];
+	if (state.failed) return [retryOf(state)];
 	// Its work is where it was headed, without a pull request: done with.
 	if (landedLocally(state)) return [ARCHIVE];
 	const uncommitted = changes.uncommitted > 0;

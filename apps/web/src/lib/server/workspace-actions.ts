@@ -49,30 +49,29 @@ export async function requestWorkspaceAction(
 	expected?: Pick<PullActions, 'number' | 'branch' | 'revision'>
 ) {
 	const domain = workspaces();
+	const session = domain.summary(id);
+	if (
+		action === 'retry' &&
+		(session.archivedAt ||
+			session.status !== 'idle' ||
+			session.lastTurn !== 'failed' ||
+			session.queuedActions?.includes(action))
+	)
+		error(409, 'This turn is no longer waiting for a retry.');
 	const root = domain.teamRoot(id);
 	if (!root && !(expected && domain.isLegacyOwner(id))) {
 		if (expected) error(409, 'This team is no longer available.');
 		if (action === 'merge-upstream' && (await tryUpdateWorkspace(id))) return;
 		return domain.send(id, prompt, null, [], action);
 	}
-	const session = domain.summary(id);
 	const { worktreeId: tree, team } = session;
 	const member = team?.memberId ?? id;
 
-	// A failed session can predate the first Git report or share a checkout
-	// with another failed session. Never resolve a Retry via the PR author.
-	if (action === 'retry') {
-		if (
-			session.archivedAt ||
-			session.status !== 'idle' ||
-			session.lastTurn !== 'failed' ||
-			session.queuedActions?.includes(action)
-		)
-			error(409, 'This turn is no longer waiting for a retry.');
-		if (!expected && root) {
-			domain.postToTeam(root, prompt, [member], { worktree: tree, action });
-			return;
-		}
+	if (action === 'retry' && !expected && root) {
+		// A failed session can predate the first Git report or share a checkout
+		// with another failed session. Never resolve a Retry via the PR author.
+		domain.postToTeam(root, prompt, [member], { worktree: tree, action });
+		return;
 	}
 
 	const target = () => {

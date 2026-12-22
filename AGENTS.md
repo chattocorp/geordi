@@ -145,9 +145,10 @@ it, perhaps you.
     cursor after the forge acknowledges the event. A reconnecting daemon reports idle
     sessions too, so a background result can wake a workspace after a forge restart.
     Test session changes by restarting both services during a turn.
-  - A turn cut off from outside (`turn.failed` with `interrupted`) is carried on by the forge,
-    once, and stays one turn (`carriedOn`, ADR-010). A teammate's real failure is told to its
-    team's lead (`tellLead`, FDR-029).
+  - A turn cut off from outside (`turn.failed` with `interrupted`) stays stopped until
+    the person resumes it (`RESUME`, ADR-010): Geordi never starts agents by itself when it
+    opens. A teammate's real failure, never an interruption, is told to its team's lead
+    (`tellLead`, FDR-029).
   - Model and effort choices come from the provider offers (FDR-004). The host applies
     the selected values with ACP session configuration. Add providers to `AGENTS`, the
     daemon offers, the packaged wrapper dependencies, and the live session tests.

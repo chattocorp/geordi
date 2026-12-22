@@ -14,13 +14,7 @@ export type Part =
 	| { kind: 'tools'; tools: Tool[] }
 	| Omit<Extract<TranscriptItem, { kind: 'question' }>, 'at'>
 	| Omit<Extract<TranscriptItem, { kind: 'plan' }>, 'at'>
-	| { kind: 'error'; error: string; detail?: string };
-
-/** Where a turn was cut off from outside and carried on, with what it had changed by then. */
-type Interruption = { kind: 'interruption'; changes?: TurnChanges };
-
-/** What a turn that was cut off and carried on says in passing. */
-export const CARRIED_ON = 'Interrupted, carried on';
+	| { kind: 'error'; error: string; detail?: string; interrupted?: true };
 
 export type Insertion = { kind: 'insert'; seq: number };
 
@@ -168,16 +162,14 @@ export function toBlocks(
 			agent.parts.push({
 				kind: 'error',
 				error: item.error,
-				...(item.detail && { detail: item.detail })
+				...(item.detail && { detail: item.detail }),
+				...(item.interrupted && { interrupted: true })
 			});
 		}
 	}
 
 	return blocks;
 }
-
-/** Whether a turn is over here, rather than cut off from outside and carried on. */
-export const endsTurn = (item: TranscriptItem) => item.kind === 'turn' && !item.carriedOn;
 
 /** Each delivery owns only the output up to the next input or turn end.
  * Other assignments, direct tab messages and background turns stay out. */
@@ -194,32 +186,15 @@ export function threadExchanges(transcript: TranscriptItem[], input: number, rep
 		while (
 			end < transcript.length &&
 			transcript[end].kind !== 'user' &&
-			!endsTurn(transcript[end])
-		) {
+			transcript[end].kind !== 'turn'
+		)
 			end++;
-		}
 		const items = transcript.slice(i + 1, end);
 		// Some agents repeat the exact handoff in their closing message.
 		const last = items.at(-1);
 		const echoed = root && reply && last?.kind === 'text' && last.text.trim() === reply.trim();
 		if (echoed) items.pop();
-		const parts: (Part | Interruption)[] = [];
-		let from = 0;
-		const say = (to?: number) => {
-			for (const block of toBlocks(items.slice(from, to)))
-				if (block.kind === 'agent') parts.push(...block.parts);
-		};
-		for (const [at, item] of items.entries()) {
-			if (item.kind !== 'turn') continue;
-			say(at);
-			number++;
-			parts.push({
-				kind: 'interruption',
-				...(item.diff && { changes: { number, diff: item.diff } })
-			});
-			from = at + 1;
-		}
-		say();
+		const parts = toBlocks(items).flatMap((block) => (block.kind === 'agent' ? block.parts : []));
 		const turn = transcript[end];
 		const changes =
 			turn?.kind === 'turn' && turn.diff ? { number: number + 1, diff: turn.diff } : undefined;

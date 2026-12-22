@@ -8,6 +8,7 @@
 	import PlanCard from '#lib/components/PlanCard.svelte';
 	import SubagentRow from '#lib/components/SubagentRow.svelte';
 	import ToolGroup from '@geordi/ui/ToolGroup.svelte';
+	import PassingNote from './PassingNote.svelte';
 	import Disclosure from '@geordi/ui/Disclosure.svelte';
 	let {
 		part,
@@ -59,6 +60,8 @@
 	{#key part.id}
 		<PlanCard plan={part.plan} {pictures} />
 	{/key}
+{:else if part.interrupted}
+	<PassingNote text="Interrupted" />
 {:else if part.detail}
 	<Disclosure summaryClass="min-h-7 w-fit max-w-full cursor-pointer text-sm">
 		{#snippet heading()}{@render failure(part.error)}{/snippet}

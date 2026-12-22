@@ -1,9 +1,9 @@
-import { CARRIED_ON, childReport } from '#lib/transcript.ts';
+import { childReport } from '#lib/transcript.ts';
 import { teamPullKey } from '#lib/review.ts';
 import { createTeamThreads } from './team-threads.ts';
 import type { Pill } from '@geordi/ui/pills';
 import type { SnoozedUntil } from '#lib/snooze.ts';
-import { RESTART_PROMPT, RESUME_PROMPT, type WorkspaceAction } from '@geordi/ui/actions';
+import type { WorkspaceAction } from '@geordi/ui/actions';
 import { lineOf } from '#lib/family.ts';
 import { addUsage } from '#lib/tokens.ts';
 import { promptTitle } from '#lib/prompt-title.ts';
@@ -127,11 +127,6 @@ export type WorkspacesEvent =
 				teamDirect?: boolean;
 				teamPost?: number;
 				threadInput?: number;
-				/**
-				 * Geordi has the agent carry on a turn that was cut off from outside. Recorded with
-				 * the interruption (`carriedOn`), and part of the same turn. Nobody said it.
-				 */
-				resumed?: true;
 				/** The team member whose failed turn this tells the lead of. */
 				failureOf?: string;
 				queued?: boolean;
@@ -277,8 +272,6 @@ export type WorkspacesEvent =
 				cursor?: string;
 				/** A question that goes to the parent, or a failure the team's lead is to be told of. */
 				toParent?: true;
-				/** The turn was cut off from outside, and goes on: this is not its end (ADR-010). */
-				carriedOn?: true;
 			};
 	  }
 	/**
@@ -377,6 +370,8 @@ type Item =
 			from?: string;
 			senderDetails?: SenderDetails;
 			senderName?: string;
+			/** It has the agent resume the turn before, which was cut off from outside. */
+			resumes?: true;
 	  }
 	| { kind: 'text'; text: string; at: string }
 	| { kind: 'plan'; id: string; plan: AgentPlan; at: string }
@@ -391,15 +386,17 @@ type Item =
 			diff?: ToolDiff;
 			at: string;
 	  } & ToolInfo)
-	/** `error` is for the person to read; `detail` is what else is known (an exit code, output). */
-	| { kind: 'error'; error: string; detail?: string; at: string }
+	/**
+	 * `error` is for the person to read; `detail` is what else is known (an exit code, output).
+	 * `interrupted`: the turn was cut off from outside.
+	 */
+	| { kind: 'error'; error: string; detail?: string; interrupted?: true; at: string }
 	/**
 	 * A turn ends here (`at`): when it began, where that is known, and what it used, where
-	 * its agent said. `carriedOn`: it was cut off from outside here, and went on.
+	 * its agent said.
 	 */
 	| {
 			kind: 'turn';
-			carriedOn?: true;
 			agent?: Agent;
 			diff?: TurnDiff;
 			startedAt?: string;
@@ -457,43 +454,49 @@ function updateAsking(workspace: Workspace) {
 export type PendingMessage = {
 	threadInput?: number;
 	historyEnd?: number;
-	/** Whether it begins a turn, rather than being said during one. */
-	begins?: true;
 	deliveryId: string;
 	text: string;
 	images: string[];
 };
 
 /**
- * What carries on the turn of an agent that was cut off (ADR-010). What it did nothing about
- * yet, or has not read (the last `unread` things said), it is told again, images included, as
- * what it is to do: in its session there may be nothing of it. Without a session, it also
- * hears the conversation before that.
+ * What an agent was told in its latest turn. One that was resumed goes on with what it was
+ * told before it was cut off. `unacted`: only what it has done nothing about yet.
  */
-function resumption({ resumeId, transcript }: Workspace, unread: number) {
-	const said = transcript.flatMap((item, index) => (item.kind === 'user' ? [index] : []));
-	const acted = transcript.findLastIndex(
-		(item) => !['user', 'turn', 'note', 'error'].includes(item.kind)
-	);
-	// Only of this turn: what was said in one that failed or was stopped stays there.
-	const ended = transcript.findLastIndex((item) => item.kind === 'turn' && !item.carriedOn);
-	const missed = said.filter(
-		(index, nth) => index > Math.max(acted, ended) || nth >= said.length - unread
-	);
-	const items = missed.flatMap((index) => {
-		const item = transcript[index];
-		return item.kind === 'user' ? [item] : [];
-	});
-	const words = items.flatMap((item) => (item.text.trim() ? [item.text] : [])).join('\n\n');
-	const begun = acted > ended;
+export function toldIn({ status, transcript }: Workspace, unacted = false) {
+	const told: Extract<TranscriptItem, { kind: 'user' }>[] = [];
+	let resumed = false;
+	let i = status === 'idle' ? transcript.findLastIndex(({ kind }) => kind === 'turn') : -1;
+	if (i < 0) i = transcript.length;
+	while (i--) {
+		const item = transcript[i];
+		if (item.kind === 'turn') {
+			if (!resumed) break;
+			resumed = false;
+		} else if (item.kind === 'user') {
+			if (item.resumes) resumed = true;
+			else told.unshift(item);
+		} else if (unacted && item.kind !== 'note' && item.kind !== 'error') break;
+	}
+	return told;
+}
+
+/**
+ * Has an agent resume the turn that was cut off (ADR-010). What it did nothing about yet it
+ * is told again, images included: in its session there may be nothing of it. Without a
+ * session, it also hears the conversation before that.
+ */
+function resumption(workspace: Workspace, text: string) {
+	const { resumeId, transcript } = workspace;
+	const missed = toldIn(workspace, true);
 	return {
-		text: !items.length
-			? RESUME_PROMPT
-			: begun
-				? `${RESUME_PROMPT}\n\nYou have not acted on this yet:\n\n${words}`
-				: `${RESTART_PROMPT}\n\n${words}`,
-		images: items.flatMap((item) => item.images ?? []),
-		...(!resumeId && { historyEnd: missed[0] ?? transcript.length })
+		text: missed.length
+			? `${text}\n\nYou have done nothing yet about what you were told last. It is your current request:\n\n${missed.map((item) => item.text).join('\n\n')}`
+			: text,
+		images: missed.flatMap((item) => item.images ?? []),
+		...(!resumeId && {
+			historyEnd: missed.length ? transcript.indexOf(missed[0]) : transcript.length
+		})
 	};
 }
 
@@ -543,8 +546,8 @@ export type Workspace = {
 	lastTurn: TurnEnd | null;
 	/** Why its latest turn failed, for the person to read; absent unless `lastTurn` is `failed`. */
 	failure?: string;
-	/** Whether the turn under way was cut off from outside before: it is carried on only once. */
-	carriedOn?: true;
+	/** Whether its latest turn was cut off from outside (ADR-010), a failure the person can resume. */
+	interrupted?: true;
 	/** Whether a turn of its failed, and it has completed none since. */
 	recovering?: true;
 	/** Whether its team's lead is still to be told that its latest turn failed. */
@@ -737,6 +740,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		workspace.status = 'running';
 		workspace.lastTurn = null;
 		delete workspace.failure;
+		delete workspace.interrupted;
 		delete workspace.failureUntold;
 		// what it suggested was for the turn that ended, not for this one
 		workspace.suggestion = null;
@@ -1007,7 +1011,6 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		if (
 			!restoring &&
 			workspace.team &&
-			!('resumed' in event.data) &&
 			(event.type === 'workspace.queued' ||
 				(event.type === 'workspace.message' && !event.data.queued && !event.data.steered)) &&
 			!event.data.teamPost
@@ -1025,18 +1028,6 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			event.data.failureOf
 		)
 			delete workspaces.get(event.data.failureOf)?.failureUntold;
-		if (event.type === 'workspace.message' && event.data.resumed && event.data.deliveryId) {
-			// in place of what was not read yet, which it says as well
-			const unread = workspace.pendingMessages?.length ?? 0;
-			workspace.pendingMessages = [
-				{
-					deliveryId: event.data.deliveryId,
-					begins: true,
-					...resumption(workspace, unread)
-				}
-			];
-			return;
-		}
 		if (event.type === 'workspace.queued') {
 			if (workspace.team)
 				(workspace.queuedTeam ??= []).push({
@@ -1119,11 +1110,11 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			const threadInput = event.data.queued
 				? workspace.queuedTeam?.[0]?.threadInput
 				: event.data.threadInput;
+			const resumes = event.data.action === 'retry' && workspace.interrupted;
 			if (event.data.deliveryId)
 				(workspace.pendingMessages ??= []).push({
 					deliveryId: event.data.deliveryId,
 					...(threadInput && { threadInput }),
-					...(workspace.status === 'idle' && { begins: true }),
 					...(workspace.needsHistory &&
 						workspace.status === 'idle' && { historyEnd: transcript.length }),
 					text: workspace.branchToAnnounce
@@ -1131,7 +1122,8 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 							'\n\n' +
 							event.data.text
 						: event.data.text,
-					images: event.data.images ?? []
+					images: event.data.images ?? [],
+					...(resumes && resumption(workspace, event.data.text))
 				});
 			// said by whoever queued it, or steered with it, or says it now
 			let sender = actor;
@@ -1225,6 +1217,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				...(workspace.team && { teamInput: seq }),
 				...(workspace.team?.root === id && post && { teamPost: post }),
 				...(threadInput && { threadInput }),
+				...(resumes && { resumes }),
 				text: event.data.text,
 				...(event.data.pills?.length && { pills: event.data.pills }),
 				...(event.data.images?.length && { images: event.data.images }),
@@ -1349,10 +1342,8 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			case 'turn.completed':
 			case 'turn.failed':
 				if (output.usage) workspace.tokenUsage = addUsage(workspace.tokenUsage, output.usage);
-				if (!event.data.carriedOn) {
-					delete workspace.activeAction;
-					workspace.status = 'idle';
-				}
+				delete workspace.activeAction;
+				workspace.status = 'idle';
 				// a turn that is over waits for no answer
 				workspace.asking = false;
 				for (const item of transcript) {
@@ -1360,21 +1351,8 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 					// one its agent never said the end of ended with the turn
 					else if (item.kind === 'compaction' && item.status === 'running')
 						replace(item, { ...item, status: 'cancelled' });
-					// and what was running when the turn was cut off is not, now that it goes on
-					else if (event.data.carriedOn && item.kind === 'tool' && item.output === null)
-						replace(item, { ...item, output: 'Interrupted' });
-					else if (
-						event.data.carriedOn &&
-						item.kind === 'subagent' &&
-						(item.state === 'running' || item.state === 'waiting')
-					)
-						replace(item, { ...item, state: 'stopped' });
 				}
-				if (event.data.carriedOn) workspace.carriedOn = true;
-				else delete workspace.carriedOn;
-				if (event.data.carriedOn) {
-					// neither failed nor over: the message that carries it on is under way
-				} else if (output.kind === 'turn.failed') {
+				if (output.kind === 'turn.failed') {
 					workspace.pendingMessages = [];
 					workspace.lastTurn = output.error === 'Stopped' ? 'stopped' : 'failed';
 					// (before ADR-010) stopped to make way for a steering message: not a failure worth showing
@@ -1383,10 +1361,12 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 							kind: 'error',
 							error: output.error,
 							...(output.detail && { detail: output.detail }),
+							...(output.interrupted && { interrupted: true }),
 							at
 						});
 					if (workspace.lastTurn === 'failed') {
 						workspace.failure = output.error;
+						if (output.interrupted) workspace.interrupted = true;
 						workspace.recovering = true;
 						if (event.data.toParent) workspace.failureUntold = true;
 					}
@@ -1394,20 +1374,16 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 					workspace.lastTurn = 'completed';
 					delete workspace.recovering;
 				}
-				if (!restoring && workspace.team && !event.data.carriedOn) threads.finish(workspace, at);
+				if (!restoring && workspace.team) threads.finish(workspace, at);
 				append({
 					kind: 'turn',
-					...(event.data.carriedOn && { carriedOn: true }),
 					agent: workspace.agent,
 					...(workspace.turnStartedAt && { startedAt: workspace.turnStartedAt }),
 					...(output.usage && { usage: output.usage }),
 					...(output.diff && { diff: output.diff }),
 					at
 				});
-				if (event.data.carriedOn) {
-					workspace.turnStartedAt = at; // the time it lay still is nobody's work
-					append({ kind: 'note', text: CARRIED_ON, at });
-				} else delete workspace.turnStartedAt;
+				delete workspace.turnStartedAt;
 				break;
 		}
 	}

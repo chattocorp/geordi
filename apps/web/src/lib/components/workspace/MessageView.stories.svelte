@@ -854,10 +854,10 @@
 </Story>
 
 <Story
-	name="Interrupted and carried on"
+	name="Interrupted"
 	asChild
 	play={async ({ canvas }) => {
-		const note = await canvas.findByText('Interrupted, carried on');
+		const note = await canvas.findByText('Interrupted');
 		await expect(note.closest('p')).toHaveClass('text-muted');
 		await expect(canvas.queryByText(/stopped unexpectedly/)).toBeNull();
 	}}
@@ -867,8 +867,9 @@
 			blocks={toBlocks([
 				{ kind: 'user', at: '', text: 'Run the whole test suite.' },
 				{ kind: 'text', at: '', text: 'I’ll run it now.' },
-				{ kind: 'turn', at: '2026-12-22T12:00:00Z', carriedOn: true },
-				{ kind: 'note', at: '', text: 'Interrupted, carried on' },
+				{ kind: 'error', at: '', error: 'Claude stopped unexpectedly', interrupted: true },
+				{ kind: 'turn', at: '2026-12-22T12:00:00Z' },
+				{ kind: 'user', at: '', text: 'Carry on where you left off.' },
 				{ kind: 'text', at: '', text: 'I started the tests again. All 412 pass.' },
 				{ kind: 'turn', at: '2026-12-22T12:02:00Z' }
 			])}

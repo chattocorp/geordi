@@ -276,8 +276,8 @@
 						repoId={workspace.repoId}
 						repos={navigation.current?.repos}
 						{workspace}
-						retrySession={(workspaceId) =>
-							say({ workspaceId, text: RETRY.prompt, action: RETRY.id })}
+						retrySession={(workspaceId, prompt) =>
+							say({ workspaceId, text: prompt, action: RETRY.id })}
 						onstoptask={(stopId) => stopTask({ workspaceId: workspace.id, stopId })}
 						{chat}
 						harnesses={chat.legacy ? [] : (navigation.current?.harnesses ?? [])}

@@ -31,7 +31,7 @@
 	import ConversationSupervisor from './ConversationSupervisor.svelte';
 	import TeamComposer from './TeamComposer.svelte';
 	import { tick, type ComponentProps, untrack, type Snippet } from 'svelte';
-	import { RETRY } from '@geordi/ui/actions';
+	import { retryOf } from '@geordi/ui/actions';
 	import Button from '@geordi/ui/Button.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import { archiveProblems } from './archive.svelte.ts';
@@ -155,7 +155,7 @@
 		workspace?: ComponentProps<typeof TeamMessages>['workspace'];
 		transcript?: ComponentProps<typeof TeamMessages>['transcript'];
 		management?: Command[];
-		retrySession?: (id: string) => Promise<unknown>;
+		retrySession?: (id: string, prompt: string) => Promise<unknown>;
 		onstoptask?: ComponentProps<typeof TeamMessages>['onstoptask'];
 		navigation?: Navigation;
 		execution?: TeamExecution;
@@ -282,12 +282,12 @@
 	}
 
 	const retrying = new SvelteSet<string>();
-	async function retry(key: string) {
+	async function retry(key: string, prompt: string) {
 		if (!retrySession || retrying.has(key)) return;
 		retrying.add(key);
 		report(null);
 		try {
-			await retrySession(key);
+			await retrySession(key, prompt);
 		} catch (error) {
 			report(problemOf(error, 'Could not retry this turn.'));
 		} finally {
@@ -1037,10 +1037,10 @@
 				result.push({
 					group: 'Next steps',
 					id: 'retry:' + key,
-					label: RETRY.label,
-					icon: RETRY.icon,
+					label: retryOf(m).label,
+					icon: retryOf(m).icon,
 					detail: m.name + ' · ' + detail,
-					run: () => retry(key)
+					run: () => retry(key, retryOf(m).prompt)
 				});
 			const owner = m.worktreeId === id ? workspace : runs[m.worktreeId]?.conversations?.current;
 			const history =
@@ -1297,8 +1297,13 @@
 						</a>
 					{/if}
 					{#if retrySession}
-						<Button size="sm" icon={RETRY.icon} busy={retrying.has(key)} onclick={() => retry(key)}>
-							{RETRY.label}
+						<Button
+							size="sm"
+							icon={retryOf(m).icon}
+							busy={retrying.has(key)}
+							onclick={() => retry(key, retryOf(m).prompt)}
+						>
+							{retryOf(m).label}
 						</Button>
 					{/if}
 				</span>

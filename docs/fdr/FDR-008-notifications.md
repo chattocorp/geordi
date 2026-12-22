@@ -17,7 +17,7 @@ Agents work for minutes at a time, and people do other things meanwhile. Geordi 
 - A workspace someone was told about shows in bold in the sidebar until they open it. Opening it also takes its notification away.
 - Notifications do not reorder the sidebar: a workspace stays where it is, so the list never moves under the person's hand.
 - The desktop app's Dock icon shows how many workspaces are unread in this way. (So does an installed web app's icon, where the browser allows it.)
-- No notification for a turn someone stopped, or for a message that steers the agent: they know. No notification between a turn and a waiting message it goes straight on to, or for a turn that was cut off from outside and carries on (FDR-001).
+- No notification for a turn someone stopped, or for a message that steers the agent: they know. No notification between a turn and a waiting message it goes straight on to.
 - A workspace started by an agent notifies only once that agent has stopped working too. While its agent is waiting for it, the reply goes to the agent, not the person.
 - Geordi asks the browser's permission the first time the person sends something to an agent (or turns notifications on). Where the browser refuses, or has no notifications (a forge not served over HTTPS or localhost), the sound and the bold still work, and Settings says so.
 - **Settings → Notifications** turns all of it (notification, sound, bold and Dock count) on or off for this browser. It is on by default.

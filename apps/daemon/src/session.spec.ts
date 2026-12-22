@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -30,7 +30,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line=
  const req=JSON.parse(line);
  const result=result=>out({id:req.id,result});
  switch(req.method){
- case 'initialize': if(process.env.HANG)return; return result({protocolVersion:2,_meta:{steering:{supported:process.env.STEERING==='1'}},info:{name:'fixture',version:'1'},capabilities:{},authMethods:[]});
+ case 'initialize': return result({protocolVersion:2,_meta:{steering:{supported:process.env.STEERING==='1'}},info:{name:'fixture',version:'1'},capabilities:{},authMethods:[]});
  case 'session/resume': if(req.params.sessionId==='unsaved')return out({id:req.id,error:{code:-32002,message:'Resource not found'}});
  case 'session/new': return result({sessionId:id,configOptions});
  case 'session/set_config_option': if(!process.env.REFUSE_MODE)configOptions[0].currentValue=req.params.value;return result({configOptions});
@@ -904,112 +904,6 @@ describe('a session that goes wrong', () => {
 		}
 	);
 
-	describe.skipIf(process.platform === 'win32')(
-		'cut off before its CLI took in what it was told',
-		() => {
-			const image = (data: string) => [{ mediaType: 'image/png' as const, data }];
-			const look = { prompt: 'Look', deliveryId: 'first', images: image('A') };
-			const here = { prompt: 'And here', deliveryId: 'second', images: image('B') };
-			async function starting(acknowledged = () => true) {
-				const pidFile = join(root(), 'cli.pid');
-				const dir = join(root(), 'w');
-				const events: HostEvent[] = [];
-				const session = startSession(
-					meta({ PID_FILE: pidFile, HANG: '1' }),
-					look,
-					(event) => {
-						events.push(event);
-						return event.kind !== 'turn.failed' || acknowledged();
-					},
-					dir,
-					() => true,
-					fixture
-				);
-				started.push(session);
-				await until(() => existsSync(pidFile) && events.some((e) => e.kind === 'turn.started'));
-				const host: number = JSON.parse(readFileSync(join(dir, 'host.json'), 'utf8')).pid;
-				return { session, events, host, dir, cli: () => Number(readFileSync(pidFile, 'utf8')) };
-			}
-
-			const answer = {
-				prompt: 'Look, and here, and carry on',
-				deliveryId: 'answer',
-				images: [...image('A'), ...image('B')],
-				begins: true as const
-			};
-			const later = { prompt: 'One more thing', deliveryId: 'later' };
-			/** Cut off, with something said that its host did not read; the forge has yet to answer. */
-			async function cutOff(how = 'ends') {
-				let acknowledged = false;
-				const all = await starting(() => acknowledged);
-				process.kill(all.host, how === 'ends' ? 'SIGTERM' : 'SIGSTOP');
-				await sleep(300);
-				all.session.say(here);
-				if (how === 'ends') process.kill(all.cli(), 'SIGTERM');
-				else signalTree(all.host, 'SIGKILL');
-				await until(() => all.events.some((event) => event.kind === 'turn.failed'));
-				expect(all.events.at(-1)).toMatchObject({ kind: 'turn.failed', interrupted: true });
-				return { ...all, acknowledge: () => (acknowledged = true) };
-			}
-
-			it.each(['ends', 'vanishes'])(
-				'hands on what the forge answers, and nothing from before, when its host %s',
-				async (how) => {
-					const { session, acknowledge } = await cutOff(how);
-					session.say(answer);
-					session.say(later);
-					acknowledge();
-					expect(await session.done).toEqual([answer, later]);
-				}
-			);
-
-			it.each(['ends', 'vanishes'])(
-				'hands on nothing when the forge has no answer and its host %s',
-				async (how) => {
-					const { session, acknowledge } = await cutOff(how);
-					acknowledge();
-					expect(await session.done).toEqual([]);
-				}
-			);
-
-			it.each([
-				['before the failure is acknowledged', true, false],
-				['after the failure was acknowledged', true, true],
-				['before a failure is acknowledged that has no answer', false, false],
-				['after a failure was acknowledged that has no answer', false, true]
-			])('does the same when the daemon restarts %s', async (_, answered, acknowledged) => {
-				const { session, dir } = await cutOff();
-				if (answered) session.say(answer);
-				session.detach();
-				if (acknowledged)
-					writeFileSync(join(dir, 'offset'), String(statSync(join(dir, 'out.jsonl')).size));
-				const next = resumeSessions(join(dir, '..'), () => () => true).get('w')!;
-				started.push(next);
-				if (answered) next.say(answer); // delivered again, for want of a receipt
-				expect(await next.done).toEqual(answered ? [answer] : []);
-			});
-
-			it('says so when what the forge answered is stopped before it began', async () => {
-				const { session, events, acknowledge } = await cutOff();
-				session.say(answer);
-				session.stop();
-				acknowledge();
-				expect(await session.done).toEqual([]);
-				expect(events.at(-1)).toEqual({ kind: 'turn.failed', error: 'Stopped' });
-			});
-
-			it('leaves out what was stopped', async () => {
-				const { session, host, cli } = await starting();
-				process.kill(host, 'SIGTERM');
-				await sleep(300);
-				session.stop();
-				session.say(here);
-				process.kill(cli(), 'SIGTERM');
-				expect(await session.done).toEqual([here]);
-			});
-		}
-	);
-
 	it('takes an exit code for the failure it is, though a signal would give the same', async () => {
 		const { session, events } = begin('exit 143');
 		await session.done;
@@ -1069,12 +963,9 @@ describe('a session that goes wrong', () => {
 			}).get('w')!;
 			started.push(session);
 			await until(() => events.length > 0);
-			// what the forge says in answer is here before its receipt
-			session.say({ prompt: 'carry on', deliveryId: 'second', begins: true });
+			session.say({ prompt: 'carry on', deliveryId: 'second' });
 			acknowledged = true;
-			expect(await session.done).toEqual([
-				{ prompt: 'carry on', deliveryId: 'second', begins: true }
-			]);
+			expect(await session.done).toEqual([{ prompt: 'carry on', deliveryId: 'second' }]);
 			expect(events[0]).toMatchObject({ kind: 'turn.failed', interrupted: true });
 		}
 	);
@@ -1092,41 +983,33 @@ describe('a session that goes wrong', () => {
 		}
 	);
 
-	it.skipIf(process.platform === 'win32').each([
-		['its host is ending', 'SIGTERM'],
-		['its host is about to be ended', 'SIGTERM'],
-		['its host is about to vanish', 'SIGKILL']
-	] as const)(
-		'stops for good what was asked to stop while %s, and hears only what is said after',
-		async (when, signal) => {
-			const pidFile = join(root(), 'cli.pid');
-			const { session, events, kinds, dir } = begin('slow', { env: { PID_FILE: pidFile } });
+	it.skipIf(process.platform === 'win32')(
+		'stops for good what was asked to stop while its host is about to vanish, and hears only what is said after',
+		async () => {
+			const { session, events, kinds, dir } = begin('slow');
 			await until(() => kinds().includes('resume'));
 			const { pid } = JSON.parse(readFileSync(join(dir, 'host.json'), 'utf8'));
-			const ending = when === 'its host is ending';
-			if (ending) {
-				process.kill(pid, 'SIGTERM'); // the host alone: its CLI works on
-				await sleep(300);
-			} else process.kill(pid, 'SIGSTOP'); // reads nothing until it is signalled
+			process.kill(pid, 'SIGSTOP'); // reads nothing any more
 			session.say({ prompt: 'and this', deliveryId: 'steer' });
 			session.stop();
 			session.say({ prompt: 'this instead', deliveryId: 'next' });
-			if (ending) process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGTERM');
-			else {
-				signalTree(pid, signal);
-				if (signal === 'SIGTERM') {
-					await sleep(300);
-					process.kill(pid, 'SIGCONT');
-				}
-			}
-			const left = await session.done;
-			expect(events.filter((event) => event.kind === 'turn.failed')[0]).toEqual({
-				kind: 'turn.failed',
-				error: 'Stopped'
-			});
-			// a host that goes on for a moment may still have read all of it
-			if (when !== 'its host is about to be ended' || left.length)
-				expect(left).toEqual([{ prompt: 'this instead', deliveryId: 'next' }]);
+			signalTree(pid, 'SIGKILL');
+			expect(await session.done).toEqual([{ prompt: 'this instead', deliveryId: 'next' }]);
+			expect(events.at(-1)).toEqual({ kind: 'turn.failed', error: 'Stopped' });
+		}
+	);
+
+	it.skipIf(process.platform === 'win32')(
+		'takes a turn that is asked to stop while its host is ending for stopped',
+		async () => {
+			const { session, events, kinds, ended, dir } = begin('slow');
+			await until(() => kinds().includes('resume'));
+			// the host alone: its CLI works on
+			process.kill(JSON.parse(readFileSync(join(dir, 'host.json'), 'utf8')).pid, 'SIGTERM');
+			await sleep(300);
+			session.stop();
+			await ended(1);
+			expect(events.at(-1)).toEqual({ kind: 'turn.failed', error: 'Stopped' });
 		}
 	);
 
@@ -1200,30 +1083,6 @@ describe('a daemon restart', () => {
 			{ kind: 'turn.completed' }
 		]);
 	});
-
-	it.each([
-		['one that a message began', 'slow', true],
-		['but not one that the agent began by itself', 'background', false]
-	])(
-		'knows a turn it had passed on the start of, but not noted: %s',
-		async (_, prompt, working) => {
-			const sessions = root();
-			const dir = join(sessions, 'w');
-			const first = begin(prompt, { dir, deliveryId: 'first' });
-			const starts = () => first.kinds().filter((kind) => kind === 'turn.started').length;
-			await until(() => first.kinds().includes('resume') && starts() === (working ? 1 : 2));
-			first.session.detach();
-			const lines = readFileSync(join(dir, 'out.jsonl'), 'utf8').split(/(?<=\n)/);
-			const start = lines.findLastIndex((line) => line.includes('"turn.started"'));
-			writeFileSync(join(dir, 'offset'), String(Buffer.byteLength(lines.slice(0, start).join(''))));
-			expect(existsSync(join(dir, 'expecting'))).toBe(false);
-			const events: HostEvent[] = [];
-			const session = resumeSessions(sessions, () => (event) => events.push(event)).get('w')!;
-			started.push(session);
-			expect(session.working()).toBe(working);
-			await until(() => events[0]?.kind === 'turn.started');
-		}
-	);
 
 	it('leaves the files kept beside the sessions alone', () => {
 		const sessions = root();

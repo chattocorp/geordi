@@ -35,7 +35,7 @@ New workspaces you start in Geordi open in Team Chat. You can work with one lead
 - While the lead works, press Enter to steer or Cmd/Ctrl+Enter to queue a reply. OpenCode only accepts queued replies while busy. You can remove a queued reply before delivery. The team sees a public reply only when the lead receives it.
 - You can stop the lead from the Team Chat composer. Each thread has its own stop button for the teammate working there.
 - Each assignment to a teammate gets one row with the agent, a short description and the status or duration. Address a teammate directly to start a thread below your own message. A message to several teammates opens one thread per recipient. Public posts and questions keep their place in the main chat.
-- Select an assignment to open its thread over Team Chat. The pane shows the request, native subagents and reports to the sender. Each message includes activity up to the next input to that session or the end of its turn. If the turn was cut off and carried on (FDR-001), the thread says where, and the changes made before that keep their own link. Work stays available. Press Escape or close the pane to return to the same place and draft. Choose **Show full conversation** in the tab’s context menu to see all assignments and direct messages for that agent in the same worktree. The pane opens the full conversation at the original request. Native subagents also open in this pane.
+- Select an assignment to open its thread over Team Chat. The pane shows the request, native subagents and reports to the sender. Each message includes activity up to the next input to that session or the end of its turn. Work stays available. Press Escape or close the pane to return to the same place and draft. Choose **Show full conversation** in the tab’s context menu to see all assignments and direct messages for that agent in the same worktree. The pane opens the full conversation at the original request. Native subagents also open in this pane.
 - Write in the thread to reach the agent in the same checkout. You can steer a running agent or queue your reply. The thread shows your follow-ups and the agent’s responses. You can also read them in the full conversation. Geordi does not repost this exchange to Team Chat. The agent can still post to the team explicitly. Each thread keeps its own draft.
 - Pictures in a handoff or thread appear in place, read from the sender’s checkout. The lead shows you the pictures and context you need before asking for a decision, because you may not have opened its teammates’ messages.
 - You can still expand older handoffs and exchanges with archived teammates when their original thread is unavailable.
@@ -92,8 +92,8 @@ New workspaces you start in Geordi open in Team Chat. You can work with one lead
 - Typing, attaching an image or picking a recipient keeps the message addressed to the same people and comparison as you browse. You can still change recipients or remove the reference. Clearing or sending the draft restores the suggestion for the current view. Drafts in this tab retain comments, text, images, recipients and the comparison across reloads. If a file changes, the comment keeps its original lines. Each posted review reopens its own diff at the first commented file when available. All quoted lines remain in your chat even when the comparison is gone.
 - The message box lights up while any session is busy. The same light travels around each Work card with a busy session on that checkout, even before the first edit. Background tasks keep both borders lit between turns. Pull request checks alone leave the border off. With reduced motion, you see a steady outline.
 - If a teammate fails, one line above the composer says why and links to its activity. The lead’s errors appear in the conversation, so the line above the composer does not repeat the reason.
-- The lead is told once when a teammate’s turn fails: who it is, in which worktree, and why. It then decides whether to have the teammate carry on, give the work to someone else or ask you. It is not told of turns that were stopped, completed or cut off and carried on (FDR-001), nor of a failure in a conversation that was only between you and the teammate. The report appears in the lead’s conversation as a collapsed message.
-- A lead whose own turn failed is not woken by such a report. It hears of teammates that are still failed after its next completed turn.
+- The lead is told once when a teammate’s turn fails: who it is, in which worktree, and why. It then decides whether to have the teammate carry on, give the work to someone else or ask you. It is not told of turns that were stopped, completed or cut off from outside (FDR-001), nor of a failure in a conversation that was only between you and the teammate. The report appears in the lead’s conversation as a collapsed message.
+- A lead whose own turn failed is not woken by such a report. It hears of teammates that are still failed after its next completed turn. Nor is it woken for one as Geordi opens.
 
 ## Design decisions
 
@@ -155,7 +155,7 @@ New workspaces you start in Geordi open in Team Chat. You can work with one lead
 
 **Decision:** Geordi tells the lead of a teammate’s failed turn. Teammates report everything else themselves.
 **Why:** A teammate that failed cannot report it. Without a word from Geordi the team stands still until you notice.
-**Tradeoff:** The lead spends a turn on each failure, also when you are about to press Retry.
+**Tradeoff:** The lead spends a turn on each failure, also when you are about to press Retry. An interruption is left to you: telling the lead would start it when Geordi opens.
 
 ## Related
 

@@ -15,7 +15,7 @@
 	import TeamAvatar from './TeamAvatar.svelte';
 	import TeamMessages from './TeamMessages.svelte';
 	import { teamRoster } from './team-work.ts';
-	import { actionsFor, standingOf } from '@geordi/ui/actions';
+	import { actionsFor, RETRY, standingOf } from '@geordi/ui/actions';
 	import { singleGroup, splitOf } from '#lib/layout.ts';
 	import { pullRevision } from '#lib/review.ts';
 	import type { PullRequest, ReleasePlan } from '@geordi/protocol';
@@ -3091,9 +3091,9 @@ function saveRoom(input: RoomInput) {
 		// the lead's own error is in the conversation already
 		await expect(canvas.getByText(/^Ada .*could not finish$/)).toBeVisible();
 		await userEvent.click(retries[1]);
-		await expect(args.retrySession).toHaveBeenLastCalledWith('Linus');
+		await expect(args.retrySession).toHaveBeenLastCalledWith('Linus', RETRY.prompt);
 		await userEvent.click(retries[0]);
-		await expect(args.retrySession).toHaveBeenLastCalledWith('Ada');
+		await expect(args.retrySession).toHaveBeenLastCalledWith('Ada', RETRY.prompt);
 		const toggle = canvas.queryByRole('button', { name: 'Work' });
 		if (toggle) await userEvent.click(toggle);
 		const card = within(canvas.getByRole('group', { name: 'Room permissions' }));
@@ -5141,69 +5141,6 @@ function saveRoom(input: RoomInput) {
 			pulls: extraCard
 				? [{ number: '4085', title: 'Review invitations', state: 'open' }, ...rooms.chat.pulls]
 				: rooms.chat.pulls
-		}}
-	/>
-</Story>
-
-<Story
-	name="Interrupted assignment"
-	asChild
-	play={async ({ canvas, userEvent }) => {
-		await userEvent.click(await canvas.findByRole('button', { name: /Open thread for Linus/ }));
-		const pane = within(await canvas.findByRole('dialog', { name: 'Linus thread' }));
-		await waitFor(() => expect(pane.getByText('Interrupted, carried on')).toBeVisible());
-		await expect(pane.getByRole('button', { name: /Review turn 1, src\/names.ts/ })).toBeVisible();
-		await expect(pane.getByRole('button', { name: /Review turn 2, src\/guide.ts/ })).toBeVisible();
-	}}
->
-	<TeamChat
-		{...rooms}
-		chat={{
-			...rooms.chat,
-			work: [],
-			pulls: [],
-			members: members
-				.slice(0, 2)
-				.map((m) => ({ ...m, status: 'idle', lastTurn: 'completed', activity: undefined })),
-			posts: [],
-			handoffs: [
-				{
-					seq: 4,
-					at,
-					author: 'Ada',
-					mentions: ['Linus'],
-					text: 'Show the participants when a private room has no name.'
-				}
-			],
-			threads: [
-				{ post: 4, input: 4, session: 'Linus', tools: 0, updates: 2, subagents: 0, took: 12000 }
-			]
-		}}
-		watchThread={(key) => {
-			const diff = (path: string) => ({
-				files: [{ operation: 'modify', path }],
-				added: 4,
-				removed: 1,
-				patch: ''
-			});
-			const transcript = [
-				{ kind: 'user' as const, teamInput: 4, at, text: 'Show the participants.' },
-				{ kind: 'text' as const, at, text: 'The room picker shows the participants now.' },
-				{ kind: 'turn' as const, carriedOn: true as const, diff: diff('src/names.ts'), at },
-				{ kind: 'note' as const, text: 'Interrupted, carried on', at },
-				{ kind: 'text' as const, at, text: 'I updated the guide, too. All tests pass.' },
-				{ kind: 'turn' as const, diff: diff('src/guide.ts'), at }
-			];
-			return {
-				get current() {
-					const id = key()!;
-					return {
-						id,
-						transcript: id === 'Linus' ? transcript : [],
-						aides: id === 'Linus' ? [] : [{ id: 'Linus', transcript }]
-					};
-				}
-			};
 		}}
 	/>
 </Story>

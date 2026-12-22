@@ -23,7 +23,7 @@ import { rosterFor } from '#lib/available-presets.ts';
 import { EventStore, type GeordiEvent } from './events/index.ts';
 import { createRepos } from './repos.ts';
 import { createWorkspaces } from './workspaces.ts';
-import { RESTART_PROMPT, RESUME_PROMPT } from '@geordi/ui/actions';
+import { RESUME } from '@geordi/ui/actions';
 
 function conversation(domain: ReturnType<typeof createWorkspaces>, lead: string) {
 	const { transcript } = domain.get(lead);
@@ -99,9 +99,6 @@ function acknowledgePrompt(
 	if (command?.type !== 'agent.message' || !command.deliveryId) throw new Error('Missing delivery');
 	workspaces.record(command.workspaceId, { kind: 'message.received', id: command.deliveryId });
 }
-
-/** What an agent is told that carries on a turn: here with, or without, what was said before. */
-const RESUMES = expect.stringContaining('your last turn was cut off from outside');
 
 const tokenOf = (message: ForgeMessage | undefined) =>
 	(message as Extract<ForgeMessage, { type: 'agent.message' }>).apiToken;
@@ -614,8 +611,7 @@ describe('workspaces', () => {
 				instructions: expect.stringContaining('inside Geordi'),
 				offerPresets: true,
 				prompt: 'Fix the bug\nplease',
-				deliveryId: expect.any(String),
-				begins: true
+				deliveryId: expect.any(String)
 			}
 		]);
 		expect(workspaces.get(id)).toMatchObject({
@@ -1305,7 +1301,7 @@ describe('workspaces', () => {
 		expect(sent).toHaveLength(2);
 	});
 
-	it('carries on turns a reconnecting daemon no longer knows about, once', () => {
+	it('takes turns a reconnecting daemon no longer knows about for interrupted', () => {
 		const { workspaces, repo, create, sent } = setup();
 		const lost = create('One');
 		acknowledgePrompt(workspaces, sent.at(-1));
@@ -1314,15 +1310,10 @@ describe('workspaces', () => {
 		workspaces.reconcile([alive]);
 		expect(workspaces.list(repo.id).map((workspace) => [workspace.id, workspace.status])).toEqual([
 			[alive, 'running'],
-			[lost, 'running']
+			[lost, 'idle']
 		]);
-		const resume = sent.find(
-			(message) => 'prompt' in message && RESUMES.asymmetricMatch(message.prompt)
-		);
-		expect(resume).toMatchObject({ workspaceId: lost });
-		acknowledgePrompt(workspaces, resume);
-		workspaces.reconcile([alive]);
-		expect(workspaces.get(lost)).toMatchObject({ status: 'idle', lastTurn: 'failed' });
+		expect(workspaces.get(lost)).toMatchObject({ lastTurn: 'failed', interrupted: true });
+		expect(sent.filter((m) => 'workspaceId' in m && m.workspaceId === lost)).toHaveLength(1);
 	});
 
 	it('stops turns a reconnecting daemon still runs but that were given up here', () => {
@@ -1352,7 +1343,7 @@ describe('workspaces', () => {
 
 		acknowledgePrompt(workspaces, sent.at(-1));
 		// given up while the daemon was away: what it then still says of it is not taken
-		workspaces.record(id, { kind: 'turn.failed', error: 'Stopped' });
+		workspaces.reconcile([]);
 		expect(workspaces.get(id).status).toBe('idle');
 		const transcript = workspaces.get(id).transcript.length;
 		workspaces.record(id, { kind: 'text', text: 'late' });
@@ -2502,14 +2493,23 @@ describe('a turn that was cut off from outside', () => {
 	const interruption = {
 		kind: 'turn.failed',
 		error: 'Claude stopped unexpectedly',
+		detail: 'Ended by SIGTERM',
 		interrupted: true
 	} as const;
 	const prompts = (sent: ForgeMessage[]) =>
 		sent.flatMap((message) => (message.type === 'agent.message' ? [message.prompt] : []));
+	const resume = (domain: ReturnType<typeof createWorkspaces>, id: string) =>
+		domain.send(id, RESUME.prompt, null, [], RESUME.id);
+	const again = (...told: string[]) =>
+		[
+			RESUME.prompt,
+			'You have done nothing yet about what you were told last. It is your current request:',
+			...told
+		].join('\n\n');
 
 	/** An agent with a session, in the middle of a command. */
-	function atWork(options?: Parameters<typeof setup>[0]) {
-		const all = setup(options);
+	function atWork() {
+		const all = setup();
 		const id = all.create('Build');
 		acknowledgePrompt(all.workspaces, all.sent.at(-1));
 		all.workspaces.record(id, { kind: 'resume', id: 'cli-1' });
@@ -2517,109 +2517,49 @@ describe('a turn that was cut off from outside', () => {
 		return { ...all, id };
 	}
 
-	it('is carried on in the same session, and nobody takes it for a failure', () => {
+	it('stays stopped, whatever restarts, until it is resumed in the same session', () => {
 		const { workspaces, store, repos, dispatch, sent, id } = atWork();
-		const states: unknown[] = [];
-		store.subscribe(() => states.push(workspaces.summary(id).lastTurn));
 		workspaces.record(id, interruption, 'g/1');
 		workspaces.record(id, interruption, 'g/1'); // reported again after a lost receipt
-		expect(states.every((state) => state === null)).toBe(true);
-		expect(prompts(sent)).toEqual(['Build', RESUME_PROMPT]);
-		expect(sent.at(-1)).toMatchObject({ resumeId: 'cli-1' });
-		for (const current of [workspaces, createWorkspaces(store, repos, dispatch)]) {
-			const { status, transcript, failure } = current.get(id);
-			expect({ status, failure }).toEqual({ status: 'running', failure: undefined });
-			expect(transcript.map((item) => item.kind)).toEqual(['user', 'tool', 'turn', 'note']);
-			expect(transcript[1]).toMatchObject({ output: 'Interrupted', isError: false });
-			expect(transcript[2]).toMatchObject({ carriedOn: true });
+		const restarted = createWorkspaces(store, repos, dispatch);
+		restarted.reconcile([]);
+		for (const current of [workspaces, restarted]) {
+			expect(current.get(id)).toMatchObject({
+				status: 'idle',
+				lastTurn: 'failed',
+				interrupted: true
+			});
+			const { transcript } = current.get(id);
+			expect(transcript.map((item) => item.kind)).toEqual(['user', 'tool', 'error', 'turn']);
+			expect(transcript[2]).toMatchObject({ interrupted: true, detail: 'Ended by SIGTERM' });
 		}
+		expect(prompts(sent)).toEqual(['Build']);
+		resume(restarted, id);
+		expect(prompts(sent)).toEqual(['Build', RESUME.prompt]);
+		expect(sent.at(-1)).toMatchObject({ resumeId: 'cli-1' });
+		expect(restarted.summary(id)).not.toHaveProperty('interrupted');
 	});
 
-	it('fails for good when it is interrupted again, and may be carried on anew after a retry', () => {
+	it.each(['Stopped', 'Usage limit'])('is not what ended with “%s”', (error) => {
+		const { workspaces, id } = atWork();
+		workspaces.record(id, { kind: 'turn.failed', error });
+		expect(workspaces.summary(id)).not.toHaveProperty('interrupted');
+	});
+
+	it('is resumed before the messages that wait for its end', () => {
 		const { workspaces, sent, id } = atWork();
+		workspaces.send(id, 'And then this');
 		workspaces.record(id, interruption);
+		resume(workspaces, id);
 		acknowledgePrompt(workspaces, sent.at(-1));
-		workspaces.record(id, { kind: 'turn.started' });
-		workspaces.record(id, { ...interruption, detail: 'Ended by SIGTERM' });
-		expect(prompts(sent)).toHaveLength(2);
-		expect(workspaces.get(id)).toMatchObject({
-			status: 'idle',
-			lastTurn: 'failed',
-			failure: 'Claude stopped unexpectedly'
-		});
-		expect(workspaces.get(id).transcript).toContainEqual(
-			expect.objectContaining({
-				kind: 'error',
-				error: 'Claude stopped unexpectedly',
-				detail: 'Ended by SIGTERM'
-			})
-		);
-		workspaces.send(id, 'Go on');
-		expect(workspaces.summary(id).failure).toBeUndefined();
-		acknowledgePrompt(workspaces, sent.at(-1));
-		workspaces.record(id, interruption);
-		expect(prompts(sent).slice(2)).toEqual(['Go on', RESUMES]);
-	});
-
-	it('is carried on exactly once across restarts of the forge', () => {
-		const { workspaces, store, repos, sent, id } = atWork();
-		// no daemon takes the message at first
-		createWorkspaces(store, repos, () => false).record(id, interruption);
-		const forge = () => createWorkspaces(store, repos, (message) => (sent.push(message), true));
-		const count = prompts(sent).length;
-		forge().reconcile([]);
-		expect(prompts(sent).slice(count)).toEqual([RESUME_PROMPT]);
-		const delivered = sent.at(-1);
-		acknowledgePrompt(workspaces, delivered);
-		const restarted = forge();
-		restarted.reconcile([id]);
-		expect(prompts(sent)).toHaveLength(count + 1);
-		restarted.record(id, { kind: 'turn.completed' });
-		forge().reconcile([]);
-		expect(prompts(sent)).toHaveLength(count + 1);
-	});
-
-	it('tells an agent again what it was told, if it was cut off before it took that in', () => {
-		const { workspaces, create, sent } = setup();
-		const id = create('Build the thing');
-		acknowledgePrompt(workspaces, sent.at(-1));
-		workspaces.record(id, interruption);
-		expect(prompts(sent).at(-1)).toBe(`${RESTART_PROMPT}\n\nBuild the thing`);
+		workspaces.record(id, { kind: 'turn.completed' });
+		expect(prompts(sent)).toEqual(['Build', RESUME.prompt, 'And then this']);
 	});
 
 	it.each([
-		['before it had a session', false],
-		['before it took that in', true]
-	])('gives an agent again the images it was sent, if it was cut off %s', (_, hasSession) => {
-		const { workspaces, store, repos, repo, sent } = setup();
-		const imageStore = createImages(store);
-		const image = imageStore.add(Buffer.from('GIF89a first'));
-		const later = imageStore.add(Buffer.from('GIF89a later'));
-		const id = workspaces.create({
-			repoId: repo.id,
-			agent: 'claude',
-			prompt: 'Look',
-			images: [image]
-		});
-		acknowledgePrompt(workspaces, sent.at(-1));
-		if (hasSession) workspaces.record(id, { kind: 'resume', id: 'session' });
-		createWorkspaces(store, repos, () => false).record(id, interruption);
-		const restarted = createWorkspaces(store, repos, (message) => (sent.push(message), true));
-		restarted.reconcile([]);
-		expect(sent.at(-1)).toMatchObject({
-			prompt: expect.stringContaining('Look'),
-			images: [imageStore.get(image)]
-		});
-		// once it did something with them, they are in its session
-		acknowledgePrompt(restarted, sent.at(-1));
-		restarted.record(id, { kind: 'resume', id: 'session' });
-		restarted.record(id, { kind: 'text', text: 'I see' });
-		restarted.record(id, { kind: 'turn.completed' });
-		restarted.steer(id, 'And this', null, [later]);
-		expect(sent.at(-1)).toMatchObject({ prompt: 'And this', images: [imageStore.get(later)] });
-	});
-
-	it('is told what it did not take in, and what it has not read, once and in order', () => {
+		['without a session', false],
+		['with a session', true]
+	])('repeats what the agent did nothing about yet, with its images, %s', (_, hasSession) => {
 		const { workspaces, store, repos, repo, sent } = setup();
 		const imageStore = createImages(store);
 		const first = imageStore.add(Buffer.from('GIF89a first'));
@@ -2631,26 +2571,54 @@ describe('a turn that was cut off from outside', () => {
 			images: [first]
 		});
 		acknowledgePrompt(workspaces, sent.at(-1));
+		if (hasSession) workspaces.record(id, { kind: 'resume', id: 'session' });
 		workspaces.steer(id, 'And here', null, [second]);
-		workspaces.record(id, interruption, 'g/1');
-		const count = sent.length;
+		workspaces.record(id, interruption);
+		// no daemon takes the message at first
+		resume(
+			createWorkspaces(store, repos, () => false),
+			id
+		);
 		const restarted = createWorkspaces(store, repos, (message) => (sent.push(message), true));
-		restarted.record(id, interruption, 'g/1'); // reported again
 		restarted.reconcile([]);
-		for (const message of [sent[count - 1], sent.at(-1)]) {
-			const { prompt, images } = message as Extract<ForgeMessage, { type: 'agent.message' }>;
-			expect(message).toMatchObject({ begins: true });
-			expect(prompt).toBe(`${RESTART_PROMPT}\n\nLook\n\nAnd here`);
-			expect(images).toEqual([imageStore.get(first), imageStore.get(second)]);
-		}
-		expect(sent).toHaveLength(count + 1);
+		const expected = {
+			prompt: again('Look', 'And here'),
+			images: [imageStore.get(first), imageStore.get(second)]
+		};
+		expect(sent.at(-1)).toMatchObject(expected);
+		// and so it does when that is cut off, too
 		acknowledgePrompt(restarted, sent.at(-1));
-		restarted.reconcile([id]);
-		expect(sent).toHaveLength(count + 1);
+		restarted.record(id, interruption);
+		resume(restarted, id);
+		expect(sent.at(-1)).toMatchObject(expected);
+		// once it did something, they are in its session
+		acknowledgePrompt(restarted, sent.at(-1));
+		restarted.record(id, { kind: 'resume', id: 'session' });
+		restarted.record(id, { kind: 'text', text: 'I see' });
+		restarted.record(id, interruption);
+		resume(restarted, id);
+		expect(prompts(sent).at(-1)).toBe(RESUME.prompt);
+		expect(sent.at(-1)).not.toHaveProperty('images');
+	});
+
+	it('gives an agent without a session the conversation before that', () => {
+		const { workspaces, create, sent } = setup();
+		const id = create('Build');
+		acknowledgePrompt(workspaces, sent.at(-1));
+		workspaces.record(id, { kind: 'text', text: 'Built it' });
+		workspaces.record(id, { kind: 'turn.completed' });
+		workspaces.send(id, 'Test it');
+		acknowledgePrompt(workspaces, sent.at(-1));
+		workspaces.record(id, interruption);
+		resume(workspaces, id);
+		const [before, request] = prompts(sent).at(-1)!.split('Current request:\n\n');
+		expect(before).toContain('Built it');
+		expect(before).not.toContain('Test it');
+		expect(request).toBe(again('Test it'));
 	});
 
 	it.each(['Stopped', 'Usage limit'])(
-		'is not told again what was said in an earlier turn that ended with “%s”',
+		'repeats nothing from an earlier turn that ended with “%s”',
 		(error) => {
 			const { workspaces, sent, id } = atWork();
 			workspaces.steer(id, 'Not this');
@@ -2659,124 +2627,40 @@ describe('a turn that was cut off from outside', () => {
 			workspaces.send(id, 'Something else');
 			acknowledgePrompt(workspaces, sent.at(-1));
 			workspaces.record(id, interruption);
-			expect(prompts(sent).at(-1)).toBe(`${RESTART_PROMPT}\n\nSomething else`);
+			resume(workspaces, id);
+			expect(prompts(sent).at(-1)).toBe(again('Something else'));
 		}
 	);
-
-	it('is told what it has not read, though it did something since', () => {
-		const { workspaces, sent, id } = atWork();
-		workspaces.steer(id, 'Do this now');
-		expect(sent.at(-1)).not.toHaveProperty('begins');
-		workspaces.record(id, { kind: 'text', text: 'Still building' });
-		workspaces.record(id, interruption);
-		expect(prompts(sent)).toHaveLength(3);
-		expect(prompts(sent).at(-1)).toBe(
-			`${RESUME_PROMPT}\n\nYou have not acted on this yet:\n\nDo this now`
-		);
-		expect(workspaces.summary(id)).toMatchObject({ status: 'running', pendingDelivery: true });
-	});
-
-	it('is told so too when the daemon lost the turn, but not when it had not begun', () => {
-		const { workspaces, create, sent, id } = atWork();
-		workspaces.steer(id, 'Do this now');
-		const unheard = create('Later');
-		const count = sent.length;
-		workspaces.reconcile([]);
-		const again = sent.slice(count) as Extract<ForgeMessage, { type: 'agent.message' }>[];
-		expect(again).toHaveLength(2);
-		expect(again.find((message) => message.workspaceId === unheard)?.prompt).toBe('Later');
-		expect(again.find((message) => message.workspaceId === id)?.prompt).toContain(
-			'You have not acted on this yet:\n\nDo this now'
-		);
-	});
-
-	it.each(['a second time', 'while it is held'])(
-		'starts nothing with a message it has not read when it is cut off %s',
-		(when) => {
-			const { workspaces, sent, id } = atWork();
-			if (when === 'a second time') {
-				workspaces.record(id, interruption);
-				acknowledgePrompt(workspaces, sent.at(-1));
-			}
-			workspaces.steer(id, 'Do this now');
-			const count = sent.length;
-			const release =
-				when === 'a second time' ? () => {} : workspaces.hold([id], 'moving to a new branch');
-			workspaces.record(id, interruption);
-			release();
-			workspaces.reconcile([]);
-			expect(sent).toHaveLength(count);
-			expect(workspaces.summary(id)).toMatchObject({ status: 'idle', lastTurn: 'failed' });
-			workspaces.send(id, 'Try again');
-			expect(sent.at(-1)).toMatchObject({ prompt: 'Try again', begins: true });
-		}
-	);
-
-	it('is carried on before the messages that wait for its end', () => {
-		const { workspaces, sent, id } = atWork();
-		workspaces.send(id, 'And then this');
-		workspaces.record(id, interruption);
-		acknowledgePrompt(workspaces, sent.at(-1));
-		workspaces.record(id, { kind: 'turn.completed' });
-		expect(prompts(sent)).toEqual(['Build', RESUME_PROMPT, 'And then this']);
-	});
-
-	it.each([
-		['one someone stopped', { kind: 'turn.failed', error: 'Stopped' }, 'stopped'],
-		['any other failure', { kind: 'turn.failed', error: 'Usage limit' }, 'failed']
-	] as const)('does not carry on %s', (_, event, lastTurn) => {
-		const { workspaces, sent, id } = atWork();
-		workspaces.record(id, event);
-		expect(prompts(sent)).toEqual(['Build']);
-		expect(workspaces.summary(id)).toMatchObject({ status: 'idle', lastTurn });
-	});
-
-	it('leaves a workspace alone that is being archived', () => {
-		const { workspaces, sent, id } = atWork();
-		const release = workspaces.hold([id], 'being archived', [id]);
-		workspaces.record(id, interruption);
-		release();
-		expect(prompts(sent)).toEqual(['Build']);
-		expect(workspaces.summary(id).lastTurn).toBe('failed');
-	});
-
-	it('becomes an ordinary failure when the agent cannot be told', () => {
-		const { workspaces, repos, id } = atWork();
-		vi.spyOn(repos, 'get').mockImplementation(() => {
-			throw new Error('Repository is gone');
-		});
-		vi.spyOn(console, 'error').mockImplementationOnce(() => {});
-		workspaces.record(id, interruption);
-		expect(workspaces.summary(id)).toMatchObject({ status: 'idle', lastTurn: 'failed' });
-	});
 
 	it('keeps old failures as they were, in words without the name of a wrapper', () => {
-		const { workspaces, store, repos, sent, id } = atWork();
+		const { store, repos, dispatch, id } = atWork();
 		store.append({
 			type: 'workspace.output',
 			stream: `workspace:${id}`,
 			data: { id, event: { kind: 'turn.failed', error: 'claude-agent-acp exited with code 1: Oh' } }
 		});
-		const updated = createWorkspaces(store, repos, (message) => (sent.push(message), true));
-		updated.reconcile([]);
-		expect(prompts(sent)).toEqual(['Build']);
+		const updated = createWorkspaces(store, repos, dispatch);
 		expect(updated.get(id)).toMatchObject({
 			lastTurn: 'failed',
 			failure: 'Claude stopped unexpectedly'
 		});
+		expect(updated.summary(id)).not.toHaveProperty('interrupted');
 		expect(updated.get(id).transcript.at(-2)).toMatchObject({ detail: 'Exit code 1\nOh' });
-		void workspaces;
 	});
 
-	it('tells the agent that started it only of the end of the whole turn', () => {
+	it('does not wake the agent that started it, which hears of the end once it was resumed', () => {
 		const { workspaces, create, sent } = setup();
 		const lead = create('Lead');
+		workspaces.record(lead, { kind: 'turn.completed' });
 		const child = workspaces.agents.start(lead, { worktree: 'own', prompt: 'Build' }).id;
 		acknowledgePrompt(workspaces, sent.at(-1));
 		const heard = () =>
 			workspaces.get(lead).transcript.filter((item) => item.kind === 'user' && item.from);
 		workspaces.record(child, interruption);
+		workspaces.reconcile([]);
 		expect(heard()).toEqual([]);
+		expect(workspaces.summary(lead).status).toBe('idle');
+		resume(workspaces, child);
 		workspaces.record(child, { kind: 'text', text: 'Built it.' });
 		workspaces.record(child, { kind: 'turn.completed' });
 		expect(heard()).toMatchObject([{ text: expect.stringContaining('finished its turn') }]);
@@ -2819,9 +2703,10 @@ describe('a teammate that fails', () => {
 		}
 	});
 
-	it('has its lead told after a restart that came right after the failure', () => {
+	it('does not wake its lead as Geordi opens, which hears of it after its next turn', () => {
 		const { workspaces, store, repos, dispatch, lead, dev, heard } = team();
 		workspaces.agents.postMessage(lead, 'Build', [dev]);
+		// the forge stopped right after recording it
 		store.append({
 			type: 'workspace.output',
 			stream: `workspace:${dev}`,
@@ -2829,7 +2714,9 @@ describe('a teammate that fails', () => {
 		});
 		const restarted = createWorkspaces(store, repos, dispatch);
 		restarted.reconcile([]);
-		restarted.reconcile([lead]);
+		expect(heard(restarted)).toEqual([]);
+		restarted.postToTeam(lead, 'How is it going?', []);
+		restarted.record(lead, { kind: 'turn.completed' });
 		expect(heard(restarted)).toHaveLength(1);
 	});
 
@@ -2869,7 +2756,7 @@ describe('a teammate that fails', () => {
 		expect(heard()).toEqual([]);
 	});
 
-	it('is not reported when it was stopped, completed, or is carried on', () => {
+	it('is not reported when it was stopped, completed or interrupted, but when it fails once resumed', () => {
 		const { workspaces, lead, dev, sent, heard } = team();
 		const work = () => {
 			workspaces.agents.postMessage(lead, 'Build', [dev]);
@@ -2882,9 +2769,12 @@ describe('a teammate that fails', () => {
 		work();
 		workspaces.record(dev, { ...failure, interrupted: true });
 		expect(heard()).toEqual([]);
-		// a second interruption is a failure like any other
-		acknowledgePrompt(workspaces, sent.at(-1));
-		workspaces.record(dev, { ...failure, interrupted: true });
+		workspaces.reconcile([]);
+		workspaces.postToTeam(lead, 'How is it going?', []);
+		workspaces.record(lead, { kind: 'turn.completed' });
+		expect(heard()).toEqual([]);
+		workspaces.postToTeam(lead, RESUME.prompt, [dev], { action: RESUME.id });
+		workspaces.record(dev, failure);
 		expect(heard()).toHaveLength(1);
 	});
 
