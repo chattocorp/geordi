@@ -7,8 +7,11 @@
 /** How a turn ended: stopped is a failure someone asked for. */
 export type TurnEnd = 'completed' | 'failed' | 'stopped';
 
-/** How work came to rest: as a turn ended, or `asking`, where an agent waits for the person's answer. */
-export type Rest = TurnEnd | 'asking';
+/**
+ * How work came to rest: as a turn ended, `interrupted` if it was cut off from outside and
+ * waits to be resumed, or `asking`, where an agent waits for the person's answer.
+ */
+export type Rest = TurnEnd | 'interrupted' | 'asking';
 
 /** What there is to know of one agent's conversation. */
 export type Member = {
@@ -16,6 +19,8 @@ export type Member = {
 	/** Whether the agent has asked the person something, and waits. */
 	asking?: boolean;
 	lastTurn: TurnEnd | null;
+	/** Whether that turn failed because it was cut off from outside. */
+	interrupted?: boolean;
 	queue: unknown[];
 	updatedAt: string;
 };
@@ -39,7 +44,7 @@ export function outcome(members: Member[]): Rest | null {
 	const last = members
 		.filter((member) => member.lastTurn)
 		.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-	return last?.lastTurn ?? null;
+	return last?.interrupted ? 'interrupted' : (last?.lastTurn ?? null);
 }
 
 /** A workspace as the sidebar lists it, with what notifying needs to know of it. */

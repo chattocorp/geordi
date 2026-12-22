@@ -3,7 +3,7 @@
 	import { duration } from '#lib/format.ts';
 	import type { TeamThread } from '#lib/server/team-threads.ts';
 	import TeamAvatar from './TeamAvatar.svelte';
-	import type { Member } from './team-work.ts';
+	import { THREAD_OUTCOMES, type Member } from './team-work.ts';
 
 	let {
 		session,
@@ -57,7 +57,7 @@
 			{/if}
 		{:else if thread.outcome}
 			<span class:text-danger={thread.outcome === 'failed'}>
-				{thread.outcome === 'failed' ? 'Failed' : 'Stopped'}
+				{THREAD_OUTCOMES[thread.outcome]}
 			</span>
 		{:else if thread.took !== undefined}
 			<span class="icon-[lucide--check] size-3.5 self-center text-ok" aria-hidden="true"></span>

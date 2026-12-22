@@ -29,7 +29,7 @@
 	import Spinner from '@geordi/ui/Spinner.svelte';
 	import { duration } from '#lib/format.ts';
 	import { threadExchanges } from '#lib/transcript.ts';
-	import { postPictures } from './team-work.ts';
+	import { postPictures, THREAD_OUTCOMES } from './team-work.ts';
 	import type { TeamThread } from '#lib/server/team-threads.ts';
 	import QuestionCard from '../QuestionCard.svelte';
 	import type TeamMessages from './TeamMessages.svelte';
@@ -235,7 +235,7 @@
 								{#if session.asking}Waiting{:else}<Spinner label="Working" />{/if}
 							{:else if latest && thread.outcome}
 								<span class:text-danger={thread.outcome === 'failed'}>
-									{thread.outcome === 'failed' ? 'Failed' : 'Stopped'}
+									{THREAD_OUTCOMES[thread.outcome]}
 								</span>
 							{:else if latest && thread.took !== undefined}
 								<span class="tabular-nums">{duration(thread.took)}</span>

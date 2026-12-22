@@ -31,9 +31,10 @@
 	import ConversationSupervisor from './ConversationSupervisor.svelte';
 	import TeamComposer from './TeamComposer.svelte';
 	import { tick, type ComponentProps, untrack, type Snippet } from 'svelte';
-	import { RETRY } from '@geordi/ui/actions';
+	import { retryOf } from '@geordi/ui/actions';
 	import Button from '@geordi/ui/Button.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
+	import TurnNotice from './TurnNotice.svelte';
 	import { archiveProblems } from './archive.svelte.ts';
 	import TitleBar from '@geordi/ui/TitleBar.svelte';
 	import TeamHeading from './TeamHeading.svelte';
@@ -155,7 +156,7 @@
 		workspace?: ComponentProps<typeof TeamMessages>['workspace'];
 		transcript?: ComponentProps<typeof TeamMessages>['transcript'];
 		management?: Command[];
-		retrySession?: (id: string) => Promise<unknown>;
+		retrySession?: (id: string, prompt: string) => Promise<unknown>;
 		onstoptask?: ComponentProps<typeof TeamMessages>['onstoptask'];
 		navigation?: Navigation;
 		execution?: TeamExecution;
@@ -282,12 +283,12 @@
 	}
 
 	const retrying = new SvelteSet<string>();
-	async function retry(key: string) {
+	async function retry(key: string, prompt: string) {
 		if (!retrySession || retrying.has(key)) return;
 		retrying.add(key);
 		report(null);
 		try {
-			await retrySession(key);
+			await retrySession(key, prompt);
 		} catch (error) {
 			report(problemOf(error, 'Could not retry this turn.'));
 		} finally {
@@ -1037,10 +1038,10 @@
 				result.push({
 					group: 'Next steps',
 					id: 'retry:' + key,
-					label: RETRY.label,
-					icon: RETRY.icon,
+					label: retryOf(m).label,
+					icon: retryOf(m).icon,
 					detail: m.name + ' · ' + detail,
-					run: () => retry(key)
+					run: () => retry(key, retryOf(m).prompt)
 				});
 			const owner = m.worktreeId === id ? workspace : runs[m.worktreeId]?.conversations?.current;
 			const history =
@@ -1277,12 +1278,14 @@
 {#snippet notices()}
 	{#each sessions as [key, m] (key)}
 		{#if !m.archived && m.lastTurn === 'failed' && m.status === 'idle'}
-			<div class="flex items-center gap-2 p-2 text-sm">
-				<span class="icon-[lucide--triangle-alert] size-4 shrink-0 text-danger"></span>
-				<span class="min-w-0 flex-1">
-					{m.name}{#if members.get(m.id)?.sessions}
-						({roster.sessionLabel(m)}){/if} could not finish
-				</span>
+			<!-- why is said for teammates only: the lead's own error is in the conversation above -->
+			<TurnNotice
+				name={members.get(m.id)?.sessions ? `${m.name} (${roster.sessionLabel(m)})` : m.name}
+				interrupted={m.interrupted}
+				reason={key !== id ? m.failure : undefined}
+				busy={retrying.has(key)}
+				onretry={retrySession && ((prompt) => retry(key, prompt))}
+			>
 				{#if key !== id}
 					<a
 						class="quiet-action"
@@ -1294,12 +1297,7 @@
 						View activity →
 					</a>
 				{/if}
-				{#if retrySession}
-					<Button size="sm" icon={RETRY.icon} busy={retrying.has(key)} onclick={() => retry(key)}>
-						{RETRY.label}
-					</Button>
-				{/if}
-			</div>
+			</TurnNotice>
 		{/if}
 	{/each}
 	{#if chat.legacy && workspace?.forwardedQuestions.length}

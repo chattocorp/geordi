@@ -28,7 +28,13 @@ import type {
 } from '@geordi/protocol';
 import type { TurnEnd } from '../attention.ts';
 import type { EventStore, GeordiEvent } from './events/index.ts';
-import { createUpcaster, isItemEvent, type CurrentEvent, type CurrentItemEvent } from './legacy.ts';
+import {
+	createUpcaster,
+	isItemEvent,
+	plainFailure,
+	type CurrentEvent,
+	type CurrentItemEvent
+} from './legacy.ts';
 import { legacyOutline } from './legacy-outline.ts';
 
 /*
@@ -121,6 +127,8 @@ export type WorkspacesEvent =
 				teamDirect?: boolean;
 				teamPost?: number;
 				threadInput?: number;
+				/** The team member whose failed turn this tells the lead of. */
+				failureOf?: string;
 				queued?: boolean;
 				deliveryId?: string;
 				/** Historical visibility flags. The conversation now includes every turn. */
@@ -157,6 +165,7 @@ export type WorkspacesEvent =
 				leadPost?: Pick<TeamPost, 'mentions' | 'reference'>;
 				teamPost?: number;
 				threadInput?: number;
+				failureOf?: string;
 			};
 	  }
 	/** The workspace got a better name than the first line of its first message. */
@@ -257,7 +266,13 @@ export type WorkspacesEvent =
 	| {
 			type: 'workspace.output';
 			stream: WorkspaceStream;
-			data: { id: string; event: AgentEvent; cursor?: string; toParent?: true };
+			data: {
+				id: string;
+				event: AgentEvent;
+				cursor?: string;
+				/** A question that goes to the parent, or a failure the team's lead is to be told of. */
+				toParent?: true;
+			};
 	  }
 	/**
 	 * Archived workspaces were deleted from the log for good, their streams with them
@@ -355,6 +370,8 @@ type Item =
 			from?: string;
 			senderDetails?: SenderDetails;
 			senderName?: string;
+			/** It has the agent resume the turn before, which was cut off from outside. */
+			resumes?: true;
 	  }
 	| { kind: 'text'; text: string; at: string }
 	| { kind: 'plan'; id: string; plan: AgentPlan; at: string }
@@ -369,7 +386,11 @@ type Item =
 			diff?: ToolDiff;
 			at: string;
 	  } & ToolInfo)
-	| { kind: 'error'; error: string; at: string }
+	/**
+	 * `error` is for the person to read; `detail` is what else is known (an exit code, output).
+	 * `interrupted`: the turn was cut off from outside.
+	 */
+	| { kind: 'error'; error: string; detail?: string; interrupted?: true; at: string }
 	/**
 	 * A turn ends here (`at`): when it began, where that is known, and what it used, where
 	 * its agent said.
@@ -438,6 +459,47 @@ export type PendingMessage = {
 	images: string[];
 };
 
+/**
+ * What an agent was told in its latest turn. One that was resumed goes on with what it was
+ * told before it was cut off. `unacted`: only what it has done nothing about yet.
+ */
+export function toldIn({ status, transcript }: Workspace, unacted = false) {
+	const told: Extract<TranscriptItem, { kind: 'user' }>[] = [];
+	let resumed = false;
+	let i = status === 'idle' ? transcript.findLastIndex(({ kind }) => kind === 'turn') : -1;
+	if (i < 0) i = transcript.length;
+	while (i--) {
+		const item = transcript[i];
+		if (item.kind === 'turn') {
+			if (!resumed) break;
+			resumed = false;
+		} else if (item.kind === 'user') {
+			if (item.resumes) resumed = true;
+			else told.unshift(item);
+		} else if (unacted && item.kind !== 'note' && item.kind !== 'error') break;
+	}
+	return told;
+}
+
+/**
+ * Has an agent resume the turn that was cut off (ADR-010). What it did nothing about yet it
+ * is told again, images included: in its session there may be nothing of it. Without a
+ * session, it also hears the conversation before that.
+ */
+function resumption(workspace: Workspace, text: string) {
+	const { resumeId, transcript } = workspace;
+	const missed = toldIn(workspace, true);
+	return {
+		text: missed.length
+			? `${text}\n\nYou have done nothing yet about what you were told last. It is your current request:\n\n${missed.map((item) => item.text).join('\n\n')}`
+			: text,
+		images: missed.flatMap((item) => item.images ?? []),
+		...(!resumeId && {
+			historyEnd: missed.length ? transcript.indexOf(missed[0]) : transcript.length
+		})
+	};
+}
+
 export type Status = 'running' | 'idle';
 
 /**
@@ -482,6 +544,14 @@ export type Workspace = {
 	asking: boolean;
 	/** How its latest turn ended; `null` while one is running, and before the first. */
 	lastTurn: TurnEnd | null;
+	/** Why its latest turn failed, for the person to read; absent unless `lastTurn` is `failed`. */
+	failure?: string;
+	/** Whether its latest turn was cut off from outside (ADR-010), a failure the person can resume. */
+	interrupted?: true;
+	/** Whether a turn of its failed, and it has completed none since. */
+	recovering?: true;
+	/** Whether its team's lead is still to be told that its latest turn failed. */
+	failureUntold?: true;
 	/** How full its agent's context is, as it last said; `null` before it has. */
 	usage: ContextUsage | null;
 	/** Token counts reported at the end of turns in this conversation. */
@@ -669,6 +739,9 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		if (workspace.status !== 'running') workspace.turnStartedAt = at;
 		workspace.status = 'running';
 		workspace.lastTurn = null;
+		delete workspace.failure;
+		delete workspace.interrupted;
+		delete workspace.failureUntold;
 		// what it suggested was for the turn that ended, not for this one
 		workspace.suggestion = null;
 	}
@@ -950,6 +1023,11 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 					countDeliveries(root, 1);
 			}
 		}
+		if (
+			(event.type === 'workspace.message' || event.type === 'workspace.queued') &&
+			event.data.failureOf
+		)
+			delete workspaces.get(event.data.failureOf)?.failureUntold;
 		if (event.type === 'workspace.queued') {
 			if (workspace.team)
 				(workspace.queuedTeam ??= []).push({
@@ -1032,6 +1110,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			const threadInput = event.data.queued
 				? workspace.queuedTeam?.[0]?.threadInput
 				: event.data.threadInput;
+			const resumes = event.data.action === 'retry' && workspace.interrupted;
 			if (event.data.deliveryId)
 				(workspace.pendingMessages ??= []).push({
 					deliveryId: event.data.deliveryId,
@@ -1043,7 +1122,8 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 							'\n\n' +
 							event.data.text
 						: event.data.text,
-					images: event.data.images ?? []
+					images: event.data.images ?? [],
+					...(resumes && resumption(workspace, event.data.text))
 				});
 			// said by whoever queued it, or steered with it, or says it now
 			let sender = actor;
@@ -1137,6 +1217,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				...(workspace.team && { teamInput: seq }),
 				...(workspace.team?.root === id && post && { teamPost: post }),
 				...(threadInput && { threadInput }),
+				...(resumes && { resumes }),
 				text: event.data.text,
 				...(event.data.pills?.length && { pills: event.data.pills }),
 				...(event.data.images?.length && { images: event.data.images }),
@@ -1149,7 +1230,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		}
 
 		if (event.data.cursor) workspace.outputCursor = event.data.cursor;
-		const output = event.data.event;
+		const output = plainFailure(event.data.event);
 		switch (output.kind) {
 			case 'subagent':
 				if (output.path.length) edit(...subagentEdit(transcript, output.path, output.update, at));
@@ -1276,8 +1357,23 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 					workspace.lastTurn = output.error === 'Stopped' ? 'stopped' : 'failed';
 					// (before ADR-010) stopped to make way for a steering message: not a failure worth showing
 					if (!(output.error === 'Stopped' && steering.has(workspace.id)))
-						append({ kind: 'error', error: output.error, at });
-				} else workspace.lastTurn = 'completed';
+						append({
+							kind: 'error',
+							error: output.error,
+							...(output.detail && { detail: output.detail }),
+							...(output.interrupted && { interrupted: true }),
+							at
+						});
+					if (workspace.lastTurn === 'failed') {
+						workspace.failure = output.error;
+						if (output.interrupted) workspace.interrupted = true;
+						workspace.recovering = true;
+						if (event.data.toParent) workspace.failureUntold = true;
+					}
+				} else {
+					workspace.lastTurn = 'completed';
+					delete workspace.recovering;
+				}
 				if (!restoring && workspace.team) threads.finish(workspace, at);
 				append({
 					kind: 'turn',

@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ForgeMessage } from '@geordi/protocol';
+import { RESUME } from '@geordi/ui/actions';
 import { EventStore, type GeordiEvent } from './events/index.ts';
 import { createRepos } from './repos.ts';
 import { createWorkspaces } from './workspaces.ts';
@@ -197,6 +198,20 @@ it('syncs an otherwise clean checkout and rejects a click after it catches up', 
 	standing.changes!.incoming = null;
 	await expect(sync()).rejects.toMatchObject({ status: 409 });
 	expect(tryUpdateWorkspace).toHaveBeenCalledTimes(1);
+});
+
+it('takes up a failed turn only once, however often it is clicked, without a team too', async () => {
+	const { sent } = setup();
+	const id = domain.create({ repoId: 'r', agent: 'claude', prompt: 'Build' });
+	expect(domain.teamRoot(id)).toBeFalsy();
+	domain.record(id, { kind: 'turn.failed', error: 'Gone', interrupted: true });
+	await requestWorkspaceAction(id, RESUME.prompt, RESUME.id);
+	const count = sent.length;
+	await expect(requestWorkspaceAction(id, RESUME.prompt, RESUME.id)).rejects.toMatchObject({
+		status: 409
+	});
+	expect(sent).toHaveLength(count);
+	expect(domain.summary(id).queue).toEqual([]);
 });
 
 it('retries the failed turn even when another teammate opened the PR', async () => {

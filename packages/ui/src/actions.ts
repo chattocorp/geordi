@@ -76,6 +76,8 @@ type State = {
 	upstream: Upstream | null;
 	/** Whether the agent's latest turn failed (and was not just stopped). */
 	failed?: boolean;
+	/** Whether it failed because it was cut off from outside. */
+	interrupted?: boolean;
 	/** Whether an agent started the workspace: its work goes back to that one. */
 	child?: boolean;
 	/** Whether a person locked it against archiving (FDR-015): archiving is not offered. */
@@ -166,11 +168,24 @@ export const RETRY = {
 	prompt: 'Your last turn ended with an error before you were done. Carry on where you left off.'
 } satisfies WorkspaceAction;
 
+/** `RETRY` for a turn that was cut off from outside: a reboot, a killed process (ADR-010). */
+export const RESUME = {
+	id: RETRY.id,
+	label: 'Resume',
+	icon: 'icon-[lucide--play]',
+	prompt:
+		'You were interrupted before you were done, perhaps by a restart. Commands that were running have stopped. Carry on where you left off.'
+} satisfies WorkspaceAction;
+
+/** How to have an agent go on whose last turn failed. */
+export const retryOf = ({ interrupted }: { interrupted?: boolean }) =>
+	interrupted ? RESUME : RETRY;
+
 function nextActions(state: State): WorkspaceAction[] {
 	const { changes, upstream } = state;
 	if (!changes) return [];
 	// Before anything else: the agent did not get to the end of what it was doing.
-	if (state.failed) return [RETRY];
+	if (state.failed) return [retryOf(state)];
 	// Its work is where it was headed, without a pull request: done with.
 	if (landedLocally(state)) return [ARCHIVE];
 	const uncommitted = changes.uncommitted > 0;
@@ -336,6 +351,19 @@ export type WorkspaceStanding = {
 	hint?: { text: string; href: string };
 };
 
+export const TURN_FAILED: WorkspaceStanding = {
+	label: 'Turn failed',
+	tone: 'danger',
+	icon: 'icon-[lucide--triangle-alert]'
+};
+
+/** Cut off from outside: nothing is wrong, it waits for the person to resume it. */
+export const INTERRUPTED: WorkspaceStanding = {
+	label: 'Interrupted',
+	tone: 'neutral',
+	icon: 'icon-[lucide--circle-pause]'
+};
+
 export const MERGED: WorkspaceStanding = {
 	label: 'Merged',
 	tone: 'merged',
@@ -371,8 +399,7 @@ function branchStanding(state: State): WorkspaceStanding | null {
 	if (state.archived) return { label: 'Archived', tone: 'neutral', icon: 'icon-[lucide--archive]' };
 	const { changes, upstream } = state;
 	if (!changes) return null;
-	if (state.failed)
-		return { label: 'Turn failed', tone: 'danger', icon: 'icon-[lucide--triangle-alert]' };
+	if (state.failed) return state.interrupted ? INTERRUPTED : TURN_FAILED;
 	if (landedLocally(state))
 		return {
 			label: state.child ? 'Merged into parent' : 'Merged',

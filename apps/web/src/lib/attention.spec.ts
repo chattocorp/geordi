@@ -47,6 +47,12 @@ describe('outcome', () => {
 		expect(outcome([early, member()])).toBe('completed');
 		expect(outcome([member({ updatedAt: '2026-11-16T08:00:00Z' }), early])).toBe('failed');
 	});
+
+	it('tells of an interrupted turn, which waits to be resumed', () => {
+		expect(outcome([member({ lastTurn: 'failed', interrupted: true })])).toBe('interrupted');
+		const now = [{ id: 'a', parentId: null, outcome: 'interrupted' as const }];
+		expect(cameToRest(new Map([['a', null]]), now)).toEqual(now);
+	});
 });
 
 describe('cameToRest', () => {

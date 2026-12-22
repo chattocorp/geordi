@@ -82,6 +82,13 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line=
   if(said==='which mode'){state('running');result({messageId:String(req.id)});text(configOptions[0].currentValue);return done();}
   if(said==='config'){state('running');result({messageId:String(req.id)});text(process.env.CODEX_CONFIG);return done();}
   if(said==='crash')process.exit(3);
+  if(said.startsWith('refuse ')){
+   const refuse=(message)=>out({id:req.id,error:{code:-32603,message}});
+   if(said==='refuse later'){setTimeout(()=>refuse('Usage limit reached'),700);return;}
+   process.on('SIGTERM',()=>{refuse('Internal error');setTimeout(()=>process.exit(0),200);});return;
+  }
+  if(said==='exit 143')process.exit(143);
+  if(said.startsWith('later ')){state('running');result({messageId:String(req.id)});setTimeout(()=>state('idle',{stopReason:said.slice(6)}),700);return;}
   state('running');result({messageId:String(req.id)});
   if(slow){slow=false;text('Steered: '+said);return done();}
   if(said==='slow'){slow=true;return;}
@@ -281,6 +288,7 @@ function begin(
 		deliveryId,
 		dir = join(root(), 'w'),
 		ready = () => true,
+		heard,
 		idle = ''
 	}: {
 		launch?: Meta;
@@ -288,6 +296,7 @@ function begin(
 		env?: Record<string, string>;
 		dir?: string;
 		ready?: () => boolean;
+		heard?: (event: HostEvent) => void;
 		idle?: string;
 	} = {}
 ) {
@@ -297,7 +306,10 @@ function begin(
 	const session = startSession(
 		launch,
 		{ prompt, deliveryId },
-		(event) => events.push(event),
+		(event) => {
+			events.push(event);
+			heard?.(event);
+		},
 		dir,
 		ready,
 		env.MISSING ? join(bin, 'absent.cjs') : launch.agent === 'opencode' ? openCodeFixture : fixture
@@ -865,9 +877,185 @@ describe('a session that goes wrong', () => {
 		expect(events).toEqual([
 			{ kind: 'turn.started' },
 			{ kind: 'resume', id: 'cli-1' },
-			{ kind: 'turn.failed', error: expect.any(String) }
+			{ kind: 'turn.failed', error: 'Claude stopped unexpectedly', detail: 'Exit code 3' }
 		]);
 	});
+
+	it.skipIf(process.platform === 'win32')(
+		'says that the turn was interrupted when the CLI refuses the prompt as it goes',
+		async () => {
+			const { session, events, kinds, dir } = begin('refuse going');
+			await until(() => kinds().includes('resume'));
+			await sleep(200);
+			signalTree(JSON.parse(readFileSync(join(dir, 'host.json'), 'utf8')).pid, 'SIGTERM');
+			await session.done;
+			expect(events.at(-1)).toEqual({
+				kind: 'turn.failed',
+				error: 'Claude stopped unexpectedly',
+				detail: 'Exit code 0',
+				interrupted: true
+			});
+		}
+	);
+
+	it.skipIf(process.platform === 'win32')(
+		'keeps the reason of a CLI that refuses the prompt and stays, while its host is ending',
+		async () => {
+			const { events, kinds, ended, dir } = begin('refuse later');
+			await until(() => kinds().includes('resume'));
+			process.kill(JSON.parse(readFileSync(join(dir, 'host.json'), 'utf8')).pid, 'SIGTERM');
+			await ended(1);
+			expect(events.at(-1)).toEqual({ kind: 'turn.failed', error: 'Usage limit reached' });
+		}
+	);
+
+	it('takes an exit code for the failure it is, though a signal would give the same', async () => {
+		const { session, events } = begin('exit 143');
+		await session.done;
+		expect(events.at(-1)).toEqual({
+			kind: 'turn.failed',
+			error: 'Claude stopped unexpectedly',
+			detail: 'Exit code 143'
+		});
+	});
+
+	it.skipIf(process.platform === 'win32').each([
+		['max_tokens', { kind: 'turn.failed', error: 'max_tokens' }],
+		['cancelled', { kind: 'turn.failed', error: 'Claude stopped unexpectedly', interrupted: true }]
+	])('keeps a reason of the provider while its host is ending: %s', async (reason, expected) => {
+		const { events, kinds, ended, dir } = begin('later ' + reason);
+		await until(() => kinds().includes('resume'));
+		process.kill(JSON.parse(readFileSync(join(dir, 'host.json'), 'utf8')).pid, 'SIGTERM');
+		await ended(1);
+		expect(events.at(-1)).toEqual(expected);
+	});
+
+	it.skipIf(process.platform === 'win32').each([
+		['interrupted', 'cancelled'],
+		['failed by itself', 'max_tokens'],
+		['completed', 'end_turn']
+	])(
+		'leaves what is said to a signalled host to the next session once its turn has %s',
+		async (_, reason) => {
+			const said = { prompt: 'slow', deliveryId: 'resume' };
+			const { session, events, kinds, dir } = begin('later ' + reason, {
+				deliveryId: 'first',
+				// at once: the host is gone in no time
+				heard: ({ kind }) => {
+					if (kind === 'turn.failed' || kind === 'turn.completed') session.say(said);
+				}
+			});
+			await until(() => kinds().includes('resume'));
+			// the host alone: its CLI works on
+			process.kill(JSON.parse(readFileSync(join(dir, 'host.json'), 'utf8')).pid, 'SIGTERM');
+			expect(await session.done).toEqual([said]);
+			expect(kinds().filter((kind) => kind === 'turn.started')).toHaveLength(1);
+			expect(events).not.toContainEqual({ kind: 'message.received', id: 'resume' });
+		}
+	);
+
+	it.skipIf(process.platform === 'win32').each([
+		['the whole process group', 'SIGTERM', 'group'],
+		['its CLI alone', 'SIGTERM', 'cli'],
+		['its CLI alone', 'SIGKILL', 'cli'],
+		['the whole process group', 'SIGKILL', 'group']
+	] as const)('says that the turn was interrupted when %s gets a %s', async (_, signal, whom) => {
+		const pidFile = join(root(), 'cli.pid');
+		const { session, events, kinds, dir } = begin('slow', { env: { PID_FILE: pidFile } });
+		await until(() => kinds().includes('resume'));
+		if (whom === 'group')
+			signalTree(JSON.parse(readFileSync(join(dir, 'host.json'), 'utf8')).pid, signal);
+		else process.kill(Number(readFileSync(pidFile, 'utf8')), signal);
+		await session.done;
+		expect(events.at(-1)).toMatchObject({
+			kind: 'turn.failed',
+			error: 'Claude stopped unexpectedly',
+			interrupted: true
+		});
+		expect(kinds().filter((kind) => kind === 'turn.failed')).toHaveLength(1);
+	});
+
+	it.skipIf(process.platform === 'win32')(
+		'keeps what is said once its host has vanished for the next session',
+		async () => {
+			const sessions = root();
+			const first = begin('slow', { dir: join(sessions, 'w'), deliveryId: 'first' });
+			await until(() => first.kinds().includes('resume'));
+			first.session.detach();
+			signalTree(JSON.parse(readFileSync(join(first.dir, 'host.json'), 'utf8')).pid, 'SIGKILL');
+			await sleep(200);
+			const events: HostEvent[] = [];
+			let acknowledged = false;
+			const session = resumeSessions(sessions, () => (event) => {
+				events.push(event);
+				return acknowledged;
+			}).get('w')!;
+			started.push(session);
+			await until(() => events.length > 0);
+			session.say({ prompt: 'carry on', deliveryId: 'second' });
+			acknowledged = true;
+			expect(await session.done).toEqual([{ prompt: 'carry on', deliveryId: 'second' }]);
+			expect(events[0]).toMatchObject({ kind: 'turn.failed', interrupted: true });
+		}
+	);
+
+	it.skipIf(process.platform === 'win32')(
+		'takes a turn that was asked to stop for stopped, though its host vanished',
+		async () => {
+			const { session, events, kinds, dir } = begin('slow');
+			await until(() => kinds().includes('resume'));
+			const { pid } = JSON.parse(readFileSync(join(dir, 'host.json'), 'utf8'));
+			session.stop();
+			signalTree(pid, 'SIGKILL');
+			await session.done;
+			expect(events.at(-1)).toEqual({ kind: 'turn.failed', error: 'Stopped' });
+		}
+	);
+
+	it.skipIf(process.platform === 'win32')(
+		'stops for good what was asked to stop while its host is about to vanish, and hears only what is said after',
+		async () => {
+			const { session, events, kinds, dir } = begin('slow');
+			await until(() => kinds().includes('resume'));
+			const { pid } = JSON.parse(readFileSync(join(dir, 'host.json'), 'utf8'));
+			process.kill(pid, 'SIGSTOP'); // reads nothing any more
+			session.say({ prompt: 'and this', deliveryId: 'steer' });
+			session.stop();
+			session.say({ prompt: 'this instead', deliveryId: 'next' });
+			signalTree(pid, 'SIGKILL');
+			expect(await session.done).toEqual([{ prompt: 'this instead', deliveryId: 'next' }]);
+			expect(events.at(-1)).toEqual({ kind: 'turn.failed', error: 'Stopped' });
+		}
+	);
+
+	it.skipIf(process.platform === 'win32')(
+		'takes a turn that is asked to stop while its host is ending for stopped',
+		async () => {
+			const { session, events, kinds, ended, dir } = begin('slow');
+			await until(() => kinds().includes('resume'));
+			// the host alone: its CLI works on
+			process.kill(JSON.parse(readFileSync(join(dir, 'host.json'), 'utf8')).pid, 'SIGTERM');
+			await sleep(300);
+			session.stop();
+			await ended(1);
+			expect(events.at(-1)).toEqual({ kind: 'turn.failed', error: 'Stopped' });
+		}
+	);
+
+	it.skipIf(process.platform === 'win32')(
+		'does not take the turn after one that was stopped for stopped',
+		async () => {
+			const { session, events, kinds, ended, dir } = begin('slow');
+			await until(() => kinds().includes('resume'));
+			session.stop();
+			await ended(1);
+			session.say({ prompt: 'slow' });
+			await until(() => kinds().filter((kind) => kind === 'turn.started').length === 2);
+			signalTree(JSON.parse(readFileSync(join(dir, 'host.json'), 'utf8')).pid, 'SIGTERM');
+			await session.done;
+			expect(events.at(-1)).toMatchObject({ kind: 'turn.failed', interrupted: true });
+		}
+	);
 
 	it('fails the turn when the CLI does not exist', async () => {
 		const { session, events } = begin('hello', { env: { MISSING: '1' } });
@@ -1016,6 +1204,8 @@ describe('a daemon restart', () => {
 		// after a reboot, say: the ID is somebody else's now (ours), started at another time
 		const host = join(first.dir, 'host.json');
 		const real = JSON.parse(readFileSync(host, 'utf8'));
+		signalTree(real.pid, 'SIGKILL');
+		await until(() => !alive(real.pid));
 		writeFileSync(host, JSON.stringify({ pid: process.pid, started: 'long ago' }));
 
 		const events: HostEvent[] = [];
@@ -1033,7 +1223,6 @@ describe('a daemon restart', () => {
 		acknowledged = true;
 		await session.done;
 		expect(events).toEqual([{ kind: 'turn.failed', error: 'Stopped' }]);
-		signalTree(real.pid, 'SIGKILL'); // the real one, which nobody follows any more
 	});
 });
 

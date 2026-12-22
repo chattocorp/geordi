@@ -66,6 +66,7 @@ function workspaceStanding(workspace: WorkspaceSummary, working: boolean) {
 		changes,
 		upstream,
 		failed: workspace.lastTurn === 'failed',
+		interrupted: workspace.interrupted,
 		child: !!workspace.parentId,
 		locked: workspace.locked
 	};
@@ -138,7 +139,7 @@ export const navigation = () => {
 								: state;
 						}),
 						members.some((m) => m.locked),
-						rest === 'failed'
+						rest
 					);
 				const parent = parentId && byId.get(parentId);
 				const parentRow = parent ? rowOf(parent) : null;
@@ -624,7 +625,12 @@ const pullActions = (id: string) =>
 			const pending = agents
 				.flatMap((agent) => [agent.activeAction, ...(agent.queuedActions ?? [])])
 				.filter((action) => action != null);
-			const current = { changes, upstream, failed: owner.lastTurn === 'failed' };
+			const current = {
+				changes,
+				upstream,
+				failed: owner.lastTurn === 'failed',
+				interrupted: owner.interrupted
+			};
 			return {
 				id,
 				number: pull?.number ?? null,

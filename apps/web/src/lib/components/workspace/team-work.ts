@@ -12,6 +12,13 @@ export type LoadThread = (args: { id: string; kind: 'pull'; number: string }) =>
 	error?: { message: string } | null;
 };
 
+/** How an assignment that was not completed ended. */
+export const THREAD_OUTCOMES = {
+	failed: 'Failed',
+	interrupted: 'Interrupted',
+	stopped: 'Stopped'
+};
+
 // A link or a PR without a current checkout has no live check runs. Use
 // the individual checks from the repository page for the same revision.
 export function pullOverview(known?: PullRequest, linked?: LinkedPull) {

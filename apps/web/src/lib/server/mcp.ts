@@ -656,6 +656,7 @@ const tools = {
 				changes,
 				upstream,
 				failed: workspace.lastTurn === 'failed',
+				interrupted: workspace.interrupted,
 				child: !!workspace.parentId,
 				locked: workspace.locked
 			};

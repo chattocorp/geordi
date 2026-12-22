@@ -45,19 +45,19 @@ it('counts open PRs once across current, earlier and linked branches', () => {
 		[current, previous],
 		[previous, current]
 	]) {
-		expect(teamStanding(trees, false, false)).toMatchObject({
+		expect(teamStanding(trees, false)).toMatchObject({
 			teamOpenPulls: 2,
 			pull: null,
 			actions: [],
 			standing: { label: '#4066 · Checks failing', tone: 'danger' }
 		});
 	}
-	expect(teamStanding([merged, previous], false, false)).toMatchObject({
+	expect(teamStanding([merged, previous], false)).toMatchObject({
 		teamOpenPulls: 1,
 		pull: { number: '4065', branch: 'old' },
 		actions: []
 	});
-	expect(teamStanding([previous, tree(ready)], false, false)).toMatchObject({
+	expect(teamStanding([previous, tree(ready)], false)).toMatchObject({
 		teamOpenPulls: 1,
 		pull: { number: '4065', branch: 'current' },
 		actions: []
@@ -67,7 +67,7 @@ it('counts open PRs once across current, earlier and linked branches', () => {
 it('counts identical numbers in two repositories separately', () => {
 	const other = tree(pull(ready.number, { checks: failing.checks }));
 	other.upstream!.repo = 'a/client';
-	expect(teamStanding([other, tree(ready)], false, false)).toMatchObject({
+	expect(teamStanding([other, tree(ready)], false)).toMatchObject({
 		teamOpenPulls: 2,
 		pull: null,
 		standing: { tone: 'danger' }
@@ -76,12 +76,12 @@ it('counts identical numbers in two repositories separately', () => {
 
 it('treats a draft as open and keeps branch-specific actions off the team row', () => {
 	const draft = tree(pull('4066', { draft: true }));
-	expect(teamStanding([tree(ready), draft], false, false)).toMatchObject({
+	expect(teamStanding([tree(ready), draft], false)).toMatchObject({
 		teamOpenPulls: 2,
 		standing: { tone: 'neutral' },
 		actions: []
 	});
-	expect(teamStanding([tree(ready)], false, false)).toMatchObject({
+	expect(teamStanding([tree(ready)], false)).toMatchObject({
 		standing: { tone: 'ok' },
 		actions: []
 	});
@@ -105,18 +105,24 @@ it('waits for all checkouts to settle before offering Archive', () => {
 		tree(pull('7', { state: 'unknown' })),
 		tree(null, [pull('7', { state: 'unknown' })])
 	]) {
-		expect(teamStanding([merged, other], false, false).actions).toEqual([]);
+		expect(teamStanding([merged, other], false).actions).toEqual([]);
 	}
-	expect(teamStanding([merged, tree(null)], true, false).actions).toEqual([]);
-	expect(teamStanding([merged, tree(null)], false, true).actions).toEqual([]);
-	expect(teamStanding([merged, tree(null)], false, false).actions).toMatchObject([
-		{ id: 'archive' }
-	]);
+	expect(teamStanding([merged, tree(null)], true).actions).toEqual([]);
+	expect(teamStanding([merged, tree(null)], false, 'failed').actions).toEqual([]);
+	expect(teamStanding([merged, tree(null)], false).actions).toMatchObject([{ id: 'archive' }]);
 });
 
 it('retains the repository of a single PR in another checkout', () => {
-	expect(teamStanding([{ ...tree(ready), repoId: 'client' }], false, false).pull).toMatchObject({
+	expect(teamStanding([{ ...tree(ready), repoId: 'client' }], false).pull).toMatchObject({
 		number: '4065',
 		repoId: 'client'
+	});
+});
+
+it('tells an interrupted agent, which waits to be resumed, from one that failed', () => {
+	expect(teamStanding([merged], false, 'failed').standing).toMatchObject({ tone: 'danger' });
+	expect(teamStanding([merged], false, 'interrupted')).toMatchObject({
+		standing: { label: 'Interrupted', tone: 'neutral' },
+		actions: []
 	});
 });

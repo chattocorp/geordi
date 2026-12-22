@@ -14,7 +14,7 @@ export type Part =
 	| { kind: 'tools'; tools: Tool[] }
 	| Omit<Extract<TranscriptItem, { kind: 'question' }>, 'at'>
 	| Omit<Extract<TranscriptItem, { kind: 'plan' }>, 'at'>
-	| { kind: 'error'; error: string };
+	| { kind: 'error'; error: string; detail?: string; interrupted?: true };
 
 export type Insertion = { kind: 'insert'; seq: number };
 
@@ -112,12 +112,13 @@ export function toBlocks(
 				kind: 'user',
 				...(item.teamInput && { teamInput: item.teamInput }),
 				text: item.text,
-				...childReport(item),
 				...(item.pills?.length && { pills: item.pills }),
 				...(item.images?.length && { images: item.images }),
 				...(item.from && { from: item.from }),
 				...(item.senderDetails && { senderDetails: item.senderDetails }),
-				...(item.senderName && { senderName: item.senderName })
+				...(item.senderName && { senderName: item.senderName }),
+				// last: a report names the teammate, where the sender's name is its session's title
+				...childReport(item)
 			});
 			continue;
 		}
@@ -158,7 +159,12 @@ export function toBlocks(
 			void at;
 			agent.parts.push(question);
 		} else {
-			agent.parts.push({ kind: 'error', error: item.error });
+			agent.parts.push({
+				kind: 'error',
+				error: item.error,
+				...(item.detail && { detail: item.detail }),
+				...(item.interrupted && { interrupted: true })
+			});
 		}
 	}
 

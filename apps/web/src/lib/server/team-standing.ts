@@ -1,11 +1,14 @@
 import type { Upstream } from '@geordi/protocol';
 import {
 	actionsFor,
+	INTERRUPTED,
 	openPullStanding,
 	standingOf,
+	TURN_FAILED,
 	type WorkspaceAction,
 	type WorkspaceStanding
 } from '@geordi/ui/actions';
+import type { Rest } from '../attention.ts';
 import type { SidebarPull } from '../family.ts';
 import type { WorktreeStanding } from './standings.ts';
 
@@ -28,7 +31,7 @@ type Row = {
 export function teamStanding(
 	trees: ((WorktreeStanding & { repoId?: string }) | null)[],
 	locked: boolean,
-	failed: boolean
+	rest: Rest | null = null
 ): Row {
 	const open = new Map<string, { pull: SidebarPull; standing: WorkspaceStanding }>();
 	for (const tree of trees) {
@@ -75,11 +78,8 @@ export function teamStanding(
 	}
 
 	const row: Row = { teamOpenPulls: 0, pull: null, standing: null, actions: [] };
-	if (failed)
-		return {
-			...row,
-			standing: { label: 'Turn failed', tone: 'danger', icon: 'icon-[lucide--triangle-alert]' }
-		};
+	if (rest === 'failed') return { ...row, standing: TURN_FAILED };
+	if (rest === 'interrupted') return { ...row, standing: INTERRUPTED };
 	// A clean or merged lead cannot speak for the other checkouts. Wait for all
 	// of them before suggesting Archive, even while the forge is reconnecting.
 	let archive: WorkspaceAction | undefined;

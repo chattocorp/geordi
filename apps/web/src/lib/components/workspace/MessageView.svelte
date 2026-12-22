@@ -40,6 +40,7 @@
 	import AgentMessage from '@geordi/ui/AgentMessage.svelte';
 	import UserMessage from '@geordi/ui/UserMessage.svelte';
 	import IncomingMessage from '@geordi/ui/IncomingMessage.svelte';
+	import PassingNote from './PassingNote.svelte';
 	import TurnButton from './TurnButton.svelte';
 	import MessageImages from '#lib/components/MessageImages.svelte';
 	import MessageCopy from '@geordi/ui/MessageCopy.svelte';
@@ -622,15 +623,7 @@
 						{:else if block.kind === 'insert'}
 							{@render insert?.(block.seq)}
 						{:else if block.kind === 'note'}
-							<!-- something that happened to the workspace: said in passing, between the two -->
-							<p class="flex items-center gap-3 text-xs text-muted">
-								<span class="h-px flex-1 bg-line"></span>
-								<span class="flex items-center gap-1.5">
-									{#if block.working}<span class="flex" aria-hidden="true"><Spinner /></span>{/if}
-									{block.text}
-								</span>
-								<span class="h-px flex-1 bg-line"></span>
-							</p>
+							<PassingNote text={block.text} working={block.working} />
 						{:else}
 							{@const lastText = block.parts.findLastIndex((part) => part.kind === 'text')}
 							{@const live = running && !block.endedAt && row.index === transcriptBlocks.length - 1}

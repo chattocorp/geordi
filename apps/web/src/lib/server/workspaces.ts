@@ -19,6 +19,7 @@ import {
 	MODEL_SETTING,
 	SETTING,
 	sameAgentSettings,
+	stoppedUnexpectedly,
 	type Agent,
 	type AgentEvent,
 	type AgentSettings,
@@ -34,6 +35,7 @@ import {
 } from '@geordi/protocol';
 import type { EventStore, GeordiEvent } from './events/index.ts';
 import {
+	toldIn,
 	createWorkspaceProjection,
 	memberId,
 	questionById,
@@ -51,7 +53,7 @@ import {
 import { teamActivity } from './team-activity.ts';
 import { instructionsFor, threadPrompt } from './instructions.ts';
 import type { createRepos } from './repos.ts';
-import { pageOf, turnBlobIndex, turnsOf } from './turns.ts';
+import { errorText, pageOf, turnBlobIndex, turnsOf } from './turns.ts';
 
 export type {
 	SubagentItem,
@@ -285,7 +287,14 @@ export function createWorkspaces(
 		const output: GeordiEvent = {
 			type: 'workspace.output',
 			stream: `workspace:${id}`,
-			data: { id, event, ...(toParent && { toParent: true as const }), ...(cursor && { cursor }) }
+			data: {
+				id,
+				event,
+				...((toParent || (event.kind === 'turn.failed' && concernsLead(workspace, event))) && {
+					toParent: true as const
+				}),
+				...(cursor && { cursor })
+			}
 		};
 		store.append(output);
 		if (newRequest && parent) {
@@ -309,6 +318,9 @@ export function createWorkspaces(
 			}
 			if (!parentWaiting) tellParent(workspace);
 			if (event.kind === 'turn.completed') {
+				if (workspace.team?.root === id)
+					for (const member of projection.get().values())
+						if (member.failureUntold && member.team?.root === id) tellLead(member);
 				if (archiving.has(id)) deferredCompletions.add(id);
 				else {
 					promoteCompletedQueue(workspace);
@@ -321,9 +333,10 @@ export function createWorkspaces(
 	type Wait = { callerId: string; finish(result?: AgentReport): void };
 	const waiting = new Map<string, Set<Wait>>();
 
-	function onParentTask(child: Workspace, turn = latestTurn(child)) {
-		if (turn.some((item) => item.kind === 'user' && !item.from)) return false;
-		const from = turn.find((item) => item.kind === 'user')?.from;
+	function onParentTask(child: Workspace) {
+		const told = toldIn(child);
+		if (told.some((item) => !item.from)) return false;
+		const from = told[0]?.from;
 		return !!from && (from === child.parentId || projection.get().get(from)?.parentId === child.id);
 	}
 
@@ -331,15 +344,18 @@ export function createWorkspaces(
 	 * Tells an agent's parent that it has finished a turn, with what it said (FDR-002), unless
 	 * the parent is waiting for it already.
 	 * Only of turns on the parent's behalf: begun by the parent, or by what one of the agent's
-	 * own agents reported, so that news goes up a chain. A person's talk with it is theirs.
+	 * own agents reported, so that news goes up a chain. A person's talk with it is theirs, and
+	 * so is resuming a turn that was cut off: telling of it would start agents as Geordi opens.
+	 * Teammates report for themselves (`post_message`), except that a turn failed: they can't.
 	 */
 	function tellParent(child: Workspace) {
-		if (chatMember(child)) return;
+		if (child.interrupted) return;
+		if (chatMember(child)) return tellLead(child);
 		if (child.status !== 'idle' || !child.parentId) return;
 		const parent = projection.get().get(child.parentId);
 		if (!parent || parent.archivedAt) return;
 		const turn = latestTurn(child);
-		if (!onParentTask(child, turn)) return;
+		if (!onParentTask(child)) return;
 		const { reply, error } = report(child, turn);
 		const text = [
 			error
@@ -352,6 +368,10 @@ export function createWorkspaces(
 		]
 			.filter(Boolean)
 			.join('\n\n');
+		deferOrDeliver(child, parent, text);
+	}
+
+	function deferOrDeliver(child: Workspace, parent: Workspace, text: string) {
 		// Keep the exact report: a background result can start another turn during teardown.
 		if (archiving.has(child.id) || held.has(parent.id)) {
 			deferredReports.add({ child, parent, text });
@@ -360,14 +380,58 @@ export function createWorkspaces(
 		deliverReport(child, parent, text);
 	}
 
+	/**
+	 * Whether a team's lead is to know that this member's turn failed: not its own, nor one
+	 * that is only between the person and the member, nor an interruption. A turn the member
+	 * began by itself belongs to what it was told last.
+	 */
+	function concernsLead(
+		member: Workspace,
+		{ error, interrupted }: Extract<AgentEvent, { kind: 'turn.failed' }>
+	) {
+		const root = chatMember(member)?.root;
+		if (!root || root === memberId(member) || error === 'Stopped' || interrupted) return false;
+		// one that waits for it hears of it as the answer
+		if ([...(waiting.get(member.id) ?? [])].some((wait) => wait.callerId === root)) return false;
+		const lead = projection.get().get(root);
+		if (!lead || lead.archivedAt) return false;
+		const told = toldIn(member);
+		if (told.length) return told.some((item) => item.from);
+		return !!member.transcript.findLast((item) => item.kind === 'user')?.from;
+	}
+
+	/**
+	 * Tells a team's lead of a failure it was not told of yet: once, as the log knows. A lead
+	 * that failed itself (they may share a usage limit) is not woken only to fail again: it
+	 * hears of it when it has completed a turn, however many it takes, unless the member is at
+	 * work again by then.
+	 */
+	function tellLead(member: Workspace) {
+		const lead = member.team && projection.get().get(member.team.root);
+		if (!member.failureUntold || member.archivedAt || !lead || lead.archivedAt) return;
+		if (lead.recovering) return;
+		if ([...deferredReports].some((report) => report.child === member)) return;
+		deferOrDeliver(
+			member,
+			lead,
+			`Your agent “${member.team?.name}” (${member.id}) stopped: ${member.failure}\n\n` +
+				`It is team member ${memberId(member)}, in worktree ${member.worktreeId}. The person already sees that it could not finish, and can retry it. Decide what happens to its work: ask it to carry on, give the work to someone else, or tell the person what is needed.`
+		);
+	}
+
 	const deferredReports = new Set<{ child: Workspace; parent: Workspace; text: string }>();
 
 	function deliverReport(child: Workspace, parent: Workspace, text: string) {
 		// after a failed turn, a parent's waiting messages stay put (see `record`), and so does this
+		const failureOf = chatMember(child) && child.id;
 		if (parent.status === 'running' || parent.queue.length === 0)
-			return say(parent, text, child.id);
+			return say(parent, text, child.id, { failureOf });
 		store.append(
-			{ type: 'workspace.queued', stream: `workspace:${parent.id}`, data: { id: parent.id, text } },
+			{
+				type: 'workspace.queued',
+				stream: `workspace:${parent.id}`,
+				data: { id: parent.id, text, ...(failureOf && { failureOf, teamDirect: false }) }
+			},
 			{ actor: child.id }
 		);
 	}
@@ -486,8 +550,11 @@ export function createWorkspaces(
 			questionNotice,
 			teamPost,
 			threadInput,
+			failureOf,
 			pills = []
 		}: {
+			/** Tells a lead of a teammate's failure: a notice, not a word from the teammate. */
+			failureOf?: string;
 			from?: 'queued';
 			images?: string[];
 			action?: ActionId;
@@ -501,7 +568,8 @@ export function createWorkspaces(
 		const origin = {
 			...(threadInput && { threadInput }),
 			...(teamPost && { teamPost }),
-			...(workspace.team && actor && { teamDirect: !teamPost && !questionNotice })
+			...(failureOf && { failureOf }),
+			...(workspace.team && actor && { teamDirect: !teamPost && !questionNotice && !failureOf })
 		};
 		if (workspace.agent === 'opencode' && workspace.status !== 'idle' && !from) {
 			store.append(
@@ -586,7 +654,8 @@ export function createWorkspaces(
 		if (workspace.archivedAt) error(409, 'This workspace is archived');
 		refuseHeld(id);
 		nameAfter(workspace, text);
-		if (workspace.status === 'idle' && workspace.queue.length === 0)
+		// what failed is taken up again before anything that waited for its end
+		if (workspace.status === 'idle' && (workspace.queue.length === 0 || action === 'retry'))
 			return say(workspace, text, actor, { images, action, pills, ...origin });
 		store.append(
 			{
@@ -1037,6 +1106,7 @@ export function createWorkspaces(
 
 	function report(workspace: Workspace, turn = latestTurn(workspace)): AgentReport {
 		const parentQuestions = routedQuestions(workspace, 'parent');
+		const problem = turn.findLast((item) => item.kind === 'error');
 		return {
 			id: workspace.id,
 			parentId: workspace.parentId,
@@ -1048,7 +1118,7 @@ export function createWorkspaces(
 			sharesWorktree: workspace.worktreeId !== workspace.id,
 			// what it said on the way there is in the transcript, for read_workspace
 			reply: turn.findLast((item) => item.kind === 'text')?.text ?? '',
-			error: turn.findLast((item) => item.kind === 'error')?.error ?? null
+			error: problem ? errorText(problem) : null
 		};
 	}
 
@@ -1831,6 +1901,8 @@ export function createWorkspaces(
 			asking: w.asking,
 			archived: !!w.archivedAt,
 			lastTurn: w.lastTurn,
+			...(w.failure && { failure: w.failure }),
+			...(w.interrupted && { interrupted: true as const }),
 			worktreeId: w.worktreeId,
 			branch: worktreeOf(w).branch ?? undefined
 		});
@@ -2514,7 +2586,9 @@ export function createWorkspaces(
 				)
 					record(workspace.id, {
 						kind: 'turn.failed',
-						error: 'The daemon lost this turn (it may have restarted)'
+						error: stoppedUnexpectedly(workspace.agent),
+						detail: 'The daemon no longer had this turn. It may have restarted.',
+						interrupted: true
 					});
 		}
 	};

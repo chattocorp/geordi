@@ -854,6 +854,72 @@
 </Story>
 
 <Story
+	name="Interrupted"
+	asChild
+	play={async ({ canvas }) => {
+		const note = await canvas.findByText('Interrupted');
+		await expect(note.closest('p')).toHaveClass('text-muted');
+		await expect(canvas.queryByText(/stopped unexpectedly/)).toBeNull();
+	}}
+>
+	<div class="flex h-120 max-w-3xl flex-col sheet overflow-hidden">
+		<MessageView
+			blocks={toBlocks([
+				{ kind: 'user', at: '', text: 'Run the whole test suite.' },
+				{ kind: 'text', at: '', text: 'I’ll run it now.' },
+				{ kind: 'error', at: '', error: 'Claude stopped unexpectedly', interrupted: true },
+				{ kind: 'turn', at: '2026-12-22T12:00:00Z' },
+				{ kind: 'user', at: '', text: 'Carry on where you left off.' },
+				{ kind: 'text', at: '', text: 'I started the tests again. All 412 pass.' },
+				{ kind: 'turn', at: '2026-12-22T12:02:00Z' }
+			])}
+			agent="claude"
+		/>
+	</div>
+</Story>
+
+<Story
+	name="Failed"
+	asChild
+	play={async ({ canvas }) => {
+		const reason = await canvas.findByText('Claude stopped unexpectedly');
+		const detail = canvas.getByText(/Ended by SIGKILL/);
+		await expect(detail).not.toBeVisible();
+		await userEvent.click(reason);
+		await expect(detail).toBeVisible();
+		await userEvent.click(reason);
+		await expect(detail).not.toBeVisible();
+		await expect(canvas.getByText(/usage limit/).closest('details')).toBeNull();
+	}}
+>
+	<div class="flex h-160 max-w-3xl flex-col sheet overflow-hidden">
+		<MessageView
+			blocks={toBlocks([
+				{ kind: 'user', at: '', text: 'Run the whole test suite.' },
+				{ kind: 'text', at: '', text: 'I’ll run it now.' },
+				{
+					kind: 'error',
+					at: '',
+					error: 'Claude stopped unexpectedly',
+					detail:
+						'Ended by SIGKILL\n[session/models] phase=read-transcript-tail durationMs=34\n[session/models] phase=resolve durationMs=61'
+				},
+				{ kind: 'turn', at: '2026-12-22T12:00:00Z' },
+				{ kind: 'user', at: '', text: 'Please try again.' },
+				{
+					kind: 'error',
+					at: '',
+					error:
+						'You have reached your usage limit for this model. It resets at 18:00. Choose another model, or wait until then and send your message again.'
+				},
+				{ kind: 'turn', at: '2026-12-22T12:02:00Z' }
+			])}
+			agent="claude"
+		/>
+	</div>
+</Story>
+
+<Story
 	name="Background tasks"
 	asChild
 	play={async ({ canvas }) => {

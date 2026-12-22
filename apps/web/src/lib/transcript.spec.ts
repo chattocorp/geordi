@@ -31,6 +31,13 @@ describe('toBlocks', () => {
 		]);
 	});
 
+	it('heads a report with the teammate it names, not with the title of its session', () => {
+		const text = 'Your agent “Linus” (child) stopped: Claude stopped unexpectedly';
+		expect(
+			toBlocks([{ kind: 'user', text, at, from: 'child', senderName: 'Fix the tests' }])
+		).toMatchObject([{ senderName: 'Linus', report: 'stopped' }]);
+	});
+
 	it('gives a reply what its turn used, though a compaction follows it', () => {
 		const usage = { totalTokens: 10, inputTokens: 8, outputTokens: 2 };
 		expect(
