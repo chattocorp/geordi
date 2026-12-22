@@ -90,6 +90,13 @@ describe('instructionsFor', () => {
 		expect(instructionsFor(own)).not.toContain('several pull requests open at once');
 	});
 
+	it('offers a lead that may not start agents neither recruiting nor further worktrees', () => {
+		const text = instructionsFor({ ...own, teamName: 'Coordinator', mayDelegate: false });
+		expect(text).not.toContain('add_agent');
+		expect(text).not.toContain('with worktree "own"');
+		expect(text).toContain('You cannot start further agents from here');
+	});
+
 	it.each([
 		{ sharesWorktree: false, mayDelegate: true },
 		{ sharesWorktree: false, mayDelegate: false },

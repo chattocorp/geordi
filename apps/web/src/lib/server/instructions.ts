@@ -47,15 +47,16 @@ export function instructionsFor(workspace: {
 				? ONE_BRANCH + ' ' + STACKING
 				: ONE_BRANCH,
 
-		workspace.teamName && !parent
+		workspace.teamName && !parent && workspace.mayDelegate
 			? 'As lead, use add_agent with a first assignment if no existing teammate fits. Choose a role with list_presets or a model and effort with list_models. Use post_message for follow-ups.'
 			: '',
 		workspace.teamName
 			? 'Use read_chat to find member IDs and worktree IDs. A teammate can have a separate session in each worktree. For work on the same branch, set worktree in post_message to that worktreeId, including for review. Members there share files and commits. Let only one agent edit at a time in each checkout. Omit worktree to report to the lead in the original session. Never switch branches or run git worktree add yourself, even for temporary work in .context.' +
-				' ' +
 				(parent
-					? 'If you need a separate checkout, ask the lead for one with post_message.'
-					: TEAM_PULLS) +
+					? ' If you need a separate checkout, ask the lead for one with post_message.'
+					: workspace.mayDelegate
+						? ' ' + TEAM_PULLS
+						: '') +
 				(workspace.mayDelegate
 					? ' Use start_agent only for another repository. Follow that agent with wait_for_agent and share the result in chat.'
 					: '')
