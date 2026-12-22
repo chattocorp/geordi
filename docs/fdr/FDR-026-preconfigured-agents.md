@@ -1,7 +1,7 @@
 # FDR-026: Preconfigured agents
 
 **Status:** Active
-**Last reviewed:** 2026-12-21
+**Last reviewed:** 2026-12-22
 
 ## Overview
 
@@ -31,7 +31,7 @@ A repository can describe the agents that work on it: a reviewer, a docs writer,
 - The workflow is added to the system prompt of Team Chat's lead (FDR-029), after its role. Teammates and delegated agents don't get it: the lead tells them their part when it assigns work.
 - A lead without a role doesn't get the workflow in a repository that has agents, even if it invites some of them later. In a repository with a workflow and no agents, every lead gets it.
 - Like instructions, it takes effect when the lead's session is created or resumed.
-- A person can ask an agent to set up a team. The configuration reference tells it to write both: the agents, coordinator first, and a workflow that uses them.
+- A person can ask an agent to set up a team. The configuration reference tells it to write both: the agents, coordinator first, and a workflow that uses them. It also tells it to keep the team small, unless the person asks for more.
 
 ## Design Decisions
 
@@ -94,6 +94,12 @@ A repository can describe the agents that work on it: a reviewer, a docs writer,
 **Decision:** The new workspace's picker lists models below the roles. Picking one starts a workspace with that model alone. The team stays the default for every new draft.
 **Why:** Not every task needs a team. A question or a small fix is quicker with one model, and a configured team shouldn't take that away. One list answers "who should do this?" without another control. The repository set up its team on purpose, so one solo task doesn't change what the next one starts with.
 **Tradeoff:** Someone who always works solo in such a repository picks the model each time.
+
+### 11. Teams start small
+
+**Decision:** The configuration reference advises a coordinator and one or two others, with broad roles, when an agent sets up a team. It is advice, not a limit.
+**Why:** Left to themselves, agents invent a role for every kind of work. Each one adds handovers, cost and a line in every session's instructions, and makes choosing between them harder. A missing role is easy to add once it is missed.
+**Tradeoff:** A repository with truly distinct kinds of work may need a second round to get the roles it wants.
 
 ## Related
 
