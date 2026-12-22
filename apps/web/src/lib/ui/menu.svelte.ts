@@ -20,7 +20,7 @@ export type MenuEntry = {
 export type MenuItem = MenuEntry | { note: string } | 'separator';
 
 /** The context menu that is open, if one is: there is only ever one. `ContextMenu` shows it. */
-export type OpenMenu = { x: number; y: number; items: MenuItem[] };
+export type OpenMenu = { x: number; y: number; above?: boolean; items: MenuItem[] };
 
 export const contextMenus = $state<{ open: OpenMenu | null }>({
 	open: null
@@ -52,9 +52,12 @@ export function contextMenu(items: (event: MouseEvent) => MenuItem[]): Attachmen
 	};
 }
 
-/** Opens a menu under an element: for a button that offers several things to do. */
-export function openMenu(under: Element, items: MenuItem[]) {
+/** Opens a menu next to an element: for a button that offers several things to do. */
+export function openMenu(under: Element, items: MenuItem[], side: 'above' | 'below' = 'below') {
 	if (items.length === 0) return;
 	const box = under.getBoundingClientRect();
-	contextMenus.open = { x: box.left, y: box.bottom + 4, items };
+	contextMenus.open =
+		side === 'above'
+			? { x: box.right, y: box.top - 4, above: true, items }
+			: { x: box.left, y: box.bottom + 4, items };
 }

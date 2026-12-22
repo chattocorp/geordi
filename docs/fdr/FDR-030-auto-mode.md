@@ -11,10 +11,13 @@ for CI, stop for your review or tell you when the work is complete. You decide w
 
 ## Behavior
 
-- Turn on **Auto** in the Team Chat composer for the current request. Only you can turn it
-  on or resume it. Teammates do not get independent continuation loops.
-- When the lead finishes a turn and is idle, the composer shows **Continuing in 10s** and
-  counts down. You can pause Auto Mode at any time. Starting to type cancels the countdown.
+- Open the arrow beside Send in Team Chat. Choose **Enable Auto Mode** for the current
+  request or **Send with Auto Mode** to start it after Geordi accepts your message.
+  Only you can enable or resume it. Teammates do not get independent continuation loops.
+- With Auto Mode on, the gold button shows a play icon. Hover or focus it to see Pause.
+  While writing, you can send as usual and pause from the menu. While the lead works,
+  Stop, Queue and Steer keep their usual behavior.
+- When the lead finishes a turn and is idle, a ring around the play icon counts down ten seconds. You can pause Auto Mode at any time. Starting to type cancels the countdown.
   Geordi waits while any connected window has a draft open in this chat. Clearing the last
   draft or closing its window starts a fresh countdown if the lead is still eligible.
   A window that reconnects with a draft holds the countdown again. Sent and queued messages take priority.
@@ -32,7 +35,7 @@ for CI, stop for your review or tell you when the work is complete. You decide w
 - If the lead needs a decision, permission or manual review, it pauses Auto Mode and explains
   what you need to do. Geordi never answers a blocking question for you.
 - If the lead has verified the requested work, it reports the result and calls `completed`.
-  Once that turn ends, the composer shows **Checking for follow-up** for ten seconds. If a suggestion is still present at expiry,
+  Once that turn ends, the button shows sparkles for the ten-second follow-up check. If a suggestion is still present at expiry,
   the lead gets one final review. Otherwise Auto Mode ends silently. A new request cancels
   the pending review. Each activation allows at most one such review, even if the lead
   fixes a problem and waits for CI. The review counts toward the ten-turn limit.
@@ -42,7 +45,7 @@ for CI, stop for your review or tell you when the work is complete. You decide w
 ### Waiting for CI
 
 - When only CI remains, the lead selects **Wait for checks** for the relevant pull request.
-  The composer shows **Waiting for checks**. There is no countdown and no agent turn while waiting.
+  The button shows an hourglass with the tooltip **Waiting for checks**. There is no countdown and no agent turn while waiting.
 - Geordi uses the checks already shown in Work. A failure that needs attention or the
   completion of all checks starts a fresh 10-second countdown. If the result is already
   available when the lead starts waiting, the same rule applies.

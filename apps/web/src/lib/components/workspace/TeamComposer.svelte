@@ -1,9 +1,12 @@
 <script lang="ts">
-	import { AUTO_GRACE_MS, type AutoMode } from '#lib/auto-mode.ts';
+	import type { AutoMode } from '#lib/auto-mode.ts';
 	import { follow } from '#lib/live.svelte.ts';
 	import { problemOf } from '#lib/problem.ts';
 	import { tick, type ComponentProps } from 'svelte';
 	import { insertInComposer, type CheckPaths } from '@geordi/ui/pills';
+	import AutoModeAction from './AutoModeAction.svelte';
+	import ButtonGroup from '@geordi/ui/ButtonGroup.svelte';
+	import { openMenu, type MenuItem } from '#lib/ui/menu.svelte.ts';
 	import ComposerButton from '@geordi/ui/ComposerButton.svelte';
 	import { INVITEE, nextName, type Invitation } from '#lib/team-invite.ts';
 	import type { Harness, Preset } from '@geordi/protocol';
@@ -61,7 +64,6 @@
 	const active = $derived(auto?.status === 'active');
 	const writing = $derived(!empty || !!data.text || pending);
 	let autoProblem = $state('');
-	let now = $state(Date.now());
 	async function changeAuto(action: 'start' | 'pause') {
 		try {
 			await controlAuto?.({ id, action });
@@ -71,20 +73,6 @@
 		}
 	}
 	follow('autoDraft', () => (active && writing ? id : undefined));
-	$effect(() => {
-		if (!auto?.due || auto.phase === 'follow-up') return;
-		const timer = setInterval(() => (now = Date.now()), 200);
-		return () => clearInterval(timer);
-	});
-	const autoLabel = $derived.by(() => {
-		if (auto?.status === 'paused') return 'Auto paused';
-		if (!writing && auto?.due) {
-			if (auto.phase === 'follow-up') return 'Checking for follow-up';
-			const left = Math.min(AUTO_GRACE_MS, Math.max(0, auto.due - now));
-			return `Continuing in ${Math.ceil(left / 1000)}s`;
-		}
-		return auto?.phase === 'checks' ? 'Waiting for checks' : 'Auto';
-	});
 	const invite = $derived(mentions.includes(INVITEE) ? data.invite : undefined);
 	function choiceOf(invite: Invitation): HarnessChoice {
 		const { agent, preset, model, effort, permissionMode } = invite;
@@ -149,6 +137,8 @@
 			(!item || original(item)) &&
 			comments.every((c) => c.recipientId === id && original(c.item))
 	);
+	const running = $derived(!!stop && toSession && lead?.status === 'running');
+	const queueOnly = $derived(running && lead?.agent === 'opencode');
 	const session = $derived(toSession ? controls : undefined);
 	const suggestion = $derived(
 		toSession && !comments.length && lead?.status === 'idle' ? leadSuggestion : null
@@ -171,8 +161,49 @@
 	export function focus() {
 		input?.querySelector<HTMLElement>('.cm-content')?.focus();
 	}
-	async function submit(queue: boolean) {
-		await draft.submit(send, posted, queue);
+	function sendOptions(button: HTMLButtonElement) {
+		const form = button.form;
+		if (!form) return;
+		const items: MenuItem[] = [];
+		if (!empty) {
+			items.push({
+				label: queueOnly ? 'Queue message' : running ? 'Steer agent' : 'Send message',
+				icon: 'icon-[lucide--arrow-up]',
+				onselect: () =>
+					form
+						.querySelector<HTMLButtonElement>(
+							queueOnly ? 'button[value=queue]' : 'button[value=steer]'
+						)
+						?.click()
+			});
+		}
+		if (active) {
+			items.push({
+				label: 'Pause Auto Mode',
+				icon: 'icon-[heroicons--pause-solid]',
+				onselect: () => changeAuto('pause')
+			});
+		} else if (empty) {
+			items.push({
+				label: 'Enable Auto Mode',
+				icon: 'icon-[heroicons--play-solid]',
+				onselect: () => changeAuto('start')
+			});
+		} else {
+			items.push({
+				label: queueOnly ? 'Queue with Auto Mode' : 'Send with Auto Mode',
+				icon: 'icon-[heroicons--play-solid]',
+				onselect: () => form.querySelector<HTMLButtonElement>('button[value=auto]')?.click()
+			});
+		}
+		openMenu(button, items, 'above');
+	}
+
+	async function submit(mode: string | null | undefined) {
+		const start = mode === 'auto' && toSession && !active;
+		const target = id;
+		const sent = await draft.submit(send, posted, mode === 'queue' || (start && queueOnly));
+		if (sent && start && id === target) await changeAuto('start');
 		await tick();
 		focus();
 	}
@@ -185,7 +216,7 @@
 		form={{
 			onsubmit(event) {
 				event.preventDefault();
-				void submit(event.submitter?.getAttribute('value') === 'queue');
+				void submit(event.submitter?.getAttribute('value'));
 			}
 		}}
 		imageField={{ name: 'images' }}
@@ -203,7 +234,7 @@
 					...(session?.problem ? [session.problem] : []),
 					...(problem ? [problem] : [])
 				]}
-				running={!!stop && toSession && lead?.status === 'running'}
+				{running}
 				canSteer={lead?.agent !== 'opencode'}
 				stopLabel={'Stop ' + lead?.name}
 				onstop={() => stop?.(id)}
@@ -306,21 +337,34 @@
 						{/if}
 					</div>
 				{/snippet}
-				{#snippet recipient()}
+				{#snippet primary(action)}
 					{#if controlAuto && (active || toSession)}
-						<ComposerButton
-							variant="ghost"
-							icon={active ? 'icon-[lucide--pause]' : 'icon-[lucide--repeat]'}
-							aria-pressed={active}
-							title={active
-								? 'Pause Auto Mode' + (writing ? ' · Draft pending' : '')
-								: (auto?.reason ? auto.reason + ' ' : '') +
-									`Start Auto Mode · Continue after ${AUTO_GRACE_MS / 1000} seconds of inactivity`}
-							onclick={() => changeAuto(active ? 'pause' : 'start')}
-						>
-							<span class="text-xs tabular-nums">{autoLabel}</span>
-						</ComposerButton>
+						<ButtonGroup label="Message actions">
+							{#if active && !writing && !running && auto}
+								<AutoModeAction {auto} pause={() => changeAuto('pause')} />
+							{:else}
+								{@render action()}
+							{/if}
+							<ComposerButton
+								variant="primary"
+								icon="icon-[lucide--chevron-down]"
+								label="Send options"
+								title={auto?.status === 'paused' && auto.reason ? auto.reason : 'Send options'}
+								aria-haspopup="menu"
+								disabled={pending}
+								onclick={(event) => sendOptions(event.currentTarget)}
+							/>
+						</ButtonGroup>
+						{#if !empty && !active && toSession}
+							<button hidden type="submit" value="auto" disabled={pending}>
+								Send with Auto Mode
+							</button>
+						{/if}
+					{:else}
+						{@render action()}
 					{/if}
+				{/snippet}
+				{#snippet recipient()}
 					{#if invite && harnesses.length}
 						<span class="pl-2 label">New agent</span>
 						<HarnessPicker
