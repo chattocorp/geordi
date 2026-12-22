@@ -17,6 +17,7 @@
 			order.current = [];
 			arrived.current = false;
 			loaded.current = false;
+			paused.id = null;
 		}
 	});
 
@@ -33,6 +34,7 @@
 	/** Whether a workspace has come along since the story began. */
 	const arrived = $state({ current: false });
 	/** Whether navigation has arrived, in the story where it comes late. */
+	const paused = $state({ id: null as string | null });
 	const loaded = $state({ current: false });
 
 	const ready: WorkspaceStanding = {
@@ -306,6 +308,9 @@
 	<!-- as the layout holds it: in the frame, as tall as the window -->
 	<div class="flex h-dvh max-h-full w-64 bg-frame p-2">
 		<Sidebar
+			controlAuto={async ({ id, action }) => {
+				if (action === 'pause') paused.id = id;
+			}}
 			{nav}
 			{path}
 			{folded}
@@ -326,6 +331,9 @@
 			'href',
 			'/workspaces/cleanup?work=4065&repo=sample'
 		);
+		const badge = canvas.getByRole('button', { name: 'Pause Auto Mode' });
+		await expect(badge).toBeVisible();
+		await expect(badge.closest('[data-row-extra]')).toHaveTextContent('#4065');
 		await expect(canvas.getByRole('img', { name: 'Checks running' })).toBeVisible();
 		await expect(canvas.getByRole('link', { name: '2 PRs' })).toHaveAttribute(
 			'href',
@@ -352,6 +360,7 @@
 			repos: [repo('geordi', 'chatto', 3)],
 			workspaces: [
 				workspace('cleanup', 'Frontend cleanup survey', {
+					auto: { phase: 'ready', due: undefined },
 					teamOpenPulls: 1,
 					pull: pullOf('4065', 'Split up the timeline', 'timeline', 'main', { repoId: 'sample' }),
 					standing: {
@@ -374,6 +383,88 @@
 		'/workspaces/cleanup'
 	)}
 	<ContextMenu />
+</Story>
+
+<Story
+	name="Auto Mode states"
+	asChild
+	play={async ({ canvas }) => {
+		const buttons = canvas.getAllByRole('button', { name: 'Pause Auto Mode' });
+		await expect(buttons).toHaveLength(4);
+		await expect(buttons[0]).toHaveAttribute('title', 'Auto Mode active · Click to pause');
+		await expect(buttons[1].querySelector('circle[stroke-dasharray]')).toBeVisible();
+		await expect(buttons[2]).toHaveAttribute('title', 'Waiting for checks · Click to pause');
+		await expect(buttons[3]).toHaveAttribute('title', 'Checking for follow-up · Click to pause');
+	}}
+>
+	{@render frame(
+		{
+			...nav,
+			repos: [repo('geordi', 'chatto', 4)],
+			workspaces: [
+				workspace('rooms', 'Rooms', {
+					auto: { phase: 'ready', due: undefined },
+					teamOpenPulls: 2,
+					standing: ready
+				}),
+				workspace('roles', 'Roles', {
+					auto: { phase: 'ready', due: Date.now() + 10000 },
+					pull: pullOf('4065', 'Roles', 'roles', 'main'),
+					standing: ready
+				}),
+				workspace('links', 'Links', {
+					auto: { phase: 'checks', due: undefined },
+					teamOpenPulls: 2,
+					standing: {
+						label: 'Checks running',
+						tone: 'neutral',
+						icon: 'icon-[lucide--circle-dashed] motion-safe:animate-checks-spin'
+					}
+				}),
+				workspace('notes', 'Notes', {
+					auto: { phase: 'follow-up', due: Date.now() + 10000 },
+					pull: pullOf('4067', 'Notes', 'notes', 'main'),
+					standing: ready
+				})
+			]
+		},
+		'/workspaces/roles'
+	)}
+</Story>
+
+<Story
+	name="Pause Auto Mode"
+	asChild
+	play={async ({ canvas }) => {
+		const pause = canvas.getByRole('button', { name: 'Pause Auto Mode' });
+		const current = canvas.getByRole('link', { name: 'Current workspace' });
+		await expect(pause).toHaveAttribute('title', 'Waiting for checks · Click to pause');
+		await userEvent.hover(pause);
+		await userEvent.click(pause);
+		await expect(paused.id).toBe('rooms');
+		await expect(pause).not.toBeInTheDocument();
+		await expect(current).toHaveAttribute('aria-current', 'page');
+		await expect(canvas.getByRole('link', { name: '2 PRs' })).toHaveAttribute(
+			'href',
+			'/workspaces/rooms?work=all'
+		);
+	}}
+>
+	{@render frame(
+		{
+			...nav,
+			repos: [repo('geordi', 'chatto', 2)],
+			workspaces: [
+				workspace('cleanup', 'Current workspace'),
+				workspace('rooms', 'Rooms 2.0', {
+					auto: paused.id !== 'rooms' ? { phase: 'checks', due: undefined } : undefined,
+					teamOpenPulls: 2,
+					standing: failing
+				})
+			]
+		},
+		'/workspaces/cleanup'
+	)}
 </Story>
 
 <Story

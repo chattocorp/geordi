@@ -604,6 +604,14 @@ export const stopTask = command(
 	}
 );
 
+export const autoMode = command(
+	v.strictObject({
+		id: v.string(),
+		action: v.picklist(['start', 'pause'])
+	}),
+	({ id, action }) => workspaces().autoMode.control(id, action)
+);
+
 export const stopAgent = command(v.string(), (id) => workspaces().stop(id));
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));

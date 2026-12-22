@@ -1,3 +1,5 @@
+import type { AutoMode } from '../auto-mode.ts';
+import { onAutoMessage, onAutoEnd, restoreAuto, type StoredAutoMode } from './auto-mode.ts';
 import { childReport } from '#lib/transcript.ts';
 import { teamPullKey } from '#lib/review.ts';
 import { createTeamThreads } from './team-threads.ts';
@@ -79,6 +81,7 @@ type TeamMember = {
 	memberId?: string;
 };
 export type WorkspacesEvent =
+	| { type: 'workspace.auto'; stream: WorkspaceStream; data: { id: string; auto: StoredAutoMode } }
 	| {
 			type: 'workspace.posted';
 			stream: WorkspaceStream;
@@ -117,6 +120,7 @@ export type WorkspacesEvent =
 			type: 'workspace.message';
 			stream: WorkspaceStream;
 			data: {
+				automatic?: true;
 				action?: ActionId;
 				id: string;
 				text: string;
@@ -360,6 +364,7 @@ type Item =
 	/** `from`: the workspace whose agent said it, where it was not a person. */
 	| {
 			kind: 'user';
+			automatic?: true;
 			teamInput?: number;
 			teamPost?: number;
 			threadInput?: number;
@@ -508,6 +513,7 @@ export type Status = 'running' | 'idle';
  * worktree instead of its own.
  */
 export type Workspace = {
+	auto?: AutoMode;
 	team?: TeamMember;
 	posts?: TeamPost[];
 	/** Team pull request keys (`teamPullKey`) whose Work cards were archived. */
@@ -558,6 +564,8 @@ export type Workspace = {
 	tokenUsage?: TurnUsage;
 	/** What its agent suggests the person say next; `null` if nothing. */
 	suggestion: string | null;
+	/** The previous turn's suggestion, available only while considering an automatic continuation. */
+	autoSuggestion?: string;
 	/**
 	 * The workspace that supervises this one (FDR-016), or `null` for a root workspace.
 	 */
@@ -839,6 +847,10 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 
 		const workspace = workspaces.get(event.data.id);
 		if (!workspace) return;
+		if (event.type === 'workspace.auto') {
+			workspace.auto = restoreAuto(event.data.auto);
+			return;
+		}
 		workspace.updatedAt = at;
 		if (event.type === 'workspace.posted') {
 			const {
@@ -943,6 +955,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			// everyone who works in that worktree is on the new branch, measured against where it starts
 			for (const other of workspaces.values()) {
 				if (other.worktreeId !== workspace.worktreeId) continue;
+				delete other.auto;
 				other.base = null;
 				// A new branch must not replace the original session title.
 				other.sessionTitleUsed = true;
@@ -994,6 +1007,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			return;
 		}
 		if (event.type === 'workspace.archived') {
+			delete workspace.auto;
 			workspace.archivedAt = at;
 			if (!restoring) workspace.transcript = [];
 			workspace.queue = [];
@@ -1011,7 +1025,10 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			!restoring &&
 			workspace.team &&
 			(event.type === 'workspace.queued' ||
-				(event.type === 'workspace.message' && !event.data.queued && !event.data.steered)) &&
+				(event.type === 'workspace.message' &&
+					!event.data.automatic &&
+					!event.data.queued &&
+					!event.data.steered)) &&
 			!event.data.teamPost
 		) {
 			const { root } = workspace.team;
@@ -1153,6 +1170,15 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				sender = steering.get(workspace.id) ?? null;
 				steering.delete(workspace.id);
 			}
+			// Capture the latest suggestion before beginTurn clears the composer.
+			if (
+				event.data.automatic &&
+				workspace.suggestion &&
+				workspace.auto?.status === 'active' &&
+				!workspace.auto.reviewed
+			)
+				workspace.autoSuggestion = workspace.suggestion;
+			else delete workspace.autoSuggestion;
 			beginTurn(workspace, at, seq, restoring);
 			workspace.branchToAnnounce = null; // it went out with this message
 			// an agent's word is marked as such; a person's is the rule
@@ -1207,10 +1233,15 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				}
 			}
 			const senderDetails = event.data.queued ? queuedDetails : detailsAt(sender, seq);
-			if (!from) prompted();
-			else rememberChild(from, event.data.senderName);
+			if (workspace.auto && (event.data.automatic || !from))
+				workspace.auto = onAutoMessage(workspace.auto, !!event.data.automatic);
+			if (!event.data.automatic) {
+				if (!from) prompted();
+				else rememberChild(from, event.data.senderName);
+			}
 			append({
 				kind: 'user',
+				...(event.data.automatic && { automatic: true as const }),
 				...(workspace.team && { teamInput: seq }),
 				...(workspace.team?.root === id && post && { teamPost: post }),
 				...(threadInput && { threadInput }),
@@ -1340,6 +1371,9 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			case 'turn.failed':
 				if (output.usage) workspace.tokenUsage = addUsage(workspace.tokenUsage, output.usage);
 				delete workspace.activeAction;
+				delete workspace.autoSuggestion;
+				if (workspace.auto)
+					workspace.auto = onAutoEnd(workspace.auto, output.kind === 'turn.failed');
 				workspace.status = 'idle';
 				// a turn that is over waits for no answer
 				workspace.asking = false;

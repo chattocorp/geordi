@@ -1,6 +1,12 @@
 <script lang="ts">
+	import type { AutoMode } from '#lib/auto-mode.ts';
+	import { follow } from '#lib/live.svelte.ts';
+	import { problemOf } from '#lib/problem.ts';
 	import { tick, type ComponentProps } from 'svelte';
+	import { writtenOf } from '@geordi/ui/keys';
 	import { insertInComposer, type CheckPaths } from '@geordi/ui/pills';
+	import AutoModeAction from './AutoModeAction.svelte';
+	import { contextMenu, type MenuItem } from '#lib/ui/menu.svelte.ts';
 	import ComposerButton from '@geordi/ui/ComposerButton.svelte';
 	import { INVITEE, nextName, type Invitation } from '#lib/team-invite.ts';
 	import type { Harness, Preset } from '@geordi/protocol';
@@ -21,6 +27,8 @@
 		controls,
 		harnesses = [],
 		presets = [],
+		auto,
+		controlAuto,
 		leadSuggestion,
 		files,
 		paths,
@@ -35,6 +43,8 @@
 		controls?: SessionControls;
 		harnesses?: Harness[];
 		presets?: Preset[];
+		auto?: AutoMode;
+		controlAuto?: (input: { id: string; action: 'start' | 'pause' }) => Promise<unknown>;
 		leadSuggestion?: string | null;
 		files?: ComponentProps<typeof ReplyComposer>['files'];
 		paths?: CheckPaths;
@@ -51,6 +61,18 @@
 	// The member summary can refer to another checkout. Only the original
 	// session supplies a suggestion or a stop action in the main conversation.
 	const lead = $derived(sessions.get(id));
+	const active = $derived(auto?.status === 'active');
+	const writing = $derived(!empty || !!data.text || pending);
+	let autoProblem = $state('');
+	async function changeAuto(action: 'start' | 'pause') {
+		try {
+			await controlAuto?.({ id, action });
+			autoProblem = '';
+		} catch (error) {
+			autoProblem = problemOf(error, 'Could not update Auto Mode.');
+		}
+	}
+	follow('autoDraft', () => (active && writing ? id : undefined));
 	const invite = $derived(mentions.includes(INVITEE) ? data.invite : undefined);
 	function choiceOf(invite: Invitation): HarnessChoice {
 		const { agent, preset, model, effort, permissionMode } = invite;
@@ -115,6 +137,8 @@
 			(!item || original(item)) &&
 			comments.every((c) => c.recipientId === id && original(c.item))
 	);
+	const running = $derived(!!stop && toSession && lead?.status === 'running');
+	const queueOnly = $derived(running && lead?.agent === 'opencode');
 	const session = $derived(toSession ? controls : undefined);
 	const suggestion = $derived(
 		toSession && !comments.length && lead?.status === 'idle' ? leadSuggestion : null
@@ -137,12 +161,47 @@
 	export function focus() {
 		input?.querySelector<HTMLElement>('.cm-content')?.focus();
 	}
-	async function submit(queue: boolean) {
-		await draft.submit(send, posted, queue);
+	const autoKeys = ['alt', 'enter'];
+	const canSendAuto = $derived(!!controlAuto && toSession && !active && !empty && !pending);
+	const autoLabel = $derived(queueOnly ? 'Queue with Auto Mode' : 'Send with Auto Mode');
+	let option = $state(false);
+	function modifiers(event: KeyboardEvent) {
+		option = event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+	}
+	function sendAuto() {
+		if (canSendAuto) input.querySelector<HTMLButtonElement>('button[value=auto]')?.click();
+	}
+	function sendOptions(): MenuItem[] {
+		if (pending || empty) return [];
+		if (active)
+			return [
+				{
+					label: 'Pause Auto Mode',
+					icon: 'icon-[heroicons--pause-solid]',
+					onselect: () => changeAuto('pause')
+				}
+			];
+		return [
+			{
+				label: autoLabel,
+				keys: autoKeys,
+				icon: 'icon-[heroicons--play-solid]',
+				onselect: sendAuto
+			}
+		];
+	}
+
+	async function submit(mode: string | null | undefined) {
+		const start = mode === 'auto' && toSession && !active;
+		const target = id;
+		const sent = await draft.submit(send, posted, mode === 'queue' || (start && queueOnly));
+		if (sent && start && id === target) await changeAuto('start');
 		await tick();
 		focus();
 	}
 </script>
+
+<svelte:window onkeydown={modifiers} onkeyup={modifiers} onblur={() => (option = false)} />
 
 <div bind:this={input}>
 	<WithMessageImages
@@ -151,7 +210,7 @@
 		form={{
 			onsubmit(event) {
 				event.preventDefault();
-				void submit(event.submitter?.getAttribute('value') === 'queue');
+				void submit(event.submitter?.getAttribute('value'));
 			}
 		}}
 		imageField={{ name: 'images' }}
@@ -164,12 +223,29 @@
 				focused
 				{live}
 				suggestion={hasImages ? null : suggestion}
-				problems={[...(session?.problem ? [session.problem] : []), ...(problem ? [problem] : [])]}
-				running={!!stop && toSession && lead?.status === 'running'}
+				problems={[
+					...(autoProblem ? [autoProblem] : []),
+					...(session?.problem ? [session.problem] : []),
+					...(problem ? [problem] : [])
+				]}
+				{running}
 				canSteer={lead?.agent !== 'opencode'}
 				stopLabel={'Stop ' + lead?.name}
 				onstop={() => stop?.(id)}
-				sendButton={{ type: 'submit', value: 'steer', disabled: empty || pending }}
+				onaltenter={canSendAuto ? sendAuto : undefined}
+				sendButton={{
+					type: 'submit',
+					value: 'steer',
+					disabled: empty || pending,
+					...(controlAuto &&
+						(active || toSession) && {
+							title:
+								(running ? 'Steer' : 'Send') +
+								(active
+									? ' · Right-click to pause Auto Mode'
+									: ` · ${writtenOf(autoKeys)} to send with Auto Mode`)
+						})
+				}}
 				queueButton={{ type: 'submit', value: 'queue', disabled: empty || pending }}
 				bind:value={data.text}
 				bind:pills={data.pills}
@@ -267,6 +343,42 @@
 							</button>
 						{/if}
 					</div>
+				{/snippet}
+				{#snippet primary(action)}
+					{#if controlAuto && (active || toSession)}
+						{#if !writing && active && auto}
+							<AutoModeAction {auto} pause={() => changeAuto('pause')} />
+						{:else if !writing && toSession}
+							<ComposerButton
+								icon="icon-[heroicons--play-solid]"
+								label="Enable Auto Mode"
+								class="text-muted hover:text-ink"
+								title={auto?.reason ? auto.reason + ' · Enable Auto Mode' : 'Enable Auto Mode'}
+								onclick={() => changeAuto('start')}
+							/>
+						{:else}
+							<span class="inline-flex" {@attach contextMenu(sendOptions)}>
+								{#if option && canSendAuto}
+									<ComposerButton
+										variant="primary"
+										icon="icon-[heroicons--play-solid]"
+										label={autoLabel}
+										title={autoLabel + ' · ' + writtenOf(autoKeys)}
+										onclick={sendAuto}
+									/>
+								{:else}
+									{@render action()}
+								{/if}
+							</span>
+						{/if}
+						{#if canSendAuto}
+							<button hidden type="submit" value="auto" disabled={pending}>
+								Send with Auto Mode
+							</button>
+						{/if}
+					{:else}
+						{@render action()}
+					{/if}
 				{/snippet}
 				{#snippet recipient()}
 					{#if invite && harnesses.length}

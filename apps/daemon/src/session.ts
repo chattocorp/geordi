@@ -49,6 +49,8 @@ type Deliver = (event: HostEvent, cursor?: string) => unknown;
 export type Session = Meta & {
 	/** Says something to the agent: it starts a turn, or steers the one under way. */
 	say(said: Said): void;
+	/** A redelivery belongs to this host even if its tools have since changed. */
+	received(deliveryId: string): boolean;
 	/** Follow newly acknowledged output immediately. */
 	read(): void;
 	/** Stops the turn under way. The session goes on. */
@@ -287,6 +289,7 @@ function follow(
 	return {
 		...meta,
 		read: poll,
+		received: (id) => received.has(id),
 		say(said) {
 			if (!tell({ type: 'message', ...said }) || open || expecting) return;
 			expecting = true;

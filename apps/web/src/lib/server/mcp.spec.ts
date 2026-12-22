@@ -14,7 +14,7 @@ import {
 import { error } from '@sveltejs/kit';
 import { describe, expect, it, vi } from 'vitest';
 import { EventStore, type GeordiEvent } from './events/index.ts';
-import { handleMcp } from './mcp.ts';
+import { handleMcp, toolCatalogVersion } from './mcp.ts';
 import { createRepos } from './repos.ts';
 import { createWorkspaces } from './workspaces.ts';
 
@@ -528,7 +528,7 @@ describe('the agent API as an MCP server', () => {
 	});
 
 	it('introduces itself and lists its tools with JSON schemas', async () => {
-		const { rpc } = setup();
+		const { rpc, agents, caller } = setup();
 		const init = await rpc('initialize', { protocolVersion: '2025-03-26' });
 		expect(init.result).toMatchObject({
 			protocolVersion: '2025-03-26',
@@ -539,6 +539,9 @@ describe('the agent API as an MCP server', () => {
 		const { tools } = (await rpc('tools/list')).result as {
 			tools: { name: string; inputSchema: Record<string, unknown> }[];
 		};
+		expect(toolCatalogVersion(agents, caller)).toBe(
+			createHash('sha256').update(JSON.stringify(tools)).digest('hex')
+		);
 		expect(tools.find((tool) => tool.name === 'continue_workspace')).toMatchObject({
 			description: expect.not.stringContaining('name_workspace')
 		});
@@ -548,6 +551,7 @@ describe('the agent API as an MCP server', () => {
 			'list_models',
 			'name_workspace',
 			'continue_workspace',
+			'set_auto_mode',
 			'set_base',
 			'wait_for_agent',
 			'list_agents',
@@ -747,6 +751,33 @@ describe('workspace status', () => {
 	});
 	const file = { path: 'a.ts', status: 'modified' } as Changes['files'][number];
 
+	it('offers only the latest suggestion to the lead during its automatic turn', async () => {
+		const { caller, call, callAs, workspaces, standings } = setup();
+		standings.set(caller, { changes: changes({}), upstream: null });
+		const other = await call('start_agent', { prompt: 'Review', worktree: 'shared' });
+		const delivery = workspaces.agents.workspace(caller).pendingMessages![0];
+		workspaces.record(caller, { kind: 'message.received', id: delivery.deliveryId });
+		workspaces.record(caller, { kind: 'turn.completed' });
+		vi.useFakeTimers();
+		try {
+			workspaces.autoMode.control(caller, 'start');
+			workspaces.suggest(caller, 'Old suggestion');
+			await vi.advanceTimersByTimeAsync(9000);
+			const idea = 'Why did the tool disappear?';
+			workspaces.suggest(caller, idea);
+			expect(await call('workspace_status')).not.toHaveProperty('suggestedFollowUp');
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(await call('workspace_status')).toHaveProperty('suggestedFollowUp', idea);
+			expect(
+				await callAs(other.id)('workspace_status', { workspace_id: caller })
+			).not.toHaveProperty('suggestedFollowUp');
+			expect(workspaces.summary(caller).suggestion).toBeNull();
+			workspaces.record(caller, { kind: 'turn.completed' });
+			expect(await call('workspace_status')).not.toHaveProperty('suggestedFollowUp');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 	it("says how the caller's own workspace stands, and what to do next", async () => {
 		const { caller, call, standings } = setup();
 		standings.set(caller, {

@@ -64,6 +64,8 @@ export const images = lazy(() => createImages(store()));
 export const repos = lazy(() => createRepos(store()));
 export const workspaces = lazy(() =>
 	createWorkspaces(store(), repos(), (message) => hub().send(message), {
+		standing: (id) => standings().state(id),
+		connected: () => hub().connected().length > 0,
 		limits: { depth: GEORDI_AGENT_MAX_DEPTH, children: GEORDI_AGENT_MAX_CHILDREN },
 		secret: loadSecret(join(GEORDI_DATA_DIR, 'agent-api-secret'))
 	})
@@ -220,6 +222,7 @@ export const standings = lazy(() => {
 	});
 	setInterval(() => void standings.tick(), UPSTREAM_TICK_MS).unref();
 	onPullsChanged(standings.pullsChanged);
+	standings.subscribe(workspaces().autoMode.changed);
 	setInterval(
 		() => void pollPulls().catch((cause) => console.warn(`[upstream] ${reason(cause)}`)),
 		CI_REFRESH_MS
@@ -410,6 +413,7 @@ export const hub: () => ReturnType<typeof createHub> = lazy(() =>
 		admit: daemonAdmission(store(), () => workspaces().hasRunningTurn()),
 		onHello: (_daemonId, running, runningTerminals, ended, skippedSetups) => {
 			workspaces().reconcile(running);
+			workspaces().autoMode.reconnect();
 			void releasePurgedTurnRefs();
 			for (const id of workspaces().unplaced())
 				prepareWorktree(id).catch((cause) => console.warn(`[worktree] ${cause?.message ?? cause}`));

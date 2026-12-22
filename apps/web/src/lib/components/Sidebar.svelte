@@ -9,6 +9,7 @@
 	import { MERGED, type WorkspaceStanding } from '@geordi/ui/actions';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import RepoPicker from '#lib/components/workspace/RepoPicker.svelte';
+	import AutoModeAction from './workspace/AutoModeAction.svelte';
 	import Badge from '@geordi/ui/Badge.svelte';
 	import Button from '@geordi/ui/Button.svelte';
 	import ConnectionIndicator from './ConnectionIndicator.svelte';
@@ -40,7 +41,12 @@
 	import type { Navigation } from '#lib/server/views.ts';
 	import { contextMenu, type MenuItem, type MenuTone } from '#lib/ui/menu.svelte.ts';
 	import { foreground } from '#lib/foreground.svelte.ts';
-	import { lockWorkspace, renameWorkspace, stopAgent } from '../../routes/workspaces.remote';
+	import {
+		autoMode,
+		lockWorkspace,
+		renameWorkspace,
+		stopAgent
+	} from '../../routes/workspaces.remote';
 
 	let {
 		nav,
@@ -51,6 +57,7 @@
 		focus,
 		showSnoozed = $bindable(false),
 		repositoryPickerOpen = $bindable(false),
+		controlAuto = autoMode,
 		lost = false
 	}: {
 		nav: Navigation | undefined;
@@ -61,6 +68,7 @@
 		focus: { current: string | null };
 		showSnoozed?: boolean;
 		repositoryPickerOpen?: boolean;
+		controlAuto?: (input: { id: string; action: 'pause' }) => Promise<unknown>;
 		lost?: boolean;
 	} = $props();
 
@@ -748,23 +756,32 @@
 		busy: boolean;
 	}
 )}
-	{#snippet pullNumber()}
+	{#snippet badges()}
 		{@const href = resolve('/workspaces/[id]', { id: workspace.id })}
-		{#if workspace.teamOpenPulls && workspace.teamOpenPulls > 1}
-			<Badge href={`${href}?work=all`} title="Show the team's work">
-				{workspace.teamOpenPulls} PRs
-			</Badge>
-		{:else if shown.pull}
-			<Badge
-				href={href +
-					'?work=' +
-					encodeURIComponent(shown.pull.number) +
-					(shown.pull.repoId ? '&repo=' + encodeURIComponent(shown.pull.repoId) : '')}
-				title="Show the pull request"
-			>
-				#{shown.pull.number}
-			</Badge>
-		{/if}
+		<span class="flex items-center gap-1">
+			{#if workspace.teamOpenPulls && workspace.teamOpenPulls > 1}
+				<Badge href={`${href}?work=all`} title="Show the team's work">
+					{workspace.teamOpenPulls} PRs
+				</Badge>
+			{:else if shown.pull}
+				<Badge
+					href={href +
+						'?work=' +
+						encodeURIComponent(shown.pull.number) +
+						(shown.pull.repoId ? '&repo=' + encodeURIComponent(shown.pull.repoId) : '')}
+					title="Show the pull request"
+				>
+					#{shown.pull.number}
+				</Badge>
+			{/if}
+			{#if workspace.auto}
+				<AutoModeAction
+					sidebar
+					auto={workspace.auto}
+					pause={() => controlAuto({ id: workspace.id, action: 'pause' })}
+				/>
+			{/if}
+		</span>
 	{/snippet}
 	{@const current = path === `/workspaces/${workspace.id}`}
 	{@const leaving = beingArchived.has(workspace.id)}
@@ -798,7 +815,7 @@
 			description={shown.description}
 			href={resolve('/workspaces/[id]', { id: workspace.id })}
 			icon={shown.icon}
-			beforeStanding={shown.pull || workspace.teamOpenPulls ? pullNumber : undefined}
+			beforeStanding={shown.pull || workspace.teamOpenPulls || workspace.auto ? badges : undefined}
 			{current}
 			{leaving}
 			unread={unread.has(workspace.id)}

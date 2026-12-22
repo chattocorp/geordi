@@ -281,3 +281,90 @@ it('tells a resumed lead the workflow, but no role, once its role is gone from t
 		'# This repository’s workflow\n\nPlan first.'
 	);
 });
+
+it.each([
+	'legacy',
+	'changed',
+	'unchanged',
+	'steering',
+	'background',
+	'redelivery',
+	'older forge'
+] as const)('refreshes Geordi tools on the next idle turn (%s)', async (scenario) => {
+	const begin = vi.fn();
+	const say = vi.fn();
+	const sessions = new Map<string, Session>();
+	const close = vi.fn(() => sessions.delete('w'));
+	const settings = { permissionMode: 'full-access' as const };
+	sessions.set('w', {
+		agent: 'codex',
+		options: {
+			settings,
+			api: {
+				url: 'http://forge/mcp',
+				toolCatalog:
+					scenario === 'legacy' ? undefined : scenario === 'unchanged' ? 'current' : 'old'
+			}
+		},
+		received: () => scenario === 'redelivery',
+		live: () => (scenario === 'background' ? { background: [{ id: 'job' }] } : {}),
+		working: () => scenario === 'steering',
+		over: () => false,
+		close,
+		done: Promise.resolve([]),
+		say
+	} as unknown as Session);
+	const emit = vi.fn();
+	const { startMessage } = turnStarts({
+		worktreesDir: '/trees',
+		sessions,
+		setups: new Map(),
+		apiUrl: 'http://forge/mcp',
+		prepared: vi.fn(),
+		configFor: async () => ({ config: {}, env: {} }),
+		begin,
+		emitFor: () => emit
+	});
+	vi.mocked(hasWorktree).mockReturnValue(true);
+	vi.mocked(ensureWorktree).mockResolvedValueOnce({
+		path: '/worktree',
+		adminDir: '',
+		commonDir: '',
+		writableRoots: [],
+		branch: 'main',
+		created: false,
+		restored: false
+	});
+	await startMessage({
+		type: 'agent.message',
+		workspaceId: 'w',
+		worktreeId: 'w',
+		repoPath: '/repo',
+		agent: 'codex',
+		settings,
+		apiToken: 'token',
+		resumeId: 'existing',
+		prompt: 'Continue',
+		deliveryId: 'input',
+		toolCatalog: scenario === 'older forge' ? undefined : 'current'
+	});
+	expect(emit).not.toHaveBeenCalled();
+	if (scenario === 'changed' || scenario === 'legacy') {
+		expect(close).toHaveBeenCalledOnce();
+		expect(say).not.toHaveBeenCalled();
+		expect(begin).toHaveBeenCalledExactlyOnceWith(
+			'w',
+			expect.objectContaining({
+				options: expect.objectContaining({
+					resumeId: 'existing',
+					api: { url: 'http://forge/mcp', toolCatalog: 'current' }
+				})
+			}),
+			[{ prompt: 'Continue', deliveryId: 'input' }]
+		);
+	} else {
+		expect(close).not.toHaveBeenCalled();
+		expect(begin).not.toHaveBeenCalled();
+		expect(say).toHaveBeenCalledTimes(scenario === 'redelivery' ? 0 : 1);
+	}
+});

@@ -376,7 +376,7 @@
 		[
 			{
 				value: 'auto',
-				label: harness.agent === 'opencode' ? 'Configured permissions' : 'Auto Mode'
+				label: harness.agent === 'opencode' ? 'Configured permissions' : 'Automatic review'
 			},
 			{ value: 'sandboxed', label: 'Full Permissions (Sandboxed)' },
 			{ value: 'full-access', label: 'Full Permissions' }

@@ -43,6 +43,7 @@
 		composerPaths,
 		say,
 		replyInThread,
+		autoMode,
 		stopAgent,
 		stopTask,
 		removeQueued,
@@ -285,6 +286,8 @@
 						removeMember={chat.legacy
 							? undefined
 							: (member) => removeTeamMember({ id: workspace.id, member })}
+						auto={workspace.auto}
+						controlAuto={autoMode}
 						leadSuggestion={workspace.suggestion}
 						files={(query) => findFiles({ workspaceId: workspace.id, query })}
 						paths={(paths) => composerPaths({ workspaceId: workspace.id, paths })}

@@ -62,6 +62,8 @@ export function turnStarts({
 			...(message.images && { images: message.images })
 		};
 
+		// A redelivery belongs to the original host, even if its catalogue has changed.
+		if (message.deliveryId && sessions.get(workspaceId)?.received(message.deliveryId)) return;
 		// one that is about to start hears it when it does
 		const sooner = beginning.get(workspaceId);
 		if (sooner) {
@@ -95,7 +97,13 @@ export function turnStarts({
 					session &&
 					!session.over() &&
 					!session.working() &&
-					(session.agent !== agent || !sameAgentSettings(session.options.settings, settings))
+					(session.agent !== agent ||
+						!sameAgentSettings(session.options.settings, settings) ||
+						// Refresh MCP on resume, including hosts started before catalogues were versioned.
+						(message.toolCatalog &&
+							message.toolCatalog !== session.options.api?.toolCatalog &&
+							message.resumeId &&
+							!session.live().background?.length))
 				) {
 					session.close();
 					await Promise.race([
@@ -174,7 +182,7 @@ export function turnStarts({
 					repoPath: message.repoPath,
 					writableRoots: worktree.writableRoots,
 					...(scratchpad.extra && { scratchpad: scratchpad.extra }),
-					api: { url: apiUrl }
+					api: { url: apiUrl, toolCatalog: message.toolCatalog }
 				};
 				checkStop();
 				verifyLinks(worktree);

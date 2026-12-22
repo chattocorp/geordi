@@ -324,6 +324,7 @@ export function createTeamDraft(
 				}
 				posted();
 			}
+			return posts.length > 0;
 		} catch (error) {
 			problem = 'Could not send. ' + problemOf(error, 'Check the recipients and try again.');
 		} finally {

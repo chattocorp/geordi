@@ -8,7 +8,7 @@
  * Everything else is allowed: the goal is privacy without prompts, not a locked-down agent.
  * The places the agent works in are allowed even inside a guarded place (a repository in
  * Documents). A sandboxed process can't start a sandbox of its own, so agents that sandbox
- * their own commands (Auto Mode) are never started in this one.
+ * their own commands (Automatic review) are never started in this one.
  *
  * - macOS: `sandbox-exec`, which denies the places (a plain permission error).
  * - Linux: bubblewrap, where installed and allowed to run: the places are covered by empty,

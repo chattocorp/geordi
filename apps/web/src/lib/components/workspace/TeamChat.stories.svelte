@@ -23,6 +23,7 @@
 	import MessageView from './MessageView.svelte';
 	import type { LoadDiff } from './DiffWindow.svelte';
 	const send = fn(async () => {});
+	const controlAuto = fn(async () => {});
 	const restoreArchived = fn(async () => {
 		throw new Error('The original branch is missing.');
 	});
@@ -4198,6 +4199,27 @@ function saveRoom(input: RoomInput) {
 />
 
 <Story
+	name="Auto Mode waiting for CI"
+	args={{
+		...rooms,
+		id: 'Grace',
+		auto: {
+			status: 'active',
+			phase: 'checks',
+			count: 1,
+			wait: { worktreeId: 'Grace', number: '42' }
+		},
+		controlAuto: async () => {}
+	}}
+	play={async ({ canvas }) => {
+		await expect(canvas.getByRole('button', { name: 'Pause Auto Mode' })).toHaveAttribute(
+			'title',
+			'Waiting for checks · Click to pause'
+		);
+	}}
+/>
+
+<Story
 	name="Lead follow-up"
 	args={{
 		...rooms,
@@ -4282,6 +4304,10 @@ function saveRoom(input: RoomInput) {
 	asChild
 	play={async ({ canvas }) => {
 		const user = userEvent.setup();
+		await expect(canvas.getByRole('button', { name: 'Enable Auto Mode' })).toBeVisible();
+		await user.click(canvas.getByRole('button', { name: /Permission mode:/ }));
+		await expect(canvas.getByRole('option', { name: 'Automatic review' })).toBeVisible();
+		await user.keyboard('{Escape}');
 		send.mockClear();
 		const editor = canvas.getByRole('combobox', { name: 'Message' });
 		await user.type(editor, 'After this turn');
@@ -4299,6 +4325,7 @@ function saveRoom(input: RoomInput) {
 		await user.keyboard('{Escape}{Backspace}{Backspace}{Backspace}');
 		await user.type(editor, '@Linus{Enter}');
 		await expect(canvas.queryByRole('button', { name: 'Queue' })).toBeNull();
+		await expect(canvas.queryByRole('button', { name: 'Enable Auto Mode' })).toBeNull();
 		await expect(canvas.getByRole('button', { name: 'Send' })).toBeDisabled();
 		await user.click(canvas.getByRole('button', { name: 'Remove @Linus' }));
 	}}
@@ -4306,6 +4333,7 @@ function saveRoom(input: RoomInput) {
 	<TeamChat
 		{...rooms}
 		id="Ada"
+		{controlAuto}
 		chat={{ ...rooms.chat, members }}
 		controls={{
 			options,
@@ -5351,6 +5379,22 @@ function saveRoom(input: RoomInput) {
 </Story>
 
 <Story
+	name="Auto Mode checking for follow-up"
+	args={{
+		...rooms,
+		id: 'Grace',
+		auto: { status: 'active', phase: 'follow-up', count: 1, due: Date.now() + 10000 },
+		controlAuto: async () => {}
+	}}
+	play={async ({ canvas }) => {
+		await expect(canvas.getByRole('button', { name: 'Pause Auto Mode' })).toHaveAttribute(
+			'title',
+			'Checking for follow-up · Click to pause'
+		);
+	}}
+/>
+
+<Story
 	name="Stacked pull requests"
 	args={{
 		...review,
@@ -5386,3 +5430,94 @@ function saveRoom(input: RoomInput) {
 		await expect(work.getByRole('group', { name: ready.title })).toHaveFocus();
 	}}
 />
+
+<Story
+	name="Auto Mode countdown"
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		controlAuto.mockClear();
+		const action = canvas.getByRole('button', { name: 'Pause Auto Mode' });
+		await expect(action.querySelector('circle[stroke-dasharray]')).toBeInTheDocument();
+		await userEvent.click(action);
+		await expect(controlAuto).toHaveBeenCalledWith({ id: 'Grace', action: 'pause' });
+		const editor = canvas.getByRole('combobox', { name: 'Message' });
+		await userEvent.type(editor, 'Review the fix');
+		await expect(canvas.getByRole('button', { name: 'Send' })).toBeEnabled();
+		await expect(canvas.queryByRole('button', { name: 'Pause Auto Mode' })).toBeNull();
+		await fireEvent.contextMenu(canvas.getByRole('button', { name: 'Send' }));
+		await expect(await canvas.findByRole('menuitem', { name: 'Pause Auto Mode' })).toBeEnabled();
+		await userEvent.keyboard('{Tab}');
+		await waitFor(() => expect(canvas.queryByRole('menu')).toBeNull());
+		await userEvent.click(editor);
+		await userEvent.keyboard('{Enter}');
+		await expect(await canvas.findByRole('button', { name: 'Pause Auto Mode' })).toBeVisible();
+	}}
+>
+	<TeamChat
+		{...rooms}
+		id="Grace"
+		auto={{ status: 'active', phase: 'ready', count: 1, due: Date.now() + 10000 }}
+		{controlAuto}
+	/>
+	<ContextMenu />
+</Story>
+
+<Story
+	name="Send with Auto Mode"
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		controlAuto.mockClear();
+		send.mockClear();
+		const options = () => fireEvent.contextMenu(canvas.getByRole('button', { name: 'Send' }));
+		const choose = async () => {
+			await options();
+			await userEvent.click(await canvas.findByRole('menuitem', { name: /^Send with Auto Mode/ }));
+		};
+		await userEvent.click(canvas.getByRole('button', { name: 'Enable Auto Mode' }));
+		await expect(controlAuto).toHaveBeenCalledWith({ id: 'Grace', action: 'start' });
+		await expect(send).not.toHaveBeenCalled();
+		controlAuto.mockClear();
+		await userEvent.type(canvas.getByRole('combobox', { name: 'Message' }), 'Fix the tests');
+		send.mockRejectedValueOnce(new Error('Checkout busy'));
+		await choose();
+		await canvas.findByText(/Checkout busy/);
+		await expect(controlAuto).not.toHaveBeenCalled();
+		await choose();
+		await waitFor(() => expect(controlAuto).toHaveBeenCalledWith({ id: 'Grace', action: 'start' }));
+		await expect(send).toHaveBeenCalledTimes(2);
+		await expect(canvas.getByRole('button', { name: 'Enable Auto Mode' })).toBeVisible();
+	}}
+>
+	<TeamChat {...rooms} id="Grace" {controlAuto} />
+	<ContextMenu />
+</Story>
+
+<Story
+	name="Option Enter with Auto Mode"
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		controlAuto.mockClear();
+		send.mockClear();
+		const editor = canvas.getByRole('combobox', { name: 'Message' });
+		await userEvent.type(editor, 'Verify the fix');
+		await userEvent.keyboard('{Alt>}');
+		await expect(canvas.getByRole('button', { name: 'Send with Auto Mode' })).toBeVisible();
+		await userEvent.keyboard('{/Alt}');
+		await expect(canvas.getByRole('button', { name: 'Send' })).toBeVisible();
+		await userEvent.keyboard('{Alt>}{Enter}{/Alt}');
+		await waitFor(() => expect(controlAuto).toHaveBeenCalledWith({ id: 'Grace', action: 'start' }));
+		await expect(send).toHaveBeenCalledTimes(1);
+		await expect(send).toHaveBeenCalledWith('Verify the fix', []);
+		await userEvent.type(editor, 'Check CI');
+		await userEvent.keyboard('{Alt>}');
+		await userEvent.click(canvas.getByRole('button', { name: 'Send with Auto Mode' }));
+		await userEvent.keyboard('{/Alt}');
+		await waitFor(() => expect(controlAuto).toHaveBeenCalledTimes(2));
+		await expect(send).toHaveBeenCalledTimes(2);
+		await userEvent.type(editor, 'Ordinary message{Enter}');
+		await waitFor(() => expect(send).toHaveBeenCalledTimes(3));
+		await expect(controlAuto).toHaveBeenCalledTimes(2);
+	}}
+>
+	<TeamChat {...rooms} id="Grace" {controlAuto} />
+</Story>

@@ -118,6 +118,8 @@
 		harnesses,
 		presets = workspace?.git?.config?.presets,
 		removeMember,
+		auto,
+		controlAuto,
 		leadSuggestion,
 		loadPull,
 		loadThread,
@@ -164,6 +166,8 @@
 		presets?: ComponentProps<typeof TeamComposer>['presets'];
 		harnesses?: ComponentProps<typeof TeamComposer>['harnesses'];
 		removeMember?: (member: string) => Promise<unknown>;
+		auto?: ComponentProps<typeof TeamComposer>['auto'];
+		controlAuto?: ComponentProps<typeof TeamComposer>['controlAuto'];
 		leadSuggestion?: string | null;
 		loadPull: LoadPull;
 		loadThread: LoadThread;
@@ -1577,6 +1581,8 @@
 										{controls}
 										{harnesses}
 										{presets}
+										{auto}
+										{controlAuto}
 										{leadSuggestion}
 										stop={threadActions?.stop}
 										{files}
