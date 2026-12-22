@@ -4135,6 +4135,22 @@ function saveRoom(input: RoomInput) {
 />
 
 <Story
+	name="Auto Mode waiting for CI"
+	args={{
+		...rooms,
+		id: 'Grace',
+		auto: { status: 'active', wait: true },
+		controlAuto: async () => {}
+	}}
+	play={async ({ canvas }) => {
+		await expect(canvas.getByRole('button', { name: 'Waiting for checks' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+	}}
+/>
+
+<Story
 	name="Lead follow-up"
 	args={{
 		...rooms,

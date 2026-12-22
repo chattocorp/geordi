@@ -23,7 +23,15 @@ export type Block =
 	| Insertion
 	| (Pick<
 			Extract<TranscriptItem, { kind: 'user' }>,
-			'kind' | 'teamInput' | 'text' | 'from' | 'pills' | 'images' | 'senderName' | 'senderDetails'
+			| 'kind'
+			| 'automatic'
+			| 'teamInput'
+			| 'text'
+			| 'from'
+			| 'pills'
+			| 'images'
+			| 'senderName'
+			| 'senderDetails'
 	  > & {
 			delegated?: boolean;
 			report?: 'finished' | 'stopped';
@@ -110,6 +118,7 @@ export function toBlocks(
 		if (item.kind === 'user') {
 			blocks.push({
 				kind: 'user',
+				...(item.automatic && { automatic: true as const }),
 				...(item.teamInput && { teamInput: item.teamInput }),
 				text: item.text,
 				...(item.pills?.length && { pills: item.pills }),

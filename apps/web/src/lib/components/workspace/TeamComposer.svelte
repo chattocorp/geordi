@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { problemOf } from '#lib/problem.ts';
 	import { tick, type ComponentProps } from 'svelte';
 	import { insertInComposer, type CheckPaths } from '@geordi/ui/pills';
 	import ComposerButton from '@geordi/ui/ComposerButton.svelte';
@@ -21,6 +22,8 @@
 		controls,
 		harnesses = [],
 		presets = [],
+		auto,
+		controlAuto,
 		leadSuggestion,
 		files,
 		paths,
@@ -35,6 +38,18 @@
 		controls?: SessionControls;
 		harnesses?: Harness[];
 		presets?: Preset[];
+		auto?: {
+			status: 'active' | 'paused' | 'completed';
+			due?: number;
+			wait?: unknown;
+			drafts?: string[];
+			reason?: string;
+		};
+		controlAuto?: (input: {
+			id: string;
+			action: 'start' | 'pause' | 'draft' | 'clear';
+			client: string;
+		}) => Promise<unknown>;
 		leadSuggestion?: string | null;
 		files?: ComponentProps<typeof ReplyComposer>['files'];
 		paths?: CheckPaths;
@@ -51,6 +66,45 @@
 	// The member summary can refer to another checkout. Only the original
 	// session supplies a suggestion or a stop action in the main conversation.
 	const lead = $derived(sessions.get(id));
+	const active = $derived(auto?.status === 'active');
+	const writing = $derived(!empty || !!data.text || pending);
+	let autoProblem = $state('');
+	let now = $state(Date.now());
+	let requests = Promise.resolve();
+	function changeAuto(action: 'start' | 'pause' | 'draft' | 'clear') {
+		const control = controlAuto;
+		if (!control) return;
+		const key = 'geordi-auto-client';
+		const client = sessionStorage.getItem(key) ?? crypto.randomUUID();
+		sessionStorage.setItem(key, client);
+		const input = { id, action, client };
+		requests = requests.then(async () => {
+			try {
+				await control(input);
+				autoProblem = '';
+			} catch (error) {
+				autoProblem = problemOf(error, 'Could not update Auto Mode.');
+			}
+		});
+	}
+	// Keep the forge aware of drafts even when another window has this chat open.
+	$effect(() => {
+		if (active) changeAuto(writing ? 'draft' : 'clear');
+	});
+	$effect(() => {
+		if (!auto?.due) return;
+		const timer = setInterval(() => (now = Date.now()), 200);
+		return () => clearInterval(timer);
+	});
+	const autoLabel = $derived(
+		active && !writing && auto?.due
+			? 'Continuing in ' + Math.min(10, Math.max(0, Math.ceil((auto.due - now) / 1000))) + 's'
+			: active && auto?.wait
+				? 'Waiting for checks'
+				: auto?.status === 'paused'
+					? 'Auto paused'
+					: 'Auto'
+	);
 	const invite = $derived(mentions.includes(INVITEE) ? data.invite : undefined);
 	function choiceOf(invite: Invitation): HarnessChoice {
 		const { agent, preset, model, effort, permissionMode } = invite;
@@ -164,7 +218,11 @@
 				focused
 				{live}
 				suggestion={hasImages ? null : suggestion}
-				problems={[...(session?.problem ? [session.problem] : []), ...(problem ? [problem] : [])]}
+				problems={[
+					...(autoProblem ? [autoProblem] : []),
+					...(session?.problem ? [session.problem] : []),
+					...(problem ? [problem] : [])
+				]}
 				running={!!stop && toSession && lead?.status === 'running'}
 				canSteer={lead?.agent !== 'opencode'}
 				stopLabel={'Stop ' + lead?.name}
@@ -269,6 +327,20 @@
 					</div>
 				{/snippet}
 				{#snippet recipient()}
+					{#if controlAuto && (active || toSession)}
+						<ComposerButton
+							variant="ghost"
+							icon={active ? 'icon-[lucide--pause]' : 'icon-[lucide--repeat]'}
+							aria-pressed={active}
+							title={active
+								? 'Pause Auto Mode' + (auto?.drafts?.length ? ' · Draft pending' : '')
+								: (auto?.reason ? auto.reason + ' ' : '') +
+									'Start Auto Mode · Continue after 10 seconds of inactivity'}
+							onclick={() => changeAuto(active ? 'pause' : 'start')}
+						>
+							<span class="text-xs tabular-nums">{autoLabel}</span>
+						</ComposerButton>
+					{/if}
 					{#if invite && harnesses.length}
 						<span class="pl-2 label">New agent</span>
 						<HarnessPicker

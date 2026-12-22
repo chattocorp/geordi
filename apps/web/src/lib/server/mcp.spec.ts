@@ -550,6 +550,7 @@ describe('the agent API as an MCP server', () => {
 			'list_models',
 			'name_workspace',
 			'continue_workspace',
+			'set_auto_mode',
 			'set_base',
 			'wait_for_agent',
 			'list_agents',

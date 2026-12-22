@@ -32,7 +32,7 @@ A self-hostable code forge and agent orchestrator. Geordi is in early developmen
 - **Planning happens in the conversation.** Ask the agent for a plan and tell it to wait
   for feedback before editing. Geordi can show its checklist as it works. There is no
   separate plan mode.
-- **Three permission modes.** Choose Auto Mode, Full Permissions (Sandboxed) or Full
+- **Three permission modes.** Choose Authorize automatically, Full Permissions (Sandboxed) or Full
   Permissions. Geordi does not offer a mode that asks you to approve individual tool
   calls. See [Safety](#safety).
 - **Use your own browser.** Project previews and external links open in your browser.
@@ -80,7 +80,7 @@ permission prompts. On macOS, and on Linux with bubblewrap installed, the defaul
 mounted drives and private folders such as Documents and Downloads. Elsewhere the default
 is **Full Permissions**, with no sandbox. Choose Full Permissions where an agent needs
 those places.
-Choose **Auto Mode** in the composer to restrict them: Claude then decides permissions
+Choose **Authorize automatically** in the composer to restrict them: Claude then decides permissions
 automatically, and Codex runs in its sandbox with automatic review. For OpenCode, choose
 **Configured permissions** to use its permission rules and decline requests that require approval.
 

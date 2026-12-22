@@ -213,6 +213,7 @@ export function createUpcaster() {
 			case 'item.reopened':
 				return [];
 
+			case 'workspace.auto':
 			case 'workspace.message':
 			case 'workspace.undeliverable':
 			case 'workspace.posted':

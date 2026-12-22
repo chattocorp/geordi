@@ -10,6 +10,8 @@ import type { SnoozedUntil } from '#lib/snooze.ts';
 import { effectiveSnooze } from '#lib/family.ts';
 import { createAgentAccess, isExternal } from './agent-access.ts';
 import { createPreferences } from './preferences.ts';
+import { createAutoMode, AUTO_PROMPT } from './auto-mode.ts';
+import type { WorktreeStanding } from './standings.ts';
 import { createImages } from './images.ts';
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { error } from '@sveltejs/kit';
@@ -136,9 +138,13 @@ export function createWorkspaces(
 	repos: ReturnType<typeof createRepos>,
 	dispatch: Dispatch,
 	{
+		standing = () => null,
+		connected = () => true,
 		limits = { depth: 3, children: 5 },
 		secret = randomBytes(32).toString('base64url')
 	}: {
+		standing?: (id: string) => WorktreeStanding | null;
+		connected?: () => boolean;
 		limits?: Limits;
 		/** Signs agent API tokens. Must be the same after a restart, or running agents lose access. */
 		secret?: string;
@@ -460,6 +466,14 @@ export function createWorkspaces(
 
 	/** Workspaces that must not start a turn right now, and what is being done to them; see `hold`. */
 	const held = new Map<string, string>();
+	const autoMode = createAutoMode(
+		store,
+		() => projection.get(),
+		(id) => held.has(id),
+		(w) => say(w, AUTO_PROMPT, null, { automatic: true }),
+		standing,
+		connected
+	);
 	const archiving = new Set<string>();
 	const deferredCompletions = new Set<string>();
 	function refuseHeld(id: string) {
@@ -544,6 +558,7 @@ export function createWorkspaces(
 		text: string,
 		actor: string | null,
 		{
+			automatic,
 			from,
 			images = [],
 			action,
@@ -555,6 +570,7 @@ export function createWorkspaces(
 		}: {
 			/** Tells a lead of a teammate's failure: a notice, not a word from the teammate. */
 			failureOf?: string;
+			automatic?: true;
 			from?: 'queued';
 			images?: string[];
 			action?: ActionId;
@@ -606,6 +622,7 @@ export function createWorkspaces(
 				id,
 				text,
 				deliveryId,
+				...(automatic && { automatic }),
 				...origin,
 				...(pills.length && { pills }),
 				...(action && { action }),
@@ -1448,6 +1465,7 @@ export function createWorkspaces(
 	 * is for whoever started it, directly or not.
 	 */
 	const agents = {
+		decideAuto: autoMode.decide,
 		isLead: (id: string) => chatMember(projection.get().get(id))?.root === id,
 		addAgent(
 			id: string,
@@ -1947,6 +1965,7 @@ export function createWorkspaces(
 	}
 
 	return {
+		autoMode,
 		access,
 		preferences,
 		agents,
@@ -2261,7 +2280,10 @@ export function createWorkspaces(
 			// A turn ending during teardown must not start queued work or wake its parent.
 			for (const id of archiveIds) archiving.add(id);
 			return () => {
-				for (const id of ids) held.delete(id);
+				for (const id of ids) {
+					held.delete(id);
+					autoMode.check(id);
+				}
 				for (const id of archiveIds) archiving.delete(id);
 				for (const report of deferredReports) {
 					const { child, parent, text } = report;

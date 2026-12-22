@@ -2,7 +2,7 @@ import { createArchiver } from './archive.ts';
 import { teamConversation } from '../components/workspace/team-conversation.ts';
 import { groupWork } from '../components/workspace/team-work.ts';
 import { teamWork } from './team-work.ts';
-import type { Standing } from './standings.ts';
+import type { Standing, WorktreeStanding } from './standings.ts';
 import { createImages } from './images.ts';
 import {
 	cpSync,
@@ -41,7 +41,10 @@ function conversation(domain: ReturnType<typeof createWorkspaces>, lead: string)
 	});
 }
 
-function setup({ connected = true, database = ':memory:' } = {}) {
+function setup(
+	{ connected = true, database = ':memory:' } = {},
+	standing?: (id: string) => WorktreeStanding | null
+) {
 	const repoPath = mkdtempSync(join(tmpdir(), 'geordi-repo-'));
 	execFileSync('git', ['init', '-q', repoPath]);
 
@@ -49,7 +52,7 @@ function setup({ connected = true, database = ':memory:' } = {}) {
 	const repos = createRepos(store);
 	const sent: ForgeMessage[] = [];
 	const dispatch = (message: ForgeMessage) => (sent.push(message), connected);
-	const workspaces = createWorkspaces(store, repos, dispatch);
+	const workspaces = createWorkspaces(store, repos, dispatch, { standing });
 	const repo = repos.register(repoPath);
 	const create = (prompt: string, agent: Agent = 'claude') =>
 		workspaces.create({ repoId: repo.id, agent, prompt });
@@ -579,7 +582,7 @@ describe('workspaces', () => {
 		expect(workspaces.get(id).settings).toEqual({ model: 'opus' });
 	});
 
-	it('keeps Auto Mode when only the model changes and sends a mode-only change on the next turn', () => {
+	it('keeps Authorize automatically when only the model changes and sends a mode-only change on the next turn', () => {
 		const { workspaces, sent, create } = setup();
 		const id = create('Start');
 		workspaces.configure(id, { permissionMode: 'auto' });
@@ -4845,4 +4848,130 @@ describe('legacy workspace presentation', () => {
 		w.restore(archived);
 		expect(w.workspaceChat(archived)?.legacy).toBe(true);
 	});
+});
+
+describe('Auto Mode', () => {
+	function start() {
+		const standing = vi.fn<(id: string) => WorktreeStanding | null>(() => null);
+		const { workspaces: domain, sent, createTeam } = setup({}, standing);
+		const [id, member] = createTeam('Fix the tests');
+		const action = (a: Parameters<typeof domain.autoMode.control>[1], client = 'window') =>
+			domain.autoMode.control(id, a, client);
+		const finish = () => {
+			acknowledgePrompt(domain, sent.at(-1));
+			domain.record(id, { kind: 'turn.completed' });
+		};
+		action('start');
+		return { domain, id, member, action, finish, sent, standing };
+	}
+	it('sends only the fixed prompt after a full grace period with no drafts, then stops at completion', async () => {
+		vi.useFakeTimers();
+		try {
+			const { domain, id, member, action, finish, sent } = start();
+			expect(() => domain.autoMode.control(member, 'start', 'window')).toThrow();
+			finish();
+			domain.suggest(id, 'Merge the PR');
+			await vi.advanceTimersByTimeAsync(9999);
+			expect(domain.summary(id).status).toBe('idle');
+			action('draft');
+			action('draft', 'second');
+			action('clear');
+			await vi.advanceTimersByTimeAsync(20000);
+			expect(domain.summary(id).auto?.due).toBeUndefined();
+			action('clear', 'second');
+			await vi.advanceTimersByTimeAsync(9999);
+			expect(domain.summary(id).status).toBe('idle');
+			const count = sent.length;
+			await vi.advanceTimersByTimeAsync(1);
+			expect(sent).toHaveLength(count + 1);
+			expect(domain.get(id).transcript.at(-1)).toMatchObject({
+				kind: 'user',
+				automatic: true,
+				text: expect.stringContaining('Never merge a pull request')
+			});
+			expect(domain.summary(id).auto?.count).toBe(1);
+			domain.agents.decideAuto(id, { status: 'completed' });
+			finish();
+			await vi.advanceTimersByTimeAsync(20000);
+			expect(domain.summary(id).status).toBe('idle');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+	it('pauses if auto-merge becomes enabled during the countdown', async () => {
+		vi.useFakeTimers();
+		try {
+			const { domain, id, finish, standing } = start();
+			finish();
+			await vi.advanceTimersByTimeAsync(9000);
+			standing.mockReturnValue({
+				upstream: { pull: { state: 'open', autoMerge: { enabled: true } } }
+			} as WorktreeStanding);
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(domain.summary(id)).toMatchObject({
+				status: 'idle',
+				auto: { status: 'paused', count: 0 }
+			});
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+	it('bounds unattended work and requires a person to resume', async () => {
+		vi.useFakeTimers();
+		try {
+			const { domain, id, finish, action } = start();
+			for (let i = 0; i < 10; i++) {
+				finish();
+				await vi.advanceTimersByTimeAsync(10000);
+				expect(domain.summary(id).status).toBe('running');
+			}
+			finish();
+			await vi.advanceTimersByTimeAsync(10000);
+			expect(domain.summary(id)).toMatchObject({
+				status: 'idle',
+				auto: { status: 'paused', count: 10 }
+			});
+			action('start');
+			await vi.advanceTimersByTimeAsync(9000);
+			action('pause');
+			await vi.advanceTimersByTimeAsync(10000);
+			expect(domain.summary(id).status).toBe('idle');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+	it.each(['failure', 'success'] as const)(
+		'waits for current CI %s and cancels a stale countdown',
+		async (result) => {
+			vi.useFakeTimers();
+			try {
+				const { domain, id, finish, standing } = start();
+				const update = (head: string, state: string) => {
+					standing.mockReturnValue({
+						changes: { head: 'new' },
+						upstream: { pull: { number: '42', state: 'open', headSha: head, checks: { state } } }
+					} as ReturnType<typeof standing>);
+					domain.autoMode.changed(id);
+				};
+				domain.agents.decideAuto(id, { status: 'waiting_for_checks', pull_request: '42' });
+				finish();
+				await vi.advanceTimersByTimeAsync(0);
+				update('old', result);
+				await vi.advanceTimersByTimeAsync(20000);
+				expect(domain.summary(id).auto?.due).toBeUndefined();
+				update('new', result);
+				await vi.advanceTimersByTimeAsync(9000);
+				update('new', 'pending');
+				await vi.advanceTimersByTimeAsync(20000);
+				expect(domain.summary(id).status).toBe('idle');
+				update('new', result);
+				await vi.advanceTimersByTimeAsync(10000);
+				expect(domain.summary(id).status).toBe('running');
+				domain.record(id, { kind: 'turn.failed', error: 'Stopped' });
+				expect(domain.summary(id).auto?.status).toBe('paused');
+			} finally {
+				vi.useRealTimers();
+			}
+		}
+	);
 });

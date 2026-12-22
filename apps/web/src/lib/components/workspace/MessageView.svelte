@@ -587,7 +587,12 @@
 									/>{/if}
 								<MessageImages images={block.images} />
 							{/snippet}
-							{#if incoming}
+							{#if block.automatic}
+								<details class="text-xs text-muted">
+									<summary>Auto continued</summary>
+									<div class="mt-2 text-sm text-prose">{@render body()}</div>
+								</details>
+							{:else if incoming}
 								<IncomingMessage first={!previousIncoming}>
 									{#snippet heading()}
 										{#if block.from && !block.from.startsWith('external:')}

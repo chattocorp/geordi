@@ -379,6 +379,18 @@ const tools = {
 		input: v.strictObject({}),
 		run: (agents: Agents, caller: string) => agents.continueWorkspace(caller)
 	},
+	set_auto_mode: {
+		description:
+			'For an active Auto Mode turn only. Pause for a decision, complete verified work, or wait for CI on a team workspace. Supply pull_request as digits and workspace_id for the checkout when waiting. End the turn after this call.',
+		input: v.strictObject({
+			status: v.picklist(['paused', 'completed', 'waiting_for_checks']),
+			reason: v.optional(v.pipe(v.string(), v.maxLength(300))),
+			workspace_id: v.optional(workspaceId),
+			pull_request: v.optional(v.pipe(v.string(), v.regex(/^\d+$/)))
+		}),
+		run: (agents: Agents, caller: string, input: Parameters<Agents['decideAuto']>[1]) =>
+			agents.decideAuto(caller, input)
+	},
 	set_base: {
 		description:
 			"Say which branch your work is compared with (what your workspace's changes are shown against). It is the branch your worktree started from. Call this after you move your branch onto another one (such as with git rebase --onto), and only then: it does not move your branch. Omit branch to compare with the repository's main branch. Once your branch has a pull request, its target branch is used instead.",
@@ -685,6 +697,7 @@ const tools = {
 						url: pull.url,
 						state: pull.state,
 						draft: pull.draft,
+						...(pull.autoMerge?.enabled && { autoMerge: true }),
 						base: pull.base,
 						checks: pull.checks && {
 							state: pull.checks.state,
@@ -729,6 +742,7 @@ const content = (text: string, isError = false) => ({ content: [{ type: 'text', 
 /** What only an agent in a workspace can use: it is about that workspace. */
 const workspaceTools = new Set([
 	'continue_workspace',
+	'set_auto_mode',
 	'set_base',
 	'configuration_reference',
 	'check_configuration',
