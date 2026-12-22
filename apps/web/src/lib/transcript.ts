@@ -16,6 +16,12 @@ export type Part =
 	| Omit<Extract<TranscriptItem, { kind: 'plan' }>, 'at'>
 	| { kind: 'error'; error: string; detail?: string };
 
+/** Where a turn was cut off from outside and carried on, with what it had changed by then. */
+type Interruption = { kind: 'interruption'; changes?: TurnChanges };
+
+/** What a turn that was cut off and carried on says in passing. */
+export const CARRIED_ON = 'Interrupted, carried on';
+
 export type Insertion = { kind: 'insert'; seq: number };
 
 /** A user message, everything the agent did in reply to one, or something said in passing. */
@@ -190,7 +196,6 @@ export function threadExchanges(transcript: TranscriptItem[], input: number, rep
 			transcript[end].kind !== 'user' &&
 			!endsTurn(transcript[end])
 		) {
-			if (transcript[end].kind === 'turn') number++;
 			end++;
 		}
 		const items = transcript.slice(i + 1, end);
@@ -198,7 +203,23 @@ export function threadExchanges(transcript: TranscriptItem[], input: number, rep
 		const last = items.at(-1);
 		const echoed = root && reply && last?.kind === 'text' && last.text.trim() === reply.trim();
 		if (echoed) items.pop();
-		const parts = toBlocks(items).flatMap((block) => (block.kind === 'agent' ? block.parts : []));
+		const parts: (Part | Interruption)[] = [];
+		let from = 0;
+		const say = (to?: number) => {
+			for (const block of toBlocks(items.slice(from, to)))
+				if (block.kind === 'agent') parts.push(...block.parts);
+		};
+		for (const [at, item] of items.entries()) {
+			if (item.kind !== 'turn') continue;
+			say(at);
+			number++;
+			parts.push({
+				kind: 'interruption',
+				...(item.diff && { changes: { number, diff: item.diff } })
+			});
+			from = at + 1;
+		}
+		say();
 		const turn = transcript[end];
 		const changes =
 			turn?.kind === 'turn' && turn.diff ? { number: number + 1, diff: turn.diff } : undefined;

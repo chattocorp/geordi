@@ -1,7 +1,7 @@
 import { copyText, conversationWriter } from '#lib/copy-conversation.ts';
 import { handoffPreview, type TeamRoster } from './team-work.ts';
 import type { threadExchanges } from '#lib/transcript.ts';
-import { toBlocks, type Insertion } from '#lib/transcript.ts';
+import { endsTurn, toBlocks, type Insertion } from '#lib/transcript.ts';
 import type { TranscriptItem } from '#lib/server/workspaces.ts';
 import type { Chat } from './team-work.ts';
 
@@ -87,7 +87,7 @@ function teamTimeline(id: string, transcript: TranscriptItem[], chat: Chat) {
 			continue;
 		ordered.push(item);
 		if (item.kind === 'text') spoken.add(normalize(item.text));
-		if (item.kind === 'turn') finish();
+		if (endsTurn(item)) finish();
 	}
 	through(Infinity);
 	finish();

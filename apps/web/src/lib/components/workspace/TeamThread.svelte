@@ -28,13 +28,14 @@
 	import Loading from '@geordi/ui/Loading.svelte';
 	import Spinner from '@geordi/ui/Spinner.svelte';
 	import { duration } from '#lib/format.ts';
-	import { threadExchanges } from '#lib/transcript.ts';
+	import { CARRIED_ON, threadExchanges, type TurnChanges } from '#lib/transcript.ts';
 	import { postPictures } from './team-work.ts';
 	import type { TeamThread } from '#lib/server/team-threads.ts';
 	import QuestionCard from '../QuestionCard.svelte';
 	import type TeamMessages from './TeamMessages.svelte';
 	import TeamThreadComposer, { type ThreadActions } from './TeamThreadComposer.svelte';
 	import AgentPart from './AgentPart.svelte';
+	import PassingNote from './PassingNote.svelte';
 	import TurnButton from './TurnButton.svelte';
 	import TeamAvatar from './TeamAvatar.svelte';
 
@@ -155,6 +156,12 @@
 	}
 </script>
 
+{#snippet turnChanges(turn?: TurnChanges)}
+	{#if navigation && turn}<div class="text-xs">
+			<TurnButton {turn} onopenturn={(changes) => navigation.turn(thread.session, changes)} />
+		</div>{/if}
+{/snippet}
+
 {#snippet activity()}
 	{#snippet message(
 		name: string | null,
@@ -252,6 +259,9 @@
 									blocking={part.blocking}
 									onanswer={(answers) => onanswer?.(thread.session, part.id, answers)}
 								/>
+							{:else if part.kind === 'interruption'}
+								{@render turnChanges(part.changes)}
+								<PassingNote text={CARRIED_ON} />
 							{:else}
 								<AgentPart
 									{onrun}
@@ -282,12 +292,7 @@
 								<MessageImages images={reply.images} />
 							{/each}
 						{/if}
-						{#if navigation && exchange.changes}<div class="text-xs">
-								<TurnButton
-									turn={exchange.changes}
-									onopenturn={(changes) => navigation.turn(thread.session, changes)}
-								/>
-							</div>{/if}
+						{@render turnChanges(exchange.changes)}
 					</div>
 				</article>
 			{/if}

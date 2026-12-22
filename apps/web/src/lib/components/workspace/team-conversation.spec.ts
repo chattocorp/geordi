@@ -120,3 +120,23 @@ it('keeps the answer before a hidden report apart from the one after it', () => 
 		{ kind: 'agent', parts: [{ kind: 'text', text: 'The review passed.' }], endedAt: at }
 	]);
 });
+
+it('shows an answer once when its turn was cut off between the post and the answer', () => {
+	const { blocks } = teamConversation(
+		'Ada',
+		[
+			{ kind: 'text', text: 'Checking', teamSeq: 1, at },
+			{ kind: 'turn', carriedOn: true, teamSeq: 3, at },
+			{ kind: 'note', text: 'Interrupted, carried on', teamSeq: 3, at },
+			{ kind: 'text', text: 'Done', teamSeq: 4, at },
+			{ kind: 'turn', teamSeq: 5, at }
+		],
+		{
+			...chat,
+			posts: [{ seq: 2, author: 'Ada', text: 'Done', mentions: [], at }],
+			handoffs: [],
+			threads: []
+		}
+	);
+	expect(blocks.filter((block) => block.kind === 'insert')).toEqual([]);
+});

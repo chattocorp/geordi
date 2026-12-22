@@ -1,4 +1,4 @@
-import { childReport } from '#lib/transcript.ts';
+import { CARRIED_ON, childReport } from '#lib/transcript.ts';
 import { teamPullKey } from '#lib/review.ts';
 import { createTeamThreads } from './team-threads.ts';
 import type { Pill } from '@geordi/ui/pills';
@@ -1385,7 +1385,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				});
 				if (event.data.carriedOn) {
 					workspace.turnStartedAt = at; // the time it lay still is nobody's work
-					append({ kind: 'note', text: 'Interrupted, carried on', at });
+					append({ kind: 'note', text: CARRIED_ON, at });
 				} else delete workspace.turnStartedAt;
 				break;
 		}
