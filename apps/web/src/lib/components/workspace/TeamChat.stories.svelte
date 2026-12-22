@@ -5296,3 +5296,40 @@ function saveRoom(input: RoomInput) {
 		{@render parallelPane(parallel.chat.members[1])}
 	</ConversationPage>
 </Story>
+
+<Story
+	name="Stacked pull requests"
+	args={{
+		...review,
+		chat: {
+			...review.chat,
+			pullDetails: {
+				'4050': { ...ready, branch: 'rooms' },
+				'4042': { ...failing, branch: 'feat/room-permissions', base: 'rooms' }
+			}
+		},
+		execution: {
+			...execution,
+			watch(id) {
+				const run = execution.watch(id).current!;
+				return {
+					current: {
+						...run,
+						pullTarget: id === 'Grace' ? 'rooms' : run.pullTarget,
+						release: null,
+						terminals: []
+					}
+				};
+			}
+		}
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		const work = within(canvas.getByRole('tabpanel', { name: 'Work' }));
+		const link = await work.findByRole('button', { name: 'Go to pull request #4050' });
+		await expect(link).toHaveAttribute('title', 'rooms');
+		await userEvent.click(link);
+		await expect(work.getByRole('group', { name: ready.title })).toHaveFocus();
+	}}
+/>

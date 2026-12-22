@@ -22,6 +22,7 @@
 		keyOf,
 		repeatsTotals,
 		type ExtraTree,
+		type StackBase,
 		type TeamItem,
 		type Tree,
 		type Work,
@@ -284,8 +285,24 @@
 	</div>
 {/snippet}
 
+{#snippet baseLink(base: StackBase)}
+	<button
+		class="shrink-0 rounded-control font-semibold hover:text-ink hover:underline"
+		title={base.branch}
+		aria-label={'Go to pull request #' + base.number}
+		onclick={() => {
+			const node = nodes[base.card];
+			node?.focus({ preventScroll: true });
+			node?.scrollIntoView({ block: 'start' });
+		}}
+	>
+		#{base.number}
+	</button>
+{/snippet}
+
 {#snippet card(entry: WorkGroup, ribbon?: Snippet)}
 	{@const { item, trees, agents, active } = entry}
+	{@const base = work.stacks.get(entry.card)?.base}
 	{@const missing = entry.worktreeIds.find((id) => runs[id]?.live.current?.missing)}
 	{@const prefs = comparisons.preferences(() => entry.card)}
 	{@const stats = 'number' in item ? item.stats : undefined}
@@ -293,10 +310,11 @@
 		role="group"
 		aria-label={item.title}
 		bind:this={nodes[entry.card]}
+		tabindex="-1"
 		data-checkout={entry.worktreeIds.length === 1 ? entry.worktreeIds[0] : ''}
 		aria-current={chosen(item) || undefined}
 		data-live={active.length > 0 || undefined}
-		class="edge-live scroll-my-2 rounded-card bg-bg p-1"
+		class="edge-live scroll-my-2 rounded-card bg-bg p-1 focus-visible:-outline-offset-2 focus-visible:outline-muted"
 	>
 		<div
 			role="presentation"
@@ -328,7 +346,10 @@
 						data-checkout={id}
 					>
 						{@render branchName(branch || 'Detached HEAD')}
-						{#if run && local?.available && (local.pullTarget || local.target)}
+						{#if base && (!local?.available || !local.pullTarget || local.pullTarget === base.branch)}
+							<span class="icon-[lucide--arrow-left] size-3.5 shrink-0" aria-hidden="true"></span>
+							{@render baseLink(base)}
+						{:else if run && local?.available && (local.pullTarget || local.target)}
 							{@const target = local.pullTarget || local.target}
 							<span class="icon-[lucide--arrow-left] size-3.5 shrink-0" aria-hidden="true"></span>
 							{#if local.pullTarget || tree?.pull}
@@ -362,6 +383,12 @@
 					</div>
 				{/if}
 			{/each}
+			{#if base && !entry.worktreeIds.length}
+				<div class="flex items-center gap-2 px-2 py-1 text-xs text-muted">
+					<span class="icon-[lucide--arrow-left] size-3.5" aria-hidden="true"></span>
+					{@render baseLink(base)}
+				</div>
+			{/if}
 			{#each entry.linked ?? [] as tree (tree)}
 				{@render checkout(tree)}
 			{/each}
@@ -430,56 +457,80 @@
 <div class="scroller space-y-2" onscrollcapture={remember} {@attach restore}>
 	<!-- Moving a card or losing its checkout must not remount its open sections. -->
 	{#each cards as entry (entry.card)}
-		<div transition:fade={{ duration: prefersReducedMotion.current ? 0 : 150 }}>
-			{#if 'checkout' in entry}
-				<div class="rounded-card bg-bg p-1">{@render checkout(entry.checkout)}</div>
-			{:else if archivePull && 'number' in entry.item && entry.item.state !== 'open'}
-				{@const pull = entry.item}
-				{@const tree = pull.worktreeId}
-				{@const local = tree ? runs[tree]?.live.current : undefined}
-				{@const branch = local?.available ? local.branch : undefined}
-				{#snippet ribbon()}
-					<TeamArchiveRibbon
-						bind:this={ribbons[entry.card]}
-						continuation={continuePull && tree && branch
-							? {
-									...work.continuation(tree),
-									run: () =>
-										continuePull({
-											worktreeId: tree,
-											branch,
-											pullNumber: pull.number,
-											repoId: pull.repoId
-										})
-								}
-							: undefined}
-						standing={pull.state === 'merged' ? MERGED : CLOSED}
-						attached={!!tree}
-						archive={() => archivePull(pull)}
-					/>
-				{/snippet}
-				{@render card(entry, ribbon)}
-			{:else if watchPullActions || (archiveTree && idle(entry))}
-				{@const { item, trees } = entry}
-				{@const pull = 'number' in item ? item : undefined}
-				{@const idleTree = idle(entry) ? entry.item.id : undefined}
-				<TeamPullRibbon
-					bind:this={ribbons[entry.card]}
-					{pull}
-					archive={archiveTree && idleTree ? () => archiveTree(idleTree) : undefined}
-					tree={'id' in item
-						? item
-						: item.state === 'open' && trees.length === 1
-							? trees[0]
-							: undefined}
-					watch={watchPullActions}
-					visible={visible || !!chosen(item)}
-				>
-					{#snippet children(ribbon)}{@render card(entry, ribbon)}{/snippet}
-				</TeamPullRibbon>
-			{:else}
-				{@render card(entry)}
+		{@const stack = work.stacks.get(entry.card)}
+		<div class="flex" transition:fade={{ duration: prefersReducedMotion.current ? 0 : 150 }}>
+			{#if stack}
+				<div class="flex shrink-0 text-faint" aria-hidden="true">
+					{#each Array.from({ length: stack.lanes }, (_, i) => i) as lane (lane)}
+						<div class="relative w-3">
+							<span class="absolute top-0 -bottom-2 left-2 w-px bg-current"></span>
+						</div>
+					{/each}
+					<div class="relative w-6">
+						{#if stack.fork}
+							<span class="absolute top-5 -left-1 h-px w-3 bg-current"></span>
+						{:else if stack.base}
+							<span class="absolute top-0 left-2 h-5 w-px bg-current"></span>
+						{/if}
+						{#if stack.children}
+							<span class="absolute top-5 -bottom-2 left-2 w-px bg-current"></span>
+						{/if}
+						<span class="absolute top-4 left-1 size-2 rounded-full border-2 border-muted bg-pane"
+						></span>
+					</div>
+				</div>
 			{/if}
+			<div class="min-w-0 flex-1">
+				{#if 'checkout' in entry}
+					<div class="rounded-card bg-bg p-1">{@render checkout(entry.checkout)}</div>
+				{:else if archivePull && 'number' in entry.item && entry.item.state !== 'open'}
+					{@const pull = entry.item}
+					{@const tree = pull.worktreeId}
+					{@const local = tree ? runs[tree]?.live.current : undefined}
+					{@const branch = local?.available ? local.branch : undefined}
+					{#snippet ribbon()}
+						<TeamArchiveRibbon
+							bind:this={ribbons[entry.card]}
+							continuation={continuePull && tree && branch
+								? {
+										...work.continuation(tree),
+										run: () =>
+											continuePull({
+												worktreeId: tree,
+												branch,
+												pullNumber: pull.number,
+												repoId: pull.repoId
+											})
+									}
+								: undefined}
+							standing={pull.state === 'merged' ? MERGED : CLOSED}
+							attached={!!tree}
+							archive={() => archivePull(pull)}
+						/>
+					{/snippet}
+					{@render card(entry, ribbon)}
+				{:else if watchPullActions || (archiveTree && idle(entry))}
+					{@const { item, trees } = entry}
+					{@const pull = 'number' in item ? item : undefined}
+					{@const idleTree = idle(entry) ? entry.item.id : undefined}
+					<TeamPullRibbon
+						bind:this={ribbons[entry.card]}
+						{pull}
+						archive={archiveTree && idleTree ? () => archiveTree(idleTree) : undefined}
+						tree={'id' in item
+							? item
+							: item.state === 'open' && trees.length === 1
+								? trees[0]
+								: undefined}
+						watch={watchPullActions}
+						visible={visible || !!chosen(item)}
+					>
+						{#snippet children(ribbon)}{@render card(entry, ribbon)}{/snippet}
+					</TeamPullRibbon>
+				{:else}
+					{@render card(entry)}
+				{/if}
+			</div>
 		</div>
 	{:else}
 		<div class="empty">No work yet</div>
