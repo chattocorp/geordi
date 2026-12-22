@@ -60,7 +60,7 @@ export const ARCHIVE: WorkspaceAction = {
 export const DISMISS: WorkspaceAction = {
 	id: 'archive',
 	label: 'Dismiss',
-	icon: 'icon-[lucide--x]'
+	icon: 'icon-[lucide--check-check]'
 };
 
 type State = {
