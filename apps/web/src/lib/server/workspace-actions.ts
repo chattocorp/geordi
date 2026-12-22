@@ -173,8 +173,15 @@ export async function continueTeamWork({
  * its own, still on that branch with nothing left in it, is archived with its sessions.
  * A closed pull request leaves its worktree, which may hold the work that was given up.
  * The team's own checkout stays: removing it would end the team.
+ * `shown` is the worktree the card had, if any: dismissing a card that had none must
+ * never take a worktree that has since moved to its branch.
  */
-export async function archiveTeamWork(id: string, number: string, repoId?: string) {
+export async function archiveTeamWork(
+	id: string,
+	number: string,
+	shown: string | null,
+	repoId?: string
+) {
 	const domain = workspaces();
 	const root = domain.teamRoot(id) ?? (domain.isLegacyOwner(id) ? id : undefined);
 	const chat = root && domain.workspaceChat(root);
@@ -183,6 +190,7 @@ export async function archiveTeamWork(id: string, number: string, repoId?: strin
 	const pull = work.pulls.find((p) => p.number === number && p.repoId === repoId);
 	if (!pull || pull.state === 'open')
 		error(409, 'Only a merged or closed pull request can be archived.');
+	if ((pull.worktreeId ?? null) !== shown) error(409, 'The checkout changed. Try again from Work.');
 	const tree = pull.state === 'merged' && pull.worktreeId;
 	if (tree && tree !== domain.summary(root).worktreeId && !work.work.some((t) => t.id === tree))
 		await archiveWorkspace(tree, false);

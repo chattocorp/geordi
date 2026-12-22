@@ -21,7 +21,8 @@ Each Work card in Team Chat (FDR-029) shows what could or should happen next: pu
   | There is a pull request, and local work it doesn't have                                                  | Update PR        |
   | The pull request is an open GitHub draft                                                                 | Ready for review |
   | The pull request is open, its checks pass (or it has none), it is not a draft, and nothing above applies | Merge PR         |
-  | The pull request is merged or closed                                                                     | Archive          |
+  | The pull request is merged or closed, and a worktree is on its branch                                    | Archive          |
+  | The pull request is merged or closed, and no worktree is on its branch                                   | Dismiss          |
   | The pull request is merged or closed, and there are uncommitted changes                                  | Continue         |
 
 - When the base branch has known commits that the workspace does not contain, the ribbon offers **Sync** beside its next step. Detection uses the base branch as last fetched (or the parent branch for a child workspace). The action is not offered for completed work or a failed turn.
