@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { AUTO_GRACE_MS, type AutoMode } from '#lib/auto-mode.ts';
+	import { follow } from '#lib/live.svelte.ts';
 	import { problemOf } from '#lib/problem.ts';
 	import { tick, type ComponentProps } from 'svelte';
 	import { insertInComposer, type CheckPaths } from '@geordi/ui/pills';
@@ -38,18 +40,8 @@
 		controls?: SessionControls;
 		harnesses?: Harness[];
 		presets?: Preset[];
-		auto?: {
-			status: 'active' | 'paused' | 'completed';
-			due?: number;
-			wait?: unknown;
-			drafts?: string[];
-			reason?: string;
-		};
-		controlAuto?: (input: {
-			id: string;
-			action: 'start' | 'pause' | 'draft' | 'clear';
-			client: string;
-		}) => Promise<unknown>;
+		auto?: AutoMode;
+		controlAuto?: (input: { id: string; action: 'start' | 'pause' }) => Promise<unknown>;
 		leadSuggestion?: string | null;
 		files?: ComponentProps<typeof ReplyComposer>['files'];
 		paths?: CheckPaths;
@@ -70,41 +62,29 @@
 	const writing = $derived(!empty || !!data.text || pending);
 	let autoProblem = $state('');
 	let now = $state(Date.now());
-	let requests = Promise.resolve();
-	function changeAuto(action: 'start' | 'pause' | 'draft' | 'clear') {
-		const control = controlAuto;
-		if (!control) return;
-		const key = 'geordi-auto-client';
-		const client = sessionStorage.getItem(key) ?? crypto.randomUUID();
-		sessionStorage.setItem(key, client);
-		const input = { id, action, client };
-		requests = requests.then(async () => {
-			try {
-				await control(input);
-				autoProblem = '';
-			} catch (error) {
-				autoProblem = problemOf(error, 'Could not update Auto Mode.');
-			}
-		});
+	async function changeAuto(action: 'start' | 'pause') {
+		try {
+			await controlAuto?.({ id, action });
+			autoProblem = '';
+		} catch (error) {
+			autoProblem = problemOf(error, 'Could not update Auto Mode.');
+		}
 	}
-	// Keep the forge aware of drafts even when another window has this chat open.
+	follow('autoDraft', () => (active && writing ? id : undefined));
 	$effect(() => {
-		if (active) changeAuto(writing ? 'draft' : 'clear');
-	});
-	$effect(() => {
-		if (!auto?.due) return;
+		if (!auto?.due || auto.phase === 'follow-up') return;
 		const timer = setInterval(() => (now = Date.now()), 200);
 		return () => clearInterval(timer);
 	});
-	const autoLabel = $derived(
-		active && !writing && auto?.due
-			? 'Continuing in ' + Math.min(10, Math.max(0, Math.ceil((auto.due - now) / 1000))) + 's'
-			: active && auto?.wait
-				? 'Waiting for checks'
-				: auto?.status === 'paused'
-					? 'Auto paused'
-					: 'Auto'
-	);
+	const autoLabel = $derived.by(() => {
+		if (auto?.status === 'paused') return 'Auto paused';
+		if (!writing && auto?.due) {
+			if (auto.phase === 'follow-up') return 'Checking for follow-up';
+			const left = Math.min(AUTO_GRACE_MS, Math.max(0, auto.due - now));
+			return `Continuing in ${Math.ceil(left / 1000)}s`;
+		}
+		return auto?.phase === 'checks' ? 'Waiting for checks' : 'Auto';
+	});
 	const invite = $derived(mentions.includes(INVITEE) ? data.invite : undefined);
 	function choiceOf(invite: Invitation): HarnessChoice {
 		const { agent, preset, model, effort, permissionMode } = invite;
@@ -333,9 +313,9 @@
 							icon={active ? 'icon-[lucide--pause]' : 'icon-[lucide--repeat]'}
 							aria-pressed={active}
 							title={active
-								? 'Pause Auto Mode' + (auto?.drafts?.length ? ' · Draft pending' : '')
+								? 'Pause Auto Mode' + (writing ? ' · Draft pending' : '')
 								: (auto?.reason ? auto.reason + ' ' : '') +
-									'Start Auto Mode · Continue after 10 seconds of inactivity'}
+									`Start Auto Mode · Continue after ${AUTO_GRACE_MS / 1000} seconds of inactivity`}
 							onclick={() => changeAuto(active ? 'pause' : 'start')}
 						>
 							<span class="text-xs tabular-nums">{autoLabel}</span>

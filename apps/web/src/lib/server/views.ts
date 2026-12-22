@@ -660,6 +660,11 @@ export type PullActions = NonNullable<ReturnType<ReturnType<typeof pullActions>[
 
 /** The views by the names browsers ask for them by. Each takes a key (an ID), or none. */
 export const views = {
+	autoDraft: (id: string): View<null> => ({
+		read: () => null,
+		affects: () => false,
+		also: () => workspaces().autoMode.holdDraft(id)
+	}),
 	navigation,
 	workspace,
 	worktreeChanges,

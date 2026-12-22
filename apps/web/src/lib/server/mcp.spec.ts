@@ -762,7 +762,7 @@ describe('workspace status', () => {
 		workspaces.record(caller, { kind: 'turn.completed' });
 		vi.useFakeTimers();
 		try {
-			workspaces.autoMode.control(caller, 'start', 'window');
+			workspaces.autoMode.control(caller, 'start');
 			workspaces.suggest(caller, 'Old suggestion');
 			await vi.advanceTimersByTimeAsync(9000);
 			const idea = 'Why did the tool disappear?';

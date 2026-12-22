@@ -4139,7 +4139,12 @@ function saveRoom(input: RoomInput) {
 	args={{
 		...rooms,
 		id: 'Grace',
-		auto: { status: 'active', wait: true },
+		auto: {
+			status: 'active',
+			phase: 'checks',
+			count: 1,
+			wait: { worktreeId: 'Grace', number: '42' }
+		},
 		controlAuto: async () => {}
 	}}
 	play={async ({ canvas }) => {
@@ -5305,3 +5310,19 @@ function saveRoom(input: RoomInput) {
 		{@render parallelPane(parallel.chat.members[1])}
 	</ConversationPage>
 </Story>
+
+<Story
+	name="Auto Mode checking for follow-up"
+	args={{
+		...rooms,
+		id: 'Grace',
+		auto: { status: 'active', phase: 'follow-up', count: 1, due: Date.now() + 10000 },
+		controlAuto: async () => {}
+	}}
+	play={async ({ canvas }) => {
+		await expect(canvas.getByRole('button', { name: 'Checking for follow-up' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+	}}
+/>

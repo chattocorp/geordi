@@ -4856,8 +4856,8 @@ describe('Auto Mode', () => {
 		const standing = vi.fn<(id: string) => WorktreeStanding | null>(() => null);
 		const { workspaces: domain, sent, createTeam } = setup({}, standing);
 		const [id, member] = createTeam('Fix the tests');
-		const action = (a: Parameters<typeof domain.autoMode.control>[1], client = 'window') =>
-			domain.autoMode.control(id, a, client);
+		const action = (a: Parameters<typeof domain.autoMode.control>[1]) =>
+			domain.autoMode.control(id, a);
 		const finish = () => {
 			acknowledgePrompt(domain, sent.at(-1));
 			domain.record(id, { kind: 'turn.completed' });
@@ -4865,21 +4865,38 @@ describe('Auto Mode', () => {
 		action('start');
 		return { domain, id, member, action, finish, sent, standing };
 	}
+	it('replays a pending final review without resurrecting a disconnected draft', () => {
+		const store = new EventStore<GeordiEvent>(':memory:');
+		const id = 'lead';
+		store.append({
+			type: 'workspace.created',
+			stream: 'workspace:lead',
+			data: { id, repoId: 'r', title: id, agent: 'codex' }
+		});
+		store.append({
+			type: 'workspace.auto',
+			stream: 'workspace:lead',
+			data: { id, auto: { status: 'active', count: 2, followUp: 'pending', drafts: ['closed'] } }
+		});
+		const domain = createWorkspaces(store, createRepos(store), () => true);
+		expect(domain.summary(id).auto).toEqual({ status: 'active', count: 2, phase: 'follow-up' });
+		store.close();
+	});
 	it('sends only the fixed prompt after a full grace period with no drafts, then stops at completion', async () => {
 		vi.useFakeTimers();
 		try {
-			const { domain, id, member, action, finish, sent } = start();
-			expect(() => domain.autoMode.control(member, 'start', 'window')).toThrow();
+			const { domain, id, member, finish, sent } = start();
+			expect(() => domain.autoMode.control(member, 'start')).toThrow();
 			finish();
 			domain.suggest(id, 'Merge the PR');
 			await vi.advanceTimersByTimeAsync(9999);
 			expect(domain.summary(id).status).toBe('idle');
-			action('draft');
-			action('draft', 'second');
-			action('clear');
+			const first = domain.autoMode.holdDraft(id);
+			const second = domain.autoMode.holdDraft(id);
+			first();
 			await vi.advanceTimersByTimeAsync(20000);
 			expect(domain.summary(id).auto?.due).toBeUndefined();
-			action('clear', 'second');
+			second();
 			await vi.advanceTimersByTimeAsync(9999);
 			expect(domain.summary(id).status).toBe('idle');
 			const count = sent.length;

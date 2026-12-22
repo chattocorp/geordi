@@ -1,4 +1,5 @@
-import type { AutoMode } from './auto-mode.ts';
+import type { AutoMode } from '../auto-mode.ts';
+import { onAutoMessage, onAutoEnd, restoreAuto, type StoredAutoMode } from './auto-mode.ts';
 import { childReport } from '#lib/transcript.ts';
 import { teamPullKey } from '#lib/review.ts';
 import { createTeamThreads } from './team-threads.ts';
@@ -80,7 +81,7 @@ type TeamMember = {
 	memberId?: string;
 };
 export type WorkspacesEvent =
-	| { type: 'workspace.auto'; stream: WorkspaceStream; data: { id: string; auto: AutoMode } }
+	| { type: 'workspace.auto'; stream: WorkspaceStream; data: { id: string; auto: StoredAutoMode } }
 	| {
 			type: 'workspace.posted';
 			stream: WorkspaceStream;
@@ -847,7 +848,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		const workspace = workspaces.get(event.data.id);
 		if (!workspace) return;
 		if (event.type === 'workspace.auto') {
-			workspace.auto = structuredClone(event.data.auto);
+			workspace.auto = restoreAuto(event.data.auto);
 			return;
 		}
 		workspace.updatedAt = at;
@@ -1173,7 +1174,12 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				steering.delete(workspace.id);
 			}
 			// Capture the latest suggestion before beginTurn clears the composer.
-			if (event.data.automatic && workspace.suggestion && workspace.auto?.followUp !== 'reviewed')
+			if (
+				event.data.automatic &&
+				workspace.suggestion &&
+				workspace.auto?.status === 'active' &&
+				!workspace.auto.reviewed
+			)
 				workspace.autoSuggestion = workspace.suggestion;
 			else delete workspace.autoSuggestion;
 			beginTurn(workspace, at, seq, restoring);
@@ -1230,22 +1236,12 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				}
 			}
 			const senderDetails = event.data.queued ? queuedDetails : detailsAt(sender, seq);
-			if (event.data.automatic) {
-				if (workspace.auto)
-					workspace.auto = {
-						status: 'active',
-						count: workspace.auto.count + 1,
-						...(workspace.auto.followUp && { followUp: 'reviewed' }),
-						awaitingDecision: true
-					};
-			} else if (!from) {
-				prompted();
-				if (workspace.auto?.status === 'active' && workspace.auto.followUp !== 'pending') {
-					delete workspace.auto.awaitingDecision;
-					delete workspace.auto.wait;
-					delete workspace.auto.due;
-				} else delete workspace.auto;
-			} else rememberChild(from, event.data.senderName);
+			if (workspace.auto && (event.data.automatic || !from))
+				workspace.auto = onAutoMessage(workspace.auto, !!event.data.automatic);
+			if (!event.data.automatic) {
+				if (!from) prompted();
+				else rememberChild(from, event.data.senderName);
+			}
 			append({
 				kind: 'user',
 				...(event.data.automatic && { automatic: true as const }),
@@ -1379,6 +1375,8 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				if (output.usage) workspace.tokenUsage = addUsage(workspace.tokenUsage, output.usage);
 				delete workspace.activeAction;
 				delete workspace.autoSuggestion;
+				if (workspace.auto)
+					workspace.auto = onAutoEnd(workspace.auto, output.kind === 'turn.failed');
 				workspace.status = 'idle';
 				// a turn that is over waits for no answer
 				workspace.asking = false;
@@ -1390,8 +1388,6 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				}
 				if (output.kind === 'turn.failed') {
 					workspace.pendingMessages = [];
-					if (workspace.auto?.status === 'active')
-						workspace.auto = { status: 'paused', count: workspace.auto.count };
 					workspace.lastTurn = output.error === 'Stopped' ? 'stopped' : 'failed';
 					// (before ADR-010) stopped to make way for a steering message: not a failure worth showing
 					if (!(output.error === 'Stopped' && steering.has(workspace.id)))
@@ -1409,13 +1405,6 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 						if (event.data.toParent) workspace.failureUntold = true;
 					}
 				} else {
-					if (workspace.auto?.awaitingDecision) {
-						workspace.auto = {
-							status: 'paused',
-							count: workspace.auto.count,
-							reason: 'The lead ended its turn without requesting another step.'
-						};
-					}
 					workspace.lastTurn = 'completed';
 					delete workspace.recovering;
 				}

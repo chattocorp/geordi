@@ -119,6 +119,43 @@ async function setup(options?: Pick<Parameters<typeof createLive>[0], 'views' | 
 }
 
 describe('live', () => {
+	it('releases draft holds on disconnect and restores them on reconnect', async () => {
+		const store = new EventStore<GeordiEvent>(':memory:');
+		const domain = createWorkspaces(store, createRepos(store), () => true);
+		vi.mocked(app.workspaces).mockReturnValue(domain);
+		const id = 'lead';
+		store.append({
+			type: 'workspace.created',
+			stream: 'workspace:lead',
+			data: { id, repoId: 'r', title: id, agent: 'codex' }
+		});
+		domain.record(id, { kind: 'turn.started' });
+		domain.record(id, { kind: 'turn.completed' });
+		const { connect } = await setup({
+			views,
+			values: (view, signal) => store.live(view.read, view.also, signal, view.affects)
+		});
+		const due = () => domain.summary(id).auto?.due;
+		domain.autoMode.control(id, 'start');
+		try {
+			const draft = { follow: 1, view: 'autoDraft', key: id };
+			const first = await connect();
+			await vi.waitFor(() => expect(due()).toBeDefined());
+			first.say(draft);
+			await vi.waitFor(() => expect(due()).toBeUndefined());
+			first.socket.terminate();
+			await vi.waitFor(() => expect(due()).toBeDefined());
+			const next = await connect();
+			next.say(draft);
+			await vi.waitFor(() => expect(due()).toBeUndefined());
+			next.say({ drop: 1 });
+			await vi.waitFor(() => expect(due()).toBeDefined());
+		} finally {
+			domain.autoMode.control(id, 'pause');
+			store.close();
+		}
+	});
+
 	it('turns away pages that are not our own', async () => {
 		const { connect } = await setup();
 		expect((await connect('http://evil.example')).opened).toBe(false);

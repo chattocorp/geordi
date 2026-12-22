@@ -681,7 +681,7 @@ const tools = {
 				snoozedUntil: workspace.snoozedUntil,
 				inactive: workspace.snoozedUntil !== null,
 				...(workspace.id === caller &&
-					workspace.auto?.awaitingDecision &&
+					workspace.auto?.phase === 'deciding' &&
 					workspace.autoSuggestion && { suggestedFollowUp: workspace.autoSuggestion }),
 				branch: changes.branch,
 				standing: standingOf(state)?.label ?? null,
