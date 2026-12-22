@@ -926,6 +926,28 @@ describe('a session that goes wrong', () => {
 	});
 
 	it.skipIf(process.platform === 'win32').each([
+		['interrupted', 'later cancelled'],
+		['failed by itself', 'later max_tokens'],
+		['completed', 'hello']
+	])(
+		'leaves what is said to a signalled host to the next session once its turn has %s',
+		async (_, prompt) => {
+			const { session, events, kinds, ended, dir } = begin(prompt, { deliveryId: 'first' });
+			const signal = () =>
+				process.kill(JSON.parse(readFileSync(join(dir, 'host.json'), 'utf8')).pid, 'SIGTERM');
+			await until(() => kinds().includes('resume'));
+			if (prompt === 'hello') await ended(1);
+			signal(); // the host alone: its CLI works on
+			await ended(1);
+			const said = { prompt: 'slow', deliveryId: 'resume' };
+			session.say(said);
+			expect(await session.done).toEqual([said]);
+			expect(kinds().filter((kind) => kind === 'turn.started')).toHaveLength(1);
+			expect(events).not.toContainEqual({ kind: 'message.received', id: 'resume' });
+		}
+	);
+
+	it.skipIf(process.platform === 'win32').each([
 		['the whole process group', 'SIGTERM', 'group'],
 		['its CLI alone', 'SIGTERM', 'cli'],
 		['its CLI alone', 'SIGKILL', 'cli'],

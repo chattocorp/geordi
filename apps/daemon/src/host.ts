@@ -322,6 +322,8 @@ function safely(what: string, run: () => void) {
 /** Passes on what the daemon has written since last time. */
 function input() {
 	if (ending) return;
+	// Signalled, it is on its way out: only the turn under way is still its own to see through.
+	if (interrupted && !open) return end();
 	for (const { line, end } of linesFrom(file('in.jsonl'), consumed)) {
 		consumed = end;
 		safely('could not do as told', () => obey(JSON.parse(line)));
