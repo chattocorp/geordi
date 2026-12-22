@@ -1,7 +1,7 @@
 <script lang="ts">
 	/**
-	 * Marks a changed file as viewed, or not (FDR-023). Marked, it shows; otherwise it waits
-	 * for the pointer to come near (`group` on what it sits in), or is always there by touch.
+	 * Marks a changed file as viewed, or not (FDR-023). Always there; until it is marked it
+	 * stays faint, and comes forward as the pointer comes near (`group` on what it sits in).
 	 */
 	let {
 		path,
@@ -32,8 +32,8 @@
 		onchange(!viewed);
 	}}
 	class={[
-		'grid size-6 shrink-0 place-items-center rounded-control hover:bg-hover hover:text-ink focus-visible:opacity-100 disabled:pointer-events-none',
-		viewed ? 'text-muted' : 'text-faint pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100'
+		'grid size-6 shrink-0 place-items-center rounded-control hover:bg-hover hover:text-ink disabled:pointer-events-none',
+		viewed ? 'text-muted' : 'text-faint group-hover:text-muted'
 	]}
 >
 	<span class={['size-4', viewed ? 'icon-[lucide--square-check-big]' : 'icon-[lucide--square]']}
