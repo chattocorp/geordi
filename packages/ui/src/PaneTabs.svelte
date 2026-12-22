@@ -147,7 +147,7 @@
 						onselect?.(id);
 					}}
 					ondblclick={() => ondoubleclick?.(id)}
-					class="flex min-w-0 flex-1 items-center gap-2 self-stretch overflow-hidden"
+					class="flex min-w-0 flex-1 items-center gap-2 self-stretch overflow-hidden whitespace-nowrap"
 				>
 					{@render tab(id)}
 				</button>

@@ -69,6 +69,7 @@
 	let docked = $state.raw<Layout>(singleGroup(['Work', 'Notes']));
 	let previewRunning = $state(false);
 	let wrap = $state(false);
+	let terminals = $state.raw<Layout>(singleGroup(['Terminal 1', 'Terminal 2']));
 	let count = 3;
 </script>
 
@@ -124,6 +125,33 @@
 					<span class="icon-[lucide--file-diff] size-3.5 shrink-0"></span>
 					<span class="truncate code-dense">{id}</span>
 				{/if}
+			{/snippet}
+		</Panes>
+	</div>
+</Story>
+
+<!-- A long branch gives way to the name before it, which stays on one line. -->
+<Story
+	name="Tabs with branches"
+	asChild
+	play={async ({ canvas }) => {
+		for (const name of ['Terminal 1', 'Terminal 2']) {
+			const tab = canvas.getByRole('tab', { name: new RegExp(name) });
+			await expect(tab.scrollHeight).toBeLessThanOrEqual(tab.clientHeight);
+		}
+	}}
+>
+	<div class="flex h-48 bg-frame p-2">
+		<Panes
+			layout={terminals}
+			onchange={(next) => (terminals = next)}
+			closable={() => true}
+			{window}
+		>
+			{#snippet tab(id: string)}
+				<span class="icon-[lucide--square-terminal] size-3.5 shrink-0"></span>
+				{id}
+				<span class="truncate code-dense text-muted">geordi/document-the-release-process</span>
 			{/snippet}
 		</Panes>
 	</div>
