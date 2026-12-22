@@ -5,8 +5,7 @@
 	import { tick, type ComponentProps } from 'svelte';
 	import { insertInComposer, type CheckPaths } from '@geordi/ui/pills';
 	import AutoModeAction from './AutoModeAction.svelte';
-	import ButtonGroup from '@geordi/ui/ButtonGroup.svelte';
-	import { openMenu, type MenuItem } from '#lib/ui/menu.svelte.ts';
+	import { contextMenu, type MenuItem } from '#lib/ui/menu.svelte.ts';
 	import ComposerButton from '@geordi/ui/ComposerButton.svelte';
 	import { INVITEE, nextName, type Invitation } from '#lib/team-invite.ts';
 	import type { Harness, Preset } from '@geordi/protocol';
@@ -161,42 +160,23 @@
 	export function focus() {
 		input?.querySelector<HTMLElement>('.cm-content')?.focus();
 	}
-	function sendOptions(button: HTMLButtonElement) {
-		const form = button.form;
-		if (!form) return;
-		const items: MenuItem[] = [];
-		if (!empty) {
-			items.push({
-				label: queueOnly ? 'Queue message' : running ? 'Steer agent' : 'Send message',
-				icon: 'icon-[lucide--arrow-up]',
-				onselect: () =>
-					form
-						.querySelector<HTMLButtonElement>(
-							queueOnly ? 'button[value=queue]' : 'button[value=steer]'
-						)
-						?.click()
-			});
-		}
-		if (active) {
-			items.push({
-				label: 'Pause Auto Mode',
-				icon: 'icon-[heroicons--pause-solid]',
-				onselect: () => changeAuto('pause')
-			});
-		} else if (empty) {
-			items.push({
-				label: 'Enable Auto Mode',
-				icon: 'icon-[heroicons--play-solid]',
-				onselect: () => changeAuto('start')
-			});
-		} else {
-			items.push({
+	function sendOptions(): MenuItem[] {
+		if (pending || empty) return [];
+		if (active)
+			return [
+				{
+					label: 'Pause Auto Mode',
+					icon: 'icon-[heroicons--pause-solid]',
+					onselect: () => changeAuto('pause')
+				}
+			];
+		return [
+			{
 				label: queueOnly ? 'Queue with Auto Mode' : 'Send with Auto Mode',
 				icon: 'icon-[heroicons--play-solid]',
-				onselect: () => form.querySelector<HTMLButtonElement>('button[value=auto]')?.click()
-			});
-		}
-		openMenu(button, items, 'above');
+				onselect: () => input.querySelector<HTMLButtonElement>('button[value=auto]')?.click()
+			}
+		];
 	}
 
 	async function submit(mode: string | null | undefined) {
@@ -238,7 +218,19 @@
 				canSteer={lead?.agent !== 'opencode'}
 				stopLabel={'Stop ' + lead?.name}
 				onstop={() => stop?.(id)}
-				sendButton={{ type: 'submit', value: 'steer', disabled: empty || pending }}
+				sendButton={{
+					type: 'submit',
+					value: 'steer',
+					disabled: empty || pending,
+					...(controlAuto &&
+						(active || toSession) && {
+							title:
+								(running ? 'Steer' : 'Send') +
+								(active
+									? ' · Right-click to pause Auto Mode'
+									: ' · Right-click to send with Auto Mode')
+						})
+				}}
 				queueButton={{ type: 'submit', value: 'queue', disabled: empty || pending }}
 				bind:value={data.text}
 				bind:pills={data.pills}
@@ -339,22 +331,21 @@
 				{/snippet}
 				{#snippet primary(action)}
 					{#if controlAuto && (active || toSession)}
-						<ButtonGroup label="Message actions">
-							{#if active && !writing && !running && auto}
-								<AutoModeAction {auto} pause={() => changeAuto('pause')} />
-							{:else}
-								{@render action()}
-							{/if}
+						{#if !writing && active && auto}
+							<AutoModeAction {auto} pause={() => changeAuto('pause')} />
+						{:else if !writing && toSession}
 							<ComposerButton
-								variant="primary"
-								icon="icon-[lucide--chevron-down]"
-								label="Send options"
-								title={auto?.status === 'paused' && auto.reason ? auto.reason : 'Send options'}
-								aria-haspopup="menu"
-								disabled={pending}
-								onclick={(event) => sendOptions(event.currentTarget)}
+								icon="icon-[heroicons--play-solid]"
+								label="Enable Auto Mode"
+								class="text-muted hover:text-ink"
+								title={auto?.reason ? auto.reason + ' · Enable Auto Mode' : 'Enable Auto Mode'}
+								onclick={() => changeAuto('start')}
 							/>
-						</ButtonGroup>
+						{:else}
+							<span class="inline-flex" {@attach contextMenu(sendOptions)}>
+								{@render action()}
+							</span>
+						{/if}
 						{#if !empty && !active && toSession}
 							<button hidden type="submit" value="auto" disabled={pending}>
 								Send with Auto Mode

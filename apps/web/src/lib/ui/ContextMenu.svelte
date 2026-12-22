@@ -38,8 +38,8 @@
 		if (!open) return;
 		if (!popup.matches(':popover-open')) popup.showPopover();
 		const { width, height } = popup.getBoundingClientRect();
-		popup.style.left = `${fit(open.above ? open.x - width : open.x, width, innerWidth)}px`;
-		popup.style.top = `${fit(open.above ? open.y - height : open.y, height, innerHeight)}px`;
+		popup.style.left = `${fit(open.x, width, innerWidth)}px`;
+		popup.style.top = `${fit(open.y, height, innerHeight)}px`;
 		enabled(popup)[0]?.focus();
 		return cancelHover;
 	});

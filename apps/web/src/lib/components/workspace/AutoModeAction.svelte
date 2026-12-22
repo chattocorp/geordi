@@ -1,7 +1,11 @@
 <script lang="ts">
 	import { AUTO_GRACE_MS, type AutoMode } from '#lib/auto-mode.ts';
 
-	let { auto, pause }: { auto: AutoMode; pause: () => void } = $props();
+	let {
+		auto,
+		pause,
+		sidebar = false
+	}: { auto: Pick<AutoMode, 'phase' | 'due'>; pause: () => void; sidebar?: boolean } = $props();
 	const due = $derived(auto.due);
 	let now = $state(Date.now());
 	$effect(() => {
@@ -25,7 +29,12 @@
 
 <button
 	type="button"
-	class="group/auto relative grid size-7 shrink-0 place-items-center rounded-full bg-accent text-on-accent hover:brightness-105"
+	class={[
+		'group/auto relative grid shrink-0 place-items-center rounded-full',
+		sidebar
+			? 'size-6 bg-sunken text-muted hover:bg-hover hover:text-ink focus-visible:bg-hover focus-visible:text-ink'
+			: 'size-7 bg-accent text-on-accent hover:brightness-105'
+	]}
 	aria-label="Pause Auto Mode"
 	title={status + ' · Click to pause'}
 	onclick={pause}
@@ -34,7 +43,7 @@
 		<svg
 			aria-hidden="true"
 			viewBox="0 0 28 28"
-			class="absolute inset-0 size-7 -rotate-90 fill-none stroke-current"
+			class="absolute inset-0 size-full -rotate-90 fill-none stroke-current"
 			stroke-width="1.5"
 		>
 			<circle cx="14" cy="14" r="11.5" class="opacity-20" />
@@ -58,7 +67,7 @@
 				: checks
 					? 'icon-[lucide--hourglass]'
 					: 'icon-[heroicons--play-solid]',
-			!checks && (!due || followUp) && 'motion-safe:animate-pulse'
+			!sidebar && !checks && (!due || followUp) && 'motion-safe:animate-pulse'
 		]}
 	></span>
 	<span

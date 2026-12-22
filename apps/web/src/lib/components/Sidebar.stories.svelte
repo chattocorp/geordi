@@ -360,7 +360,7 @@
 			repos: [repo('geordi', 'chatto', 3)],
 			workspaces: [
 				workspace('cleanup', 'Frontend cleanup survey', {
-					autoActive: true,
+					auto: { phase: 'ready', due: undefined },
 					teamOpenPulls: 1,
 					pull: pullOf('4065', 'Split up the timeline', 'timeline', 'main', { repoId: 'sample' }),
 					standing: {
@@ -386,12 +386,59 @@
 </Story>
 
 <Story
+	name="Auto Mode states"
+	asChild
+	play={async ({ canvas }) => {
+		const buttons = canvas.getAllByRole('button', { name: 'Pause Auto Mode' });
+		await expect(buttons).toHaveLength(4);
+		await expect(buttons[0]).toHaveAttribute('title', 'Auto Mode active · Click to pause');
+		await expect(buttons[1].querySelector('circle[stroke-dasharray]')).toBeVisible();
+		await expect(buttons[2]).toHaveAttribute('title', 'Waiting for checks · Click to pause');
+		await expect(buttons[3]).toHaveAttribute('title', 'Checking for follow-up · Click to pause');
+	}}
+>
+	{@render frame(
+		{
+			...nav,
+			repos: [repo('geordi', 'chatto', 4)],
+			workspaces: [
+				workspace('rooms', 'Rooms', {
+					auto: { phase: 'ready', due: undefined },
+					teamOpenPulls: 2,
+					standing: ready
+				}),
+				workspace('roles', 'Roles', {
+					auto: { phase: 'ready', due: Date.now() + 10000 },
+					pull: pullOf('4065', 'Roles', 'roles', 'main'),
+					standing: ready
+				}),
+				workspace('links', 'Links', {
+					auto: { phase: 'checks', due: undefined },
+					teamOpenPulls: 2,
+					standing: {
+						label: 'Checks running',
+						tone: 'neutral',
+						icon: 'icon-[lucide--circle-dashed] motion-safe:animate-checks-spin'
+					}
+				}),
+				workspace('notes', 'Notes', {
+					auto: { phase: 'follow-up', due: Date.now() + 10000 },
+					pull: pullOf('4067', 'Notes', 'notes', 'main'),
+					standing: ready
+				})
+			]
+		},
+		'/workspaces/roles'
+	)}
+</Story>
+
+<Story
 	name="Pause Auto Mode"
 	asChild
 	play={async ({ canvas }) => {
 		const pause = canvas.getByRole('button', { name: 'Pause Auto Mode' });
 		const current = canvas.getByRole('link', { name: 'Current workspace' });
-		await expect(pause).toHaveAttribute('title', 'Pause Auto Mode');
+		await expect(pause).toHaveAttribute('title', 'Waiting for checks · Click to pause');
 		await userEvent.hover(pause);
 		await userEvent.click(pause);
 		await expect(paused.id).toBe('rooms');
@@ -410,7 +457,7 @@
 			workspaces: [
 				workspace('cleanup', 'Current workspace'),
 				workspace('rooms', 'Rooms 2.0', {
-					autoActive: paused.id !== 'rooms',
+					auto: paused.id !== 'rooms' ? { phase: 'checks', due: undefined } : undefined,
 					teamOpenPulls: 2,
 					standing: failing
 				})

@@ -11,11 +11,12 @@ for CI, stop for your review or tell you when the work is complete. You decide w
 
 ## Behavior
 
-- Open the arrow beside Send in Team Chat. Choose **Enable Auto Mode** for the current
-  request or **Send with Auto Mode** to start it after Geordi accepts your message.
+- Press the gray play button in an empty Team Chat composer to enable Auto Mode. With a
+  draft, right-click Send and choose **Send with Auto Mode** to start it after Geordi accepts
+  your message.
   Only you can enable or resume it. Teammates do not get independent continuation loops.
 - With Auto Mode on, the gold button shows a play icon. Hover or focus it to see Pause.
-  While writing, you can send as usual and pause from the menu. While the lead works,
+  While writing, you can send as usual and pause from the Send context menu. While the lead works,
   Stop, Queue and Steer keep their usual behavior.
 - When the lead finishes a turn and is idle, a ring around the play icon counts down ten seconds. You can pause Auto Mode at any time. Starting to type cancels the countdown.
   Geordi waits while any connected window has a draft open in this chat. Clearing the last
@@ -27,8 +28,8 @@ for CI, stop for your review or tell you when the work is complete. You decide w
 - The lead can consider its latest suggested follow-up as a clue for the current task. Only
   the lead sees it in its own workspace status during that automatic turn. Geordi never
   sends it as your message. Suggestions never grant permission.
-- A round play button between the pull request and status marks each workspace with Auto Mode
-  on, including while it waits for CI. Hover or focus it to see the pause icon. Press it to pause
+- The round sidebar button between the pull request and status shows the same play icon,
+  countdown ring, hourglass or sparkles as the composer. Hover or focus it to see the pause icon. Press it to pause
   without opening the workspace. The button disappears. Resume from the Team Chat composer.
 - After each automatic turn the lead must explicitly request the next step or wait for CI.
   If the lead gives no decision, Geordi pauses. This also covers sessions missing the Auto Mode tool.

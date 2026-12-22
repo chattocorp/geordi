@@ -9,6 +9,7 @@
 	import { MERGED, type WorkspaceStanding } from '@geordi/ui/actions';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import RepoPicker from '#lib/components/workspace/RepoPicker.svelte';
+	import AutoModeAction from './workspace/AutoModeAction.svelte';
 	import Badge from '@geordi/ui/Badge.svelte';
 	import Button from '@geordi/ui/Button.svelte';
 	import ConnectionIndicator from './ConnectionIndicator.svelte';
@@ -773,23 +774,12 @@
 					#{shown.pull.number}
 				</Badge>
 			{/if}
-			{#if workspace.autoActive}
-				<button
-					type="button"
-					class="group/auto grid size-6 shrink-0 place-items-center rounded-full bg-sunken text-muted hover:bg-hover hover:text-ink focus-visible:bg-hover focus-visible:text-ink"
-					title="Pause Auto Mode"
-					aria-label="Pause Auto Mode"
-					onclick={() => controlAuto({ id: workspace.id, action: 'pause' })}
-				>
-					<span
-						aria-hidden="true"
-						class="icon-[heroicons--play-solid] size-3.5 group-hover/auto:hidden group-focus-visible/auto:hidden"
-					></span>
-					<span
-						aria-hidden="true"
-						class="icon-[heroicons--pause-solid] hidden size-3.5 group-hover/auto:block group-focus-visible/auto:block"
-					></span>
-				</button>
+			{#if workspace.auto}
+				<AutoModeAction
+					sidebar
+					auto={workspace.auto}
+					pause={() => controlAuto({ id: workspace.id, action: 'pause' })}
+				/>
 			{/if}
 		</span>
 	{/snippet}
@@ -825,9 +815,7 @@
 			description={shown.description}
 			href={resolve('/workspaces/[id]', { id: workspace.id })}
 			icon={shown.icon}
-			beforeStanding={shown.pull || workspace.teamOpenPulls || workspace.autoActive
-				? badges
-				: undefined}
+			beforeStanding={shown.pull || workspace.teamOpenPulls || workspace.auto ? badges : undefined}
 			{current}
 			{leaving}
 			unread={unread.has(workspace.id)}
