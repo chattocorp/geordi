@@ -753,6 +753,33 @@ describe('workspace status', () => {
 	});
 	const file = { path: 'a.ts', status: 'modified' } as Changes['files'][number];
 
+	it('offers only the latest suggestion to the lead during its automatic turn', async () => {
+		const { caller, call, callAs, workspaces, standings } = setup();
+		standings.set(caller, { changes: changes({}), upstream: null });
+		const other = await call('start_agent', { prompt: 'Review', worktree: 'shared' });
+		const delivery = workspaces.agents.workspace(caller).pendingMessages![0];
+		workspaces.record(caller, { kind: 'message.received', id: delivery.deliveryId });
+		workspaces.record(caller, { kind: 'turn.completed' });
+		vi.useFakeTimers();
+		try {
+			workspaces.autoMode.control(caller, 'start', 'window');
+			workspaces.suggest(caller, 'Old suggestion');
+			await vi.advanceTimersByTimeAsync(9000);
+			const idea = 'Why did the tool disappear?';
+			workspaces.suggest(caller, idea);
+			expect(await call('workspace_status')).not.toHaveProperty('suggestedFollowUp');
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(await call('workspace_status')).toHaveProperty('suggestedFollowUp', idea);
+			expect(
+				await callAs(other.id)('workspace_status', { workspace_id: caller })
+			).not.toHaveProperty('suggestedFollowUp');
+			expect(workspaces.summary(caller).suggestion).toBeNull();
+			workspaces.record(caller, { kind: 'turn.completed' });
+			expect(await call('workspace_status')).not.toHaveProperty('suggestedFollowUp');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 	it("says how the caller's own workspace stands, and what to do next", async () => {
 		const { caller, call, standings } = setup();
 		standings.set(caller, {

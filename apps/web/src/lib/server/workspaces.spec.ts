@@ -4890,6 +4890,9 @@ describe('Auto Mode', () => {
 				automatic: true,
 				text: expect.stringContaining('Never merge a pull request')
 			});
+			expect(domain.agents.workspace(id).pendingMessages?.at(-1)?.text).not.toContain(
+				'Merge the PR'
+			);
 			expect(domain.summary(id).auto?.count).toBe(1);
 			domain.agents.decideAuto(id, { status: 'completed' });
 			finish();

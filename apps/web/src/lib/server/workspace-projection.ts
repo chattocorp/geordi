@@ -563,6 +563,8 @@ export type Workspace = {
 	tokenUsage?: TurnUsage;
 	/** What its agent suggests the person say next; `null` if nothing. */
 	suggestion: string | null;
+	/** The previous turn's suggestion, available only while considering an automatic continuation. */
+	autoSuggestion?: string;
 	/**
 	 * The workspace that supervises this one (FDR-016), or `null` for a root workspace.
 	 */
@@ -1170,6 +1172,10 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				sender = steering.get(workspace.id) ?? null;
 				steering.delete(workspace.id);
 			}
+			// Capture the latest suggestion before beginTurn clears the composer.
+			if (event.data.automatic && workspace.suggestion)
+				workspace.autoSuggestion = workspace.suggestion;
+			else delete workspace.autoSuggestion;
 			beginTurn(workspace, at, seq, restoring);
 			workspace.branchToAnnounce = null; // it went out with this message
 			// an agent's word is marked as such; a person's is the rule
@@ -1371,6 +1377,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			case 'turn.failed':
 				if (output.usage) workspace.tokenUsage = addUsage(workspace.tokenUsage, output.usage);
 				delete workspace.activeAction;
+				delete workspace.autoSuggestion;
 				workspace.status = 'idle';
 				// a turn that is over waits for no answer
 				workspace.asking = false;
