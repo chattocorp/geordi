@@ -20,6 +20,7 @@
 		options,
 		meter,
 		onstop,
+		onaltenter,
 		sendButton = { type: 'submit', name: 'mode', value: 'steer' },
 		queueButton = { type: 'submit', name: 'mode', value: 'queue' },
 		...props
@@ -36,6 +37,7 @@
 		options?: Snippet;
 		meter?: Snippet;
 		onstop: () => void;
+		onaltenter?: () => void;
 		sendButton?: HTMLButtonAttributes;
 		queueButton?: HTMLButtonAttributes;
 	} = $props();
@@ -48,6 +50,7 @@
 	function keys(event: KeyboardEvent) {
 		if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
 		event.preventDefault();
+		if (event.altKey && !event.ctrlKey && !event.metaKey && onaltenter) return onaltenter();
 		const form = (event.target as Element).closest('form');
 		const mode = running && (!canSteer || pressed(event, 'queue')) ? 'queue' : 'steer';
 		const button = form?.querySelector<HTMLButtonElement>(`button[value=${mode}]`);

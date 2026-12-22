@@ -5416,9 +5416,9 @@ function saveRoom(input: RoomInput) {
 		controlAuto.mockClear();
 		send.mockClear();
 		const options = () => fireEvent.contextMenu(canvas.getByRole('button', { name: 'Send' }));
-		const choose = async (name: string) => {
+		const choose = async () => {
 			await options();
-			await userEvent.click(await canvas.findByRole('menuitem', { name }));
+			await userEvent.click(await canvas.findByRole('menuitem', { name: /^Send with Auto Mode/ }));
 		};
 		await userEvent.click(canvas.getByRole('button', { name: 'Enable Auto Mode' }));
 		await expect(controlAuto).toHaveBeenCalledWith({ id: 'Grace', action: 'start' });
@@ -5426,10 +5426,10 @@ function saveRoom(input: RoomInput) {
 		controlAuto.mockClear();
 		await userEvent.type(canvas.getByRole('combobox', { name: 'Message' }), 'Fix the tests');
 		send.mockRejectedValueOnce(new Error('Checkout busy'));
-		await choose('Send with Auto Mode');
+		await choose();
 		await canvas.findByText(/Checkout busy/);
 		await expect(controlAuto).not.toHaveBeenCalled();
-		await choose('Send with Auto Mode');
+		await choose();
 		await waitFor(() => expect(controlAuto).toHaveBeenCalledWith({ id: 'Grace', action: 'start' }));
 		await expect(send).toHaveBeenCalledTimes(2);
 		await expect(canvas.getByRole('button', { name: 'Enable Auto Mode' })).toBeVisible();
@@ -5437,4 +5437,34 @@ function saveRoom(input: RoomInput) {
 >
 	<TeamChat {...rooms} id="Grace" {controlAuto} />
 	<ContextMenu />
+</Story>
+
+<Story
+	name="Option Enter with Auto Mode"
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		controlAuto.mockClear();
+		send.mockClear();
+		const editor = canvas.getByRole('combobox', { name: 'Message' });
+		await userEvent.type(editor, 'Verify the fix');
+		await userEvent.keyboard('{Alt>}');
+		await expect(canvas.getByRole('button', { name: 'Send with Auto Mode' })).toBeVisible();
+		await userEvent.keyboard('{/Alt}');
+		await expect(canvas.getByRole('button', { name: 'Send' })).toBeVisible();
+		await userEvent.keyboard('{Alt>}{Enter}{/Alt}');
+		await waitFor(() => expect(controlAuto).toHaveBeenCalledWith({ id: 'Grace', action: 'start' }));
+		await expect(send).toHaveBeenCalledTimes(1);
+		await expect(send).toHaveBeenCalledWith('Verify the fix', []);
+		await userEvent.type(editor, 'Check CI');
+		await userEvent.keyboard('{Alt>}');
+		await userEvent.click(canvas.getByRole('button', { name: 'Send with Auto Mode' }));
+		await userEvent.keyboard('{/Alt}');
+		await waitFor(() => expect(controlAuto).toHaveBeenCalledTimes(2));
+		await expect(send).toHaveBeenCalledTimes(2);
+		await userEvent.type(editor, 'Ordinary message{Enter}');
+		await waitFor(() => expect(send).toHaveBeenCalledTimes(3));
+		await expect(controlAuto).toHaveBeenCalledTimes(2);
+	}}
+>
+	<TeamChat {...rooms} id="Grace" {controlAuto} />
 </Story>

@@ -3,6 +3,7 @@
 	import { follow } from '#lib/live.svelte.ts';
 	import { problemOf } from '#lib/problem.ts';
 	import { tick, type ComponentProps } from 'svelte';
+	import { writtenOf } from '@geordi/ui/keys';
 	import { insertInComposer, type CheckPaths } from '@geordi/ui/pills';
 	import AutoModeAction from './AutoModeAction.svelte';
 	import { contextMenu, type MenuItem } from '#lib/ui/menu.svelte.ts';
@@ -160,6 +161,16 @@
 	export function focus() {
 		input?.querySelector<HTMLElement>('.cm-content')?.focus();
 	}
+	const autoKeys = ['alt', 'enter'];
+	const canSendAuto = $derived(!!controlAuto && toSession && !active && !empty && !pending);
+	const autoLabel = $derived(queueOnly ? 'Queue with Auto Mode' : 'Send with Auto Mode');
+	let option = $state(false);
+	function modifiers(event: KeyboardEvent) {
+		option = event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+	}
+	function sendAuto() {
+		if (canSendAuto) input.querySelector<HTMLButtonElement>('button[value=auto]')?.click();
+	}
 	function sendOptions(): MenuItem[] {
 		if (pending || empty) return [];
 		if (active)
@@ -172,9 +183,10 @@
 			];
 		return [
 			{
-				label: queueOnly ? 'Queue with Auto Mode' : 'Send with Auto Mode',
+				label: autoLabel,
+				keys: autoKeys,
 				icon: 'icon-[heroicons--play-solid]',
-				onselect: () => input.querySelector<HTMLButtonElement>('button[value=auto]')?.click()
+				onselect: sendAuto
 			}
 		];
 	}
@@ -188,6 +200,8 @@
 		focus();
 	}
 </script>
+
+<svelte:window onkeydown={modifiers} onkeyup={modifiers} onblur={() => (option = false)} />
 
 <div bind:this={input}>
 	<WithMessageImages
@@ -218,6 +232,7 @@
 				canSteer={lead?.agent !== 'opencode'}
 				stopLabel={'Stop ' + lead?.name}
 				onstop={() => stop?.(id)}
+				onaltenter={canSendAuto ? sendAuto : undefined}
 				sendButton={{
 					type: 'submit',
 					value: 'steer',
@@ -228,7 +243,7 @@
 								(running ? 'Steer' : 'Send') +
 								(active
 									? ' · Right-click to pause Auto Mode'
-									: ' · Right-click to send with Auto Mode')
+									: ` · ${writtenOf(autoKeys)} to send with Auto Mode`)
 						})
 				}}
 				queueButton={{ type: 'submit', value: 'queue', disabled: empty || pending }}
@@ -343,10 +358,20 @@
 							/>
 						{:else}
 							<span class="inline-flex" {@attach contextMenu(sendOptions)}>
-								{@render action()}
+								{#if option && canSendAuto}
+									<ComposerButton
+										variant="primary"
+										icon="icon-[heroicons--play-solid]"
+										label={autoLabel}
+										title={autoLabel + ' · ' + writtenOf(autoKeys)}
+										onclick={sendAuto}
+									/>
+								{:else}
+									{@render action()}
+								{/if}
 							</span>
 						{/if}
-						{#if !empty && !active && toSession}
+						{#if canSendAuto}
 							<button hidden type="submit" value="auto" disabled={pending}>
 								Send with Auto Mode
 							</button>

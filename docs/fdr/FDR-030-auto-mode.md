@@ -11,9 +11,10 @@ for CI, stop for your review or tell you when the work is complete. You decide w
 
 ## Behavior
 
-- Press the gray play button in an empty Team Chat composer to enable Auto Mode. With a
-  draft, right-click Send and choose **Send with Auto Mode** to start it after Geordi accepts
-  your message.
+- Press the gray play button in an empty Team Chat composer to enable Auto Mode. With a draft
+  for the lead, hold Option (Alt) to change Send to Play. Click Play or press Option+Enter
+  to send and enable Auto Mode after Geordi accepts the message. You can also right-click
+  Send and choose **Send with Auto Mode**.
   Only you can enable or resume it. Teammates do not get independent continuation loops.
 - With Auto Mode on, the gold button shows a play icon. Hover or focus it to see Pause.
   While writing, you can send as usual and pause from the Send context menu. While the lead works,
