@@ -3109,13 +3109,17 @@ function saveRoom(input: RoomInput) {
 		...rooms,
 		chat: {
 			...rooms.chat,
-			// A lead, a teammate's worktree with nothing left in it, and a PR given up.
+			// A lead, a teammate's worktree with nothing left in it, and finished PRs
+			// whose branches no worktree is on.
 			members: [
 				{ ...members[0], status: 'idle', lastTurn: 'completed', activity: undefined },
 				{ ...members[2], lastTurn: 'completed', branch: 'feat/room-permissions' }
 			],
 			work: [],
-			pulls: [{ number: '4081', state: 'closed', title: 'Room archive' }],
+			pulls: [
+				{ number: '4081', state: 'closed', title: 'Room archive' },
+				{ number: '4113', state: 'merged', title: 'Private room docs' }
+			],
 			pullDetails: {}
 		},
 		archivePull: fn(() => Promise.resolve()),
@@ -3132,9 +3136,17 @@ function saveRoom(input: RoomInput) {
 		await expect(args.archiveTree).toHaveBeenCalledWith('Grace');
 		const closed = within(canvas.getByRole('group', { name: 'Room archive' }));
 		await expect(closed.getAllByText('Closed')[0]).toBeVisible();
-		await userEvent.click(closed.getByRole('button', { name: 'Archive' }));
+		await userEvent.click(closed.getByRole('button', { name: 'Dismiss' }));
 		await expect(args.archivePull).toHaveBeenCalledWith(
 			expect.objectContaining({ number: '4081' })
+		);
+		// Nothing but the card is left of it, so its ribbon is quiet.
+		const merged = within(canvas.getByRole('group', { name: 'Private room docs' }));
+		await expect(merged.queryByRole('button', { name: 'Archive' })).toBeNull();
+		await expect(merged.getByRole('group', { name: 'Next steps' })).not.toHaveClass('tone-merged');
+		await userEvent.click(merged.getByRole('button', { name: 'Dismiss' }));
+		await expect(args.archivePull).toHaveBeenLastCalledWith(
+			expect.objectContaining({ number: '4113' })
 		);
 	}}
 />
