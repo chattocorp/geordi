@@ -20,9 +20,11 @@ Consider the suggested follow-up as a possible next step toward the person's bro
 
 ${review ? REVIEW : CONTINUE}
 
+If local tests, builds, reviews or other background tasks are still running, wait for their results within this turn. Use the available waiting tools. Do not pause Auto Mode merely because work is still in progress. If a task appears stuck, investigate before deciding how to proceed.
+
 End with set_auto_mode:
 - completed once verified. Summarize the result and evidence.
-- paused for a decision, permission, manual review or lack of progress. Explain why.
+- paused for a decision, permission, manual review or a genuine blocker you cannot resolve independently. Explain why.
 - waiting_for_checks when only CI remains. Do not poll.
 - continue only after progress, with a concrete next step. Never repeat an unchanged check or continue just for a suggestion.`;
 }
