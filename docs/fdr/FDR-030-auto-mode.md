@@ -24,8 +24,9 @@ for CI, stop for your review or tell you when the work is complete. You decide w
 - The lead can consider its latest suggested follow-up as a clue for the current task. Only
   the lead sees it in its own workspace status during that automatic turn. Geordi never
   sends it as your message. Suggestions never grant permission.
-- A play badge in the sidebar marks each workspace with Auto Mode on, including while it waits
-  for CI. It sits between the pull request and the status. It disappears when Auto Mode pauses or ends.
+- A round play button between the pull request and status marks each workspace with Auto Mode
+  on, including while it waits for CI. Hover or focus it to see the pause icon. Press it to pause
+  without opening the workspace. The button disappears. Resume from the Team Chat composer.
 - After each automatic turn the lead must explicitly request the next step or wait for CI.
   If the lead gives no decision, Geordi pauses. This also covers sessions missing the Auto Mode tool.
 - If the lead needs a decision, permission or manual review, it pauses Auto Mode and explains

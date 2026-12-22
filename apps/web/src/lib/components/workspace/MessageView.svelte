@@ -40,7 +40,7 @@
 	import AgentMessage from '@geordi/ui/AgentMessage.svelte';
 	import UserMessage from '@geordi/ui/UserMessage.svelte';
 	import IncomingMessage from '@geordi/ui/IncomingMessage.svelte';
-	import AutoModeBadge from '../AutoModeBadge.svelte';
+	import Badge from '@geordi/ui/Badge.svelte';
 	import PassingNote from './PassingNote.svelte';
 	import TurnButton from './TurnButton.svelte';
 	import MessageImages from '#lib/components/MessageImages.svelte';
@@ -594,7 +594,11 @@
 									<summary
 										class="mx-auto flex w-fit list-none items-center gap-1.5 rounded-full py-1 pr-2 pl-1 hover:bg-hover hover:text-ink"
 									>
-										<AutoModeBadge />
+										<Badge tone="accent">
+											<span class="grid h-5 place-items-center" aria-hidden="true">
+												<span class="icon-[heroicons--play-solid] size-3.5"></span>
+											</span>
+										</Badge>
 										Continued automatically
 										<span class="icon-[lucide--chevron-down] size-3.5 group-open/auto:rotate-180"
 										></span>

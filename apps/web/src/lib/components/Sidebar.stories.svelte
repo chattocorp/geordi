@@ -17,6 +17,7 @@
 			order.current = [];
 			arrived.current = false;
 			loaded.current = false;
+			paused.id = null;
 		}
 	});
 
@@ -33,6 +34,7 @@
 	/** Whether a workspace has come along since the story began. */
 	const arrived = $state({ current: false });
 	/** Whether navigation has arrived, in the story where it comes late. */
+	const paused = $state({ id: null as string | null });
 	const loaded = $state({ current: false });
 
 	const ready: WorkspaceStanding = {
@@ -306,6 +308,9 @@
 	<!-- as the layout holds it: in the frame, as tall as the window -->
 	<div class="flex h-dvh max-h-full w-64 bg-frame p-2">
 		<Sidebar
+			controlAuto={async ({ id, action }) => {
+				if (action === 'pause') paused.id = id;
+			}}
 			{nav}
 			{path}
 			{folded}
@@ -326,7 +331,7 @@
 			'href',
 			'/workspaces/cleanup?work=4065&repo=sample'
 		);
-		const badge = canvas.getByRole('img', { name: 'Auto Mode active' });
+		const badge = canvas.getByRole('button', { name: 'Pause Auto Mode' });
 		await expect(badge).toBeVisible();
 		await expect(badge.closest('[data-row-extra]')).toHaveTextContent('#4065');
 		await expect(canvas.getByRole('img', { name: 'Checks running' })).toBeVisible();
@@ -378,6 +383,41 @@
 		'/workspaces/cleanup'
 	)}
 	<ContextMenu />
+</Story>
+
+<Story
+	name="Pause Auto Mode"
+	asChild
+	play={async ({ canvas }) => {
+		const pause = canvas.getByRole('button', { name: 'Pause Auto Mode' });
+		const current = canvas.getByRole('link', { name: 'Current workspace' });
+		await expect(pause).toHaveAttribute('title', 'Pause Auto Mode');
+		await userEvent.hover(pause);
+		await userEvent.click(pause);
+		await expect(paused.id).toBe('rooms');
+		await expect(pause).not.toBeInTheDocument();
+		await expect(current).toHaveAttribute('aria-current', 'page');
+		await expect(canvas.getByRole('link', { name: '2 PRs' })).toHaveAttribute(
+			'href',
+			'/workspaces/rooms?work=all'
+		);
+	}}
+>
+	{@render frame(
+		{
+			...nav,
+			repos: [repo('geordi', 'chatto', 2)],
+			workspaces: [
+				workspace('cleanup', 'Current workspace'),
+				workspace('rooms', 'Rooms 2.0', {
+					autoActive: paused.id !== 'rooms',
+					teamOpenPulls: 2,
+					standing: failing
+				})
+			]
+		},
+		'/workspaces/cleanup'
+	)}
 </Story>
 
 <Story

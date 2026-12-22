@@ -14,7 +14,6 @@
 	import ConnectionIndicator from './ConnectionIndicator.svelte';
 	import RepoIcon from '#lib/components/RepoIcon.svelte';
 	import { settingsPath } from '#lib/components/settings.svelte.ts';
-	import AutoModeBadge from './AutoModeBadge.svelte';
 	import WorkspaceRow from '@geordi/ui/WorkspaceRow.svelte';
 	import {
 		actFromAfar,
@@ -41,7 +40,12 @@
 	import type { Navigation } from '#lib/server/views.ts';
 	import { contextMenu, type MenuItem, type MenuTone } from '#lib/ui/menu.svelte.ts';
 	import { foreground } from '#lib/foreground.svelte.ts';
-	import { lockWorkspace, renameWorkspace, stopAgent } from '../../routes/workspaces.remote';
+	import {
+		autoMode,
+		lockWorkspace,
+		renameWorkspace,
+		stopAgent
+	} from '../../routes/workspaces.remote';
 
 	let {
 		nav,
@@ -52,6 +56,7 @@
 		focus,
 		showSnoozed = $bindable(false),
 		repositoryPickerOpen = $bindable(false),
+		controlAuto = autoMode,
 		lost = false
 	}: {
 		nav: Navigation | undefined;
@@ -62,6 +67,7 @@
 		focus: { current: string | null };
 		showSnoozed?: boolean;
 		repositoryPickerOpen?: boolean;
+		controlAuto?: (input: { id: string; action: 'pause' }) => Promise<unknown>;
 		lost?: boolean;
 	} = $props();
 
@@ -767,7 +773,24 @@
 					#{shown.pull.number}
 				</Badge>
 			{/if}
-			{#if workspace.autoActive}<AutoModeBadge label="Auto Mode active" />{/if}
+			{#if workspace.autoActive}
+				<button
+					type="button"
+					class="group/auto grid size-6 shrink-0 place-items-center rounded-full bg-sunken text-muted hover:bg-hover hover:text-ink focus-visible:bg-hover focus-visible:text-ink"
+					title="Pause Auto Mode"
+					aria-label="Pause Auto Mode"
+					onclick={() => controlAuto({ id: workspace.id, action: 'pause' })}
+				>
+					<span
+						aria-hidden="true"
+						class="icon-[heroicons--play-solid] size-3.5 group-hover/auto:hidden group-focus-visible/auto:hidden"
+					></span>
+					<span
+						aria-hidden="true"
+						class="icon-[heroicons--pause-solid] hidden size-3.5 group-hover/auto:block group-focus-visible/auto:block"
+					></span>
+				</button>
+			{/if}
 		</span>
 	{/snippet}
 	{@const current = path === `/workspaces/${workspace.id}`}
