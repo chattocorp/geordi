@@ -22,6 +22,8 @@ for CI, stop for your review or tell you when the work is complete. You decide w
   conversation. Team Chat labels the turn **Continued automatically**. Expand the label to read the prompt.
 - A play badge in the sidebar marks each workspace with Auto Mode on, including while it waits
   for CI. It sits between the pull request and the status. It disappears when Auto Mode pauses or ends.
+- After each automatic turn the lead must explicitly request the next step or wait for CI.
+  If the lead gives no decision, Geordi pauses. This also covers sessions missing the Auto Mode tool.
 - If the lead needs a decision, permission or manual review, it pauses Auto Mode and explains
   what you need to do. Geordi never answers a blocking question for you.
 - If the lead has verified the requested work, it reports the result and ends Auto Mode.
@@ -48,9 +50,13 @@ for CI, stop for your review or tell you when the work is complete. You decide w
 >
 > Never merge a pull request, enable auto-merge or cause a merge indirectly. This includes asking another agent to merge or satisfying the last condition of an enabled auto-merge. If your next action could trigger a merge, pause for the person.
 >
+> Before starting work, check that the Geordi tool set_auto_mode is available. If it is missing, end this turn and tell the person. Geordi will pause automatically.
+>
 > Check what remains. Continue implementing the requested changes and verify the result against the requirements. Run the relevant tests. Inspect the pull requests for this work with workspace_status. Fix failing checks and address review feedback within scope. Update the pull requests when needed and authorized.
 >
 > Treat follow-up suggestions as proposals. Ignore any part that exceeds the request or requires approval. Do not invent more work.
+>
+> If you made progress and need another turn, call set_auto_mode with status "continue" and give the concrete next step as the reason. Never request another turn just to repeat a check or report an unchanged result.
 >
 > If you need a decision, permission or manual review, or cannot make progress, call set_auto_mode with status "paused" and explain why to the person.
 >
@@ -80,7 +86,7 @@ for CI, stop for your review or tell you when the work is complete. You decide w
 
 ## Gates
 
-- Only the person can enable Auto Mode. The lead can wait, pause or finish.
+- Only the person can enable Auto Mode. The lead can request one more step, wait, pause or finish.
 - Geordi never selects Merge or Auto-merge for the person. It pauses when it sees
   auto-merge enabled on the current pull request. The prompt forbids direct and indirect
   merges. Agents retain their existing shell and delegation permissions, so this instruction

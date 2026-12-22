@@ -7,9 +7,13 @@ export const AUTO_PROMPT = `You are continuing the existing request in Geordi Au
 
 Never merge a pull request, enable auto-merge or cause a merge indirectly. This includes asking another agent to merge or satisfying the last condition of an enabled auto-merge. If your next action could trigger a merge, pause for the person.
 
+Before starting work, check that the Geordi tool set_auto_mode is available. If it is missing, end this turn and tell the person. Geordi will pause automatically.
+
 Check what remains. Continue implementing the requested changes and verify the result against the requirements. Run the relevant tests. Inspect the pull requests for this work with workspace_status. Fix failing checks and address review feedback within scope. Update the pull requests when needed and authorized.
 
 Treat follow-up suggestions as proposals. Ignore any part that exceeds the request or requires approval. Do not invent more work.
+
+If you made progress and need another turn, call set_auto_mode with status "continue" and give the concrete next step as the reason. Never request another turn just to repeat a check or report an unchanged result.
 
 If you need a decision, permission or manual review, or cannot make progress, call set_auto_mode with status "paused" and explain why to the person.
 
@@ -20,6 +24,8 @@ When you have verified the requested outcome, call set_auto_mode with status "co
 export type AutoMode = {
 	status: 'active' | 'paused' | 'completed';
 	count: number;
+	/** An automatic prompt requires a fresh decision before another turn can start. */
+	awaitingDecision?: true;
 	due?: number;
 	drafts?: string[];
 	wait?: { worktreeId: string; number: string };
@@ -27,7 +33,7 @@ export type AutoMode = {
 };
 
 export type AutoDecision = {
-	status: 'paused' | 'completed' | 'waiting_for_checks';
+	status: 'paused' | 'completed' | 'waiting_for_checks' | 'continue';
 	reason?: string;
 	workspace_id?: string;
 	pull_request?: string;
@@ -190,7 +196,11 @@ export function createAutoMode(
 			if (!w || w.auto?.status !== 'active' || w.status !== 'running')
 				error(409, 'Auto Mode is not active for this turn.');
 			const { status, reason } = input;
-			if (status === 'waiting_for_checks') {
+			if (status === 'continue') {
+				if (!w.auto.awaitingDecision || !reason?.trim())
+					error(400, 'Only an automatic turn can request another step. Describe the next step.');
+				save(id, { ...w.auto, awaitingDecision: undefined, reason }, id);
+			} else if (status === 'waiting_for_checks') {
 				const target = all().get(input.workspace_id ?? id);
 				if (
 					!target ||
@@ -201,7 +211,11 @@ export function createAutoMode(
 					error(400, 'Specify the team workspace and pull request number.');
 				save(
 					id,
-					{ ...w.auto, wait: { worktreeId: target.worktreeId, number: input.pull_request } },
+					{
+						...w.auto,
+						awaitingDecision: undefined,
+						wait: { worktreeId: target.worktreeId, number: input.pull_request }
+					},
 					id
 				);
 			} else save(id, { status, count: w.auto.count, reason }, id);

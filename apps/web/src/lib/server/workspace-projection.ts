@@ -1225,10 +1225,16 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			}
 			const senderDetails = event.data.queued ? queuedDetails : detailsAt(sender, seq);
 			if (event.data.automatic) {
-				if (workspace.auto) workspace.auto = { status: 'active', count: workspace.auto.count + 1 };
+				if (workspace.auto)
+					workspace.auto = {
+						status: 'active',
+						count: workspace.auto.count + 1,
+						awaitingDecision: true
+					};
 			} else if (!from) {
 				prompted();
 				if (workspace.auto?.status === 'active') {
+					delete workspace.auto.awaitingDecision;
 					delete workspace.auto.wait;
 					delete workspace.auto.due;
 				} else delete workspace.auto;
@@ -1395,6 +1401,13 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 						if (event.data.toParent) workspace.failureUntold = true;
 					}
 				} else {
+					if (workspace.auto?.awaitingDecision) {
+						workspace.auto = {
+							status: 'paused',
+							count: workspace.auto.count,
+							reason: 'The lead ended its turn without requesting another step.'
+						};
+					}
 					workspace.lastTurn = 'completed';
 					delete workspace.recovering;
 				}

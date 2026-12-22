@@ -4916,6 +4916,51 @@ describe('Auto Mode', () => {
 			vi.useRealTimers();
 		}
 	});
+	it('pauses after one automatic turn when the lead cannot call set_auto_mode', async () => {
+		vi.useFakeTimers();
+		try {
+			const { domain, id, finish, sent } = start();
+			finish();
+			await vi.advanceTimersByTimeAsync(10000);
+			const count = sent.length;
+			domain.record(id, {
+				kind: 'text',
+				text: 'All checks passed. The Auto Mode tool is unavailable.'
+			});
+			finish();
+			await vi.advanceTimersByTimeAsync(30000);
+			expect(sent).toHaveLength(count);
+			expect(domain.summary(id).auto).toMatchObject({ status: 'paused', count: 1 });
+			expect(() =>
+				domain.agents.decideAuto(id, { status: 'continue', reason: 'Another step' })
+			).toThrow();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+	it('grants only one more turn for a concrete next step', async () => {
+		vi.useFakeTimers();
+		try {
+			const { domain, id, finish } = start();
+			const next = {
+				status: 'continue',
+				reason: 'Verify the fixed test in the full suite.'
+			} as const;
+			expect(() => domain.agents.decideAuto(id, next)).toThrow();
+			finish();
+			await vi.advanceTimersByTimeAsync(10000);
+			expect(() => domain.agents.decideAuto(id, { status: 'continue', reason: ' ' })).toThrow();
+			domain.agents.decideAuto(id, next);
+			finish();
+			await vi.advanceTimersByTimeAsync(10000);
+			expect(domain.summary(id).status).toBe('running');
+			finish();
+			await vi.advanceTimersByTimeAsync(10000);
+			expect(domain.summary(id).auto).toMatchObject({ status: 'paused', count: 2 });
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 	it('bounds unattended work and requires a person to resume', async () => {
 		vi.useFakeTimers();
 		try {
@@ -4924,6 +4969,7 @@ describe('Auto Mode', () => {
 				finish();
 				await vi.advanceTimersByTimeAsync(10000);
 				expect(domain.summary(id).status).toBe('running');
+				domain.agents.decideAuto(id, { status: 'continue', reason: 'Verify change ' + i });
 			}
 			finish();
 			await vi.advanceTimersByTimeAsync(10000);
@@ -4953,6 +4999,8 @@ describe('Auto Mode', () => {
 					} as ReturnType<typeof standing>);
 					domain.autoMode.changed(id);
 				};
+				finish();
+				await vi.advanceTimersByTimeAsync(10000);
 				domain.agents.decideAuto(id, { status: 'waiting_for_checks', pull_request: '42' });
 				finish();
 				await vi.advanceTimersByTimeAsync(0);

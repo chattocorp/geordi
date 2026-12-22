@@ -381,9 +381,9 @@ const tools = {
 	},
 	set_auto_mode: {
 		description:
-			'For an active Auto Mode turn only. Pause for a decision, complete verified work, or wait for CI on a team workspace. Supply pull_request as digits and workspace_id for the checkout when waiting. End the turn after this call.',
+			'For an active Auto Mode turn only. Pause for a decision, complete verified work, or wait for CI on a team workspace. Only after progress in an automatic turn, use continue with the next step in reason. Supply pull_request as digits and workspace_id for the checkout when waiting. End the turn after this call.',
 		input: v.strictObject({
-			status: v.picklist(['paused', 'completed', 'waiting_for_checks']),
+			status: v.picklist(['paused', 'completed', 'waiting_for_checks', 'continue']),
 			reason: v.optional(v.pipe(v.string(), v.maxLength(300))),
 			workspace_id: v.optional(workspaceId),
 			pull_request: v.optional(v.pipe(v.string(), v.regex(/^\d+$/)))
