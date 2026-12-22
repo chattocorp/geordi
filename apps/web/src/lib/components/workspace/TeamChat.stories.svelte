@@ -22,8 +22,6 @@
 	import { fuzzyMatch } from '@geordi/protocol/fuzzy';
 	import MessageView from './MessageView.svelte';
 	import type { LoadDiff } from './DiffWindow.svelte';
-	const progress =
-		'I found a clipboard helper. I’m checking which of the ten copy buttons can use it.';
 	const send = fn(async () => {});
 	const restoreArchived = fn(async () => {
 		throw new Error('The original branch is missing.');
@@ -86,8 +84,6 @@ function saveRoom(input: RoomInput) {
 		status: i !== 2 ? ('running' as const) : ('idle' as const),
 		...(i === 0 && {
 			activity: {
-				note: '',
-				count: 1,
 				tool: {
 					icon: 'icon-[lucide--terminal]',
 					label: 'Update the room picker and run the client validation tests',
@@ -97,8 +93,6 @@ function saveRoom(input: RoomInput) {
 		}),
 		...(i === 1 && {
 			activity: {
-				note: 'I’m checking the client validation against the API.',
-				count: 3,
 				tool: { icon: 'icon-[lucide--file-text]', label: 'Read src/rooms.ts', failed: false }
 			}
 		}),
@@ -537,8 +531,6 @@ function saveRoom(input: RoomInput) {
 			activity:
 				i === 2
 					? {
-							note: progress,
-							count: 3,
 							tool: { icon: 'icon-[lucide--terminal]', label: 'Run command', failed: false }
 						}
 					: undefined
@@ -568,8 +560,6 @@ function saveRoom(input: RoomInput) {
 							title: 'Review private room invitations',
 							branch: 'geordi/invitations',
 							activity: {
-								note: 'I’ll check how private rooms handle invites before we change the rules.',
-								count: 2,
 								tool: {
 									icon: 'icon-[lucide--file-text]',
 									label: 'Read src/rooms.ts',
@@ -2608,8 +2598,6 @@ function saveRoom(input: RoomInput) {
 					branch: 'docs/private-rooms',
 					description: undefined,
 					activity: {
-						note: '',
-						count: 1,
 						tool: { icon: 'icon-[lucide--file-text]', label: 'Read files', failed: false }
 					}
 				}
@@ -2773,63 +2761,30 @@ function saveRoom(input: RoomInput) {
 		await expect(reviewer).toHaveAttribute('href', '/workspaces/Ada?agent=Grace');
 		await expect(avatarMoves(reviewer)).toBe(motionAllowed());
 		await expect(card().getByText('Run command')).toBeVisible();
-		const note = card().getByText(progress).closest('[role=tooltip]')!;
-		// New progress appears without hovering. More tools do not replay a dismissed note.
-		await waitFor(() => expect(note).toBeVisible());
-		await userEvent.keyboard('{Escape}');
-		await waitFor(() => expect(note).not.toBeVisible());
-		const activity = research.members[2].activity!;
-		activity.count++;
-		await tick();
-		await expect(note).toHaveClass('opacity-0');
-		activity.note = 'I found two more copy buttons.';
-		await waitFor(() => expect(note).toBeVisible());
-		await expect(note).toHaveTextContent(activity.note);
-		await userEvent.hover(card().getByRole('heading', { name: /Check the room picker/ }));
-		await waitFor(() => expect(note).not.toBeVisible());
-		await userEvent.unhover(card().getByRole('heading', { name: /Check the room picker/ }));
-		// A second checkout can report progress while the reviewer is still working.
-		const developer = research.members[1];
-		const update = 'I’m checking the copy shortcut.';
-		research.members[1] = {
-			...developer,
-			title: 'Copy shortcut',
-			worktreeId: developer.id,
-			status: 'running',
-			activity: { ...activity, note: update }
-		};
-		await tick();
-		const other = work.getByText(update).closest('[role=tooltip]')!;
-		await waitFor(() => expect(other).toBeVisible());
-		activity.note = progress;
-		activity.count--;
-		await waitFor(() => expect(note).toBeVisible());
-		await waitFor(() => expect(other).not.toBeVisible());
-		research.members[1] = developer;
+		const tip = card().getByText('Reviewer').closest('[role=tooltip]')!;
+		await expect(tip).not.toBeVisible();
 		await userEvent.hover(reviewer);
-		await waitFor(() => expect(note).toBeVisible());
-		await expect(reviewer).toHaveAccessibleDescription(progress);
+		await waitFor(() => expect(tip).toBeVisible());
 		await userEvent.unhover(reviewer);
-		await waitFor(() => expect(note).not.toBeVisible());
+		await waitFor(() => expect(tip).not.toBeVisible());
 		const coordinator = () => card().getByRole('link', { name: 'View Coordinator activity' });
 		coordinator().focus();
 		await userEvent.tab();
 		await expect(reviewer).toHaveFocus();
-		await waitFor(() => expect(note).toBeVisible());
+		await waitFor(() => expect(tip).toBeVisible());
+		// Hovering over another avatar takes over only while the pointer is there.
+		await userEvent.hover(coordinator());
+		await waitFor(() => expect(tip).not.toBeVisible());
+		await userEvent.unhover(coordinator());
+		await waitFor(() => expect(tip).toBeVisible());
 		await userEvent.keyboard('{Escape}');
-		await waitFor(() => expect(note).not.toBeVisible());
+		await waitFor(() => expect(tip).not.toBeVisible());
 		await userEvent.keyboard('{Enter}');
 		await waitFor(() =>
 			expect(canvas.getByRole('dialog', { name: 'Reviewer conversation' })).toBeVisible()
 		);
-		// The open conversation already shows its updates, so Work leaves them out.
-		activity.note = 'I am reading the invite form.';
-		await tick();
-		await expect(work.queryByText(activity.note)).toBeNull();
 		await userEvent.click(canvas.getByRole('button', { name: 'Close conversation' }));
 		await expect(reviewer).toHaveFocus();
-		await waitFor(() => expect(work.getByText(activity.note)).toBeInTheDocument());
-		activity.note = progress;
 		await expect(card().queryByText('Changes')).toBeNull();
 		await expect(canvas.queryByRole('button', { name: 'Open combined diff' })).toBeNull();
 		research.work = [
@@ -3328,8 +3283,6 @@ function saveRoom(input: RoomInput) {
 					activity:
 						i === 1
 							? {
-									note: '',
-									count: 1,
 									tool: { icon: 'icon-[lucide--terminal]', label: 'Run tests', failed: false }
 								}
 							: undefined
@@ -3352,7 +3305,6 @@ function saveRoom(input: RoomInput) {
 		await expect(avatarMoves(ask)).toBe(false);
 		const lead = within(card).getByRole('link', { name: 'View Coordinator activity' });
 		await userEvent.hover(lead);
-		await expect(within(card).queryByText(/I’ll check how private rooms/)).toBeNull();
 		const tip = within(card).getByText('Coordinator').closest('[role=tooltip]')!;
 		await waitFor(() => expect(tip).toBeVisible());
 		await expect(tip.getBoundingClientRect().left).toBeGreaterThanOrEqual(
@@ -3629,7 +3581,7 @@ function saveRoom(input: RoomInput) {
 					? {
 							...m,
 							status: 'running',
-							activity: { note: 'I’ll check the room policy.', count: 0, tool: undefined }
+							activity: undefined
 						}
 					: m
 			),
@@ -4549,11 +4501,7 @@ function saveRoom(input: RoomInput) {
 		await expect(main.getAllByRole('tab', { hidden: true })).toHaveLength(1);
 		await user.click(member('Linus'));
 		const panel = canvas.getByRole('dialog', { name: 'Linus conversation' });
-		await waitFor(() =>
-			expect(
-				within(panel).getByText('I’m checking the client validation against the API.')
-			).toBeVisible()
-		);
+		await waitFor(() => expect(within(panel).getByText('I’ll check with the team.')).toBeVisible());
 		await expect(editor.closest('[inert]')).not.toBeNull();
 		await expect(within(panel).getByRole('link', { name: 'Expand conversation' })).toHaveAttribute(
 			'href',
@@ -4598,7 +4546,7 @@ function saveRoom(input: RoomInput) {
 					{ kind: 'user', text: 'Can we support private rooms without a name?' },
 					{
 						kind: 'agent',
-						parts: [{ kind: 'text', text: member.activity?.note || 'I’ll check with the team.' }]
+						parts: [{ kind: 'text', text: 'I’ll check with the team.' }]
 					}
 				]}
 			/>

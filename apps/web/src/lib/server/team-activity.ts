@@ -1,4 +1,3 @@
-import { isBrowserCompletion } from '#lib/agent-directives.ts';
 import { iconOf, relativeTo, sortOf } from '@geordi/ui/tools';
 import type { TranscriptItem } from './workspace-projection.ts';
 
@@ -44,27 +43,14 @@ function label(tool: Tool, cwd?: string) {
 	return excerpt(name.replaceAll('_', ' '), 80);
 }
 
-/** One transient update per running agent. A short note stays readable across
- * several calls, even if a tool starts immediately after a progress update. */
+/** The latest tool a running agent used in its turn. */
 export function teamActivity(transcript: TranscriptItem[], cwd?: string) {
-	let note = '';
-	let tool;
-	let count = 0;
 	for (let i = transcript.length - 1; i >= 0; i--) {
 		const item = transcript[i];
 		if (item.kind === 'turn' || item.kind === 'user') break;
-		if (item.kind === 'text' && !note && !isBrowserCompletion(item.text))
-			note = excerpt(item.text, 200);
-		if (item.kind === 'plan' && !note && item.plan.type === 'items') {
-			const step = item.plan.entries.find((entry) => entry.status === 'in_progress');
-			if (step) note = excerpt(step.content, 200);
-		}
-		if (item.kind === 'tool' && item.toolKind !== 'think') {
-			if (/(?:__|\.)(?:name_workspace|post_message)$/.test(item.name) || item.name === 'ToolSearch')
-				continue;
-			count++;
-			tool ??= { label: label(item, cwd), icon: iconOf(item), failed: item.isError };
-		}
+		if (item.kind !== 'tool' || item.toolKind === 'think') continue;
+		if (/(?:__|\.)(?:name_workspace|post_message)$/.test(item.name) || item.name === 'ToolSearch')
+			continue;
+		return { tool: { label: label(item, cwd), icon: iconOf(item), failed: item.isError } };
 	}
-	return { note, tool, count };
 }

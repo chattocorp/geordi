@@ -3196,7 +3196,6 @@ describe('team chat', () => {
 		const restarted = createWorkspaces(store, repos, dispatch);
 		const calls = sent.length;
 		restarted.record(lead, { kind: 'text', text: 'Testing' }, 'host/200');
-		expect(restarted.teamChat(lead)!.members[0].activity?.note).toBe('Testing');
 		expect(restarted.teamChat(lead)!.posts).toHaveLength(2);
 		restarted.record(lead, { kind: 'text', text: 'Done' }, 'host/201');
 		restarted.record(lead, { kind: 'turn.completed' }, 'host/202');
@@ -4411,9 +4410,7 @@ it('seats repository roles before the first turn and starts only the selected le
 	expect(chat.members[1].turnStartedAt).toBe(w.get(pip).turnStartedAt);
 	expect(chat.members[1].turnStartedAt).toBeDefined();
 	expect(chat.members[1].activity).toMatchObject({
-		note: 'Checking HTML',
-		tool: { label: 'Run node check.js' },
-		count: 1
+		tool: { label: 'Run node check.js' }
 	});
 	expect(JSON.stringify(chat)).not.toContain('hidden');
 	expect(chat.posts.map((p) => p.text)).toEqual(['Check site', 'Check links']);
