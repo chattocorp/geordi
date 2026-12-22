@@ -423,6 +423,48 @@
 	<WorkspaceActions fill standing={standingOf(state)} actions={actionsFor(state)} {onaction} />
 </Story>
 
+<!-- Buttons start at the same place in stacked cards, except beside a longer status. -->
+<Story
+	name="Stacked work cards"
+	asChild
+	play={async ({ canvas }) => {
+		const starts = canvas
+			.getAllByRole('group', { name: 'Actions' })
+			.map((actions) => actions.getBoundingClientRect().left);
+		const longer = starts.pop()!;
+		for (const start of starts) await expect(start).toBeCloseTo(starts[0]);
+		await expect(longer).toBeGreaterThan(starts[0]);
+	}}
+>
+	<div class="flex w-136 flex-col gap-3">
+		{@render bar({ changes: pushed, upstream: upstream({}) }, { fill: true })}
+		{@render bar({ changes: pushed, upstream: upstream({ state: 'merged' }) }, { fill: true })}
+		{@render bar({ changes: pushed, upstream: upstream({ state: 'closed' }) }, { fill: true })}
+		{@render bar({ changes: pushed, upstream: upstream({ draft: true }) }, { fill: true })}
+		{@render bar({ changes: pushed, upstream: upstream({ conflicts: true }) }, { fill: true })}
+		{@render bar({ changes: pushed, upstream: upstream({ checks: failing }) }, { fill: true })}
+		{@render bar(
+			{
+				changes: pushed,
+				upstream: upstream({
+					checks: { state: 'pending', total: 3, failed: 0, url: null },
+					autoMerge: { enabled: false, canEnable: true, canDisable: false }
+				})
+			},
+			{ fill: true }
+		)}
+		{@render bar(
+			{
+				changes: pushed,
+				upstream: upstream({
+					checks: { state: 'pending', total: 3, failed: 0, url: null, optionalChecksRunning: true }
+				})
+			},
+			{ fill: true }
+		)}
+	</div>
+</Story>
+
 <Story
 	name="Sync before Archive"
 	asChild
