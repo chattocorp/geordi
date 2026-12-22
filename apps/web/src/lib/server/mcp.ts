@@ -821,8 +821,11 @@ export async function handleMcp(agents: Agents, caller: string, message: Request
 							typeof tool.description === 'function'
 								? tool.description(kind, agents, team)
 								: tool.description,
+						// The draft the Claude API asks for. It rejects some of our patterns as draft-07,
+						// and OpenCode passes the schemas on as they are.
 						inputSchema: toJsonSchema(
-							'catalogInput' in tool ? tool.catalogInput(kind, team) : tool.input
+							'catalogInput' in tool ? tool.catalogInput(kind, team) : tool.input,
+							{ target: 'draft-2020-12' }
 						)
 					}))
 			});
