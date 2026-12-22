@@ -84,6 +84,18 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line=
   if(said==='crash')process.exit(3);
   if(said.startsWith('refuse ')){
    const refuse=(message)=>out({id:req.id,error:{code:-32603,message}});
+   if(said==='refuse and exit'){
+    refuse('Usage limit reached');
+    setTimeout(()=>process.exit(1),20);
+    return;
+   }
+   if(said==='refuse first'){
+    const host=process.ppid;
+    refuse('Internal error');
+    setTimeout(()=>process.kill(host,'SIGTERM'),20);
+    setTimeout(()=>process.exit(0),200);
+    return;
+   }
    if(said==='refuse later'){setTimeout(()=>refuse('Usage limit reached'),700);return;}
    process.on('SIGTERM',()=>{refuse('Internal error');setTimeout(()=>process.exit(0),200);});return;
   }
@@ -888,6 +900,26 @@ describe('a session that goes wrong', () => {
 			await until(() => kinds().includes('resume'));
 			await sleep(200);
 			signalTree(JSON.parse(readFileSync(join(dir, 'host.json'), 'utf8')).pid, 'SIGTERM');
+			await session.done;
+			expect(events.at(-1)).toEqual({
+				kind: 'turn.failed',
+				error: 'Claude stopped unexpectedly',
+				detail: 'Exit code 0',
+				interrupted: true
+			});
+		}
+	);
+
+	it('keeps a prompt refusal when the CLI exits without a signal', async () => {
+		const { session, events } = begin('refuse and exit');
+		await session.done;
+		expect(events.at(-1)).toEqual({ kind: 'turn.failed', error: 'Usage limit reached' });
+	});
+
+	it.skipIf(process.platform === 'win32')(
+		'recognises an interruption when the refusal arrives before the host signal',
+		async () => {
+			const { session, events } = begin('refuse first');
 			await session.done;
 			expect(events.at(-1)).toEqual({
 				kind: 'turn.failed',
