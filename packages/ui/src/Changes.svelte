@@ -186,7 +186,7 @@
 <section class="flex min-h-0 flex-1 flex-col text-sm" aria-label="Changes">
 	{#if listed || scope}
 		<!-- the branch's sign and name line up with the files' letters and names below -->
-		<div class={['flex shrink-0 items-center gap-2', flush ? 'pr-1' : 'px-2 pt-1.5']}>
+		<div class={['flex shrink-0 items-center gap-2', flush ? 'min-h-8 pr-1' : 'px-2 pt-1.5']}>
 			<div class="flex min-w-0 flex-1 items-center">
 				{@render scope?.()}
 				{#if listed && git?.changes?.comparisonTarget}
@@ -211,6 +211,7 @@
 					{#if onopencombined}
 						<Button
 							variant="ghost"
+							size={flush ? 'sm' : 'md'}
 							icon="icon-[lucide--files]"
 							label="Open combined diff"
 							href={combinedHref}
@@ -230,7 +231,13 @@
 							}}
 						/>
 					{/if}
-					<Segmented label="Show the changes" icons bind:value={view} options={views} />
+					<Segmented
+						size={flush ? 'sm' : 'md'}
+						label="Show the changes"
+						icons
+						bind:value={view}
+						options={views}
+					/>
 				</div>
 			{/if}
 		</div>

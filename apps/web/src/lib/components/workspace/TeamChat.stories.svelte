@@ -1573,6 +1573,11 @@ function saveRoom(input: RoomInput) {
 		for (const label of [description, checks, files]) {
 			const header = label.closest('summary')!;
 			const body = header.nextElementSibling!;
+			await expect(getComputedStyle(header.parentElement!).backgroundColor).toBe(
+				'rgba(0, 0, 0, 0)'
+			);
+			await expect(getComputedStyle(body).borderRadius).toBe('8px');
+			await expect(getComputedStyle(body).backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
 			await expect(body.getBoundingClientRect().left).toBe(header.getBoundingClientRect().left);
 			await expect(body.getBoundingClientRect().right).toBe(header.getBoundingClientRect().right);
 		}
@@ -1581,6 +1586,11 @@ function saveRoom(input: RoomInput) {
 		);
 		// The comparison, sections and files line up with the heading: signs in one column, names in the next.
 		const changes = within(card.getByRole('region', { name: 'Changes' }));
+		const switcher = changes.getByRole('radiogroup', { name: 'Show the changes' });
+		const toolbar = switcher.parentElement!.parentElement!;
+		await expect(switcher.getBoundingClientRect().top).toBeGreaterThan(
+			toolbar.getBoundingClientRect().top
+		);
 		const middle = (node: Element) => {
 			const { left, width } = node.getBoundingClientRect();
 			return left + width / 2;
