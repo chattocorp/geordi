@@ -192,12 +192,16 @@
 		{@const runner = checkout.runner}
 		{@const setup = runner.setupState}
 		{#if setup}
-			<div class="flex flex-wrap items-center gap-1 px-2 py-1 text-xs text-muted">
-				{#if setup === 'running'}<Spinner label="Running" />Setting up
-				{:else if setup === 'failed'}<StatusIcon tone="danger" label="Failed">
-						<span class="icon-[lucide--circle-alert] size-4"></span>
-					</StatusIcon>Setup failed
-				{:else}<span class="icon-[lucide--package-check] size-4"></span>Setup not run{/if}
+			<!-- its sign and words line up with those of the sections below -->
+			<div class="flex flex-wrap items-center gap-1 py-1 pr-2 pl-1 text-xs text-muted">
+				<span class="grid size-6 shrink-0 place-items-center">
+					{#if setup === 'running'}<Spinner label="Running" />
+					{:else if setup === 'failed'}<StatusIcon tone="danger" label="Failed">
+							<span class="icon-[lucide--circle-alert] size-4"></span>
+						</StatusIcon>
+					{:else}<span class="icon-[lucide--package-check] size-4"></span>{/if}
+				</span>
+				{setup === 'running' ? 'Setting up' : setup === 'failed' ? 'Setup failed' : 'Setup not run'}
 				{#if multiple}<span class="min-w-0 truncate code-dense">
 						{checkout.live.current.branch ?? id.slice(0, 8)}
 					</span>{/if}
