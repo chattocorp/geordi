@@ -162,7 +162,7 @@
 	aria-haspopup="listbox"
 	aria-expanded={open}
 	aria-label="{label}: {selected?.label}"
-	class={['item inline-flex h-8 min-w-0 gap-1.5 px-2', open && 'item-picked']}
+	class={['item inline-flex h-8 min-w-0 gap-1.5 rounded-control px-2', open && 'item-picked']}
 >
 	{#if trigger}
 		{@render trigger()}

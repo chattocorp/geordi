@@ -257,9 +257,8 @@
 			</div>
 		{:else}
 			<!-- rows you can pick (`item`), a hair apart, as in the Tasks tab: each starts with a
-			     cell for its sign, the chevron of what folds or the letter of a file. Flush
-			     rows reach both edges, so their corners are square -->
-			<ul class={['grouped-rows', flush ? '*:*:rounded-none' : 'px-2']}>
+			     cell for its sign, the chevron of what folds or the letter of a file -->
+			<ul class={['grouped-rows', !flush && 'px-2']}>
 				{#each rows.slice(0, drawn) as row (row.key)}
 					<li data-group-start={row.kind === 'section' || undefined}>
 						{#if row.kind === 'section'}

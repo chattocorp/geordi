@@ -82,7 +82,7 @@
 				bind:clientHeight={measured}
 				style:height={size === undefined ? undefined : size + 'px'}
 				class={[
-					'section-body flex min-w-0 flex-col overflow-hidden rounded-b-control text-xs',
+					'section-body flex min-w-0 flex-col fold-body text-xs',
 					size === undefined && 'max-h-80'
 				]}
 			>

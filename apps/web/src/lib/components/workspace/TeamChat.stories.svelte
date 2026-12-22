@@ -1438,7 +1438,13 @@ function saveRoom(input: RoomInput) {
 			expect.objectContaining({ workspaceId: 'Linus', tasks: ['web'], seen: { web: 'pnpm dev' } })
 		);
 		await userEvent.click(card.getByText('Tasks'));
-		await userEvent.click(card.getByRole('button', { name: 'Run Check' }));
+		// Its rows reach both edges, like those of the other sections, and are square there too.
+		const run = card.getByRole('button', { name: 'Run Check' });
+		const row = run.parentElement!.getBoundingClientRect();
+		const header = card.getByText('Tasks').closest('summary')!.getBoundingClientRect();
+		await expect([row.left, row.right]).toEqual([header.left, header.right]);
+		await expect(getComputedStyle(run.parentElement!).borderRadius).toBe('0px');
+		await userEvent.click(run);
 		await expect(runTasks).toHaveBeenLastCalledWith(
 			expect.objectContaining({
 				workspaceId: 'Linus',

@@ -353,6 +353,8 @@
 	--radius-control: 0.5rem;
 	/* Derived corners for surfaces that sit close to a card or sheet. */
 	--radius-card-inset: calc(var(--radius-card) - var(--spacing-card-inset));
+	/* Rows you can pick (`item`): square where they reach both edges of a `fold-body`. */
+	--radius-item: var(--item-radius, var(--radius-control));
 	--radius-window: calc(var(--radius-card) + var(--spacing) * 2);
 
 	--color-bg: var(--bg);
@@ -630,7 +632,16 @@
  * the keyboard, a control whose popup is open: sunken).
  */
 @utility item {
-	@apply flex items-center gap-2 rounded-control text-sm text-muted hover:bg-hover hover:text-ink;
+	@apply flex items-center gap-2 rounded-item text-sm text-muted hover:bg-hover hover:text-ink;
+}
+/*
+ * What a filled `Disclosure` folds out. Its rows reach both edges, so every `item` in it has
+ * square corners, and the body itself rounds off the last one. Indent with padding inside a
+ * row, never around it. A control in it that is no row (a `Select`) keeps its own corners.
+ */
+@utility fold-body {
+	--item-radius: 0px;
+	@apply overflow-hidden rounded-b-control;
 }
 @utility item-active {
 	@apply bg-surface text-ink shadow-soft hover:bg-surface;
