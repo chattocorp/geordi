@@ -14,7 +14,7 @@ export type Part =
 	| { kind: 'tools'; tools: Tool[] }
 	| Omit<Extract<TranscriptItem, { kind: 'question' }>, 'at'>
 	| Omit<Extract<TranscriptItem, { kind: 'plan' }>, 'at'>
-	| { kind: 'error'; error: string };
+	| { kind: 'error'; error: string; detail?: string };
 
 export type Insertion = { kind: 'insert'; seq: number };
 
@@ -158,12 +158,19 @@ export function toBlocks(
 			void at;
 			agent.parts.push(question);
 		} else {
-			agent.parts.push({ kind: 'error', error: item.error });
+			agent.parts.push({
+				kind: 'error',
+				error: item.error,
+				...(item.detail && { detail: item.detail })
+			});
 		}
 	}
 
 	return blocks;
 }
+
+/** Whether a turn is over here, rather than cut off from outside and carried on. */
+export const endsTurn = (item: TranscriptItem) => item.kind === 'turn' && !item.carriedOn;
 
 /** Each delivery owns only the output up to the next input or turn end.
  * Other assignments, direct tab messages and background turns stay out. */
@@ -180,9 +187,11 @@ export function threadExchanges(transcript: TranscriptItem[], input: number, rep
 		while (
 			end < transcript.length &&
 			transcript[end].kind !== 'user' &&
-			transcript[end].kind !== 'turn'
-		)
+			!endsTurn(transcript[end])
+		) {
+			if (transcript[end].kind === 'turn') number++;
 			end++;
+		}
 		const items = transcript.slice(i + 1, end);
 		// Some agents repeat the exact handoff in their closing message.
 		const last = items.at(-1);

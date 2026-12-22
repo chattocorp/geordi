@@ -2,14 +2,14 @@
 
 | #                                                         | Feature                                                          | Status    | Last reviewed |
 | --------------------------------------------------------- | ---------------------------------------------------------------- | --------- | ------------- |
-| [FDR-001](FDR-001-workspaces.md)                          | Workspaces                                                       | Active    | 2026-12-20    |
-| [FDR-002](FDR-002-agents-starting-agents.md)              | Agents starting and supervising agents                           | Active    | 2026-12-03    |
-| [FDR-003](FDR-003-workspace-actions.md)                   | Workspace actions                                                | Active    | 2026-12-21    |
+| [FDR-001](FDR-001-workspaces.md)                          | Workspaces                                                       | Active    | 2026-12-22    |
+| [FDR-002](FDR-002-agents-starting-agents.md)              | Agents starting and supervising agents                           | Active    | 2026-12-22    |
+| [FDR-003](FDR-003-workspace-actions.md)                   | Workspace actions                                                | Active    | 2026-12-22    |
 | [FDR-004](FDR-004-model-and-effort.md)                    | Choosing the agent, its model and its effort                     | Active    | 2026-12-16    |
 | [FDR-005](FDR-005-settings.md)                            | Settings                                                         | Active    | 2026-12-05    |
 | [FDR-006](FDR-006-repository-configuration-and-run.md)    | Repository configuration: tasks, ports, setup and teardown       | Active    | 2026-12-20    |
 | [FDR-007](FDR-007-changesets.md)                          | Changesets: what a workspace means for the next releases         | Active    | 2026-11-25    |
-| [FDR-008](FDR-008-notifications.md)                       | Notifications: telling the person when a workspace needs them    | Active    | 2026-12-03    |
+| [FDR-008](FDR-008-notifications.md)                       | Notifications: telling the person when a workspace needs them    | Active    | 2026-12-22    |
 | [FDR-009](FDR-009-repository-workspace.md)                | The repository's own workspace                                   | Withdrawn | 2026-11-17    |
 | [FDR-010](FDR-010-native-subagents.md)                    | Native subagents in a conversation                               | Active    | 2026-11-18    |
 | [FDR-011](FDR-011-diagrams-and-svg.md)                    | Diagrams and SVG in agent output                                 | Active    | 2026-11-18    |
@@ -29,4 +29,4 @@
 | [FDR-026](FDR-026-preconfigured-agents.md)                | Preconfigured agents                                             | Active    | 2026-12-21    |
 | [FDR-027](FDR-027-composer-pills.md)                      | Composer pills                                                   | Active    | 2026-12-16    |
 | [FDR-028](FDR-028-copy-conversation.md)                   | Copy conversation                                                | Active    | 2026-12-21    |
-| [FDR-029](FDR-029-team-chat.md)                           | Team chat                                                        | Active    | 2026-12-21    |
+| [FDR-029](FDR-029-team-chat.md)                           | Team chat                                                        | Active    | 2026-12-22    |

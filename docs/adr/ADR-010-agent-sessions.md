@@ -20,6 +20,10 @@ The forge records a question answer before it sends it. The host resolves each A
 
 The host sends a working Codex session the steering extension it advertises. Claude accepts more input on its live prompt stream. Geordi keeps explicitly queued messages in its event log. Cancellation is a separate request. An idle host can retire after five minutes if the provider reports no outstanding work. A later message resumes the provider session.
 
+The host or daemon marks a turn that was cut off from outside as `interrupted` when it reports the failure. This applies when a signal that Geordi did not send ended the CLI, or when the host is gone without a word. The forge does the same for a turn the reconnecting daemon no longer knows. It records the interruption together with a message that has the agent carry on, in one append, so that a restart neither loses nor repeats it. The message goes out like any other prompt and waits for a daemon. The turn stays the same turn. It is carried on once: a second interruption before it ends is a failure. If the agent has a message it has not read yet, that message carries the turn on instead. An agent that was cut off before it had a session, or before it did anything with its last message, gets the earlier conversation again. Failures from before this was recorded stay failures.
+
+If a host is gone without a word, the daemon works out from its receipts which messages it read. The others go to the next session.
+
 ## Consequences
 
 Geordi owns conversation history, workspace identity and the agent API (ADR-004). A provider controls when it consumes live input and which background work it reports. A wrapper upgrade needs live checks for both. The first upgrade from one-process-per-turn ends old running turns.

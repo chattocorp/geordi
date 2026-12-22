@@ -34,15 +34,17 @@ import {
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
-import type {
-	Agent,
-	AgentCommand,
-	AgentEvent,
-	BackgroundTask,
-	ContextUsage,
-	ForgeMessage,
-	SessionModel,
-	UsageLimit
+import {
+	AGENT_NAMES,
+	stoppedUnexpectedly,
+	type Agent,
+	type AgentCommand,
+	type AgentEvent,
+	type BackgroundTask,
+	type ContextUsage,
+	type ForgeMessage,
+	type SessionModel,
+	type UsageLimit
 } from '@geordi/protocol';
 import {
 	agentExecutableProblem,
@@ -88,8 +90,11 @@ export type Command =
 	/** Ends the CLI now, whatever it is doing. */
 	| { type: 'close' };
 
-/** How a session ended: the CLI's exit code, and how much of `in.jsonl` (in bytes) reached it. */
-export type Exit = { code: number | null; consumed: number };
+/**
+ * How a session ended: the CLI's exit code, and how much of `in.jsonl` (in bytes) reached it.
+ * `vanished` if the host noted nothing and the daemon worked it out.
+ */
+export type Exit = { code: number | null; consumed: number; vanished?: true };
 
 /** How often the input file is looked at. */
 const POLL_MS = 100;
@@ -114,9 +119,19 @@ function wrapperEntry() {
 }
 const entry = wrapperEntry();
 
+/** Whether a signal nobody in Geordi sent is ending the session: the computer shuts down, say. */
+let interrupted = false;
+/** Whether we are ending the process group ourselves. */
+let killing = false;
 // A signal meant to end the session reaches the whole process group, the CLI with it. We
-// stay, to note how it ended.
-for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(signal, () => {});
+// stay, to note how it ended. Nothing more is read for a CLI on its way out (`input`): what
+// is said from now on is the next session's to hear.
+for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const)
+	process.on(signal, () => {
+		if (interrupted || killing || ending || stopped()) return;
+		interrupted = true;
+		setTimeout(kill, KILL_AFTER_MS).unref();
+	});
 
 const env = { ...process.env, ...options.env };
 // Inside the app we run as Electron told to be Node (`session.ts`). The agent's CLI, and
@@ -209,7 +224,18 @@ function emit(event: HostEvent) {
 			});
 	} else if (event.kind === 'turn.completed' || event.kind === 'turn.failed') {
 		if (!open) return;
-		if (event.kind === 'turn.failed' && stopped()) event = { ...event, error: 'Stopped' };
+		if (event.kind === 'turn.failed') {
+			if (stopped())
+				event = { ...event, error: 'Stopped', detail: undefined, interrupted: undefined };
+			// A CLI told to end may still give a reason of its own, such as that it was cancelled.
+			else if (interrupted && !event.interrupted)
+				event = {
+					...event,
+					error: stoppedUnexpectedly(agent),
+					detail: event.error,
+					interrupted: true
+				};
+		}
 		const capture = finishDiff;
 		finishDiff = undefined;
 		if (capture) {
@@ -231,12 +257,15 @@ const dialogue =
 		: connectAgent(agent, options, apiToken, stdin, stdout, emit);
 const ready = dialogue.initialize();
 function failed(error: unknown) {
+	// The connection closed because the CLI is gone, or going: how it ended says more (`over`).
+	if (stdout.readableEnded) return void setTimeout(kill, KILL_AFTER_MS).unref();
 	emit({ kind: 'turn.failed', error: error instanceof Error ? error.message : String(error) });
 	end();
 }
 
 /** Ends everything in our process group but ourselves: the CLI, and what it started. */
 function kill() {
+	killing = true;
 	try {
 		if (process.platform === 'win32') {
 			if (child.pid) signalTree(child.pid, 'SIGTERM');
@@ -290,7 +319,7 @@ function safely(what: string, run: () => void) {
 
 /** Passes on what the daemon has written since last time. */
 function input() {
-	if (ending) return;
+	if (ending || interrupted) return;
 	for (const { line, end } of linesFrom(file('in.jsonl'), consumed)) {
 		consumed = end;
 		safely('could not do as told', () => obey(JSON.parse(line)));
@@ -313,11 +342,19 @@ function rest() {
 	}, IDLE_MS);
 }
 
-function over(code: number | null, problem?: string) {
+/** What a shell, or a wrapper, makes of a child's end by SIGHUP, SIGINT, SIGKILL and SIGTERM. */
+const SIGNAL_CODES = [129, 130, 137, 143];
+
+function over(code: number | null, signal: NodeJS.Signals | null = null, problem?: string) {
 	const said = readFileSync(file('err.log'), 'utf8').trim().slice(-2000);
-	const reason =
-		problem ?? (code ? `${cmd} exited with code ${code}` : `${cmd} ended unexpectedly`);
-	emit({ kind: 'turn.failed', error: said ? `${reason}: ${said}` : reason });
+	const signalled = signal !== null || SIGNAL_CODES.includes(code ?? 0);
+	const cutOff = !problem && (interrupted || (signalled && !killing && !ending));
+	emit({
+		kind: 'turn.failed',
+		error: problem ?? stoppedUnexpectedly(agent),
+		detail: [signal ? `Ended by ${signal}` : `Exit code ${code}`, said].filter(Boolean).join('\n'),
+		...(cutOff && { interrupted: true })
+	});
 	const exit: Exit = { code, consumed };
 	// Renamed into place: the daemon must never read half of it.
 	writeFileSync(file('exit.tmp'), JSON.stringify(exit));
@@ -325,9 +362,9 @@ function over(code: number | null, problem?: string) {
 	process.exit(0);
 }
 
-child.on('error', () => over(127, `Failed to start ${cmd}`));
+child.on('error', () => over(127, null, `${AGENT_NAMES[agent]} could not be started`));
 // `close`, not `exit`: only then has everything it wrote been read
-child.on('close', (code) => over(code));
+child.on('close', (code, signal) => over(code, signal));
 
 void ready.catch(failed);
 input();

@@ -159,6 +159,13 @@ export const RETRY = {
 	prompt: 'Your last turn ended with an error before you were done. Carry on where you left off.'
 } satisfies WorkspaceAction;
 
+/**
+ * What Geordi tells an agent whose turn was cut off from outside (a reboot, a killed process),
+ * to have it carry on: `RETRY`, without anyone asking for it.
+ */
+export const RESUME_PROMPT =
+	'Geordi: your last turn was cut off from outside before you were done (the computer may have restarted). Commands that were running have stopped. Carry on where you left off.';
+
 function nextActions(state: State): WorkspaceAction[] {
 	const { changes, upstream } = state;
 	if (!changes) return [];

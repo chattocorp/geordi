@@ -865,9 +865,68 @@ describe('a session that goes wrong', () => {
 		expect(events).toEqual([
 			{ kind: 'turn.started' },
 			{ kind: 'resume', id: 'cli-1' },
-			{ kind: 'turn.failed', error: expect.any(String) }
+			{ kind: 'turn.failed', error: 'Claude stopped unexpectedly', detail: 'Exit code 3' }
 		]);
 	});
+
+	it.skipIf(process.platform === 'win32').each([
+		['the whole process group', 'SIGTERM', 'group'],
+		['its CLI alone', 'SIGTERM', 'cli'],
+		['its CLI alone', 'SIGKILL', 'cli'],
+		['the whole process group', 'SIGKILL', 'group']
+	] as const)('says that the turn was interrupted when %s gets a %s', async (_, signal, whom) => {
+		const pidFile = join(root(), 'cli.pid');
+		const { session, events, kinds, dir } = begin('slow', { env: { PID_FILE: pidFile } });
+		await until(() => kinds().includes('resume'));
+		if (whom === 'group')
+			signalTree(JSON.parse(readFileSync(join(dir, 'host.json'), 'utf8')).pid, signal);
+		else process.kill(Number(readFileSync(pidFile, 'utf8')), signal);
+		await session.done;
+		expect(events.at(-1)).toMatchObject({
+			kind: 'turn.failed',
+			error: 'Claude stopped unexpectedly',
+			interrupted: true
+		});
+		expect(kinds().filter((kind) => kind === 'turn.failed')).toHaveLength(1);
+	});
+
+	it.skipIf(process.platform === 'win32')(
+		'keeps what is said once its host has vanished for the next session',
+		async () => {
+			const sessions = root();
+			const first = begin('slow', { dir: join(sessions, 'w'), deliveryId: 'first' });
+			await until(() => first.kinds().includes('resume'));
+			first.session.detach();
+			signalTree(JSON.parse(readFileSync(join(first.dir, 'host.json'), 'utf8')).pid, 'SIGKILL');
+			await sleep(200);
+			const events: HostEvent[] = [];
+			let acknowledged = false;
+			const session = resumeSessions(sessions, () => (event) => {
+				events.push(event);
+				return acknowledged;
+			}).get('w')!;
+			started.push(session);
+			await until(() => events.length > 0);
+			// what the forge says in answer is here before its receipt
+			session.say({ prompt: 'carry on', deliveryId: 'second' });
+			acknowledged = true;
+			expect(await session.done).toEqual([{ prompt: 'carry on', deliveryId: 'second' }]);
+			expect(events[0]).toMatchObject({ kind: 'turn.failed', interrupted: true });
+		}
+	);
+
+	it.skipIf(process.platform === 'win32')(
+		'takes a turn that was asked to stop for stopped, though its host vanished',
+		async () => {
+			const { session, events, kinds, dir } = begin('slow');
+			await until(() => kinds().includes('resume'));
+			const { pid } = JSON.parse(readFileSync(join(dir, 'host.json'), 'utf8'));
+			session.stop();
+			signalTree(pid, 'SIGKILL');
+			await session.done;
+			expect(events.at(-1)).toEqual({ kind: 'turn.failed', error: 'Stopped' });
+		}
+	);
 
 	it('fails the turn when the CLI does not exist', async () => {
 		const { session, events } = begin('hello', { env: { MISSING: '1' } });

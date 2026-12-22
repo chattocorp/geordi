@@ -31,6 +31,13 @@ export const runsAsShown = (text: string): boolean => !/[^\P{C}\n\t]|[\u2028\u20
 
 export const AGENTS = ['claude', 'codex', 'opencode'] as const;
 export type Agent = (typeof AGENTS)[number];
+/** What an agent is called where Geordi speaks of it: never by the name of its ACP wrapper. */
+export const AGENT_NAMES: Record<Agent, string> = {
+	claude: 'Claude',
+	codex: 'Codex',
+	opencode: 'OpenCode'
+};
+export const stoppedUnexpectedly = (agent: Agent) => `${AGENT_NAMES[agent]} stopped unexpectedly`;
 /** Executable paths on the agent's machine. An empty path uses auto-detection. */
 export type AgentExecutables = Partial<Record<Agent, string>>;
 
@@ -1018,7 +1025,17 @@ export type AgentEvent =
 	| { kind: 'turn.started' }
 	/** Every turn ends with exactly one of these two, with what it used where the agent says. */
 	| { kind: 'turn.completed'; diff?: TurnDiff; usage?: TurnUsage }
-	| { kind: 'turn.failed'; diff?: TurnDiff; error: string; usage?: TurnUsage };
+	| {
+			kind: 'turn.failed';
+			diff?: TurnDiff;
+			/** What went wrong, for the person to read. `Stopped` if someone asked for it. */
+			error: string;
+			/** What there is to know beyond that: an exit code, what the CLI wrote to its standard error. */
+			detail?: string;
+			/** Cut off from outside (a reboot, a killed process), so the forge may carry it on (ADR-010). */
+			interrupted?: true;
+			usage?: TurnUsage;
+	  };
 
 export type Compaction = {
 	status: 'running' | 'completed' | 'failed' | 'cancelled';

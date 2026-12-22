@@ -91,7 +91,9 @@ New workspaces you start in Geordi open in Team Chat. You can work with one lead
 - The names in your message select who gets extra text and images. Without a name, “Message to” shows the recipients of the comments. These go with the review if there is one group with the same recipient and the message has no other comparison attached. Otherwise they go in a separate chat message. Changing these recipients leaves the comments addressed as before.
 - Typing, attaching an image or picking a recipient keeps the message addressed to the same people and comparison as you browse. You can still change recipients or remove the reference. Clearing or sending the draft restores the suggestion for the current view. Drafts in this tab retain comments, text, images, recipients and the comparison across reloads. If a file changes, the comment keeps its original lines. Each posted review reopens its own diff at the first commented file when available. All quoted lines remain in your chat even when the comparison is gone.
 - The message box lights up while any session is busy. The same light travels around each Work card with a busy session on that checkout, even before the first edit. Background tasks keep both borders lit between turns. Pull request checks alone leave the border off. With reduced motion, you see a steady outline.
-- If a teammate fails, the chat links to its activity. The lead’s errors appear in the conversation.
+- If a teammate fails, the chat says why and links to its activity. The lead’s errors appear in the conversation.
+- The lead is told once when a teammate’s turn fails: who it is, in which worktree, and why. It then decides whether to have the teammate carry on, give the work to someone else or ask you. It is not told of turns that were stopped, completed or cut off and carried on (FDR-001), nor of a failure in a conversation that was only between you and the teammate. The report appears in the lead’s conversation as a collapsed message.
+- A lead whose own turn failed is not woken by such a report. It hears of teammates that are still failed after its next completed turn.
 
 ## Design decisions
 
@@ -148,6 +150,12 @@ New workspaces you start in Geordi open in Team Chat. You can work with one lead
 **Decision:** Use the existing conversation directly. Deliver replies and reviews to its original agent and keep its existing tools, access rights and draft storage.
 **Why:** You can continue a running turn without creating a second session or publishing old messages to a team.
 **Tradeoff:** Classic conversations stay independent. You cannot address another agent with a mention or invite teammates through the chat.
+
+### 10. Tell the lead when a teammate fails
+
+**Decision:** Geordi tells the lead of a teammate’s failed turn. Teammates report everything else themselves.
+**Why:** A teammate that failed cannot report it. Without a word from Geordi the team stands still until you notice.
+**Tradeoff:** The lead spends a turn on each failure, also when you are about to press Retry.
 
 ## Related
 

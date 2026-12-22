@@ -1,4 +1,4 @@
-import type { Agent, AgentEvent } from '@geordi/protocol';
+import { stoppedUnexpectedly, type Agent, type AgentEvent } from '@geordi/protocol';
 import type { LegacyItemEvent } from './legacy-outline.ts';
 import type { WorkspacesEvent } from './workspace-projection.ts';
 
@@ -76,6 +76,22 @@ const INBOX = 'inbox';
  *   there is at the top.
  * - Items had notes, and a workspace todos that were ticked off: neither says anything now.
  */
+/**
+ * How failures used to be recorded: by the name of the CLI's wrapper, everything in one text.
+ * In today's words, and never as an interruption: what failed back then stays failed.
+ */
+export function plainFailure<T extends AgentEvent>(event: T): T {
+	if (event.kind !== 'turn.failed' || event.detail) return event;
+	const match =
+		/^(claude|codex|opencode)(?:-agent)?(?:-acp)? (?:ended unexpectedly|exited with code (\d+))(?:: ([\s\S]*))?$/.exec(
+			event.error
+		);
+	if (!match) return event;
+	const [, agent, code, said] = match;
+	const detail = [code && `Exit code ${code}`, said].filter(Boolean).join('\n');
+	return { ...event, error: stoppedUnexpectedly(agent as Agent), ...(detail && { detail }) };
+}
+
 export function createUpcaster() {
 	/** Which workspace an old session's messages and output belong to now. */
 	const workspaceOf = new Map<string, string>();

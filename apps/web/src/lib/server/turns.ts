@@ -27,6 +27,10 @@ export const PAGE_CHARS = 40_000;
 /** A message or reply longer than this is cut: a message keeps its start, a reply its end. */
 export const MAX_TEXT = 16_000;
 
+/** What went wrong with all that is known of it, for an agent to read. */
+export const errorText = ({ error, detail }: Extract<TranscriptItem, { kind: 'error' }>) =>
+	detail ? `${error}: ${detail}` : error;
+
 /** A transcript as turns: each person's or agent's message begins one, and so does an agent's own. */
 export function turnsOf(transcript: TranscriptItem[]): Turn[] {
 	const turns: Turn[] = [];
@@ -44,11 +48,13 @@ export function turnsOf(transcript: TranscriptItem[]): Turn[] {
 				error: null
 			};
 			turns.push(current);
-		} else if (item.kind === 'turn') current = null;
-		else if (item.kind === 'text' || item.kind === 'error' || item.kind === 'question') {
+		} else if (item.kind === 'turn') {
+			if (!item.carriedOn) current = null;
+		}
+		if (item.kind === 'text' || item.kind === 'error' || item.kind === 'question') {
 			if (!current) turns.push((current = { at: item.at, message: null, reply: '', error: null }));
 			if (item.kind === 'text') current.reply = item.text;
-			else if (item.kind === 'error') current.error = item.error;
+			else if (item.kind === 'error') current.error = errorText(item);
 			else (current.questions ??= []).push(item);
 		}
 	}
