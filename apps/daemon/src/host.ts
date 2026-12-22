@@ -100,6 +100,8 @@ export type Exit = { code: number | null; consumed: number; vanished?: true };
 const POLL_MS = 100;
 /** How long a CLI gets to do as it was told (stop a turn, end) before it is made to. */
 const KILL_AFTER_MS = 10_000;
+/** How soon a CLI that was signalled along with us is gone. */
+const LEAVES_WITHIN_MS = 3000;
 /** How long a CLI with nothing to do is kept running. */
 const IDLE_MS = Number(process.env.GEORDI_SESSION_IDLE_MS) || 5 * 60_000;
 
@@ -254,8 +256,14 @@ const ready = dialogue.initialize();
 function failed(error: unknown) {
 	// The connection closed because the CLI is gone, or going: how it ended says more (`over`).
 	if (stdout.readableEnded) return void setTimeout(kill, KILL_AFTER_MS).unref();
-	emit({ kind: 'turn.failed', error: error instanceof Error ? error.message : String(error) });
-	end();
+	const report = () => {
+		emit({ kind: 'turn.failed', error: error instanceof Error ? error.message : String(error) });
+		end();
+	};
+	// A CLI that the signal reached too refuses what it was asked before it goes, in words that
+	// don't say why. If it stays, the reason is its own.
+	if (interrupted) setTimeout(report, LEAVES_WITHIN_MS);
+	else report();
 }
 
 /** Ends everything in our process group but ourselves: the CLI, and what it started. */

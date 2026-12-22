@@ -30,7 +30,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line=
  const req=JSON.parse(line);
  const result=result=>out({id:req.id,result});
  switch(req.method){
- case 'initialize': return result({protocolVersion:2,_meta:{steering:{supported:process.env.STEERING==='1'}},info:{name:'fixture',version:'1'},capabilities:{},authMethods:[]});
+ case 'initialize': if(process.env.HANG)return; return result({protocolVersion:2,_meta:{steering:{supported:process.env.STEERING==='1'}},info:{name:'fixture',version:'1'},capabilities:{},authMethods:[]});
  case 'session/resume': if(req.params.sessionId==='unsaved')return out({id:req.id,error:{code:-32002,message:'Resource not found'}});
  case 'session/new': return result({sessionId:id,configOptions});
  case 'session/set_config_option': if(!process.env.REFUSE_MODE)configOptions[0].currentValue=req.params.value;return result({configOptions});
@@ -82,6 +82,11 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line=
   if(said==='which mode'){state('running');result({messageId:String(req.id)});text(configOptions[0].currentValue);return done();}
   if(said==='config'){state('running');result({messageId:String(req.id)});text(process.env.CODEX_CONFIG);return done();}
   if(said==='crash')process.exit(3);
+  if(said.startsWith('refuse ')){
+   const refuse=(message)=>out({id:req.id,error:{code:-32603,message}});
+   if(said==='refuse later'){setTimeout(()=>refuse('Usage limit reached'),700);return;}
+   process.on('SIGTERM',()=>{refuse('Internal error');setTimeout(()=>process.exit(0),200);});return;
+  }
   if(said==='exit 143')process.exit(143);
   if(said.startsWith('later ')){state('running');result({messageId:String(req.id)});setTimeout(()=>state('idle',{stopReason:said.slice(6)}),700);return;}
   state('running');result({messageId:String(req.id)});
@@ -870,6 +875,115 @@ describe('a session that goes wrong', () => {
 			{ kind: 'turn.failed', error: 'Claude stopped unexpectedly', detail: 'Exit code 3' }
 		]);
 	});
+
+	it.skipIf(process.platform === 'win32')(
+		'says that the turn was interrupted when the CLI refuses the prompt as it goes',
+		async () => {
+			const { session, events, kinds, dir } = begin('refuse going');
+			await until(() => kinds().includes('resume'));
+			await sleep(200);
+			signalTree(JSON.parse(readFileSync(join(dir, 'host.json'), 'utf8')).pid, 'SIGTERM');
+			await session.done;
+			expect(events.at(-1)).toEqual({
+				kind: 'turn.failed',
+				error: 'Claude stopped unexpectedly',
+				detail: 'Exit code 0',
+				interrupted: true
+			});
+		}
+	);
+
+	it.skipIf(process.platform === 'win32')(
+		'keeps the reason of a CLI that refuses the prompt and stays, while its host is ending',
+		async () => {
+			const { events, kinds, ended, dir } = begin('refuse later');
+			await until(() => kinds().includes('resume'));
+			process.kill(JSON.parse(readFileSync(join(dir, 'host.json'), 'utf8')).pid, 'SIGTERM');
+			await ended(1);
+			expect(events.at(-1)).toEqual({ kind: 'turn.failed', error: 'Usage limit reached' });
+		}
+	);
+
+	describe.skipIf(process.platform === 'win32')(
+		'cut off before its CLI took in what it was told',
+		() => {
+			const image = (data: string) => [{ mediaType: 'image/png' as const, data }];
+			const look = { prompt: 'Look', deliveryId: 'first', images: image('A') };
+			const here = { prompt: 'And here', deliveryId: 'second', images: image('B') };
+			async function starting(
+				acknowledged = () => true,
+				env: Record<string, string> = { HANG: '1' }
+			) {
+				const pidFile = join(root(), 'cli.pid');
+				const dir = join(root(), 'w');
+				const events: HostEvent[] = [];
+				const session = startSession(
+					meta({ PID_FILE: pidFile, ...env }),
+					look,
+					(event) => {
+						events.push(event);
+						return event.kind !== 'turn.failed' || acknowledged();
+					},
+					dir,
+					() => true,
+					fixture
+				);
+				started.push(session);
+				await until(() => existsSync(pidFile) && events.some((e) => e.kind === 'turn.started'));
+				const host: number = JSON.parse(readFileSync(join(dir, 'host.json'), 'utf8')).pid;
+				return { session, events, host, cli: () => Number(readFileSync(pidFile, 'utf8')) };
+			}
+
+			it.each(['ends', 'vanishes'])(
+				'gives the next session all that was said, once and in order, when its host %s',
+				async (how) => {
+					const { session, events, host, cli } = await starting();
+					// the host reads no more
+					process.kill(host, how === 'ends' ? 'SIGTERM' : 'SIGSTOP');
+					await sleep(300);
+					session.say(here);
+					if (how === 'ends') process.kill(cli(), 'SIGTERM');
+					else signalTree(host, 'SIGKILL');
+					expect(await session.done).toEqual([look, here]);
+					expect(events.at(-1)).toMatchObject({ kind: 'turn.failed', interrupted: true });
+				}
+			);
+
+			it('does so too when it had a session, but nothing that it did something about', async () => {
+				const { session, events, host, cli } = await starting(undefined, {});
+				await until(() => events.some((event) => event.kind === 'turn.completed'));
+				session.say({ prompt: 'slow', deliveryId: 'slow' });
+				await until(() => events.filter((event) => event.kind === 'turn.started').length === 2);
+				await sleep(200);
+				process.kill(host, 'SIGTERM');
+				await sleep(300);
+				session.say(here);
+				process.kill(cli(), 'SIGTERM');
+				expect(await session.done).toEqual([{ prompt: 'slow', deliveryId: 'slow' }, here]);
+			});
+
+			it('leaves it to the forge to say it again when nothing else was said', async () => {
+				let acknowledged = false;
+				const { session, events, host } = await starting(() => acknowledged);
+				signalTree(host, 'SIGTERM');
+				await until(() => events.some((event) => event.kind === 'turn.failed'));
+				const answer = { prompt: 'Look, and carry on', deliveryId: 'second', images: image('A') };
+				session.say(answer);
+				acknowledged = true;
+				expect(await session.done).toEqual([answer]);
+			});
+
+			it('leaves out what was stopped', async () => {
+				const { session, host, cli } = await starting();
+				process.kill(host, 'SIGTERM');
+				await sleep(300);
+				session.stop();
+				session.say(here);
+				process.kill(cli(), 'SIGTERM');
+				expect(await session.done).toEqual([here]);
+			});
+		}
+	);
 
 	it('takes an exit code for the failure it is, though a signal would give the same', async () => {
 		const { session, events } = begin('exit 143');
