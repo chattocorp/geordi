@@ -288,6 +288,7 @@ function begin(
 		deliveryId,
 		dir = join(root(), 'w'),
 		ready = () => true,
+		heard,
 		idle = ''
 	}: {
 		launch?: Meta;
@@ -295,6 +296,7 @@ function begin(
 		env?: Record<string, string>;
 		dir?: string;
 		ready?: () => boolean;
+		heard?: (event: HostEvent) => void;
 		idle?: string;
 	} = {}
 ) {
@@ -304,7 +306,10 @@ function begin(
 	const session = startSession(
 		launch,
 		{ prompt, deliveryId },
-		(event) => events.push(event),
+		(event) => {
+			events.push(event);
+			heard?.(event);
+		},
 		dir,
 		ready,
 		env.MISSING ? join(bin, 'absent.cjs') : launch.agent === 'opencode' ? openCodeFixture : fixture
@@ -926,21 +931,23 @@ describe('a session that goes wrong', () => {
 	});
 
 	it.skipIf(process.platform === 'win32').each([
-		['interrupted', 'later cancelled'],
-		['failed by itself', 'later max_tokens'],
-		['completed', 'hello']
+		['interrupted', 'cancelled'],
+		['failed by itself', 'max_tokens'],
+		['completed', 'end_turn']
 	])(
 		'leaves what is said to a signalled host to the next session once its turn has %s',
-		async (_, prompt) => {
-			const { session, events, kinds, ended, dir } = begin(prompt, { deliveryId: 'first' });
-			const signal = () =>
-				process.kill(JSON.parse(readFileSync(join(dir, 'host.json'), 'utf8')).pid, 'SIGTERM');
-			await until(() => kinds().includes('resume'));
-			if (prompt === 'hello') await ended(1);
-			signal(); // the host alone: its CLI works on
-			await ended(1);
+		async (_, reason) => {
 			const said = { prompt: 'slow', deliveryId: 'resume' };
-			session.say(said);
+			const { session, events, kinds, dir } = begin('later ' + reason, {
+				deliveryId: 'first',
+				// at once: the host is gone in no time
+				heard: ({ kind }) => {
+					if (kind === 'turn.failed' || kind === 'turn.completed') session.say(said);
+				}
+			});
+			await until(() => kinds().includes('resume'));
+			// the host alone: its CLI works on
+			process.kill(JSON.parse(readFileSync(join(dir, 'host.json'), 'utf8')).pid, 'SIGTERM');
 			expect(await session.done).toEqual([said]);
 			expect(kinds().filter((kind) => kind === 'turn.started')).toHaveLength(1);
 			expect(events).not.toContainEqual({ kind: 'message.received', id: 'resume' });
