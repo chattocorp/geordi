@@ -35,6 +35,10 @@
 		draft = file;
 	});
 
+	export function markdown() {
+		return draft;
+	}
+
 	function edited(value: string) {
 		draft = value;
 		dirty = true;
