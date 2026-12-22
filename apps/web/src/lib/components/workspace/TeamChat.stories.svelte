@@ -1588,6 +1588,14 @@ function saveRoom(input: RoomInput) {
 			await expect(middle(sign)).toBe(middle(files.previousElementSibling!));
 			await expect(name.getBoundingClientRect().left).toBe(files.getBoundingClientRect().left);
 		}
+		// Rows that reach both edges of the section have square corners.
+		for (const row of [
+			card.getByText('Unit tests').parentElement!,
+			changes.getByText('Frontend').closest('.item')!,
+			changes.getByTitle('Modified: server/rooms/permissions.go').parentElement!
+		]) {
+			await expect(getComputedStyle(row).borderRadius).toBe('0px');
+		}
 		const size = getComputedStyle(description).fontSize;
 		for (const text of [permissions.body, 'Unit tests', 'Frontend', 'permissions.go']) {
 			await expect(getComputedStyle(card.getByText(text)).fontSize).toBe(size);

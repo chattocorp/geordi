@@ -168,7 +168,8 @@
 					target={check.url ? '_blank' : undefined}
 					rel={check.url ? 'noreferrer' : undefined}
 					class={[
-						'group/row flex items-center gap-2 rounded-control px-2 py-1.5',
+						'group/row flex items-center gap-2 px-2 py-1.5',
+						!listOnly && 'rounded-control',
 						check.url && 'hover:bg-hover'
 					]}
 				>
