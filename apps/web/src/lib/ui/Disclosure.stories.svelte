@@ -42,11 +42,7 @@
 	}}
 >
 	<div class="w-64 space-y-2 rounded-card bg-bg p-1 text-sm">
-		<Disclosure
-			open
-			class="group/fold rounded-control bg-sidebar"
-			summaryClass="item px-2 py-1 group-open/fold:rounded-b-none"
-		>
+		<Disclosure open summaryClass="item px-2 py-1">
 			{#snippet heading()}Checks{/snippet}
 			<div class="fold-body">
 				<button type="button" class="item w-full px-2 py-1">Unit tests</button>

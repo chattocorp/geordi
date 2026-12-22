@@ -1573,6 +1573,11 @@ function saveRoom(input: RoomInput) {
 		for (const label of [description, checks, files]) {
 			const header = label.closest('summary')!;
 			const body = header.nextElementSibling!;
+			await expect(getComputedStyle(header.parentElement!).backgroundColor).toBe(
+				'rgba(0, 0, 0, 0)'
+			);
+			await expect(getComputedStyle(body).borderRadius).toBe('8px');
+			await expect(getComputedStyle(body).backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
 			await expect(body.getBoundingClientRect().left).toBe(header.getBoundingClientRect().left);
 			await expect(body.getBoundingClientRect().right).toBe(header.getBoundingClientRect().right);
 		}
