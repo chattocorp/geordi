@@ -82,6 +82,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line=
   if(said==='which mode'){state('running');result({messageId:String(req.id)});text(configOptions[0].currentValue);return done();}
   if(said==='config'){state('running');result({messageId:String(req.id)});text(process.env.CODEX_CONFIG);return done();}
   if(said==='crash')process.exit(3);
+  if(said==='exit 143')process.exit(143);
+  if(said.startsWith('later ')){state('running');result({messageId:String(req.id)});setTimeout(()=>state('idle',{stopReason:said.slice(6)}),700);return;}
   state('running');result({messageId:String(req.id)});
   if(slow){slow=false;text('Steered: '+said);return done();}
   if(said==='slow'){slow=true;return;}
@@ -869,6 +871,27 @@ describe('a session that goes wrong', () => {
 		]);
 	});
 
+	it('takes an exit code for the failure it is, though a signal would give the same', async () => {
+		const { session, events } = begin('exit 143');
+		await session.done;
+		expect(events.at(-1)).toEqual({
+			kind: 'turn.failed',
+			error: 'Claude stopped unexpectedly',
+			detail: 'Exit code 143'
+		});
+	});
+
+	it.skipIf(process.platform === 'win32').each([
+		['max_tokens', { kind: 'turn.failed', error: 'max_tokens' }],
+		['cancelled', { kind: 'turn.failed', error: 'Claude stopped unexpectedly', interrupted: true }]
+	])('keeps a reason of the provider while its host is ending: %s', async (reason, expected) => {
+		const { events, kinds, ended, dir } = begin('later ' + reason);
+		await until(() => kinds().includes('resume'));
+		process.kill(JSON.parse(readFileSync(join(dir, 'host.json'), 'utf8')).pid, 'SIGTERM');
+		await ended(1);
+		expect(events.at(-1)).toEqual(expected);
+	});
+
 	it.skipIf(process.platform === 'win32').each([
 		['the whole process group', 'SIGTERM', 'group'],
 		['its CLI alone', 'SIGTERM', 'cli'],
@@ -928,6 +951,59 @@ describe('a session that goes wrong', () => {
 		}
 	);
 
+	it.skipIf(process.platform === 'win32').each([
+		['its host is ending', 'SIGTERM'],
+		['its host is about to be ended', 'SIGTERM'],
+		['its host is about to vanish', 'SIGKILL']
+	] as const)(
+		'stops for good what was asked to stop while %s, and hears only what is said after',
+		async (when, signal) => {
+			const pidFile = join(root(), 'cli.pid');
+			const { session, events, kinds, dir } = begin('slow', { env: { PID_FILE: pidFile } });
+			await until(() => kinds().includes('resume'));
+			const { pid } = JSON.parse(readFileSync(join(dir, 'host.json'), 'utf8'));
+			const ending = when === 'its host is ending';
+			if (ending) {
+				process.kill(pid, 'SIGTERM'); // the host alone: its CLI works on
+				await sleep(300);
+			} else process.kill(pid, 'SIGSTOP'); // reads nothing until it is signalled
+			session.say({ prompt: 'and this', deliveryId: 'steer' });
+			session.stop();
+			session.say({ prompt: 'this instead', deliveryId: 'next' });
+			if (ending) process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGTERM');
+			else {
+				signalTree(pid, signal);
+				if (signal === 'SIGTERM') {
+					await sleep(300);
+					process.kill(pid, 'SIGCONT');
+				}
+			}
+			const left = await session.done;
+			expect(events.filter((event) => event.kind === 'turn.failed')[0]).toEqual({
+				kind: 'turn.failed',
+				error: 'Stopped'
+			});
+			// a host that goes on for a moment may still have read all of it
+			if (when !== 'its host is about to be ended' || left.length)
+				expect(left).toEqual([{ prompt: 'this instead', deliveryId: 'next' }]);
+		}
+	);
+
+	it.skipIf(process.platform === 'win32')(
+		'does not take the turn after one that was stopped for stopped',
+		async () => {
+			const { session, events, kinds, ended, dir } = begin('slow');
+			await until(() => kinds().includes('resume'));
+			session.stop();
+			await ended(1);
+			session.say({ prompt: 'slow' });
+			await until(() => kinds().filter((kind) => kind === 'turn.started').length === 2);
+			signalTree(JSON.parse(readFileSync(join(dir, 'host.json'), 'utf8')).pid, 'SIGTERM');
+			await session.done;
+			expect(events.at(-1)).toMatchObject({ kind: 'turn.failed', interrupted: true });
+		}
+	);
+
 	it('fails the turn when the CLI does not exist', async () => {
 		const { session, events } = begin('hello', { env: { MISSING: '1' } });
 		await session.done;
@@ -983,6 +1059,30 @@ describe('a daemon restart', () => {
 			{ kind: 'turn.completed' }
 		]);
 	});
+
+	it.each([
+		['one that a message began', 'slow', true],
+		['but not one that the agent began by itself', 'background', false]
+	])(
+		'knows a turn it had passed on the start of, but not noted: %s',
+		async (_, prompt, working) => {
+			const sessions = root();
+			const dir = join(sessions, 'w');
+			const first = begin(prompt, { dir, deliveryId: 'first' });
+			const starts = () => first.kinds().filter((kind) => kind === 'turn.started').length;
+			await until(() => first.kinds().includes('resume') && starts() === (working ? 1 : 2));
+			first.session.detach();
+			const lines = readFileSync(join(dir, 'out.jsonl'), 'utf8').split(/(?<=\n)/);
+			const start = lines.findLastIndex((line) => line.includes('"turn.started"'));
+			writeFileSync(join(dir, 'offset'), String(Buffer.byteLength(lines.slice(0, start).join(''))));
+			expect(existsSync(join(dir, 'expecting'))).toBe(false);
+			const events: HostEvent[] = [];
+			const session = resumeSessions(sessions, () => (event) => events.push(event)).get('w')!;
+			started.push(session);
+			expect(session.working()).toBe(working);
+			await until(() => events[0]?.kind === 'turn.started');
+		}
+	);
 
 	it('leaves the files kept beside the sessions alone', () => {
 		const sessions = root();
@@ -1075,6 +1175,8 @@ describe('a daemon restart', () => {
 		// after a reboot, say: the ID is somebody else's now (ours), started at another time
 		const host = join(first.dir, 'host.json');
 		const real = JSON.parse(readFileSync(host, 'utf8'));
+		signalTree(real.pid, 'SIGKILL');
+		await until(() => !alive(real.pid));
 		writeFileSync(host, JSON.stringify({ pid: process.pid, started: 'long ago' }));
 
 		const events: HostEvent[] = [];
@@ -1092,7 +1194,6 @@ describe('a daemon restart', () => {
 		acknowledged = true;
 		await session.done;
 		expect(events).toEqual([{ kind: 'turn.failed', error: 'Stopped' }]);
-		signalTree(real.pid, 'SIGKILL'); // the real one, which nobody follows any more
 	});
 });
 

@@ -2583,6 +2583,38 @@ describe('a turn that was cut off from outside', () => {
 		expect(prompts(sent).at(-1)).toMatch(/Build the thing[\s\S]*carry on where you left off/i);
 	});
 
+	it.each([
+		['before it had a session', false],
+		['before it took that in', true]
+	])('gives an agent again the images it was sent, if it was cut off %s', (_, hasSession) => {
+		const { workspaces, store, repos, repo, sent } = setup();
+		const imageStore = createImages(store);
+		const image = imageStore.add(Buffer.from('GIF89a first'));
+		const later = imageStore.add(Buffer.from('GIF89a later'));
+		const id = workspaces.create({
+			repoId: repo.id,
+			agent: 'claude',
+			prompt: 'Look',
+			images: [image]
+		});
+		acknowledgePrompt(workspaces, sent.at(-1));
+		if (hasSession) workspaces.record(id, { kind: 'resume', id: 'session' });
+		createWorkspaces(store, repos, () => false).record(id, interruption);
+		const restarted = createWorkspaces(store, repos, (message) => (sent.push(message), true));
+		restarted.reconcile([]);
+		expect(sent.at(-1)).toMatchObject({
+			prompt: expect.stringContaining('Look'),
+			images: [imageStore.get(image)]
+		});
+		// once it did something with them, they are in its session
+		acknowledgePrompt(restarted, sent.at(-1));
+		restarted.record(id, { kind: 'resume', id: 'session' });
+		restarted.record(id, { kind: 'text', text: 'I see' });
+		restarted.record(id, { kind: 'turn.completed' });
+		restarted.steer(id, 'And this', null, [later]);
+		expect(sent.at(-1)).toMatchObject({ prompt: 'And this', images: [imageStore.get(later)] });
+	});
+
 	it('goes on with what someone said meanwhile, instead', () => {
 		const { workspaces, sent, id } = atWork();
 		workspaces.steer(id, 'Do this now');
@@ -2735,6 +2767,19 @@ describe('a teammate that fails', () => {
 		expect(heard()).toHaveLength(1);
 	});
 
+	it('is not reported to the lead about its own session in another worktree', () => {
+		const { workspaces, lead, dev, heard } = team();
+		const checkout = workspaces.agents.postMessage(lead, 'Build', [dev], {
+			worktree: 'own'
+		}).worktreeId!;
+		workspaces.agents.postMessage(dev, 'Look here', [lead], { worktree: checkout });
+		const second = workspaces
+			.all()
+			.find((w) => w.worktreeId === checkout && w.team?.memberId === lead)!;
+		workspaces.record(second.id, failure);
+		expect(heard()).toEqual([]);
+	});
+
 	it('is not reported when it was stopped, completed, or is carried on', () => {
 		const { workspaces, lead, dev, sent, heard } = team();
 		const work = () => {
@@ -2768,6 +2813,42 @@ describe('a teammate that fails', () => {
 		workspaces.steer(other, 'You too');
 		workspaces.record(lead, { kind: 'turn.completed' });
 		expect(heard().map((item) => item.from)).toEqual([dev]); // the other is at work again
+	});
+
+	it.each(['Usage limit reached', 'Stopped'])(
+		'waits for a lead that failed to complete a turn, whatever reconnects, when its retry ends with “%s”',
+		(error) => {
+			const { workspaces, store, repos, dispatch, lead, dev, heard } = team();
+			workspaces.agents.postMessage(lead, 'Build', [dev]);
+			workspaces.postToTeam(lead, 'And you?', []);
+			workspaces.record(lead, failure);
+			workspaces.record(dev, failure);
+			workspaces.postToTeam(lead, 'Try again', []);
+			workspaces.reconcile([lead]);
+			expect(heard()).toEqual([]);
+			workspaces.record(lead, { kind: 'turn.failed', error });
+			workspaces.reconcile([]);
+			expect(heard()).toEqual([]);
+			const restarted = createWorkspaces(store, repos, dispatch);
+			restarted.reconcile([]);
+			restarted.postToTeam(lead, 'And again', []);
+			restarted.reconcile([lead]);
+			expect(heard(restarted)).toEqual([]);
+			restarted.record(lead, { kind: 'turn.completed' });
+			expect(heard(restarted).map((item) => item.from)).toEqual([dev]);
+		}
+	);
+
+	it('waits for a lead whose retry is under way when the teammate fails', () => {
+		const { workspaces, lead, dev, heard } = team();
+		workspaces.agents.postMessage(lead, 'Build', [dev]);
+		workspaces.postToTeam(lead, 'And you?', []);
+		workspaces.record(lead, failure);
+		workspaces.postToTeam(lead, 'Try again', []);
+		workspaces.record(dev, failure);
+		expect(heard()).toEqual([]);
+		workspaces.record(lead, { kind: 'turn.completed' });
+		expect(heard()).toHaveLength(1);
 	});
 
 	it('is not reported to a lead that is archived, and waits for one that is held', () => {

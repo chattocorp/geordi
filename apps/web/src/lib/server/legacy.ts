@@ -61,22 +61,6 @@ export const isItemEvent = (event: CurrentEvent | CurrentItemEvent): event is Cu
 const INBOX = 'inbox';
 
 /**
- * Translates old events into today's, so the projection only has to know one shape. Feed it
- * every workspace and session event in order; it returns what each amounts to now.
- *
- * - A session of old becomes the conversation of its workspace: the first session of a
- *   workspace *is* that workspace, any further one a workspace of its own that shares the
- *   first one's worktree.
- * - For a while, each repository had a workspace of its own that worked in its checkout
- *   ("Home"). They are gone, with the agents that worked alongside them; what they started
- *   in worktrees of their own stays, without a parent.
- * - Projects (FDR-012) were workspaces in no repository, for orchestrating. They are gone
- *   the same way, archived or not; their folders on disk are left alone.
- * - For a while there was an Inbox (FDR-019), which new workspaces landed in: what was put
- *   there is at the top.
- * - Items had notes, and a workspace todos that were ticked off: neither says anything now.
- */
-/**
  * How failures used to be recorded: by the name of the CLI's wrapper, everything in one text.
  * In today's words, and never as an interruption: what failed back then stays failed.
  */
@@ -92,6 +76,22 @@ export function plainFailure<T extends AgentEvent>(event: T): T {
 	return { ...event, error: stoppedUnexpectedly(agent as Agent), ...(detail && { detail }) };
 }
 
+/**
+ * Translates old events into today's, so the projection only has to know one shape. Feed it
+ * every workspace and session event in order; it returns what each amounts to now.
+ *
+ * - A session of old becomes the conversation of its workspace: the first session of a
+ *   workspace *is* that workspace, any further one a workspace of its own that shares the
+ *   first one's worktree.
+ * - For a while, each repository had a workspace of its own that worked in its checkout
+ *   ("Home"). They are gone, with the agents that worked alongside them; what they started
+ *   in worktrees of their own stays, without a parent.
+ * - Projects (FDR-012) were workspaces in no repository, for orchestrating. They are gone
+ *   the same way, archived or not; their folders on disk are left alone.
+ * - For a while there was an Inbox (FDR-019), which new workspaces landed in: what was put
+ *   there is at the top.
+ * - Items had notes, and a workspace todos that were ticked off: neither says anything now.
+ */
 export function createUpcaster() {
 	/** Which workspace an old session's messages and output belong to now. */
 	const workspaceOf = new Map<string, string>();

@@ -161,16 +161,32 @@ function follow(
 		}
 	}
 	const parsed = (line: string) => JSON.parse(line) as HostEvent;
-	// where things stood when we were last here
+	// Where things stood when we were last here. A daemon can go right after it passed on that
+	// a turn began and before it noted so (`offset`): a start not counted yet that a message
+	// brought about (its receipt comes right before) is still to be expected.
+	let receipt = false;
 	for (const { line, end } of linesFrom(file('out.jsonl'), 0)) {
-		if (end > offset) break;
-		note(parsed(line), true);
+		const event = parsed(line);
+		if (end <= offset) note(event, true);
+		else if (receipt && event.kind === 'turn.started') expecting = true;
+		receipt = event.kind === 'message.received';
 	}
+
+	/** Whether the turn under way was asked to stop, or the session ended on purpose. */
+	const askedToStop = () => existsSync(file('stopped')) || existsSync(file('stopping'));
+	/**
+	 * The event as it is to be told. A host on its way out no longer reads that it is to stop:
+	 * however a turn fails that was asked to, it was stopped. The mark goes with the turn (`note`).
+	 */
+	const told = (event: HostEvent): HostEvent =>
+		event.kind === 'turn.failed' && askedToStop()
+			? { ...event, error: 'Stopped', detail: undefined, interrupted: undefined }
+			: event;
 
 	/** Passes on every event written since last time, and remembers how far we got. */
 	function read() {
 		for (const { line, end } of linesFrom(file('out.jsonl'), offset)) {
-			const event = parsed(line);
+			const event = told(parsed(line));
 			if (emit(event, meta.generation + '/' + end) === false) return false;
 			note(event);
 			// After the event, so a restart in between repeats one rather than losing it.
@@ -220,10 +236,16 @@ function follow(
 		renameSync(file('exit.tmp'), file('exit'));
 	}
 
-	/** What was said too late to reach the CLI: the next session's to hear. */
+	/**
+	 * What was said too late to reach the CLI: the next session's to hear. Stop also stops
+	 * what was said before it and not read yet.
+	 */
 	function unheard({ consumed }: Exit): Said[] {
-		return [...linesFrom(file('in.jsonl'), consumed)]
-			.map(({ line }) => JSON.parse(line) as Command)
+		const commands = [...linesFrom(file('in.jsonl'), consumed)].map(
+			({ line }) => JSON.parse(line) as Command
+		);
+		return commands
+			.slice(commands.findLastIndex(({ type }) => type === 'interrupt') + 1)
 			.flatMap(({ type, ...said }) => (type === 'message' ? [said as Said] : []));
 	}
 
@@ -246,25 +268,22 @@ function follow(
 			const exit = JSON.parse(readFileSync(file('exit'), 'utf8')) as Exit;
 			const left = unheard(exit);
 			// A host ends every turn it began. One that went without a word did not.
-			if (open || (expecting && left.length === 0)) {
+			if (open || (expecting && (left.length === 0 || askedToStop()))) {
 				const said = ['err.log', 'host.log']
 					.filter((name) => existsSync(file(name)))
 					.map((name) => readFileSync(file(name), 'utf8').trim())
 					.join(' ')
 					.trim()
 					.slice(-2000);
-				const failure: AgentEvent =
-					existsSync(file('stopped')) || existsSync(file('stopping'))
-						? { kind: 'turn.failed', error: 'Stopped' }
-						: {
-								kind: 'turn.failed',
-								error: stoppedUnexpectedly(meta.agent),
-								...(said && { detail: said }),
-								// one that never began a turn failed to start
-								...(open && exit.vanished && { interrupted: true })
-							};
+				const failure: AgentEvent = {
+					kind: 'turn.failed',
+					error: stoppedUnexpectedly(meta.agent),
+					...(said && { detail: said }),
+					// one that never began a turn failed to start
+					...(open && exit.vanished && { interrupted: true })
+				};
 				// With the host gone, wait for the same durable receipt.
-				if (emit(failure, meta.generation + '/exit') === false) return;
+				if (emit(told(failure), meta.generation + '/exit') === false) return;
 			}
 			finish(left);
 			rmSync(dir, { recursive: true, force: true });
@@ -290,9 +309,10 @@ function follow(
 		answer: (id, answers) => tell({ type: 'answer', id, answers }),
 		kill() {
 			if (finished) return;
+			tell({ type: 'interrupt' }); // what it had not read yet goes with it, as stopping means
 			writeFileSync(file('stopped'), '');
-			// On Windows this is forced at once: the host notes nothing, `poll` reports the turn
-			// as stopped, and what it had not read yet goes with it, as stopping means.
+			// On Windows this is forced at once: the host notes nothing, and `poll` reports the
+			// turn as stopped.
 			signal('SIGTERM');
 			// what won't end is ended
 			if (gentleSignals) setTimeout(() => !finished && signal('SIGKILL'), KILL_AFTER_MS).unref();

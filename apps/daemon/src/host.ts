@@ -128,7 +128,7 @@ let killing = false;
 // is said from now on is the next session's to hear.
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const)
 	process.on(signal, () => {
-		if (interrupted || killing || ending || stopped()) return;
+		if (interrupted || killing || ending || existsSync(file('stopped'))) return;
 		interrupted = true;
 		setTimeout(kill, KILL_AFTER_MS).unref();
 	});
@@ -227,14 +227,9 @@ function emit(event: HostEvent) {
 		if (event.kind === 'turn.failed') {
 			if (stopped())
 				event = { ...event, error: 'Stopped', detail: undefined, interrupted: undefined };
-			// A CLI told to end may still give a reason of its own, such as that it was cancelled.
-			else if (interrupted && !event.interrupted)
-				event = {
-					...event,
-					error: stoppedUnexpectedly(agent),
-					detail: event.error,
-					interrupted: true
-				};
+			// Nobody here cancelled it: the signal did. Any other reason it gives is its own.
+			else if (interrupted && event.error === 'Stopped')
+				event = { ...event, error: stoppedUnexpectedly(agent), interrupted: true };
 		}
 		const capture = finishDiff;
 		finishDiff = undefined;
@@ -342,13 +337,10 @@ function rest() {
 	}, IDLE_MS);
 }
 
-/** What a shell, or a wrapper, makes of a child's end by SIGHUP, SIGINT, SIGKILL and SIGTERM. */
-const SIGNAL_CODES = [129, 130, 137, 143];
-
 function over(code: number | null, signal: NodeJS.Signals | null = null, problem?: string) {
 	const said = readFileSync(file('err.log'), 'utf8').trim().slice(-2000);
-	const signalled = signal !== null || SIGNAL_CODES.includes(code ?? 0);
-	const cutOff = !problem && (interrupted || (signalled && !killing && !ending));
+	// Only a signal says so: an exit code, whatever it is, is the CLI's own doing.
+	const cutOff = !problem && (interrupted || (signal !== null && !killing && !ending));
 	emit({
 		kind: 'turn.failed',
 		error: problem ?? stoppedUnexpectedly(agent),

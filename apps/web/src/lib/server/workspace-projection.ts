@@ -462,11 +462,23 @@ export type PendingMessage = {
 	images: string[];
 };
 
-/** Whether the agent did anything since it was last told something. */
-const answeredLast = (transcript: TranscriptItem[]) =>
-	transcript
-		.slice(transcript.findLastIndex((item) => item.kind === 'user') + 1)
-		.some((item) => !['turn', 'note', 'error'].includes(item.kind));
+/**
+ * What an agent that was cut off has to hear again with the next message, if it had no
+ * session yet, or did nothing since it was told something: the conversation so far, and the
+ * images of what it did not take in.
+ */
+function lostOn({ resumeId, transcript }: Workspace) {
+	const missed = transcript
+		.slice(
+			transcript.findLastIndex((item) => !['user', 'turn', 'note', 'error'].includes(item.kind)) + 1
+		)
+		.flatMap((item) => (item.kind === 'user' ? [item] : []));
+	if (resumeId && !missed.length) return;
+	return {
+		historyEnd: transcript.length,
+		images: missed.flatMap((item) => item.images ?? [])
+	};
+}
 
 export type Status = 'running' | 'idle';
 
@@ -516,6 +528,8 @@ export type Workspace = {
 	failure?: string;
 	/** Whether the turn under way was cut off from outside before: it is carried on only once. */
 	carriedOn?: true;
+	/** Whether a turn of its failed, and it has completed none since. */
+	recovering?: true;
 	/** Whether its team's lead is still to be told that its latest turn failed. */
 	failureUntold?: true;
 	/** How full its agent's context is, as it last said; `null` before it has. */
@@ -999,10 +1013,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				deliveryId: event.data.deliveryId,
 				text: event.data.text,
 				images: [],
-				// Cut off before it had a session, or took in what it was told: it has to hear that again.
-				...((!workspace.resumeId || !answeredLast(transcript)) && {
-					historyEnd: transcript.length
-				})
+				...lostOn(workspace)
 			});
 			return;
 		}
@@ -1355,9 +1366,13 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 						});
 					if (workspace.lastTurn === 'failed') {
 						workspace.failure = output.error;
+						workspace.recovering = true;
 						if (event.data.toParent) workspace.failureUntold = true;
 					}
-				} else workspace.lastTurn = 'completed';
+				} else {
+					workspace.lastTurn = 'completed';
+					delete workspace.recovering;
+				}
 				if (!restoring && workspace.team && !event.data.carriedOn) threads.finish(workspace, at);
 				append({
 					kind: 'turn',

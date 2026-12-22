@@ -420,7 +420,7 @@ export function createWorkspaces(
 	 */
 	function concernsLead(member: Workspace, failure: string) {
 		const root = chatMember(member)?.root;
-		if (!root || root === member.id || failure === 'Stopped') return false;
+		if (!root || root === memberId(member) || failure === 'Stopped') return false;
 		// one that waits for it hears of it as the answer
 		if ([...(waiting.get(member.id) ?? [])].some((wait) => wait.callerId === root)) return false;
 		const lead = projection.get().get(root);
@@ -433,12 +433,13 @@ export function createWorkspaces(
 	/**
 	 * Tells a team's lead of a failure it was not told of yet: once, as the log knows. A lead
 	 * that failed itself (they may share a usage limit) is not woken only to fail again: it
-	 * hears of it when it has completed a turn, unless the member is at work again by then.
+	 * hears of it when it has completed a turn, however many it takes, unless the member is at
+	 * work again by then.
 	 */
 	function tellLead(member: Workspace) {
 		const lead = member.team && projection.get().get(member.team.root);
 		if (!member.failureUntold || member.archivedAt || !lead || lead.archivedAt) return;
-		if (lead.lastTurn === 'failed') return;
+		if (lead.recovering) return;
 		if ([...deferredReports].some((report) => report.child === member)) return;
 		deferOrDeliver(
 			member,
