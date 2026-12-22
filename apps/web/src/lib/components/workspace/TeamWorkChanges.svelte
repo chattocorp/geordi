@@ -72,6 +72,7 @@
 			? resolve(`/workspaces/[id]?changes=${encodeURIComponent(item.id)}`, { id: leadId })
 			: undefined}
 		{review}
+		flush
 		{activePath}
 		{open}
 	/>

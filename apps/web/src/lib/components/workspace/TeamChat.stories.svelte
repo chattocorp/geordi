@@ -1573,6 +1573,21 @@ function saveRoom(input: RoomInput) {
 		await expect(card.getByText('Unit tests').getBoundingClientRect().left).toBe(
 			checks.getBoundingClientRect().left
 		);
+		// The comparison, sections and files line up with the heading: signs in one column, names in the next.
+		const changes = within(card.getByRole('region', { name: 'Changes' }));
+		const middle = (node: Element) => {
+			const { left, width } = node.getBoundingClientRect();
+			return left + width / 2;
+		};
+		for (const row of [
+			changes.getByTitle(/^Compared with/),
+			changes.getByText('Frontend').parentElement!,
+			changes.getByTitle('Modified: server/rooms/permissions.go')
+		]) {
+			const [sign, name] = row.children;
+			await expect(middle(sign)).toBe(middle(files.previousElementSibling!));
+			await expect(name.getBoundingClientRect().left).toBe(files.getBoundingClientRect().left);
+		}
 		const size = getComputedStyle(description).fontSize;
 		for (const text of [permissions.body, 'Unit tests', 'Frontend', 'permissions.go']) {
 			await expect(getComputedStyle(card.getByText(text)).fontSize).toBe(size);

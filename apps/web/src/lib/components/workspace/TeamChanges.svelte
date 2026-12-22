@@ -9,12 +9,15 @@
 		review,
 		combinedHref,
 		picker,
+		flush,
 		activePath,
 		open
 	}: {
 		review: TeamComparison;
 		combinedHref?: string;
 		picker?: Snippet;
+		/** Under a card section's heading, whose icon and title its rows line up with. */
+		flush?: boolean;
 		activePath?: string;
 		open: (path?: string) => void;
 	} = $props();
@@ -26,6 +29,7 @@
 <Changes
 	{...changesProps(review.comparison)}
 	{activePath}
+	{flush}
 	scope={picker}
 	sections={review.groups}
 	onopen={open}
