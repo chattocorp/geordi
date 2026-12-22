@@ -45,7 +45,7 @@ export function instructionsFor(workspace: {
 			? ''
 			: workspace.mayDelegate && !workspace.teamName
 				? ONE_BRANCH + ' ' + STACKING
-				: ONE_BRANCH,
+				: ONE_BRANCH + (workspace.teamName ? ' ' + TEAM_PULLS : ''),
 
 		workspace.teamName && !parent
 			? 'As lead, use add_agent with a first assignment if no existing teammate fits. Choose a role with list_presets or a model and effort with list_models. Use post_message for follow-ups.'
@@ -110,7 +110,10 @@ const SCRATCHPAD =
 	'Read the scratchpad when the person points you to it, write it when they ask or for notes and todos they should see, and leave what they wrote unless asked. It is a rich text editor that saves Markdown. Use plain Markdown with one line per table cell. Avoid raw HTML (including comments), keep tasks separate from ordinary lists, and put fenced code blocks outside lists.';
 /** A workspace has one branch and at most its pull request (FDR-024). */
 const ONE_BRANCH =
-	'Keep to this one branch: renaming it is fine, switching to another is not. Geordi shows one branch and its pull request per workspace. When asked to start new work here after the pull request merged or closed, call `continue_workspace` before editing. Wait for other agents in this worktree to finish first. Read the files afresh and use the returned baseRef and baseSha in place of the old environment values.';
+	'Keep to this one branch: renaming it is fine, switching to another is not. Geordi shows one branch and its pull request per worktree. When asked to start new work here after the pull request merged or closed, call `continue_workspace` before editing. Wait for other agents in this worktree to finish first. Read the files afresh and use the returned baseRef and baseSha in place of the old environment values.';
+/** Leads took one branch per worktree for one pull request per team, and asked people to merge first. */
+const TEAM_PULLS =
+	'This limits the worktree, not the team: a team can have several pull requests open at once, each in a worktree of its own. An open pull request is no reason to hold back further work or to ask the person to merge first. Give the next one its own worktree without asking, with `base` set to the open pull request’s branch if it builds on it. If the work is already done in this worktree, commit it here and have the new worktree cherry-pick the commits: worktrees share the repository.';
 const STACKING =
 	'For a parallel or stacked pull request, start a new workspace with `start_agent`, `worktree` set to `own` and `base` set to the branch it builds on, rather than switching branches here.';
 const CROSS_REPOSITORY_PULL_REQUESTS =

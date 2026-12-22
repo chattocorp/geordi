@@ -82,6 +82,14 @@ describe('instructionsFor', () => {
 		expect(text).toContain('continue_workspace');
 	});
 
+	it('lets a team have several pull requests open without asking the person', () => {
+		const text = instructionsFor({ ...own, teamName: 'Coordinator' });
+		expect(text).toContain('Keep to this one branch');
+		expect(text).toContain('a team can have several pull requests open at once');
+		expect(text).toContain('its own worktree without asking');
+		expect(instructionsFor(own)).not.toContain('a team can have several');
+	});
+
 	it('tells an agent that an agent started who it works for', () => {
 		const text = instructionsFor({ ...own, parent: { title: 'Speed up the tests' } });
 		expect(text).toContain('reports to the agent of another workspace ("Speed up the tests")');
