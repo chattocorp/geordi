@@ -79,8 +79,10 @@ const sounds = ['done', 'failed'].map((name) => {
 await stageServices(stage);
 
 // The daemon loads its native terminal and file-watcher libraries here. Deploy the
-// production dependency tree with the same lockfile as the daemon.
+// production dependency tree with the same lockfile as the daemon. Some of the repository's
+// patches are for packages the daemon does not have, which pnpm would refuse.
 pnpm([
+	'--config.allow-unused-patches=true',
 	...(process.platform === 'win32' ? ['--config.node-linker=hoisted'] : []),
 	'--filter',
 	'@geordi/daemon',
