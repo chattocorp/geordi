@@ -68,13 +68,13 @@
 			type="button"
 			class={[
 				'pill inline-flex max-w-full items-baseline gap-1 rounded-control px-1.5 text-sm',
-				selected && 'ring-2 ring-accent'
+				selected ? 'ring-2 ring-accent' : 'ring-1 ring-current/30 ring-inset'
 			]}
 			data-kind={kind}
 			title={kind === 'conversation' || kind === 'text' ? label : text}
 			onclick={show}
 		>
-			<span class={[icons[kind], 'size-4 shrink-0 self-center']}></span><span
+			<span class={[icons[kind], 'pill-icon size-4 shrink-0 self-center']}></span><span
 				class={[
 					'truncate',
 					kind === 'conversation' && 'max-w-48',
@@ -153,22 +153,27 @@
 <style>
 	.pill {
 		--fill: var(--tint-0);
-		color: var(--tint-0-ink);
-		background: color-mix(in srgb, var(--fill) 58%, transparent);
+		--hue: var(--tint-0-ink);
+		/* The icon carries the hue. The label moves towards ink, to stand out from the fill. */
+		color: color-mix(in oklab, var(--hue) 45%, var(--ink));
+		background: var(--fill);
+	}
+	.pill-icon {
+		color: var(--hue);
 	}
 	.pill[data-kind='skill'] {
 		--fill: var(--tint-2);
-		color: var(--tint-2-ink);
+		--hue: var(--tint-2-ink);
 	}
 	.pill[data-kind='text'] {
 		--fill: var(--tint-1);
-		color: var(--tint-1-ink);
+		--hue: var(--tint-1-ink);
 	}
 	.pill[data-kind='conversation'] {
 		--fill: var(--tint-4);
-		color: var(--tint-4-ink);
+		--hue: var(--tint-4-ink);
 	}
 	.pill:hover {
-		box-shadow: inset 0 0 0 1lh var(--color-hover);
+		background-image: linear-gradient(var(--color-hover), var(--color-hover));
 	}
 </style>
