@@ -399,9 +399,12 @@ export const archiveWork = command(
 	v.object({
 		workspaceId: v.string(),
 		pullNumber: v.pipe(v.string(), v.regex(/^[1-9]\d*$/)),
+		/** The worktree its card showed; `null` for none. */
+		worktreeId: v.nullable(v.string()),
 		repoId: v.optional(v.string())
 	}),
-	({ workspaceId, pullNumber, repoId }) => archiveTeamWork(workspaceId, pullNumber, repoId)
+	({ workspaceId, pullNumber, worktreeId, repoId }) =>
+		archiveTeamWork(workspaceId, pullNumber, worktreeId, repoId)
 );
 
 /**

@@ -2,6 +2,7 @@
 	import {
 		ARCHIVE,
 		CARRY_ON,
+		DISMISS,
 		type WorkspaceAction,
 		type WorkspaceStanding
 	} from '@geordi/ui/actions';
@@ -11,12 +12,15 @@
 
 	/** A finished pull request (FDR-029). */
 	let {
-		standing = null,
+		standing,
+		attached,
 		continuation,
 		archive
 	}: {
 		continuation?: { busy: boolean; dirty: boolean; run: () => Promise<unknown> };
-		standing?: WorkspaceStanding | null;
+		standing: WorkspaceStanding;
+		/** Whether a worktree is still on its branch. Without one, only the card is left to put away. */
+		attached: boolean;
 		archive: () => Promise<unknown>;
 	} = $props();
 
@@ -32,7 +36,7 @@
 					},
 					ARCHIVE
 				]
-			: [ARCHIVE]
+			: [attached ? ARCHIVE : DISMISS]
 	);
 	let busy = $state<WorkspaceAction['id']>();
 	let problem = $state<string>();
@@ -50,10 +54,7 @@
 			if (action.id === 'continue') await continuation?.run();
 			else await archive();
 		} catch (error) {
-			problem = problemOf(
-				error,
-				action.id === 'continue' ? 'Could not continue' : 'Could not archive'
-			);
+			problem = problemOf(error, `Could not ${action.label.toLowerCase()}`);
 		} finally {
 			busy = undefined;
 		}
@@ -62,7 +63,7 @@
 
 <WorkspaceActions
 	fill
-	{standing}
+	standing={attached ? standing : { ...standing, tone: 'neutral' }}
 	{actions}
 	pending={busy ? [busy] : []}
 	disabled={!!busy}

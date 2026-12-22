@@ -454,6 +454,7 @@
 								}
 							: undefined}
 						standing={pull.state === 'merged' ? MERGED : CLOSED}
+						attached={!!tree}
 						archive={() => archivePull(pull)}
 					/>
 				{/snippet}

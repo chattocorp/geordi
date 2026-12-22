@@ -265,6 +265,7 @@
 							archiveWork({
 								workspaceId: workspace.id,
 								pullNumber: pull.number,
+								worktreeId: pull.worktreeId ?? null,
 								repoId: pull.repoId
 							})}
 						archiveTree={(workspaceId) =>
