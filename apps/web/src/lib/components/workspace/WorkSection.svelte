@@ -60,8 +60,8 @@
 
 <Disclosure
 	bind:open
-	class="work-section group/section rounded-control open:mb-1 open:bg-sidebar motion-safe:transition-[background-color,margin-bottom] motion-safe:duration-120"
-	summaryClass="item w-full py-1 pr-2 pl-1 text-xs whitespace-nowrap group-open/section:rounded-b-none group-open/section:text-ink motion-safe:*:duration-120"
+	class="work-section group/section open:mb-1 motion-safe:transition-[margin-bottom] motion-safe:duration-120"
+	summaryClass="item w-full py-1 pr-2 pl-1 text-xs whitespace-nowrap group-open/section:text-ink motion-safe:*:duration-120"
 >
 	{#snippet heading()}
 		<span class="flex min-w-0 flex-1 items-center gap-2">
@@ -73,16 +73,12 @@
 		</span>
 	{/snippet}
 	{#if open}
-		<div
-			class="grid grid-cols-1 items-start overflow-clip"
-			transition:expand
-			onintroend={onexpanded}
-		>
+		<div class="grid grid-cols-1 items-start fold-body" transition:expand onintroend={onexpanded}>
 			<div
 				bind:clientHeight={measured}
 				style:height={size === undefined ? undefined : size + 'px'}
 				class={[
-					'section-body flex min-w-0 flex-col fold-body text-xs',
+					'section-body flex min-w-0 flex-col overflow-hidden text-xs',
 					size === undefined && 'max-h-80'
 				]}
 			>

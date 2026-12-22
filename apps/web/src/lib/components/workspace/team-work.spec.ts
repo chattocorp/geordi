@@ -381,3 +381,48 @@ it('opens combined changes only for managed active checkouts, even when clean', 
 		files: 0
 	});
 });
+
+it('orders stacks by upstream branches and keeps forks and repository boundaries distinct', () => {
+	const detail = (number: string, branch: string, base: string) => ({
+		number,
+		branch,
+		base,
+		title: branch,
+		url: null,
+		state: 'open' as const,
+		draft: false,
+		checks: null,
+		review: null
+	});
+	const pullDetails = {
+		'1': detail('1', 'images', 'design'),
+		'2': detail('2', 'other', 'main'),
+		'3': detail('3', 'design', 'main'),
+		'4': detail('4', 'render', 'images'),
+		'5': detail('5', 'api', 'design'),
+		'other#3': detail('3', 'design', 'main')
+	};
+	const team = {
+		...chat,
+		members: [],
+		work: [],
+		pullDetails,
+		pulls: Object.entries(pullDetails).map(([key, p]) => ({
+			number: p.number,
+			title: p.title,
+			state: p.state,
+			repoId: key.includes('#') ? 'other' : undefined
+		}))
+	};
+	const work = groupWork(team);
+	expect(work.cards.map((c) => c.card)).toEqual(['#2', '#3', '#1', '#4', '#5', 'other#3']);
+	expect(work.stacks.get('#1')).toMatchObject({ base: { card: '#3' }, fork: true, lanes: 1 });
+	expect(work.stacks.get('#4')).toMatchObject({ base: { card: '#1' }, fork: false, lanes: 1 });
+	expect(work.stacks.get('#5')).toMatchObject({ base: { card: '#3' }, lanes: 0 });
+	pullDetails['1'].base = 'main';
+	expect(groupWork(team).stacks.get('#1')?.base).toBeUndefined();
+	pullDetails['1'].base = 'render';
+	expect(groupWork(team).stacks.has('#4')).toBe(false);
+	pullDetails['2'].branch = 'design';
+	expect(groupWork(team).stacks.size).toBe(0);
+});

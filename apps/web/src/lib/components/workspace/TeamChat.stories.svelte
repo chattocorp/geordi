@@ -1573,6 +1573,11 @@ function saveRoom(input: RoomInput) {
 		for (const label of [description, checks, files]) {
 			const header = label.closest('summary')!;
 			const body = header.nextElementSibling!;
+			await expect(getComputedStyle(header.parentElement!).backgroundColor).toBe(
+				'rgba(0, 0, 0, 0)'
+			);
+			await expect(getComputedStyle(body).borderRadius).toBe('8px');
+			await expect(getComputedStyle(body).backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
 			await expect(body.getBoundingClientRect().left).toBe(header.getBoundingClientRect().left);
 			await expect(body.getBoundingClientRect().right).toBe(header.getBoundingClientRect().right);
 		}
@@ -1581,6 +1586,11 @@ function saveRoom(input: RoomInput) {
 		);
 		// The comparison, sections and files line up with the heading: signs in one column, names in the next.
 		const changes = within(card.getByRole('region', { name: 'Changes' }));
+		const switcher = changes.getByRole('radiogroup', { name: 'Show the changes' });
+		const toolbar = switcher.parentElement!.parentElement!;
+		await expect(switcher.getBoundingClientRect().top).toBeGreaterThan(
+			toolbar.getBoundingClientRect().top
+		);
 		const middle = (node: Element) => {
 			const { left, width } = node.getBoundingClientRect();
 			return left + width / 2;
@@ -5324,5 +5334,42 @@ function saveRoom(input: RoomInput) {
 			'aria-pressed',
 			'true'
 		);
+	}}
+/>
+
+<Story
+	name="Stacked pull requests"
+	args={{
+		...review,
+		chat: {
+			...review.chat,
+			pullDetails: {
+				'4050': { ...ready, branch: 'rooms' },
+				'4042': { ...failing, branch: 'feat/room-permissions', base: 'rooms' }
+			}
+		},
+		execution: {
+			...execution,
+			watch(id) {
+				const run = execution.watch(id).current!;
+				return {
+					current: {
+						...run,
+						pullTarget: id === 'Grace' ? 'rooms' : run.pullTarget,
+						release: null,
+						terminals: []
+					}
+				};
+			}
+		}
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		const work = within(canvas.getByRole('tabpanel', { name: 'Work' }));
+		const link = await work.findByRole('button', { name: 'Go to pull request #4050' });
+		await expect(link).toHaveAttribute('title', 'rooms');
+		await userEvent.click(link);
+		await expect(work.getByRole('group', { name: ready.title })).toHaveFocus();
 	}}
 />

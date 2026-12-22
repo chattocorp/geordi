@@ -1,3 +1,4 @@
+import { teamPullKey } from '#lib/review.ts';
 import { resolve } from '$app/paths';
 import { countChecks, type PullRequest } from '@geordi/protocol';
 import type { ThreadCheck } from '@geordi/upstream';
@@ -262,6 +263,51 @@ function group(chat: Chat, item: TeamItem, byTree: Map<string, Member[]>) {
 }
 export type WorkGroup = ReturnType<typeof group>;
 
+export type StackBase = { card: string; number: string; branch: string };
+
+type Stack = {
+	base?: StackBase;
+	lanes: number;
+	fork: boolean;
+	children: boolean;
+};
+
+/** Keep a chain in one lane. At a fork, reserve the parent's lane for the last child. */
+function stackCards(cards: WorkGroup[], details: Chat['pullDetails']) {
+	const pulls = cards.flatMap((entry) => {
+		const { item } = entry;
+		if (!('number' in item) || item.state !== 'open') return [];
+		const remote = details[teamPullKey(item.number, item.repoId)];
+		return remote ? [{ entry, item, branch: remote.branch, base: remote.base }] : [];
+	});
+	const parents = new Map<WorkGroup, StackBase>();
+	for (const { entry, item, base } of pulls) {
+		if (!base) continue;
+		const matches = pulls.filter((p) => p.item.repoId === item.repoId && p.branch === base);
+		if (matches.length === 1) {
+			const parent = matches[0];
+			parents.set(entry, { card: parent.entry.card, number: parent.item.number, branch: base });
+		}
+	}
+	const children = Map.groupBy(cards, (entry) => parents.get(entry)?.card);
+	const stacks = new Map<string, Stack>();
+	const ordered: WorkGroup[] = [];
+	function visit(entry: WorkGroup, lanes: number, fork: boolean) {
+		ordered.push(entry);
+		const next = children.get(entry.card) ?? [];
+		const base = parents.get(entry);
+		if (base || next.length) stacks.set(entry.card, { base, lanes, fork, children: !!next.length });
+		next.forEach((child, i) => {
+			const split = i < next.length - 1;
+			visit(child, lanes + Number(split), split);
+		});
+	}
+	// Cycles have no root. Leave those cards together without links.
+	for (const root of children.get(undefined) ?? []) visit(root, 0, false);
+	for (const entry of parents.keys()) if (!stacks.has(entry.card)) ordered.push(entry);
+	return { stacks, ordered };
+}
+
 /** One grouping for Work and the comparison picker. */
 export function groupWork(chat: Chat, selected?: TeamItem) {
 	// A saved PR can outlive its checkout. Only a current branch match owns activity.
@@ -328,8 +374,9 @@ export function groupWork(chat: Chat, selected?: TeamItem) {
 		if (tree && !more && !taken.has(tree)) entry.card = tree;
 		taken.add(entry.card);
 	}
+	const { stacks, ordered } = stackCards(checkouts, chat.pullDetails);
 	const cards = [
-		...checkouts,
+		...ordered,
 		...(chat.extraWorktrees ?? [])
 			.filter((tree) => !tree.pull)
 			.map((tree) => {
@@ -346,6 +393,7 @@ export function groupWork(chat: Chat, selected?: TeamItem) {
 			: (current ?? pull);
 	return {
 		entries,
+		stacks,
 		cards,
 		selected: selection,
 		// Local edits can give the checkout a separate card from its finished PR.
