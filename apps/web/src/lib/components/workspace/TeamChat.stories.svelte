@@ -2269,6 +2269,106 @@ function saveRoom(input: RoomInput) {
 />
 
 <Story
+	name="Open question before a report"
+	args={{
+		...rooms,
+		chat: {
+			...rooms.chat,
+			members: rooms.chat.members.map((m) => ({
+				...m,
+				status: 'idle' as const,
+				activity: undefined
+			})),
+			posts: [],
+			handoffs: [
+				{
+					seq: 3,
+					author: 'Ada',
+					text: 'Check whether the API requires a room name.',
+					summary: 'Check room names in the API',
+					mentions: ['Linus'],
+					at
+				},
+				{
+					seq: 8,
+					author: 'Linus',
+					text: 'The API accepts an empty name.',
+					summary: 'API accepts empty names',
+					mentions: ['Ada'],
+					at
+				}
+			],
+			threads: [
+				{
+					post: 3,
+					session: 'Linus',
+					input: 4,
+					tools: 2,
+					updates: 1,
+					subagents: 0,
+					took: 42_000,
+					replies: [8]
+				}
+			]
+		},
+		transcript: [
+			{ kind: 'user', teamSeq: 1, at, text: 'Can we support private rooms without a name?' },
+			{ kind: 'text', teamSeq: 2, at, text: 'Linus can check the API.' },
+			{ kind: 'text', teamSeq: 5, at, text: 'I’m reading how the sidebar names a room.' },
+			{
+				kind: 'tool',
+				teamSeq: 6,
+				at,
+				id: 'read-sidebar',
+				name: 'Read',
+				input: '{"file_path":"src/sidebar.ts"}',
+				output: '',
+				isError: false
+			},
+			{
+				kind: 'text',
+				teamSeq: 6,
+				at,
+				text: 'Yes. The sidebar needs something to show in place of the name:\n\n- **Member names**, such as “Mira, Jonas and 3 others”. I recommend this one.\n- **“Private room”** for all of them.\n\nWhich do you prefer?'
+			},
+			{
+				kind: 'turn',
+				teamSeq: 7,
+				startedAt: '2026-12-16T09:58:00Z',
+				at
+			},
+			// The report belongs to the thread, so the chat does not show it.
+			{ kind: 'user', teamSeq: 9, teamPost: 8, from: 'Linus', at, text: 'The API accepts it.' },
+			{
+				kind: 'text',
+				teamSeq: 10,
+				at,
+				text: 'The API already accepts rooms without a name. My question about the sidebar is still open.'
+			},
+			{
+				kind: 'turn',
+				teamSeq: 11,
+				startedAt: '2026-12-16T10:01:00Z',
+				at: '2026-12-16T10:01:12Z'
+			}
+		]
+	}}
+	play={async ({ canvas }) => {
+		const log = within(canvas.getByRole('log'));
+		const question = await log.findByText('Which do you prefer?');
+		const update = log.getByText(/^The API already accepts/);
+		const progress = log.getByText('I’m reading how the sidebar names a room.');
+		const row = (element: HTMLElement) => element.closest('li');
+		const dimmed = (element: HTMLElement) => element.closest('.opacity-75');
+		await expect(row(progress)).toBe(row(question));
+		await expect(row(update)).not.toBe(row(question));
+		await expect(dimmed(progress)).not.toBeNull();
+		await expect(dimmed(question)).toBeNull();
+		await expect(dimmed(update)).toBeNull();
+	}}
+/>
+
+<Story
 	name="Team ribbon message"
 	args={{
 		...review,
@@ -3515,7 +3615,7 @@ function saveRoom(input: RoomInput) {
 						},
 						{ kind: 'text' as const, teamSeq: 9, text: 'The implementation is ready.', at },
 						{ kind: 'turn' as const, teamSeq: 11, at },
-						// Two finished turns share the same reply after the reviewer assignment.
+						// Two finished turns after the reviewer assignment, each with a reply of its own.
 						{ kind: 'text' as const, teamSeq: 16, text: 'The review is underway.', at },
 						{ kind: 'turn' as const, teamSeq: 17, at },
 						{ kind: 'text' as const, teamSeq: 18, text: 'The background checks passed.', at },

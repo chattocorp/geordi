@@ -1,4 +1,3 @@
-import { addUsage } from './tokens.ts';
 import type { Agent, TurnDiff, TurnUsage } from '@geordi/protocol';
 import type { SubagentItem, TranscriptItem } from '#lib/server/workspaces.ts';
 
@@ -30,8 +29,9 @@ export type Block =
 			report?: 'finished' | 'stopped';
 	  })
 	/**
-	 * Of the turns of this reply, together: what they `used`, where their agent said, and how
-	 * long they `took` (ms), where they said when they began.
+	 * At most one turn, though a message or note within the turn splits it into several. The
+	 * one it ended with (`endedAt`) has what the turn used, where its agent said, and how long
+	 * it `took` (ms), where it said when it began.
 	 */
 	| {
 			kind: 'agent';
@@ -76,7 +76,8 @@ export function childReport(item: { text: string; from?: string | null }) {
 	return { report, senderName: notice.name, text };
 }
 
-/** Groups a flat transcript into turns, merging consecutive tool calls into one part. */
+/** Groups a flat transcript into replies, one per turn (its end is what ends a reply, since what
+ * started the next one may not be shown), merging consecutive tool calls into one part. */
 export function toBlocks(
 	transcript: (TranscriptItem | Insertion)[] | SubagentItem['items']
 ): Block[] {
@@ -125,20 +126,21 @@ export function toBlocks(
 			turnNumber++;
 			// the reply it ends, before anything said in passing since (a compaction)
 			let agent = blocks.findLast((block) => block.kind !== 'note' && block.kind !== 'insert');
-			if (item.diff && (agent?.kind !== 'agent' || agent.changes))
+			if (agent?.kind !== 'agent' || agent.endedAt) {
+				// a turn that said nothing leaves no reply, unless there are changes to review
+				if (!item.diff) continue;
 				blocks.push((agent = { kind: 'agent', parts: [] }));
-			if (agent?.kind !== 'agent') continue;
+			}
 			if (item.agent) agent.provider = item.agent;
 			agent.endedAt = item.at;
 			if (item.diff) agent.changes = { number: turnNumber, diff: item.diff };
-			if (item.usage) agent.usage = addUsage(agent.usage, item.usage);
-			if (item.startedAt)
-				agent.took = (agent.took ?? 0) + Date.parse(item.at) - Date.parse(item.startedAt);
+			if (item.usage) agent.usage = item.usage;
+			if (item.startedAt) agent.took = Date.parse(item.at) - Date.parse(item.startedAt);
 			continue;
 		}
 
 		let agent = blocks.at(-1);
-		if (agent?.kind !== 'agent' || agent.changes)
+		if (agent?.kind !== 'agent' || agent.endedAt)
 			blocks.push((agent = { kind: 'agent', parts: [] }));
 
 		const last = agent.parts.at(-1);

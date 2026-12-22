@@ -100,46 +100,94 @@ describe('toBlocks', () => {
 		expect(blocks.map((block) => block.kind)).toEqual(['user', 'agent', 'note', 'user']);
 	});
 
-	it("adds up the usage and time of a reply's turns, and drops turns with no reply to go with", () => {
-		const turn = (
-			inputTokens: number,
-			startedAt: string,
-			end: string,
-			cachedReadTokens?: number
-		) => ({
-			kind: 'turn' as const,
-			startedAt,
-			usage: {
-				totalTokens: inputTokens + 10 + (cachedReadTokens ?? 0),
-				inputTokens,
-				outputTokens: 10,
-				...(cachedReadTokens && { cachedReadTokens })
-			},
-			at: end
+	it('ends a reply with its turn, and gives it what that turn used', () => {
+		const usage = (inputTokens: number) => ({
+			totalTokens: inputTokens + 10,
+			inputTokens,
+			outputTokens: 10
 		});
 		const blocks = toBlocks([
-			turn(1, '2026-01-01T09:00:00Z', '2026-01-01T09:00:01Z'),
+			// a turn with no reply to go with
+			{ kind: 'turn', usage: usage(1), at },
 			{ kind: 'user', text: 'Do it', at },
-			{ kind: 'text', text: 'Started.', at },
-			turn(5, '2026-01-01T10:00:00Z', '2026-01-01T10:01:00Z'),
+			{ kind: 'text', text: 'On it.', at },
+			{ kind: 'text', text: 'Which name?', at },
+			{
+				kind: 'turn',
+				usage: usage(5),
+				startedAt: '2026-01-01T10:00:00Z',
+				at: '2026-01-01T10:01:00Z'
+			},
 			// a turn the agent began by itself, when something in the background ended
-			{ kind: 'text', text: 'Finished.', at },
-			turn(2, '2026-01-01T10:05:00Z', '2026-01-01T10:05:30Z', 100),
-			// one from before turns said when they began
-			{ kind: 'turn', at: '2026-01-01T10:06:00Z' }
+			{ kind: 'text', text: 'The checks passed.', at },
+			{
+				kind: 'turn',
+				usage: usage(2),
+				startedAt: '2026-01-01T10:05:00Z',
+				at: '2026-01-01T10:05:30Z'
+			}
 		]);
 		expect(blocks).toEqual([
 			{ kind: 'user', text: 'Do it' },
 			{
 				kind: 'agent',
 				parts: [
-					{ kind: 'text', text: 'Started.' },
-					{ kind: 'text', text: 'Finished.' }
+					{ kind: 'text', text: 'On it.' },
+					{ kind: 'text', text: 'Which name?' }
 				],
-				usage: { totalTokens: 127, inputTokens: 7, outputTokens: 20, cachedReadTokens: 100 },
-				endedAt: '2026-01-01T10:06:00Z',
-				took: 90_000
+				usage: usage(5),
+				took: 60_000,
+				endedAt: '2026-01-01T10:01:00Z'
+			},
+			{
+				kind: 'agent',
+				parts: [{ kind: 'text', text: 'The checks passed.' }],
+				usage: usage(2),
+				took: 30_000,
+				endedAt: '2026-01-01T10:05:30Z'
 			}
+		]);
+	});
+
+	it('leaves the reply before it alone when a turn says nothing, but counts the turn', () => {
+		const diff = { files: [{ operation: 'modify', path: 'x.ts' }], added: 1, removed: 1 };
+		const later = '2026-01-01T01:00:00Z';
+		const usage = { totalTokens: 10, inputTokens: 8, outputTokens: 2 };
+		const answer = { kind: 'agent', parts: [{ kind: 'text', text: 'Done.' }], endedAt: at };
+		expect(
+			toBlocks([
+				{ kind: 'text', text: 'Done.', at },
+				{ kind: 'turn', at },
+				{ kind: 'insert', seq: 1 },
+				{ kind: 'turn', usage, startedAt: at, at: later },
+				{ kind: 'turn', diff, at: later }
+			])
+		).toEqual([
+			answer,
+			{ kind: 'insert', seq: 1 },
+			{ kind: 'agent', parts: [], changes: { number: 3, diff }, endedAt: later }
+		]);
+	});
+
+	it('keeps a turn of only tool calls, a failed one and a running one apart', () => {
+		expect(
+			toBlocks([
+				{ kind: 'text', text: 'Done.', at },
+				// said after the answer, before its turn ended
+				{ kind: 'insert', seq: 1 },
+				{ kind: 'turn', at },
+				tool('a'),
+				{ kind: 'turn', at },
+				{ kind: 'error', error: 'Stopped', at },
+				{ kind: 'turn', at },
+				{ kind: 'text', text: 'Looking.', at }
+			])
+		).toEqual([
+			{ kind: 'agent', parts: [{ kind: 'text', text: 'Done.' }], endedAt: at },
+			{ kind: 'insert', seq: 1 },
+			{ kind: 'agent', parts: [{ kind: 'tools', tools: [tool('a')] }], endedAt: at },
+			{ kind: 'agent', parts: [{ kind: 'error', error: 'Stopped' }], endedAt: at },
+			{ kind: 'agent', parts: [{ kind: 'text', text: 'Looking.' }] }
 		]);
 	});
 });

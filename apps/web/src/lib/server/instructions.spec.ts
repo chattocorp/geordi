@@ -143,6 +143,13 @@ describe('instructionsFor', () => {
 		}
 	});
 
+	it('has a team’s lead, and only the lead, keep updates after a report short', () => {
+		const lead = { ...own, teamName: 'Ada' };
+		const short = 'changes nothing for the person, reply in one line';
+		expect(instructionsFor(lead)).toContain(short);
+		expect(instructionsFor({ ...lead, parent: { title: 'x' } })).not.toContain(short);
+	});
+
 	it('says so when the directory is shared, and when there is no delegating', () => {
 		const text = instructionsFor({
 			parent: { title: 'x' },
