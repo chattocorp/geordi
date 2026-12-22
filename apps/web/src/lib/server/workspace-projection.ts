@@ -529,7 +529,7 @@ export type Workspace = {
 	repoId: string;
 	worktreeParent?: string;
 	title: string;
-	/** Whether someone chose a name for the current pull request. */
+	/** Whether someone chose a name for this workspace. */
 	named: boolean;
 	manuallyNamed?: boolean;
 	/** Session titles can replace the initial prompt only once. */
@@ -650,8 +650,8 @@ function initialWorkspace(
 }
 
 /** What an agent is told, with its next message, after its workspace was continued. */
-const continuedBriefing = (branch: string, named: boolean) =>
-	`(A note from Geordi, not from the person: since your last turn, this workspace was continued. Its working directory is now on a new branch, \`${branch}\`, which starts from the latest state of the repository's main branch. What you did before is not on it unless it was merged; your earlier branch still exists. Look at the files as they are now before you rely on what you remember of them.${named ? '' : ' Use name_workspace once to name the new work.'})`;
+const continuedBriefing = (branch: string) =>
+	`(A note from Geordi, not from the person: since your last turn, this workspace was continued. Its working directory is now on a new branch, \`${branch}\`, which starts from the latest state of the repository's main branch. What you did before is not on it unless it was merged; your earlier branch still exists. Look at the files as they are now before you rely on what you remember of them.)`;
 
 /**
  * The workspaces projection. Mutates in place (O(1) per event during replay); whoever hands
@@ -944,8 +944,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			for (const other of workspaces.values()) {
 				if (other.worktreeId !== workspace.worktreeId) continue;
 				other.base = null;
-				// Keep the old title until the agent names the new work.
-				other.named = !!other.manuallyNamed;
+				// A new branch must not replace the original session title.
 				other.sessionTitleUsed = true;
 				other.branchToAnnounce = other.id === actor ? null : branch;
 			}
@@ -1118,9 +1117,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 					...(workspace.needsHistory &&
 						workspace.status === 'idle' && { historyEnd: transcript.length }),
 					text: workspace.branchToAnnounce
-						? continuedBriefing(workspace.branchToAnnounce, workspace.named) +
-							'\n\n' +
-							event.data.text
+						? continuedBriefing(workspace.branchToAnnounce) + '\n\n' + event.data.text
 						: event.data.text,
 					images: event.data.images ?? [],
 					...(resumes && resumption(workspace, event.data.text))

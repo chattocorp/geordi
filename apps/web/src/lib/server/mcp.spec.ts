@@ -259,7 +259,7 @@ describe('naming workspaces', () => {
 		expect(await call('name_workspace', { title: 'FF-185' })).toEqual({ title: 'FF-185' });
 	});
 
-	it('lets an agent name its own workspace, once per pull request', async () => {
+	it('lets an agent name its own workspace only once', async () => {
 		const { workspaces, caller, call } = setup();
 		expect(await call('name_workspace', { title: '  "Speed up the test suite."  ' })).toEqual({
 			title: 'Speed up the test suite'
@@ -280,9 +280,7 @@ describe('naming workspaces', () => {
 		expect(workspaces.get(named.id)).toMatchObject({ title: 'Find slow fixtures', named: true });
 		expect(() => workspaces.agents.name(named.id, 'Another name')).toThrow();
 		workspaces.continued(named.id, 'next', named.id);
-		expect(workspaces.agents.name(named.id, 'Speed up fixtures')).toEqual({
-			title: 'Speed up fixtures'
-		});
+		expect(() => workspaces.agents.name(named.id, 'Speed up fixtures')).toThrow();
 
 		// without one, it is named after its task, until someone knows better
 		const unnamed = await call('start_agent', { prompt: 'Review the changes' });
@@ -542,7 +540,7 @@ describe('the agent API as an MCP server', () => {
 			tools: { name: string; inputSchema: Record<string, unknown> }[];
 		};
 		expect(tools.find((tool) => tool.name === 'continue_workspace')).toMatchObject({
-			description: expect.stringContaining('name_workspace')
+			description: expect.not.stringContaining('name_workspace')
 		});
 		expect(tools.map((tool) => tool.name)).toEqual([
 			'start_agent',
