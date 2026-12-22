@@ -26,6 +26,11 @@
 		} | null;
 		/** Chooses which set of changes this pane shows. */
 		scope?: Snippet;
+		/**
+		 * Whether it sits under a section's heading, not in a sheet of its own: its rows reach
+		 * the edges, so that their signs and names line up with the heading's.
+		 */
+		flush?: boolean;
 		/** The branch of a worktree that was removed outside Geordi, if that is what happened. */
 		gone?: string | null;
 		/** The file whose diff is visible in the selected scope. */
@@ -59,6 +64,7 @@
 	let {
 		git,
 		scope,
+		flush = false,
 		gone = null,
 		activePath,
 		onopen,
@@ -179,8 +185,8 @@
 
 <section class="flex min-h-0 flex-1 flex-col text-sm" aria-label="Changes">
 	{#if listed || scope}
-		<!-- the branch's sign lines up with the files' letters below (the button pads it) -->
-		<div class="flex shrink-0 items-center gap-2 px-2 pt-1.5">
+		<!-- the branch's sign and name line up with the files' letters and names below -->
+		<div class={['flex shrink-0 items-center gap-2', flush ? 'pr-1' : 'px-2 pt-1.5']}>
 			<div class="flex min-w-0 flex-1 items-center">
 				{@render scope?.()}
 				{#if listed && git?.changes?.comparisonTarget}
@@ -189,10 +195,12 @@
 						{@render target(name)}
 					{:else}
 						<span
-							class="inline-flex h-8 min-w-0 items-center gap-1.5 px-2 text-muted"
+							class="inline-flex h-8 min-w-0 items-center gap-1 px-1 text-muted"
 							title="Compared with {name}"
 						>
-							<span class="icon-[lucide--git-compare] size-3.5 shrink-0"></span>
+							<span class="grid size-6 shrink-0 place-items-center">
+								<span class="icon-[lucide--git-compare] size-4"></span>
+							</span>
 							<span class="truncate text-ink">{name}</span>
 						</span>
 					{/if}
@@ -227,7 +235,7 @@
 			{/if}
 		</div>
 	{/if}
-	<div class="scroller py-1.5">
+	<div class={['scroller', flush ? 'overflow-x-hidden' : 'py-1.5']}>
 		{#if gone}
 			<!-- what happened, calmly; the way out is in the workspace's title bar -->
 			<div class="space-y-1.5 px-3.5 py-2 text-muted">
@@ -250,7 +258,7 @@
 		{:else}
 			<!-- rows you can pick (`item`), a hair apart, as in the Tasks tab: each starts with a
 			     cell for its sign, the chevron of what folds or the letter of a file -->
-			<ul class="grouped-rows px-2">
+			<ul class={['grouped-rows', !flush && 'px-2']}>
 				{#each rows.slice(0, drawn) as row (row.key)}
 					<li data-group-start={row.kind === 'section' || undefined}>
 						{#if row.kind === 'section'}

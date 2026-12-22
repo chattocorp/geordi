@@ -315,27 +315,37 @@ it('puts a finished PR away, and with a merge the worktree of its own', async ()
 	const { standing } = checkout(tree);
 	const pull = standing.upstream!.pull!;
 	const archived = () => domain.teamChat(lead)!.archivedPulls ?? [];
-	await expect(archiveTeamWork(lead, '42')).rejects.toMatchObject({ status: 409 });
-	await expect(archiveTeamWork(lead, '7')).rejects.toMatchObject({ status: 409 });
+	await expect(archiveTeamWork(lead, '42', tree)).rejects.toMatchObject({ status: 409 });
+	await expect(archiveTeamWork(lead, '7', tree)).rejects.toMatchObject({ status: 409 });
 	expect(archived()).toEqual([]);
 
 	// Closed: the work given up may still be in the worktree.
 	pull.state = 'closed';
-	await archiveTeamWork(lead, '42');
+	await archiveTeamWork(lead, '42', tree);
 	expect(archiveWorkspace).not.toHaveBeenCalled();
 	expect(archived()).toEqual(['42']);
 
 	pull.number = '43';
 	pull.state = 'merged';
-	await archiveTeamWork(lead, '43');
+	await archiveTeamWork(lead, '43', tree);
 	expect(archiveWorkspace).toHaveBeenCalledWith(tree, false);
 	expect(archived()).toEqual(['42', '43']);
+});
+
+it('never takes a worktree with a card that showed none', async () => {
+	const { lead, dev, checkout } = setup();
+	const tree = domain.agents.postMessage(lead, 'Rooms', [dev], { worktree: 'own' }).worktreeId!;
+	// The worktree is back on the merged branch by the time Dismiss arrives.
+	checkout(tree).standing.upstream!.pull!.state = 'merged';
+	await expect(archiveTeamWork(lead, '42', null)).rejects.toMatchObject({ status: 409 });
+	expect(archiveWorkspace).not.toHaveBeenCalled();
+	expect(domain.teamChat(lead)!.archivedPulls ?? []).toEqual([]);
 });
 
 it('keeps the checkout of the team when its merged PR is put away', async () => {
 	const { lead, checkout } = setup();
 	checkout(lead).standing.upstream!.pull!.state = 'merged';
-	await archiveTeamWork(lead, '42');
+	await archiveTeamWork(lead, '42', lead);
 	expect(archiveWorkspace).not.toHaveBeenCalled();
 	expect(domain.teamChat(lead)!.archivedPulls).toEqual(['42']);
 });

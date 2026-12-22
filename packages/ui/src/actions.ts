@@ -56,6 +56,13 @@ export const ARCHIVE: WorkspaceAction = {
 	icon: 'icon-[lucide--archive]'
 };
 
+/** Archiving a finished pull request that no worktree is on: only its card goes. */
+export const DISMISS: WorkspaceAction = {
+	id: 'archive',
+	label: 'Dismiss',
+	icon: 'icon-[lucide--check-check]'
+};
+
 type State = {
 	archived?: boolean;
 	/** `null` while unknown (no daemon, or not asked yet). */

@@ -4,7 +4,6 @@
 	import Spinner from '@geordi/ui/Spinner.svelte';
 	import { agentName, duration } from '#lib/format.ts';
 	import Tooltip from '#lib/ui/Tooltip.svelte';
-	import { getThoughts } from './team-thoughts.svelte.ts';
 	import { presetSetup } from './HarnessPicker.svelte';
 	import TeamAvatar from './TeamAvatar.svelte';
 	import { activityQuery, sessionId, type Member } from './team-work.ts';
@@ -36,15 +35,23 @@
 		const timer = setInterval(() => (now = Date.now()), 1000);
 		return () => clearInterval(timer);
 	});
-	const thoughts = getThoughts();
-	const reading = $derived(thoughts.hovered ?? thoughts.focused);
+	// The avatar whose tooltip shows: under the pointer, or else focused by keyboard.
+	let hovered = $state<string>();
+	let focused = $state<string>();
+	const shown = $derived(hovered ?? focused);
 
 	// A session may leave a card without firing mouseleave or blur.
 	function forget(id: string) {
-		if (thoughts.hovered === id) thoughts.hovered = undefined;
-		if (thoughts.focused === id) thoughts.focused = undefined;
+		if (hovered === id) hovered = undefined;
+		if (focused === id) focused = undefined;
 	}
 </script>
+
+<svelte:window
+	onkeydown={(event) => {
+		if (event.key === 'Escape') hovered = focused = undefined;
+	}}
+/>
 
 <div class="flex flex-wrap items-center gap-x-2 px-1 py-0.5" style:anchor-name="--{prefix}-agents">
 	<div class="flex min-w-0 flex-wrap items-center">
@@ -53,9 +60,7 @@
 			{@const busy = active.includes(m)}
 			{@const working = busy && !m.asking}
 			{@const selected = current === key}
-			{@const note = busy && thoughts.note(m)}
-			{@const tipId = prefix + '-note-' + key}
-			{@const open = reading ? reading === tipId : !!note && thoughts.latest === key}
+			{@const tipId = prefix + '-tip-' + key}
 			<div class="shrink-0" {@attach () => () => forget(tipId)}>
 				<a
 					{@attach contextMenu(() =>
@@ -71,18 +76,12 @@
 					)}
 					style:anchor-name="--{tipId}"
 					aria-describedby={tipId}
-					onmouseenter={() => {
-						thoughts.hovered = tipId;
-						thoughts.latest = undefined;
-					}}
-					onmouseleave={() => (thoughts.hovered = undefined)}
+					onmouseenter={() => (hovered = tipId)}
+					onmouseleave={() => (hovered = undefined)}
 					onfocus={(event) => {
-						if (event.currentTarget.matches(':focus-visible')) {
-							thoughts.focused = tipId;
-							thoughts.latest = undefined;
-						}
+						if (event.currentTarget.matches(':focus-visible')) focused = tipId;
 					}}
-					onblur={() => (thoughts.focused = undefined)}
+					onblur={() => (focused = undefined)}
 					href={resolve(`/workspaces/[id]${activityQuery(m)}`, { id: leadId })}
 					onclick={(event) => inspect(event, key)}
 					aria-current={selected ? 'true' : undefined}
@@ -95,42 +94,23 @@
 				>
 					<TeamAvatar name={m.name} compact desk {working} />
 				</a>
-				<span class="pointer-events-none fixed z-10" class:thought={!!note} class:open>
-					{#if note}
-						<svg
-							class={['fixed h-4 w-6 fill-faint drop-shadow-sm', !open && 'opacity-0']}
-							style:position-anchor="--{tipId}"
-							style:position-area="top"
-							style:position-visibility="anchors-visible"
-							viewBox="0 0 24 16"
-							aria-hidden="true"
-						>
-							<circle cx="7" cy="13" r="2.75" />
-							<circle cx="18" cy="4.5" r="4.5" />
-						</svg>
-					{/if}
-					<Tooltip
-						control={{
-							id: tipId,
-							open,
-							within: prefix + '-agents',
-							class: note ? 'mx-2 my-4' : 'mx-2 my-1'
-						}}
-					>
-						{#snippet tip()}
-							<span class="block max-w-60 space-y-1 leading-tight wrap-anywhere">
-								{#if note}
-									<span class="line-clamp-4 text-prose italic">{note}</span>
-								{:else}
-									<span class="block font-semibold">{m.name}</span>
-									<span class="block text-muted">
-										{[agentName[m.agent], presetSetup(m)].filter(Boolean).join(' · ')}
-									</span>
-								{/if}
+				<Tooltip
+					control={{
+						id: tipId,
+						open: shown === tipId,
+						within: prefix + '-agents',
+						class: 'mx-2 my-1'
+					}}
+				>
+					{#snippet tip()}
+						<span class="block max-w-60 space-y-1 leading-tight wrap-anywhere">
+							<span class="block font-semibold">{m.name}</span>
+							<span class="block text-muted">
+								{[agentName[m.agent], presetSetup(m)].filter(Boolean).join(' · ')}
 							</span>
-						{/snippet}
-					</Tooltip>
-				</span>
+						</span>
+					{/snippet}
+				</Tooltip>
 			</div>
 		{/each}
 	</div>
@@ -168,55 +148,3 @@
 		</div>
 	{/if}
 </div>
-
-<style>
-	@media (prefers-reduced-motion: no-preference) {
-		.thought :global([role='tooltip']) {
-			transform-origin: bottom center;
-			transition:
-				opacity 150ms ease-out,
-				scale 150ms ease-out,
-				translate 150ms ease-out;
-		}
-
-		.thought:not(.open) :global([role='tooltip']) {
-			scale: 0.94;
-			translate: 0 0.25rem;
-		}
-
-		.thought.open :global([role='tooltip']) {
-			transition-delay: 90ms;
-			transition-timing-function: ease-out, cubic-bezier(0.2, 1.6, 0.4, 1), ease-out;
-		}
-
-		@starting-style {
-			.thought.open :global([role='tooltip']) {
-				opacity: 0;
-				scale: 0.94;
-				translate: 0 0.25rem;
-			}
-		}
-
-		.thought svg {
-			transition: opacity 150ms ease-out;
-		}
-
-		.open circle {
-			transform-box: fill-box;
-			transform-origin: center;
-			animation: rise 160ms ease-out both;
-		}
-
-		.open circle + circle {
-			animation-delay: 55ms;
-		}
-	}
-
-	@keyframes rise {
-		from {
-			opacity: 0;
-			scale: 0.5;
-			translate: 0 0.25rem;
-		}
-	}
-</style>

@@ -16,13 +16,11 @@
 	import type { TeamComparisons } from './team-comparisons.svelte.ts';
 	import RepoIcon from '../RepoIcon.svelte';
 	import WorkAgents from './WorkAgents.svelte';
-	import { initThoughts } from './team-thoughts.svelte.ts';
 	import TeamPullRibbon from './TeamPullRibbon.svelte';
 	import type { watchPullActions as watchActions } from './review.svelte.ts';
 	import {
 		keyOf,
 		repeatsTotals,
-		sessionId,
 		type ExtraTree,
 		type TeamItem,
 		type Tree,
@@ -118,11 +116,6 @@
 		}
 	}
 
-	const thoughts = initThoughts(
-		() => [leadId, current],
-		() => cards.flatMap((card) => ('active' in card ? card.active : []))
-	);
-
 	// A teammate's worktree with nothing to review and nobody at work. The lead's
 	// stays: archiving it would end the team.
 	function idle(entry: WorkGroup): entry is WorkGroup & { item: Tree } {
@@ -144,12 +137,6 @@
 		void tick().then(() => node.scrollIntoView({ block: 'nearest' }));
 	}
 </script>
-
-<svelte:window
-	onkeydown={(event) => {
-		if (event.key === 'Escape') thoughts.latest = thoughts.hovered = thoughts.focused = undefined;
-	}}
-/>
 
 {#snippet counts(files?: number, added?: number, removed?: number)}
 	{#if files !== undefined || added || removed}
@@ -192,12 +179,16 @@
 		{@const runner = checkout.runner}
 		{@const setup = runner.setupState}
 		{#if setup}
-			<div class="flex flex-wrap items-center gap-1 px-2 py-1 text-xs text-muted">
-				{#if setup === 'running'}<Spinner label="Running" />Setting up
-				{:else if setup === 'failed'}<StatusIcon tone="danger" label="Failed">
-						<span class="icon-[lucide--circle-alert] size-4"></span>
-					</StatusIcon>Setup failed
-				{:else}<span class="icon-[lucide--package-check] size-4"></span>Setup not run{/if}
+			<!-- its sign and words line up with those of the sections below -->
+			<div class="flex flex-wrap items-center gap-1 py-1 pr-2 pl-1 text-xs text-muted">
+				<span class="grid size-6 shrink-0 place-items-center">
+					{#if setup === 'running'}<Spinner label="Running" />
+					{:else if setup === 'failed'}<StatusIcon tone="danger" label="Failed">
+							<span class="icon-[lucide--circle-alert] size-4"></span>
+						</StatusIcon>
+					{:else}<span class="icon-[lucide--package-check] size-4"></span>{/if}
+				</span>
+				{setup === 'running' ? 'Setting up' : setup === 'failed' ? 'Setup failed' : 'Setup not run'}
 				{#if multiple}<span class="min-w-0 truncate code-dense">
 						{checkout.live.current.branch ?? id.slice(0, 8)}
 					</span>{/if}
@@ -298,9 +289,6 @@
 	{@const missing = entry.worktreeIds.find((id) => runs[id]?.live.current?.missing)}
 	{@const prefs = comparisons.preferences(() => entry.card)}
 	{@const stats = 'number' in item ? item.stats : undefined}
-	{@const revealDetails = () => {
-		if (active.some((m) => sessionId(m) === thoughts.latest)) thoughts.latest = undefined;
-	}}
 	<div
 		role="group"
 		aria-label={item.title}
@@ -314,7 +302,6 @@
 			role="presentation"
 			class="flex items-start gap-1 py-1 pr-1 pl-2"
 			{@attach chosen(item) ? reveal : undefined}
-			onpointerenter={revealDetails}
 		>
 			<h3 class="min-w-0 flex-1 space-y-1 text-sm text-muted" title={item.title}>
 				{#snippet title()}
@@ -338,7 +325,6 @@
 						role="presentation"
 						class="flex min-w-0 items-center gap-2 py-1 pr-1 pl-1 text-xs text-muted"
 						{@attach tree?.pull && chosen(tree) ? reveal : undefined}
-						onpointerenter={revealDetails}
 						data-checkout={id}
 					>
 						{@render branchName(branch || 'Detached HEAD')}
@@ -468,6 +454,7 @@
 								}
 							: undefined}
 						standing={pull.state === 'merged' ? MERGED : CLOSED}
+						attached={!!tree}
 						archive={() => archivePull(pull)}
 					/>
 				{/snippet}

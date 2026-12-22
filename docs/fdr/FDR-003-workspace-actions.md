@@ -21,7 +21,8 @@ Each Work card in Team Chat (FDR-029) shows what could or should happen next: pu
   | There is a pull request, and local work it doesn't have                                                  | Update PR        |
   | The pull request is an open GitHub draft                                                                 | Ready for review |
   | The pull request is open, its checks pass (or it has none), it is not a draft, and nothing above applies | Merge PR         |
-  | The pull request is merged or closed                                                                     | Archive          |
+  | The pull request is merged or closed, and a worktree is on its branch                                    | Archive          |
+  | The pull request is merged or closed, and no worktree is on its branch                                   | Dismiss          |
   | The pull request is merged or closed, and there are uncommitted changes                                  | Continue         |
 
 - When the base branch has known commits that the workspace does not contain, the ribbon offers **Sync** beside its next step. Detection uses the base branch as last fetched (or the parent branch for a child workspace). The action is not offered for completed work or a failed turn.
@@ -32,6 +33,7 @@ Each Work card in Team Chat (FDR-029) shows what could or should happen next: pu
 - **Auto-merge** asks GitHub to merge the workspace pull request when its requirements pass. The action appears when GitHub allows it, the branch is published, and no fixes are pending. GitHub keeps the request through Geordi restarts. The ribbon shows **Checks running** while checks are pending. People with permission can select **Disable Auto-merge** while auto-merge is enabled.
 - Merge PR is done by Geordi itself, through the upstream forge's API: without an agent turn. Merge PR and enabling auto-merge check the pending release plan first (FDR-007). It merges only a pull request that is at the very commit the workspace has, the one way the repository allows, or squashed where it allows several. If the forge refuses, the Work card says why.
 - A clean workspace with no pull request offers a gray **Archive** button.
+- A merged or closed pull request that no worktree is on offers a gray **Dismiss** button (FDR-029).
 - Archive checks the workspace and its descendants. It opens a dialog only for active agents or unfinished Git work (FDR-001). It is also always available as a quiet button, not only when it is the obvious next step.
 - Nothing is offered while Geordi doesn't know the workspace's changes (no daemon connected).
 - Archive also names each pull request still open on other branches the workspace's worktree has been on, and isn't put forward while one is (FDR-024).
