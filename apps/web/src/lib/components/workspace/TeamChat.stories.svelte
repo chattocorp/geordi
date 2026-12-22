@@ -2772,6 +2772,11 @@ function saveRoom(input: RoomInput) {
 		await userEvent.tab();
 		await expect(reviewer).toHaveFocus();
 		await waitFor(() => expect(tip).toBeVisible());
+		// Hovering over another avatar takes over only while the pointer is there.
+		await userEvent.hover(coordinator());
+		await waitFor(() => expect(tip).not.toBeVisible());
+		await userEvent.unhover(coordinator());
+		await waitFor(() => expect(tip).toBeVisible());
 		await userEvent.keyboard('{Escape}');
 		await waitFor(() => expect(tip).not.toBeVisible());
 		await userEvent.keyboard('{Enter}');

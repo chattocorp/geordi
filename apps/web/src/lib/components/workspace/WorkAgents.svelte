@@ -35,16 +35,21 @@
 		const timer = setInterval(() => (now = Date.now()), 1000);
 		return () => clearInterval(timer);
 	});
-	// The avatar whose tooltip shows: under the pointer, or focused by keyboard.
-	let shown = $state<string>();
-	function hide(id: string) {
-		if (shown === id) shown = undefined;
+	// The avatar whose tooltip shows: under the pointer, or else focused by keyboard.
+	let hovered = $state<string>();
+	let focused = $state<string>();
+	const shown = $derived(hovered ?? focused);
+
+	// A session may leave a card without firing mouseleave or blur.
+	function forget(id: string) {
+		if (hovered === id) hovered = undefined;
+		if (focused === id) focused = undefined;
 	}
 </script>
 
 <svelte:window
 	onkeydown={(event) => {
-		if (event.key === 'Escape') shown = undefined;
+		if (event.key === 'Escape') hovered = focused = undefined;
 	}}
 />
 
@@ -56,7 +61,7 @@
 			{@const working = busy && !m.asking}
 			{@const selected = current === key}
 			{@const tipId = prefix + '-tip-' + key}
-			<div class="shrink-0" {@attach () => () => hide(tipId)}>
+			<div class="shrink-0" {@attach () => () => forget(tipId)}>
 				<a
 					{@attach contextMenu(() =>
 						removeMember && m.id !== leadId && !m.archived && !m.repoId
@@ -71,12 +76,12 @@
 					)}
 					style:anchor-name="--{tipId}"
 					aria-describedby={tipId}
-					onmouseenter={() => (shown = tipId)}
-					onmouseleave={() => hide(tipId)}
+					onmouseenter={() => (hovered = tipId)}
+					onmouseleave={() => (hovered = undefined)}
 					onfocus={(event) => {
-						if (event.currentTarget.matches(':focus-visible')) shown = tipId;
+						if (event.currentTarget.matches(':focus-visible')) focused = tipId;
 					}}
-					onblur={() => hide(tipId)}
+					onblur={() => (focused = undefined)}
 					href={resolve(`/workspaces/[id]${activityQuery(m)}`, { id: leadId })}
 					onclick={(event) => inspect(event, key)}
 					aria-current={selected ? 'true' : undefined}
