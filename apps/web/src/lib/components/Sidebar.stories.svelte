@@ -326,6 +326,9 @@
 			'href',
 			'/workspaces/cleanup?work=4065&repo=sample'
 		);
+		const badge = canvas.getByRole('img', { name: 'Auto Mode active' });
+		await expect(badge).toBeVisible();
+		await expect(badge.closest('[data-row-extra]')).toHaveTextContent('#4065');
 		await expect(canvas.getByRole('img', { name: 'Checks running' })).toBeVisible();
 		await expect(canvas.getByRole('link', { name: '2 PRs' })).toHaveAttribute(
 			'href',
@@ -352,6 +355,7 @@
 			repos: [repo('geordi', 'chatto', 3)],
 			workspaces: [
 				workspace('cleanup', 'Frontend cleanup survey', {
+					autoActive: true,
 					teamOpenPulls: 1,
 					pull: pullOf('4065', 'Split up the timeline', 'timeline', 'main', { repoId: 'sample' }),
 					standing: {

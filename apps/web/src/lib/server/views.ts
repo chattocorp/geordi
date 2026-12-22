@@ -155,6 +155,7 @@ export const navigation = () => {
 					...(sidebarPosition !== undefined && { sidebarPosition }),
 					status,
 					working,
+					...(workspace.auto?.status === 'active' && { autoActive: true }),
 					...(activeAction && { activeAction }),
 					...(waiting && { waiting: true }),
 					outcome: working && rest === 'completed' ? null : rest,

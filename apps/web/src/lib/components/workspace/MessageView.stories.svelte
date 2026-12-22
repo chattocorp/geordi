@@ -67,6 +67,43 @@
 </script>
 
 <Story
+	name="Auto Mode"
+	asChild
+	play={async ({ canvas }) => {
+		const summary = await canvas.findByText('Continued automatically');
+		await userEvent.click(summary);
+		await expect(
+			canvas.getByText('Check the results and continue the existing request.')
+		).toBeVisible();
+		await userEvent.click(summary);
+		await expect(summary.closest('details')).not.toHaveAttribute('open');
+	}}
+>
+	<div class="flex h-96 max-w-3xl flex-col sheet overflow-hidden">
+		<MessageView
+			agent="codex"
+			blocks={[
+				{
+					kind: 'agent',
+					parts: [{ kind: 'text', text: 'I pushed the fix. The checks are running on PR #4065.' }]
+				},
+				{
+					kind: 'user',
+					automatic: true,
+					text: 'Check the results and continue the existing request.'
+				},
+				{
+					kind: 'agent',
+					parts: [
+						{ kind: 'text', text: 'All checks passed. The pull request is ready for your review.' }
+					]
+				}
+			]}
+		/>
+	</div>
+</Story>
+
+<Story
 	name="Long conversation"
 	asChild
 	play={async ({ canvasElement, canvas }) => {

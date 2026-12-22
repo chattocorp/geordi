@@ -19,7 +19,9 @@ for CI, stop for your review or tell you when the work is complete. You decide w
   lead is still eligible. Sent and queued messages take priority.
 - At expiry, Geordi checks again that the lead is idle, Auto Mode is active and no message
   or blocking question is pending. It sends the fixed prompt below once in the same
-  conversation. Team Chat labels the turn **Auto continued**. Expand the label to read the prompt.
+  conversation. Team Chat labels the turn **Continued automatically**. Expand the label to read the prompt.
+- A play badge in the sidebar marks each workspace with Auto Mode on, including while it waits
+  for CI. It sits between the pull request and the status. It disappears when Auto Mode pauses or ends.
 - If the lead needs a decision, permission or manual review, it pauses Auto Mode and explains
   what you need to do. Geordi never answers a blocking question for you.
 - If the lead has verified the requested work, it reports the result and ends Auto Mode.

@@ -14,6 +14,7 @@
 	import ConnectionIndicator from './ConnectionIndicator.svelte';
 	import RepoIcon from '#lib/components/RepoIcon.svelte';
 	import { settingsPath } from '#lib/components/settings.svelte.ts';
+	import AutoModeBadge from './AutoModeBadge.svelte';
 	import WorkspaceRow from '@geordi/ui/WorkspaceRow.svelte';
 	import {
 		actFromAfar,
@@ -748,23 +749,26 @@
 		busy: boolean;
 	}
 )}
-	{#snippet pullNumber()}
+	{#snippet badges()}
 		{@const href = resolve('/workspaces/[id]', { id: workspace.id })}
-		{#if workspace.teamOpenPulls && workspace.teamOpenPulls > 1}
-			<Badge href={`${href}?work=all`} title="Show the team's work">
-				{workspace.teamOpenPulls} PRs
-			</Badge>
-		{:else if shown.pull}
-			<Badge
-				href={href +
-					'?work=' +
-					encodeURIComponent(shown.pull.number) +
-					(shown.pull.repoId ? '&repo=' + encodeURIComponent(shown.pull.repoId) : '')}
-				title="Show the pull request"
-			>
-				#{shown.pull.number}
-			</Badge>
-		{/if}
+		<span class="flex items-center gap-1">
+			{#if workspace.teamOpenPulls && workspace.teamOpenPulls > 1}
+				<Badge href={`${href}?work=all`} title="Show the team's work">
+					{workspace.teamOpenPulls} PRs
+				</Badge>
+			{:else if shown.pull}
+				<Badge
+					href={href +
+						'?work=' +
+						encodeURIComponent(shown.pull.number) +
+						(shown.pull.repoId ? '&repo=' + encodeURIComponent(shown.pull.repoId) : '')}
+					title="Show the pull request"
+				>
+					#{shown.pull.number}
+				</Badge>
+			{/if}
+			{#if workspace.autoActive}<AutoModeBadge label="Auto Mode active" />{/if}
+		</span>
 	{/snippet}
 	{@const current = path === `/workspaces/${workspace.id}`}
 	{@const leaving = beingArchived.has(workspace.id)}
@@ -798,7 +802,9 @@
 			description={shown.description}
 			href={resolve('/workspaces/[id]', { id: workspace.id })}
 			icon={shown.icon}
-			beforeStanding={shown.pull || workspace.teamOpenPulls ? pullNumber : undefined}
+			beforeStanding={shown.pull || workspace.teamOpenPulls || workspace.autoActive
+				? badges
+				: undefined}
 			{current}
 			{leaving}
 			unread={unread.has(workspace.id)}

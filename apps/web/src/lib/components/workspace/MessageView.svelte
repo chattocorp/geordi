@@ -40,6 +40,7 @@
 	import AgentMessage from '@geordi/ui/AgentMessage.svelte';
 	import UserMessage from '@geordi/ui/UserMessage.svelte';
 	import IncomingMessage from '@geordi/ui/IncomingMessage.svelte';
+	import AutoModeBadge from '../AutoModeBadge.svelte';
 	import PassingNote from './PassingNote.svelte';
 	import TurnButton from './TurnButton.svelte';
 	import MessageImages from '#lib/components/MessageImages.svelte';
@@ -238,7 +239,8 @@
 			row?.kind === 'child' ||
 			(row?.kind === 'block' &&
 				(row.block.kind === 'insert' ||
-					(row.block.kind === 'user' && !!(row.block.from || row.block.delegated))))
+					(row.block.kind === 'user' &&
+						!!(row.block.automatic || row.block.from || row.block.delegated))))
 		);
 	}
 	function rowForBlock(index: number) {
@@ -588,9 +590,20 @@
 								<MessageImages images={block.images} />
 							{/snippet}
 							{#if block.automatic}
-								<details class="text-xs text-muted">
-									<summary>Auto continued</summary>
-									<div class="mt-2 text-sm text-prose">{@render body()}</div>
+								<details class="group/auto text-xs text-muted">
+									<summary
+										class="mx-auto flex w-fit list-none items-center gap-1.5 rounded-full py-1 pr-2 pl-1 hover:bg-hover hover:text-ink"
+									>
+										<AutoModeBadge />
+										Continued automatically
+										<span class="icon-[lucide--chevron-down] size-3.5 group-open/auto:rotate-180"
+										></span>
+									</summary>
+									<div
+										class="mx-auto mt-2 max-w-prose rounded-card bg-sunken p-3 text-sm text-prose"
+									>
+										{@render body()}
+									</div>
 								</details>
 							{:else if incoming}
 								<IncomingMessage first={!previousIncoming}>
