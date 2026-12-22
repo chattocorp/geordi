@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { error, isHttpError } from '@sveltejs/kit';
 import {
 	AGENTS,
@@ -246,7 +247,7 @@ const tools = {
 		}
 	},
 	start_agent: {
-		description: (kind: CallerKind, agents: Agents, team: boolean) =>
+		description: (kind: CallerKind, agents: CatalogContext, team: boolean) =>
 			[
 				'Start a coding agent and return its agent report immediately. Use wait_for_agent for the result.',
 				team
@@ -292,7 +293,7 @@ const tools = {
 		}
 	},
 	list_presets: {
-		description: (_kind: CallerKind, _agents: Agents, team: boolean) =>
+		description: (_kind: CallerKind, _agents: CatalogContext, team: boolean) =>
 			team
 				? 'List preconfigured agents in the target repository before using start_agent there. For this team, use read_chat to find member IDs for post_message.'
 				: 'List a repository’s preconfigured agents: each with its name (pass it to start_agent as preset), label, description (when to use it), agent, model and effort. Prefer one of these over choosing a model when it fits the task. Omit repository for your own.',
@@ -315,7 +316,7 @@ const tools = {
 		run: (agents: Agents) => offersOf(agents.harnesses())
 	},
 	post_message: {
-		description: (_kind: CallerKind, agents: Agents) =>
+		description: (_kind: CallerKind, agents: CatalogContext) =>
 			`Publish a message in the team chat. Only mentions (member IDs from read_chat) wake other agents. Omit mentions for a public update. The lead answers the person normally in its final message. The team shares ${agents.limits.teamDeliveries} deliveries across all worktrees between messages or answers from the person. Each distinct recipient costs one delivery, including direct messages via send_message.`,
 		input: v.strictObject({
 			text: v.pipe(v.string(), v.regex(/\S/), v.maxLength(32000)),
@@ -478,7 +479,7 @@ const tools = {
 		}
 	},
 	send_message: {
-		description: (kind: CallerKind, _agents: Agents, team: boolean) =>
+		description: (kind: CallerKind, _agents: CatalogContext, team: boolean) =>
 			[
 				`Send a follow-up to ${
 					kind === 'external'
@@ -761,6 +762,50 @@ const available = (kind: CallerKind, name: string, team: boolean, lead: boolean)
 			? team
 			: kind === 'repository' || !workspaceTools.has(name);
 
+type CatalogContext = Pick<Agents, 'limits' | 'harnesses'>;
+
+function listTools(kind: CallerKind, agents: CatalogContext, team: boolean, lead: boolean) {
+	return Object.entries(tools)
+		.filter(([name]) => available(kind, name, team, lead))
+		.map(([name, tool]) => ({
+			name,
+			description:
+				typeof tool.description === 'function'
+					? tool.description(kind, agents, team)
+					: tool.description,
+			// The draft the Claude API asks for. It rejects some of our patterns as draft-07,
+			// and OpenCode passes the schemas on as they are.
+			inputSchema: toJsonSchema(
+				'catalogInput' in tool ? tool.catalogInput(kind, team) : tool.input,
+				{ target: 'draft-2020-12' }
+			)
+		}));
+}
+
+// A repository agent's catalogue varies by role and installation limits. Only external
+// clients see the default harness in their tool descriptions.
+const versions = new Map<string, string>();
+export function toolCatalogVersion(
+	agents: Pick<Agents, 'limits' | 'inTeam' | 'isLead'>,
+	caller: string
+): string {
+	const team = agents.inTeam(caller);
+	const lead = agents.isLead(caller);
+	const key = JSON.stringify([team, lead, agents.limits]);
+	let version = versions.get(key);
+	if (!version) {
+		const catalog = listTools(
+			'repository',
+			{ limits: agents.limits, harnesses: () => null },
+			team,
+			lead
+		);
+		version = createHash('sha256').update(JSON.stringify(catalog)).digest('hex');
+		versions.set(key, version);
+	}
+	return version;
+}
+
 /**
  * What is wrong with a tool call, by parameter name. An unknown parameter is a mistake (a
  * misspelt `agent`, say), never something to ignore.
@@ -824,26 +869,10 @@ export async function handleMcp(agents: Agents, caller: string, message: Request
 		}
 		case 'ping':
 			return result(id, {});
-		case 'tools/list': {
-			const team = agents.inTeam(caller);
+		case 'tools/list':
 			return result(id, {
-				tools: Object.entries(tools)
-					.filter(([name]) => available(kind, name, team, agents.isLead(caller)))
-					.map(([name, tool]) => ({
-						name,
-						description:
-							typeof tool.description === 'function'
-								? tool.description(kind, agents, team)
-								: tool.description,
-						// The draft the Claude API asks for. It rejects some of our patterns as draft-07,
-						// and OpenCode passes the schemas on as they are.
-						inputSchema: toJsonSchema(
-							'catalogInput' in tool ? tool.catalogInput(kind, team) : tool.input,
-							{ target: 'draft-2020-12' }
-						)
-					}))
+				tools: listTools(kind, agents, agents.inTeam(caller), agents.isLead(caller))
 			});
-		}
 		case 'tools/call':
 			return result(id, await callTool(agents, caller, kind, params));
 		default:

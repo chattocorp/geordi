@@ -1126,7 +1126,9 @@ describe('with nobody to report to', () => {
 describe('a daemon restart', () => {
 	it('leaves the agent working, and the next daemon carries on where the last one left off', async () => {
 		const sessions = root();
-		const first = begin('slow', { dir: join(sessions, 'w'), deliveryId: 'first' });
+		const launch = meta();
+		launch.options.api = { url: 'http://forge.test/mcp', toolCatalog: 'before-upgrade' };
+		const first = begin('slow', { launch, dir: join(sessions, 'w'), deliveryId: 'first' });
 		await until(() => first.kinds().includes('resume'));
 		first.session.detach(); // the daemon goes away
 
@@ -1135,6 +1137,9 @@ describe('a daemon restart', () => {
 		started.push(session);
 		expect(session.working()).toBe(true); // it knows a turn is under way
 		expect(session.resumeId()).toBe('cli-1');
+		expect(session.options.api?.toolCatalog).toBe('before-upgrade');
+		expect(session.received('first')).toBe(true);
+		expect(session.received('second')).toBe(false);
 		session.say({ prompt: 'slow', deliveryId: 'first' }); // retry after a lost receipt
 		session.say({ prompt: 'still there?' });
 		await until(() => events.some((event) => event.kind === 'turn.completed'));

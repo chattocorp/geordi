@@ -40,7 +40,7 @@ export type SessionOptions = {
 	 * an MCP server at `url`. The token is in the environment variable `API_TOKEN_ENV`, so
 	 * it never shows up in process listings.
 	 */
-	api: { url: string } | null;
+	api: { url: string; toolCatalog?: string } | null;
 };
 
 export const API_TOKEN_ENV = 'GEORDI_API_TOKEN';

@@ -14,7 +14,7 @@ import {
 import { error } from '@sveltejs/kit';
 import { describe, expect, it, vi } from 'vitest';
 import { EventStore, type GeordiEvent } from './events/index.ts';
-import { handleMcp } from './mcp.ts';
+import { handleMcp, toolCatalogVersion } from './mcp.ts';
 import { createRepos } from './repos.ts';
 import { createWorkspaces } from './workspaces.ts';
 
@@ -530,7 +530,7 @@ describe('the agent API as an MCP server', () => {
 	});
 
 	it('introduces itself and lists its tools with JSON schemas', async () => {
-		const { rpc } = setup();
+		const { rpc, agents, caller } = setup();
 		const init = await rpc('initialize', { protocolVersion: '2025-03-26' });
 		expect(init.result).toMatchObject({
 			protocolVersion: '2025-03-26',
@@ -541,6 +541,9 @@ describe('the agent API as an MCP server', () => {
 		const { tools } = (await rpc('tools/list')).result as {
 			tools: { name: string; inputSchema: Record<string, unknown> }[];
 		};
+		expect(toolCatalogVersion(agents, caller)).toBe(
+			createHash('sha256').update(JSON.stringify(tools)).digest('hex')
+		);
 		expect(tools.find((tool) => tool.name === 'continue_workspace')).toMatchObject({
 			description: expect.stringContaining('name_workspace')
 		});

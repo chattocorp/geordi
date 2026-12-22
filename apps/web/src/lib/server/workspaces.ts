@@ -53,6 +53,7 @@ import {
 	type Workspace
 } from './workspace-projection.ts';
 import { teamActivity } from './team-activity.ts';
+import { toolCatalogVersion } from './mcp.ts';
 import { instructionsFor, threadPrompt } from './instructions.ts';
 import type { createRepos } from './repos.ts';
 import { errorText, pageOf, turnBlobIndex, turnsOf } from './turns.ts';
@@ -526,6 +527,7 @@ export function createWorkspaces(
 			agent: workspace.agent,
 			settings: workspace.settings,
 			apiToken: tokenFor(workspace),
+			toolCatalog: toolCatalogVersion(agents, workspace.id),
 			resumeId: workspace.resumeId,
 			...(workspace.agent === 'claude' && preferences.get().identifyClaude && { identify: true }),
 			instructions: instructionsFor({

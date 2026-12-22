@@ -1083,6 +1083,8 @@ export type ForgeMessage =
 			settings: AgentSettings;
 			/** Lets the agent call Geordi's agent API (ADR-004) as this workspace. */
 			apiToken: string;
+			/** Fingerprint of the MCP tools visible to this workspace. Absent on older forges. */
+			toolCatalog?: string;
 			/** The CLI's own ID of the conversation so far; `null` if this is its beginning. */
 			resumeId: string | null;
 			/**

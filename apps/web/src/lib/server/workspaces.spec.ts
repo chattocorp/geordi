@@ -610,6 +610,7 @@ describe('workspaces', () => {
 				repoPath: repo.path,
 				worktreeParent: repo.id,
 				apiToken: expect.any(String),
+				toolCatalog: expect.any(String),
 				resumeId: null,
 				instructions: expect.stringContaining('inside Geordi'),
 				offerPresets: true,
