@@ -9,7 +9,7 @@ A workspace is a piece of work: one conversation with one agent, in a Git worktr
 
 ## Behavior
 
-- A workspace is started with an agent and a repository, and usually with a first prompt (without one, it is there with its worktree, waiting to be told what to do): from "New workspace" at the bottom of the sidebar, above Archive and Settings, where the repository worked in last is preselected, or from the + beside a repository's name. It gets its own worktree and branch, which starts from the main branch of the repository's upstream as it stands at that moment (Geordi fetches first), not from whatever the repository has checked out. A repository without an upstream, or one that can't be reached, starts from what is there. It is named after the first line of that prompt at first. The first useful conversation title can replace that line. The agent can choose a short task name once per pull request with `name_workspace`. A name supplied when starting the workspace counts as that choice. **Continue** keeps the old name until the agent names the new work. A branch rename does not reset this limit.
+- A workspace is started with an agent and a repository, and usually with a first prompt (without one, it is there with its worktree, waiting to be told what to do): from "New workspace" at the bottom of the sidebar, above Archive and Settings, where the repository worked in last is preselected, or from the + beside a repository's name. It gets its own worktree and branch, which starts from the main branch of the repository's upstream as it stands at that moment (Geordi fetches first), not from whatever the repository has checked out. A repository without an upstream, or one that can't be reached, starts from what is there. It is named after the first line of that prompt at first. The first useful conversation title can replace that line. The agent can name the workspace once. A name supplied when starting the workspace counts as that choice. Only you can change it after that, even after **Continue**.
 - Choose **Rename workspace** in the sidebar context menu to set the name yourself. Once you save it, only you can rename the workspace again.
 - A workspace has exactly one conversation. To work on something else, or to have a second agent, start another workspace (or let the agent start one: FDR-002).
 - Geordi saves each prompt before sending it. While a saved prompt waits for an offline daemon, the conversation shows **Waiting for daemon**. Delivery resumes when it reconnects.
@@ -127,12 +127,12 @@ After two seconds without a connection, the window shows “Reconnecting” abov
 
 While an agent reports background work, a tray above the composer shows its commands and subagents. Expand the tray to see each task. Select Stop beside a task to end it. Its row stays visible until the agent reports that it ended. A task with a known source opens its tool call or subagent conversation. The composer stays ready for the next message. The list follows the live session and disappears when the agent clears it or the daemon disconnects.
 
-### 14. Titles come from the agent's own session
+### 14. Workspace names stay stable across pull requests
 
-The first title from the root session that does more than repeat the prompt can stand in for a task name. Geordi ignores later session updates. Choosing a name explicitly locks it for this pull request, even when it matches the current title. A name you choose yourself stays in place across pull requests.
+The first title from the root session that does more than repeat the prompt can stand in for a task name. Geordi ignores later session updates. Once someone chooses a name, even one that matches the current title, only you can change it.
 
-**Why:** A stable name makes a workspace easy to find even when the agent reports a change in status. Continuing after a pull request closes or merges gives the agent a clear point at which to name the next task.
-**Tradeoff:** Codex makes its title only when its first turn ends; until then, or until the agent names the workspace, it is called after the first line of the prompt.
+**Why:** A stable name helps you find the workspace in the sidebar as work moves from one pull request to the next.
+**Tradeoff:** The name may describe an earlier task. Work cards and pull request titles show the current work.
 
 ### 15. One branch, one pull request
 

@@ -1550,11 +1550,12 @@ export function createWorkspaces(
 			};
 		},
 
-		/** A caller or the agent can choose one name per pull request. */
+		/** A caller or the agent can choose one name per workspace. */
 		name(callerId: string, title: string) {
 			const workspace = find(callerId);
 			if (workspace.manuallyNamed) error(409, 'The person chose this workspace name.');
-			if (workspace.named) error(409, 'This workspace already has a name for this pull request.');
+			if (workspace.named)
+				error(409, 'This workspace already has a name. Only the person can change it.');
 			retitle(callerId, title, callerId);
 			return { title: workspace.title };
 		},

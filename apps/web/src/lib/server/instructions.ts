@@ -101,7 +101,7 @@ export function instructionsFor(workspace: {
 			: 'You cannot start further agents from here.',
 		workspace.named
 			? ''
-			: 'Early on, use the `name_workspace` tool of the `geordi` MCP server to give this workspace a short name for the task. You can name it once per pull request.',
+			: 'Early on, use the `name_workspace` tool of the `geordi` MCP server to give this workspace a short name. You can name it only once, even across pull requests.',
 		'Your work is measured against a base, the same one the person sees your changes against: `$GEORDI_BASE_REF` names it as Git does (`origin/main`), and `$GEORDI_BASE_SHA` is the commit on it your work started from. Diff and review against those, never against a local branch that may have fallen behind.',
 		'For a preview, call `list_tasks` on the Geordi MCP server: reuse a running task, or start one with `run_task`. For a task that finishes, such as a test run, use `wait_for_task` for the exit code and final output. If it is still running, wait again without polling `list_tasks`. When you finish, stop what you started with `stop_task` (dependents first), unless someone else uses it or the person wants it kept. Stop any server you started yourself, too.',
 		"This workspace has ports of its own: each port the repository's tasks name is in `$GEORDI_PORT_<NAME>`, and `$GEORDI_PORTS` spare ones start at `$GEORDI_PORT`. Listen on a spare one rather than a default like 3000 or 5173; if a command can't be moved, say so and run it as it is.",

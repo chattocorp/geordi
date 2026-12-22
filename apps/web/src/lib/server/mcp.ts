@@ -368,14 +368,14 @@ const tools = {
 	},
 	name_workspace: {
 		description:
-			'Give your workspace a short task name once per pull request. Keep the name if the person chose it or the agent that started you supplied it for this pull request. Returns the saved title.',
+			'Name your workspace once. A name supplied at creation counts. Only the person can change it. Returns the saved title.',
 		input: v.strictObject({ title: v.pipe(v.string(), v.minLength(1), v.maxLength(80)) }),
 		run: (agents: Agents, caller: string, input: { title: string }) =>
 			agents.name(caller, input.title)
 	},
 	continue_workspace: {
 		description:
-			'Start new work in your own workspace after its pull request merged or closed. Wait for other agents in this worktree to finish. Compatible local edits come along. Re-read files and use the returned baseRef and baseSha for comparisons, since the current session environment may still refer to the old branch. After continuing, use name_workspace once to name the new work unless the person chose the name.',
+			'Start new work in your own workspace after its pull request merged or closed. Wait for other agents in this worktree to finish. Compatible local edits come along. Re-read files and use the returned baseRef and baseSha for comparisons, since the current session environment may still refer to the old branch. The workspace keeps its name.',
 		input: v.strictObject({}),
 		run: (agents: Agents, caller: string) => agents.continueWorkspace(caller)
 	},

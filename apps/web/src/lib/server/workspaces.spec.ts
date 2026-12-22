@@ -502,7 +502,7 @@ describe('workspaces', () => {
 
 		workspaces.send(id, 'Now the next thing');
 		const turn = sent.at(-1) as Extract<ForgeMessage, { type: 'agent.message' }>;
-		expect(turn.prompt).toContain('name_workspace');
+		expect(turn.prompt).not.toContain('name_workspace');
 		expect(turn.prompt).toMatch(
 			/^\(A note from Geordi.*geordi\/abc-2[\s\S]*\n\nNow the next thing$/
 		);
@@ -1417,7 +1417,7 @@ describe('titles', () => {
 		expect(createWorkspaces(store, repos, dispatch).get(id).title).toBe('Safari login cookie fix');
 	});
 
-	it('allows one new name after Continue, even across replay', () => {
+	it('keeps the agent’s choice after Continue and replay until the person renames it', () => {
 		const { store, repos, dispatch, workspaces, create } = setup();
 		const id = create('Investigate the failing import');
 		workspaces.record(id, { kind: 'worktree', path: '/wt', branch: 'old' });
@@ -1428,7 +1428,9 @@ describe('titles', () => {
 		const replayed = createWorkspaces(store, repos, dispatch);
 		replayed.record(id, { kind: 'title', title: 'Session update' });
 		expect(replayed.get(id).title).toBe('FF-185');
-		expect(replayed.agents.name(id, 'FF-186')).toEqual({ title: 'FF-186' });
+		expect(() => replayed.agents.name(id, 'FF-186')).toThrow(refusal(/already has a name/));
+		replayed.rename(id, 'Imports');
+		expect(replayed.get(id).title).toBe('Imports');
 		expect(() => replayed.agents.name(id, 'Another name')).toThrow();
 	});
 
@@ -3764,7 +3766,7 @@ describe('team chat', () => {
 		w.continued(peer, 'validation', peer);
 
 		const replay = createWorkspaces(store, repos, dispatch);
-		replay.agents.name(peer, 'Validation');
+		expect(() => replay.agents.name(peer, 'Validation')).toThrow(refusal(/already has a name/));
 		for (const current of [w, replay]) {
 			const chat = teamWork(current.teamChat(root)!, () => null);
 			const { blocks } = teamConversation(root, current.get(root).transcript, chat);
@@ -3776,7 +3778,7 @@ describe('team chat', () => {
 		expect(replay.teamChat(root)).toMatchObject({
 			members: [
 				{ id: root, title: 'Rooms' },
-				{ id: dev, sessionId: peer, title: 'Validation', branch: 'validation' }
+				{ id: dev, sessionId: peer, title: 'Room picker', branch: 'validation' }
 			],
 			posts: [
 				{ text: 'Build picker', mentions: [dev] },
