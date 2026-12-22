@@ -3046,6 +3046,7 @@ function saveRoom(input: RoomInput) {
 				worktreeId: i === 1 ? 'Ada' : m.id,
 				status: 'idle',
 				lastTurn: i === 2 ? 'stopped' : 'failed',
+				...(i !== 2 && { failure: 'Claude stopped unexpectedly' }),
 				activity: undefined
 			})),
 			work: [],
@@ -3086,6 +3087,9 @@ function saveRoom(input: RoomInput) {
 	play={async ({ args, canvas, userEvent }) => {
 		const retries = canvas.getAllByRole('button', { name: 'Retry' });
 		await expect(retries).toHaveLength(2);
+		await expect(canvas.getByText(/^Linus .*could not finish: Claude stopped/)).toBeVisible();
+		// the lead's own error is in the conversation already
+		await expect(canvas.getByText(/^Ada .*could not finish$/)).toBeVisible();
 		await userEvent.click(retries[1]);
 		await expect(args.retrySession).toHaveBeenLastCalledWith('Linus');
 		await userEvent.click(retries[0]);

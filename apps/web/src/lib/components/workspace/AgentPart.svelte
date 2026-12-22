@@ -8,7 +8,7 @@
 	import PlanCard from '#lib/components/PlanCard.svelte';
 	import SubagentRow from '#lib/components/SubagentRow.svelte';
 	import ToolGroup from '@geordi/ui/ToolGroup.svelte';
-	import Notice from '#lib/ui/Notice.svelte';
+	import Disclosure from '@geordi/ui/Disclosure.svelte';
 	let {
 		part,
 		pictures,
@@ -59,6 +59,17 @@
 	{#key part.id}
 		<PlanCard plan={part.plan} {pictures} />
 	{/key}
+{:else if part.detail}
+	<Disclosure summaryClass="min-h-7 w-fit max-w-full cursor-pointer text-sm">
+		{#snippet heading()}{@render failure(part.error)}{/snippet}
+		<pre
+			class="mt-1 max-h-96 overflow-auto rounded-control bg-sunken p-3 code-dense whitespace-pre-wrap">{part.detail}</pre>
+	</Disclosure>
 {:else}
-	<Notice>{part.error}</Notice>
+	<div class="flex min-h-7 items-center gap-2 text-sm">{@render failure(part.error)}</div>
 {/if}
+
+{#snippet failure(error: string)}
+	<span class="mt-1 icon-[lucide--triangle-alert] size-4 shrink-0 self-start text-danger"></span>
+	<span class="min-w-0 break-words whitespace-pre-line">{error}</span>
+{/snippet}

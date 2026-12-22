@@ -112,12 +112,13 @@ export function toBlocks(
 				kind: 'user',
 				...(item.teamInput && { teamInput: item.teamInput }),
 				text: item.text,
-				...childReport(item),
 				...(item.pills?.length && { pills: item.pills }),
 				...(item.images?.length && { images: item.images }),
 				...(item.from && { from: item.from }),
 				...(item.senderDetails && { senderDetails: item.senderDetails }),
-				...(item.senderName && { senderName: item.senderName })
+				...(item.senderName && { senderName: item.senderName }),
+				// last: a report names the teammate, where the sender's name is its session's title
+				...childReport(item)
 			});
 			continue;
 		}

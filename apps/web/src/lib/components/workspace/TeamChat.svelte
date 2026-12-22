@@ -1277,28 +1277,31 @@
 {#snippet notices()}
 	{#each sessions as [key, m] (key)}
 		{#if !m.archived && m.lastTurn === 'failed' && m.status === 'idle'}
-			<div class="flex items-center gap-2 p-2 text-sm">
+			<!-- why is said for teammates only: the lead's own error is in the conversation above -->
+			<div class="flex flex-wrap items-center gap-2 py-2 pr-3 pl-4 text-sm">
 				<span class="icon-[lucide--triangle-alert] size-4 shrink-0 text-danger"></span>
-				<span class="min-w-0 flex-1">
+				<span class="line-clamp-3 min-w-0 flex-1 basis-60 break-words">
 					{m.name}{#if members.get(m.id)?.sessions}
-						({roster.sessionLabel(m)}){/if} could not finish
+						({roster.sessionLabel(m)}){/if} could not finish{#if key !== id && m.failure}: {m.failure}{/if}
 				</span>
-				{#if key !== id}
-					<a
-						class="quiet-action"
-						onclick={(event) => inspect(event, key)}
-						href={resolve(`/workspaces/[id]${activityQuery(m)}`, {
-							id
-						})}
-					>
-						View activity →
-					</a>
-				{/if}
-				{#if retrySession}
-					<Button size="sm" icon={RETRY.icon} busy={retrying.has(key)} onclick={() => retry(key)}>
-						{RETRY.label}
-					</Button>
-				{/if}
+				<span class="ml-auto flex items-center gap-2">
+					{#if key !== id}
+						<a
+							class="quiet-action"
+							onclick={(event) => inspect(event, key)}
+							href={resolve(`/workspaces/[id]${activityQuery(m)}`, {
+								id
+							})}
+						>
+							View activity →
+						</a>
+					{/if}
+					{#if retrySession}
+						<Button size="sm" icon={RETRY.icon} busy={retrying.has(key)} onclick={() => retry(key)}>
+							{RETRY.label}
+						</Button>
+					{/if}
+				</span>
 			</div>
 		{/if}
 	{/each}
