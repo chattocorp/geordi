@@ -252,17 +252,25 @@ const dialogue =
 		? connectOpenCode(options, apiToken, stdin, stdout, emit)
 		: connectAgent(agent, options, apiToken, stdin, stdout, emit);
 const ready = dialogue.initialize();
+let pendingFailure: string | undefined;
 function failed(error: unknown) {
 	// The connection closed because the CLI is gone, or going: how it ended says more (`over`).
 	if (stdout.readableEnded) return void setTimeout(kill, KILL_AFTER_MS).unref();
+	if (pendingFailure !== undefined) return;
+	const message = error instanceof Error ? error.message : String(error);
+	pendingFailure = message;
 	const report = () => {
-		emit({ kind: 'turn.failed', error: error instanceof Error ? error.message : String(error) });
+		emit({ kind: 'turn.failed', error: message });
 		end();
 	};
 	// A CLI that the signal reached too refuses what it was asked before it goes, in words that
 	// don't say why. If it stays, the reason is its own.
-	if (interrupted) setTimeout(report, LEAVES_WITHIN_MS);
-	else report();
+	// The pipe can deliver the refusal before Node dispatches our copy of the
+	// group signal. Give it one polling interval before deciding which applies.
+	setTimeout(() => {
+		if (interrupted) setTimeout(report, LEAVES_WITHIN_MS);
+		else report();
+	}, POLL_MS);
 }
 
 /** Ends everything in our process group but ourselves: the CLI, and what it started. */
@@ -321,13 +329,13 @@ function safely(what: string, run: () => void) {
 
 /** Passes on what the daemon has written since last time. */
 function input() {
-	if (ending) return;
+	if (ending || pendingFailure !== undefined) return;
 	// Signalled, it is on its way out: only the turn under way is still its own to see through.
 	if (interrupted && !open) return end();
 	for (const { line, end } of linesFrom(file('in.jsonl'), consumed)) {
 		consumed = end;
 		safely('could not do as told', () => obey(JSON.parse(line)));
-		if (ending) break; // commands after close belong to the next session
+		if (ending || pendingFailure !== undefined) break; // commands after close belong to the next session
 	}
 	rest();
 }
@@ -350,6 +358,8 @@ function over(code: number | null, signal: NodeJS.Signals | null = null, problem
 	const said = readFileSync(file('err.log'), 'utf8').trim().slice(-2000);
 	// Only a signal says so: an exit code, whatever it is, is the CLI's own doing.
 	const cutOff = !problem && (interrupted || (signal !== null && !killing && !ending));
+	// A CLI can exit on its own before the deferred report runs.
+	if (!cutOff && pendingFailure !== undefined) emit({ kind: 'turn.failed', error: pendingFailure });
 	emit({
 		kind: 'turn.failed',
 		error: problem ?? stoppedUnexpectedly(agent),

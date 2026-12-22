@@ -1,3 +1,5 @@
+import { createGitHubCache } from './github-cache.ts';
+
 /**
  * Notices when a forge refuses us for asking too much, and leaves it be until it may be
  * asked again. Every request sent meanwhile would run into the same wall and keep the limit
@@ -122,6 +124,7 @@ function createSlots() {
  * is repeated.
  */
 export function createRateLimits(now = () => Date.now()) {
+	const fetchPage = createGitHubCache();
 	/** Until when, by host and then by bucket (`''`: all of the host's). */
 	const pauses = new Map<string, Map<string, number>>();
 	/** Reads to give up on when their host refuses us. */
@@ -190,7 +193,7 @@ export function createRateLimits(now = () => Date.now()) {
 				const known = pauses.get(host);
 				const until = Math.max(known?.get('') ?? 0, known?.get(bucketOf(url)) ?? 0);
 				if (until > now()) return refusal(until, pauseError(host, until).message);
-				const response = await globalThis.fetch(input, init);
+				const response = await fetchPage(input, init);
 				const refused = await note(response, url, init?.method ?? request?.method ?? 'GET');
 				return refused ? refusal(refused.until, refused.message) : response;
 			} finally {
