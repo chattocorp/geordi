@@ -582,7 +582,7 @@ describe('workspaces', () => {
 		expect(workspaces.get(id).settings).toEqual({ model: 'opus' });
 	});
 
-	it('keeps Authorize automatically when only the model changes and sends a mode-only change on the next turn', () => {
+	it('keeps Automatic review when only the model changes and sends a mode-only change on the next turn', () => {
 		const { workspaces, sent, create } = setup();
 		const id = create('Start');
 		workspaces.configure(id, { permissionMode: 'auto' });

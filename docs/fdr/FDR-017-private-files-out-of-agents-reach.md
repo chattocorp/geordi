@@ -10,7 +10,7 @@ Agents look around a computer freely: they list folders, probe for tools, and ru
 ## Behavior
 
 - The permission mode picker offers three modes:
-  - **Authorize automatically:** the agent's own sandbox and checks decide, as before.
+  - **Automatic review:** the agent's own sandbox and checks decide, as before.
   - **Full Permissions (Sandboxed)**, the default: the agent may do anything, except reach the places listed below.
   - **Full Permissions:** the agent may do anything at all. Choose it for work that needs a drive or Downloads, such as testing on a phone attached by USB.
 - Full Permissions (Sandboxed) is offered only where the agent's computer can sandbox it: on macOS, and on Linux with bubblewrap installed and allowed to run. Elsewhere, Windows among them, the picker leaves it out and Full Permissions is the default.
@@ -38,11 +38,11 @@ Agents look around a computer freely: they list folders, probe for tools, and ru
 **Why:** Some work genuinely needs a drive or Downloads, and the permission mode is where a person already says how much an agent may do. A separate setting would be a second way of saying the same thing. Making it the default stops the prompts without anyone having to find it.
 **Tradeoff:** In the default mode, pointing an agent to a file in Downloads no longer works. You attach it, or pick **Full Permissions** for that workspace.
 
-### 3. Not in Authorize automatically
+### 3. Not in Automatic review
 
-**Decision:** Authorize automatically doesn't use Geordi's sandbox. In the sandboxed mode, Geordi switches off Claude Code's own sandbox, should your settings switch it on.
-**Why:** A process in a macOS sandbox can't start another one (on Linux, bubblewrap can nest). Live tests (2026-11-27) showed that Codex in its own sandbox (Geordi's Authorize automatically), and Claude Code with its sandbox switched on, can't run any command under Geordi's. Codex and Claude Code with full permissions work, and the protected places fail quietly.
-**Tradeoff:** In Authorize automatically, an agent can still cause a prompt, though its own sandbox limits what it does.
+**Decision:** Automatic review doesn't use Geordi's sandbox. In the sandboxed mode, Geordi switches off Claude Code's own sandbox, should your settings switch it on.
+**Why:** A process in a macOS sandbox can't start another one (on Linux, bubblewrap can nest). Live tests (2026-11-27) showed that Codex in its own sandbox (Geordi's Automatic review), and Claude Code with its sandbox switched on, can't run any command under Geordi's. Codex and Claude Code with full permissions work, and the protected places fail quietly.
+**Tradeoff:** In Automatic review, an agent can still cause a prompt, though its own sandbox limits what it does.
 
 ### 4. Each system's own sandbox, and none where there isn't one
 

@@ -4235,6 +4235,9 @@ function saveRoom(input: RoomInput) {
 	asChild
 	play={async ({ canvas }) => {
 		const user = userEvent.setup();
+		await user.click(canvas.getByRole('button', { name: /Permission mode:/ }));
+		await expect(canvas.getByRole('option', { name: 'Automatic review' })).toBeVisible();
+		await user.keyboard('{Escape}');
 		send.mockClear();
 		const editor = canvas.getByRole('combobox', { name: 'Message' });
 		await user.type(editor, 'After this turn');
