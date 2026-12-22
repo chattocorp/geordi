@@ -82,6 +82,38 @@ describe('instructionsFor', () => {
 		expect(text).toContain('continue_workspace');
 	});
 
+	it('has the lead open further pull requests without asking the person', () => {
+		const text = instructionsFor({ ...own, teamName: 'Coordinator' });
+		expect(text).toContain('Keep to this one branch');
+		expect(text).toContain('several pull requests open at once');
+		expect(text).toContain('without asking the person or waiting for a merge');
+		expect(instructionsFor(own)).not.toContain('several pull requests open at once');
+	});
+
+	it('offers a lead that may not start agents neither recruiting nor further worktrees', () => {
+		const text = instructionsFor({ ...own, teamName: 'Coordinator', mayDelegate: false });
+		expect(text).not.toContain('add_agent');
+		expect(text).not.toContain('with worktree "own"');
+		expect(text).toContain('You cannot start further agents from here');
+	});
+
+	it.each([
+		{ sharesWorktree: false, mayDelegate: true },
+		{ sharesWorktree: false, mayDelegate: false },
+		{ sharesWorktree: true, mayDelegate: true },
+		{ sharesWorktree: true, mayDelegate: false }
+	])('has a teammate ask the lead for a separate checkout: %o', (session) => {
+		const text = instructionsFor({
+			...own,
+			...session,
+			teamName: 'Developer',
+			parent: { title: 'x' }
+		});
+		expect(text).toContain('ask the lead for one with post_message');
+		expect(text).not.toContain('with worktree "own"');
+		expect(text.includes('Use start_agent only for another repository')).toBe(session.mayDelegate);
+	});
+
 	it('tells an agent that an agent started who it works for', () => {
 		const text = instructionsFor({ ...own, parent: { title: 'Speed up the tests' } });
 		expect(text).toContain('reports to the agent of another workspace ("Speed up the tests")');
