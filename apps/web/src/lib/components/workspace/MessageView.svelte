@@ -219,8 +219,11 @@
 			queueDetails,
 			hiddenQueue
 		).filter((row) => {
-			if (!onanswer || row.kind !== 'block' || row.block.kind !== 'agent') return true;
+			if (row.kind !== 'block' || row.block.kind !== 'agent') return true;
 			const { parts, changes } = row.block;
+			// A turn that only changed files has nothing to show where its changes cannot be opened.
+			if (!parts.length && changes && !onopenturn) return false;
+			if (!onanswer) return true;
 			// Keep the initial working indicator and any link to review a turn's changes.
 			return (
 				!parts.length ||
