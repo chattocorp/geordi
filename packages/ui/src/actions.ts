@@ -167,7 +167,7 @@ export const RESUME = {
 	label: 'Resume',
 	icon: 'icon-[lucide--play]',
 	prompt:
-		'Your last turn was cut off from outside before you were done (the computer may have restarted). Commands that were running have stopped. Carry on where you left off.'
+		'You were interrupted before you were done, perhaps by a restart. Commands that were running have stopped. Carry on where you left off.'
 } satisfies WorkspaceAction;
 
 /** How to have an agent go on whose last turn failed. */
@@ -344,6 +344,19 @@ export type WorkspaceStanding = {
 	hint?: { text: string; href: string };
 };
 
+export const TURN_FAILED: WorkspaceStanding = {
+	label: 'Turn failed',
+	tone: 'danger',
+	icon: 'icon-[lucide--triangle-alert]'
+};
+
+/** Cut off from outside: nothing is wrong, it waits for the person to resume it. */
+export const INTERRUPTED: WorkspaceStanding = {
+	label: 'Interrupted',
+	tone: 'neutral',
+	icon: 'icon-[lucide--circle-pause]'
+};
+
 export const MERGED: WorkspaceStanding = {
 	label: 'Merged',
 	tone: 'merged',
@@ -379,8 +392,7 @@ function branchStanding(state: State): WorkspaceStanding | null {
 	if (state.archived) return { label: 'Archived', tone: 'neutral', icon: 'icon-[lucide--archive]' };
 	const { changes, upstream } = state;
 	if (!changes) return null;
-	if (state.failed)
-		return { label: 'Turn failed', tone: 'danger', icon: 'icon-[lucide--triangle-alert]' };
+	if (state.failed) return state.interrupted ? INTERRUPTED : TURN_FAILED;
 	if (landedLocally(state))
 		return {
 			label: state.child ? 'Merged into parent' : 'Merged',

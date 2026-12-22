@@ -2769,6 +2769,8 @@ describe('a teammate that fails', () => {
 		work();
 		workspaces.record(dev, { ...failure, interrupted: true });
 		expect(heard()).toEqual([]);
+		const thread = workspaces.teamChat(lead)!.threads?.findLast((t) => t.session === dev);
+		expect(thread?.outcome).toBe('interrupted');
 		workspaces.reconcile([]);
 		workspaces.postToTeam(lead, 'How is it going?', []);
 		workspaces.record(lead, { kind: 'turn.completed' });

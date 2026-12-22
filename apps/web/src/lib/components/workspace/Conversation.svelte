@@ -15,10 +15,16 @@
 		composerPaths,
 		answerQuestion,
 		removeQueued,
+		say,
 		sendMessage,
 		stopTask,
 		stopAgent
 	} from '../../../routes/workspaces.remote';
+	import { RETRY } from '@geordi/ui/actions';
+	import { agentName } from '#lib/format.ts';
+	import { problemOf } from '#lib/problem.ts';
+	import Notice from '#lib/ui/Notice.svelte';
+	import TurnNotice from './TurnNotice.svelte';
 	import ConversationSupervisor from './ConversationSupervisor.svelte';
 	import Button from '@geordi/ui/Button.svelte';
 	import { whereIs, type ReviewComment } from '#lib/review.ts';
@@ -141,9 +147,34 @@
 		]);
 	}
 
+	let retrying = $state(false);
+	let retryProblem = $state<string>();
+	async function retry(prompt: string) {
+		if (retrying) return;
+		retrying = true;
+		retryProblem = undefined;
+		try {
+			await say({ workspaceId: workspace.id, text: prompt, action: RETRY.id });
+		} catch (error) {
+			retryProblem = problemOf(error, 'Could not retry this turn.');
+		} finally {
+			retrying = false;
+		}
+	}
+
 	let messages = $state<MessageView>();
 	const toLatest = () => messages?.toLatest();
 </script>
+
+{#snippet notices()}
+	<TurnNotice
+		name={workspace.team?.name ?? agentName[workspace.agent]}
+		interrupted={workspace.interrupted}
+		busy={retrying}
+		onretry={retry}
+	/>
+	{#if retryProblem}<Notice>{retryProblem}</Notice>{/if}
+{/snippet}
 
 <div class="relative flex min-h-0 flex-1 flex-col">
 	{#key workspace.id}
@@ -157,6 +188,11 @@
 			onstoptask={(stopId) => stopTask({ workspaceId: workspace.id, stopId })}
 			{...workspaceMessages(workspace)}
 			{senders}
+			notices={!workspace.archivedAt &&
+			workspace.lastTurn === 'failed' &&
+			workspace.status === 'idle'
+				? notices
+				: undefined}
 			{onopensubagent}
 			{onrun}
 			{onopenturn}

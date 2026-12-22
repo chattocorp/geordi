@@ -139,7 +139,7 @@ export const navigation = () => {
 								: state;
 						}),
 						members.some((m) => m.locked),
-						rest === 'failed'
+						rest
 					);
 				const parent = parentId && byId.get(parentId);
 				const parentRow = parent ? rowOf(parent) : null;

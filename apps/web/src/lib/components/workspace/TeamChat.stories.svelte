@@ -15,7 +15,7 @@
 	import TeamAvatar from './TeamAvatar.svelte';
 	import TeamMessages from './TeamMessages.svelte';
 	import { teamRoster } from './team-work.ts';
-	import { actionsFor, RETRY, standingOf } from '@geordi/ui/actions';
+	import { actionsFor, RESUME, RETRY, standingOf } from '@geordi/ui/actions';
 	import { singleGroup, splitOf } from '#lib/layout.ts';
 	import { pullRevision } from '#lib/review.ts';
 	import type { PullRequest, ReleasePlan } from '@geordi/protocol';
@@ -3047,6 +3047,7 @@ function saveRoom(input: RoomInput) {
 				status: 'idle',
 				lastTurn: i === 2 ? 'stopped' : 'failed',
 				...(i !== 2 && { failure: 'Claude stopped unexpectedly' }),
+				...(i === 0 && { interrupted: true as const }),
 				activity: undefined
 			})),
 			work: [],
@@ -3085,15 +3086,13 @@ function saveRoom(input: RoomInput) {
 		})
 	}}
 	play={async ({ args, canvas, userEvent }) => {
-		const retries = canvas.getAllByRole('button', { name: 'Retry' });
-		await expect(retries).toHaveLength(2);
 		await expect(canvas.getByText(/^Linus .*could not finish: Claude stopped/)).toBeVisible();
-		// the lead's own error is in the conversation already
-		await expect(canvas.getByText(/^Ada .*could not finish$/)).toBeVisible();
-		await userEvent.click(retries[1]);
+		await userEvent.click(canvas.getByRole('button', { name: 'Retry' }));
 		await expect(args.retrySession).toHaveBeenLastCalledWith('Linus', RETRY.prompt);
-		await userEvent.click(retries[0]);
-		await expect(args.retrySession).toHaveBeenLastCalledWith('Ada', RETRY.prompt);
+		// one that was cut off from outside waits to be resumed: no reason, no alarm
+		await expect(canvas.getByText(/^Ada .*was interrupted$/)).toBeVisible();
+		await userEvent.click(canvas.getByRole('button', { name: 'Resume' }));
+		await expect(args.retrySession).toHaveBeenLastCalledWith('Ada', RESUME.prompt);
 		const toggle = canvas.queryByRole('button', { name: 'Work' });
 		if (toggle) await userEvent.click(toggle);
 		const card = within(canvas.getByRole('group', { name: 'Room permissions' }));

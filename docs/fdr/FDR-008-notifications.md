@@ -9,7 +9,7 @@ Agents work for minutes at a time, and people do other things meanwhile. Geordi 
 
 ## Behavior
 
-- When a workspace's agents stop working, because the turn ended or failed, Geordi shows a system notification titled with what happened ("Agent finished", or "Agent ran into a problem") and the workspace's title below it, and plays two soft notes: rising when it is done, falling when it failed.
+- When a workspace's agents stop working, because the turn ended or failed, Geordi shows a system notification titled with what happened ("Agent finished", or "Agent ran into a problem") and the workspace's title below it, and plays two soft notes: rising when it is done, falling when it failed. A turn that was cut off from outside (FDR-001) says “Agent was interrupted” and has the rising notes: nothing went wrong, but it waits for the person to resume it.
 - When an agent asks the person something (FDR-001), that notifies at once ("Agent has a question"), though the agent is still at work, and whoever else waits for it: the answer is the person's to give.
 - This counts the agents working alongside a workspace (FDR-002) as well: it tells when all of them have stopped, not when each one does.
 - Nothing fires for the workspace the person is looking at. "Looking at" means its page is open and Geordi's window or tab is in front. With the window behind another app, or the tab hidden, the workspace on screen notifies too.

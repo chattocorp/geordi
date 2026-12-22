@@ -34,6 +34,7 @@
 	import { retryOf } from '@geordi/ui/actions';
 	import Button from '@geordi/ui/Button.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
+	import TurnNotice from './TurnNotice.svelte';
 	import { archiveProblems } from './archive.svelte.ts';
 	import TitleBar from '@geordi/ui/TitleBar.svelte';
 	import TeamHeading from './TeamHeading.svelte';
@@ -1278,36 +1279,25 @@
 	{#each sessions as [key, m] (key)}
 		{#if !m.archived && m.lastTurn === 'failed' && m.status === 'idle'}
 			<!-- why is said for teammates only: the lead's own error is in the conversation above -->
-			<div class="flex flex-wrap items-center gap-2 py-2 pr-3 pl-4 text-sm">
-				<span class="icon-[lucide--triangle-alert] size-4 shrink-0 text-danger"></span>
-				<span class="line-clamp-3 min-w-0 flex-1 basis-60 break-words">
-					{m.name}{#if members.get(m.id)?.sessions}
-						({roster.sessionLabel(m)}){/if} could not finish{#if key !== id && m.failure}: {m.failure}{/if}
-				</span>
-				<span class="ml-auto flex items-center gap-2">
-					{#if key !== id}
-						<a
-							class="quiet-action"
-							onclick={(event) => inspect(event, key)}
-							href={resolve(`/workspaces/[id]${activityQuery(m)}`, {
-								id
-							})}
-						>
-							View activity →
-						</a>
-					{/if}
-					{#if retrySession}
-						<Button
-							size="sm"
-							icon={retryOf(m).icon}
-							busy={retrying.has(key)}
-							onclick={() => retry(key, retryOf(m).prompt)}
-						>
-							{retryOf(m).label}
-						</Button>
-					{/if}
-				</span>
-			</div>
+			<TurnNotice
+				name={members.get(m.id)?.sessions ? `${m.name} (${roster.sessionLabel(m)})` : m.name}
+				interrupted={m.interrupted}
+				reason={key !== id ? m.failure : undefined}
+				busy={retrying.has(key)}
+				onretry={retrySession && ((prompt) => retry(key, prompt))}
+			>
+				{#if key !== id}
+					<a
+						class="quiet-action"
+						onclick={(event) => inspect(event, key)}
+						href={resolve(`/workspaces/[id]${activityQuery(m)}`, {
+							id
+						})}
+					>
+						View activity →
+					</a>
+				{/if}
+			</TurnNotice>
 		{/if}
 	{/each}
 	{#if chat.legacy && workspace?.forwardedQuestions.length}

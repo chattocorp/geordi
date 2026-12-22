@@ -10,7 +10,7 @@ export type TeamThread = {
 	subagents: number;
 	updates: number;
 	took?: number;
-	outcome?: 'failed' | 'stopped';
+	outcome?: 'failed' | 'interrupted' | 'stopped';
 	replies?: number[];
 	followUps?: number;
 };
@@ -33,7 +33,8 @@ export function createTeamThreads() {
 		active.delete(w.id);
 		const { thread } = entry;
 		thread.took = Date.parse(at) - entry.started;
-		if (w.lastTurn === 'failed' || w.lastTurn === 'stopped') thread.outcome = w.lastTurn;
+		if (w.interrupted) thread.outcome = 'interrupted';
+		else if (w.lastTurn === 'failed' || w.lastTurn === 'stopped') thread.outcome = w.lastTurn;
 		if (
 			thread.tools ||
 			thread.subagents ||

@@ -216,6 +216,9 @@ describe('actionsFor', () => {
 		const state = { changes: { ...clean, files: [file] }, upstream: upstream({}), failed: true };
 		expect(ids(state)).toEqual(['retry']);
 		expect(standingOf(state)).toMatchObject({ label: 'Turn failed', tone: 'danger' });
+		const interrupted = { ...state, interrupted: true };
+		expect(actionsFor(interrupted)).toMatchObject([{ id: 'retry', label: 'Resume' }]);
+		expect(standingOf(interrupted)).toMatchObject({ label: 'Interrupted', tone: 'neutral' });
 		expect(ids({ ...state, failed: false })).toEqual(['merge-pull']);
 	});
 
