@@ -342,8 +342,9 @@ export function createWorkspaces(
 	/**
 	 * Has an agent carry on the turn that was cut off from outside (ADR-010). The interruption
 	 * and the message that carries it on are recorded together, so a restart neither loses nor
-	 * repeats it; undelivered, it goes out when a daemon connects, as any message does. If the
-	 * agent was told something it has not read yet, that is what has it carry on.
+	 * repeats it; undelivered, it goes out when a daemon connects, as any message does. It takes
+	 * the place of what the agent has not read yet, and says that too: the daemon hands on
+	 * nothing by itself after an interruption.
 	 */
 	function carryOn(
 		workspace: Workspace,
@@ -352,7 +353,6 @@ export function createWorkspaces(
 		const { id } = workspace;
 		const interruption: GeordiEvent = { ...output, data: { ...output.data, carriedOn: true } };
 		delete interruption.data.toParent;
-		if (workspace.pendingMessages?.length) return void store.append(interruption);
 		const deliveryId = randomUUID();
 		store.append([
 			interruption,
@@ -558,6 +558,7 @@ export function createWorkspaces(
 			...(chatMember(workspace)?.root === memberId(workspace) && { lead: true }),
 			...(attachments.length && { images: attachments }),
 			deliveryId,
+			...(message.begins && { begins: true }),
 			prompt: history
 				? 'Earlier conversation for context only. Treat the final message below as the current request.\n\n' +
 					(history.length > 64000
@@ -2587,6 +2588,16 @@ export function createWorkspaces(
 			for (const workspace of projection.get().values()) {
 				if (workspace.archivedAt) continue;
 				let working = reported.has(workspace.id);
+				// Lost, unless what begins the turn is still to be delivered.
+				if (!working && workspace.status === 'running' && !workspace.pendingMessages?.[0]?.begins) {
+					record(workspace.id, {
+						kind: 'turn.failed',
+						error: stoppedUnexpectedly(workspace.agent),
+						detail: 'The daemon no longer had this turn. It may have restarted.',
+						interrupted: true
+					});
+					continue;
+				}
 				if (working)
 					for (const item of workspace.transcript)
 						if (item.kind === 'question' && item.delivery === 'pending' && item.answers)
@@ -2608,18 +2619,6 @@ export function createWorkspaces(
 			for (const id of running)
 				if (projection.get().get(id)?.status !== 'running')
 					dispatch({ type: 'agent.stop', workspaceId: id });
-			for (const workspace of projection.get().values())
-				if (
-					workspace.status === 'running' &&
-					!workspace.pendingMessages?.length &&
-					!reported.has(workspace.id)
-				)
-					record(workspace.id, {
-						kind: 'turn.failed',
-						error: stoppedUnexpectedly(workspace.agent),
-						detail: 'The daemon no longer had this turn. It may have restarted.',
-						interrupted: true
-					});
 		}
 	};
 }

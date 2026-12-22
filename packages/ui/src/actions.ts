@@ -166,6 +166,10 @@ export const RETRY = {
 export const RESUME_PROMPT =
 	'Geordi: your last turn was cut off from outside before you were done (the computer may have restarted). Commands that were running have stopped. Carry on where you left off.';
 
+/** The same for one that had done nothing yet about what it was told, which follows. */
+export const RESTART_PROMPT =
+	'Geordi: your last turn was cut off from outside before you did anything (the computer may have restarted). This is what you were told and have not acted on yet:';
+
 function nextActions(state: State): WorkspaceAction[] {
 	const { changes, upstream } = state;
 	if (!changes) return [];

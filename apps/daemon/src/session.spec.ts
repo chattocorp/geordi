@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -910,15 +910,12 @@ describe('a session that goes wrong', () => {
 			const image = (data: string) => [{ mediaType: 'image/png' as const, data }];
 			const look = { prompt: 'Look', deliveryId: 'first', images: image('A') };
 			const here = { prompt: 'And here', deliveryId: 'second', images: image('B') };
-			async function starting(
-				acknowledged = () => true,
-				env: Record<string, string> = { HANG: '1' }
-			) {
+			async function starting(acknowledged = () => true) {
 				const pidFile = join(root(), 'cli.pid');
 				const dir = join(root(), 'w');
 				const events: HostEvent[] = [];
 				const session = startSession(
-					meta({ PID_FILE: pidFile, ...env }),
+					meta({ PID_FILE: pidFile, HANG: '1' }),
 					look,
 					(event) => {
 						events.push(event);
@@ -931,46 +928,74 @@ describe('a session that goes wrong', () => {
 				started.push(session);
 				await until(() => existsSync(pidFile) && events.some((e) => e.kind === 'turn.started'));
 				const host: number = JSON.parse(readFileSync(join(dir, 'host.json'), 'utf8')).pid;
-				return { session, events, host, cli: () => Number(readFileSync(pidFile, 'utf8')) };
+				return { session, events, host, dir, cli: () => Number(readFileSync(pidFile, 'utf8')) };
+			}
+
+			const answer = {
+				prompt: 'Look, and here, and carry on',
+				deliveryId: 'answer',
+				images: [...image('A'), ...image('B')],
+				begins: true as const
+			};
+			const later = { prompt: 'One more thing', deliveryId: 'later' };
+			/** Cut off, with something said that its host did not read; the forge has yet to answer. */
+			async function cutOff(how = 'ends') {
+				let acknowledged = false;
+				const all = await starting(() => acknowledged);
+				process.kill(all.host, how === 'ends' ? 'SIGTERM' : 'SIGSTOP');
+				await sleep(300);
+				all.session.say(here);
+				if (how === 'ends') process.kill(all.cli(), 'SIGTERM');
+				else signalTree(all.host, 'SIGKILL');
+				await until(() => all.events.some((event) => event.kind === 'turn.failed'));
+				expect(all.events.at(-1)).toMatchObject({ kind: 'turn.failed', interrupted: true });
+				return { ...all, acknowledge: () => (acknowledged = true) };
 			}
 
 			it.each(['ends', 'vanishes'])(
-				'gives the next session all that was said, once and in order, when its host %s',
+				'hands on what the forge answers, and nothing from before, when its host %s',
 				async (how) => {
-					const { session, events, host, cli } = await starting();
-					// the host reads no more
-					process.kill(host, how === 'ends' ? 'SIGTERM' : 'SIGSTOP');
-					await sleep(300);
-					session.say(here);
-					if (how === 'ends') process.kill(cli(), 'SIGTERM');
-					else signalTree(host, 'SIGKILL');
-					expect(await session.done).toEqual([look, here]);
-					expect(events.at(-1)).toMatchObject({ kind: 'turn.failed', interrupted: true });
+					const { session, acknowledge } = await cutOff(how);
+					session.say(answer);
+					session.say(later);
+					acknowledge();
+					expect(await session.done).toEqual([answer, later]);
 				}
 			);
 
-			it('does so too when it had a session, but nothing that it did something about', async () => {
-				const { session, events, host, cli } = await starting(undefined, {});
-				await until(() => events.some((event) => event.kind === 'turn.completed'));
-				session.say({ prompt: 'slow', deliveryId: 'slow' });
-				await until(() => events.filter((event) => event.kind === 'turn.started').length === 2);
-				await sleep(200);
-				process.kill(host, 'SIGTERM');
-				await sleep(300);
-				session.say(here);
-				process.kill(cli(), 'SIGTERM');
-				expect(await session.done).toEqual([{ prompt: 'slow', deliveryId: 'slow' }, here]);
+			it.each(['ends', 'vanishes'])(
+				'hands on nothing when the forge has no answer and its host %s',
+				async (how) => {
+					const { session, acknowledge } = await cutOff(how);
+					acknowledge();
+					expect(await session.done).toEqual([]);
+				}
+			);
+
+			it.each([
+				['before the failure is acknowledged', true, false],
+				['after the failure was acknowledged', true, true],
+				['before a failure is acknowledged that has no answer', false, false],
+				['after a failure was acknowledged that has no answer', false, true]
+			])('does the same when the daemon restarts %s', async (_, answered, acknowledged) => {
+				const { session, dir } = await cutOff();
+				if (answered) session.say(answer);
+				session.detach();
+				if (acknowledged)
+					writeFileSync(join(dir, 'offset'), String(statSync(join(dir, 'out.jsonl')).size));
+				const next = resumeSessions(join(dir, '..'), () => () => true).get('w')!;
+				started.push(next);
+				if (answered) next.say(answer); // delivered again, for want of a receipt
+				expect(await next.done).toEqual(answered ? [answer] : []);
 			});
 
-			it('leaves it to the forge to say it again when nothing else was said', async () => {
-				let acknowledged = false;
-				const { session, events, host } = await starting(() => acknowledged);
-				signalTree(host, 'SIGTERM');
-				await until(() => events.some((event) => event.kind === 'turn.failed'));
-				const answer = { prompt: 'Look, and carry on', deliveryId: 'second', images: image('A') };
+			it('says so when what the forge answered is stopped before it began', async () => {
+				const { session, events, acknowledge } = await cutOff();
 				session.say(answer);
-				acknowledged = true;
-				expect(await session.done).toEqual([answer]);
+				session.stop();
+				acknowledge();
+				expect(await session.done).toEqual([]);
+				expect(events.at(-1)).toEqual({ kind: 'turn.failed', error: 'Stopped' });
 			});
 
 			it('leaves out what was stopped', async () => {
@@ -1045,9 +1070,11 @@ describe('a session that goes wrong', () => {
 			started.push(session);
 			await until(() => events.length > 0);
 			// what the forge says in answer is here before its receipt
-			session.say({ prompt: 'carry on', deliveryId: 'second' });
+			session.say({ prompt: 'carry on', deliveryId: 'second', begins: true });
 			acknowledged = true;
-			expect(await session.done).toEqual([{ prompt: 'carry on', deliveryId: 'second' }]);
+			expect(await session.done).toEqual([
+				{ prompt: 'carry on', deliveryId: 'second', begins: true }
+			]);
 			expect(events[0]).toMatchObject({ kind: 'turn.failed', interrupted: true });
 		}
 	);

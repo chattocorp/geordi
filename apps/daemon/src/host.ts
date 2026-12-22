@@ -76,7 +76,7 @@ export type Meta = {
 
 export type Said = Pick<
 	Extract<ForgeMessage, { type: 'agent.message' }>,
-	'deliveryId' | 'prompt' | 'images'
+	'deliveryId' | 'prompt' | 'images' | 'begins'
 >;
 
 /** What a daemon tells a session. */

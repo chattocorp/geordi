@@ -59,7 +59,8 @@ export function turnStarts({
 		const said: Said = {
 			prompt: message.prompt,
 			deliveryId: message.deliveryId,
-			...(message.images && { images: message.images })
+			...(message.images && { images: message.images }),
+			...(message.begins && { begins: true })
 		};
 
 		// one that is about to start hears it when it does

@@ -3,7 +3,7 @@ import { teamPullKey } from '#lib/review.ts';
 import { createTeamThreads } from './team-threads.ts';
 import type { Pill } from '@geordi/ui/pills';
 import type { SnoozedUntil } from '#lib/snooze.ts';
-import type { WorkspaceAction } from '@geordi/ui/actions';
+import { RESTART_PROMPT, RESUME_PROMPT, type WorkspaceAction } from '@geordi/ui/actions';
 import { lineOf } from '#lib/family.ts';
 import { addUsage } from '#lib/tokens.ts';
 import { promptTitle } from '#lib/prompt-title.ts';
@@ -457,26 +457,43 @@ function updateAsking(workspace: Workspace) {
 export type PendingMessage = {
 	threadInput?: number;
 	historyEnd?: number;
+	/** Whether it begins a turn, rather than being said during one. */
+	begins?: true;
 	deliveryId: string;
 	text: string;
 	images: string[];
 };
 
 /**
- * What an agent that was cut off has to hear again with the next message, if it had no
- * session yet, or did nothing since it was told something: the conversation so far, and the
- * images of what it did not take in.
+ * What carries on the turn of an agent that was cut off (ADR-010). What it did nothing about
+ * yet, or has not read (the last `unread` things said), it is told again, images included, as
+ * what it is to do: in its session there may be nothing of it. Without a session, it also
+ * hears the conversation before that.
  */
-function lostOn({ resumeId, transcript }: Workspace) {
-	const missed = transcript
-		.slice(
-			transcript.findLastIndex((item) => !['user', 'turn', 'note', 'error'].includes(item.kind)) + 1
-		)
-		.flatMap((item) => (item.kind === 'user' ? [item] : []));
-	if (resumeId && !missed.length) return;
+function resumption({ resumeId, transcript }: Workspace, unread: number) {
+	const said = transcript.flatMap((item, index) => (item.kind === 'user' ? [index] : []));
+	const acted = transcript.findLastIndex(
+		(item) => !['user', 'turn', 'note', 'error'].includes(item.kind)
+	);
+	// Only of this turn: what was said in one that failed or was stopped stays there.
+	const ended = transcript.findLastIndex((item) => item.kind === 'turn' && !item.carriedOn);
+	const missed = said.filter(
+		(index, nth) => index > Math.max(acted, ended) || nth >= said.length - unread
+	);
+	const items = missed.flatMap((index) => {
+		const item = transcript[index];
+		return item.kind === 'user' ? [item] : [];
+	});
+	const words = items.flatMap((item) => (item.text.trim() ? [item.text] : [])).join('\n\n');
+	const begun = acted > ended;
 	return {
-		historyEnd: transcript.length,
-		images: missed.flatMap((item) => item.images ?? [])
+		text: !items.length
+			? RESUME_PROMPT
+			: begun
+				? `${RESUME_PROMPT}\n\nYou have not acted on this yet:\n\n${words}`
+				: `${RESTART_PROMPT}\n\n${words}`,
+		images: items.flatMap((item) => item.images ?? []),
+		...(!resumeId && { historyEnd: missed[0] ?? transcript.length })
 	};
 }
 
@@ -1009,12 +1026,15 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		)
 			delete workspaces.get(event.data.failureOf)?.failureUntold;
 		if (event.type === 'workspace.message' && event.data.resumed && event.data.deliveryId) {
-			(workspace.pendingMessages ??= []).push({
-				deliveryId: event.data.deliveryId,
-				text: event.data.text,
-				images: [],
-				...lostOn(workspace)
-			});
+			// in place of what was not read yet, which it says as well
+			const unread = workspace.pendingMessages?.length ?? 0;
+			workspace.pendingMessages = [
+				{
+					deliveryId: event.data.deliveryId,
+					begins: true,
+					...resumption(workspace, unread)
+				}
+			];
 			return;
 		}
 		if (event.type === 'workspace.queued') {
@@ -1103,6 +1123,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				(workspace.pendingMessages ??= []).push({
 					deliveryId: event.data.deliveryId,
 					...(threadInput && { threadInput }),
+					...(workspace.status === 'idle' && { begins: true }),
 					...(workspace.needsHistory &&
 						workspace.status === 'idle' && { historyEnd: transcript.length }),
 					text: workspace.branchToAnnounce

@@ -81,17 +81,6 @@ const POLL_MS = 100;
 /** How long processes told to end get before they are killed. */
 const KILL_AFTER_MS = 10_000;
 
-/** What shows that an agent took in what it was told. */
-const DEEDS = new Set<HostEvent['kind']>([
-	'text',
-	'tool',
-	'subagent',
-	'plan',
-	'question',
-	'compaction',
-	'turn.completed'
-]);
-
 /** The host's program: next to this file, or (bundled, in the app) next to the daemon's. */
 const HOST = fileURLToPath(
 	new URL(import.meta.url.endsWith('.ts') ? './host.ts' : './host.js', import.meta.url)
@@ -147,8 +136,8 @@ function follow(
 	const live: AgentLive = {};
 	let expecting = existsSync(file('expecting'));
 	let resumeId = meta.options.resumeId;
-	/** Where in `in.jsonl` the next session is to take over, if before what is unread; see `settle`. */
-	let again: number | null | undefined;
+	/** Whether the latest turn was cut off from outside. */
+	let cutOff = false;
 
 	/** Keeps up with what an event means for where the session stands. */
 	function note(event: HostEvent, replay = false) {
@@ -165,6 +154,7 @@ function follow(
 		}
 		if (event.kind === 'turn.completed' || event.kind === 'turn.failed') {
 			open = false;
+			cutOff = event.kind === 'turn.failed' && !!event.interrupted;
 			if (!replay) rmSync(file('stopping'), { force: true });
 		}
 	}
@@ -195,7 +185,6 @@ function follow(
 	function read() {
 		for (const { line, end } of linesFrom(file('out.jsonl'), offset)) {
 			const event = told(parsed(line));
-			settle(event);
 			if (emit(event, meta.generation + '/' + end) === false) return false;
 			note(event);
 			// After the event, so a restart in between repeats one rather than losing it.
@@ -223,36 +212,6 @@ function follow(
 	}
 
 	/**
-	 * A turn that was cut off is carried on by what is unread, if anything is. What was read
-	 * right before, and nothing done about yet, may be lost with the CLI: the next session
-	 * hears it again first. With nothing unread, the forge says it again itself, in answer to
-	 * `event`: so this is settled once, before `event` is told.
-	 */
-	function settle(event: HostEvent) {
-		if (event.kind !== 'turn.failed' || !event.interrupted || again !== undefined) return;
-		again = null;
-		const read = new Set<string>();
-		const undone = new Set<string>();
-		for (const { line } of linesFrom(file('out.jsonl'), 0)) {
-			const event = parsed(line);
-			if (event.kind === 'message.received') {
-				read.add(event.id);
-				undone.add(event.id);
-			} else if (DEEDS.has(event.kind)) undone.clear();
-		}
-		if ([...received].every((id) => read.has(id))) return;
-		let start = 0;
-		for (const { line, end } of linesFrom(file('in.jsonl'), 0)) {
-			const command = JSON.parse(line) as Command;
-			if (command.type === 'message' && undone.has(command.deliveryId ?? '')) {
-				again = start;
-				return;
-			}
-			start = end;
-		}
-	}
-
-	/**
 	 * Notes the end of a host that went without doing so (killed, or the computer lost power),
 	 * once, so that what is said from then on is not lost. The host acknowledges each message
 	 * it reads. The first counts as read whatever it did: a host that dies as it starts must
@@ -277,15 +236,24 @@ function follow(
 
 	/**
 	 * What was said too late to reach the CLI: the next session's to hear. Stop also stops
-	 * what was said before it and not read yet.
+	 * what was said before it and not read yet. After a turn that was cut off, the forge
+	 * decides what is heard next, and says all of it anew: nothing before that is handed on.
 	 */
-	function unheard(consumed: number): Said[] {
+	function unheard({ consumed }: Exit) {
 		const commands = [...linesFrom(file('in.jsonl'), consumed)].map(
 			({ line }) => JSON.parse(line) as Command
 		);
-		return commands
-			.slice(commands.findLastIndex(({ type }) => type === 'interrupt') + 1)
-			.flatMap(({ type, ...said }) => (type === 'message' ? [said as Said] : []));
+		const begins = (command: Command) => command.type === 'message' && !!command.begins;
+		const stop = commands.findLastIndex(({ type }) => type === 'interrupt');
+		let after = commands.slice(stop + 1);
+		const anew = after.findLastIndex(begins);
+		if (cutOff && anew >= 0) after = after.slice(anew);
+		else if (cutOff && stop < 0) after = [];
+		return {
+			left: after.flatMap(({ type, ...said }) => (type === 'message' ? [said as Said] : [])),
+			/** Whether a turn was stopped that was still to begin with one of them. */
+			stopped: commands.slice(0, stop + 1).some(begins)
+		};
 	}
 
 	const { promise: done, resolve } = Promise.withResolvers<Said[]>();
@@ -305,27 +273,33 @@ function follow(
 			if (!read()) return; // whatever it wrote last
 			if (!existsSync(file('exit'))) noteVanished();
 			const exit = JSON.parse(readFileSync(file('exit'), 'utf8')) as Exit;
-			const left = unheard(exit.consumed);
+			const said = ['err.log', 'host.log']
+				.filter((name) => existsSync(file(name)))
+				.map((name) => readFileSync(file(name), 'utf8').trim())
+				.join(' ')
+				.trim()
+				.slice(-2000);
+			const failure = {
+				kind: 'turn.failed' as const,
+				error: stoppedUnexpectedly(meta.agent),
+				...(said && { detail: said })
+			};
 			// A host ends every turn it began. One that went without a word did not.
-			if (open || (expecting && (left.length === 0 || askedToStop()))) {
-				const said = ['err.log', 'host.log']
-					.filter((name) => existsSync(file(name)))
-					.map((name) => readFileSync(file(name), 'utf8').trim())
-					.join(' ')
-					.trim()
-					.slice(-2000);
-				const failure = told({
-					kind: 'turn.failed',
-					error: stoppedUnexpectedly(meta.agent),
-					...(said && { detail: said }),
-					// one that never began a turn failed to start
-					...(open && exit.vanished && { interrupted: true })
-				});
-				settle(failure);
+			if (open) {
+				const event = told({ ...failure, ...(exit.vanished && { interrupted: true }) });
 				// With the host gone, wait for the same durable receipt.
-				if (emit(failure, meta.generation + '/exit') === false) return;
+				if (emit(event, meta.generation + '/exit') === false) return;
+				note(event);
 			}
-			finish(unheard(again ?? exit.consumed));
+			// Nor did one begin that was still to: it failed to start, or was stopped before.
+			const { left, stopped } = unheard(exit);
+			if (stopped || (expecting && (left.length === 0 || askedToStop()))) {
+				const event: HostEvent = stopped
+					? { kind: 'turn.failed', error: 'Stopped' }
+					: told(failure);
+				if (emit(event, meta.generation + '/unbegun') === false) return;
+			}
+			finish(left);
 			rmSync(dir, { recursive: true, force: true });
 		} catch (error) {
 			// a full disk, say: try again rather than take the daemon down
