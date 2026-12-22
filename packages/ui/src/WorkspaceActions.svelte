@@ -209,7 +209,11 @@
 						<span
 							class={[
 								'inline-flex items-center gap-2 pr-1.5 font-medium',
-								fill ? 'shrink-0 pl-2' : 'whitespace-nowrap'
+								// Common statuses share a width, so that the buttons of stacked cards line up.
+								// It gives way to the buttons before any label is hidden.
+								fill
+									? 'min-w-max shrink basis-40 pl-2 group-data-short/ribbon:basis-auto'
+									: 'whitespace-nowrap'
 							]}
 							title={standing.label}
 							role={worded ? undefined : 'img'}
