@@ -569,6 +569,8 @@ describe('the agent API as an MCP server', () => {
 			'workspace_status',
 			'stop_agent'
 		]);
+		for (const { inputSchema } of tools)
+			expect(inputSchema.$schema).toBe('https://json-schema.org/draft/2020-12/schema');
 		expect(tools[0].inputSchema).toMatchObject({
 			type: 'object',
 			required: ['prompt'],
