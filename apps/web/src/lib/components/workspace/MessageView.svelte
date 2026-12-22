@@ -203,7 +203,7 @@
 		// Show the agent's line even before its first output arrives.
 		if (
 			running &&
-			!(last?.kind === 'agent' && !last.changes) &&
+			!(last?.kind === 'agent' && !last.endedAt) &&
 			!(last?.kind === 'note' && last.working)
 		)
 			return [...blocks, { kind: 'agent', parts: [] }];
@@ -630,7 +630,7 @@
 							</p>
 						{:else}
 							{@const lastText = block.parts.findLastIndex((part) => part.kind === 'text')}
-							{@const live = running && !block.changes && row.index === transcriptBlocks.length - 1}
+							{@const live = running && !block.endedAt && row.index === transcriptBlocks.length - 1}
 							<!-- a note said in passing (a branch renamed, a compaction) does not end the reply -->
 							{@const unfinished = running && !block.endedAt && row.index === latestReply}
 							{@const last = block.parts.at(-1)}

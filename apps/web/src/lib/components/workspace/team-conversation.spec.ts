@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { copyTeam, copyThread } from './team-conversation.ts';
+import { copyTeam, copyThread, teamConversation } from './team-conversation.ts';
 import { teamRoster, type Chat } from './team-work.ts';
 import { threadExchanges } from '#lib/transcript.ts';
 
@@ -91,4 +91,32 @@ it('keeps a thread report once, without promoting earlier progress to a final re
 			'Also guests?'
 		].join('\n\n')
 	);
+});
+
+it('keeps the answer before a hidden report apart from the one after it', () => {
+	const { blocks } = teamConversation(
+		'Ada',
+		[
+			{ kind: 'text', text: 'Which name should we show?', teamSeq: 2, at },
+			{ kind: 'turn', teamSeq: 3, at },
+			{ kind: 'user', text: 'Checked', from: 'Grace', teamPost: 4, teamSeq: 5, at },
+			{ kind: 'text', text: 'The review passed.', teamSeq: 6, at },
+			{ kind: 'turn', teamSeq: 7, at }
+		],
+		{
+			...chat,
+			posts: [{ seq: 4, author: 'Grace', text: 'Checked', mentions: ['Ada'], at }],
+			threads: [
+				{ post: 1, input: 1, session: 'Grace', tools: 0, updates: 0, subagents: 0, replies: [4] }
+			]
+		}
+	);
+	expect(blocks).toEqual([
+		{
+			kind: 'agent',
+			parts: [{ kind: 'text', text: 'Which name should we show?' }],
+			endedAt: at
+		},
+		{ kind: 'agent', parts: [{ kind: 'text', text: 'The review passed.' }], endedAt: at }
+	]);
 });

@@ -1,7 +1,7 @@
 # FDR-001: Workspaces
 
 **Status:** Active
-**Last reviewed:** 2026-12-20
+**Last reviewed:** 2026-12-22
 
 ## Overview
 
@@ -13,7 +13,7 @@ A workspace is a piece of work: one conversation with one agent, in a Git worktr
 - Choose **Rename workspace** in the sidebar context menu to set the name yourself. Once you save it, only you can rename the workspace again.
 - A workspace has exactly one conversation. To work on something else, or to have a second agent, start another workspace (or let the agent start one: FDR-002).
 - Geordi saves each prompt before sending it. While a saved prompt waits for an offline daemon, the conversation shows **Waiting for daemon**. Delivery resumes when it reconnects.
-- While an agent works, you see its latest progress message. The answer replaces it. If the agent adds an update to the same reply, only the latest text stays visible. Questions, errors, plans and delegations stay visible. Select **Show tool calls and progress** in the tab bar to see all updates and tool calls in order. Select a group of tool icons to inspect its calls. This browser remembers your choice across workspaces and agent tabs, including earlier conversations. Team Chat overlays start with this choice and let you change it just for that view (FDR-029).
+- While an agent works, you see its progress messages and tool calls in order. When a turn ends, its last text is the answer and stays at full strength, and the progress before it is dimmed. The next turn starts a new message, even when the agent started it itself. Select a group of tool icons to inspect its calls.
 - At the end of a turn that changed files, the reply footer shows the filename for a single edit or the number of changed files, plus the lines added and removed. Select it to open the numbered turn tab. You can expand unchanged lines from the file versions kept in Git, including after archiving. Older turns can expand when Git still has the versions named in the saved patch. Offline, the review shows the saved patch or file summary. Each text diff opens expanded and can be folded from its file header. The diff compares the worktree at the start and end of the turn, so it includes shell edits and commits. Edits made at the same time by another agent or a person in the same worktree are included. The saved diff stays available after later edits or archiving. For large patches, the summary keeps the counts and file list.
 - An agent’s plan updates in place as its steps change. If the agent continues the plan in a later exchange, the card moves into that reply. The current step stands out. When all steps are complete, the plan folds into a summary that can be reopened. Agents can also share a written plan or withdraw a plan.
 - While the agent is working, Enter steers it: the message reaches the agent in the middle of its turn, which goes on, and is the next thing it reads (ADR-010). Stop stops the turn, and with it what was said and not read yet. Cmd/Ctrl+Enter queues the message instead: it waits and goes out when the agent has finished its turn. Queued messages are shown under the conversation and can be taken back. After a turn that failed or was stopped, they stay put until the person says something.
