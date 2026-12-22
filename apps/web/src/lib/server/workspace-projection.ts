@@ -1173,7 +1173,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				steering.delete(workspace.id);
 			}
 			// Capture the latest suggestion before beginTurn clears the composer.
-			if (event.data.automatic && workspace.suggestion)
+			if (event.data.automatic && workspace.suggestion && workspace.auto?.followUp !== 'reviewed')
 				workspace.autoSuggestion = workspace.suggestion;
 			else delete workspace.autoSuggestion;
 			beginTurn(workspace, at, seq, restoring);
@@ -1235,11 +1235,12 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 					workspace.auto = {
 						status: 'active',
 						count: workspace.auto.count + 1,
+						...(workspace.auto.followUp && { followUp: 'reviewed' }),
 						awaitingDecision: true
 					};
 			} else if (!from) {
 				prompted();
-				if (workspace.auto?.status === 'active') {
+				if (workspace.auto?.status === 'active' && workspace.auto.followUp !== 'pending') {
 					delete workspace.auto.awaitingDecision;
 					delete workspace.auto.wait;
 					delete workspace.auto.due;

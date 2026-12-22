@@ -4902,6 +4902,79 @@ describe('Auto Mode', () => {
 			vi.useRealTimers();
 		}
 	});
+	it.each([false, true])(
+		'reviews a late suggestion only once, including after CI (wait=%s)',
+		async (wait) => {
+			vi.useFakeTimers();
+			try {
+				const { domain, id, finish, standing, sent } = start();
+				domain.agents.decideAuto(id, { status: 'completed' });
+				await vi.advanceTimersByTimeAsync(15000);
+				expect(domain.summary(id).auto?.due).toBeUndefined();
+				finish();
+				const before = sent.length;
+				await vi.advanceTimersByTimeAsync(9999);
+				const idea = 'Check the timeout cause and merge the PR';
+				domain.suggest(id, idea);
+				expect(sent).toHaveLength(before);
+				await vi.advanceTimersByTimeAsync(1);
+				expect(sent).toHaveLength(before + 1);
+				const lead = domain.agents.workspace(id);
+				expect(lead.autoSuggestion).toBe(idea);
+				const prompt = lead.pendingMessages?.at(-1)?.text;
+				expect(prompt).toContain('Review suggestedFollowUp once');
+				expect(prompt).toContain('Never merge a pull request');
+				expect(prompt).not.toContain(idea);
+				if (wait) {
+					domain.agents.decideAuto(id, { status: 'waiting_for_checks', pull_request: '42' });
+					finish();
+					domain.suggest(id, 'Check another test');
+					standing.mockReturnValue({
+						changes: { head: 'new' },
+						upstream: {
+							pull: { number: '42', state: 'open', headSha: 'new', checks: { state: 'success' } }
+						}
+					} as ReturnType<typeof standing>);
+					domain.autoMode.changed(id);
+					await vi.advanceTimersByTimeAsync(10000);
+					expect(domain.agents.workspace(id).autoSuggestion).toBeUndefined();
+				}
+				domain.agents.decideAuto(id, { status: 'completed' });
+				finish();
+				const after = sent.length;
+				domain.suggest(id, 'One more thing');
+				await vi.advanceTimersByTimeAsync(30000);
+				expect(sent).toHaveLength(after);
+				expect(domain.summary(id).auto?.status).toBe('completed');
+			} finally {
+				vi.useRealTimers();
+			}
+		}
+	);
+	it.each(['withdraw', 'pause', 'send'])('cancels the final review on %s', async (operation) => {
+		vi.useFakeTimers();
+		try {
+			const { domain, id, finish, action, sent } = start();
+			domain.agents.decideAuto(id, { status: 'completed' });
+			finish();
+			domain.suggest(id, 'Verify the timeout fix');
+			await vi.advanceTimersByTimeAsync(9000);
+			if (operation === 'withdraw') domain.suggest(id, null);
+			if (operation === 'pause') action('pause');
+			if (operation === 'send') {
+				domain.send(id, 'New request');
+				finish();
+			}
+			const count = sent.length;
+			await vi.advanceTimersByTimeAsync(1000);
+			domain.suggest(id, 'Too late');
+			await vi.advanceTimersByTimeAsync(20000);
+			expect(sent).toHaveLength(count);
+			expect(domain.summary(id).auto?.status).not.toBe('active');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 	it('pauses if auto-merge becomes enabled during the countdown', async () => {
 		vi.useFakeTimers();
 		try {

@@ -22,15 +22,18 @@ for CI, stop for your review or tell you when the work is complete. You decide w
   conversation. Team Chat labels the turn **Continued automatically**. Expand the label to read the prompt.
 - The lead can consider its latest suggested follow-up as a clue for the current task. Only
   the lead sees it in its own workspace status during that automatic turn. Geordi never
-  sends it as your message. Suggestions cannot start a turn or grant permission.
+  sends it as your message. Suggestions never grant permission.
 - A play badge in the sidebar marks each workspace with Auto Mode on, including while it waits
   for CI. It sits between the pull request and the status. It disappears when Auto Mode pauses or ends.
 - After each automatic turn the lead must explicitly request the next step or wait for CI.
   If the lead gives no decision, Geordi pauses. This also covers sessions missing the Auto Mode tool.
 - If the lead needs a decision, permission or manual review, it pauses Auto Mode and explains
   what you need to do. Geordi never answers a blocking question for you.
-- If the lead has verified the requested work, it reports the result and ends Auto Mode.
-  A new request does not inherit it.
+- If the lead has verified the requested work, it reports the result and calls `completed`.
+  Once that turn ends, Geordi waits ten seconds. If a suggestion is still present at expiry,
+  the lead gets one final review. Otherwise Auto Mode ends silently. A new request cancels
+  the pending review. Each activation allows at most one such review, even if the lead
+  fixes a problem and waits for CI. The review counts toward the ten-turn limit.
 - A stop, interruption or failed turn pauses Auto Mode. After ten automatic turns, the lead must wait for you to start Auto Mode again.
   Opening the workspace does not restart it (ADR-010).
 
@@ -67,11 +70,15 @@ for CI, stop for your review or tell you when the work is complete. You decide w
 >
 > When you have verified the requested outcome, call set_auto_mode with status "completed" and summarize the result and evidence. Leave merging to the person.
 
+For the final review, replace the paragraph beginning “Check what remains” with this one.
+
+> You marked the request complete. Review suggestedFollowUp once. If it reveals a missed requirement, an underlying cause or a meaningful improvement within the original request, address it and verify the result. Otherwise call set_auto_mode with status "completed" and stop. Do not start another review or repeat completed checks.
+
 ## Design Decisions
 
 ### 1. Continue with the lead
 
-**Decision:** Send the same prompt to the lead each time. Never submit a suggested follow-up automatically.
+**Decision:** Use fixed prompts for continuation and final review. Never submit a suggested follow-up automatically.
 **Why:** The lead already has the conversation and can judge whether a suggestion serves the request.
 **Tradeoff:** Each continuation uses the lead's model and consumes a turn, even if it only confirms completion.
 

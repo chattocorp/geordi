@@ -10,7 +10,7 @@ import type { SnoozedUntil } from '#lib/snooze.ts';
 import { effectiveSnooze } from '#lib/family.ts';
 import { createAgentAccess, isExternal } from './agent-access.ts';
 import { createPreferences } from './preferences.ts';
-import { createAutoMode, AUTO_PROMPT } from './auto-mode.ts';
+import { createAutoMode } from './auto-mode.ts';
 import type { WorktreeStanding } from './standings.ts';
 import { createImages } from './images.ts';
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -471,7 +471,7 @@ export function createWorkspaces(
 		store,
 		() => projection.get(),
 		(id) => held.has(id),
-		(w) => say(w, AUTO_PROMPT, null, { automatic: true }),
+		(w, prompt) => say(w, prompt, null, { automatic: true }),
 		standing,
 		connected
 	);
