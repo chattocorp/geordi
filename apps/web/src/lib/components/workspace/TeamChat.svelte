@@ -83,7 +83,7 @@
 	import type { Feedback } from './team-feedback.ts';
 	import { commentToShow } from '#lib/review-draft.svelte.ts';
 	import TeamWork from './TeamWork.svelte';
-	import { conversationCopy } from './conversation-copy.svelte.ts';
+	import { conversationCopy, tabCopy } from './conversation-copy.svelte.ts';
 	import { copyTeam } from './team-conversation.ts';
 	import { conversationSnapshots } from './conversation-snapshots.ts';
 	import SnapshotWindow from './SnapshotWindow.svelte';
@@ -368,7 +368,8 @@
 			return known;
 		}
 	});
-	setChangedFiles(navigationFor.links(untrack(() => id)));
+	const leadFiles = navigationFor.links(untrack(() => id));
+	setChangedFiles(leadFiles);
 	function exists(tab: string) {
 		if (tab === 'draft') return !!chat.legacy && !!alongside;
 		if (tab === 'turn') return !!turn;
@@ -586,6 +587,36 @@
 	);
 	const number = $derived(item && 'number' in item ? item.number : undefined);
 	const showingChanges = $derived(diffVisible && panes.some((pane) => pane.active === 'changes'));
+	let pad = $state<Scratchpad>();
+	const scratchpadCopy = tabCopy(() => {
+		const file = '.context/scratchpad.md';
+		const root = leadFiles.root;
+		const text = pad?.markdown() ?? scratchpad?.text;
+		return [
+			{
+				label: 'Copy',
+				icon: 'icon-[lucide--copy]',
+				disabled: !text,
+				onselect: () => {
+					if (text) void scratchpadCopy.copy(text);
+				}
+			},
+			{
+				label: 'Copy path',
+				icon: 'icon-[lucide--link]',
+				disabled: !root,
+				onselect: () => {
+					if (root) void scratchpadCopy.copy(`${root}/${file}`);
+				}
+			},
+			{
+				label: 'Open in Finder',
+				icon: 'icon-[lucide--folder-open]',
+				disabled: scratchpad?.text == null,
+				onselect: () => leadFiles.reveal?.(file)
+			}
+		];
+	});
 	// The team's notes are its lead's scratchpad (FDR-021). The tab follows the file until
 	// the person opens or closes it; something written there while it is closed opens it.
 	// `known`: this browser has seen the file, so finding it on a later visit opens nothing.
@@ -1228,8 +1259,14 @@
 			{branch.label}
 		</span>
 	{:else if SIDE_TABS.has(key)}
-		{#if key === 'scratchpad'}<span class="icon-[lucide--notebook-pen] size-4 shrink-0"></span>{/if}
+		{#if key === 'scratchpad'}<span
+				class="icon-[lucide--notebook-pen] size-4 shrink-0"
+				{@attach scratchpadCopy.menu}
+			></span>{/if}
 		{SIDE_LABELS[key as keyof typeof SIDE_LABELS]}
+		{#if key === 'scratchpad' && scratchpadCopy.feedback}<span role="status" class="text-xs">
+				{scratchpadCopy.feedback}
+			</span>{/if}
 	{:else if key === 'chat'}
 		<span class="icon-[lucide--messages-square] size-4 shrink-0" {@attach chatCopy.menu}></span>Team
 		Chat
@@ -1418,7 +1455,7 @@
 		{/if}
 	{:else if key === 'scratchpad'}
 		{#if scratchpad}
-			<Scratchpad text={scratchpad.text ?? ''} onsave={saveScratchpad} />
+			<Scratchpad bind:this={pad} text={scratchpad.text ?? ''} onsave={saveScratchpad} />
 		{/if}
 	{:else if key === 'chat'}
 		<TeamMessages

@@ -31,6 +31,8 @@
 	let revision = $state(1);
 	let pushed = $state(false);
 	let waitingForContext = $state(false);
+	const scratchSource = '# Release notes\n\n- [ ] Check the **invite flow**\n';
+	const revealNotes = fn(async () => {});
 	let notes = $state<string | null>(null);
 	let firstNotes = $state<string>();
 	const saveNotes = fn(async (text: string) => {
@@ -2224,6 +2226,57 @@ function saveRoom(input: RoomInput) {
 	}}
 >
 	<TeamChat {...rooms} scratchpad={{ text: notes, save: saveNotes }} />
+</Story>
+
+<Story
+	name="Copy scratchpad"
+	asChild
+	play={async ({ canvas }) => {
+		userEvent.setup();
+		const tab = await canvas.findByRole('tab', { name: 'Scratchpad' });
+		await fireEvent.click(tab);
+		const editor = await canvas.findByRole('textbox', { name: 'Scratchpad' });
+		editor.focus();
+		await fireEvent.keyDown(editor, {
+			key: 'a',
+			ctrlKey: !navigator.platform.includes('Mac'),
+			metaKey: navigator.platform.includes('Mac')
+		});
+		const clipboardData = new DataTransfer();
+		editor.dispatchEvent(
+			new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true })
+		);
+		expect(clipboardData.getData('text/plain').trimEnd()).toBe(scratchSource.trimEnd());
+		expect(clipboardData.getData('text/html')).toContain('<strong>');
+		const choose = async (name: string) => {
+			await fireEvent.contextMenu(tab);
+			await fireEvent.click(await canvas.findByRole('menuitem', { name }));
+		};
+		await choose('Copy');
+		expect((await navigator.clipboard.readText()).trimEnd()).toBe(scratchSource.trimEnd());
+		await choose('Copy path');
+		expect(await navigator.clipboard.readText()).toBe('/wt/Ada/.context/scratchpad.md');
+		await choose('Open in Finder');
+		localStorage.removeItem('geordi:team-scratchpad:Ada');
+		expect(revealNotes).toHaveBeenCalledWith({
+			workspaceId: 'Ada',
+			path: '.context/scratchpad.md'
+		});
+	}}
+>
+	<TeamChat
+		{...rooms}
+		{execution}
+		navigation={{
+			findPaths: async () => ({ files: [], folders: [] }),
+			openFolder: async () => {},
+			revealFile: revealNotes,
+			getSource: () => ({ refresh: async () => {} }),
+			getTurnFile: async () => null
+		}}
+		scratchpad={{ text: scratchSource, save: saveNotes }}
+	/>
+	<ContextMenu />
 </Story>
 
 <Story

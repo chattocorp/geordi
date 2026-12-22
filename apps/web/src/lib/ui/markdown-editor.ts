@@ -3,7 +3,7 @@ import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { TableKit } from '@tiptap/extension-table';
 import { Placeholder } from '@tiptap/extensions';
 import { Markdown } from '@tiptap/markdown';
-import { type Selection, TextSelection, type Transaction } from '@tiptap/pm/state';
+import { Selection, TextSelection, type Transaction } from '@tiptap/pm/state';
 import { StarterKit } from '@tiptap/starter-kit';
 
 const markdownShortcuts = Extension.create({
@@ -67,6 +67,13 @@ export function createMarkdownEditor(parent: HTMLElement, options: MarkdownEdito
 				'aria-multiline': 'true',
 				'aria-label': options.label,
 				class: 'prose min-h-full max-w-none px-3.5 py-3 outline-none prose-pre:rounded-control'
+			},
+			// Keep rich HTML. For a partial selection let Tiptap supply its usual plain text.
+			clipboardTextSerializer(_slice, { state: { doc, selection } }) {
+				return selection.from <= Selection.atStart(doc).from &&
+					selection.to >= Selection.atEnd(doc).to
+					? source
+					: '';
 			},
 			handlePaste(_view, event): boolean {
 				const data = event.clipboardData;
