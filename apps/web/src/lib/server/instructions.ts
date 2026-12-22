@@ -45,16 +45,20 @@ export function instructionsFor(workspace: {
 			? ''
 			: workspace.mayDelegate && !workspace.teamName
 				? ONE_BRANCH + ' ' + STACKING
-				: ONE_BRANCH + (workspace.teamName ? ' ' + TEAM_PULLS : ''),
+				: ONE_BRANCH,
 
 		workspace.teamName && !parent
 			? 'As lead, use add_agent with a first assignment if no existing teammate fits. Choose a role with list_presets or a model and effort with list_models. Use post_message for follow-ups.'
 			: '',
 		workspace.teamName
 			? 'Use read_chat to find member IDs and worktree IDs. A teammate can have a separate session in each worktree. For work on the same branch, set worktree in post_message to that worktreeId, including for review. Members there share files and commits. Let only one agent edit at a time in each checkout. Omit worktree to report to the lead in the original session. Never switch branches or run git worktree add yourself, even for temporary work in .context.' +
+				' ' +
+				(parent
+					? 'If you need a separate checkout, ask the lead for one with post_message.'
+					: TEAM_PULLS) +
 				(workspace.mayDelegate
-					? ' For a separate PR, the lead can post_message to one existing teammate with worktree "own" and optional base. Pass the returned worktreeId for follow-ups and reviews. Use start_agent only for another repository. Follow that agent with wait_for_agent and share the result in chat.'
-					: ' Ask the lead for a separate checkout with post_message if you need one.')
+					? ' Use start_agent only for another repository. Follow that agent with wait_for_agent and share the result in chat.'
+					: '')
 			: 'Review a workspace’s code in its own worktree, even when everything is committed.' +
 				(workspace.mayDelegate
 					? ' To delegate a review, start the reviewer there: `start_agent` with `worktree: "shared"` for your own workspace, or `workspace` set to the ID of one you supervise.'
@@ -111,9 +115,9 @@ const SCRATCHPAD =
 /** A workspace has one branch and at most its pull request (FDR-024). */
 const ONE_BRANCH =
 	'Keep to this one branch: renaming it is fine, switching to another is not. Geordi shows one branch and its pull request per worktree. When asked to start new work here after the pull request merged or closed, call `continue_workspace` before editing. Wait for other agents in this worktree to finish first. Read the files afresh and use the returned baseRef and baseSha in place of the old environment values.';
-/** Leads took one branch per worktree for one pull request per team, and asked people to merge first. */
+/** Leads took one pull request per worktree for one per team, and asked people to merge first. */
 const TEAM_PULLS =
-	'This limits the worktree, not the team: a team can have several pull requests open at once, each in a worktree of its own. An open pull request is no reason to hold back further work or to ask the person to merge first. Give the next one its own worktree without asking, with `base` set to the open pull request’s branch if it builds on it. If the work is already done in this worktree, commit it here and have the new worktree cherry-pick the commits: worktrees share the repository.';
+	'The team can have several pull requests open at once. For each further one, post_message to one existing teammate with worktree "own", without asking the person or waiting for a merge. Set base to the earlier pull request’s branch only if the new one builds on it. Pass the returned worktreeId for follow-ups and reviews. If the work was already done here, have only those changes moved to the new checkout, and check that this branch still matches its pull request.';
 const STACKING =
 	'For a parallel or stacked pull request, start a new workspace with `start_agent`, `worktree` set to `own` and `base` set to the branch it builds on, rather than switching branches here.';
 const CROSS_REPOSITORY_PULL_REQUESTS =
