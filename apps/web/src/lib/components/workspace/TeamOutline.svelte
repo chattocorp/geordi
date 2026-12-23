@@ -72,16 +72,21 @@
 	} = $props();
 
 	const outlineId = $props.id();
-	function pullId(pull: Pull) {
-		return outlineId + '-pull-' + keyOf(pull);
+	function nodeId(key: string) {
+		return outlineId + '-' + encodeURIComponent(key);
 	}
 
-	async function jumpToPull(event: MouseEvent, pull: Pull) {
+	async function jumpTo(event: MouseEvent, key: string) {
 		event.preventDefault();
-		folded.delete('Pull Requests');
-		expanded.add('pull:' + keyOf(pull));
+		if (key.startsWith('pull:')) {
+			folded.delete('Pull Requests');
+			expanded.add(key);
+		} else {
+			folded.delete('Worktrees');
+			folded.delete(key);
+		}
 		await tick();
-		const target = document.getElementById(pullId(pull));
+		const target = document.getElementById(nodeId(key));
 		target?.focus({ preventScroll: true });
 		target?.scrollIntoView({ block: 'center' });
 	}
@@ -101,6 +106,22 @@
 	const pulls = $derived(
 		chat.pulls.toSorted((a, b) => Number(b.state === 'open') - Number(a.state === 'open'))
 	);
+	// Use the same association in both directions, including shared branches.
+	const checkouts = $derived(
+		owners.map(({ worktreeId: tree }) => {
+			const local = chat.work.find((t) => t.id === tree);
+			const linked = local?.pull
+				? pulls.find((p) => p.number === local.pull && p.repoId === local.repoId)
+				: pulls.find((p) => p.worktreeId === tree && p.state === 'open');
+			return { tree, local, linked };
+		})
+	);
+	const extras = $derived(
+		(chat.extraWorktrees ?? []).map((extra) => ({
+			...extra,
+			linked: pulls.find((p) => p.number === extra.pull && p.repoId === extra.repoId)
+		}))
+	);
 	// Keep explicit creation reports visible while upstream is unavailable. A URL in prose may only be a reference.
 	const reports = $derived.by(() => {
 		const urls = new SvelteSet<string>();
@@ -115,16 +136,22 @@
 	});
 </script>
 
-{#snippet shortcut(linked: Pull)}
+{#snippet shortcut(key: string, label: string)}
 	<a
 		class="item w-full gap-1 px-1 py-1 text-muted hover:text-ink"
-		href={'#' + pullId(linked)}
-		title={'Jump to ' + keyOf(linked) + ' ' + linked.title}
-		onclick={(event) => jumpToPull(event, linked)}
+		href={'#' + nodeId(key)}
+		title={'Jump to ' + label}
+		onclick={(event) => jumpTo(event, key)}
 	>
 		<span class="mx-1 icon-[lucide--corner-down-right] size-4 shrink-0"></span>
-		<span class="truncate">{keyOf(linked)} {linked.title}</span>
+		<span class={['truncate', !key.startsWith('pull:') && 'outline-branch font-mono']}>
+			{label}
+		</span>
 	</a>
+{/snippet}
+
+{#snippet pullShortcut(linked: Pull)}
+	{@render shortcut('pull:' + keyOf(linked), keyOf(linked) + ' ' + linked.title)}
 {/snippet}
 
 {#snippet combinedDiff(item: TeamItem)}
@@ -195,14 +222,9 @@
 	{@render group('Team', chat.members.length, team)}
 
 	{#snippet trees()}
-		{#each owners as owner (owner.worktreeId)}
-			{@const tree = owner.worktreeId}
+		{#each checkouts as { tree, local, linked } (tree)}
 			{@const key = 'tree:' + tree}
 			{@const branch = checkoutLabel(tree)}
-			{@const local = chat.work.find((t) => t.id === tree)}
-			{@const linked = local?.pull
-				? pulls.find((p) => p.number === local.pull && p.repoId === local.repoId)
-				: pulls.find((p) => p.worktreeId === tree && p.state === 'open')}
 			{@const run = runs[tree]}
 			{@const live = run?.live.current}
 			{@const terminals = terminalTabs.get(tree) ?? []}
@@ -213,6 +235,7 @@
 			{@const showNotes = !!(notes || release?.problem || release?.ask)}
 			<div class="outline-heading flex flex-wrap items-center gap-x-1">
 				<RowLabel
+					id={nodeId(key)}
 					title={branch}
 					hint={branch}
 					fold={fold(
@@ -221,13 +244,13 @@
 							Number(!!local?.files) +
 							(live?.available ? 1 + Number(showTasks) + Number(showNotes) : 0)
 					)}
-					class="outline-branch item py-1 font-mono text-ink"
+					class="outline-branch item py-1 font-mono text-ink focus:item-active"
 				/>
 				{@render actions(tree)}
 			</div>
 			{#if !folded.has(key)}
 				<div class="pl-5">
-					{#if linked}{@render shortcut(linked)}{/if}
+					{#if linked}{@render pullShortcut(linked)}{/if}
 					{#if local?.files}
 						{@const changesKey = 'changes:' + tree}
 						<div class="flex items-center">
@@ -345,12 +368,17 @@
 				</div>
 			{/if}
 		{/each}
-		{#each chat.extraWorktrees ?? [] as extra (extra.path)}
-			{@const linked = pulls.find((p) => p.number === extra.pull && p.repoId === extra.repoId)}
-			<p class="outline-branch truncate px-2 py-1 font-mono text-muted" title={extra.path}>
+		{#each extras as extra (extra.path)}
+			{@const linked = extra.linked}
+			<p
+				id={nodeId('extra:' + extra.path)}
+				tabindex="-1"
+				class="outline-branch truncate px-2 py-1 font-mono text-muted focus:item-active"
+				title={extra.path}
+			>
 				{extra.branch ?? extra.path}
 			</p>
-			{#if linked}<div class="pl-5">{@render shortcut(linked)}</div>{/if}
+			{#if linked}<div class="pl-5">{@render pullShortcut(linked)}</div>{/if}
 		{/each}
 	{/snippet}
 	{@render group('Worktrees', owners.length + (chat.extraWorktrees?.length ?? 0), trees)}
@@ -361,7 +389,7 @@
 			{@const open = expanded.has(key)}
 			<div class="outline-heading flex flex-wrap items-center gap-x-1">
 				<button
-					id={pullId(pull)}
+					id={nodeId(key)}
 					class="item min-w-0 flex-1 gap-1 py-1 pl-1 focus:item-active"
 					title={pull.title}
 					aria-expanded={open}
@@ -411,6 +439,15 @@
 			</div>
 			{#if open}
 				<div class="pl-4">
+					{#each checkouts as { tree, linked } (tree)}
+						{#if linked === pull}{@render shortcut('tree:' + tree, checkoutLabel(tree))}{/if}
+					{/each}
+					{#each extras as extra (extra.path)}
+						{#if extra.linked === pull}{@render shortcut(
+								'extra:' + extra.path,
+								extra.branch ?? extra.path
+							)}{/if}
+					{/each}
 					<TeamChecks
 						item={pull}
 						details={comparisons.details(pull, true, true)}

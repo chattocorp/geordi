@@ -5604,6 +5604,13 @@ function saveRoom(input: RoomInput) {
 		await userEvent.click(shortcut);
 		await expect(pr).toHaveFocus();
 		await expect(pr).toHaveAttribute('aria-expanded', 'true');
+		await userEvent.click(outline.getByRole('button', { name: 'Linus · rooms' }));
+		await userEvent.click(outline.getByRole('button', { name: 'Worktrees' }));
+		await userEvent.click(outline.getByRole('link', { name: 'Linus · rooms' }));
+		const tree = outline.getByRole('button', { name: 'Linus · rooms' });
+		await expect(tree).toHaveFocus();
+		await expect(tree).toHaveAttribute('aria-expanded', 'true');
+		await expect(pr).toHaveAttribute('aria-expanded', 'true');
 		const section = (name: string) =>
 			outline.getByText(name, { selector: 'summary span' }).closest('summary')!;
 		const checks = section('Checks');

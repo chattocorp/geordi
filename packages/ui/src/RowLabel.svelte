@@ -13,6 +13,7 @@
 	 * first line.
 	 */
 	let {
+		id,
 		title,
 		description,
 		icon,
@@ -26,6 +27,7 @@
 		wrap = false,
 		class: extraClass
 	}: {
+		id?: string;
 		title: string;
 		description?: string;
 		icon?: Snippet;
@@ -108,6 +110,7 @@
 {#if href}
 	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- callers pass resolved URLs -->
 	<a
+		{id}
 		{href}
 		class={labelClass}
 		draggable="false"
@@ -136,6 +139,7 @@
 	<!-- named by what it says (its title, and what still shows when folded, such as a task at
 	     work); whether it is open, `aria-expanded` says -->
 	<button
+		{id}
 		type="button"
 		class={labelClass}
 		aria-expanded={!fold.folded}
@@ -145,7 +149,7 @@
 		{@render label()}
 	</button>
 {:else}
-	<span class={labelClass} aria-current={current ? true : undefined}>{@render label()}</span>
+	<span {id} class={labelClass} aria-current={current ? true : undefined}>{@render label()}</span>
 {/if}
 
 <style>
