@@ -6244,11 +6244,14 @@ function saveRoom(input: RoomInput) {
 		await expect(list.getByText(/Include private rooms/)).toBeVisible();
 		list.getByRole('button', { name: 'Room permissions' }).focus();
 		await userEvent.keyboard('{Enter}');
-		await userEvent.keyboard('{Tab}Review access rules{Enter}');
+		await userEvent.keyboard(
+			'{Tab}Review access rules{Shift>}{Enter}{/Shift}Confirm who can invite guests.{Shift>}{Enter}{/Shift}'
+		);
 		await userEvent.keyboard('Add coverage{Enter}{Escape}');
 		const button = (name: string) => list.getByRole('button', { name });
 		await userEvent.click(list.getByRole('checkbox', { name: 'Review access rules' }));
 		await expect(list.getByRole('checkbox', { name: 'Review access rules' })).toBeChecked();
+		await expect(list.getByText('Confirm who can invite guests.')).toHaveClass('text-faint');
 		await userEvent.click(button('Collapse Room permissions'));
 		await expect(list.queryByText('Add coverage')).toBeNull();
 		await userEvent.click(button('Expand Room permissions'));

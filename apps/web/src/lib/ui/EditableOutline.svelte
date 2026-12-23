@@ -489,7 +489,10 @@
 					</span>
 					{#if item.description}<span
 							id={nodeId(rowKey + '-description')}
-							class="block pb-1.5 text-sm wrap-anywhere whitespace-pre-wrap text-muted"
+							class={[
+								'block pb-1.5 text-sm wrap-anywhere whitespace-pre-wrap',
+								item.checked ? 'text-faint' : 'text-muted'
+							]}
 						>
 							{item.description}
 						</span>{/if}
