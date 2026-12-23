@@ -1,3 +1,4 @@
+import { todoInputs } from '#lib/todo.ts';
 import { error, isHttpError } from '@sveltejs/kit';
 import {
 	AGENTS,
@@ -365,6 +366,46 @@ const tools = {
 		input: v.strictObject({ before: v.optional(v.number()) }),
 		run: (agents: Agents, caller: string, input: { before?: number }) =>
 			agents.readChat(caller, input.before)
+	},
+	list_todos: {
+		description:
+			'Read the shared Todo outline of this workspace. Items have stable IDs, single-line text, optional multiline description, checked state and optional parentId. Array order within each parent is sibling order.',
+		input: v.strictObject({}),
+		run: (agents: Agents, caller: string) => agents.listTodos(caller)
+	},
+	add_todo: {
+		description:
+			'Add a todo with a single-line title in text and an optional multiline description. Set parentId to nest it. Omit parentId for the root. Set beforeId to insert before a sibling, otherwise append.',
+		input: todoInputs.add,
+		run: (agents: Agents, caller: string, input: v.InferOutput<typeof todoInputs.add>) =>
+			agents.changeTodo(caller, { kind: 'add', ...input })
+	},
+	edit_todo: {
+		description:
+			'Edit text (single-line title), description, or both. Omit a field to keep it. Set description to an empty string to clear it. Use previous and previousDescription to guard against concurrent edits.',
+		input: todoInputs.edit,
+		run: (agents: Agents, caller: string, input: v.InferOutput<typeof todoInputs.edit>) =>
+			agents.changeTodo(caller, { kind: 'edit', ...input })
+	},
+	check_todo: {
+		description: 'Set one todo checked or unchecked. Children keep their own state.',
+		input: todoInputs.check,
+		run: (agents: Agents, caller: string, input: v.InferOutput<typeof todoInputs.check>) =>
+			agents.changeTodo(caller, { kind: 'check', ...input })
+	},
+	move_todo: {
+		description:
+			'Move a todo and its descendants. Set parentId to nest or omit to move to the root. Set beforeId to insert before a sibling, otherwise append.',
+		input: todoInputs.move,
+		run: (agents: Agents, caller: string, input: v.InferOutput<typeof todoInputs.move>) =>
+			agents.changeTodo(caller, { kind: 'move', ...input })
+	},
+	remove_todo: {
+		description:
+			'Remove a todo. Removing a branch requires subtree: true and removes its descendants.',
+		input: todoInputs.remove,
+		run: (agents: Agents, caller: string, input: v.InferOutput<typeof todoInputs.remove>) =>
+			agents.changeTodo(caller, { kind: 'remove', ...input })
 	},
 	name_workspace: {
 		description:
@@ -738,6 +779,12 @@ const workspaceTools = new Set([
 	'stop_task',
 	'answer_question',
 	'forward_question',
+	'list_todos',
+	'add_todo',
+	'edit_todo',
+	'check_todo',
+	'move_todo',
+	'remove_todo',
 	'name_workspace'
 ]);
 const available = (kind: CallerKind, name: string, team: boolean, lead: boolean) =>

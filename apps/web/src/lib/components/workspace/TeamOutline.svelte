@@ -13,6 +13,8 @@
 </script>
 
 <script lang="ts">
+	import EditableOutline from '#lib/ui/EditableOutline.svelte';
+	import type { SaveTodo, TodoList } from '#lib/todo.ts';
 	import OutlineItem from '@geordi/ui/OutlineItem.svelte';
 	import { persisted, rowFolds } from '@geordi/ui/persisted';
 	import type { WorkLinks } from '#lib/workspace-links.ts';
@@ -28,6 +30,8 @@
 
 	let {
 		id,
+		todos,
+		saveTodo,
 		roster,
 		pullsByBase,
 		runs,
@@ -40,6 +44,8 @@
 		...review
 	}: OutlineReview & {
 		id: string;
+		todos?: TodoList;
+		saveTodo?: SaveTodo;
 		roster: TeamRoster;
 		pullsByBase: Work['pullsByBase'];
 		runs: Record<string, TeamRun | undefined>;
@@ -52,7 +58,8 @@
 	} = $props();
 
 	const storageKey = 'geordi:outline:' + untrack(() => id) + ':v1';
-	const root = (key: string) => ['Team', 'Worktrees', 'Pull Requests'].includes(key);
+	const root = (key: string) =>
+		key.startsWith('todo:') || ['Todo', 'Team', 'Worktrees', 'Pull Requests'].includes(key);
 	const folds = rowFolds(persisted<string[]>(storageKey + ':folds', []), root);
 	const { history: pulls } = $derived(roster);
 	const reports = $derived(review.comparisons.reports(links));
@@ -157,6 +164,13 @@
 	{storageKey}
 	class="workspace-outline flex min-h-0 flex-1 flex-col gap-3 px-2 pb-2 text-base"
 >
+	<EditableOutline
+		title="Todo"
+		itemName="todo"
+		emptyPlaceholder="Enter a todo item here"
+		list={todos}
+		save={saveTodo}
+	/>
 	{@render group('Team', members.size, team)}
 	{@render group('Worktrees', checkouts.length + extras.length, trees)}
 	{@render group('Pull Requests', pullCount, history)}

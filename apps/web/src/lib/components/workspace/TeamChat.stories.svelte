@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import { applyTodo, emptyTodos, type SaveTodo } from '#lib/todo.ts';
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { tick, type ComponentProps } from 'svelte';
 	import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test';
@@ -27,6 +28,12 @@
 	const restoreArchived = fn(async () => {
 		throw new Error('The original branch is missing.');
 	});
+	let todoList = $state.raw(emptyTodos);
+	const saveTodo: SaveTodo = async (change) => {
+		const event = change.kind === 'add' ? { ...change, id: crypto.randomUUID() } : change;
+		return (todoList = applyTodo(todoList, event));
+	};
+
 	const onanswer = fn(async () => {});
 	const followUp = 'Run the room permission tests and summarize the results.';
 	let revision = $state(1);
@@ -5872,7 +5879,7 @@ function saveRoom(input: RoomInput) {
 			await expect(tab.querySelector('[aria-hidden="true"]')).toBeVisible();
 		await userEvent.click(outlineTab);
 		const outline = within(canvas.getByRole('tabpanel', { name: 'Outline' }));
-		for (const name of ['Team', 'Worktrees', 'Pull Requests']) {
+		for (const name of ['Todo', 'Team', 'Worktrees', 'Pull Requests']) {
 			const heading = outline.getByRole('button', { name });
 			await expect(heading).toHaveAttribute('aria-expanded', 'true');
 			await userEvent.click(heading);
@@ -6239,4 +6246,89 @@ function saveRoom(input: RoomInput) {
 		watchPullActions={(key) => pullControls(liveChat, key)}
 		loadThread={reportThread}
 	/>
+</Story>
+
+<Story
+	name="Workspace Todo"
+	asChild
+	beforeEach={() => {
+		todoList = emptyTodos;
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		const list = within(canvas.getByRole('region', { name: 'Todo' }));
+		await expect(list.queryByRole('checkbox')).toBeNull();
+		const first = list.getByPlaceholderText('Enter a todo item here');
+		await expect(first).not.toHaveFocus();
+		await userEvent.click(first);
+		await userEvent.keyboard('{Escape}');
+		await expect(todoList.items).toHaveLength(0);
+		await userEvent.click(list.getByPlaceholderText('Enter a todo item here'));
+		await userEvent.keyboard('Room permissions{Shift>}{Enter}{/Shift}');
+		const description = () => list.getByRole('textbox', { name: 'Todo description' });
+		await expect(description()).toHaveFocus();
+		await userEvent.keyboard('Check guest access before release.{Shift>}{Enter}{/Shift}');
+		await expect(list.getByRole('textbox', { name: 'New todo' })).toHaveFocus();
+		await expect(list.queryByPlaceholderText('Enter a todo item here')).toBeNull();
+		await userEvent.keyboard('{Escape}');
+		await userEvent.click(list.getByText('Check guest access before release.'));
+		await expect(description()).toHaveFocus();
+		await userEvent.keyboard('{End}{Enter}Include private rooms.{Control>}{Enter}{/Control}');
+		await expect(list.getByText(/Include private rooms/)).toBeVisible();
+		list.getByRole('button', { name: 'Room permissions' }).focus();
+		await userEvent.keyboard('{Enter}');
+		await userEvent.keyboard(
+			'{Tab}Review access rules{Shift>}{Enter}{/Shift}Confirm who can invite guests.{Shift>}{Enter}{/Shift}'
+		);
+		await userEvent.keyboard('Add coverage{Enter}{Escape}');
+		const button = (name: string) => list.getByRole('button', { name });
+		await userEvent.click(list.getByRole('checkbox', { name: 'Review access rules' }));
+		await expect(list.getByRole('checkbox', { name: 'Review access rules' })).toBeChecked();
+		await expect(list.getByText('Confirm who can invite guests.')).toHaveClass('text-faint');
+		await userEvent.click(button('Collapse Room permissions'));
+		await expect(list.queryByText('Add coverage')).toBeNull();
+		await userEvent.click(button('Expand Room permissions'));
+		button('Add coverage').focus();
+		await userEvent.keyboard('{Alt>}{ArrowUp}{/Alt}');
+		await expect(todoList.items.map((t) => t.text)).toEqual([
+			'Room permissions',
+			'Add coverage',
+			'Review access rules'
+		]);
+		await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+		await expect(todoList.items.find((t) => t.text === 'Add coverage')?.parentId).toBeUndefined();
+		await userEvent.keyboard('{Tab}');
+		await expect(todoList.items.find((t) => t.text === 'Add coverage')?.parentId).toBe(
+			todoList.items[0].id
+		);
+		await userEvent.click(button('Add coverage'));
+		await userEvent.clear(list.getByRole('textbox', { name: 'Edit todo' }));
+		await userEvent.keyboard('Test guest accounts{Enter}{Escape}');
+		await expect(button('Test guest accounts')).toBeVisible();
+		await userEvent.click(button('Add child to Room permissions'));
+		await expect(list.getByRole('textbox', { name: 'New todo' })).toHaveFocus();
+		await expect(list.queryByRole('textbox', { name: 'Todo description' })).toBeNull();
+		await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
+		await expect(description()).toHaveFocus();
+		await userEvent.keyboard('Optional details');
+		await userEvent.clear(description());
+		await userEvent.click(list.getByRole('textbox', { name: 'New todo' }));
+		await userEvent.keyboard('Temporary{Enter}');
+		await waitFor(() => expect(list.getByRole('textbox', { name: 'New todo' })).toHaveValue(''));
+		await userEvent.keyboard('{Escape}');
+		await waitFor(() => expect(list.queryByRole('textbox', { name: 'New todo' })).toBeNull());
+		button('Temporary').focus();
+		await userEvent.keyboard('{Delete}');
+
+		await waitFor(() => expect(list.queryByText('Temporary')).toBeNull());
+		button('Room permissions').focus();
+		await userEvent.keyboard('{Delete}');
+		await userEvent.click(button('Cancel'));
+		await expect(button('Test guest accounts')).toBeVisible();
+	}}
+>
+	<TeamChat {...activeRooms} chat={{ ...activeRooms.chat, todos: todoList }} {saveTodo} />
+	<ContextMenu />
 </Story>

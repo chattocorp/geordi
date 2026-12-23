@@ -241,6 +241,35 @@ describe('live', () => {
 		}
 	);
 
+	it('shares Todo edits in the workspace view without sending them in navigation', () => {
+		const store = new EventStore<GeordiEvent>(':memory:');
+		const domain = createWorkspaces(store, createRepos(store), () => true);
+		vi.mocked(app.workspaces).mockReturnValue(domain);
+		store.append({
+			type: 'workspace.created',
+			stream: 'workspace:lead',
+			data: {
+				id: 'lead',
+				repoId: 'server',
+				title: 'Release',
+				agent: 'claude',
+				team: { root: 'lead', name: 'Ada' }
+			}
+		});
+		const view = workspace('lead');
+		expect(view.read().chat?.todos).toBeUndefined();
+		const { id } = domain.changeTodo('lead', { kind: 'add', text: 'Write release notes' });
+		const [event] = store.readType('workspace.todo');
+		expect(view.affects(event)).toBe(true);
+		expect(event.actor).toBe('person');
+		const first = view.read().chat?.todos;
+		domain.agents.changeTodo('lead', { kind: 'check', id, checked: true });
+		expect(first?.items[0].checked).toBe(false);
+		expect(view.read().chat?.todos?.items[0]).toMatchObject({ id, checked: true });
+		expect(views.navigation().read().workspaces[0]).not.toHaveProperty('todos');
+		store.close();
+	});
+
 	it('groups work in another repository under the same team from the first live message', () => {
 		const store = new EventStore<GeordiEvent>(':memory:');
 		const domain = createWorkspaces(store, createRepos(store), () => true);

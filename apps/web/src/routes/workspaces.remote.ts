@@ -1,3 +1,4 @@
+import { todoChange } from '#lib/todo.ts';
 import { availablePresets, rosterFor } from '#lib/available-presets.ts';
 import { validPills, offsetPills } from '@geordi/ui/pills';
 import { ACTION_IDS } from '@geordi/ui/actions';
@@ -412,6 +413,11 @@ export const archiveWorkspace = command(
 	async ({ workspaceId, discard, stopAgents }) => {
 		await archive(workspaceId, discard, null, stopAgents);
 	}
+);
+
+export const changeTodo = command(
+	v.object({ workspaceId: v.string(), change: todoChange }),
+	({ workspaceId, change }) => workspaces().changeTodo(workspaceId, change)
 );
 
 /** Puts a finished pull request's Work card away; after a merge, with its own worktree (FDR-029). */
