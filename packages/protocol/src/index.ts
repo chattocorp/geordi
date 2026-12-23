@@ -18,7 +18,7 @@ import type { Sound } from './sounds.ts';
  * The daemon connects to the forge over a WebSocket; each frame is one JSON message.
  * Both sides authenticate before anything else is exchanged (see `./auth.ts`). See ADR-002.
  */
-export const PROTOCOL_VERSION = 53;
+export const PROTOCOL_VERSION = 54;
 /** A first search can include a cold scan of a large checkout. */
 export const FILE_SEARCH_TIMEOUT_MS = 120_000;
 
@@ -1092,8 +1092,10 @@ export type ForgeMessage =
 	/** First message on every connection. */
 	| { type: 'challenge'; nonce: string }
 	/** Reply to a valid `hello`; the daemon trusts the forge only after verifying it. */
-	| { type: 'welcome'; proof: string; executables?: AgentExecutables }
+	| { type: 'welcome'; proof: string; executables?: AgentExecutables; keepAwake?: boolean }
 	| { type: 'agent.executables'; executables: AgentExecutables }
+	/** Whether to keep the computer from sleeping while agents are at work. */
+	| { type: 'keepAwake'; on: boolean }
 	/**
 	 * Says something to the workspace's agent (ADR-010). If its CLI is not running, it is
 	 * started with what is given here; if it is, the message reaches it as it runs: between

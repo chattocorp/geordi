@@ -2,10 +2,10 @@
 	import { AGENTS, type Agent, type AgentExecutables, type Harness } from '@geordi/protocol';
 	import AgentAvatar from '@geordi/ui/AgentAvatar.svelte';
 	import Button from '@geordi/ui/Button.svelte';
-	import Segmented from '@geordi/ui/Segmented.svelte';
 	import { agentName } from '#lib/format.ts';
 	import { problemOf } from '#lib/problem.ts';
 	import Notice from '#lib/ui/Notice.svelte';
+	import OnOffSetting from './OnOffSetting.svelte';
 
 	let {
 		harnesses,
@@ -123,20 +123,9 @@
 	</form>
 {/if}
 {#if identifyClaude !== undefined && onidentify}
-	<div class="flex items-center justify-between gap-4 pt-6">
-		<div>
-			<p class="text-sm font-medium">Identify Geordi to Claude Code</p>
-			<p class="text-sm text-muted">
-				Experimental. Claude Code sessions identify Geordi as their client.
-			</p>
-		</div>
-		<Segmented
-			label="Identify Geordi to Claude Code"
-			bind:value={() => (identifyClaude ? 'on' : 'off'), (value) => onidentify(value === 'on')}
-			options={[
-				{ value: 'on', label: 'On' },
-				{ value: 'off', label: 'Off' }
-			]}
-		/>
-	</div>
+	<OnOffSetting
+		title="Identify Geordi to Claude Code"
+		description="Experimental. Claude Code sessions identify Geordi as their client."
+		bind:on={() => identifyClaude, onidentify}
+	/>
 {/if}
