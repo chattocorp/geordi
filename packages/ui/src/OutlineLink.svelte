@@ -10,7 +10,7 @@
 </script>
 
 <a
-	class="item w-full gap-1 px-1 text-muted hover:text-ink"
+	class="outline-row item w-full gap-1 px-1 text-muted hover:text-ink"
 	href={'#' + outline.nodeId(target)}
 	title={'Jump to ' + label}
 	onclick={(event) => {

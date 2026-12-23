@@ -33,12 +33,12 @@
 
 		{#each sessions as m (sessionId(m))}
 			<a
-				class="item flex items-center gap-1 pr-1 pl-12 text-muted focus:item-active"
+				class="outline-row item flex items-center gap-1 pr-1 pl-12 text-muted focus:item-active"
 				href={resolve(`/workspaces/[id]${activityQuery(m)}`, { id })}
 				onclick={(event) => inspect(event, sessionId(m))}
 			>
 				<span class="icon-[lucide--git-branch] size-4 shrink-0"></span>
-				<span class="outline-branch truncate font-mono" title={roster.sessionLabel(m)}>
+				<span class="truncate font-mono text-xs" title={roster.sessionLabel(m)}>
 					{roster.sessionLabel(m)}
 				</span>
 				{#if sessions.length > 1 && isWorking(m)}{@render activity()}{/if}

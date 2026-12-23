@@ -82,7 +82,7 @@
 </script>
 
 <div
-	class={['scroller', extra]}
+	class={['outline-list scroller', extra]}
 	{@attach watch}
 	{@attach rememberPosition}
 	onfocusin={() => {
@@ -91,3 +91,14 @@
 >
 	{@render children()}
 </div>
+
+<style>
+	/* Only rows that opt into the outline layout take their type size from the list. */
+	.outline-list :global(.outline-row) {
+		height: calc(var(--spacing) * 8);
+		font-size: inherit;
+	}
+	.outline-list :global(.outline-row .disclosure-chevron) {
+		color: var(--color-faint);
+	}
+</style>

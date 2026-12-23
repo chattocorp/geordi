@@ -71,7 +71,7 @@
 			target={'tree:' + tree}
 			reveal={['Worktrees', 'tree:' + tree]}
 			label={checkoutLabel(tree)}
-			class="outline-branch font-mono"
+			class="font-mono text-xs"
 		/>
 	{/each}
 	{#each roster.extrasFor.get(keyOf(pull)) ?? [] as extra (extra.path)}
@@ -79,7 +79,7 @@
 			target={'extra:' + extra.path}
 			reveal={['Worktrees']}
 			label={extra.branch ?? extra.path}
-			class="outline-branch font-mono"
+			class="font-mono text-xs"
 		/>
 	{/each}
 	<TeamChecks

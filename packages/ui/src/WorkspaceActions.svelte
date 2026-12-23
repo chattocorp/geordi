@@ -134,7 +134,7 @@
 					tone={standing?.tone === 'merged' ? 'merged' : 'ok'}
 					class={[
 						inline
-							? 'outline-action whitespace-nowrap first:pl-2 last:pr-2'
+							? 'whitespace-nowrap first:pl-2 last:pr-2'
 							: 'group-data-icons/ribbon:size-7 group-data-icons/ribbon:p-0 @max-md/titlebar:size-7 @max-md/titlebar:p-0',
 						quiet && 'text-ink',
 						quietCard && 'dark:bg-current/20 dark:hover:bg-current/30'

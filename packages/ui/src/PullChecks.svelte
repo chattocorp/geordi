@@ -179,14 +179,14 @@
 					<span
 						title={outline ? check.name : undefined}
 						class={[
-							'min-w-0 flex-1 text-sm',
-							outline ? 'truncate' : 'wrap-anywhere',
+							'min-w-0 flex-1',
+							outline ? 'truncate' : 'text-sm wrap-anywhere',
 							check.url && 'group-hover/row:underline'
 						]}
 					>
 						{check.name}
 					</span>
-					<span class="shrink-0 text-xs whitespace-nowrap text-muted tabular-nums">
+					<span class:text-xs={!outline} class="shrink-0 whitespace-nowrap text-muted tabular-nums">
 						<span class="sr-only">{label(check)}</span>
 						{#if runningWithStart(check)}
 							{duration(now - check.startedAt)}

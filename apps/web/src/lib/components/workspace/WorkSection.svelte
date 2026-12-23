@@ -64,7 +64,7 @@
 	leading={outline}
 	bind:open
 	class="work-section group/section open:mb-1 motion-safe:transition-[margin-bottom] motion-safe:duration-120"
-	summaryClass="item w-full py-1 pr-2 pl-1 text-xs whitespace-nowrap group-open/section:text-ink motion-safe:*:duration-120"
+	summaryClass={`item w-full pr-2 pl-1 whitespace-nowrap group-open/section:text-ink motion-safe:*:duration-120 ${outline ? 'outline-row' : 'py-1 text-xs'}`}
 >
 	{#snippet heading()}
 		<span class="flex min-w-0 flex-1 items-center gap-2">

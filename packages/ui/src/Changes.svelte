@@ -271,7 +271,7 @@
 				{#each rows.slice(0, drawn) as row (row.key)}
 					<li data-group-start={row.kind === 'section' || undefined}>
 						{#if row.kind === 'section'}
-							<div class="group item h-8 pr-2">
+							<div class="group item h-8 pr-2" class:outline-row={outline}>
 								<RowLabel
 									title={row.group.title}
 									picture={row.group.icon && picture?.(row.group.icon)}
@@ -286,7 +286,10 @@
 								/>
 								<!-- folded, it says how much changed in it, where its files say theirs -->
 								{#if !row.open}
-									<DiffStat class="text-xs tabular-nums" {...linesOf(row.group.files)} />
+									<DiffStat
+										class={outline ? 'tabular-nums' : 'text-xs tabular-nums'}
+										{...linesOf(row.group.files)}
+									/>
 								{/if}
 							</div>
 						{:else if row.kind === 'dir'}
@@ -297,6 +300,7 @@
 								onclick={() => toggle('dirs', row.path)}
 								title={row.path}
 								style:padding-left={inset(row.depth)}
+								class:outline-row={outline}
 								class="item h-8 w-full gap-1 overflow-hidden pr-2 text-left whitespace-nowrap"
 							>
 								{@render chevron(!!row.open)}
@@ -326,7 +330,12 @@
 	{@const seen = !!viewed?.(entry)}
 	{@const active = entry.path === activePath}
 	<div
-		class={['group item h-8 w-full pr-1', underSection && 'pl-8', active && 'item-active']}
+		class={[
+			'group item h-8 w-full pr-1',
+			outline && 'outline-row',
+			underSection && 'pl-8',
+			active && 'item-active'
+		]}
 		style:padding-left={underSection ? undefined : inset(depth ?? 0)}
 	>
 		<button
@@ -359,7 +368,7 @@
 				</span>
 			{/if}
 			<DiffStat
-				class="text-xs tabular-nums"
+				class={outline ? 'tabular-nums' : 'text-xs tabular-nums'}
 				faint={seen}
 				added={entry.added}
 				removed={entry.removed}

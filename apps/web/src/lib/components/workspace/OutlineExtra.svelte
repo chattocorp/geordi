@@ -10,7 +10,7 @@
 	id={nodeId('extra:' + extra.path)}
 	tabindex="-1"
 	class:item-active={active('extra:' + extra.path)}
-	class="outline-branch h-8 content-center truncate px-2 font-mono text-muted focus:item-active"
+	class="h-8 content-center truncate px-2 font-mono text-xs text-muted focus:item-active"
 	title={extra.path}
 >
 	{extra.branch ?? extra.path}

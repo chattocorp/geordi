@@ -40,7 +40,7 @@
 	{...row}
 	class={[
 		row?.class ?? [
-			'@container/outline item h-8 flex-wrap gap-0 focus-within:item-active',
+			'outline-row @container/outline item flex-wrap gap-0 focus-within:item-active',
 			actions && 'pr-1'
 		],
 		outline.active(rowKey) && 'item-active'
@@ -59,3 +59,13 @@
 {#if open && children}
 	<div class={indent}>{@render children()}</div>
 {/if}
+
+<style>
+	.outline-row:has(> :global([role='alert'])) {
+		min-height: calc(var(--spacing) * 8);
+		height: auto;
+	}
+	.outline-row > :global([role='alert']) {
+		flex-basis: 100%;
+	}
+</style>

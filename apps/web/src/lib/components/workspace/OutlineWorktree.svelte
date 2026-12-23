@@ -60,14 +60,14 @@
 	rowKey={key}
 	title={branch}
 	hint={branch}
-	class="outline-branch h-full font-mono text-ink"
+	class="h-full font-mono text-xs text-ink"
 	indent="pl-5"
 >
 	{#snippet actions()}
 		{@render ribbonFor?.(tree)?.(true)}{/snippet}
 	{#each agents as session (sessionId(session))}
 		<a
-			class="item w-full gap-1 px-1 text-muted focus:item-active"
+			class="outline-row item w-full gap-1 px-1 text-muted focus:item-active"
 			href={resolve(`/workspaces/[id]${activityQuery(session)}`, { id })}
 			onclick={(event) => inspect(event, sessionId(session))}
 		>
@@ -113,7 +113,7 @@
 				/>
 			{/snippet}
 			{#each terminals as terminal (terminal.name)}
-				<div class={['group/terminal item gap-0', terminal.active && 'item-active']}>
+				<div class={['group/terminal outline-row item gap-0', terminal.active && 'item-active']}>
 					<button
 						class="flex min-w-0 flex-1 items-center gap-2 px-2 py-1"
 						aria-current={terminal.active || undefined}

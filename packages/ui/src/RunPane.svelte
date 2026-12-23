@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { inOutline } from './outline.ts';
 	import { untrack, type Snippet } from 'svelte';
 	import type { Task } from '@geordi/protocol';
 	import Button from './Button.svelte';
@@ -16,6 +17,7 @@
 	 * (`Sorties / Ring 1`) are a group of their own, which folds; it stands where its first
 	 * task would. What comes before them (a problem with the configuration, say) is `children`.
 	 */
+	const outline = inOutline();
 	let {
 		tasks,
 		stateOf,
@@ -162,6 +164,7 @@
 			{@attach pointing(task.name)}
 			class={[
 				'group/task relative item h-8 gap-1 pr-1 text-ink',
+				outline && 'outline-row',
 				grouped ? 'pl-5' : 'pl-1',
 				needed.includes(task.name) && 'bg-hover'
 			]}
@@ -235,7 +238,8 @@
 			<!-- where it is: the first to give way when there is no room -->
 			<span
 				class={[
-					'pointer-events-none min-w-0 shrink-1000 truncate pl-1 code-dense text-xs text-muted',
+					'pointer-events-none min-w-0 shrink-1000 truncate pl-1 text-muted',
+					outline ? 'font-mono' : 'code-dense text-xs',
 					!active && 'hidden group-hover/task:inline group-has-focus-visible/task:inline'
 				]}
 			>
@@ -265,6 +269,7 @@
 						<div
 							class={[
 								'item h-8 pr-1 text-ink select-none',
+								outline && 'outline-row',
 								!open && names.some((name) => needed.includes(name)) && 'bg-hover'
 							]}
 						>

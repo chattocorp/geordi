@@ -54,27 +54,13 @@
 		repoId: string;
 	} = $props();
 
-	const storageKey = 'geordi:outline:' + untrack(() => id);
-	// Older arrays recorded closed members, worktrees and PRs. Those rows now
-	// start closed, so don't interpret those entries as requests to expand them.
-	const saved = persisted<string[] | { overrides: string[] }>(storageKey, { overrides: [] });
-	const overrides = $derived(
-		Array.isArray(saved.current)
-			? saved.current.filter((key) => !/^(member|tree|pull):/.test(key))
-			: saved.current.overrides
-	);
+	const storageKey = 'geordi:outline:' + untrack(() => id) + ':v1';
 	const folds = rowFolds(
-		{
-			get current() {
-				return overrides;
-			},
-			set current(next: string[]) {
-				saved.current = { overrides: next };
-			}
-		},
+		persisted<string[]>(storageKey + ':folds', []),
 		(key) => !key.includes(':')
 	);
-	const { history: pulls, checkouts, extras } = $derived(roster); // Keep explicit creation reports visible while upstream is unavailable. A URL in prose may only be a reference.
+	const { history: pulls, checkouts, extras } = $derived(roster);
+	// Keep explicit creation reports visible while upstream is unavailable. A URL in prose may only be a reference.
 	const reports = $derived.by(() => {
 		const urls = new SvelteSet<string>();
 		for (const post of chat.posts) {
@@ -125,7 +111,7 @@
 	{#each reports as url (url)}
 		<!-- eslint-disable svelte/no-navigation-without-resolve -- external creation report -->
 		<a
-			class="item flex items-center gap-2 px-2 text-muted"
+			class="outline-row item flex items-center gap-2 px-2 text-muted"
 			href={url}
 			title={url}
 			target="_blank"
@@ -148,30 +134,3 @@
 
 	{@render group('Pull Requests', pulls.length + reports.length, history)}
 </Outline>
-
-<style>
-	:global(.workspace-outline .disclosure-chevron) {
-		color: var(--color-faint);
-	}
-
-	:global(.workspace-outline .item:has(> [role='alert'])) {
-		height: auto;
-		min-height: calc(var(--spacing) * 8);
-	}
-	:global(.workspace-outline .item > [role='alert']) {
-		flex-basis: 100%;
-	}
-	/* Branch labels use a smaller font, but every node has the same hit area. */
-	:global(.workspace-outline .item) {
-		height: calc(var(--spacing) * 8);
-		padding-block: 0;
-	}
-
-	/* Keep shared task and file rows at the same size as the rest of Outline. */
-	:global(.workspace-outline :is(.item, .text-sm, .text-xs, .code-dense, .code)) {
-		font-size: inherit;
-	}
-	:global(.workspace-outline :is(.outline-branch, .outline-action)) {
-		font-size: var(--text-xs);
-	}
-</style>

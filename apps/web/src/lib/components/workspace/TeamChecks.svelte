@@ -52,7 +52,7 @@
 		{:else if loading}
 			<Loading label="Loading checks…" />
 		{:else}
-			<div class="scroller px-3 py-2 text-xs text-muted">
+			<div class:text-xs={!outline} class="scroller px-3 py-2 text-muted">
 				{#if checks?.url}
 					<Button
 						variant="ghost"

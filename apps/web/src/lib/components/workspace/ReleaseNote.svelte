@@ -1,9 +1,11 @@
 <script lang="ts">
+	import { inOutline } from '@geordi/ui/outline';
 	import type { ReleaseNote } from '@geordi/protocol';
 	import Button from '@geordi/ui/Button.svelte';
 	import Markdown from '../Markdown.svelte';
 	import type { ReleaseEditor } from './release-editor.svelte.ts';
 
+	const outline = inOutline();
 	let {
 		note,
 		pkg,
@@ -29,7 +31,8 @@
 		disabled={!onopen}
 		onclick={() => onopen?.(note.path)}
 		title={onopen ? 'Open ' + note.path : note.path}
-		class="group flex min-w-0 flex-1 items-center gap-2 text-left text-xs"
+		class:text-xs={!outline}
+		class="group flex min-w-0 flex-1 items-center gap-2 text-left"
 	>
 		<span class={['dot', note.breaking ? 'bg-danger' : 'bg-accent']}></span>
 		<span
@@ -37,7 +40,11 @@
 		>
 			{note.type}{#if note.breaking && note.type !== 'breaking'}, breaking{/if}
 		</span>
-		<span class="min-w-0 flex-1 truncate text-right code-dense text-muted group-hover:text-ink">
+		<span
+			class:code-dense={!outline}
+			class:font-mono={outline}
+			class="min-w-0 flex-1 truncate text-right text-muted group-hover:text-ink"
+		>
 			{note.path.split('/').at(-1)}
 		</span>
 		{#if onopen}<span
