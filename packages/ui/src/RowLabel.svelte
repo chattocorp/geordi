@@ -19,6 +19,7 @@
 		icon,
 		beforeTitle,
 		picture,
+		pictureBesideTitle = false,
 		href,
 		current = false,
 		hint,
@@ -35,6 +36,8 @@
 		beforeTitle?: Snippet;
 		/** A picture to show as its sign, where it has no `icon`: where it can't be shown, none. */
 		picture?: string;
+		/** Keep the chevron in its own cell and show the picture next to the title. */
+		pictureBesideTitle?: boolean;
 		href?: string;
 		current?: boolean;
 		hint?: string;
@@ -64,12 +67,12 @@
 		pictureFailed = false;
 	});
 	/** What it has for a sign, if anything; else the chevron is its sign. */
-	const signed = $derived(!!icon || (!!picture && !pictureFailed));
+	const signed = $derived(!!icon || (!!picture && !pictureFailed && !pictureBesideTitle));
 	const toggleLabel = $derived(`${fold?.folded ? 'Expand' : 'Collapse'} ${title}`);
 </script>
 
 {#snippet label()}
-	{#if icon || picture || fold}
+	{#if icon || (picture && !pictureBesideTitle) || fold}
 		<span class={['sign grid size-6 shrink-0 place-items-center', !heading && 'text-muted']}>
 			{#if signed}
 				<span class={['col-start-1 row-start-1 grid place-items-center', fold && 'fold-icon']}>
@@ -90,6 +93,9 @@
 				></span>
 			{/if}
 		</span>
+	{/if}
+	{#if pictureBesideTitle && picture && !pictureFailed}
+		<PictureIcon src={picture} small bind:failed={pictureFailed} />
 	{/if}
 	{@render beforeTitle?.()}
 	<span class={['min-w-0', wrap ? 'break-words' : 'truncate']}>{title}</span>

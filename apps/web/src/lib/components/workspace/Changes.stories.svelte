@@ -626,8 +626,31 @@
 		await waitFor(() => expect(docs.querySelector('img')).toBeNull());
 	}}
 >
+	{@render picturedSections(false)}
+</Story>
+
+<Story
+	name="Outline sections with pictures"
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		const web = canvas.getByRole('button', { name: /Web app/ });
+		await waitFor(() => expect(web.querySelector('img')).toBeVisible());
+		await userEvent.click(web);
+		await expect(web).toHaveAttribute('aria-expanded', 'false');
+		await expect(web.querySelector('img')).toBeVisible();
+		await expect(web.querySelector('[aria-hidden="true"]')).toBeVisible();
+		await userEvent.click(web);
+		const docs = canvas.getByRole('button', { name: /Documentation/ });
+		await waitFor(() => expect(docs.querySelector('img')).toBeNull());
+	}}
+>
+	{@render picturedSections(true)}
+</Story>
+
+{#snippet picturedSections(outline: boolean)}
 	<div class="w-80 sheet-quiet">
 		<Changes
+			{outline}
 			sections={[
 				{ path: 'apps/web', title: 'Web app', icon: 'apps/web/static/favicon.svg' },
 				{ path: 'apps/api', title: 'API', icon: 'apps/api/logo.svg' },
@@ -653,7 +676,7 @@
 			onopen={() => {}}
 		/>
 	</div>
-</Story>
+{/snippet}
 
 <Story
 	name="Remembered folds"

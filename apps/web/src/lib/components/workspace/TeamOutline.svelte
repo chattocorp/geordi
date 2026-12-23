@@ -519,10 +519,7 @@
 		flex-basis: 100%;
 	}
 
-	/* Keep the same leading chevron for sections shared with Work and file groups with pictures. */
-	.workspace-outline {
-		--fold-chevron-opacity: 1;
-	}
+	/* Keep the leading chevron for sections shared with Work. */
 	.workspace-outline :global(.work-section > summary) {
 		gap: var(--spacing);
 	}

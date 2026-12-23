@@ -276,6 +276,7 @@
 								<RowLabel
 									title={row.group.title}
 									picture={row.group.icon && picture?.(row.group.icon)}
+									pictureBesideTitle={outline}
 									hint={row.group.path ?? undefined}
 									fold={{
 										folded: !row.open,
