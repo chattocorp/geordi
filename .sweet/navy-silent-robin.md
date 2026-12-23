@@ -2,4 +2,4 @@
 type: feature
 ---
 
-Open Outline beside Work to browse every team session, worktree, and pull request. Select an agent under a worktree to open its conversation there. Expand checks, changed files, and tasks in place.
+Open Outline beside Work to browse your team, worktrees, and pull requests. Review checks and files, run tasks, manage terminals, and open agent conversations in place. You can dismiss a finished pull request from Work and keep its checkout. Outline remembers your expanded rows and scroll position in each workspace.
