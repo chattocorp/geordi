@@ -52,6 +52,7 @@
 		...rest
 	}: Props = $props();
 
+	const iconSize = $derived(size === 'md' ? 'size-4' : 'size-3.5');
 	const toggle = $derived(rest['aria-pressed'] !== undefined);
 	const tones = $derived({
 		primary: [
@@ -101,9 +102,9 @@
 >
 	{#if busy || working}
 		<!-- as wide as the icon it stands in for, so that the button keeps its shape -->
-		<ProgressIcon label="Under way" class={size === 'sm' ? 'size-3.5' : 'size-4'} />
+		<ProgressIcon label="Under way" class={iconSize} />
 	{:else if icon}
-		<span class={[icon, size === 'sm' ? 'size-3.5' : 'size-4']}></span>
+		<span class={[icon, iconSize]}></span>
 	{/if}
 	{@render children?.()}
 </svelte:element>

@@ -710,9 +710,12 @@
 			await expect(inset).toBeGreaterThan(0);
 			await expect(row.right - bounds.right).toBeCloseTo(inset);
 			await expect(row.bottom - bounds.bottom).toBeCloseTo(inset);
-			await expect(
-				update.getBoundingClientRect().left - sync.getBoundingClientRect().right
-			).toBeCloseTo(1);
+			await expect(update.getBoundingClientRect().left).toBeCloseTo(
+				sync.getBoundingClientRect().right
+			);
+			const divider = getComputedStyle(sync, '::after');
+			await expect(divider.width).toBe('1px');
+			await expect(parseFloat(divider.height)).toBeLessThan(sync.clientHeight);
 			await expect(sync.firstElementChild).toHaveClass('icon-[lucide--arrow-down-to-line]');
 			await expect(update.firstElementChild).toHaveClass('icon-[lucide--arrow-up-from-line]');
 			await expect(within(sync).getByText('3')).toBeVisible();
@@ -772,7 +775,15 @@
 		changes: { ...pushed, incoming: { branch: 'origin/main', commits: 2 } },
 		upstream: upstream({})
 	}}
+	{@const waiting = {
+		changes: { ...pushed, incoming: { branch: 'origin/main', commits: 1 } },
+		upstream: upstream({
+			checks: { state: 'pending', total: 3, failed: 0, url: null },
+			autoMerge: { enabled: false, canEnable: true, canDisable: false }
+		})
+	}}
 	{@const rows = [
+		{ title: '#4206 Room names', standing: standingOf(waiting), actions: actionsFor(waiting) },
 		{
 			title: '#4207 Update navigation',
 			standing: standingOf(blocked),
