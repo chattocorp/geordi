@@ -60,7 +60,7 @@
 		inspect: (event: MouseEvent, key: string) => void;
 		closeTerminal: (tree: string, name: string) => void;
 		showTerminal: (tree: string, name: string) => void;
-		terminalTabs: ReadonlyMap<string, { name: string; label: string }[]>;
+		terminalTabs: ReadonlyMap<string, { name: string; label: string; active: boolean }[]>;
 		newTerminal: (tree: string) => void;
 		showDiff: (tree: TeamItem, path?: string) => void;
 		checkoutLabel: (tree: string) => string;
@@ -218,9 +218,10 @@
 						{#if expanded.has(terminalKey)}
 							<div class="pl-5">
 								{#each terminals as terminal (terminal.name)}
-									<div class="group/terminal item gap-0">
+									<div class={['group/terminal item gap-0', terminal.active && 'item-active']}>
 										<button
 											class="flex min-w-0 flex-1 items-center gap-2 px-2 py-1"
+											aria-current={terminal.active || undefined}
 											onclick={() => showTerminal(tree, terminal.name)}
 										>
 											<span class="icon-[lucide--square-terminal] size-4 shrink-0"></span>

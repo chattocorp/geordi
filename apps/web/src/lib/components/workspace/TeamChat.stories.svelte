@@ -5509,6 +5509,12 @@ function saveRoom(input: RoomInput) {
 			await expect(
 				canvas.getByRole('tab', { name: /Terminal 2.*room-permissions/, selected: true })
 			).toBeVisible();
+			const currentTerminal = () => outline.queryByRole('button', { current: true });
+			await expect(currentTerminal()).toHaveTextContent('Terminal 2');
+			await userEvent.click(canvas.getByRole('tab', { name: /Terminal 1.*room-permissions/ }));
+			await expect(currentTerminal()).toHaveTextContent('Terminal 1');
+			await userEvent.click(canvas.getByRole('tab', { name: 'Team Chat' }));
+			await expect(currentTerminal()).toBeNull();
 			await userEvent.click(terminals[2]);
 			startTerminal.mockClear();
 			await userEvent.click(outline.getAllByRole('button', { name: 'New terminal' })[2]);

@@ -552,7 +552,8 @@
 							: multiple
 								? 'Terminal ' + ++index
 								: 'Terminal';
-						return { name, label };
+						const key = terminalTab(tree, name);
+						return { name, label, active: panes.some((pane) => pane.active === key) };
 					})
 				] as const;
 			})
