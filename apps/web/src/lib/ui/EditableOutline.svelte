@@ -562,7 +562,7 @@
 				<Button size="sm" class="text-danger" onclick={() => remove(item)}>Remove</Button>
 			</div>
 		{/if}
-		{#if open && nested}<div data-outline-children class="pl-4">{@render branch(item.id)}</div>{/if}
+		{#if open && nested}<div data-outline-children class="pl-6">{@render branch(item.id)}</div>{/if}
 	{/each}
 	{#if (!items.length && !draft) || (draft && !draft.item && draft.parentId === parentId && !draft.beforeId)}{@render editor()}{/if}
 {/snippet}
