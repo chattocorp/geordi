@@ -28,3 +28,35 @@ export function persisted<T>(key: string, initial: T) {
 		}
 	};
 }
+
+/** Remember only rows whose open state differs from their initial state.
+ * Lists that start open store the folded keys, as in the repository sidebar. */
+export function rowFolds(
+	saved: { current: string[] },
+	initiallyOpen: (key: string) => boolean = () => true
+) {
+	function isOpen(key: string) {
+		return saved.current.includes(key) !== initiallyOpen(key);
+	}
+	function setOpen(key: string, open: boolean) {
+		if (open === isOpen(key)) return;
+		saved.current =
+			open === initiallyOpen(key)
+				? saved.current.filter((other) => other !== key)
+				: [...saved.current, key];
+	}
+	function fold(key: string, count: number) {
+		return { count, folded: !isOpen(key), toggle: () => setOpen(key, !isOpen(key)) };
+	}
+	function state(key: string) {
+		return {
+			get current() {
+				return isOpen(key);
+			},
+			set current(open: boolean) {
+				setOpen(key, open);
+			}
+		};
+	}
+	return { isOpen, setOpen, fold, state };
+}

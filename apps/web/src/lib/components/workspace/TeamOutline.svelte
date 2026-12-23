@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { tick, type Snippet } from 'svelte';
+	import { persisted, rowFolds } from '@geordi/ui/persisted';
+	import { tick, untrack, type Snippet } from 'svelte';
 	import StatusIcon from '@geordi/ui/StatusIcon.svelte';
 	import RunTools from '@geordi/ui/RunTools.svelte';
 	import RowLabel from '@geordi/ui/RowLabel.svelte';
@@ -79,36 +80,71 @@
 	async function jumpTo(event: MouseEvent, key: string, session?: Member) {
 		event.preventDefault();
 		if (session) {
-			folded.delete('Team');
-			folded.delete('member:' + session.id);
-		} else if (key.startsWith('pull:')) {
-			folded.delete('Pull Requests');
-			expanded.add(key);
+			setOpen('Team', true);
+			setOpen('member:' + session.id, true);
 		} else {
-			folded.delete('Worktrees');
-			folded.delete(key);
+			setOpen(key.startsWith('pull:') ? 'Pull Requests' : 'Worktrees', true);
+			if (!key.startsWith('extra:')) setOpen(key, true);
 		}
 		await tick();
 		const target = document.getElementById(nodeId(key));
 		target?.focus({ preventScroll: true });
 		target?.scrollIntoView({ block: 'center' });
+		destination.current = key;
 	}
 
-	const expanded = new SvelteSet<string>();
-	const folded = new SvelteSet<string>();
-	function fold(key: string, count: number, initiallyOpen = true) {
-		const changed = initiallyOpen ? folded : expanded;
-		return {
-			folded: initiallyOpen ? folded.has(key) : !expanded.has(key),
-			count,
-			toggle() {
-				if (!changed.delete(key)) changed.add(key);
-			}
-		};
-	}
+	const storageKey = 'geordi:outline:' + untrack(() => id);
+	const { isOpen, setOpen, fold, state } = rowFolds(
+		persisted<string[]>(storageKey, []),
+		// Root groups and their direct children start open.
+		(key) =>
+			!key.includes(':') ||
+			key.startsWith('member:') ||
+			key.startsWith('tree:') ||
+			key.startsWith('pull:')
+	);
+	const destination = persisted(storageKey + ':target', '');
+	const offset = persisted(storageKey + ':scroll', 0);
 	const pulls = $derived(
 		chat.pulls.toSorted((a, b) => Number(b.state === 'open') - Number(a.state === 'open'))
 	);
+	// The three sections grow as the daemon and forge return their lists.
+	// Keep restoring until the saved position fits or the reader takes over.
+	function rememberPosition(node: HTMLElement) {
+		let restoring = true;
+		let top = 0;
+		const resize = new ResizeObserver(() => {
+			if (!restoring || !node.clientHeight) return;
+			top = offset.current;
+			node.scrollTop = top;
+			if (node.scrollTop >= top) stop();
+		});
+		function stop() {
+			resize.disconnect();
+			restoring = false;
+			top = node.scrollTop;
+		}
+		function scroll() {
+			if (!restoring) top = node.scrollTop;
+		}
+		function save() {
+			if (!restoring && top !== offset.current) offset.current = top;
+		}
+		resize.observe(node);
+		for (const section of node.children) resize.observe(section);
+		const inputs = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+		for (const event of inputs) node.addEventListener(event, stop);
+		node.addEventListener('scroll', scroll);
+		node.addEventListener('scrollend', save);
+		return () => {
+			save();
+			resize.disconnect();
+			for (const event of inputs) node.removeEventListener(event, stop);
+			node.removeEventListener('scroll', scroll);
+			node.removeEventListener('scrollend', save);
+		};
+	}
+
 	// Use the same association in both directions, including shared branches.
 	const checkouts = $derived(
 		owners.map(({ worktreeId: tree }) => {
@@ -190,7 +226,7 @@
 {#snippet group(title: string, count: number, children: Snippet)}
 	<section aria-label={title}>
 		<RowLabel {title} fold={fold(title, count)} class="item w-full font-semibold text-ink" />
-		{#if !folded.has(title)}
+		{#if isOpen(title)}
 			<div class="pl-3">
 				{@render children()}
 				{#if !count}<p class="px-5 py-1 text-muted">None yet</p>{/if}
@@ -199,7 +235,13 @@
 	</section>
 {/snippet}
 
-<div class="workspace-outline scroller flex min-h-0 flex-1 flex-col gap-3 px-2 pb-2 text-base">
+<div
+	{@attach rememberPosition}
+	onfocusin={() => {
+		if (destination.current) destination.current = '';
+	}}
+	class="workspace-outline scroller flex min-h-0 flex-1 flex-col gap-3 px-2 pb-2 text-base"
+>
 	{#snippet team()}
 		{#each chat.members as member (member.id)}
 			{@const sessions = sessionsOf(member)}
@@ -213,11 +255,14 @@
 					</span>
 				{:else if sessions.some(isWorking)}{@render activity()}{/if}
 			</RowLabel>
-			{#if !folded.has(key)}
+			{#if isOpen(key)}
 				{#each sessions as m (sessionId(m))}
 					<a
 						id={nodeId('session:' + sessionId(m))}
-						class="item flex items-center gap-1 pr-1 pl-12 text-muted focus:item-active"
+						class={[
+							'item flex items-center gap-1 pr-1 pl-12 text-muted focus:item-active',
+							destination.current === 'session:' + sessionId(m) && 'item-active'
+						]}
 						href={resolve(`/workspaces/[id]${activityQuery(m)}`, { id })}
 						onclick={(event) => inspect(event, sessionId(m))}
 					>
@@ -257,11 +302,12 @@
 							Number(!!local?.files) +
 							(live?.available ? 1 + Number(showTasks) + Number(showNotes) : 0)
 					)}
-					class="outline-branch item font-mono text-ink focus:item-active"
+					class={'outline-branch item font-mono text-ink focus:item-active' +
+						(destination.current === key ? ' item-active' : '')}
 				/>
 				{@render actions(tree)}
 			</div>
-			{#if !folded.has(key)}
+			{#if isOpen(key)}
 				<div class="pl-5">
 					{#each agents as session (sessionId(session))}
 						{@render shortcut('session:' + sessionId(session), session.name, session)}
@@ -270,14 +316,14 @@
 					{#if local?.files}
 						{@const changesKey = 'changes:' + tree}
 						<div class="flex items-center">
-							<RowLabel title="Changes" class="item" fold={fold(changesKey, local.files, false)}>
+							<RowLabel title="Changes" class="item" fold={fold(changesKey, local.files)}>
 								<span aria-hidden="true" class="ml-auto">
 									<DiffStat class="font-mono" added={local.added} removed={local.removed} />
 								</span>
 							</RowLabel>
 							{@render combinedDiff(local)}
 						</div>
-						{#if expanded.has(changesKey)}
+						{#if isOpen(changesKey)}
 							<div class="pl-4">
 								<OutlineChanges
 									{comparisons}
@@ -291,11 +337,7 @@
 					{#if live?.available}
 						{@const terminalKey = 'terminals:' + tree}
 						<div class="flex items-center">
-							<RowLabel
-								title="Terminals"
-								class="item"
-								fold={fold(terminalKey, terminals.length, false)}
-							/>
+							<RowLabel title="Terminals" class="item" fold={fold(terminalKey, terminals.length)} />
 							<Button
 								variant="ghost"
 								size="sm"
@@ -303,12 +345,12 @@
 								icon="icon-[lucide--plus]"
 								disabled={!live.terminalsReady || !!run?.live.error}
 								onclick={() => {
-									expanded.add(terminalKey);
+									setOpen(terminalKey, true);
 									newTerminal(tree);
 								}}
 							/>
 						</div>
-						{#if expanded.has(terminalKey)}
+						{#if isOpen(terminalKey)}
 							<div class="pl-5">
 								{#each terminals as terminal (terminal.name)}
 									<div class={['group/terminal item gap-0', terminal.active && 'item-active']}>
@@ -339,7 +381,7 @@
 						{#if showTasks && run}
 							{@const tasksKey = 'tasks:' + tree}
 							<div class="flex items-center">
-								<RowLabel title="Tasks" class="item" fold={fold(tasksKey, tasks.length, false)} />
+								<RowLabel title="Tasks" class="item" fold={fold(tasksKey, tasks.length)} />
 								{#if run.runner.config?.problem}
 									<span class="truncate text-danger">Invalid configuration</span>
 								{:else}
@@ -353,14 +395,18 @@
 									</div>
 								{/if}
 							</div>
-							{#if expanded.has(tasksKey)}
-								<div class="pl-3"><TaskList runner={run.runner} /></div>
+							{#if isOpen(tasksKey)}
+								<div class="pl-3">
+									<TaskList foldKey={storageKey + ':tasks:' + tree} runner={run.runner} />
+								</div>
 							{/if}
 						{/if}
 						{#if showNotes && release && run}
 							{@const target = local ?? chat.pulls.find((p) => p.worktreeId === tree)}
+							{@const notesOpen = state('release:' + tree)}
 							<TeamReleaseNotes
 								outline
+								bind:open={notesOpen.current}
 								plan={release}
 								editor={run.releaseEditor}
 								onsave={run.saveNote}
@@ -381,6 +427,7 @@
 			<p
 				id={nodeId('extra:' + extra.path)}
 				tabindex="-1"
+				class:item-active={destination.current === 'extra:' + extra.path}
 				class="outline-branch h-8 content-center truncate px-2 font-mono text-muted focus:item-active"
 				title={extra.path}
 			>
@@ -394,15 +441,26 @@
 	{#snippet history()}
 		{#each pulls as pull (keyOf(pull))}
 			{@const key = 'pull:' + keyOf(pull)}
-			{@const open = expanded.has(key)}
+			{@const open = isOpen(key)}
+			{@const checks = state('checks:' + key)}
+			{@const otherChecks = state('other:' + key)}
+			{@const changes = state('changes:' + key)}
 			<div class="outline-heading flex flex-wrap items-center gap-x-1">
 				<button
 					id={nodeId(key)}
-					class="item min-w-0 flex-1 gap-1 pl-1 focus:item-active"
+					class={[
+						'item min-w-0 flex-1 gap-1 pl-1 focus:item-active',
+						destination.current === key && 'item-active'
+					]}
 					title={pull.title}
 					aria-expanded={open}
 					onclick={() => {
-						if (!expanded.delete(key)) expanded.add(key);
+						setOpen(key, !open);
+						if (open) {
+							checks.current = false;
+							otherChecks.current = false;
+							changes.current = false;
+						}
 					}}
 				>
 					<span class={['mx-1 icon-[lucide--chevron-right] size-4 shrink-0', open && 'rotate-90']}
@@ -458,11 +516,12 @@
 					{/each}
 					<TeamChecks
 						item={pull}
-						details={comparisons.details(pull, true, true)}
+						details={comparisons.details(pull, true, checks.current || otherChecks.current)}
 						outline
-						open={false}
+						bind:open={checks.current}
+						bind:otherOpen={otherChecks.current}
 					/>
-					<WorkSection outline title="Changes">
+					<WorkSection outline title="Changes" bind:open={changes.current}>
 						{#snippet icon()}<span class="icon-[lucide--files] size-4"></span>{/snippet}
 						{#snippet summary()}
 							<span class="ml-auto flex items-center gap-2">

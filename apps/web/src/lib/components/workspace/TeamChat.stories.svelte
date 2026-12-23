@@ -653,6 +653,30 @@ function saveRoom(input: RoomInput) {
 			p.number === '4050' ? { ...p, stats: { files: 14, additions: 15, deletions: 1 } } : p
 		)
 	};
+	let outlineWorkspace = $state('Ada');
+	const longOutline = {
+		...rooms,
+		chat: {
+			...rooms.chat,
+			pulls: [{ ...rooms.chat.pulls[0], stats: { files: 230 } }],
+			pullDetails: { '4050': withRelease }
+		},
+		loadPull: () => ({
+			current: {
+				warning: null,
+				files: Array.from({ length: 230 }, (_, i) => ({
+					path:
+						i === 229
+							? 'tests/rooms.test.ts'
+							: `src/proto/chatto/admin/v1/message_types_${i}.proto`,
+					added: 1,
+					removed: 0,
+					status: 'modified' as const,
+					version: String(i)
+				}))
+			}
+		})
+	} satisfies ComponentProps<typeof TeamChat>;
 	let liveChat = $state.raw(reviewChat);
 	let contextReady = $state(false);
 	let refreshing = $state(false);
@@ -906,6 +930,9 @@ function saveRoom(input: RoomInput) {
 			for (const id of ['Ada', 'Grace']) {
 				localStorage.removeItem('geordi:team-layout:' + id);
 				localStorage.removeItem('geordi:work:' + id);
+				for (const key of Object.keys(localStorage)) {
+					if (key.startsWith('geordi:outline:' + id)) localStorage.removeItem(key);
+				}
 				sessionStorage.removeItem('geordi:draft:team:' + id);
 			}
 		}
@@ -5562,6 +5589,15 @@ function saveRoom(input: RoomInput) {
 			await expect(heading).toHaveAttribute('aria-expanded', 'false');
 			await userEvent.click(heading);
 		}
+		for (const name of [
+			/Optional private room names/,
+			/Scoped role assignments/,
+			/Update release notes/
+		]) {
+			const pull = outline.getByRole('button', { name });
+			await expect(pull).toHaveAttribute('aria-expanded', 'true');
+			await userEvent.click(pull);
+		}
 		const team = within(outline.getByRole('region', { name: 'Team' }));
 		const trees = within(outline.getByRole('region', { name: 'Worktrees' }));
 		const pip = team.getByRole('button', { name: /^Pip/ });
@@ -5734,37 +5770,16 @@ function saveRoom(input: RoomInput) {
 
 <Story
 	name="Long outline"
-	args={{
-		...rooms,
-		chat: {
-			...rooms.chat,
-			pulls: [{ ...rooms.chat.pulls[0], stats: { files: 230 } }],
-			pullDetails: { '4050': withRelease }
-		},
-		loadPull: () => ({
-			current: {
-				warning: null,
-				files: Array.from({ length: 230 }, (_, i) => ({
-					path:
-						i === 229
-							? 'tests/rooms.test.ts'
-							: `src/proto/chatto/admin/v1/message_types_${i}.proto`,
-					added: 1,
-					removed: 0,
-					status: 'modified' as const,
-					version: String(i)
-				}))
-			}
-		})
+	asChild
+	beforeEach={() => {
+		outlineWorkspace = 'Ada';
 	}}
 	play={async ({ canvas, userEvent }) => {
 		const toggle = canvas.queryByRole('button', { name: 'Work' });
 		if (toggle) await userEvent.click(toggle);
 		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
 		const outline = within(canvas.getByRole('tabpanel', { name: 'Outline' }));
-		for (const name of ['Team', 'Worktrees'])
-			await userEvent.click(outline.getByRole('button', { name }));
-		await userEvent.click(outline.getByRole('button', { name: /Optional private room names/ }));
+		await userEvent.click(outline.getByRole('button', { name: 'Team' }));
 		for (const name of ['Checks', 'Changes'])
 			await userEvent.click(outline.getByText(name, { selector: 'summary span' }));
 		const file = await outline.findByTitle(
@@ -5776,8 +5791,47 @@ function saveRoom(input: RoomInput) {
 		await expect(file.getBoundingClientRect().left).toBeGreaterThan(
 			outline.getByRole('button', { name: 'Application' }).getBoundingClientRect().left
 		);
+		await userEvent.click(outline.getByRole('link', { name: '#4050 Optional private room names' }));
 		scroller.scrollTop = scroller.scrollHeight;
 		await expect(await outline.findByTitle('Modified: tests/rooms.test.ts')).toBeVisible();
-		scroller.scrollTop = 0;
+		scroller.scrollTop = scroller.scrollHeight - 100 - scroller.clientHeight;
+		await new Promise(requestAnimationFrame);
+		const top = scroller.scrollTop;
+		await expect(top).toBeGreaterThan(0);
+		outlineWorkspace = 'Grace';
+		await tick();
+		if (toggle) await userEvent.click(canvas.getByRole('button', { name: 'Work' }));
+		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		const other = within(canvas.getByRole('tabpanel', { name: 'Outline' }));
+		await expect(other.getByRole('button', { name: 'Team' })).toHaveAttribute(
+			'aria-expanded',
+			'true'
+		);
+		await expect(
+			other.getByRole('button', { name: /Optional private room names/ })
+		).toHaveAttribute('aria-expanded', 'true');
+		await expect(other.queryByText('Desktop (Linux)')).toBeNull();
+		await expect(other.queryByTitle('Modified: tests/rooms.test.ts')).toBeNull();
+		await userEvent.click(other.getByRole('button', { name: /Optional private room names/ }));
+		outlineWorkspace = 'Ada';
+		await tick();
+		if (toggle) await userEvent.click(canvas.getByRole('button', { name: 'Work' }));
+		const restored = within(await canvas.findByRole('tabpanel', { name: 'Outline' }));
+		await expect(restored.getByRole('button', { name: 'Team' })).toHaveAttribute(
+			'aria-expanded',
+			'false'
+		);
+		await expect(restored.getByRole('button', { name: /Optional private room names/ })).toHaveClass(
+			'item-active'
+		);
+		await expect(await restored.findByText('Desktop (Linux)')).toBeVisible();
+		const last = await restored.findByTitle('Modified: tests/rooms.test.ts');
+		const list = last.closest<HTMLElement>('.workspace-outline')!;
+		await waitFor(() => expect(list.scrollTop).toBe(top));
+		list.scrollTop = 0;
 	}}
-/>
+>
+	{#key outlineWorkspace}
+		<TeamChat {...longOutline} id={outlineWorkspace} />
+	{/key}
+</Story>

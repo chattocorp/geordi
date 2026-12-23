@@ -1461,9 +1461,9 @@
 				discussion={draft.discussion}
 			/>
 		</div>
-	{:else if key === 'outline'}
+	{:else if key === 'outline' && outlineVisible}
 		<TeamOutline
-			ribbonFor={outlineVisible ? workPane?.ribbonFor : undefined}
+			ribbonFor={workPane?.ribbonFor}
 			{comparisons}
 			activePath={diffVisible && item ? { key: keyOf(item), path: diff?.path } : undefined}
 			{id}

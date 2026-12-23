@@ -23,6 +23,7 @@
 	} from '#lib/components/workspace/afar.svelte.ts';
 	import { beingArchived } from '#lib/components/workspace/archive.svelte.ts';
 	import { pendingPullAction, pullActionPending } from '#lib/components/workspace/review.svelte.ts';
+	import { rowFolds } from '@geordi/ui/persisted';
 	import RowLabel from '@geordi/ui/RowLabel.svelte';
 	import {
 		goalsOf,
@@ -81,10 +82,7 @@
 			: []
 	);
 	const motion = () => ({ duration: prefersReducedMotion.current ? 0 : 200, easing: cubicOut });
-	const toggleFolded = (key: string) =>
-		(folded.current = folded.current.includes(key)
-			? folded.current.filter((other) => other !== key)
-			: [...folded.current, key]);
+	const folds = $derived(rowFolds(folded));
 
 	let hovered = $state<string>();
 	let focused = $state<string>();
@@ -455,7 +453,7 @@
 			{#if nav}
 				{#each groups as { repoId, goals } (repoId)}
 					{@const key = groupKey(repoId)}
-					{@const isFolded = folded.current.includes(key)}
+					{@const isFolded = !folds.isOpen(key)}
 					{@const name = repoNames.get(repoId) ?? repoId}
 					{@const home = resolve('/repos/[id]', { id: repoId })}
 					<div
@@ -493,16 +491,14 @@
 								href={repoNames.has(repoId) ? home : undefined}
 								current={path === home}
 								fold={{
-									folded: isFolded,
-									count: goals.length,
+									...folds.fold(key, goals.length),
 									unread:
 										isFolded &&
 										goals.some(
 											({ goal, work }) =>
 												unread.has(goal.id) ||
 												work.some(({ workspace }) => !!workspace && unread.has(workspace.id))
-										),
-									toggle: () => toggleFolded(key)
+										)
 								}}
 								class="h-6 rounded-control text-sm font-semibold text-muted hover:text-ink aria-[current=page]:text-ink"
 							>
@@ -528,7 +524,7 @@
 							<ul class="space-y-px">
 								{#each goals as { goal, work } (goal.id)}
 									{@const { rows, rails, trace, description } = stackRails(goal, work)}
-									{@const collapsed = folded.current.includes(goal.id)}
+									{@const collapsed = !folds.isOpen(goal.id)}
 									{@const pathToBase = trace(hovered ?? focused)}
 									{@const lanes = Math.max(...rails.map((line) => line.length))}
 									<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -705,7 +701,7 @@
 		icon,
 		pull: goal.pull ?? undefined,
 		description,
-		fold: count ? { count, folded: isFolded, toggle: () => toggleFolded(goal.id) } : undefined,
+		fold: count ? folds.fold(goal.id, count) : undefined,
 		asking: asking ? resolve('/workspaces/[id]', { id: asking.id }) : false,
 		working: goal.working || (isFolded && busy),
 		standing: work.length ? goalStanding(goal, work) : goal.standing,
