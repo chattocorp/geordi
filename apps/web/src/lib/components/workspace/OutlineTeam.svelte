@@ -3,7 +3,6 @@
 	import TeamAvatar from './TeamAvatar.svelte';
 	import { activityQuery, isWorking, sessionId, sessionsOf, type TeamRoster } from './team-work.ts';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
-	import { useOutline } from '@geordi/ui/outline';
 	import { resolve } from '$app/paths';
 	let {
 		roster,
@@ -11,7 +10,6 @@
 		inspect
 	}: { roster: TeamRoster; id: string; inspect: (event: MouseEvent, key: string) => void } =
 		$props();
-	const { nodeId, active } = useOutline();
 	const members = $derived([...roster.members.values()]);
 </script>
 
@@ -41,11 +39,7 @@
 
 		{#each sessions as m (sessionId(m))}
 			<a
-				id={nodeId('session:' + sessionId(m))}
-				class={[
-					'item flex items-center gap-1 pr-1 pl-12 text-muted focus:item-active',
-					active('session:' + sessionId(m)) && 'item-active'
-				]}
+				class="item flex items-center gap-1 pr-1 pl-12 text-muted focus:item-active"
 				href={resolve(`/workspaces/[id]${activityQuery(m)}`, { id })}
 				onclick={(event) => inspect(event, sessionId(m))}
 			>

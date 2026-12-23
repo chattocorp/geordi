@@ -8,15 +8,17 @@
 	import TaskList from './TaskList.svelte';
 	import TeamAvatar from './TeamAvatar.svelte';
 	import type TeamRun from './TeamRun.svelte';
-	import { isWorking, sessionId, type TeamRoster } from './team-work.ts';
+	import { activityQuery, isWorking, sessionId, type TeamRoster } from './team-work.ts';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
-	import OutlineLink from '@geordi/ui/OutlineLink.svelte';
+	import { resolve } from '$app/paths';
 	import OutlinePullLink from './OutlinePullLink.svelte';
 	import OutlineDiffButton from './OutlineDiffButton.svelte';
 	import { useOutline } from '@geordi/ui/outline';
 	import type { OutlineReview } from './TeamOutline.svelte';
 
 	let {
+		id,
+		inspect,
 		checkout,
 		storageKey,
 		checkoutLabel,
@@ -30,6 +32,8 @@
 		showDiff,
 		ribbonFor
 	}: OutlineReview & {
+		id: string;
+		inspect: (event: MouseEvent, key: string) => void;
 		checkout: TeamRoster['checkouts'][number];
 		storageKey: string;
 		runs: Record<string, TeamRun | undefined>;
@@ -66,17 +70,16 @@
 	{#snippet actions()}
 		{@render ribbonFor?.(tree)?.(true)}{/snippet}
 	{#each agents as session (sessionId(session))}
-		<OutlineLink
-			target={'session:' + sessionId(session)}
-			reveal={['Team', 'member:' + session.id]}
-			label={session.name}
+		<a
+			class="item w-full gap-1 px-1 text-muted focus:item-active"
+			href={resolve(`/workspaces/[id]${activityQuery(session)}`, { id })}
+			onclick={(event) => inspect(event, sessionId(session))}
 		>
-			{#snippet icon()}
-				<span class="size-4 shrink-0 *:size-full">
-					<TeamAvatar name={session.name} compact working={isWorking(session)} />
-				</span>
-			{/snippet}
-		</OutlineLink>
+			<span class="mx-1 size-4 shrink-0 *:size-full">
+				<TeamAvatar name={session.name} compact working={isWorking(session)} />
+			</span>
+			<span class="truncate">{session.name}</span>
+		</a>
 	{/each}
 	{#if linked}<OutlinePullLink pull={linked} />{/if}
 	{#if local?.files}

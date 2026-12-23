@@ -1,13 +1,11 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
 	import { useOutline } from './outline.ts';
 	let {
 		target,
 		reveal,
 		label,
-		icon,
 		class: extra
-	}: { target: string; reveal: string[]; label: string; icon?: Snippet; class?: string } = $props();
+	}: { target: string; reveal: string[]; label: string; class?: string } = $props();
 	const outline = useOutline();
 </script>
 
@@ -21,6 +19,5 @@
 	}}
 >
 	<span class="mx-1 icon-[lucide--corner-down-right] size-4 shrink-0"></span>
-	{@render icon?.()}
 	<span class={['truncate', extra]}>{label}</span>
 </a>

@@ -93,6 +93,8 @@
 	{#each checkouts as checkout (checkout.tree)}
 		<OutlineWorktree
 			{checkout}
+			{id}
+			{inspect}
 			{storageKey}
 			{runs}
 			{terminalTabs}

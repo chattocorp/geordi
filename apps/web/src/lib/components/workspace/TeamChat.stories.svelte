@@ -5609,16 +5609,23 @@ function saveRoom(input: RoomInput) {
 		await userEvent.click(team.getByRole('button', { name: 'Team' }));
 		const reviews = trees.getAllByRole('link', { name: 'Pip' });
 		await expect(reviews).toHaveLength(2);
-		await userEvent.click(reviews[1]);
-		await expect(document.activeElement).toHaveAttribute(
-			'href',
-			expect.stringContaining('?agent=pip-review')
-		);
-		await userEvent.click(reviews[0]);
-		await expect(document.activeElement).toHaveAttribute(
-			'href',
-			expect.stringContaining('?agent=Pip')
-		);
+		for (const [index, key] of ['Pip', 'pip-review'].entries()) {
+			const review = reviews[index];
+			const href = '/workspaces/Ada?agent=' + key;
+			await expect(review).toHaveAttribute('href', href);
+			await userEvent.click(review);
+			const dialog = within(await canvas.findByRole('dialog', { name: 'Pip conversation' }));
+			await expect(dialog.getByRole('link', { name: 'Expand conversation' })).toHaveAttribute(
+				'href',
+				href
+			);
+			await userEvent.click(dialog.getByRole('button', { name: 'Close conversation' }));
+			await expect(review).toHaveFocus();
+			await expect(team.getByRole('button', { name: 'Team' })).toHaveAttribute(
+				'aria-expanded',
+				'false'
+			);
+		}
 		await expect(outline.getByText('#4049')).toBeVisible();
 		await expect(outline.getByRole('link', { name: 'acme/chatto/pull/4051' })).toHaveAttribute(
 			'href',
@@ -5773,7 +5780,11 @@ function saveRoom(input: RoomInput) {
 		await expect(section('Checks').closest('details')).not.toHaveAttribute('open');
 		await expect(section('Changes').closest('details')).not.toHaveAttribute('open');
 	}}
-/>
+>
+	{#snippet template(args)}
+		<TeamChat {...args} agentPane={parallelPane} />
+	{/snippet}
+</Story>
 
 <Story
 	name="Long outline"
