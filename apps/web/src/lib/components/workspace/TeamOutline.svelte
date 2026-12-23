@@ -64,6 +64,12 @@
 	const historyRows = $derived(review.comparisons.history(pullsByBase, reports, pulls));
 	let query = $state('');
 	const filter = $derived(query.trim().toLowerCase());
+	// Let reported PRs use the same actions without fetching threads for a folded section.
+	export function reportedFinished() {
+		return filter || folds.isOpen('Pull Requests')
+			? historyRows.resolved.filter((p) => p.state !== 'open')
+			: [];
+	}
 	let input: HTMLInputElement;
 	let outline: Outline;
 	let searchRemote = $state(false);
@@ -89,7 +95,11 @@
 	const shown = $derived(results ?? historyRows);
 	const branches = $derived(results?.children ?? pullsByBase);
 	const pullCount = $derived(
-		filter ? shown.roots.length + shown.pending.length : pulls.length + reports.length
+		filter
+			? shown.roots.length + shown.pending.length
+			: folds.isOpen('Pull Requests')
+				? historyRows.all.length + historyRows.pending.length
+				: pulls.length + reports.filter((r) => !r.archived).length
 	);
 	let temporary = $state({ current: [] as string[] });
 	const filteredFolds = rowFolds(temporary, (key) => root(key) || !!results?.open.has(key));

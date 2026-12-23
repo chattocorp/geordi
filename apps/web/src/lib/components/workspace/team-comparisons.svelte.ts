@@ -195,7 +195,14 @@ export function teamComparisons(
 	}
 
 	function reports(links: WorkLinks) {
-		return (chat().reportedPulls ?? []).filter((r) => webUrl(r.url) && !links.pull(r.url));
+		const { reportedPulls, archivedPulls } = chat();
+		return (reportedPulls ?? [])
+			.filter((r) => webUrl(r.url) && !links.pull(r.url))
+			.map((report) => ({
+				...report,
+				archived:
+					!report.unmatched && archivedPulls?.includes(teamPullKey(report.number, report.repoId))
+			}));
 	}
 
 	// Keep thread lookups lazy until the history is shown. Reports never create Work cards.
@@ -210,11 +217,14 @@ export function teamComparisons(
 		for (const report of reported) {
 			const info = report.unmatched ? undefined : details(report, true);
 			const pull = info?.pull && teamPullSummary(info.pull);
+			// A dismissed PR may leave branch history and return through its creation report.
+			if (report.archived && pull?.state !== 'open') continue;
 			if (pull) resolved.push({ ...pull, repoId: report.repoId, linkedUrl: report.url });
 			else pending.push({ ...report, loading: info?.loading });
 		}
 		return {
 			all: [...pulls, ...resolved],
+			resolved,
 			roots: resolved.length
 				? [...roots, ...resolved].sort(
 						(a, b) => Number(b.state === 'open') - Number(a.state === 'open')

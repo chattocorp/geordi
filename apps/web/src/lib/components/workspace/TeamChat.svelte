@@ -234,6 +234,7 @@
 	const pending = $derived(draft.pending);
 	let feed = $state<TeamMessages>();
 	let actions = $state<TeamActions>();
+	let outlinePane = $state<TeamOutline>();
 	let workPane = $state<TeamWork>();
 	let showWork = $state(false);
 	type Arrangement = {
@@ -1473,6 +1474,7 @@
 		</div>
 	{:else if key === 'outline' && outlineVisible}
 		<TeamOutline
+			bind:this={outlinePane}
 			pullsByBase={work.pullsByBase}
 			ribbonFor={actions?.outlineFor}
 			{comparisons}
@@ -1591,6 +1593,7 @@
 {/if}
 <TeamActions
 	bind:this={actions}
+	reported={outlinePane?.reportedFinished()}
 	leadId={id}
 	{roster}
 	{work}

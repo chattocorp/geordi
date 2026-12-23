@@ -153,21 +153,23 @@ it('orders checkouts as they were made, then pull requests without one, then unm
 	expect(work.entries.map((g) => g.key)).toEqual(['#1', '#2', '#3']);
 });
 
-it('keeps links and actions together when a finished PR leaves Work', () => {
+it('keeps checkout actions but removes a dismissed PR and its shortcuts', () => {
 	const pull = { ...chat.pulls[2], worktreeId: 'one', archived: true as const };
 	const roster = teamRoster({ ...chat, work: [], pulls: [pull] });
-	expect(roster.checkoutsFor.get('#3')?.map((c) => c.tree)).toEqual(['one']);
+	expect(roster.history).toEqual([]);
+	expect(roster.checkouts[0].linked).toBeUndefined();
+	expect(roster.checkoutsFor.has('#3')).toBe(false);
 	expect(roster.treeFor(pull)).toBe('one');
 	expect(roster.finished).toEqual([pull]);
 	expect(groupWork({ ...chat, work: [], pulls: [pull] }).entries).toEqual([]);
 });
 
-it('links a clean checkout in both directions while keeping earlier PRs in Outline', () => {
+it('links a clean checkout in both directions without restoring dismissed PRs', () => {
 	const open = { ...chat.pulls[0], worktreeId: 'one' };
 	const past = { ...chat.pulls[2], worktreeId: 'one', archived: true as const };
 	const extra = { path: 'other', branch: 'rooms', pull: '1' };
 	const roster = teamRoster({ ...chat, work: [], pulls: [past, open], extraWorktrees: [extra] });
-	expect(roster.history).toEqual([open, past]);
+	expect(roster.history).toEqual([open]);
 	expect(roster.checkouts[0].linked).toBe(open);
 	expect(roster.checkoutsFor.get('#1')?.map((c) => c.tree)).toEqual(['one']);
 	expect(roster.checkoutsFor.has('#3')).toBe(false);

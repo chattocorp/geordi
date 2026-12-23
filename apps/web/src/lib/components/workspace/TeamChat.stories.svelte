@@ -993,6 +993,7 @@ function saveRoom(input: RoomInput) {
 		text: 'The API enforces the same policy.',
 		mentions: ['Ada']
 	};
+	let dismissed = $state<string[]>([]);
 	const finishedRooms: typeof rooms.chat = {
 		...rooms.chat,
 		work: [rooms.chat.work[0]],
@@ -3105,6 +3106,53 @@ function saveRoom(input: RoomInput) {
 	}}
 />
 
+<Story
+	name="Dismiss finished pull requests"
+	asChild
+	beforeEach={() => {
+		dismissed = [];
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
+		const trees = within(canvas.getByRole('region', { name: 'Worktrees' }));
+		await userEvent.click(trees.getByRole('button', { name: 'feat/room-permissions' }));
+		for (const number of ['4042', '4050', '4051', '4049']) {
+			const row = pulls.getByText('#' + number).closest<HTMLElement>('.item')!;
+			await userEvent.click(await within(row).findByRole('button', { name: 'Dismiss' }));
+			await expect(pulls.queryByText('#' + number)).toBeNull();
+		}
+		await expect(pulls.getByText('None yet')).toBeVisible();
+		await expect(trees.queryByRole('link', { name: /#4042/ })).toBeNull();
+		await expect(trees.getAllByRole('button', { name: 'Continue' })).toHaveLength(2);
+		await expect(trees.getAllByRole('button', { name: 'Archive' })).toHaveLength(2);
+	}}
+>
+	<TeamChat
+		{...rooms}
+		{execution}
+		chat={{
+			...finishedRooms,
+			archivedPulls: dismissed,
+			pulls: finishedRooms.pulls.map((p) =>
+				dismissed.includes(p.number) ? { ...p, archived: true as const } : p
+			),
+			reportedPulls: [{ number: '4051', url: 'https://github.com/acme/chatto/pull/4051' }]
+		}}
+		loadThread={({ number }) => ({
+			current: {
+				pull: { summary: { ...ready, number, title: 'Add invitations', state: 'merged' } }
+			}
+		})}
+		archivePull={async (pull, mode) => {
+			if (mode === 'dismiss') dismissed.push(pull.number);
+		}}
+		continuePull={fn(async () => {})}
+		archiveTree={fn(async () => {})}
+	/>
+</Story>
 <Story
 	name="Outline finished actions"
 	args={{

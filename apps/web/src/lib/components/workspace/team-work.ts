@@ -128,7 +128,9 @@ export function teamRoster({ members: team, work, pulls, extraWorktrees }: Chat)
 	const liveSessions = all.filter((s) => !s.archived);
 	const owners = liveSessions.filter((s) => sessionId(s) === s.worktreeId);
 	const byTree = Map.groupBy(liveSessions, (s) => s.worktreeId);
-	const history = pulls.toSorted((a, b) => Number(b.state === 'open') - Number(a.state === 'open'));
+	const ordered = pulls.toSorted((a, b) => Number(b.state === 'open') - Number(a.state === 'open'));
+	// A dismissed PR can still own a checkout and its Continue and Archive actions.
+	const history = ordered.filter((p) => !p.archived);
 	const byPull = new Map(history.map((p) => [keyOf(p), p]));
 	const localById = new Map(work.map((t) => [t.id, t]));
 	const pullKey = (tree: Tree | ExtraTree) => tree.pull && pullLabel(tree.pull, tree.repoId);
@@ -137,7 +139,7 @@ export function teamRoster({ members: team, work, pulls, extraWorktrees }: Chat)
 	// An explicit local comparison wins. Otherwise prefer the current open PR
 	// over a finished one, even when its Work card has been dismissed.
 	const linkedByTree = new Map<string, Pull>();
-	for (const pull of history) {
+	for (const pull of ordered) {
 		if (pull.worktreeId && !linkedByTree.has(pull.worktreeId))
 			linkedByTree.set(pull.worktreeId, pull);
 	}
@@ -150,7 +152,7 @@ export function teamRoster({ members: team, work, pulls, extraWorktrees }: Chat)
 	const checkouts = owners.map(({ worktreeId: tree }) => ({
 		tree,
 		local: localById.get(tree),
-		linked: linkedByTree.get(tree),
+		linked: linkedByTree.get(tree)?.archived ? undefined : linkedByTree.get(tree),
 		agents: byTree.get(tree) ?? []
 	}));
 	// Only a unique checkout reported by the forge can receive PR actions.
@@ -159,7 +161,7 @@ export function teamRoster({ members: team, work, pulls, extraWorktrees }: Chat)
 		return tree && linkedByTree.get(tree) === pull ? tree : undefined;
 	}
 	// A dismissed card can still supply Continue and Archive on its checkout.
-	const finished = history.filter((p) => p.state !== 'open' && (!p.archived || treeFor(p)));
+	const finished = ordered.filter((p) => p.state !== 'open' && (!p.archived || treeFor(p)));
 	const extras = (extraWorktrees ?? []).map((extra) => ({ ...extra, linked: attached(extra) }));
 	const treesFor = Map.groupBy(work, pullKey);
 	const extrasFor = Map.groupBy(extraWorktrees ?? [], pullKey);
