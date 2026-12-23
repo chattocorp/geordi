@@ -43,7 +43,7 @@
 			<Ring parts={results.parts} label={results.text} />
 		{/snippet}
 		{#snippet summary()}
-			<span class="ml-auto truncate" title={results.text}>{brief(results.text)}</span>
+			<span class="ml-auto truncate item-meta" title={results.text}>{brief(results.text)}</span>
 		{/snippet}
 		{#if commitChecks?.length}
 			<PullChecks checks={commitChecks} listOnly />
@@ -81,7 +81,7 @@
 			<Ring parts={results.parts} label={results.text} />
 		{/snippet}
 		{#snippet summary()}
-			<span class="ml-auto truncate" title={results.text}>{brief(results.text)}</span>
+			<span class="ml-auto truncate item-meta" title={results.text}>{brief(results.text)}</span>
 		{/snippet}
 		<PullChecks checks={other} listOnly />
 	</WorkSection>

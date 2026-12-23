@@ -27,7 +27,9 @@
 			</span>
 		{/snippet}
 		{#snippet summary()}
-			{#if sessions.some((m) => m.asking)}<span class="ml-auto text-accent-ink"> Needs input </span>
+			{#if sessions.some((m) => m.asking)}<span class="ml-auto item-meta text-accent-ink">
+					Needs input
+				</span>
 			{:else if sessions.some(isWorking)}{@render activity()}{/if}
 		{/snippet}
 

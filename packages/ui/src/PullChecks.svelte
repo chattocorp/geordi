@@ -186,7 +186,7 @@
 					>
 						{check.name}
 					</span>
-					<span class:text-xs={!outline} class="shrink-0 whitespace-nowrap text-muted tabular-nums">
+					<span class="shrink-0 item-meta text-muted">
 						<span class="sr-only">{label(check)}</span>
 						{#if runningWithStart(check)}
 							{duration(now - check.startedAt)}

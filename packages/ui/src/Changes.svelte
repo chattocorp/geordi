@@ -286,10 +286,7 @@
 								/>
 								<!-- folded, it says how much changed in it, where its files say theirs -->
 								{#if !row.open}
-									<DiffStat
-										class={outline ? 'tabular-nums' : 'text-xs tabular-nums'}
-										{...linesOf(row.group.files)}
-									/>
+									<DiffStat class="item-meta" {...linesOf(row.group.files)} />
 								{/if}
 							</div>
 						{:else if row.kind === 'dir'}
@@ -367,12 +364,7 @@
 					{entry.path.slice(entry.path.lastIndexOf('/') + 1)}
 				</span>
 			{/if}
-			<DiffStat
-				class={outline ? 'tabular-nums' : 'text-xs tabular-nums'}
-				faint={seen}
-				added={entry.added}
-				removed={entry.removed}
-			/>
+			<DiffStat class="item-meta" faint={seen} added={entry.added} removed={entry.removed} />
 		</button>
 		{#if onviewed && entry.version}
 			<ViewedToggle path={entry.path} viewed={seen} onchange={(on) => onviewed(entry, on)} />

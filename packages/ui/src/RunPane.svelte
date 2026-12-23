@@ -239,7 +239,7 @@
 			<span
 				class={[
 					'pointer-events-none min-w-0 shrink-1000 truncate pl-1 text-muted',
-					outline ? 'font-mono' : 'code-dense text-xs',
+					'font-mono item-meta',
 					!active && 'hidden group-hover/task:inline group-has-focus-visible/task:inline'
 				]}
 			>

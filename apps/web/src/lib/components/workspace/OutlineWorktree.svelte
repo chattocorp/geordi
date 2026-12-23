@@ -65,7 +65,7 @@
 >
 	{#snippet actions()}
 		{#if local?.files}
-			<DiffStat class="mr-2 font-mono" added={local.added} removed={local.removed} />
+			<DiffStat class="mr-2 font-mono item-meta" added={local.added} removed={local.removed} />
 		{/if}
 		{@render ribbonFor?.(tree)?.(true)}
 	{/snippet}
@@ -86,7 +86,7 @@
 		<OutlineNode rowKey={'changes:' + tree} title="Changes" count={local.files}>
 			{#snippet summary()}
 				<span aria-hidden="true" class="ml-auto">
-					<DiffStat class="font-mono" added={local.added} removed={local.removed} />
+					<DiffStat class="font-mono item-meta" added={local.added} removed={local.removed} />
 				</span>
 			{/snippet}
 			{#snippet actions()}
@@ -145,7 +145,7 @@
 			<OutlineNode rowKey={'tasks:' + tree} title="Tasks" count={tasks.length} indent="pl-3">
 				{#snippet actions()}
 					{#if run.runner.config?.problem}
-						<span class="truncate text-danger">Invalid configuration</span>
+						<span class="truncate item-meta text-danger">Invalid configuration</span>
 					{:else}
 						<div class="tools">
 							<RunTools

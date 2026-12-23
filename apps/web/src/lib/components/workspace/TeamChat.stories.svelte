@@ -5797,6 +5797,8 @@ function saveRoom(input: RoomInput) {
 			expect.objectContaining({ id: 'create-pull' })
 		);
 		const merge = outline.getByRole('button', { name: 'Merge PR' });
+		const pillSize = getComputedStyle(merge).fontSize;
+		await expect(getComputedStyle(totals).fontSize).toBe(pillSize);
 		await expect(merge).toBeVisible();
 		const pullRow = outline
 			.getByRole('button', { name: /Optional private room names/ })
@@ -5868,6 +5870,15 @@ function saveRoom(input: RoomInput) {
 		await expect(checks.closest('details')).not.toHaveAttribute('open');
 		await expect(summary.closest('details')).not.toHaveAttribute('open');
 		await expect(summary).toHaveTextContent('+3 −1');
+		for (const value of [
+			within(checks).getByText('2 passed · 1 skipped'),
+			within(summary).getByText('+3')
+		]) {
+			await expect(getComputedStyle(value).fontSize).toBe(pillSize);
+		}
+		await expect(parseFloat(getComputedStyle(checks).fontSize)).toBeGreaterThan(
+			parseFloat(pillSize)
+		);
 		await userEvent.click(checks);
 		const check = outline.getByText('Desktop (Linux)');
 		await expect(check).toBeVisible();

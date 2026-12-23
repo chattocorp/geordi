@@ -41,9 +41,7 @@
 			{note.type}{#if note.breaking && note.type !== 'breaking'}, breaking{/if}
 		</span>
 		<span
-			class:code-dense={!outline}
-			class:font-mono={outline}
-			class="min-w-0 flex-1 truncate text-right text-muted group-hover:text-ink"
+			class="min-w-0 flex-1 truncate text-right font-mono item-meta text-muted group-hover:text-ink"
 		>
 			{note.path.split('/').at(-1)}
 		</span>

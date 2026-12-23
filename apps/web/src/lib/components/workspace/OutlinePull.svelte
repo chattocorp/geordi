@@ -96,7 +96,7 @@
 			<span class="icon-[lucide--files] size-4"></span>
 		{/snippet}
 		{#snippet summary()}
-			<span class="ml-auto flex items-center gap-2">
+			<span class="ml-auto flex items-center gap-2 item-meta">
 				{#if pull.stats}
 					{pull.stats.files}
 					<DiffStat

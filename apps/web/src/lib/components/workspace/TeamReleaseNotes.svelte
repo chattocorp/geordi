@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { inOutline } from '@geordi/ui/outline';
 	import type { ReleasePackage, ReleasePlan } from '@geordi/protocol';
 	import Button from '@geordi/ui/Button.svelte';
 	import { addedNoteCount } from '#lib/release-notes.ts';
@@ -7,7 +6,6 @@
 	import type { ReleaseEditor } from './release-editor.svelte.ts';
 	import WorkSection from './WorkSection.svelte';
 
-	const outline = inOutline();
 	let {
 		plan,
 		editor,
@@ -53,7 +51,7 @@
 		{#snippet icon()}<span class="icon-[lucide--package] size-4"></span>{/snippet}
 		{#snippet summary()}
 			<span
-				class="ml-auto truncate"
+				class="ml-auto truncate item-meta"
 				class:text-danger={breaking || !!plan.problem || problems.length > 0}
 				title={plan.problem ?? undefined}
 			>
@@ -79,11 +77,7 @@
 							<span class="min-w-0 flex-1 truncate font-medium text-ink" title={pkg.path}>
 								{pkg.name ?? pkg.path}
 							</span>
-							<span
-								class:code-dense={!outline}
-								class:font-mono={outline}
-								class="flex shrink-0 items-center gap-1"
-							>
+							<span class="flex shrink-0 items-center gap-1 font-mono item-meta">
 								{pkg.version}
 								{#if pkg.nextVersion}
 									<span class="icon-[lucide--arrow-right] size-3"></span>
