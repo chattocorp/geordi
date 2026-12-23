@@ -528,6 +528,33 @@
 		return { title: repo + branch, label: repo + label };
 	}
 	const panes = $derived([...groupsOf(main), ...groupsOf(sideLayout)]);
+	// Number shells once across both areas, including a new tab before the daemon reports it.
+	const terminalTabs = $derived.by(() => {
+		const tabs = panes
+			.flatMap((pane) => pane.tabs)
+			.sort()
+			.map(terminalOf)
+			.filter((at) => at !== undefined);
+		const byTree = Map.groupBy(tabs, (at) => at.workspaceId);
+		return new Map(
+			Array.from(byTree, ([tree, group]) => {
+				const multiple = group.filter((at) => !jobOf(at.terminal)).length > 1;
+				let index = 0;
+				return [
+					tree,
+					group.map(({ terminal: name }) => {
+						const job = jobOf(name);
+						const label = job
+							? (runs[tree]?.runner.labelOf(job) ?? job)
+							: multiple
+								? 'Terminal ' + ++index
+								: 'Terminal';
+						return { name, label };
+					})
+				] as const;
+			})
+		);
+	});
 	const chatPane = $derived(panes.find((pane) => pane.tabs.includes('chat'))!);
 	const chatVisible = $derived(chatPane.active === 'chat');
 	const diffVisible = $derived(panes.some((pane) => pane.active === 'diff'));
@@ -1278,14 +1305,8 @@
 				{checkout.runner.labelOf(job)}
 			</span>
 		{:else}
-			{@const shells = tabsOf(main)
-				.filter((tab) => {
-					const target = terminalOf(tab);
-					return target?.workspaceId === at.workspaceId && !jobOf(target.terminal);
-				})
-				.sort()}
 			<span class="icon-[lucide--square-terminal] size-3.5 shrink-0"></span>
-			Terminal{shells.length > 1 ? ' ' + (shells.indexOf(key) + 1) : ''}
+			{terminalTabs.get(at.workspaceId)?.find((t) => t.name === at.terminal)?.label ?? 'Terminal'}
 		{/if}
 		<span class="truncate code-dense text-muted" title={branch.title}>
 			{branch.label}
@@ -1442,7 +1463,8 @@
 			{links}
 			{inspect}
 			{showTerminal}
-			{openShell}
+			{terminalTabs}
+			newTerminal={(tree) => openShell(tree, undefined, true)}
 			{showDiff}
 			{checkoutLabel}
 			{repoId}

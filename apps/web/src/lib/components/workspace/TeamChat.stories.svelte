@@ -5454,9 +5454,14 @@ function saveRoom(input: RoomInput) {
 
 <Story
 	name="Workspace outline"
+	beforeEach={() => {
+		shells = ['first', 'second', 'run-web'];
+		terminalsReady = true;
+		followFailed = false;
+	}}
 	args={{
 		...rooms,
-		execution,
+		execution: reconnecting,
 		chat: {
 			...rooms.chat,
 			pullDetails: { ...rooms.chat.pullDetails, '4050': withRelease },
@@ -5493,6 +5498,25 @@ function saveRoom(input: RoomInput) {
 			'href',
 			'/repos/chatto/pulls/4049'
 		);
+		const terminals = outline.getAllByRole('button', { name: 'Terminals' });
+		await userEvent.click(terminals[0]);
+		await expect(outline.getByText('No open terminals')).toBeVisible();
+		await userEvent.click(terminals[0]);
+		await userEvent.click(terminals[2]);
+		await expect(outline.getByRole('button', { name: 'Terminal 1' })).toBeVisible();
+		if (!toggle) {
+			await userEvent.click(outline.getByRole('button', { name: 'Terminal 2' }));
+			await expect(
+				canvas.getByRole('tab', { name: /Terminal 2.*room-permissions/, selected: true })
+			).toBeVisible();
+			await userEvent.click(terminals[2]);
+			startTerminal.mockClear();
+			await userEvent.click(outline.getAllByRole('button', { name: 'New terminal' })[2]);
+			await expect(startTerminal).toHaveBeenCalledWith(
+				expect.objectContaining({ workspaceId: 'Grace' })
+			);
+			await expect(outline.getByRole('button', { name: 'Terminal 3' })).toBeVisible();
+		}
 		await userEvent.click(outline.getByText('Release notes'));
 		await expect(
 			await outline.findByRole('button', { name: 'Edit quiet-room-owl.md' })

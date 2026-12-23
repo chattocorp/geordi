@@ -18,7 +18,7 @@
 	import type { TeamComparisons } from './team-comparisons.svelte.ts';
 	import TeamAvatar from './TeamAvatar.svelte';
 	import type TeamRun from './TeamRun.svelte';
-	import { jobOf } from './task-runner.svelte.ts';
+
 	import {
 		activityQuery,
 		isWorking,
@@ -42,7 +42,8 @@
 		links,
 		inspect,
 		showTerminal,
-		openShell,
+		terminalTabs,
+		newTerminal,
 		showDiff,
 		checkoutLabel,
 		repoId
@@ -57,7 +58,8 @@
 		links: WorkLinks;
 		inspect: (event: MouseEvent, key: string) => void;
 		showTerminal: (tree: string, name: string) => void;
-		openShell: (tree: string) => void;
+		terminalTabs: ReadonlyMap<string, { name: string; label: string }[]>;
+		newTerminal: (tree: string) => void;
 		showDiff: (tree: TeamItem, path?: string) => void;
 		checkoutLabel: (tree: string) => string;
 		repoId: string;
@@ -104,12 +106,6 @@
 	</section>
 {/snippet}
 
-{#snippet action(label: string, icon: string, run: () => void)}
-	<button class="item flex w-full items-center gap-2 px-2 py-1" onclick={run}>
-		<span class={[icon, 'size-4 shrink-0 text-muted']}></span>{label}
-	</button>
-{/snippet}
-
 <div class="workspace-outline scroller flex min-h-0 flex-1 flex-col gap-3 px-2 pb-2 text-base">
 	{#snippet team()}
 		{#each chat.members as member (member.id)}
@@ -120,7 +116,7 @@
 				fold={fold(key, sessions.length)}
 				class="item w-full py-0.5 text-ink"
 			>
-				{#snippet icon()}<TeamAvatar
+				{#snippet beforeTitle()}<TeamAvatar
 						name={member.name}
 						compact
 						working={sessions.some(isWorking)}
@@ -157,7 +153,7 @@
 			{@const local = chat.work.find((t) => t.id === tree)}
 			{@const run = runs[tree]}
 			{@const live = run?.live.current}
-			{@const terminals = live?.terminals.filter((name) => !jobOf(name)).sort() ?? []}
+			{@const terminals = terminalTabs.get(tree) ?? []}
 			{@const tasks = run?.runner.tasks ?? []}
 			{@const running = tasks.filter((t) => run?.runner.jobState(t.name) === 'running').length}
 			{@const release = live?.release}
@@ -169,10 +165,7 @@
 				hint={branch}
 				fold={fold(
 					key,
-					Number(!!local?.files) +
-						(live?.available
-							? Math.max(1, terminals.length) + Number(showTasks) + Number(showNotes)
-							: 0)
+					Number(!!local?.files) + (live?.available ? 1 + Number(showTasks) + Number(showNotes) : 0)
 				)}
 				class="item w-full py-1 font-mono text-ink"
 			>
@@ -201,17 +194,42 @@
 						{/if}
 					{/if}
 					{#if live?.available}
-						{#each terminals as name, i (name)}
-							{@render action(
-								terminals.length > 1 ? 'Terminal ' + (i + 1) : 'Terminal',
-								'icon-[lucide--square-terminal]',
-								() => showTerminal(tree, name)
-							)}
-						{:else}
-							{@render action('Open terminal', 'icon-[lucide--square-terminal]', () =>
-								openShell(tree)
-							)}
-						{/each}
+						{@const terminalKey = 'terminals:' + tree}
+						<div class="flex items-center">
+							<RowLabel
+								title="Terminals"
+								class="item py-1"
+								fold={fold(terminalKey, terminals.length, false)}
+							/>
+							<Button
+								variant="ghost"
+								size="sm"
+								label="New terminal"
+								icon="icon-[lucide--plus]"
+								disabled={!live.terminalsReady || !!run?.live.error}
+								onclick={() => {
+									expanded.add(terminalKey);
+									newTerminal(tree);
+								}}
+							/>
+						</div>
+						{#if expanded.has(terminalKey)}
+							<div class="pl-5">
+								{#each terminals as terminal (terminal.name)}
+									<button
+										class="item w-full px-2 py-1"
+										onclick={() => showTerminal(tree, terminal.name)}
+									>
+										<span class="icon-[lucide--square-terminal] size-4 shrink-0"></span>
+										<span class="truncate">{terminal.label}</span>
+									</button>
+								{:else}
+									<p class="px-2 py-1 text-muted">
+										{live.terminalsReady ? 'No open terminals' : 'Waiting for terminals'}
+									</p>
+								{/each}
+							</div>
+						{/if}
 						{#if showTasks && run}
 							{@const tasksKey = 'tasks:' + tree}
 							<RowLabel
@@ -264,7 +282,7 @@
 						if (!expanded.delete(key)) expanded.add(key);
 					}}
 				>
-					<span class={['icon-[lucide--chevron-right] size-4 shrink-0', open && 'rotate-90']}
+					<span class={['mx-1 icon-[lucide--chevron-right] size-4 shrink-0', open && 'rotate-90']}
 					></span>
 					<StatusIcon
 						label={pull.draft ? 'Draft' : pull.state}
@@ -338,6 +356,18 @@
 </div>
 
 <style>
+	/* Keep the same leading chevron for sections shared with Work and file groups with pictures. */
+	.workspace-outline {
+		--fold-chevron-opacity: 1;
+	}
+	.workspace-outline :global(.work-section > summary) {
+		gap: var(--spacing);
+	}
+	.workspace-outline :global(.work-section > summary > [aria-hidden='true']) {
+		order: -1;
+		margin-inline: var(--spacing);
+	}
+
 	/* Keep shared task and file rows at the same size as the rest of Outline. */
 	.workspace-outline :global(:is(.item, .text-sm, .text-xs, .code-dense, .code)) {
 		font-size: inherit;
