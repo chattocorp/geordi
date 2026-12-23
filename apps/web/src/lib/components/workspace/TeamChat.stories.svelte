@@ -1781,13 +1781,16 @@ function saveRoom(input: RoomInput) {
 		review.scrollTop = 80;
 		const position = review.scrollTop;
 		await expect(position).toBeGreaterThan(0);
+		// Even a mounted viewer can replace its rendered lines during a refresh.
+		const rendered = diff.shadowRoot!.querySelector('code');
 		const stillOpen = async () => {
 			await tick();
 			await new Promise(requestAnimationFrame);
 			await expect(row.isConnected).toBe(true);
 			await expect(list.scrollTop).toBe(scroll);
 			await expect(row.closest('details')!.open).toBe(true);
-			await expect(diff.isConnected).toBe(true);
+			await expect(viewer() === diff).toBe(true);
+			await expect(diff.shadowRoot?.querySelector('code') === rendered).toBe(true);
 			await expect(review.scrollTop).toBe(position);
 			await expect(folded.isConnected && !folded.open).toBe(true);
 			await expect(diff.shadowRoot?.querySelector('code')?.textContent).toContain('RoomInput =');
