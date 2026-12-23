@@ -20,13 +20,7 @@
 {#each members as member (member.id)}
 	{@const sessions = sessionsOf(member)}
 	{@const key = 'member:' + member.id}
-	<OutlineNode
-		title={member.name}
-		rowKey={key}
-		count={sessions.length}
-		class="h-full text-ink"
-		indent=""
-	>
+	<OutlineNode title={member.name} rowKey={key} class="h-full text-ink" indent="">
 		{#snippet beforeTitle()}
 			<span class="size-4 shrink-0 *:size-full">
 				<TeamAvatar name={member.name} compact working={sessions.some(isWorking)} />

@@ -2,4 +2,4 @@
 type: polish
 ---
 
-Quieter chevrons make the labels in Outline easier to scan.
+Outline uses quieter chevrons and hides counts beside agent and worktree names.

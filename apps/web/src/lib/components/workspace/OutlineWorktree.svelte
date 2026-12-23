@@ -61,10 +61,6 @@
 	title={branch}
 	hint={branch}
 	class="outline-branch h-full font-mono text-ink"
-	count={agents.length +
-		Number(!!linked) +
-		Number(!!local?.files) +
-		(live?.available ? 1 + Number(showTasks) + Number(showNotes) : 0)}
 	indent="pl-5"
 >
 	{#snippet actions()}

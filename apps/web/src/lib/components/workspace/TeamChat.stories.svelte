@@ -5597,6 +5597,10 @@ function saveRoom(input: RoomInput) {
 			await expect(rows).toHaveLength(section === team ? 4 : 3);
 			await expect(section.getAllByRole('button', { expanded: true })).toHaveLength(1);
 		}
+		await expect(team.getByRole('button', { name: 'Grace' })).toHaveTextContent(/^Grace$/);
+		await expect(trees.getByRole('button', { name: 'Linus · rooms' })).toHaveTextContent(
+			/^Linus · rooms$/
+		);
 		await expect(team.queryByRole('link')).toBeNull();
 		await expect(trees.queryByRole('link')).toBeNull();
 		await expect(trees.queryByText('Terminals')).toBeNull();
