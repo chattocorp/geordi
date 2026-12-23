@@ -14,7 +14,7 @@
 	}: {
 		item: TeamItem;
 		comparisons: TeamComparisons;
-		open: (path?: string) => void;
+		open: (path: string) => void;
 		activePath?: string;
 	} = $props();
 
@@ -29,6 +29,5 @@
 	{activePath}
 	sections={review.groups}
 	onopen={open}
-	onopencombined={() => open()}
 	bind:folds={review.folds.current}
 />

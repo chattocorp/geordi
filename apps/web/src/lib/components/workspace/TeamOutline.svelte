@@ -99,6 +99,19 @@
 	});
 </script>
 
+{#snippet combinedDiff(item: TeamItem)}
+	<Button
+		variant="ghost"
+		size="sm"
+		icon="icon-[lucide--git-compare]"
+		label="Open combined diff"
+		onclick={(event) => {
+			event.preventDefault();
+			showDiff(item);
+		}}
+	/>
+{/snippet}
+
 {#snippet actions(key: string)}
 	{@const ribbon = ribbonFor?.(key)}
 	{@render ribbon?.(true)}
@@ -184,15 +197,18 @@
 				<div class="pl-5">
 					{#if local?.files}
 						{@const changesKey = 'changes:' + tree}
-						<RowLabel
-							title="Changes"
-							class="item w-full py-1"
-							fold={fold(changesKey, local.files, false)}
-						>
-							<span aria-hidden="true" class="ml-auto">
-								<DiffStat class="font-mono" added={local.added} removed={local.removed} />
-							</span>
-						</RowLabel>
+						<div class="flex items-center">
+							<RowLabel
+								title="Changes"
+								class="item py-1"
+								fold={fold(changesKey, local.files, false)}
+							>
+								<span aria-hidden="true" class="ml-auto">
+									<DiffStat class="font-mono" added={local.added} removed={local.removed} />
+								</span>
+							</RowLabel>
+							{@render combinedDiff(local)}
+						</div>
 						{#if expanded.has(changesKey)}
 							<div class="pl-4">
 								<OutlineChanges
@@ -363,16 +379,17 @@
 					<WorkSection outline title="Changes" open={true}>
 						{#snippet icon()}<span class="icon-[lucide--files] size-4"></span>{/snippet}
 						{#snippet summary()}
-							{#if pull.stats}
-								<span class="ml-auto flex items-center gap-2">
+							<span class="ml-auto flex items-center gap-2">
+								{#if pull.stats}
 									{pull.stats.files}
 									<DiffStat
 										class="font-mono"
 										added={pull.stats.additions ?? 0}
 										removed={pull.stats.deletions ?? 0}
 									/>
-								</span>
-							{/if}
+								{/if}
+								{@render combinedDiff(pull)}
+							</span>
 						{/snippet}
 						<OutlineChanges
 							{comparisons}

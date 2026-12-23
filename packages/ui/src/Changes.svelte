@@ -187,23 +187,7 @@
 </script>
 
 <section class={outline ? undefined : 'flex min-h-0 flex-1 flex-col text-sm'} aria-label="Changes">
-	{#if outline}
-		{#if listed && onopencombined}
-			<button
-				class="item w-full gap-1 px-1 py-1"
-				aria-label="Open combined diff"
-				title={git?.changes?.comparisonTarget
-					? 'Compared with ' + git.changes.comparisonTarget
-					: undefined}
-				onclick={onopencombined}
-			>
-				<span class="grid size-6 shrink-0 place-items-center">
-					<span class="icon-[lucide--git-compare] size-4"></span>
-				</span>
-				Combined diff
-			</button>
-		{/if}
-	{:else if listed || scope}
+	{#if !outline && (listed || scope)}
 		<!-- the branch's sign and name line up with the files' letters and names below -->
 		<div class={['flex shrink-0 items-center gap-2', flush ? 'min-h-8 pr-1' : 'px-2 pt-1.5']}>
 			<div class="flex min-w-0 flex-1 items-center">

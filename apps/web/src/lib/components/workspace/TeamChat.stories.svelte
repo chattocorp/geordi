@@ -5573,6 +5573,13 @@ function saveRoom(input: RoomInput) {
 		await userEvent.click(controls.getByRole('button', { name: 'Stop all' }));
 		await expect(stopJob).toHaveBeenLastCalledWith({ workspaceId: 'Linus', job: 'web' });
 		await expect(tasks).toHaveAttribute('aria-expanded', 'false');
+		if (!toggle) {
+			await userEvent.click(
+				within(changes.parentElement!).getByRole('button', { name: 'Open combined diff' })
+			);
+			await expect(changes).toHaveAttribute('aria-expanded', 'false');
+			await expect(canvas.getByRole('tabpanel', { name: /Combined diff.*rooms/ })).toBeVisible();
+		}
 		await userEvent.click(changes);
 		await userEvent.click(tasks);
 		const file = await outline.findByTitle('Modified: src/room-name.ts');
@@ -5591,12 +5598,14 @@ function saveRoom(input: RoomInput) {
 		const pr = outline.getByRole('button', { name: /Optional private room names/ });
 		await userEvent.click(pr);
 		await expect(outline.getByText('Desktop (Linux)')).toBeVisible();
-		await expect(
-			outline.getByText('Changes', { selector: 'summary span' }).closest('summary')!
-		).toHaveTextContent('+3 −1');
+		const summary = outline.getByText('Changes', { selector: 'summary span' }).closest('summary')!;
+		await expect(summary).toHaveTextContent('+3 −1');
 		const published = await outline.findByTitle('Modified: src/rooms.ts');
 		await expect(published).toBeVisible();
 		if (!toggle) {
+			await userEvent.click(within(summary).getByRole('button', { name: 'Open combined diff' }));
+			await expect(canvas.getByRole('tabpanel', { name: /Combined diff.*#4050/ })).toBeVisible();
+			await expect(published).toBeVisible();
 			await userEvent.click(published);
 			await expect(pr).toHaveAttribute('aria-expanded', 'true');
 			await expect(canvas.getByRole('tabpanel', { name: 'Outline' })).toBeVisible();
