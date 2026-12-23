@@ -13,13 +13,13 @@
 		details,
 		open = $bindable(true),
 		otherOpen = $bindable(false),
-		showEmpty = false
+		outline = false
 	}: {
 		item: Pull;
 		details: ReturnType<TeamComparisons['details']>;
 		open?: boolean;
 		otherOpen?: boolean;
-		showEmpty?: boolean;
+		outline?: boolean;
 	} = $props();
 	const { pull, problem, loading } = $derived(details);
 	const commitChecks = $derived(pull?.commitChecks);
@@ -38,7 +38,7 @@
 </script>
 
 {#if results}
-	<WorkSection title={commitChecks?.length ? 'Commit checks' : 'Checks'} bind:open>
+	<WorkSection {outline} title={commitChecks?.length ? 'Commit checks' : 'Checks'} bind:open>
 		{#snippet icon()}
 			<Ring parts={results.parts} label={results.text} />
 		{/snippet}
@@ -46,9 +46,9 @@
 			<span class="ml-auto truncate" title={results.text}>{brief(results.text)}</span>
 		{/snippet}
 		{#if commitChecks?.length}
-			<PullChecks checks={commitChecks} listOnly />
+			<PullChecks checks={commitChecks} listOnly {outline} />
 		{:else if pull?.checks?.items?.length}
-			<PullChecks checks={pull.checks} listOnly />
+			<PullChecks checks={pull.checks} listOnly {outline} />
 		{:else if loading}
 			<Loading label="Loading checks…" />
 		{:else}
@@ -68,7 +68,7 @@
 			</div>
 		{/if}
 	</WorkSection>
-{:else if showEmpty && !pull?.otherChecks?.length}
+{:else if outline && !pull?.otherChecks?.length}
 	{#if loading}<Loading label="Loading checks…" />{:else}<p class="px-2 py-1 text-muted">
 			{problem ?? 'No checks reported'}
 		</p>{/if}
@@ -76,13 +76,13 @@
 {#if pull?.otherChecks?.length}
 	{@const other = pull.otherChecks}
 	{@const results = describeCounts(countChecks(other))}
-	<WorkSection title="Other checks" bind:open={otherOpen}>
+	<WorkSection {outline} title="Other checks" bind:open={otherOpen}>
 		{#snippet icon()}
 			<Ring parts={results.parts} label={results.text} />
 		{/snippet}
 		{#snippet summary()}
 			<span class="ml-auto truncate" title={results.text}>{brief(results.text)}</span>
 		{/snippet}
-		<PullChecks checks={other} listOnly />
+		<PullChecks checks={other} listOnly {outline} />
 	</WorkSection>
 {/if}

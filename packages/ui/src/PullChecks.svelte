@@ -8,9 +8,11 @@
 	let {
 		checks,
 		label: listTitle = 'Other checks',
+		outline = false,
 		listOnly = false
 	}: {
 		label?: string;
+		outline?: boolean;
 		listOnly?: boolean;
 		checks: NonNullable<PullRequest['checks']> | PullCheck[];
 	} = $props();
@@ -157,7 +159,7 @@
 
 {#snippet list()}
 	<ul
-		class={['scroller max-h-80', listOnly ? 'pb-1' : 'px-2 pb-2']}
+		class={[!outline && 'scroller max-h-80', listOnly ? 'pb-1' : 'px-2 pb-2']}
 		{@attach ticking ? tick : undefined}
 	>
 		{#each sorted as check (check.id)}

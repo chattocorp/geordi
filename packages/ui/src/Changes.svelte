@@ -31,6 +31,8 @@
 		 * the edges, so that their signs and names line up with the heading's.
 		 */
 		flush?: boolean;
+		/** Plain list nested in an outline. Its parent owns scrolling. */
+		outline?: boolean;
 		/** The branch of a worktree that was removed outside Geordi, if that is what happened. */
 		gone?: string | null;
 		/** The file whose diff is visible in the selected scope. */
@@ -65,6 +67,7 @@
 		git,
 		scope,
 		flush = false,
+		outline = false,
 		gone = null,
 		activePath,
 		onopen,
@@ -183,8 +186,24 @@
 	}
 </script>
 
-<section class="flex min-h-0 flex-1 flex-col text-sm" aria-label="Changes">
-	{#if listed || scope}
+<section class={outline ? undefined : 'flex min-h-0 flex-1 flex-col text-sm'} aria-label="Changes">
+	{#if outline}
+		{#if listed && onopencombined}
+			<button
+				class="item w-full gap-1 px-1 py-1"
+				aria-label="Open combined diff"
+				title={git?.changes?.comparisonTarget
+					? 'Compared with ' + git.changes.comparisonTarget
+					: undefined}
+				onclick={onopencombined}
+			>
+				<span class="grid size-6 shrink-0 place-items-center">
+					<span class="icon-[lucide--git-compare] size-4"></span>
+				</span>
+				Combined diff
+			</button>
+		{/if}
+	{:else if listed || scope}
 		<!-- the branch's sign and name line up with the files' letters and names below -->
 		<div class={['flex shrink-0 items-center gap-2', flush ? 'min-h-8 pr-1' : 'px-2 pt-1.5']}>
 			<div class="flex min-w-0 flex-1 items-center">
@@ -242,7 +261,7 @@
 			{/if}
 		</div>
 	{/if}
-	<div class={['scroller', flush ? 'overflow-x-hidden' : 'py-1.5']}>
+	<div class={outline ? undefined : ['scroller', flush ? 'overflow-x-hidden' : 'py-1.5']}>
 		{#if gone}
 			<!-- what happened, calmly; the way out is in the workspace's title bar -->
 			<div class="space-y-1.5 px-3.5 py-2 text-muted">
@@ -265,7 +284,7 @@
 		{:else}
 			<!-- rows you can pick (`item`), a hair apart, as in the Tasks tab: each starts with a
 			     cell for its sign, the chevron of what folds or the letter of a file -->
-			<ul class={['grouped-rows', !flush && 'px-2']}>
+			<ul class={outline ? undefined : ['grouped-rows', !flush && 'px-2']}>
 				{#each rows.slice(0, drawn) as row (row.key)}
 					<li data-group-start={row.kind === 'section' || undefined}>
 						{#if row.kind === 'section'}
@@ -322,7 +341,7 @@
 	{@const active = entry.path === activePath}
 	<div
 		class={['group item h-8 w-full pr-1', active && 'item-active']}
-		style:padding-left={inset(depth ?? 0)}
+		style:padding-left={inset(depth ?? (outline && groups.length > 1 ? 1 : 0))}
 	>
 		<button
 			type="button"

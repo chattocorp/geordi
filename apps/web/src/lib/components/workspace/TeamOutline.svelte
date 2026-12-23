@@ -194,7 +194,7 @@
 							</span>
 						</RowLabel>
 						{#if expanded.has(changesKey)}
-							<div class="pl-3">
+							<div class="pl-4">
 								<OutlineChanges
 									{comparisons}
 									item={local}
@@ -280,6 +280,7 @@
 						{#if showNotes && release && run}
 							{@const target = local ?? chat.pulls.find((p) => p.worktreeId === tree)}
 							<TeamReleaseNotes
+								outline
 								plan={release}
 								editor={run.releaseEditor}
 								onsave={run.saveNote}
@@ -358,8 +359,8 @@
 			</div>
 			{#if open}
 				<div class="pl-4">
-					<TeamChecks item={pull} details={comparisons.details(pull, true, true)} showEmpty />
-					<WorkSection title="Changes" open={true}>
+					<TeamChecks item={pull} details={comparisons.details(pull, true, true)} outline />
+					<WorkSection outline title="Changes" open={true}>
 						{#snippet icon()}<span class="icon-[lucide--files] size-4"></span>{/snippet}
 						{#snippet summary()}
 							{#if pull.stats}

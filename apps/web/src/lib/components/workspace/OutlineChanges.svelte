@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import TeamChanges from './TeamChanges.svelte';
+	import Changes from '@geordi/ui/Changes.svelte';
+	import Notice from '#lib/ui/Notice.svelte';
+	import { changesProps } from './comparison.ts';
 	import type { TeamComparisons } from './team-comparisons.svelte.ts';
 	import type { TeamItem } from './team-work.ts';
 
@@ -20,4 +22,13 @@
 	const review = untrack(() => comparisons.follow(() => item));
 </script>
 
-<TeamChanges {review} {open} {activePath} flush />
+{#if review.comparison.warning}<Notice>{review.comparison.warning}</Notice>{/if}
+<Changes
+	outline
+	{...changesProps(review.comparison)}
+	{activePath}
+	sections={review.groups}
+	onopen={open}
+	onopencombined={() => open()}
+	bind:folds={review.folds.current}
+/>

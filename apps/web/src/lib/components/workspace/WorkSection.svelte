@@ -7,6 +7,7 @@
 
 	let {
 		title,
+		outline = false,
 		resizable = false,
 		height = $bindable(),
 		icon,
@@ -16,6 +17,7 @@
 		open = $bindable(false)
 	}: {
 		title: string;
+		outline?: boolean;
 		resizable?: boolean;
 		height?: number;
 		icon: Snippet;
@@ -72,7 +74,9 @@
 			{@render summary()}
 		</span>
 	{/snippet}
-	{#if open}
+	{#if open && outline}
+		<div class="pl-7">{@render children()}</div>
+	{:else if open}
 		<div class="grid grid-cols-1 items-start fold-body" transition:expand onintroend={onexpanded}>
 			<div
 				bind:clientHeight={measured}

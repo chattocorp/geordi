@@ -5611,3 +5611,51 @@ function saveRoom(input: RoomInput) {
 		await userEvent.click(pr);
 	}}
 />
+
+<Story
+	name="Long outline"
+	args={{
+		...rooms,
+		chat: {
+			...rooms.chat,
+			pulls: [{ ...rooms.chat.pulls[0], stats: { files: 230 } }],
+			pullDetails: { '4050': withRelease }
+		},
+		loadPull: () => ({
+			current: {
+				warning: null,
+				files: Array.from({ length: 230 }, (_, i) => ({
+					path:
+						i === 229
+							? 'tests/rooms.test.ts'
+							: `src/proto/chatto/admin/v1/message_types_${i}.proto`,
+					added: 1,
+					removed: 0,
+					status: 'modified' as const,
+					version: String(i)
+				}))
+			}
+		})
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		const outline = within(canvas.getByRole('tabpanel', { name: 'Outline' }));
+		for (const name of ['Team', 'Worktrees'])
+			await userEvent.click(outline.getByRole('button', { name }));
+		await userEvent.click(outline.getByRole('button', { name: /Optional private room names/ }));
+		const file = await outline.findByTitle(
+			'Modified: src/proto/chatto/admin/v1/message_types_0.proto'
+		);
+		const scroller = file.closest<HTMLElement>('.workspace-outline')!;
+		await expect(file.closest('.scroller')).toBe(scroller);
+		await expect(outline.getByText('Desktop (Linux)').closest('.scroller')).toBe(scroller);
+		await expect(file.getBoundingClientRect().left).toBeGreaterThan(
+			outline.getByRole('button', { name: 'Application' }).getBoundingClientRect().left
+		);
+		scroller.scrollTop = scroller.scrollHeight;
+		await expect(await outline.findByTitle('Modified: tests/rooms.test.ts')).toBeVisible();
+		scroller.scrollTop = 0;
+	}}
+/>

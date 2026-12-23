@@ -8,6 +8,7 @@
 
 	let {
 		plan,
+		outline = false,
 		editor,
 		onsave,
 		open = $bindable(false),
@@ -17,6 +18,7 @@
 	}: {
 		/** What the worktree holds for the repository's next releases (FDR-007). */
 		plan: ReleasePlan;
+		outline?: boolean;
 		editor: ReleaseEditor;
 		onsave?: (path: string, original: string, body: string) => Promise<unknown>;
 		open?: boolean;
@@ -47,7 +49,7 @@
 </script>
 
 {#if plan.ask || plan.problem || added > 0}
-	<WorkSection title="Release notes" resizable bind:open bind:height>
+	<WorkSection {outline} title="Release notes" resizable bind:open bind:height>
 		{#snippet icon()}<span class="icon-[lucide--package] size-4"></span>{/snippet}
 		{#snippet summary()}
 			<span
