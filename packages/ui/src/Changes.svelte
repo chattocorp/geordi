@@ -320,12 +320,14 @@
 <!-- a file's row: in the list with its path, in the tree with its name at its depth -->
 {#snippet file(entry: File, depth?: number)}
 	{@const { letter, tone, means } = flag(entry)}
+	<!-- In Outline, match RowLabel's picture and title columns after the chevron. -->
+	{@const underSection = outline && groups.length > 1 && depth === undefined}
 	{@const deleted = entry.status === 'deleted'}
 	{@const seen = !!viewed?.(entry)}
 	{@const active = entry.path === activePath}
 	<div
-		class={['group item h-8 w-full pr-1', active && 'item-active']}
-		style:padding-left={inset(depth ?? (outline && groups.length > 1 ? 1 : 0))}
+		class={['group item h-8 w-full pr-1', underSection && 'pl-8', active && 'item-active']}
+		style:padding-left={underSection ? undefined : inset(depth ?? 0)}
 	>
 		<button
 			type="button"
@@ -339,7 +341,8 @@
 		>
 			<span
 				class={[
-					'grid size-6 shrink-0 place-items-center font-semibold',
+					'grid h-6 shrink-0 place-items-center font-semibold',
+					underSection ? 'w-4' : 'w-6',
 					seen ? 'text-faint' : tone
 				]}
 				aria-label={means}

@@ -636,6 +636,11 @@
 	play={async ({ canvas, userEvent }) => {
 		const web = canvas.getByRole('button', { name: /Web app/ });
 		await waitFor(() => expect(web.querySelector('img')).toBeVisible());
+		const icon = web.querySelector('img')!.getBoundingClientRect();
+		const file = canvas.getByTitle('Modified: apps/web/src/routes/+page.svelte');
+		const status = file.querySelector('[aria-label="Modified"]')!.getBoundingClientRect();
+		await expect(status.left).toBeCloseTo(icon.left);
+		await expect(status.width).toBeCloseTo(icon.width);
 		await userEvent.click(web);
 		await expect(web).toHaveAttribute('aria-expanded', 'false');
 		await expect(web.querySelector('img')).toBeVisible();
