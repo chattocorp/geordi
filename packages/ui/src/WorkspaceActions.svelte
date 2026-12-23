@@ -171,72 +171,74 @@
 		</div>
 	{/if}
 	{#if inline && (standing || ordered.length)}
-		<ButtonGroup label="Next steps">
+		<div role="group" aria-label="Next steps" class="flex items-center gap-1">
 			{#if standing}
-				<span class="flex" class:bg-hover={ordered.length > 0}>
-					{#if standing.hint}
-						<Button
-							variant="ghost"
-							size="sm"
-							label={standing.label}
-							title={standing.hint.text}
-							href={standing.hint.href}
-							target="_blank"
-							rel="external noreferrer"
-							icon={standing.icon}
-						/>
-					{:else}
-						<StatusIcon tone={standing.tone} label={standing.label}>
-							<span class={[standing.icon, 'size-4']}></span>
-						</StatusIcon>
-					{/if}
-				</span>
+				{#if standing.hint}
+					<Button
+						variant="ghost"
+						size="sm"
+						label={standing.label}
+						title={standing.hint.text}
+						href={standing.hint.href}
+						target="_blank"
+						rel="external noreferrer"
+						icon={standing.icon}
+					/>
+				{:else}
+					<StatusIcon tone={standing.tone} label={standing.label}>
+						<span class={[standing.icon, 'size-4']}></span>
+					</StatusIcon>
+				{/if}
 			{/if}
-			{#each ordered as action (action.id)}
-				{@const label =
-					action.incomingCommits === undefined
-						? action.label
-						: action.label +
-							' ' +
-							action.incomingCommits +
-							' incoming ' +
-							(action.incomingCommits === 1 ? 'commit' : 'commits')}
-				{@const busy = pending.includes(action.id)}
-				<!-- Keep targets still under the pointer. Give the primary action its name first. -->
-				<button
-					type="button"
-					class="inline-flex h-6 min-w-6 shrink-0 items-center justify-center gap-1 bg-hover px-1 label whitespace-nowrap enabled:hover:bg-current/20 enabled:hover:text-ink disabled:opacity-60"
-					aria-label={label}
-					title={action.unavailable ?? label}
-					disabled={disabled || !!action.unavailable || busy}
-					aria-busy={busy || undefined}
-					onclick={() => onaction(action)}
-				>
-					{#if busy}
-						<ProgressIcon label="Under way" class="size-4" />
-					{:else}
-						<span class={[action.icon, 'size-4 shrink-0']}></span>
-					{/if}
-					<span
-						class={[
-							'hidden pr-1',
-							action === primary
-								? ordered.length > 2
-									? '@sm/outline:inline'
-									: '@xs/outline:inline'
-								: ordered.length > 2
-									? '@3xl/outline:inline'
-									: '@sm/outline:inline'
-						]}
-					>
-						{action.label}
-					</span>
-					{#if action.incomingCommits !== undefined}
-						<span class="pr-1 tabular-nums">{action.incomingCommits}</span>
-					{/if}
-				</button>
-			{/each}
-		</ButtonGroup>
+			{#if ordered.length}
+				<ButtonGroup label="Actions">
+					{#each ordered as action (action.id)}
+						{@const label =
+							action.incomingCommits === undefined
+								? action.label
+								: action.label +
+									' ' +
+									action.incomingCommits +
+									' incoming ' +
+									(action.incomingCommits === 1 ? 'commit' : 'commits')}
+						{@const busy = pending.includes(action.id)}
+						<!-- Keep targets still under the pointer. Give the primary action its name first. -->
+						<button
+							type="button"
+							class="inline-flex h-6 min-w-6 shrink-0 items-center justify-center gap-1 bg-hover px-1 label whitespace-nowrap enabled:hover:bg-current/20 enabled:hover:text-ink disabled:opacity-60"
+							aria-label={label}
+							title={action.unavailable ?? label}
+							disabled={disabled || !!action.unavailable || busy}
+							aria-busy={busy || undefined}
+							onclick={() => onaction(action)}
+						>
+							{#if busy}
+								<ProgressIcon label="Under way" class="size-4" />
+							{:else}
+								<span class={[action.icon, 'size-4 shrink-0']}></span>
+							{/if}
+							<span
+								class={[
+									'hidden pr-1',
+									action === primary
+										? ordered.length > 2
+											? '@sm/outline:inline'
+											: '@xs/outline:inline'
+										: ordered.length > 2
+											? '@3xl/outline:inline'
+											: '@sm/outline:inline'
+								]}
+							>
+								{action.label}
+							</span>
+							{#if action.incomingCommits !== undefined}
+								<span class="pr-1 tabular-nums">{action.incomingCommits}</span>
+							{/if}
+						</button>
+					{/each}
+				</ButtonGroup>
+			{/if}
+		</div>
 	{:else if standing || ordered.length > 0 || askingIn}
 		<!-- a new standing or next step is a new ribbon -->
 		{#key `${standing?.label}|${primary?.id}`}

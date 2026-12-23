@@ -700,12 +700,8 @@
 		for (const group of [wide, medium, narrow]) {
 			const sync = within(group).getByRole('button', { name: 'Sync 3 incoming commits' });
 			const update = within(group).getByRole('button', { name: 'Update PR' });
-			const status = within(group).getByRole('img', { name: 'Uncommitted changes' });
-			await expect(group).toHaveClass('rounded-full');
-			await expect(within(group).getAllByRole('button')).toEqual([sync, update]);
-			await expect(
-				sync.getBoundingClientRect().left - status.getBoundingClientRect().right
-			).toBeCloseTo(1);
+			const pill = within(group).getByRole('group', { name: 'Actions' });
+			await expect(within(pill).getAllByRole('button')).toEqual([sync, update]);
 			await expect(
 				update.getBoundingClientRect().left - sync.getBoundingClientRect().right
 			).toBeCloseTo(1);
