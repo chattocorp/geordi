@@ -1480,7 +1480,6 @@
 			{comparisons}
 			activePath={diffVisible && item ? { key: keyOf(item), path: diff?.path } : undefined}
 			{id}
-			{chat}
 			{roster}
 			{runs}
 			{links}

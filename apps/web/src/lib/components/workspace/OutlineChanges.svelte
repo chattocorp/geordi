@@ -7,13 +7,11 @@
 	import type { TeamItem } from './team-work.ts';
 
 	let {
-		fileFilter,
 		item,
 		comparisons,
 		open,
 		activePath
 	}: {
-		fileFilter: string;
 		item: TeamItem;
 		comparisons: TeamComparisons;
 		open: (path: string) => void;
@@ -22,29 +20,13 @@
 
 	// Follow this comparison only while its Changes row is expanded.
 	const review = untrack(() => comparisons.follow(() => item));
-	const comparison = $derived(review.comparison);
-	const filtered = $derived(
-		fileFilter
-			? {
-					...comparison,
-					files: comparison.files?.filter((f) => f.path.toLowerCase().includes(fileFilter))
-				}
-			: comparison
-	);
-	let local = $state({ sections: [] as string[], dirs: [] as string[] });
 </script>
 
 {#if review.comparison.warning}<Notice>{review.comparison.warning}</Notice>{/if}
 <Changes
-	{...changesProps(filtered)}
+	{...changesProps(review.comparison)}
 	{activePath}
 	sections={review.groups}
 	onopen={open}
-	bind:folds={
-		() => (fileFilter ? local : review.folds.current),
-		(value) => {
-			if (fileFilter) local = value;
-			else review.folds.current = value;
-		}
-	}
+	bind:folds={review.folds.current}
 />

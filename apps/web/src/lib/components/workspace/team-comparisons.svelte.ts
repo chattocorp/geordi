@@ -1,5 +1,4 @@
 import { workPreferences } from './work-preferences.ts';
-import { SvelteMap } from 'svelte/reactivity';
 import { untrack } from 'svelte';
 import type { RepoSection } from '@geordi/protocol';
 import { webUrl } from '#lib/url.ts';
@@ -68,55 +67,6 @@ export function teamComparisons(
 		};
 	}
 
-	// Keep only file names for the latest reviewed revision, never the patches.
-	const index = new SvelteMap<string, { revision: string; paths: string[] | null }>();
-	function knownPaths(item: Pull) {
-		const cached = index.get(keyOf(item));
-		return cached?.revision === (item.revision ?? '') ? cached.paths : undefined;
-	}
-
-	// The same query serves a review and an explicit file search. Live status
-	// updates replace pull objects, so subscribe only to the actual query inputs.
-	function pullFiles(target: () => Pull | undefined, searching = false) {
-		const repo = $derived(target()?.repoId ?? repoId);
-		const number = $derived(target()?.number);
-		const revision = $derived(target()?.revision ?? '');
-		const request = $derived(number ? loadPull({ id: repo, number, revision }) : undefined);
-		$effect(() => {
-			const item = target();
-			if (!item) return;
-			const result = request?.current;
-			const cached = untrack(() => knownPaths(item));
-			if (cached) return;
-			if (result && 'files' in result) {
-				index.set(keyOf(item), { revision, paths: result.files.map((file) => file.path) });
-			} else if (searching && (result || request?.error)) {
-				index.set(keyOf(item), { revision, paths: null });
-			}
-		});
-		return () => request;
-	}
-
-	function retryFiles() {
-		for (const [key, entry] of index) if (!entry.paths) index.delete(key);
-	}
-
-	function fileIndex(target: () => TeamItem) {
-		const local = watchChanges(() => {
-			const item = target();
-			return 'id' in item ? item.id : undefined;
-		});
-		pullFiles(() => {
-			const item = target();
-			return 'number' in item ? item : undefined;
-		}, true);
-		const paths = $derived(
-			local.current?.files?.map((file) => file.path) ??
-				(local.error || local.current?.unavailable ? null : undefined)
-		);
-		return () => paths;
-	}
-
 	function follow(
 		target: () => TeamItem | undefined,
 		part: () => DiffScope | undefined = () => undefined
@@ -142,8 +92,9 @@ export function teamComparisons(
 		const info = $derived(selectedPull && details(selectedPull, true));
 		const repo = $derived(selectedPull?.repoId ?? repoId);
 		const number = $derived(selectedPull?.number);
-		const filesForPull = pullFiles(() => selectedPull);
-		const request = $derived(filesForPull());
+		// Subscribe only to query inputs so unchanged snapshots keep the same diff.
+		const revision = $derived(selectedPull?.revision ?? '');
+		const request = $derived(number ? loadPull({ id: repo, number, revision }) : undefined);
 		const result = $derived(request?.current);
 		// A new commit can leave the file under review untouched. Keep the
 		// current list mounted until we know which files actually changed.
@@ -210,7 +161,6 @@ export function teamComparisons(
 	function history(
 		stacks: Work['pullsByBase'],
 		reported: ReturnType<typeof reports>,
-		pulls: Pull[],
 		threads: Map<string, ReturnType<LoadThread>>
 	) {
 		// A SvelteKit query can be evicted when its last handle is collected.
@@ -237,7 +187,6 @@ export function teamComparisons(
 		}
 		for (const key of unused) threads.delete(key);
 		return {
-			all: [...pulls, ...resolved],
 			resolved,
 			roots: resolved.length
 				? [...roots, ...resolved].sort(
@@ -254,10 +203,7 @@ export function teamComparisons(
 		preferences,
 		sections,
 		reports,
-		history,
-		fileIndex,
-		knownPaths,
-		retryFiles
+		history
 	};
 }
 
