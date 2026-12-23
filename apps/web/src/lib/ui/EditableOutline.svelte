@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { flushSync } from 'svelte';
 	import Button from '@geordi/ui/Button.svelte';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import { useOutline } from '@geordi/ui/outline';
@@ -7,57 +7,66 @@
 	import Notice from '#lib/ui/Notice.svelte';
 	import { problemOf } from '#lib/problem.ts';
 	import {
-		emptyTodos,
-		type Todo,
-		type TodoChange,
-		type TodoList,
-		type SaveTodo
-	} from '#lib/todo.ts';
+		emptyOutline,
+		outlineTree,
+		type Position,
+		type OutlineEntry,
+		type OutlineChange,
+		type OutlineList,
+		type SaveOutline
+	} from '#lib/editable-outline.ts';
 
-	let { todos = emptyTodos, save }: { todos?: TodoList; save?: SaveTodo } = $props();
+	let {
+		title,
+		itemName,
+		list = emptyOutline,
+		save
+	}: { title: string; itemName: string; list?: OutlineList; save?: SaveOutline } = $props();
 	const { folds, nodeId } = useOutline();
-	const key = (id?: string) => (id ? 'todo:' + id : 'Todo');
+	const key = (id?: string) => (id ? title.toLowerCase() + ':' + id : title);
 	// A command acknowledgement can arrive before the live workspace snapshot.
-	let saved = $state.raw<TodoList>();
-	const items = $derived(saved && saved.version > todos.version ? saved.items : todos.items);
-	const children = $derived(Map.groupBy(items, (item) => item.parentId));
-	const byId = $derived(new Map(items.map((item) => [item.id, item])));
-	type Position = { parentId?: string; beforeId?: string };
-	type Draft = Position & { item?: Todo; text: string; description: string };
+	let saved = $state.raw<OutlineList>();
+	const items = $derived(saved && saved.version > list.version ? saved.items : list.items);
+	const { children, byId, after, indent, moveTarget } = $derived(outlineTree(items));
+	type Draft = Position & { item?: OutlineEntry; text: string; description: string };
 	let draft = $state<Draft>();
 	let busy = $state(false);
 	let problem = $state('');
 	let removing = $state<string>();
-	async function focus(id?: string) {
-		await tick();
+	function focus(id?: string) {
+		flushSync();
 		document.getElementById(nodeId(key(id)))?.focus();
 	}
-	function after(item: Todo): Position {
-		const siblings = children.get(item.parentId) ?? [];
-		const index = siblings.findIndex((row) => row.id === item.id);
-		return { parentId: item.parentId, beforeId: siblings[index + 1]?.id };
-	}
+	let section: HTMLElement;
+	let showNotes = $state(false);
 	let input = $state<HTMLInputElement>();
 	let notes = $state<HTMLTextAreaElement>();
-	async function start(
+	function start(
 		position: Position = {},
-		item?: Todo,
-		options: { text?: string; description?: string; focusNotes?: boolean } = {}
+		item?: OutlineEntry,
+		options: { text?: string; description?: string; focusNotes?: boolean; caret?: number } = {}
 	) {
-		const { text = item?.text ?? '', description = item?.description ?? '', focusNotes } = options;
+		const {
+			text = item?.text ?? '',
+			description = item?.description ?? '',
+			focusNotes,
+			caret
+		} = options;
 		if (busy) return;
 		removing = undefined;
 		problem = '';
 		folds.setOpen(key(position.parentId), true);
+		showNotes = !!focusNotes || !!description;
 		draft = { ...position, item, text, description };
-		await tick();
-		if (focusNotes) notes?.focus();
-		else {
-			input?.focus();
-			input?.select();
-		}
+		flushSync();
+		// Restore the caret before the next keydown, even when keys repeat.
+		const field = focusNotes ? notes : input;
+		field?.focus();
+		if (caret === undefined) {
+			if (!focusNotes) field?.select();
+		} else field?.setSelectionRange(caret, caret);
 	}
-	async function commit(change: TodoChange) {
+	async function commit(change: OutlineChange) {
 		if (!save || busy) return false;
 		busy = true;
 		problem = '';
@@ -65,7 +74,7 @@
 			saved = await save(change);
 			return true;
 		} catch (e) {
-			problem = problemOf(e, 'Could not save todo');
+			problem = problemOf(e, 'Could not save ' + itemName);
 			return false;
 		} finally {
 			busy = false;
@@ -79,12 +88,12 @@
 		const renamed = value !== item?.text;
 		const described = description !== (item?.description ?? '');
 		if (!value && description) {
-			problem = 'Give this todo a title.';
+			problem = 'Give this ' + itemName + ' a title.';
 			input?.focus();
 			return;
 		}
 		if (value && (renamed || described)) {
-			const change: TodoChange = item
+			const change: OutlineChange = item
 				? {
 						kind: 'edit',
 						id: item.id,
@@ -96,40 +105,23 @@
 		}
 		draft = undefined;
 		if (next && value) {
-			await tick();
-			start(item ? after(item) : { parentId, beforeId });
-		} else if (next) await focus(item?.id ?? parentId);
+			flushSync();
+			const first = item && folds.isOpen(key(item.id)) && children.get(item.id)?.[0];
+			if (first) start({ parentId: first.parentId, beforeId: first.id });
+			else start(item ? after(item) : { parentId, beforeId });
+		} else if (next) focus(item?.id ?? parentId);
+		return true;
 	}
 	function cancel() {
 		const id = draft?.item?.id ?? draft?.parentId;
 		draft = undefined;
 		problem = '';
-		void focus(id);
+		focus(id);
 	}
-	function indent(position: Position, out: boolean): Position | undefined {
-		const { parentId, beforeId } = position;
-		if (out) {
-			const parent = parentId && byId.get(parentId);
-			return parent ? after(parent) : undefined;
-		}
-		const siblings = children.get(parentId) ?? [];
-		const index = beforeId ? siblings.findIndex((row) => row.id === beforeId) : siblings.length;
-		if (index > 0) return { parentId: siblings[index - 1].id };
-	}
-	function moveTarget(item: Todo, direction: string) {
-		const { id, parentId } = item;
-		const siblings = children.get(parentId) ?? [];
-		const index = siblings.findIndex((row) => row.id === item.id);
-		if (direction === 'up')
-			return index > 0 ? { parentId, beforeId: siblings[index - 1].id } : undefined;
-		if (direction === 'down')
-			return index + 1 < siblings.length ? after(siblings[index + 1]) : undefined;
-		return indent({ parentId, beforeId: id }, direction === 'out');
-	}
-	async function move(item: Todo, position?: Position) {
+	async function move(item: OutlineEntry, position?: Position) {
 		if (!position || !(await commit({ kind: 'move', id: item.id, ...position }))) return false;
 		folds.setOpen(key(position.parentId), true);
-		await focus(item.id);
+		focus(item.id);
 		return true;
 	}
 
@@ -140,11 +132,11 @@
 		dragging = undefined;
 		drop = undefined;
 	}
-	function dragOver(event: DragEvent & { currentTarget: HTMLDivElement }, item: Todo) {
+	function dragOver(event: DragEvent & { currentTarget: HTMLDivElement }, item: OutlineEntry) {
 		if (!dragging) return;
 		drop = undefined;
 		for (
-			let row: Todo | undefined = item;
+			let row: OutlineEntry | undefined = item;
 			row;
 			row = row.parentId ? byId.get(row.parentId) : undefined
 		)
@@ -154,7 +146,7 @@
 		const at = (event.clientY - top) / height;
 		drop = { id: item.id, zone: at < 0.25 ? 'before' : at > 0.75 ? 'after' : 'inside' };
 	}
-	function dropOn(event: DragEvent, item: Todo) {
+	function dropOn(event: DragEvent, item: OutlineEntry) {
 		if (!dragging || drop?.id !== item.id) return;
 		event.preventDefault();
 		const from = byId.get(dragging);
@@ -167,53 +159,145 @@
 		endDrag();
 		if (from && target.beforeId !== from.id) void move(from, target);
 	}
-	function editKeys(event: KeyboardEvent) {
+	// Use the rendered order so folds and the unsaved insertion point count exactly once.
+	async function adjacent(step: number, column: number, horizontal: boolean) {
+		const rows = Array.from(section.querySelectorAll<HTMLElement>('[data-entry]'));
+		const index = rows.findIndex((row) => row.contains(input ?? null));
+		const id = rows[index + step]?.dataset.entry;
+		if (!id || !(await finish())) return;
+		const item = byId.get(id);
+		if (!item) return;
+		const focusNotes = step < 0 && !!item.description;
+		const text = focusNotes ? item.description! : item.text;
+		const offset = focusNotes ? text.lastIndexOf('\n') + 1 : 0;
+		const caret = horizontal ? (step < 0 ? text.length : 0) : offset + column;
+		start({ parentId: item.parentId }, item, { focusNotes, caret });
+		if (focusNotes && notes && wraps(notes)) notes.setSelectionRange(text.length, text.length);
+	}
+	function focusDescription(column: number) {
+		showNotes = true;
+		flushSync();
+		notes?.focus();
+		const caret = Math.min(column, notes?.value.split('\n')[0].length ?? 0);
+		notes?.setSelectionRange(caret, caret);
+	}
+	function wraps(field: HTMLTextAreaElement) {
+		const lineHeight = parseFloat(getComputedStyle(field).lineHeight);
+		return field.clientHeight > field.value.split('\n').length * lineHeight + 1;
+	}
+	function arrow(event: KeyboardEvent, field: HTMLInputElement | HTMLTextAreaElement) {
+		const at = field.selectionStart ?? 0;
+		if (
+			event.shiftKey ||
+			event.ctrlKey ||
+			event.altKey ||
+			event.metaKey ||
+			at !== field.selectionEnd
+		)
+			return;
+		const left = event.key === 'ArrowLeft';
+		const right = event.key === 'ArrowRight';
+		const up = event.key === 'ArrowUp';
+		if ((left && at) || (right && at < field.value.length)) return;
+		const before = field.value.slice(0, at);
+		const column = at - before.lastIndexOf('\n') - 1;
+		if (field === notes && !left && !right) {
+			// Soft wraps have no character offset. Let the browser move through them
+			// until it reaches the very start or end of the description.
+			if (wraps(field) && (up ? at > 0 : at < field.value.length)) return;
+			if (up ? before.includes('\n') : field.value.slice(at).includes('\n')) return;
+		}
+		event.preventDefault();
+		if ((left || up) && field === notes) {
+			input?.focus();
+			const caret = left ? (input?.value.length ?? 0) : column;
+			input?.setSelectionRange(caret, caret);
+		} else if ((right || event.key === 'ArrowDown') && field === input && showNotes) {
+			focusDescription(right ? 0 : column);
+		} else void adjacent(left || up ? -1 : 1, column, left || right);
+	}
+	function editKeys(
+		event: KeyboardEvent & { currentTarget: HTMLInputElement | HTMLTextAreaElement }
+	) {
 		if (!draft || busy || event.isComposing) return;
+		const field = event.currentTarget;
+		if (event.key.startsWith('Arrow')) return arrow(event, field);
 		if (event.key === 'Escape') {
 			event.preventDefault();
 			cancel();
 			return;
 		}
-		if (event.target === notes && !(event.key === 'Enter' && (event.metaKey || event.ctrlKey)))
-			return;
 		if (event.key === 'Enter') {
+			if (field === notes && !event.metaKey && !event.ctrlKey) return;
 			event.preventDefault();
-			if (event.shiftKey) {
-				notes?.focus();
-				return;
-			}
-			void finish(!event.metaKey && !event.ctrlKey);
+			if (event.shiftKey && field === input) focusDescription(0);
+			else if (
+				!draft.item &&
+				!draft.text.trim() &&
+				!draft.description.trim() &&
+				draft.parentId &&
+				!event.ctrlKey &&
+				!event.metaKey
+			)
+				start(indent(draft, true));
+			else void finish(!event.metaKey && !event.ctrlKey);
+			return;
 		}
-		if (event.key === 'Tab' && draft.item) {
+		if (event.key === 'Tab') {
 			const { item, text, description } = draft;
-			const position = moveTarget(item, event.shiftKey ? 'out' : 'in');
-			if (position) {
-				event.preventDefault();
+			const position = item
+				? moveTarget(item, event.shiftKey ? 'out' : 'in')
+				: indent(draft, event.shiftKey);
+			if (!position) return;
+			event.preventDefault();
+			const options = {
+				text,
+				description,
+				focusNotes: field === notes,
+				caret: field.selectionStart ?? 0
+			};
+			if (!item) start(position, undefined, options);
+			else {
 				draft = undefined;
-				void move(item, position).then((ok) => {
-					void start(ok ? position : { parentId: item.parentId }, item, { text, description });
-				});
+				void move(item, position).then((ok) =>
+					start(
+						ok ? position : { parentId: item.parentId },
+						ok ? { ...item, parentId: position.parentId } : item,
+						options
+					)
+				);
 			}
 			return;
 		}
-		if (event.key === 'Tab' && !draft.item) {
-			const target = indent(draft, event.shiftKey);
-			if (target) {
-				event.preventDefault();
-				folds.setOpen(key(target.parentId), true);
-				draft = { ...target, text: draft.text, description: draft.description };
-				void tick().then(() => input?.focus());
-			}
-		}
-		if (event.key === 'Backspace' && !draft.text && !draft.description && !draft.item) {
+		if (
+			event.key === 'Backspace' &&
+			field === input &&
+			!draft.text &&
+			!draft.description &&
+			!draft.item
+		) {
 			event.preventDefault();
 			cancel();
 		}
 	}
-	function check(item: Todo) {
+	function editAt(event: MouseEvent, item: OutlineEntry) {
+		const target = event.target;
+		const focusNotes =
+			target instanceof HTMLElement && target.id === nodeId(key(item.id) + '-description');
+		const point = event.detail && document.caretPositionFromPoint?.(event.clientX, event.clientY);
+		const caret =
+			point &&
+			target instanceof HTMLElement &&
+			target.contains(point.offsetNode) &&
+			point.offsetNode.nodeType === Node.TEXT_NODE
+				? point.offset
+				: undefined;
+		start({ parentId: item.parentId }, item, { focusNotes, caret });
+	}
+	function check(item: OutlineEntry) {
 		void commit({ kind: 'check', id: item.id, checked: !item.checked });
 	}
-	async function remove(item: Todo) {
+	async function remove(item: OutlineEntry) {
 		const subtree = children.has(item.id);
 		if (subtree && removing !== item.id) {
 			removing = item.id;
@@ -222,10 +306,10 @@
 		const next = after(item).beforeId ?? item.parentId;
 		if (await commit({ kind: 'remove', id: item.id, subtree })) {
 			removing = undefined;
-			await focus(next);
+			focus(next);
 		}
 	}
-	function rowKeys(event: KeyboardEvent, item: Todo) {
+	function rowKeys(event: KeyboardEvent, item: OutlineEntry) {
 		if (event.isComposing) return;
 		const dir = event.altKey
 			? (
@@ -248,9 +332,13 @@
 		else return;
 		event.preventDefault();
 	}
-	function menu(item: Todo): MenuItem[] {
+	function menu(item: OutlineEntry): MenuItem[] {
 		return [
 			{ label: 'Edit', keys: ['F2'], onselect: () => start({ parentId: item.parentId }, item) },
+			{
+				label: item.description ? 'Edit description' : 'Add description',
+				onselect: () => start({ parentId: item.parentId }, item, { focusNotes: true })
+			},
 			{ label: 'Add below', keys: ['enter'], onselect: () => start(after(item)) },
 			{
 				label: 'Add child',
@@ -276,7 +364,8 @@
 {#snippet editor()}
 	{#if draft}
 		<div
-			class="item flex-col items-stretch gap-0 item-active pr-2 pb-1 pl-7"
+			data-entry={draft.item?.id ?? ''}
+			class="relative item flex-col items-stretch gap-0 item-active pr-2 pl-7"
 			onfocusout={(e) => {
 				const editor = e.currentTarget;
 				if (e.relatedTarget instanceof Node && editor.contains(e.relatedTarget)) return;
@@ -285,12 +374,26 @@
 				});
 			}}
 		>
+			{#if draft.item && children.has(draft.item.id)}
+				<span
+					aria-hidden="true"
+					class="absolute top-2 left-1 icon-[lucide--chevron-right] size-4 text-faint"
+					class:rotate-90={folds.isOpen(key(draft.item.id))}
+				></span>
+			{/if}
 			<div class="flex h-8 items-center gap-1">
-				<span class="icon-[lucide--square] size-4 shrink-0 text-faint"></span>
+				<span
+					class={[
+						'size-4 shrink-0',
+						draft.item?.checked
+							? 'icon-[lucide--square-check] text-ok'
+							: 'icon-[lucide--square] text-muted'
+					]}
+				></span>
 				<input
 					class="min-w-0 flex-1 bg-transparent px-1 text-base outline-none"
-					aria-label={draft.item ? 'Edit todo' : 'New todo'}
-					placeholder="New todo"
+					aria-label={(draft.item ? 'Edit ' : 'New ') + itemName}
+					placeholder={'New ' + itemName}
 					maxlength="1000"
 					value={draft.text}
 					oninput={(e) => {
@@ -301,18 +404,17 @@
 					onkeydown={editKeys}
 				/>
 			</div>
-			<textarea
-				rows="1"
-				class="ml-6 field-sizing-content resize-none bg-transparent text-sm text-muted outline-none placeholder:text-faint"
-				aria-label="Todo description"
-				placeholder="Add a description…"
-				readonly={busy}
-				value={draft.description}
-				bind:this={notes}
-				oninput={(e) => {
-					if (draft) draft.description = e.currentTarget.value;
-				}}
-				onkeydown={editKeys}></textarea>
+			{#if showNotes}<textarea
+					rows="1"
+					class="mr-12 mb-1.5 ml-6 field-sizing-content resize-none bg-transparent pr-px text-sm wrap-anywhere text-muted outline-none"
+					aria-label={title + ' description'}
+					readonly={busy}
+					value={draft.description}
+					bind:this={notes}
+					oninput={(e) => {
+						if (draft) draft.description = e.currentTarget.value;
+					}}
+					onkeydown={editKeys}></textarea>{/if}
 		</div>
 	{/if}
 {/snippet}
@@ -328,7 +430,8 @@
 			{@const zone = drop?.id === item.id ? drop.zone : undefined}
 			<div
 				role="group"
-				class="outline-row group/todo relative item gap-0 pr-1 focus-within:item-active"
+				data-entry={item.id}
+				class="outline-row group/entry relative item gap-0 pr-1 focus-within:item-active"
 				class:described={!!item.description}
 				class:item-picked={zone === 'inside'}
 				class:opacity-60={dragging === item.id}
@@ -349,7 +452,7 @@
 						if (!event.dataTransfer) return;
 						dragging = item.id;
 						event.dataTransfer.effectAllowed = 'move';
-						event.dataTransfer.setData('application/x-geordi-todo', item.id);
+						event.dataTransfer.setData('application/x-geordi-outline', item.id);
 					}}
 					ondragend={endDrag}
 					title={item.text}
@@ -357,12 +460,7 @@
 					aria-describedby={item.description ? nodeId(rowKey + '-description') : undefined}
 					class="order-3 min-w-0 flex-1 px-1 text-left"
 					onkeydown={(event) => rowKeys(event, item)}
-					onclick={(event) =>
-						start({ parentId }, item, {
-							focusNotes:
-								event.target instanceof HTMLElement &&
-								event.target.id === nodeId(rowKey + '-description')
-						})}
+					onclick={(event) => editAt(event, item)}
 				>
 					<span
 						class={[
@@ -418,7 +516,7 @@
 					></span>
 				</button>
 				<div
-					class="order-4 tools opacity-0 group-focus-within/todo:opacity-100 group-hover/todo:opacity-100"
+					class="order-4 tools opacity-0 group-focus-within/entry:opacity-100 group-hover/entry:opacity-100"
 				>
 					<Button
 						size="sm"
@@ -449,13 +547,13 @@
 	{#if draft && !draft.item && draft.parentId === parentId && !draft.beforeId}{@render editor()}{/if}
 {/snippet}
 
-<section aria-label="Todo">
-	<OutlineNode rowKey="Todo" title="Todo" class="h-full font-semibold text-ink" indent="pl-3">
+<section bind:this={section} aria-label={title}>
+	<OutlineNode rowKey={title} {title} class="h-full font-semibold text-ink" indent="pl-3">
 		{#snippet actions()}
 			<Button
 				variant="ghost"
 				size="sm"
-				label="Add todo"
+				label={'Add ' + itemName}
 				icon="icon-[lucide--plus]"
 				onclick={() => start()}
 			/>

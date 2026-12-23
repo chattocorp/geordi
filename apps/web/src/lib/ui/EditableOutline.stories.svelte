@@ -1,0 +1,71 @@
+<script module lang="ts">
+	import { defineMeta } from '@storybook/addon-svelte-csf';
+	import { expect, waitFor } from 'storybook/test';
+	import Outline from '@geordi/ui/Outline.svelte';
+	import EditableOutline from './EditableOutline.svelte';
+
+	import { applyOutline, type OutlineList, type SaveOutline } from '#lib/editable-outline.ts';
+	const { Story } = defineMeta({ title: 'UI/Editable Outline', component: EditableOutline });
+	const initial: OutlineList = {
+		version: 0,
+		items: [
+			{ id: 'a', text: 'Research', checked: false, description: 'Interview users.\nShare notes.' },
+			{ id: 'b', parentId: 'a', text: 'Schedule calls', checked: true },
+			{ id: 'c', text: 'Prototype', checked: false }
+		]
+	};
+	let list = $state.raw(initial);
+	const save: SaveOutline = async (change) =>
+		(list = applyOutline(
+			list,
+			change.kind === 'add' ? { ...change, id: crypto.randomUUID() } : change
+		));
+</script>
+
+<Story
+	name="Keyboard"
+	asChild
+	beforeEach={() => {
+		list = initial;
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const button = (name: string) => canvas.getByRole('button', { name });
+		const title = () => canvas.getByRole('textbox', { name: 'Edit step' }) as HTMLInputElement;
+		const notes = () => canvas.getByRole('textbox', { name: 'Plan description' });
+		await userEvent.click(button('Collapse Research'));
+		await userEvent.click(button('Prototype'));
+		await userEvent.keyboard('{End} sketch{Home}{ArrowRight}{ArrowRight}{ArrowUp}');
+		await waitFor(() => expect(notes()).toHaveFocus());
+		await expect(button('Prototype sketch')).toBeVisible();
+		await userEvent.keyboard('{End}{ArrowRight}');
+		await expect(title()).toHaveValue('Prototype sketch');
+		await expect(title().selectionStart).toBe(0);
+		await userEvent.keyboard('{Escape}');
+		await userEvent.click(button('Expand Research'));
+		await userEvent.click(button('Prototype sketch'));
+		await userEvent.keyboard('{Home}{ArrowRight}{ArrowRight}{ArrowUp}');
+		await expect(title()).toHaveValue('Schedule calls');
+		await expect(title().selectionStart).toBe(2);
+		await userEvent.keyboard('{ArrowDown}{Tab}');
+		await waitFor(() => expect(title()).toHaveFocus());
+		await expect(title().selectionStart).toBe(2);
+		await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+		await waitFor(() => expect(title()).toHaveFocus());
+		await userEvent.keyboard('{Home}{ArrowLeft}');
+		await expect(title()).toHaveValue('Schedule calls');
+		await expect(title().selectionStart).toBe(14);
+		await expect(title()).toHaveFocus();
+		await userEvent.keyboard('{Enter}{ArrowDown}');
+		await expect(title()).toHaveValue('Prototype sketch');
+		await userEvent.keyboard('{Escape}');
+		await userEvent.click(button('Research'));
+		await userEvent.keyboard('{Enter}First child{Enter}{Enter}Next heading{Enter}{Escape}');
+		await expect(list.items.find((item) => item.text === 'First child')?.parentId).toBe('a');
+		await expect(list.items.find((item) => item.text === 'Next heading')?.parentId).toBeUndefined();
+		await expect(button('Next heading')).toBeVisible();
+	}}
+>
+	<Outline class="max-w-md sheet-quiet p-2">
+		<EditableOutline title="Plan" itemName="step" {list} {save} />
+	</Outline>
+</Story>

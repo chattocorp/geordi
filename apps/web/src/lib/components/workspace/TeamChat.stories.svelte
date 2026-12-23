@@ -6258,11 +6258,13 @@ function saveRoom(input: RoomInput) {
 			todoList.items[0].id
 		);
 		await userEvent.click(button('Add coverage'));
+		await userEvent.clear(list.getByRole('textbox', { name: 'Edit todo' }));
 		await userEvent.keyboard('Test guest accounts{Enter}{Escape}');
 		await expect(button('Test guest accounts')).toBeVisible();
 		await userEvent.click(button('Add child to Room permissions'));
 		await expect(list.getByRole('textbox', { name: 'New todo' })).toHaveFocus();
-		await userEvent.click(description());
+		await expect(list.queryByRole('textbox', { name: 'Todo description' })).toBeNull();
+		await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
 		await expect(description()).toHaveFocus();
 		await userEvent.keyboard('Optional details');
 		await userEvent.clear(description());

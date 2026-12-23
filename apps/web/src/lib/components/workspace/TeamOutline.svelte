@@ -13,7 +13,7 @@
 </script>
 
 <script lang="ts">
-	import OutlineTodo from './OutlineTodo.svelte';
+	import EditableOutline from '#lib/ui/EditableOutline.svelte';
 	import type { SaveTodo, TodoList } from '#lib/todo.ts';
 	import OutlineItem from '@geordi/ui/OutlineItem.svelte';
 	import { persisted, rowFolds } from '@geordi/ui/persisted';
@@ -164,7 +164,7 @@
 	{storageKey}
 	class="workspace-outline flex min-h-0 flex-1 flex-col gap-3 px-2 pb-2 text-base"
 >
-	<OutlineTodo {todos} save={saveTodo} />
+	<EditableOutline title="Todo" itemName="todo" list={todos} save={saveTodo} />
 	{@render group('Team', members.size, team)}
 	{@render group('Worktrees', checkouts.length + extras.length, trees)}
 	{@render group('Pull Requests', pullCount, history)}
