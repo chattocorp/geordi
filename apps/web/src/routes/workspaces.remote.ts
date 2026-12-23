@@ -336,6 +336,26 @@ export const say = command(
 			: workspaces().send(workspaceId, text)
 );
 
+/**
+ * Opens Codex's browser login on the daemon's machine, for an agent whose last turn failed
+ * for want of a hardware key (FDR-030). The `codexLogin` view says how it goes.
+ */
+export const signInToCodex = command(v.string(), async (workspaceId) => {
+	const { archivedAt, status, needsHardwareKey } = workspaces().summary(workspaceId);
+	if (archivedAt || status !== 'idle' || !needsHardwareKey)
+		error(409, 'This agent is no longer waiting for you to sign in.');
+	await hub()
+		.request({ kind: 'startCodexLogin' })
+		.catch((cause) => error(502, reason(cause)));
+});
+
+/** Gives up the login with this `id`. The one Codex had stays. */
+export const cancelCodexLogin = command(v.string(), async (id) => {
+	await hub()
+		.request({ kind: 'cancelCodexLogin', id })
+		.catch((cause) => error(502, reason(cause)));
+});
+
 export const restoreWorkspace = command(v.string(), async (id) => {
 	const domain = workspaces();
 	const workspace = domain.summary(id);

@@ -10,6 +10,9 @@ import type { HostEvent, Meta } from './host.ts';
 import { signalTree } from './session-process.ts';
 import { resumeSessions, startSession, type Session } from './session.ts';
 
+const HARDWARE_KEY =
+	'You’re approved for Daybreak Blue, but this response cannot be shown as this session was not authenticated with one of your authorized hardware keys. Please re-authenticate with your hardware key and try your request again.';
+
 /** A small ACP peer for the detached host's restart and delivery tests. */
 const bin = mkdtempSync(join(tmpdir(), 'geordi-wrapper-'));
 const fixture = join(bin, 'fixture.cjs');
@@ -99,6 +102,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line=
    if(said==='refuse later'){setTimeout(()=>refuse('Usage limit reached'),700);return;}
    process.on('SIGTERM',()=>{refuse('Internal error');setTimeout(()=>process.exit(0),200);});return;
   }
+  if(said==='hardware key'){state('running');result({messageId:String(req.id)});return state('idle',{stopReason:'error',error:{code:-32603,message:${JSON.stringify(HARDWARE_KEY)}}});}
   if(said==='exit 143')process.exit(143);
   if(said.startsWith('later ')){state('running');result({messageId:String(req.id)});setTimeout(()=>state('idle',{stopReason:said.slice(6)}),700);return;}
   state('running');result({messageId:String(req.id)});
@@ -883,6 +887,20 @@ describe('a session', () => {
 });
 
 describe('a session that goes wrong', () => {
+	it('needs a new CLI once Codex refused its login, also for a daemon that restarted', async () => {
+		const { session, events, ended, dir } = begin('hardware key', {
+			launch: { ...meta(), agent: 'codex' }
+		});
+		await ended(1);
+		expect(events.at(-1)).toEqual({ kind: 'turn.failed', error: HARDWARE_KEY });
+		expect(session.outdated()).toBe(true);
+		session.detach();
+		const again = resumeSessions(join(dir, '..'), () => () => {}).get('w')!;
+		started.push(again);
+		expect(again.outdated()).toBe(true);
+		expect(again.resumeId()).toBe('cli-1');
+	});
+
 	it('fails the turn when the CLI exits in the middle of it', async () => {
 		const { session, events } = begin('crash');
 		await session.done;

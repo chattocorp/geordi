@@ -2650,6 +2650,33 @@ describe('a turn that was cut off from outside', () => {
 		expect(updated.get(id).transcript.at(-2)).toMatchObject({ detail: 'Exit code 1\nOh' });
 	});
 
+	it('says when a Codex turn failed for want of a hardware key, until the next turn', () => {
+		const { store, repos, dispatch, workspaces, create } = setup();
+		const error =
+			'You’re approved for Daybreak Blue, but this response cannot be shown as this session was not authenticated with one of your authorized hardware keys. Please re-authenticate with your hardware key and try your request again.';
+		const id = create('Go', 'codex');
+		workspaces.record(id, { kind: 'resume', id: 'thread' });
+		workspaces.record(id, { kind: 'turn.failed', error });
+		// one recorded before Geordi knew of this counts too
+		const replayed = createWorkspaces(store, repos, dispatch);
+		expect(replayed.summary(id)).toMatchObject({
+			resumeId: 'thread',
+			needsHardwareKey: expect.stringMatching(/^\d{4}-/)
+		});
+		replayed.send(id, 'Carry on');
+		expect(replayed.summary(id)).not.toHaveProperty('needsHardwareKey');
+		replayed.record(id, { kind: 'turn.failed', error: 'Usage limit reached' });
+		expect(replayed.summary(id)).not.toHaveProperty('needsHardwareKey');
+
+		const other = replayed.create({
+			repoId: replayed.summary(id).repoId,
+			agent: 'claude',
+			prompt: 'Go'
+		});
+		replayed.record(other, { kind: 'turn.failed', error });
+		expect(replayed.summary(other)).not.toHaveProperty('needsHardwareKey');
+	});
+
 	it('does not wake the agent that started it, which hears of the end once it was resumed', () => {
 		const { workspaces, create, sent } = setup();
 		const lead = create('Lead');

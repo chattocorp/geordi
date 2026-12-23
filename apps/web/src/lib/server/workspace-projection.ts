@@ -9,6 +9,7 @@ import { addUsage } from '#lib/tokens.ts';
 import { promptTitle } from '#lib/prompt-title.ts';
 import { isExternal } from './agent-access.ts';
 import { worktreeHints } from './worktree-hints.ts';
+import { needsHardwareKey } from '@geordi/protocol';
 import type {
 	PresetRef,
 	Agent,
@@ -548,6 +549,11 @@ export type Workspace = {
 	failure?: string;
 	/** Whether its latest turn was cut off from outside (ADR-010), a failure the person can resume. */
 	interrupted?: true;
+	/**
+	 * When its latest turn failed for want of a Codex login made with a hardware key
+	 * (FDR-030); absent unless that is why it failed.
+	 */
+	needsHardwareKey?: string;
 	/** Whether a turn of its failed, and it has completed none since. */
 	recovering?: true;
 	/** Whether its team's lead is still to be told that its latest turn failed. */
@@ -741,6 +747,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		workspace.lastTurn = null;
 		delete workspace.failure;
 		delete workspace.interrupted;
+		delete workspace.needsHardwareKey;
 		delete workspace.failureUntold;
 		// what it suggested was for the turn that ended, not for this one
 		workspace.suggestion = null;
@@ -934,6 +941,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				workspace.needsHistory = true;
 				workspace.usage = null;
 				workspace.suggestion = null;
+				delete workspace.needsHardwareKey;
 			}
 			workspace.settings = event.data.settings;
 			return;
@@ -1364,6 +1372,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 					if (workspace.lastTurn === 'failed') {
 						workspace.failure = output.error;
 						if (output.interrupted) workspace.interrupted = true;
+						if (needsHardwareKey(workspace.agent, output.error)) workspace.needsHardwareKey = at;
 						workspace.recovering = true;
 						if (event.data.toParent) workspace.failureUntold = true;
 					}

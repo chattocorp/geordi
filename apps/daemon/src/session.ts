@@ -24,7 +24,12 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AGENT_NAMES, stoppedUnexpectedly, type AgentLive } from '@geordi/protocol';
+import {
+	AGENT_NAMES,
+	needsHardwareKey,
+	stoppedUnexpectedly,
+	type AgentLive
+} from '@geordi/protocol';
 import type { Command, Exit, HostEvent, Meta, Said } from './host.ts';
 import { isLive, liveOf } from './live.ts';
 
@@ -70,6 +75,11 @@ export type Session = Meta & {
 	live(): AgentLive;
 	/** Whether the session is over: there is nobody to say anything to any more. */
 	over(): boolean;
+	/**
+	 * Whether its CLI runs on a login that was refused (FDR-030). It read that when it
+	 * started: only a new one, where it left off, uses what the person signed in with since.
+	 */
+	outdated(): boolean;
 	/** The CLI's own ID of the conversation, as last heard. */
 	resumeId(): string | null;
 	/** Resolves when the session is over, with what was said to it too late to reach its CLI. */
@@ -136,6 +146,7 @@ function follow(
 	const live: AgentLive = {};
 	let expecting = existsSync(file('expecting'));
 	let resumeId = meta.options.resumeId;
+	let outdated = false;
 
 	/** Keeps up with what an event means for where the session stands. */
 	function note(event: HostEvent, replay = false) {
@@ -152,6 +163,7 @@ function follow(
 		}
 		if (event.kind === 'turn.completed' || event.kind === 'turn.failed') {
 			open = false;
+			outdated = event.kind === 'turn.failed' && needsHardwareKey(meta.agent, event.error);
 			if (!replay) rmSync(file('stopping'), { force: true });
 		}
 	}
@@ -312,6 +324,7 @@ function follow(
 		live: () => live,
 		working: () => open || expecting,
 		over: () => finished,
+		outdated: () => outdated,
 		resumeId: () => resumeId,
 		done
 	};

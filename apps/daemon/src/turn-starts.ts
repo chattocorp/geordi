@@ -90,12 +90,15 @@ export function turnStarts({
 				if (settings.permissionMode === 'sandboxed' && !canSandbox()) throw new Error(NO_SANDBOX);
 				let session = sessions.get(workspaceId);
 				// A CLI runs as it was started. Told to run otherwise (with another model, say), it
-				// is started anew, unless it is in the middle of something: then that waits.
+				// is started anew, unless it is in the middle of something: then that waits. So is one
+				// whose login was refused, but not at the cost of what it has running in the background.
 				if (
 					session &&
 					!session.over() &&
 					!session.working() &&
-					(session.agent !== agent || !sameAgentSettings(session.options.settings, settings))
+					(session.agent !== agent ||
+						!sameAgentSettings(session.options.settings, settings) ||
+						(session.outdated() && !session.live().background?.length))
 				) {
 					session.close();
 					await Promise.race([
@@ -106,9 +109,7 @@ export function turnStarts({
 					checkStop();
 					session = sessions.get(workspaceId);
 					if (session && !session.over())
-						throw new Error(
-							'Previous session is still closing. Retry the message to apply the new settings.'
-						);
+						throw new Error('Previous session is still closing. Try again in a moment.');
 				}
 				// An agent whose CLI is running is simply told: between turns that starts one,
 				// during a turn it steers.

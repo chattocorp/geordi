@@ -6,6 +6,7 @@ import {
 	type DaemonMessage,
 	type AgentCommand,
 	type AgentExecutables,
+	type CodexLogin,
 	type SessionModel,
 	type BackgroundTask,
 	type ContextUsage,
@@ -120,6 +121,13 @@ export function createHub(port: number, token: string, handlers: Handlers) {
 	const commands = new Map<string, AgentCommand[]>();
 	const commandListeners = new Set<(workspaceId: string) => void>();
 	const sessionModels = new Map<string, SessionModel>();
+	/** How signing in to Codex goes (FDR-030), as the daemon last said. It ends with the daemon. */
+	let codexLogin: CodexLogin | null = null;
+	const codexLoginListeners = new Set<() => void>();
+	function setCodexLogin(login: CodexLogin | null) {
+		codexLogin = login;
+		for (const listener of codexLoginListeners) listener();
+	}
 	/** Told when a daemon connects or goes away. */
 	const watching = new Set<() => void>();
 	const changed = () => watching.forEach((tell) => tell());
@@ -218,6 +226,7 @@ export function createHub(port: number, token: string, handlers: Handlers) {
 				changed();
 				return;
 			}
+			if (message.type === 'codex.login') return setCodexLogin(message.login);
 			if (message.type === 'workspace.live') {
 				const { workspaceId: id, live } = message;
 				if (!active.assigned.has(id)) return;
@@ -259,6 +268,7 @@ export function createHub(port: number, token: string, handlers: Handlers) {
 			if (active?.socket !== socket) return;
 			console.log(`[daemons] ${active.id} disconnected`);
 			active = null;
+			setCodexLogin(null);
 			for (const id of background.keys()) setTasks(id, []);
 			for (const settle of pending.values()) settle({ error: 'Daemon disconnected' });
 			changed();
@@ -280,6 +290,11 @@ export function createHub(port: number, token: string, handlers: Handlers) {
 		clearProvider(id: string) {
 			if (sessionModels.delete(id)) for (const listener of sessionListeners) listener(id);
 			if (commands.delete(id)) for (const listener of commandListeners) listener(id);
+		},
+		codexLogin: () => codexLogin,
+		followCodexLogin(listener: () => void) {
+			codexLoginListeners.add(listener);
+			return () => codexLoginListeners.delete(listener);
 		},
 		sessionModel: (id: string) => sessionModels.get(id),
 		/** Calls `listener` when session data in the workspace view changes. */
