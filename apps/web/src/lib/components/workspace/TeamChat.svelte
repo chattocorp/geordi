@@ -1472,6 +1472,7 @@
 		</div>
 	{:else if key === 'outline' && outlineVisible}
 		<TeamOutline
+			pullsByBase={work.pullsByBase}
 			ribbonFor={actions?.outlineFor}
 			{comparisons}
 			activePath={diffVisible && item ? { key: keyOf(item), path: diff?.path } : undefined}

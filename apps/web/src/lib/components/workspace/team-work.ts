@@ -415,6 +415,17 @@ export function groupWork(chat: Chat, selected?: TeamItem, roster = teamRoster(c
 		taken.add(entry.card);
 	}
 	const { stacks, ordered } = stackCards(checkouts, chat.pullDetails);
+	// Outline includes dismissed PRs and excludes comparisons kept only for a saved diff.
+	// Use the resolved Work edges so ambiguous bases and cycles stay flat in both views.
+	const historyKeys = new Set(roster.history.map(keyOf));
+	const bases = new Map<string, string>();
+	for (const { card, key, item } of ordered) {
+		const base = stacks.get(card)?.base;
+		if (!base || !('number' in item)) continue;
+		const parent = pullLabel(base.number, item.repoId);
+		if (historyKeys.has(parent)) bases.set(key, parent);
+	}
+	const pullsByBase = Map.groupBy(roster.history, (p) => bases.get(keyOf(p)));
 	const cards = [
 		...ordered,
 		...(chat.extraWorktrees ?? [])
@@ -434,6 +445,7 @@ export function groupWork(chat: Chat, selected?: TeamItem, roster = teamRoster(c
 	return {
 		entries,
 		stacks,
+		pullsByBase,
 		cards,
 		selected: selection,
 		// Local edits can give the checkout a separate card from its finished PR.

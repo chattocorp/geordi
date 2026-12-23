@@ -15,6 +15,7 @@
 
 	let {
 		pull,
+		base,
 		roster,
 		repoId,
 		checkoutLabel,
@@ -24,6 +25,7 @@
 		ribbonFor
 	}: OutlineReview & {
 		pull: Pull;
+		base?: string;
 		roster: TeamRoster;
 		repoId: string;
 	} = $props();
@@ -37,7 +39,7 @@
 <OutlineNode
 	rowKey={key}
 	title={pull.title}
-	hint={pull.title}
+	hint={base ? `${pull.title} · Based on ${base}` : pull.title}
 	oncollapse={() => {
 		checks.current = false;
 		otherChecks.current = false;
@@ -51,6 +53,7 @@
 			{keyOf(pull)}
 		</span>
 	{/snippet}
+	{#snippet summary()}{#if base}<span class="sr-only">Based on {base}</span>{/if}{/snippet}
 	{#snippet actions()}
 		{@render ribbonFor?.(keyOf(pull))?.(true)}
 		<Button

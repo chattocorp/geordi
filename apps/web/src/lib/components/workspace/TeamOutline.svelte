@@ -19,7 +19,7 @@
 	import type { WorkLinks } from '#lib/workspace-links.ts';
 	import type TeamRun from './TeamRun.svelte';
 	import { untrack, type Snippet } from 'svelte';
-	import { keyOf, type Chat, type TeamRoster } from './team-work.ts';
+	import { keyOf, type Chat, type Work, type TeamRoster } from './team-work.ts';
 	import Outline from '@geordi/ui/Outline.svelte';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import OutlineTeam from './OutlineTeam.svelte';
@@ -31,6 +31,7 @@
 		id,
 		chat,
 		roster,
+		pullsByBase,
 		runs,
 		links,
 		inspect,
@@ -44,6 +45,7 @@
 		id: string;
 		chat: Chat;
 		roster: TeamRoster;
+		pullsByBase: Work['pullsByBase'];
 		runs: Record<string, TeamRun | undefined>;
 		links: WorkLinks;
 		inspect: (event: MouseEvent, key: string) => void;
@@ -104,10 +106,39 @@
 		<OutlineExtra {extra} />
 	{/each}
 {/snippet}
-{#snippet history()}
-	{#each pulls as pull (keyOf(pull))}
-		<OutlinePull {pull} {roster} {repoId} {...review} />
+{#snippet stack(base?: string)}
+	{@const siblings = pullsByBase.get(base) ?? []}
+	{#each siblings as pull, index (keyOf(pull))}
+		{@const hasChildren = pullsByBase.has(keyOf(pull))}
+		<div class:relative={!!base} class:pl-7={!!base}>
+			{#if base}
+				<span
+					aria-hidden="true"
+					class="pointer-events-none absolute start-4 top-0 h-4 w-3 rounded-es-control border-s border-b border-faint dark:border-line"
+				></span>
+				{#if index < siblings.length - 1}
+					<span
+						aria-hidden="true"
+						class="pointer-events-none absolute inset-y-0 start-4 border-s border-faint dark:border-line"
+					></span>
+				{/if}
+			{/if}
+			<div class:relative={hasChildren}>
+				{#if hasChildren}
+					<span
+						aria-hidden="true"
+						class="pointer-events-none absolute start-4 top-8 bottom-0 border-s border-faint dark:border-line"
+					></span>
+				{/if}
+				<OutlinePull {pull} {base} {roster} {repoId} {...review} />
+			</div>
+			<!-- Stack children stay visible when the parent folds its review details. -->
+			{#if hasChildren}{@render stack(keyOf(pull))}{/if}
+		</div>
 	{/each}
+{/snippet}
+{#snippet history()}
+	{@render stack()}
 	{#each reports as url (url)}
 		<!-- eslint-disable svelte/no-navigation-without-resolve -- external creation report -->
 		<a

@@ -5533,6 +5533,50 @@ function saveRoom(input: RoomInput) {
 </Story>
 
 <Story
+	name="Outline PR stacks"
+	args={{
+		...review,
+		chat: {
+			...review.chat,
+			pulls: [
+				review.chat.pulls[1],
+				review.chat.pulls[0],
+				{ number: '4051', title: 'Limit invites to room owners', state: 'open' },
+				{ number: '4052', title: 'Show a preview of private rooms', state: 'open' },
+				rooms.chat.pulls[2]
+			],
+			pullDetails: {
+				'4050': { ...ready, branch: 'rooms' },
+				'4042': { ...failing, branch: 'roles', base: 'rooms' },
+				'4051': { ...ready, number: '4051', branch: 'invites', base: 'roles' },
+				'4052': { ...ready, number: '4052', branch: 'preview', base: 'rooms' }
+			}
+		}
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
+		const row = (n: string) => pulls.getByText('#' + n).closest('button')!;
+		const left = (n: string) => row(n).getBoundingClientRect().left;
+		await expect(left('4042')).toBeGreaterThan(left('4050'));
+		await expect(left('4051')).toBeGreaterThan(left('4042'));
+		await expect(left('4052')).toBe(left('4042'));
+		await expect(left('4049')).toBe(left('4050'));
+		await expect(row('4050').getBoundingClientRect().top).toBeLessThan(
+			row('4042').getBoundingClientRect().top
+		);
+		await userEvent.click(row('4042'));
+		await userEvent.click(row('4050'));
+		await userEvent.click(row('4050'));
+		await expect(row('4042')).toHaveAttribute('aria-expanded', 'true');
+		await expect(row('4051')).toBeVisible();
+		await userEvent.click(row('4042'));
+		await expect(row('4051')).toBeVisible();
+	}}
+/>
+<Story
 	name="Stacked pull requests"
 	args={{
 		...review,

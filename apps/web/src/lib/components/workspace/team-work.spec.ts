@@ -9,6 +9,7 @@ import {
 	repeatsTotals,
 	resolveReference,
 	teamRoster,
+	keyOf,
 	type Chat,
 	type Tree
 } from './team-work.ts';
@@ -444,6 +445,9 @@ it('orders stacks by upstream branches and keeps forks and repository boundaries
 	};
 	const work = groupWork(team);
 	expect(work.cards.map((c) => c.card)).toEqual(['#2', '#3', '#1', '#4', '#5', 'other#3']);
+	expect(work.pullsByBase.get(undefined)?.map(keyOf)).toEqual(['#2', '#3', 'other#3']);
+	expect(work.pullsByBase.get('#3')?.map(keyOf)).toEqual(['#1', '#5']);
+	expect(work.pullsByBase.get('#1')?.map(keyOf)).toEqual(['#4']);
 	expect(work.stacks.get('#1')).toMatchObject({ base: { card: '#3' }, fork: true, lanes: 1 });
 	expect(work.stacks.get('#4')).toMatchObject({ base: { card: '#1' }, fork: false, lanes: 1 });
 	expect(work.stacks.get('#5')).toMatchObject({ base: { card: '#3' }, lanes: 0 });
@@ -451,6 +455,7 @@ it('orders stacks by upstream branches and keeps forks and repository boundaries
 	expect(groupWork(team).stacks.get('#1')?.base).toBeUndefined();
 	pullDetails['1'].base = 'render';
 	expect(groupWork(team).stacks.has('#4')).toBe(false);
+	expect(groupWork(team).pullsByBase.get(undefined)?.map(keyOf)).toContain('#4');
 	pullDetails['2'].branch = 'design';
 	expect(groupWork(team).stacks.size).toBe(0);
 });
