@@ -5681,10 +5681,6 @@ function saveRoom(input: RoomInput) {
 		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
 		const row = await pulls.findByRole('button', { name: /Add room invitations/ });
 		await expect(pulls.getAllByText('#4051')).toHaveLength(1);
-		await expect(pulls.getByRole('link', { name: /Open #4051/ })).toHaveAttribute(
-			'href',
-			'/repos/chatto/pulls/4051'
-		);
 		await userEvent.click(row);
 		await userEvent.click(pulls.getByText('Checks'));
 		await expect(pulls.getByText('Desktop (Linux)')).toBeVisible();
@@ -5827,10 +5823,7 @@ function saveRoom(input: RoomInput) {
 			'href',
 			'https://github.com/acme/chatto/pull/4051'
 		);
-		await expect(outline.getByRole('link', { name: /#4049/ })).toHaveAttribute(
-			'href',
-			'/repos/chatto/pulls/4049'
-		);
+		await expect(outline.queryByRole('link', { name: /in repository/ })).toBeNull();
 		const terminals = outline.getAllByRole('button', { name: 'Terminals' });
 		await userEvent.click(terminals[0]);
 		await expect(outline.getByText('No open terminals')).toBeVisible();
@@ -5884,9 +5877,6 @@ function saveRoom(input: RoomInput) {
 			.getByRole('button', { name: /Optional private room names/ })
 			.closest('.item')!;
 		await expect(pullRow).toContainElement(merge);
-		await expect(pullRow).toContainElement(
-			outline.getByRole('link', { name: /Open #4050 in repository/ })
-		);
 		await userEvent.click(merge);
 		await expect(run).toHaveBeenLastCalledWith(
 			'Linus',

@@ -1488,7 +1488,6 @@
 			newTerminal={(tree) => openShell(tree, undefined, true)}
 			{showDiff}
 			{checkoutLabel}
-			{repoId}
 		/>
 	{:else if key === 'work'}
 		<div class="flex min-h-0 flex-1 flex-col px-2 pb-2">

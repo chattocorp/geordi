@@ -39,7 +39,6 @@
 		closeTerminal,
 		terminalTabs,
 		newTerminal,
-		repoId,
 		...review
 	}: OutlineReview & {
 		id: string;
@@ -53,7 +52,6 @@
 		showTerminal: (tree: string, name: string) => void;
 		terminalTabs: ReadonlyMap<string, { name: string; label: string; active: boolean }[]>;
 		newTerminal: (tree: string) => void;
-		repoId: string;
 	} = $props();
 
 	const storageKey = 'geordi:outline:' + untrack(() => id) + ':v1';
@@ -146,7 +144,7 @@
 						class="pointer-events-none absolute start-4 top-8 bottom-0 border-s border-faint dark:border-line"
 					></span>
 				{/if}
-				<OutlinePull {pull} {base} {roster} {repoId} {...review} />
+				<OutlinePull {pull} {base} {roster} {...review} />
 			</div>
 			<!-- Stack children stay visible when the parent folds its review details. -->
 			{#if hasChildren}{@render stack(keyOf(pull))}{/if}
@@ -167,7 +165,6 @@
 			<span class="icon-[lucide--git-pull-request] size-4 shrink-0"></span>
 			<span>{report.repoId ?? ''}#{report.number}</span>
 			<span class="text-faint">{report.loading ? 'Loading…' : 'Unavailable'}</span>
-			<span class="ml-auto icon-[lucide--external-link] size-4 shrink-0"></span>
 		</a>
 	{/each}
 {/snippet}

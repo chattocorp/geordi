@@ -1,7 +1,6 @@
 <script lang="ts">
 	import DiffStat from '@geordi/ui/DiffStat.svelte';
 	import TeamChecks from './TeamChecks.svelte';
-	import Button from '@geordi/ui/Button.svelte';
 	import WorkSection from './WorkSection.svelte';
 	import OutlineChanges from './OutlineChanges.svelte';
 	import { keyOf, type Pull, type TeamRoster } from './team-work.ts';
@@ -11,13 +10,11 @@
 	import OutlineDiffButton from './OutlineDiffButton.svelte';
 	import { useOutline } from '@geordi/ui/outline';
 	import type { OutlineReview } from './TeamOutline.svelte';
-	import { resolve } from '$app/paths';
 
 	let {
 		pull,
 		base,
 		roster,
-		repoId,
 		checkoutLabel,
 		comparisons,
 		activePath,
@@ -27,7 +24,6 @@
 		pull: Pull;
 		base?: string;
 		roster: TeamRoster;
-		repoId: string;
 	} = $props();
 	const { state } = useOutline().folds;
 	const key = $derived('pull:' + keyOf(pull));
@@ -56,18 +52,6 @@
 	{#snippet summary()}{#if base}<span class="sr-only">Based on {base}</span>{/if}{/snippet}
 	{#snippet actions()}
 		{@render ribbonFor?.(keyOf(pull))?.(true)}
-		<Button
-			variant="ghost"
-			class="ml-1"
-			size="sm"
-			label={'Open ' + keyOf(pull) + ' in repository'}
-			icon="icon-[lucide--external-link]"
-			href={resolve('/repos/[id]/[kind=thread]/[number]', {
-				id: pull.repoId ?? repoId,
-				kind: 'pulls',
-				number: pull.number
-			})}
-		/>
 	{/snippet}
 	{#each roster.checkoutsFor.get(keyOf(pull)) ?? [] as { tree } (tree)}
 		<OutlineLink
