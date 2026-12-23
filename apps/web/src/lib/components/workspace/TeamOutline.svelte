@@ -10,6 +10,9 @@
 	import { webUrl } from '#lib/url.ts';
 	import type { WorkLinks } from '#lib/workspace-links.ts';
 	import TeamReleaseNotes from './TeamReleaseNotes.svelte';
+	import TeamChecks from './TeamChecks.svelte';
+	import Button from '@geordi/ui/Button.svelte';
+	import WorkSection from './WorkSection.svelte';
 	import OutlineChanges from './OutlineChanges.svelte';
 	import TaskList from './TaskList.svelte';
 	import type { TeamComparisons } from './team-comparisons.svelte.ts';
@@ -45,7 +48,7 @@
 		repoId
 	}: {
 		comparisons: TeamComparisons;
-		activePath?: { tree: string; path?: string };
+		activePath?: { key: string; path?: string };
 		id: string;
 		chat: Chat;
 		roster: TeamRoster;
@@ -190,9 +193,9 @@
 							<div class="pl-3">
 								<OutlineChanges
 									{comparisons}
-									tree={local}
+									item={local}
 									open={(path) => showDiff(local, path)}
-									activePath={activePath?.tree === tree ? activePath.path : undefined}
+									activePath={activePath?.key === tree ? activePath.path : undefined}
 								/>
 							</div>
 						{/if}
@@ -250,40 +253,71 @@
 
 	{#snippet history()}
 		{#each pulls as pull (keyOf(pull))}
-			<a
-				class="item flex items-center gap-2 px-2 py-1"
-				href={resolve('/repos/[id]/[kind=thread]/[number]', {
-					id: pull.repoId ?? repoId,
-					kind: 'pulls',
-					number: pull.number
-				})}
-				title={pull.title}
-			>
-				<StatusIcon
-					label={pull.draft ? 'Draft' : pull.state}
-					tone={pull.state === 'merged'
-						? 'merged'
-						: pull.state === 'closed'
-							? 'danger'
-							: pull.draft
-								? 'neutral'
-								: 'ok'}
+			{@const key = 'pull:' + keyOf(pull)}
+			{@const open = expanded.has(key)}
+			<div class="flex items-center">
+				<button
+					class="item min-w-0 flex-1 gap-1 py-1 pl-1"
+					title={pull.title}
+					aria-expanded={open}
+					onclick={() => {
+						if (!expanded.delete(key)) expanded.add(key);
+					}}
 				>
-					<span
-						class={[
-							'size-4',
-							pull.state === 'merged'
-								? 'icon-[lucide--git-merge]'
-								: pull.state === 'closed'
-									? 'icon-[lucide--git-pull-request-closed]'
-									: pull.draft
-										? 'icon-[lucide--git-pull-request-draft]'
-										: 'icon-[lucide--git-pull-request]'
-						]}
+					<span class={['icon-[lucide--chevron-right] size-4 shrink-0', open && 'rotate-90']}
 					></span>
-				</StatusIcon>
-				<span class="truncate"><span class="text-muted">{keyOf(pull)}</span> {pull.title}</span>
-			</a>
+					<StatusIcon
+						label={pull.draft ? 'Draft' : pull.state}
+						tone={pull.state === 'merged'
+							? 'merged'
+							: pull.state === 'closed'
+								? 'danger'
+								: pull.draft
+									? 'neutral'
+									: 'ok'}
+					>
+						<span
+							class={[
+								'size-4',
+								pull.state === 'merged'
+									? 'icon-[lucide--git-merge]'
+									: pull.state === 'closed'
+										? 'icon-[lucide--git-pull-request-closed]'
+										: pull.draft
+											? 'icon-[lucide--git-pull-request-draft]'
+											: 'icon-[lucide--git-pull-request]'
+							]}
+						></span>
+					</StatusIcon>
+					<span class="truncate"><span class="text-muted">{keyOf(pull)}</span> {pull.title}</span>
+				</button>
+				<Button
+					variant="ghost"
+					size="sm"
+					label={'Open ' + keyOf(pull) + ' in repository'}
+					icon="icon-[lucide--external-link]"
+					href={resolve('/repos/[id]/[kind=thread]/[number]', {
+						id: pull.repoId ?? repoId,
+						kind: 'pulls',
+						number: pull.number
+					})}
+				/>
+			</div>
+			{#if open}
+				<div class="pl-4">
+					<TeamChecks item={pull} details={comparisons.details(pull, true, true)} showEmpty />
+					<WorkSection title="Changes" open={true}>
+						{#snippet icon()}<span class="icon-[lucide--files] size-4"></span>{/snippet}
+						{#snippet summary()}<span class="ml-auto">{pull.stats?.files ?? ''}</span>{/snippet}
+						<OutlineChanges
+							{comparisons}
+							item={pull}
+							open={(path) => showDiff(pull, path)}
+							activePath={activePath?.key === keyOf(pull) ? activePath.path : undefined}
+						/>
+					</WorkSection>
+				</div>
+			{/if}
 		{/each}
 		{#each reports as url (url)}
 			<!-- eslint-disable svelte/no-navigation-without-resolve -- external creation report -->

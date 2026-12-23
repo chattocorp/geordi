@@ -2,22 +2,22 @@
 	import { untrack } from 'svelte';
 	import TeamChanges from './TeamChanges.svelte';
 	import type { TeamComparisons } from './team-comparisons.svelte.ts';
-	import type { Tree } from './team-work.ts';
+	import type { TeamItem } from './team-work.ts';
 
 	let {
-		tree,
+		item,
 		comparisons,
 		open,
 		activePath
 	}: {
-		tree: Tree;
+		item: TeamItem;
 		comparisons: TeamComparisons;
 		open: (path?: string) => void;
 		activePath?: string;
 	} = $props();
 
-	// Follow this checkout only while its Changes row is expanded.
-	const review = untrack(() => comparisons.follow(() => tree));
+	// Follow this comparison only while its Changes row is expanded.
+	const review = untrack(() => comparisons.follow(() => item));
 </script>
 
 <TeamChanges {review} {open} {activePath} flush />

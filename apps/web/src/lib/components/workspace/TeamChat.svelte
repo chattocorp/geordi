@@ -1433,9 +1433,7 @@
 	{:else if key === 'outline'}
 		<TeamOutline
 			{comparisons}
-			activePath={diffVisible && item && 'id' in item
-				? { tree: item.id, path: diff?.path }
-				: undefined}
+			activePath={diffVisible && item ? { key: keyOf(item), path: diff?.path } : undefined}
 			{id}
 			{chat}
 			{roster}

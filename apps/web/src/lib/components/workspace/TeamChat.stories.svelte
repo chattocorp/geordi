@@ -5459,6 +5459,7 @@ function saveRoom(input: RoomInput) {
 		execution,
 		chat: {
 			...rooms.chat,
+			pullDetails: { ...rooms.chat.pullDetails, '4050': withRelease },
 			posts: [
 				{
 					seq: 1,
@@ -5513,5 +5514,23 @@ function saveRoom(input: RoomInput) {
 			await expect(tasks).toHaveAttribute('aria-expanded', 'true');
 			await expect(outline.getByText('Web server')).toBeVisible();
 		}
+		const pr = outline.getByRole('button', { name: /Optional private room names/ });
+		await userEvent.click(pr);
+		await expect(outline.getByText('Desktop (Linux)')).toBeVisible();
+		const published = await outline.findByTitle('Modified: src/rooms.ts');
+		await expect(published).toBeVisible();
+		if (!toggle) {
+			await userEvent.click(published);
+			await expect(pr).toHaveAttribute('aria-expanded', 'true');
+			await expect(canvas.getByRole('tabpanel', { name: 'Outline' })).toBeVisible();
+		}
+		await userEvent.click(pr);
+		await expect(outline.queryByText('Desktop (Linux)')).toBeNull();
+		const merged = outline.getByRole('button', { name: /Update release notes/ });
+		await userEvent.click(merged);
+		await expect(await outline.findByTitle('Modified: src/rooms.ts')).toBeVisible();
+		await expect(outline.getByText('The pull request is unavailable.')).toBeVisible();
+		await userEvent.click(merged);
+		await userEvent.click(pr);
 	}}
 />
