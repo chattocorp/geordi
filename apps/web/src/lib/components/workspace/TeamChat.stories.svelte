@@ -654,6 +654,7 @@ function saveRoom(input: RoomInput) {
 		)
 	};
 	let liveChat = $state.raw(reviewChat);
+	let contextReady = $state(false);
 	let refreshing = $state(false);
 	const livePull = fn((args: Parameters<typeof rooms.loadPull>[0]) => {
 		const result = rooms.loadPull(args).current;
@@ -665,6 +666,13 @@ function saveRoom(input: RoomInput) {
 				path: 'tests/fixture-' + (i + 1) + '.ts'
 			}))
 		];
+		if (args.revision === 'rooms-changed')
+			files[0] = {
+				...files[0],
+				version: 'rooms-2',
+				context: undefined,
+				patch: files[0].patch?.replace('Missing name', 'Room name required')
+			};
 		if (args.revision === 'updated')
 			files.push({ ...result.files[1], path: 'tests/invites.test.ts' });
 		return {
@@ -1686,6 +1694,7 @@ function saveRoom(input: RoomInput) {
 	asChild
 	beforeEach={() => {
 		liveChat = reviewChat;
+		contextReady = false;
 		refreshing = false;
 		livePull.mockClear();
 	}}
@@ -1697,6 +1706,11 @@ function saveRoom(input: RoomInput) {
 		const row = within(card).getByTitle('Modified: src/rooms.ts');
 		await userEvent.click(within(card).getByRole('button', { name: 'Open combined diff' }));
 		const viewer = () => canvasElement.querySelector('diffs-container');
+		await waitFor(() => expect(viewer()?.shadowRoot?.querySelector('code')).toBeTruthy(), {
+			timeout: 5000
+		});
+		const diff = viewer()!;
+		contextReady = true;
 		const expand = await waitFor(
 			() => {
 				const button = viewer()?.shadowRoot?.querySelector<HTMLElement>('[data-expand-button]');
@@ -1705,8 +1719,8 @@ function saveRoom(input: RoomInput) {
 			},
 			{ timeout: 5000 }
 		);
+		await expect(viewer() === diff).toBe(true);
 		await userEvent.click(expand);
-		const diff = viewer()!;
 		const folded = canvas.getByTitle('tests/rooms.test.ts').closest('details')!;
 		await userEvent.click(folded.querySelector('summary')!);
 		await waitFor(() =>
@@ -1718,6 +1732,10 @@ function saveRoom(input: RoomInput) {
 			await expect(list.scrollTop).toBeGreaterThan(0);
 		}
 		const scroll = list.scrollTop;
+		const review = diff.closest('.scroller')!;
+		review.scrollTop = 80;
+		const position = review.scrollTop;
+		await expect(position).toBeGreaterThan(0);
 		const stillOpen = async () => {
 			await tick();
 			await new Promise(requestAnimationFrame);
@@ -1725,9 +1743,15 @@ function saveRoom(input: RoomInput) {
 			await expect(list.scrollTop).toBe(scroll);
 			await expect(row.closest('details')!.open).toBe(true);
 			await expect(diff.isConnected).toBe(true);
+			await expect(review.scrollTop).toBe(position);
 			await expect(folded.isConnected && !folded.open).toBe(true);
 			await expect(diff.shadowRoot?.querySelector('code')?.textContent).toContain('RoomInput =');
 		};
+		// A background refresh of the same blob must not collapse expanded context.
+		contextReady = false;
+		await stillOpen();
+		contextReady = true;
+		await stillOpen();
 		// A fresh workspace snapshot changes the objects, not the comparison.
 		livePull.mockClear();
 		liveChat = structuredClone(liveChat);
@@ -1773,12 +1797,29 @@ function saveRoom(input: RoomInput) {
 			)
 		};
 		await stillOpen();
+		// A real edit to the reviewed file must still replace the previous patch.
+		liveChat = {
+			...attached,
+			pulls: attached.pulls.map((p) =>
+				p.number === '4050' ? { ...p, revision: 'rooms-changed' } : p
+			)
+		};
+		await waitFor(() =>
+			expect(viewer()?.shadowRoot?.querySelector('code')?.textContent).toContain(
+				'Room name required'
+			)
+		);
 	}}
 >
 	<TeamChat
 		{...rooms}
 		chat={liveChat}
 		loadPull={livePull}
+		loadContext={(key) => ({
+			get current() {
+				return contextReady ? rooms.loadContext!(key).current : undefined;
+			}
+		})}
 		watchPullActions={(key) => pullControls(liveChat, key)}
 	/>
 </Story>
