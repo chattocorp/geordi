@@ -2,4 +2,4 @@
 type: polish
 ---
 
-The Outline tab now has a tree icon.
+The Work and Outline tabs now have briefcase and tree icons.

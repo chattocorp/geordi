@@ -5618,8 +5618,10 @@ function saveRoom(input: RoomInput) {
 	play={async ({ canvas, userEvent }) => {
 		const toggle = canvas.queryByRole('button', { name: 'Work' });
 		if (toggle) await userEvent.click(toggle);
+		const workTab = canvas.getByRole('tab', { name: 'Work' });
 		const outlineTab = canvas.getByRole('tab', { name: 'Outline' });
-		await expect(outlineTab.querySelector('[aria-hidden="true"]')).toBeVisible();
+		for (const tab of [workTab, outlineTab])
+			await expect(tab.querySelector('[aria-hidden="true"]')).toBeVisible();
 		await userEvent.click(outlineTab);
 		const outline = within(canvas.getByRole('tabpanel', { name: 'Outline' }));
 		for (const name of ['Team', 'Worktrees', 'Pull Requests']) {
