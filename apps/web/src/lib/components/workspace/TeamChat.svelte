@@ -1591,7 +1591,7 @@
 <TeamActions
 	bind:this={actions}
 	leadId={id}
-	pulls={chat.pulls}
+	{roster}
 	{work}
 	{runs}
 	{watchPullActions}

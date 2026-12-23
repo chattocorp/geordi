@@ -5,11 +5,18 @@
 	import { CLOSED, MERGED } from '@geordi/ui/actions';
 	import type { watchPullActions as watchActions } from './review.svelte.ts';
 	import type TeamRun from './TeamRun.svelte';
-	import { keyOf, type Work, type WorkGroup, type Pull, type Tree } from './team-work.ts';
+	import {
+		keyOf,
+		type TeamRoster,
+		type Work,
+		type WorkGroup,
+		type Pull,
+		type Tree
+	} from './team-work.ts';
 
 	let {
 		leadId,
-		pulls,
+		roster,
 		runs,
 		work,
 		watchPullActions,
@@ -21,7 +28,7 @@
 		selectedKey
 	}: {
 		leadId: string;
-		pulls: Pull[];
+		roster: TeamRoster;
 		runs: Record<string, TeamRun | undefined>;
 		work: Work;
 		selectedKey?: string;
@@ -40,14 +47,7 @@
 		visible: boolean;
 	} = $props();
 
-	// One live controller per stable card, shared by both views and the palette.
-	// A dismissed card can still have a checkout where work can continue.
-	const finished = $derived(
-		pulls.filter((p) => p.state !== 'open' && (!p.archived || p.worktreeId))
-	);
-	const byTree = $derived(
-		new Map(finished.filter((p) => p.worktreeId).map((p) => [p.worktreeId, keyOf(p)]))
-	);
+	// Finished pull requests can outlive their Work cards.
 	const finishedRibbons = $state<Record<string, TeamArchiveRibbon | undefined>>({});
 	type Ribbon = TeamPullRibbon | TeamRestoreRibbon;
 	const ribbons = $state<Record<string, Ribbon | undefined>>({});
@@ -58,8 +58,9 @@
 	}
 	export function outlineFor(key: string) {
 		if (finishedRibbons[key]) return finishedRibbons[key].content('dismiss');
-		const pullKey = byTree.get(key);
-		if (!pullKey) return ribbonFor(key);
+		const pull = roster.linkedByTree.get(key);
+		if (!pull || pull.state === 'open' || roster.treeFor(pull) !== key) return ribbonFor(key);
+		const pullKey = keyOf(pull);
 		// Restore belongs on the missing checkout, even when it shares a Work card.
 		if (runs[key]?.live.current?.missing) return ribbonFor(cards.has(key) ? key : pullKey);
 		return finishedRibbons[pullKey]?.content('tree');
@@ -108,8 +109,8 @@
 {/each}
 
 {#if archivePull}
-	{#each finished as pull (keyOf(pull))}
-		{@const tree = pull.worktreeId}
+	{#each roster.finished as pull (keyOf(pull))}
+		{@const tree = roster.treeFor(pull)}
 		{@const local = tree ? runs[tree]?.live.current : undefined}
 		{@const branch = local?.available ? local.branch : undefined}
 

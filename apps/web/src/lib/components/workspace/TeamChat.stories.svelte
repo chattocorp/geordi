@@ -3120,6 +3120,9 @@ function saveRoom(input: RoomInput) {
 		});
 		await userEvent.click(trees.getAllByRole('button', { name: 'Archive' })[1]);
 		await expect(args.archiveTree).toHaveBeenCalledWith('Grace');
+		await userEvent.click(trees.getByRole('button', { name: 'feat/room-permissions' }));
+		await userEvent.click(trees.getByRole('link', { name: '#4042 Scoped role assignments' }));
+		await expect(pulls.getByRole('link', { name: 'feat/room-permissions' })).toBeVisible();
 	}}
 />
 <Story

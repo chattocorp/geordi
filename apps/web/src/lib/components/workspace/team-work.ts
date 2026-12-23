@@ -134,26 +134,40 @@ export function teamRoster({ members: team, work, pulls, extraWorktrees }: Chat)
 	const pullKey = (tree: Tree | ExtraTree) => tree.pull && pullLabel(tree.pull, tree.repoId);
 	const attached = (tree: Tree | ExtraTree) => byPull.get(pullKey(tree) ?? '');
 
-	// An explicit local comparison takes precedence. A clean checkout can still be on an open PR.
-	const openOn = new Map(
-		history.filter((p) => p.state === 'open' && p.worktreeId).map((p) => [p.worktreeId, p])
-	);
-	const checkouts = owners.map(({ worktreeId: tree }) => {
-		const local = localById.get(tree);
-		return {
-			tree,
-			local,
-			linked: local?.pull ? attached(local) : openOn.get(tree),
-			agents: byTree.get(tree) ?? []
-		};
-	});
+	// An explicit local comparison wins. Otherwise prefer the current open PR
+	// over a finished one, even when its Work card has been dismissed.
+	const linkedByTree = new Map<string, Pull>();
+	for (const pull of history) {
+		if (pull.worktreeId && !linkedByTree.has(pull.worktreeId))
+			linkedByTree.set(pull.worktreeId, pull);
+	}
+	for (const local of work) {
+		if (!local.pull) continue;
+		const pull = attached(local);
+		if (pull) linkedByTree.set(local.id, pull);
+		else linkedByTree.delete(local.id);
+	}
+	const checkouts = owners.map(({ worktreeId: tree }) => ({
+		tree,
+		local: localById.get(tree),
+		linked: linkedByTree.get(tree),
+		agents: byTree.get(tree) ?? []
+	}));
+	// Only a unique checkout reported by the forge can receive PR actions.
+	function treeFor(pull: Pull) {
+		const tree = pull.worktreeId;
+		return tree && linkedByTree.get(tree) === pull ? tree : undefined;
+	}
+	// A dismissed card can still supply Continue and Archive on its checkout.
+	const finished = history.filter((p) => p.state !== 'open' && (!p.archived || treeFor(p)));
 	const extras = (extraWorktrees ?? []).map((extra) => ({ ...extra, linked: attached(extra) }));
 	const treesFor = Map.groupBy(work, pullKey);
 	const extrasFor = Map.groupBy(extraWorktrees ?? [], pullKey);
 	const checkoutsFor = Map.groupBy(checkouts, ({ linked }) => linked && keyOf(linked));
 	function sessionLabel(s: Member, compact = false) {
 		const tree = localById.get(s.worktreeId);
-		const pull = tree?.pull ?? openOn.get(s.worktreeId)?.number;
+		const linked = linkedByTree.get(s.worktreeId);
+		const pull = tree?.pull ?? (linked?.state === 'open' ? linked.number : undefined);
 		if (compact && pull) return '#' + pull;
 		return (
 			(pull ? '#' + pull + ' · ' : '') +
@@ -166,6 +180,9 @@ export function teamRoster({ members: team, work, pulls, extraWorktrees }: Chat)
 		owners,
 		liveSessions,
 		history,
+		finished,
+		linkedByTree,
+		treeFor,
 		checkoutsFor,
 		checkouts,
 		extras,
@@ -265,8 +282,8 @@ function group(chat: Chat, roster: TeamRoster, item: TeamItem, byTree: Map<strin
 	const ids = trees.map((tree) => tree.id);
 	// A clean checkout can still be on a merged PR's branch. Once it has
 	// local work of its own, only that comparison shows the agent's activity.
-	if ('number' in item && item.worktreeId && !roster.localById.has(item.worktreeId))
-		ids.push(item.worktreeId);
+	const checkout = 'number' in item && roster.treeFor(item);
+	if (checkout && !roster.localById.has(checkout)) ids.push(checkout);
 	const agents = ids.flatMap((id) => byTree.get(id) ?? []);
 	if (owner) {
 		const index = agents.findIndex((s) => s.id === owner.id);
