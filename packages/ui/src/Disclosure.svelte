@@ -34,7 +34,7 @@
 				aria-hidden="true"
 				class={[
 					leading ? 'order-first mx-1' : 'ml-auto',
-					'icon-[lucide--chevron-right] size-4 shrink-0 text-muted transition-transform motion-reduce:transition-none [details[open]>summary>&]:rotate-90'
+					'disclosure-chevron icon-[lucide--chevron-right] size-4 shrink-0 text-muted transition-transform motion-reduce:transition-none [details[open]>summary>&]:rotate-90'
 				]}
 			></span>
 		{/if}

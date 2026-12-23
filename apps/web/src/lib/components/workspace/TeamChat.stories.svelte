@@ -5605,6 +5605,11 @@ function saveRoom(input: RoomInput) {
 		const activityRight = (row: HTMLElement) =>
 			within(row).getByRole('img', { name: 'Working' }).getBoundingClientRect().right;
 		await expect(activityRight(session)).toBeCloseTo(activityRight(pip));
+		const chevron = pip.querySelector('.disclosure-chevron')!;
+		const resting = getComputedStyle(chevron).color;
+		await userEvent.hover(pip);
+		await expect(chevron).toHaveStyle({ color: resting });
+		await expect(getComputedStyle(pip).color).not.toBe(resting);
 		await userEvent.click(pip);
 		await userEvent.click(team.getByRole('button', { name: 'Team' }));
 		const reviews = trees.getAllByRole('link', { name: 'Pip' });

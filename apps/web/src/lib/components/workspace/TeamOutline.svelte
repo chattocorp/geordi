@@ -140,6 +140,10 @@
 </Outline>
 
 <style>
+	:global(.workspace-outline .disclosure-chevron) {
+		color: var(--color-faint);
+	}
+
 	:global(.workspace-outline .item:has(> [role='alert'])) {
 		height: auto;
 		min-height: calc(var(--spacing) * 8);

@@ -86,7 +86,7 @@
 				<span
 					aria-hidden="true"
 					class={[
-						'pointer-events-none col-start-1 row-start-1 icon-[lucide--chevron-right] size-4 transition-transform motion-reduce:transition-none',
+						'disclosure-chevron pointer-events-none col-start-1 row-start-1 icon-[lucide--chevron-right] size-4 transition-transform motion-reduce:transition-none',
 						!fold.folded && 'rotate-90',
 						signed && 'fold-chevron'
 					]}

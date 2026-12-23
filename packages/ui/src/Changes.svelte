@@ -374,7 +374,7 @@
 		<span
 			aria-hidden="true"
 			class={[
-				'icon-[lucide--chevron-right] size-4 transition-transform motion-reduce:transition-none',
+				'disclosure-chevron icon-[lucide--chevron-right] size-4 transition-transform motion-reduce:transition-none',
 				open && 'rotate-90'
 			]}
 		></span>
