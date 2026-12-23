@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { ClassValue } from 'svelte/elements';
+
 	/** Lines added and removed; `added` is `null` for a binary file. */
 	let {
 		added,
@@ -10,7 +12,7 @@
 		removed: number | null;
 		/** Put aside (a file marked as viewed): faint, not coloured. */
 		faint?: boolean;
-		class?: string;
+		class?: ClassValue;
 	} = $props();
 </script>
 

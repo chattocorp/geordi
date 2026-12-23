@@ -5886,6 +5886,27 @@ function saveRoom(input: RoomInput) {
 		await expect(totals.getBoundingClientRect().right).toBeLessThan(
 			status.getBoundingClientRect().left
 		);
+		// Run, stop and open a terminal without unfolding the worktree.
+		const quick = within(localRow);
+		await userEvent.click(quick.getByRole('button', { name: 'Run Web server' }));
+		await expect(runTasks).toHaveBeenLastCalledWith(
+			expect.objectContaining({ workspaceId: 'Grace', tasks: ['web'] })
+		);
+		await userEvent.click(quick.getByRole('button', { name: 'Stop all' }));
+		await expect(stopJob).toHaveBeenLastCalledWith({ workspaceId: 'Grace', job: 'web' });
+		if (!toggle) {
+			startTerminal.mockClear();
+			await userEvent.click(quick.getByRole('button', { name: 'Open terminal' }));
+			await expect(
+				canvas.getByRole('tab', { name: /Terminal 2.*room-permissions/, selected: true })
+			).toBeVisible();
+			await expect(startTerminal).not.toHaveBeenCalled();
+			await userEvent.click(canvas.getByRole('tab', { name: 'Team Chat' }));
+		}
+		await expect(trees.getByRole('button', { name: 'feat/room-permissions' })).toHaveAttribute(
+			'aria-expanded',
+			'false'
+		);
 		await expect(team.queryByRole('link')).toBeNull();
 		await expect(trees.queryByRole('link')).toBeNull();
 		await expect(trees.queryByText('Terminals')).toBeNull();
