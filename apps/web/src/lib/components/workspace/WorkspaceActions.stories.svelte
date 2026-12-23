@@ -700,6 +700,11 @@
 		for (const group of [wide, medium, narrow]) {
 			const sync = within(group).getByRole('button', { name: 'Sync 3 incoming commits' });
 			const update = within(group).getByRole('button', { name: 'Update PR' });
+			const pill = within(group).getByRole('group', { name: 'Actions' });
+			await expect(within(pill).getAllByRole('button')).toEqual([sync, update]);
+			await expect(
+				update.getBoundingClientRect().left - sync.getBoundingClientRect().right
+			).toBeCloseTo(1);
 			await expect(sync.firstElementChild).toHaveClass('icon-[lucide--arrow-down-to-line]');
 			await expect(update.firstElementChild).toHaveClass('icon-[lucide--arrow-up-from-line]');
 			await expect(within(sync).getByText('3')).toBeVisible();
