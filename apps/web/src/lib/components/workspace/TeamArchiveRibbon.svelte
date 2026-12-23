@@ -64,8 +64,9 @@
 	}
 </script>
 
-{#snippet ribbonContent()}
+{#snippet ribbonContent(inline = false)}
 	<WorkspaceActions
+		{inline}
 		fill
 		standing={attached ? standing : { ...standing, tone: 'neutral' }}
 		{actions}

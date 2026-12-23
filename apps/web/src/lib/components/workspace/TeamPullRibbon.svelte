@@ -111,9 +111,10 @@
 	}
 </script>
 
-{#snippet ribbonContent()}
+{#snippet ribbonContent(inline = false)}
 	{#if ribbon || outgoing || archive}
 		<WorkspaceActions
+			{inline}
 			fill
 			standing={outgoing ?? ribbon?.standing ?? null}
 			{actions}

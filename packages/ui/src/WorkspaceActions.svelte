@@ -2,6 +2,7 @@
 	import type { WorkspaceAction, WorkspaceStanding } from './actions.ts';
 	import QuestionLink from './QuestionLink.svelte';
 	import Button from './Button.svelte';
+	import StatusIcon from './StatusIcon.svelte';
 	import ButtonGroup from './ButtonGroup.svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { prefersReducedMotion } from 'svelte/motion';
@@ -29,6 +30,8 @@
 		compact?: boolean;
 		/** Keep the Work card ribbon on one line, shortening the status first. */
 		fill?: boolean;
+		/** Icon controls beside a title in Outline. */
+		inline?: boolean;
 		onopenpull?(): void;
 		onaction(action: WorkspaceAction): void;
 	};
@@ -42,6 +45,7 @@
 		askingIn,
 		compact = false,
 		fill = false,
+		inline = false,
 		onopenpull,
 		onaction
 	}: Props = $props();
@@ -112,7 +116,13 @@
 	unit: the standing colours the whole thing, and the first action is the next step. A
 	question appears at its head while an agent waits for an answer.
 -->
-<div class={['flex max-w-full flex-wrap items-center gap-2', compact && 'min-w-0 flex-1']}>
+<div
+	class={[
+		'flex max-w-full flex-wrap items-center',
+		inline ? 'gap-1' : 'gap-2',
+		compact && 'min-w-0 flex-1'
+	]}
+>
 	{#if unreachable && !compact}
 		{@const label = `The forge cannot be reached, so this is how things stood when it last could. (${unreachable})`}
 		<span
@@ -159,7 +169,48 @@
 			{/if}
 		</div>
 	{/if}
-	{#if standing || ordered.length > 0 || askingIn}
+	{#if inline && (standing || ordered.length)}
+		<div role="group" aria-label="Next steps" class="tools rounded-control bg-hover">
+			{#if standing}
+				{#if standing.hint}
+					<Button
+						variant="ghost"
+						size="sm"
+						label={standing.label}
+						title={standing.hint.text}
+						href={standing.hint.href}
+						target="_blank"
+						rel="external noreferrer"
+						icon={standing.icon}
+					/>
+				{:else}
+					<StatusIcon tone={standing.tone} label={standing.label}>
+						<span class={[standing.icon, 'size-4']}></span>
+					</StatusIcon>
+				{/if}
+			{/if}
+			{#each ordered as action (action.id)}
+				{@const label =
+					action.incomingCommits === undefined
+						? action.label
+						: action.label +
+							' ' +
+							action.incomingCommits +
+							' incoming ' +
+							(action.incomingCommits === 1 ? 'commit' : 'commits')}
+				<Button
+					variant="ghost"
+					size="sm"
+					{label}
+					title={action.unavailable ?? label}
+					icon={action.icon}
+					disabled={disabled || !!action.unavailable}
+					busy={pending.includes(action.id)}
+					onclick={() => onaction(action)}
+				/>
+			{/each}
+		</div>
+	{:else if standing || ordered.length > 0 || askingIn}
 		<!-- a new standing or next step is a new ribbon -->
 		{#key `${standing?.label}|${primary?.id}`}
 			<div

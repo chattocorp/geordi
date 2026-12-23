@@ -51,7 +51,7 @@
 		checkoutLabel,
 		repoId
 	}: {
-		ribbonFor?: (key: string) => Snippet | undefined;
+		ribbonFor?: (key: string) => Snippet<[inline?: boolean]> | undefined;
 		comparisons: TeamComparisons;
 		activePath?: { key: string; path?: string };
 		id: string;
@@ -101,7 +101,7 @@
 
 {#snippet actions(key: string)}
 	{@const ribbon = ribbonFor?.(key)}
-	{#if ribbon}<div class="py-1">{@render ribbon()}</div>{/if}
+	{@render ribbon?.(true)}
 {/snippet}
 
 {#snippet group(title: string, count: number, children: Snippet)}
@@ -167,15 +167,19 @@
 			{@const notes = release && addedNoteCount(release.packages)}
 			{@const showTasks = !!(tasks.length || run?.runner.config?.problem)}
 			{@const showNotes = !!(notes || release?.problem || release?.ask)}
-			<RowLabel
-				title={branch}
-				hint={branch}
-				fold={fold(
-					key,
-					Number(!!local?.files) + (live?.available ? 1 + Number(showTasks) + Number(showNotes) : 0)
-				)}
-				class="outline-branch item w-full py-1 font-mono text-ink"
-			/>
+			<div class="outline-heading flex flex-wrap items-center gap-x-1">
+				<RowLabel
+					title={branch}
+					hint={branch}
+					fold={fold(
+						key,
+						Number(!!local?.files) +
+							(live?.available ? 1 + Number(showTasks) + Number(showNotes) : 0)
+					)}
+					class="outline-branch item py-1 font-mono text-ink"
+				/>
+				{@render actions(tree)}
+			</div>
 			{#if !folded.has(key)}
 				<div class="pl-5">
 					{#if local?.files}
@@ -288,7 +292,6 @@
 							{live ? 'Unavailable' : 'Waiting for checkout'}
 						</p>
 					{/if}
-					{@render actions(tree)}
 				</div>
 			{/if}
 		{/each}
@@ -304,7 +307,7 @@
 		{#each pulls as pull (keyOf(pull))}
 			{@const key = 'pull:' + keyOf(pull)}
 			{@const open = expanded.has(key)}
-			<div class="flex items-center">
+			<div class="outline-heading flex flex-wrap items-center gap-x-1">
 				<button
 					class="item min-w-0 flex-1 gap-1 py-1 pl-1"
 					title={pull.title}
@@ -340,6 +343,7 @@
 					</StatusIcon>
 					<span class="truncate"><span class="text-muted">{keyOf(pull)}</span> {pull.title}</span>
 				</button>
+				{@render actions(keyOf(pull))}
 				<Button
 					variant="ghost"
 					size="sm"
@@ -376,7 +380,6 @@
 							activePath={activePath?.key === keyOf(pull) ? activePath.path : undefined}
 						/>
 					</WorkSection>
-					{@render actions(keyOf(pull))}
 				</div>
 			{/if}
 		{/each}
@@ -399,6 +402,11 @@
 </div>
 
 <style>
+	/* An action error needs the whole row, below the title and controls. */
+	.outline-heading :global([role='alert']) {
+		flex-basis: 100%;
+	}
+
 	/* Keep the same leading chevron for sections shared with Work and file groups with pictures. */
 	.workspace-outline {
 		--fold-chevron-opacity: 1;

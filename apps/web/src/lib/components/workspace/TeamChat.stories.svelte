@@ -5555,7 +5555,16 @@ function saveRoom(input: RoomInput) {
 			'Grace',
 			expect.objectContaining({ id: 'create-pull' })
 		);
-		await expect(outline.queryByRole('button', { name: 'Merge PR' })).toBeNull();
+		const merge = outline.getByRole('button', { name: 'Merge PR' });
+		await expect(merge).toBeVisible();
+		await userEvent.click(merge);
+		await expect(run).toHaveBeenLastCalledWith(
+			'Linus',
+			expect.objectContaining({ id: 'merge-pull', pullNumber: '4050' })
+		);
+		await expect(
+			outline.getByRole('button', { name: /Optional private room names/ })
+		).toHaveAttribute('aria-expanded', 'false');
 		const controls = within(tasks.parentElement!);
 		await userEvent.click(controls.getByRole('button', { name: 'Run Web server' }));
 		await expect(runTasks).toHaveBeenLastCalledWith(
@@ -5585,11 +5594,6 @@ function saveRoom(input: RoomInput) {
 		await expect(
 			outline.getByText('Changes', { selector: 'summary span' }).closest('summary')!
 		).toHaveTextContent('+3 −1');
-		await userEvent.click(outline.getByRole('button', { name: 'Merge PR' }));
-		await expect(run).toHaveBeenLastCalledWith(
-			'Linus',
-			expect.objectContaining({ id: 'merge-pull', pullNumber: '4050' })
-		);
 		const published = await outline.findByTitle('Modified: src/rooms.ts');
 		await expect(published).toBeVisible();
 		if (!toggle) {
