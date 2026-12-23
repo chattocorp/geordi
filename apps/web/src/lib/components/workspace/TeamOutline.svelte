@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { SvelteSet } from 'svelte/reactivity';
-	import type { Snippet } from 'svelte';
+	import { tick, type Snippet } from 'svelte';
 	import StatusIcon from '@geordi/ui/StatusIcon.svelte';
 	import RunTools from '@geordi/ui/RunTools.svelte';
 	import RowLabel from '@geordi/ui/RowLabel.svelte';
@@ -28,6 +28,7 @@
 		sessionsOf,
 		type Chat,
 		type Member,
+		type Pull,
 		type TeamRoster,
 		type TeamItem
 	} from './team-work.ts';
@@ -70,6 +71,21 @@
 		repoId: string;
 	} = $props();
 
+	const outlineId = $props.id();
+	function pullId(pull: Pull) {
+		return outlineId + '-pull-' + keyOf(pull);
+	}
+
+	async function jumpToPull(event: MouseEvent, pull: Pull) {
+		event.preventDefault();
+		folded.delete('Pull Requests');
+		expanded.add('pull:' + keyOf(pull));
+		await tick();
+		const target = document.getElementById(pullId(pull));
+		target?.focus({ preventScroll: true });
+		target?.scrollIntoView({ block: 'center' });
+	}
+
 	const expanded = new SvelteSet<string>();
 	const folded = new SvelteSet<string>();
 	function fold(key: string, count: number, initiallyOpen = true) {
@@ -98,6 +114,18 @@
 		return [...urls];
 	});
 </script>
+
+{#snippet shortcut(linked: Pull)}
+	<a
+		class="item w-full gap-1 px-1 py-1 text-muted hover:text-ink"
+		href={'#' + pullId(linked)}
+		title={'Jump to ' + keyOf(linked) + ' ' + linked.title}
+		onclick={(event) => jumpToPull(event, linked)}
+	>
+		<span class="mx-1 icon-[lucide--corner-down-right] size-4 shrink-0"></span>
+		<span class="truncate">{keyOf(linked)} {linked.title}</span>
+	</a>
+{/snippet}
 
 {#snippet combinedDiff(item: TeamItem)}
 	<Button
@@ -172,6 +200,9 @@
 			{@const key = 'tree:' + tree}
 			{@const branch = checkoutLabel(tree)}
 			{@const local = chat.work.find((t) => t.id === tree)}
+			{@const linked = local?.pull
+				? pulls.find((p) => p.number === local.pull && p.repoId === local.repoId)
+				: pulls.find((p) => p.worktreeId === tree && p.state === 'open')}
 			{@const run = runs[tree]}
 			{@const live = run?.live.current}
 			{@const terminals = terminalTabs.get(tree) ?? []}
@@ -186,7 +217,8 @@
 					hint={branch}
 					fold={fold(
 						key,
-						Number(!!local?.files) +
+						Number(!!linked) +
+							Number(!!local?.files) +
 							(live?.available ? 1 + Number(showTasks) + Number(showNotes) : 0)
 					)}
 					class="outline-branch item py-1 font-mono text-ink"
@@ -195,6 +227,7 @@
 			</div>
 			{#if !folded.has(key)}
 				<div class="pl-5">
+					{#if linked}{@render shortcut(linked)}{/if}
 					{#if local?.files}
 						{@const changesKey = 'changes:' + tree}
 						<div class="flex items-center">
@@ -313,9 +346,11 @@
 			{/if}
 		{/each}
 		{#each chat.extraWorktrees ?? [] as extra (extra.path)}
+			{@const linked = pulls.find((p) => p.number === extra.pull && p.repoId === extra.repoId)}
 			<p class="outline-branch truncate px-2 py-1 font-mono text-muted" title={extra.path}>
 				{extra.branch ?? extra.path}
 			</p>
+			{#if linked}<div class="pl-5">{@render shortcut(linked)}</div>{/if}
 		{/each}
 	{/snippet}
 	{@render group('Worktrees', owners.length + (chat.extraWorktrees?.length ?? 0), trees)}
@@ -326,7 +361,8 @@
 			{@const open = expanded.has(key)}
 			<div class="outline-heading flex flex-wrap items-center gap-x-1">
 				<button
-					class="item min-w-0 flex-1 gap-1 py-1 pl-1"
+					id={pullId(pull)}
+					class="item min-w-0 flex-1 gap-1 py-1 pl-1 focus:item-active"
 					title={pull.title}
 					aria-expanded={open}
 					onclick={() => {

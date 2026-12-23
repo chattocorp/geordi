@@ -5595,8 +5595,15 @@ function saveRoom(input: RoomInput) {
 			await expect(tasks).toHaveAttribute('aria-expanded', 'true');
 			await expect(outline.getByText('Web server')).toBeVisible();
 		}
+		const shortcut = outline.getByRole('link', { name: '#4050 Optional private room names' });
+		await userEvent.click(outline.getByRole('button', { name: 'Pull Requests' }));
+		await userEvent.click(shortcut);
 		const pr = outline.getByRole('button', { name: /Optional private room names/ });
-		await userEvent.click(pr);
+		await expect(pr).toHaveFocus();
+		await expect(pr).toHaveAttribute('aria-expanded', 'true');
+		await userEvent.click(shortcut);
+		await expect(pr).toHaveFocus();
+		await expect(pr).toHaveAttribute('aria-expanded', 'true');
 		const section = (name: string) =>
 			outline.getByText(name, { selector: 'summary span' }).closest('summary')!;
 		const checks = section('Checks');
