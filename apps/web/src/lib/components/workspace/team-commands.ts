@@ -20,15 +20,18 @@ export function teamCheckoutCommands(
 		tab: terminalTab(tree, name),
 		title: 'Terminal ' + (i + 1)
 	}));
-	const defaults = runner.tasks.some((t) => t.default);
+	const defaults = runner.tasks.filter((t) => t.default);
+	// the default tasks first, as in the Tasks list
+	const tasks = [...defaults, ...runner.tasks.filter((t) => !t.default)];
 	return checkoutCommands({
 		shells,
 		canRunDefault: !!runner.config,
-		tasks: runner.tasks.map(({ name, label, command }) => ({
+		tasks: tasks.map(({ name, label, command, href, needs }) => ({
 			name,
 			label: label ?? name,
 			live: !!command && runner.runLive(name),
-			opens: !command
+			opens: !!href,
+			onlyOpens: !command && needs.length === 0
 		})),
 		outputs: state.terminals.flatMap((term) => {
 			const name = jobOf(term);
@@ -42,7 +45,7 @@ export function teamCheckoutCommands(
 		},
 		newTerminal: () => openShell(tree, undefined, true),
 		runDefault: () => {
-			if (!defaults) reveal();
+			if (!defaults.length) reveal();
 			runner.runDefault();
 		},
 		runTask: (name) => runner.launchTasks([name]),
