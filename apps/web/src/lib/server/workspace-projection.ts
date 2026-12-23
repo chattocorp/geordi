@@ -1,3 +1,4 @@
+import { applyTodo, emptyTodos, type TodoEvent, type TodoList } from '#lib/todo.ts';
 import { childReport } from '#lib/transcript.ts';
 import { teamPullKey } from '#lib/review.ts';
 import { createTeamThreads } from './team-threads.ts';
@@ -169,6 +170,7 @@ export type WorkspacesEvent =
 				failureOf?: string;
 			};
 	  }
+	| { type: 'workspace.todo'; stream: WorkspaceStream; data: { id: string; change: TodoEvent } }
 	/** The workspace got a better name than the first line of its first message. */
 	| { type: 'workspace.titled'; stream: WorkspaceStream; data: { id: string; title: string } }
 	/** The complete agent settings for subsequent turns. */
@@ -515,6 +517,7 @@ export type Status = 'running' | 'idle';
 export type Workspace = {
 	team?: TeamMember;
 	posts?: TeamPost[];
+	todos?: TodoList;
 	/** Team pull request keys (`teamPullKey`) whose Work cards were archived. */
 	archivedPulls?: string[];
 	activeAction?: ActionId;
@@ -926,6 +929,10 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				});
 		}
 
+		if (event.type === 'workspace.todo') {
+			workspace.todos = applyTodo(workspace.todos ?? emptyTodos, event.data.change);
+			return;
+		}
 		if (event.type === 'workspace.titled') {
 			workspace.title = event.data.title;
 			// a title someone chose, as opposed to one its agent's session goes by

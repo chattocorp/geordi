@@ -218,6 +218,7 @@ export function createUpcaster() {
 			case 'workspace.posted':
 			case 'workspace.queued':
 			case 'workspace.dequeued':
+			case 'workspace.todo':
 			case 'workspace.titled':
 			case 'workspace.configured':
 			case 'workspace.continued':

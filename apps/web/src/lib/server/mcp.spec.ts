@@ -546,6 +546,12 @@ describe('the agent API as an MCP server', () => {
 			'start_agent',
 			'list_presets',
 			'list_models',
+			'list_todos',
+			'add_todo',
+			'edit_todo',
+			'check_todo',
+			'move_todo',
+			'remove_todo',
 			'name_workspace',
 			'continue_workspace',
 			'set_base',
@@ -600,6 +606,12 @@ describe('the agent API as an MCP server', () => {
 			'run_task',
 			'wait_for_task',
 			'stop_task',
+			'list_todos',
+			'add_todo',
+			'edit_todo',
+			'check_todo',
+			'move_todo',
+			'remove_todo',
 			'continue_workspace'
 		]) {
 			expect(clientTools).not.toHaveProperty(name);
@@ -1341,4 +1353,41 @@ it('serves the team tool catalogue and posts a public answer', async () => {
 		sessionId: second.sessions[0]
 	});
 	expect(await callAs(caller)('read_chat')).toHaveProperty('error');
+});
+
+it('shares a nested Todo outline across team sessions and replays edits in order', async () => {
+	const { lead, peer, callAs, call, store, repos, workspaces } = setupTeam();
+	const owner = callAs(lead),
+		member = callAs(peer);
+	expect(await owner('list_todos')).toEqual({ items: [], version: 0 });
+	const [a] = (await owner('add_todo', { text: 'Plan' })).items;
+	const [, b] = (await member('add_todo', { text: 'Review' })).items;
+	const [, , c] = (await owner('add_todo', { parentId: a.id, text: 'Draft' })).items;
+	await member('edit_todo', { id: c.id, text: 'Write' });
+	await member('check_todo', { id: a.id, checked: true });
+	const moved = await owner('move_todo', { id: b.id, parentId: a.id, beforeId: c.id });
+	expect(moved.items).toMatchObject([
+		{ ...a, checked: true },
+		{ ...b, parentId: a.id },
+		{ ...c, text: 'Write' }
+	]);
+	expect(await call('list_todos')).toEqual({ items: [], version: 0 });
+	expect(await call('check_todo', { id: a.id, checked: false })).toHaveProperty('error');
+	expect(await member('move_todo', { id: a.id, parentId: c.id })).toHaveProperty('error');
+	expect(await owner('move_todo', { id: b.id, beforeId: c.id })).toHaveProperty('error');
+	expect(await member('add_todo', { text: '   ' })).toHaveProperty('error');
+	expect(await owner('edit_todo', { id: c.id, text: 'New', previous: 'Draft' })).toHaveProperty(
+		'error'
+	);
+	expect(await owner('remove_todo', { id: a.id })).toHaveProperty('error');
+	expect(moved.id).toBe(b.id);
+	expect(workspaces.workspaceChat(lead)?.todos).toEqual({
+		items: moved.items,
+		version: moved.version
+	});
+
+	expect(store.readType('workspace.todo')).toHaveLength(6);
+	expect((await owner('move_todo', { id: b.id, beforeId: a.id })).items[0]).toEqual(b);
+	expect((await member('remove_todo', { id: a.id, subtree: true })).items).toEqual([b]);
+	expect(createWorkspaces(store, repos, () => true).workspaceChat(lead)?.todos?.items).toEqual([b]);
 });

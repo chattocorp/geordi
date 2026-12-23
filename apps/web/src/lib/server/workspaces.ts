@@ -1,3 +1,4 @@
+import { applyTodo, emptyTodos, type TodoChange } from '#lib/todo.ts';
 import { INVITEE, nextName, type Invitation } from '#lib/team-invite.ts';
 import type { Pill } from '@geordi/ui/pills';
 import { questionLabel } from '#lib/question-label.ts';
@@ -65,7 +66,10 @@ export type {
 	WorkspacesEvent
 } from './workspace-projection.ts';
 
-export type WorkspaceSummary = Omit<Workspace, 'transcript' | 'pendingMessages' | 'posts'> & {
+export type WorkspaceSummary = Omit<
+	Workspace,
+	'transcript' | 'pendingMessages' | 'posts' | 'todos'
+> & {
 	pendingDelivery?: boolean;
 };
 
@@ -178,6 +182,7 @@ export function createWorkspaces(
 	}
 
 	const summarise = ({
+		todos,
 		posts,
 		transcript,
 		pendingMessages,
@@ -185,6 +190,7 @@ export function createWorkspaces(
 	}: Workspace): WorkspaceSummary => {
 		void transcript;
 		void posts;
+		void todos;
 
 		return structuredClone({
 			...workspace,
@@ -1448,6 +1454,12 @@ export function createWorkspaces(
 	 * is for whoever started it, directly or not.
 	 */
 	const agents = {
+		listTodos(caller: string) {
+			return todoRoot(caller).todos ?? emptyTodos;
+		},
+		changeTodo(caller: string, change: TodoChange) {
+			return changeTodo(todoRoot(caller).id, change, caller);
+		},
 		isLead: (id: string) => chatMember(projection.get().get(id))?.root === id,
 		addAgent(
 			id: string,
@@ -1854,6 +1866,30 @@ export function createWorkspaces(
 		return !!w && !w.team && !w.archivedAt && w.worktreeId === id;
 	}
 
+	function todoRoot(caller: string) {
+		const member = find(caller);
+		if (member.archivedAt || member.team?.delegated) error(409, 'No active workspace');
+		const root = find(member.team?.root ?? member.worktreeId);
+		if (root.archivedAt) error(409, 'This workspace is archived');
+		return root;
+	}
+	function changeTodo(id: string, input: TodoChange, actor = 'person') {
+		const root = find(id);
+		if (root.archivedAt || (root.team?.root !== id && !isLegacyOwner(id)))
+			error(409, 'No active workspace');
+		const change = input.kind === 'add' ? { ...input, id: randomUUID() } : input;
+		try {
+			applyTodo(root.todos ?? emptyTodos, change);
+		} catch (cause) {
+			error(409, problemOf(cause, 'Cannot change todo'));
+		}
+		store.append(
+			{ type: 'workspace.todo', stream: `workspace:${id}`, data: { id, change } },
+			{ actor }
+		);
+		return { ...root.todos!, id: change.id };
+	}
+
 	function chatView(
 		id: string,
 		backgroundCount: (sessionId: string) => number,
@@ -1927,6 +1963,7 @@ export function createWorkspaces(
 		return {
 			...(legacy && { legacy: true as const }),
 			posts: posts?.slice() ?? [],
+			...(root.todos && { todos: root.todos }),
 			...(root.archivedPulls && { archivedPulls: root.archivedPulls.slice() }),
 			// Only teamWork needs these. The live view sends transcript edits separately.
 			replyCandidates: projection.replyCandidates(id),
@@ -1994,6 +2031,7 @@ export function createWorkspaces(
 				action?: ActionId;
 			}
 		) => post(id, null, text, mentions, options),
+		changeTodo,
 		teamRoot: (id: string) => projection.get().get(id)?.team?.root,
 		worktreeHints: projection.worktreeHints,
 		isLegacyOwner,

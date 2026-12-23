@@ -135,6 +135,7 @@
 		loadContext,
 		watchChanges,
 		watchPullActions,
+		saveTodo,
 		continuePull,
 		archivePull,
 		archiveTree,
@@ -186,6 +187,7 @@
 		loadDiff: LoadDiff;
 		loadContext?: ComponentProps<typeof ReviewDiff>['loadContext'];
 		watchPullActions?: ComponentProps<typeof TeamActions>['watchPullActions'];
+		saveTodo?: ComponentProps<typeof TeamOutline>['saveTodo'];
 		continuePull?: ComponentProps<typeof TeamActions>['continuePull'];
 		archivePull?: ComponentProps<typeof TeamActions>['archivePull'];
 		archiveTree?: ComponentProps<typeof TeamActions>['archiveTree'];
@@ -1474,6 +1476,8 @@
 		</div>
 	{:else if key === 'outline' && outlineVisible}
 		<TeamOutline
+			todos={chat.todos}
+			{saveTodo}
 			bind:this={outlinePane}
 			pullsByBase={work.pullsByBase}
 			ribbonFor={actions?.outlineFor}

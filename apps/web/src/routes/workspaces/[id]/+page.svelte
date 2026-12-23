@@ -53,6 +53,7 @@
 		removeTeamMember,
 		postToTeam,
 		continuePull,
+		changeTodo,
 		archiveWork,
 		archiveWorkspace,
 		editScratchpad
@@ -266,6 +267,7 @@
 						loadDiff={getDiff}
 						{watchPullActions}
 						continuePull={(target) => continuePull({ workspaceId: workspace.id, ...target })}
+						saveTodo={(change) => changeTodo({ workspaceId: workspace.id, change })}
 						archivePull={(pull, mode = 'archive') =>
 							archiveWork({
 								mode,
