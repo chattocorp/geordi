@@ -83,6 +83,7 @@
 	import Split from '#lib/ui/Split.svelte';
 	import type { Feedback } from './team-feedback.ts';
 	import { commentToShow } from '#lib/review-draft.svelte.ts';
+	import TeamOutline from './TeamOutline.svelte';
 	import TeamWork from './TeamWork.svelte';
 	import { conversationCopy, tabCopy } from './conversation-copy.svelte.ts';
 	import { copyTeam } from './team-conversation.ts';
@@ -95,7 +96,12 @@
 	import TeamThread, { type ThreadTarget, type WatchThread } from './TeamThread.svelte';
 	import TeamMessages from './TeamMessages.svelte';
 	import Scratchpad from './Scratchpad.svelte';
-	const SIDE_LABELS = { work: 'Work', changes: 'Changes', scratchpad: 'Scratchpad' };
+	const SIDE_LABELS = {
+		work: 'Work',
+		outline: 'Outline',
+		changes: 'Changes',
+		scratchpad: 'Scratchpad'
+	};
 	/** Where these open unless moved: the sidebar. */
 	const SIDE_TABS = new Set(Object.keys(SIDE_LABELS));
 	const SIDE = singleGroup(['work'], { id: 'side' });
@@ -382,7 +388,7 @@
 		if (tab === 'draft') return !!chat.legacy && !!alongside;
 		if (tab === 'turn') return !!turn;
 		if (snapshots.has(tab) || sources.has(tab)) return true;
-		if (tab === 'chat' || tab === 'work') return true;
+		if (tab === 'chat' || tab === 'work' || tab === 'outline') return true;
 		if (tab === 'diff' || tab === 'changes') return !!diff;
 		if (tab === 'scratchpad') return scratchpadShown;
 		const at = terminalOf(tab);
@@ -411,7 +417,7 @@
 		const placed = [...tabsOf(main), ...tabsOf(layout)];
 		if (!placed.includes('work')) layout = add(layout, 'work', undefined, true);
 		const home = groupsOf(layout).find((group) => group.tabs.includes('work'))?.id;
-		for (const tab of ['changes', 'scratchpad'])
+		for (const tab of ['outline', 'changes', 'scratchpad'])
 			if (exists(tab) && !placed.includes(tab)) layout = add(layout, tab, home);
 		return layout;
 	});
@@ -635,8 +641,9 @@
 	const scratchpadShown = $derived(
 		!!scratchpad && (scratchpadTab.current.open ?? typeof scratchpad.text === 'string')
 	);
-	/** The chat, Work and the changes beside a diff stay; the rest can be closed. */
-	const closable = (tab: string) => tab !== 'chat' && tab !== 'work' && tab !== 'changes';
+	/** The chat, Work, Outline and the changes beside a diff stay; the rest can be closed. */
+	const closable = (tab: string) =>
+		tab !== 'chat' && tab !== 'work' && tab !== 'outline' && tab !== 'changes';
 	function showScratchpad() {
 		scratchpadTab.current = { ...scratchpadTab.current, open: true };
 		selectTab('scratchpad');
@@ -1129,12 +1136,16 @@
 					void tick().then(() => composer?.ping(INVITEE));
 				}
 			});
-		result.push(sideCommand, {
-			group: 'Windows',
-			id: 'work',
-			label: 'Work',
-			run: () => selectTab('work')
-		});
+		result.push(
+			sideCommand,
+			{ group: 'Windows', id: 'outline', label: 'Outline', run: () => selectTab('outline') },
+			{
+				group: 'Windows',
+				id: 'work',
+				label: 'Work',
+				run: () => selectTab('work')
+			}
+		);
 		if (scratchpad)
 			result.push({ group: 'Windows', id: 'scratchpad', label: 'Scratchpad', run: showScratchpad });
 		if (turn)
@@ -1419,6 +1430,23 @@
 				discussion={draft.discussion}
 			/>
 		</div>
+	{:else if key === 'outline'}
+		<TeamOutline
+			{id}
+			{chat}
+			{roster}
+			{owners}
+			{runs}
+			{links}
+			{inspect}
+			{showTerminal}
+			{openShell}
+			{showDiff}
+			{revealSection}
+			{checkoutLabel}
+			{showPull}
+			{repoId}
+		/>
 	{:else if key === 'work'}
 		<div class="flex min-h-0 flex-1 flex-col px-2 pb-2">
 			<TeamWork

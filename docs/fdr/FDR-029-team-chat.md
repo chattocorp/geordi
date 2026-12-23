@@ -1,7 +1,7 @@
 # FDR-029: Team chat
 
 **Status:** Active
-**Last reviewed:** 2026-12-22
+**Last reviewed:** 2026-12-23
 
 ## Overview
 
@@ -157,6 +157,12 @@ New workspaces you start in Geordi open in Team Chat. You can work with one lead
 **Decision:** Geordi tells the lead of a teammate’s failed turn. Teammates report everything else themselves.
 **Why:** A teammate that failed cannot report it. Without a word from Geordi the team stands still until you notice.
 **Tradeoff:** The lead spends a turn on each failure, also when you are about to press Retry. An interruption is left to you: telling the lead would start it when Geordi opens.
+
+### 11. Navigate by agent, worktree or pull request
+
+**Decision:** Keep Work as the default. In Outline, expand Team to open a session, Worktrees to open a diff, terminal, tasks or release notes, and Pull Requests to revisit work across branches. Open pull requests come first. A pull request put away in Work opens in the repository. An agent’s creation report keeps a link available even when the forge has no details.
+
+**Why:** A teammate can work in several checkouts. A checkout can be clean and still have running tasks. A pull request can outlast its checkout. Separate lists let you find each one without knowing which card to look for.
 
 ## Related
 

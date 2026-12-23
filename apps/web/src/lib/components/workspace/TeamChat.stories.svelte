@@ -1009,7 +1009,9 @@ function saveRoom(input: RoomInput) {
 		await expect(runTasks).toHaveBeenLastCalledWith(
 			expect.objectContaining({ workspaceId: 'Grace', tasks: ['check'] })
 		);
-		await userEvent.click(canvas.getByText('Scoped role assignments'));
+		await userEvent.click(
+			within(canvas.getByRole('tabpanel', { name: 'Work' })).getByText('Scoped role assignments')
+		);
 		runTasks.mockClear();
 		await shortcut('KeyR', true);
 		await expect(runTasks).not.toHaveBeenCalled();
@@ -2203,6 +2205,8 @@ function saveRoom(input: RoomInput) {
 				'Check the invite flow'
 			)
 		);
+		// Moving Scratchpad leaves Outline selected beside Work.
+		await userEvent.click(canvas.getByRole('tab', { name: 'Work' }));
 		// Work stays where it is.
 		await drag(
 			canvas.getByRole('tab', { name: 'Work' }),
@@ -5445,5 +5449,47 @@ function saveRoom(input: RoomInput) {
 		await expect(link).toHaveAttribute('title', 'rooms');
 		await userEvent.click(link);
 		await expect(work.getByRole('group', { name: ready.title })).toHaveFocus();
+	}}
+/>
+
+<Story
+	name="Workspace outline"
+	args={{
+		...rooms,
+		execution,
+		chat: {
+			...rooms.chat,
+			posts: [
+				{
+					seq: 1,
+					at,
+					author: 'Grace',
+					text: 'I opened a follow-up.',
+					mentions: [],
+					createdPulls: ['https://github.com/acme/chatto/pull/4051']
+				}
+			]
+		}
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		const outline = within(canvas.getByRole('tabpanel', { name: 'Outline' }));
+		for (const name of ['Team', 'Worktrees', 'Pull Requests']) {
+			const heading = outline.getByRole('button', { name });
+			await expect(heading).toHaveAttribute('aria-expanded', 'true');
+			await userEvent.click(heading);
+			await expect(heading).toHaveAttribute('aria-expanded', 'false');
+			await userEvent.click(heading);
+		}
+		await expect(outline.getByText('#4049')).toBeVisible();
+		await expect(outline.getByRole('link', { name: 'acme/chatto/pull/4051' })).toHaveAttribute(
+			'href',
+			'https://github.com/acme/chatto/pull/4051'
+		);
+		await userEvent.click(outline.getByText('#4049'));
+		await expect(canvas.getByRole('tabpanel', { name: 'Work' })).toBeVisible();
+		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
 	}}
 />
