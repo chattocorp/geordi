@@ -83,6 +83,8 @@
 	import Split from '#lib/ui/Split.svelte';
 	import type { Feedback } from './team-feedback.ts';
 	import { commentToShow } from '#lib/review-draft.svelte.ts';
+	import TeamOutline from './TeamOutline.svelte';
+	import TeamActions from './TeamActions.svelte';
 	import TeamWork from './TeamWork.svelte';
 	import { conversationCopy, tabCopy } from './conversation-copy.svelte.ts';
 	import { copyTeam } from './team-conversation.ts';
@@ -95,7 +97,12 @@
 	import TeamThread, { type ThreadTarget, type WatchThread } from './TeamThread.svelte';
 	import TeamMessages from './TeamMessages.svelte';
 	import Scratchpad from './Scratchpad.svelte';
-	const SIDE_LABELS = { work: 'Work', changes: 'Changes', scratchpad: 'Scratchpad' };
+	const SIDE_LABELS = {
+		work: 'Work',
+		outline: 'Outline',
+		changes: 'Changes',
+		scratchpad: 'Scratchpad'
+	};
 	/** Where these open unless moved: the sidebar. */
 	const SIDE_TABS = new Set(Object.keys(SIDE_LABELS));
 	const SIDE = singleGroup(['work'], { id: 'side' });
@@ -178,11 +185,11 @@
 		sections?: RepoSection[];
 		loadDiff: LoadDiff;
 		loadContext?: ComponentProps<typeof ReviewDiff>['loadContext'];
-		watchPullActions?: ComponentProps<typeof TeamWork>['watchPullActions'];
-		continuePull?: ComponentProps<typeof TeamWork>['continuePull'];
-		archivePull?: ComponentProps<typeof TeamWork>['archivePull'];
-		archiveTree?: ComponentProps<typeof TeamWork>['archiveTree'];
-		restoreTree?: ComponentProps<typeof TeamWork>['restoreTree'];
+		watchPullActions?: ComponentProps<typeof TeamActions>['watchPullActions'];
+		continuePull?: ComponentProps<typeof TeamActions>['continuePull'];
+		archivePull?: ComponentProps<typeof TeamActions>['archivePull'];
+		archiveTree?: ComponentProps<typeof TeamActions>['archiveTree'];
+		restoreTree?: ComponentProps<typeof TeamActions>['restoreTree'];
 		watchChanges: WatchChanges;
 		threadActions?: ComponentProps<typeof TeamThread>['actions'];
 		watchThread?: WatchThread;
@@ -226,6 +233,7 @@
 	);
 	const pending = $derived(draft.pending);
 	let feed = $state<TeamMessages>();
+	let actions = $state<TeamActions>();
 	let workPane = $state<TeamWork>();
 	let showWork = $state(false);
 	type Arrangement = {
@@ -277,9 +285,7 @@
 	const roster = $derived(teamRoster(chat));
 	const { members, sessions } = $derived(roster);
 	const inspected = $derived(inspectedId ? sessions.get(inspectedId) : undefined);
-	const owners = $derived(
-		[...sessions.values()].filter((m) => !m.archived && sessionId(m) === m.worktreeId)
-	);
+	const owners = $derived(roster.owners);
 	let runs = $state<Record<string, TeamRun | undefined>>({});
 	const starting = new SvelteMap<string, Promise<unknown>>();
 	const closing = new SvelteSet<string>();
@@ -383,7 +389,7 @@
 		if (tab === 'draft') return !!chat.legacy && !!alongside;
 		if (tab === 'turn') return !!turn;
 		if (snapshots.has(tab) || sources.has(tab)) return true;
-		if (tab === 'chat' || tab === 'work') return true;
+		if (tab === 'chat' || tab === 'work' || tab === 'outline') return true;
 		if (tab === 'diff' || tab === 'changes') return !!diff;
 		if (tab === 'scratchpad') return scratchpadShown;
 		const at = terminalOf(tab);
@@ -412,7 +418,7 @@
 		const placed = [...tabsOf(main), ...tabsOf(layout)];
 		if (!placed.includes('work')) layout = add(layout, 'work', undefined, true);
 		const home = groupsOf(layout).find((group) => group.tabs.includes('work'))?.id;
-		for (const tab of ['changes', 'scratchpad'])
+		for (const tab of ['outline', 'changes', 'scratchpad'])
 			if (exists(tab) && !placed.includes(tab)) layout = add(layout, tab, home);
 		return layout;
 	});
@@ -476,6 +482,9 @@
 			});
 		};
 	}
+	function closeTab(key: string) {
+		commit({ main: close(main, key), side: close(sideLayout, key) });
+	}
 	function commit(next: Areas) {
 		const remaining = [...tabsOf(next.main), ...tabsOf(next.side)];
 		if (
@@ -523,10 +532,45 @@
 		return { title: repo + branch, label: repo + label };
 	}
 	const panes = $derived([...groupsOf(main), ...groupsOf(sideLayout)]);
+	// Number shells once across both areas, including a new tab before the daemon reports it.
+	const terminalTabs = $derived.by(() => {
+		const tabs = panes
+			.flatMap((pane) => pane.tabs)
+			.sort()
+			.map(terminalOf)
+			.filter((at) => at !== undefined);
+		const byTree = Map.groupBy(tabs, (at) => at.workspaceId);
+		return new Map(
+			Array.from(byTree, ([tree, group]) => {
+				const multiple = group.filter((at) => !jobOf(at.terminal)).length > 1;
+				let index = 0;
+				return [
+					tree,
+					group.map(({ terminal: name }) => {
+						const job = jobOf(name);
+						const label = job
+							? (runs[tree]?.runner.labelOf(job) ?? job)
+							: multiple
+								? 'Terminal ' + ++index
+								: 'Terminal';
+						const key = terminalTab(tree, name);
+						return { name, label, active: panes.some((pane) => pane.active === key) };
+					})
+				] as const;
+			})
+		);
+	});
 	const chatPane = $derived(panes.find((pane) => pane.tabs.includes('chat'))!);
 	const chatVisible = $derived(chatPane.active === 'chat');
 	const diffVisible = $derived(panes.some((pane) => pane.active === 'diff'));
-	const workVisible = $derived(panes.some((pane) => pane.active === 'work'));
+	const outlineVisible = $derived(panes.some((pane) => pane.active === 'outline'));
+	const ribbonsVisible = $derived(
+		panes.some((pane) =>
+			pane.active === 'work' || pane.active === 'outline'
+				? groupsOf(main).includes(pane) || (wide.current ? !collapsed : showWork)
+				: false
+		)
+	);
 	type Selection = Pick<Arrangement, 'review' | 'diff'>;
 	/** Brings a tab to the front where it is, or opens it where it belongs. */
 	function reveal(tab: string, selection: Selection = saved) {
@@ -575,7 +619,7 @@
 			watchChanges
 		)
 	);
-	const work = $derived(groupWork(chat, opened));
+	const work = $derived(groupWork(chat, opened, roster));
 	// A checkout can move to a new card while its task runner stays mounted.
 	function taskSection(tree: string) {
 		const key = () =>
@@ -636,8 +680,9 @@
 	const scratchpadShown = $derived(
 		!!scratchpad && (scratchpadTab.current.open ?? typeof scratchpad.text === 'string')
 	);
-	/** The chat, Work and the changes beside a diff stay; the rest can be closed. */
-	const closable = (tab: string) => tab !== 'chat' && tab !== 'work' && tab !== 'changes';
+	/** The chat, Work, Outline and the changes beside a diff stay; the rest can be closed. */
+	const closable = (tab: string) =>
+		tab !== 'chat' && tab !== 'work' && tab !== 'outline' && tab !== 'changes';
 	function showScratchpad() {
 		scratchpadTab.current = { ...scratchpadTab.current, open: true };
 		selectTab('scratchpad');
@@ -818,8 +863,7 @@
 		}
 		if (withActivity('', activity) === withActivity('', next)) return;
 		if ('session' in next && (!sessions.has(next.session) || !agentPane)) return;
-		if (tabsOf(main).includes('draft') || tabsOf(sideLayout).includes('draft'))
-			commit({ main: close(main, 'draft'), side: close(sideLayout, 'draft') });
+		if (tabsOf(main).includes('draft') || tabsOf(sideLayout).includes('draft')) closeTab('draft');
 		if (chat.legacy && 'session' in next && next.session === id && !next.target) {
 			selectTab('chat');
 			return;
@@ -1130,12 +1174,16 @@
 					void tick().then(() => composer?.ping(INVITEE));
 				}
 			});
-		result.push(sideCommand, {
-			group: 'Windows',
-			id: 'work',
-			label: 'Work',
-			run: () => selectTab('work')
-		});
+		result.push(
+			sideCommand,
+			{ group: 'Windows', id: 'outline', label: 'Outline', run: () => selectTab('outline') },
+			{
+				group: 'Windows',
+				id: 'work',
+				label: 'Work',
+				run: () => selectTab('work')
+			}
+		);
 		if (scratchpad)
 			result.push({ group: 'Windows', id: 'scratchpad', label: 'Scratchpad', run: showScratchpad });
 		if (turn)
@@ -1193,7 +1241,7 @@
 						workPane?.revealCard(card);
 					}
 				});
-			for (const action of workPane?.steps(card) ?? [])
+			for (const action of actions?.steps(entry) ?? [])
 				add({
 					group: 'Next steps',
 					id: action.id,
@@ -1268,19 +1316,22 @@
 				{checkout.runner.labelOf(job)}
 			</span>
 		{:else}
-			{@const shells = tabsOf(main)
-				.filter((tab) => {
-					const target = terminalOf(tab);
-					return target?.workspaceId === at.workspaceId && !jobOf(target.terminal);
-				})
-				.sort()}
 			<span class="icon-[lucide--square-terminal] size-3.5 shrink-0"></span>
-			Terminal{shells.length > 1 ? ' ' + (shells.indexOf(key) + 1) : ''}
+			{terminalTabs.get(at.workspaceId)?.find((t) => t.name === at.terminal)?.label ?? 'Terminal'}
 		{/if}
 		<span class="truncate code-dense text-muted" title={branch.title}>
 			{branch.label}
 		</span>
 	{:else if SIDE_TABS.has(key)}
+		{#if key === 'work' || key === 'outline'}
+			<span
+				aria-hidden="true"
+				class={[
+					'size-4 shrink-0',
+					key === 'work' ? 'icon-[lucide--briefcase-business]' : 'icon-[lucide--list-tree]'
+				]}
+			></span>
+		{/if}
 		{#if key === 'scratchpad'}<span
 				class="icon-[lucide--notebook-pen] size-4 shrink-0"
 				{@attach scratchpadCopy.menu}
@@ -1420,6 +1471,25 @@
 				discussion={draft.discussion}
 			/>
 		</div>
+	{:else if key === 'outline' && outlineVisible}
+		<TeamOutline
+			pullsByBase={work.pullsByBase}
+			ribbonFor={actions?.outlineFor}
+			{comparisons}
+			activePath={diffVisible && item ? { key: keyOf(item), path: diff?.path } : undefined}
+			{id}
+			{chat}
+			{roster}
+			{runs}
+			{links}
+			{inspect}
+			{showTerminal}
+			closeTerminal={(tree, name) => closeTab(terminalTab(tree, name))}
+			{terminalTabs}
+			newTerminal={(tree) => openShell(tree, undefined, true)}
+			{showDiff}
+			{checkoutLabel}
+		/>
 	{:else if key === 'work'}
 		<div class="flex min-h-0 flex-1 flex-col px-2 pb-2">
 			<TeamWork
@@ -1454,12 +1524,7 @@
 				}}
 				{repositoryLink}
 				activePath={diffVisible ? diff?.path : undefined}
-				{watchPullActions}
-				{continuePull}
-				{archivePull}
-				{archiveTree}
-				{restoreTree}
-				visible={palette || (workVisible && (wide.current ? !collapsed : showWork))}
+				{actions}
 				{work}
 				selected={diffVisible ? item : undefined}
 				{scope}
@@ -1524,6 +1589,20 @@
 		/>
 	{/each}
 {/if}
+<TeamActions
+	bind:this={actions}
+	leadId={id}
+	{roster}
+	{work}
+	{runs}
+	{watchPullActions}
+	{continuePull}
+	{archivePull}
+	{archiveTree}
+	{restoreTree}
+	visible={palette || ribbonsVisible}
+	selectedKey={diffVisible && item && !scope ? keyOf(item) : undefined}
+/>
 <svelte:head><title>{title} · Geordi</title></svelte:head>
 <svelte:window onkeydowncapture={keyboard} />
 <main

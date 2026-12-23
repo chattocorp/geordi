@@ -1,10 +1,12 @@
 <script lang="ts">
+	import { inOutline } from './outline.ts';
 	import { countChecks, type PullCheck, type PullRequest } from '@geordi/protocol';
 	import Button from './Button.svelte';
 	import { persisted } from './persisted.svelte.ts';
 	import { duration } from './duration.ts';
 	import { describeChecks, describeCounts } from './checks.ts';
 
+	const outline = inOutline();
 	let {
 		checks,
 		label: listTitle = 'Other checks',
@@ -157,7 +159,7 @@
 
 {#snippet list()}
 	<ul
-		class={['scroller max-h-80', listOnly ? 'pb-1' : 'px-2 pb-2']}
+		class={[!outline && 'scroller max-h-80', listOnly ? 'pb-1' : 'px-2 pb-2']}
 		{@attach ticking ? tick : undefined}
 	>
 		{#each sorted as check (check.id)}
@@ -168,20 +170,23 @@
 					target={check.url ? '_blank' : undefined}
 					rel={check.url ? 'noreferrer' : undefined}
 					class={[
-						'group/row flex items-center gap-2 rounded-item px-2 py-1.5',
+						'group/row flex items-center gap-2 rounded-item px-2',
+						outline ? 'h-8' : 'py-1.5',
 						check.url && 'hover:bg-hover'
 					]}
 				>
 					<span aria-hidden="true" class={['size-4 shrink-0', states[check.state].icon]}></span>
 					<span
+						title={outline ? check.name : undefined}
 						class={[
-							'min-w-0 flex-1 text-sm wrap-anywhere',
+							'min-w-0 flex-1',
+							outline ? 'truncate' : 'text-sm wrap-anywhere',
 							check.url && 'group-hover/row:underline'
 						]}
 					>
 						{check.name}
 					</span>
-					<span class="shrink-0 text-xs whitespace-nowrap text-muted tabular-nums">
+					<span class="shrink-0 item-meta text-muted">
 						<span class="sr-only">{label(check)}</span>
 						{#if runningWithStart(check)}
 							{duration(now - check.startedAt)}

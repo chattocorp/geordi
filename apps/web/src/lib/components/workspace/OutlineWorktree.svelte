@@ -1,0 +1,180 @@
+<script lang="ts">
+	import { addedNoteCount } from '#lib/release-notes.ts';
+	import RunTools from '@geordi/ui/RunTools.svelte';
+	import DiffStat from '@geordi/ui/DiffStat.svelte';
+	import TeamReleaseNotes from './TeamReleaseNotes.svelte';
+	import Button from '@geordi/ui/Button.svelte';
+	import OutlineChanges from './OutlineChanges.svelte';
+	import TaskList from './TaskList.svelte';
+	import TeamAvatar from './TeamAvatar.svelte';
+	import type TeamRun from './TeamRun.svelte';
+	import { activityQuery, isWorking, sessionId, type TeamRoster } from './team-work.ts';
+	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
+	import { resolve } from '$app/paths';
+	import OutlinePullLink from './OutlinePullLink.svelte';
+	import OutlineDiffButton from './OutlineDiffButton.svelte';
+	import { useOutline } from '@geordi/ui/outline';
+	import type { OutlineReview } from './TeamOutline.svelte';
+
+	let {
+		id,
+		inspect,
+		checkout,
+		storageKey,
+		checkoutLabel,
+		runs,
+		terminalTabs,
+		newTerminal,
+		showTerminal,
+		closeTerminal,
+		comparisons,
+		activePath,
+		showDiff,
+		ribbonFor
+	}: OutlineReview & {
+		id: string;
+		inspect: (event: MouseEvent, key: string) => void;
+		checkout: TeamRoster['checkouts'][number];
+		storageKey: string;
+		runs: Record<string, TeamRun | undefined>;
+		terminalTabs: ReadonlyMap<string, { name: string; label: string; active: boolean }[]>;
+		newTerminal: (tree: string) => void;
+		showTerminal: (tree: string, name: string) => void;
+		closeTerminal: (tree: string, name: string) => void;
+	} = $props();
+	const { setOpen, state } = useOutline().folds;
+	const { tree, local, linked, agents } = $derived(checkout);
+	const key = $derived('tree:' + tree);
+	const branch = $derived(checkoutLabel(tree));
+	const run = $derived(runs[tree]);
+	const live = $derived(run?.live.current);
+	const terminals = $derived(terminalTabs.get(tree) ?? []);
+	const tasks = $derived(run?.runner.tasks ?? []);
+	const release = $derived(live?.release);
+	const notes = $derived(release && addedNoteCount(release.packages));
+	const showTasks = $derived(!!(tasks.length || run?.runner.config?.problem));
+	const showNotes = $derived(!!(notes || release?.problem || release?.ask));
+</script>
+
+<OutlineNode
+	rowKey={key}
+	title={branch}
+	hint={branch}
+	class="h-full font-mono text-xs text-ink"
+	indent="pl-5"
+>
+	{#snippet actions()}
+		{#if local?.files}
+			<DiffStat class="mr-2 font-mono item-meta" added={local.added} removed={local.removed} />
+		{/if}
+		{@render ribbonFor?.(tree)?.(true)}
+	{/snippet}
+	{#each agents as session (sessionId(session))}
+		<a
+			class="outline-row item w-full gap-1 px-1 text-muted focus:item-active"
+			href={resolve(`/workspaces/[id]${activityQuery(session)}`, { id })}
+			onclick={(event) => inspect(event, sessionId(session))}
+		>
+			<span class="mx-1 size-4 shrink-0 *:size-full">
+				<TeamAvatar name={session.name} compact working={isWorking(session)} />
+			</span>
+			<span class="truncate">{session.name}</span>
+		</a>
+	{/each}
+	{#if linked}<OutlinePullLink pull={linked} />{/if}
+	{#if local?.files}
+		<OutlineNode rowKey={'changes:' + tree} title="Changes" count={local.files}>
+			{#snippet summary()}
+				<span aria-hidden="true" class="ml-auto">
+					<DiffStat class="font-mono item-meta" added={local.added} removed={local.removed} />
+				</span>
+			{/snippet}
+			{#snippet actions()}
+				<OutlineDiffButton open={() => showDiff(local)} />
+			{/snippet}
+			<OutlineChanges
+				{comparisons}
+				item={local}
+				open={(path) => showDiff(local, path)}
+				activePath={activePath?.key === tree ? activePath.path : undefined}
+			/>
+		</OutlineNode>
+	{/if}
+	{#if live?.available}
+		{@const terminalKey = 'terminals:' + tree}
+		<OutlineNode rowKey={terminalKey} title="Terminals" count={terminals.length} indent="pl-5">
+			{#snippet actions()}
+				<Button
+					variant="ghost"
+					size="sm"
+					label="New terminal"
+					icon="icon-[lucide--plus]"
+					disabled={!live.terminalsReady || !!run?.live.error}
+					onclick={() => {
+						setOpen(terminalKey, true);
+						newTerminal(tree);
+					}}
+				/>
+			{/snippet}
+			{#each terminals as terminal (terminal.name)}
+				<div class={['group/terminal outline-row item gap-0', terminal.active && 'item-active']}>
+					<button
+						class="flex min-w-0 flex-1 items-center gap-2 px-2 py-1"
+						aria-current={terminal.active || undefined}
+						onclick={() => showTerminal(tree, terminal.name)}
+					>
+						<span class="icon-[lucide--square-terminal] size-4 shrink-0"></span>
+						<span class="truncate">{terminal.label}</span>
+					</button>
+					<Button
+						variant="ghost"
+						size="sm"
+						label={'Close ' + terminal.label}
+						icon="icon-[lucide--x]"
+						class="opacity-0 group-hover/terminal:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+						onclick={() => closeTerminal(tree, terminal.name)}
+					/>
+				</div>
+			{:else}
+				<p class="px-2 py-1 text-muted">
+					{live.terminalsReady ? 'No open terminals' : 'Waiting for terminals'}
+				</p>
+			{/each}
+		</OutlineNode>
+		{#if showTasks && run}
+			<OutlineNode rowKey={'tasks:' + tree} title="Tasks" count={tasks.length} indent="pl-3">
+				{#snippet actions()}
+					{#if run.runner.config?.problem}
+						<span class="truncate item-meta text-danger">Invalid configuration</span>
+					{:else}
+						<div class="tools">
+							<RunTools
+								{tasks}
+								stateOf={run.runner.jobState}
+								runDefault={run.runner.runDefault}
+								stop={run.runner.stop}
+							/>
+						</div>
+					{/if}
+				{/snippet}
+				<TaskList foldKey={storageKey + ':tasks:' + tree} runner={run.runner} />
+			</OutlineNode>
+		{/if}
+		{#if showNotes && release && run}
+			{@const target = local ?? linked}
+			{@const notesOpen = state('release:' + tree)}
+			<TeamReleaseNotes
+				bind:open={notesOpen.current}
+				plan={release}
+				editor={run.releaseEditor}
+				onsave={run.saveNote}
+				onallow={run.allowRelease}
+				onopen={target ? (path) => showDiff(target, path) : undefined}
+			/>
+		{/if}
+	{:else if !local?.files}
+		<p class="px-2 py-1 text-muted">
+			{live ? 'Unavailable' : 'Waiting for checkout'}
+		</p>
+	{/if}
+</OutlineNode>

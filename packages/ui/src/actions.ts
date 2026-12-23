@@ -130,7 +130,7 @@ export function actionsFor(state: State): WorkspaceAction[] {
 		id: 'merge-upstream',
 		label: 'Sync',
 		incomingCommits: incoming.commits,
-		icon: 'icon-[lucide--git-merge]',
+		icon: 'icon-[lucide--arrow-down-to-line]',
 		aside: actions.some((action) => action.id !== 'archive'),
 		prompt: mergeFrom(incoming.branch)
 	};
@@ -263,7 +263,7 @@ function nextActions(state: State): WorkspaceAction[] {
 		actions.push({
 			id: 'update-pull',
 			label: 'Update PR',
-			icon: 'icon-[lucide--git-pull-request-arrow]',
+			icon: 'icon-[lucide--arrow-up-from-line]',
 			prompt: `Commit any uncommitted changes with clear commit messages and push them to ${number}. Update its description if the change calls for it.`
 		});
 
@@ -282,7 +282,7 @@ function nextActions(state: State): WorkspaceAction[] {
 			id: 'merge-upstream',
 			label: 'Sync',
 			...(incoming && incoming.commits > 0 && { incomingCommits: incoming.commits }),
-			icon: 'icon-[lucide--git-merge]',
+			icon: 'icon-[lucide--arrow-down-to-line]',
 			prompt: `${mergeFrom(pull.base && `origin/${pull.base}`)} Then push.`
 		});
 	}
@@ -339,8 +339,8 @@ export type WorkspaceStanding = {
 	tone: 'ok' | 'danger' | 'accent' | 'merged' | 'neutral';
 	/** An Iconify class. */
 	icon: string;
-	/** While checks run: how many of them stand how, where the forge says. */
-	checks?: CheckCounts;
+	/** Check progress. Null while checks run without counts from the forge. */
+	checks?: CheckCounts | null;
 	/** A goal with several pull requests: how many of them have merged (FDR-024). */
 	merged?: { done: number; of: number };
 	/** While checks run: the pull request merges by itself once they pass. */
@@ -460,7 +460,7 @@ export function openPullStanding(
 			label: pull.checks.optionalChecksRunning ? 'Optional checks running' : 'Checks running',
 			tone: 'neutral',
 			icon: 'icon-[lucide--circle-dashed] motion-safe:animate-checks-spin',
-			checks: pull.checks.counts,
+			checks: pull.checks.counts ?? null,
 			autoMerge: pull.autoMerge?.enabled
 		};
 	if (pull.autoMerge?.enabled)

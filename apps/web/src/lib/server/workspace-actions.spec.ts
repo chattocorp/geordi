@@ -352,6 +352,22 @@ it('puts a finished PR away, and with a merge the worktree of its own', async ()
 	expect(archived()).toEqual(['42', '43']);
 });
 
+it('dismisses only the merged PR card and still lets the team continue in its checkout', async () => {
+	const { lead, dev, checkout } = setup();
+	const tree = domain.agents.postMessage(lead, 'Rooms', [dev], { worktree: 'own' }).worktreeId!;
+	checkout(tree).standing.upstream!.pull!.state = 'merged';
+	await archiveTeamWork(lead, '42', tree, undefined, 'dismiss');
+	expect(archiveWorkspace).not.toHaveBeenCalled();
+	expect(domain.teamChat(lead)!.archivedPulls).toEqual(['42']);
+	await continueTeamWork({
+		workspaceId: lead,
+		worktreeId: tree,
+		branch: 'rooms',
+		pullNumber: '42'
+	});
+	expect(continueWorkspace).toHaveBeenCalledWith(tree, null, { branch: 'rooms', pullNumber: '42' });
+});
+
 it('never takes a worktree with a card that showed none', async () => {
 	const { lead, dev, checkout } = setup();
 	const tree = domain.agents.postMessage(lead, 'Rooms', [dev], { worktree: 'own' }).worktreeId!;

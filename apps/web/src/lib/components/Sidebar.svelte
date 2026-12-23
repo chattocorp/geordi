@@ -23,7 +23,9 @@
 	} from '#lib/components/workspace/afar.svelte.ts';
 	import { beingArchived } from '#lib/components/workspace/archive.svelte.ts';
 	import { pendingPullAction, pullActionPending } from '#lib/components/workspace/review.svelte.ts';
-	import RowLabel from '@geordi/ui/RowLabel.svelte';
+	import { rowFolds } from '@geordi/ui/persisted';
+	import Outline from '@geordi/ui/Outline.svelte';
+	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import {
 		goalsOf,
 		groupKey,
@@ -81,10 +83,7 @@
 			: []
 	);
 	const motion = () => ({ duration: prefersReducedMotion.current ? 0 : 200, easing: cubicOut });
-	const toggleFolded = (key: string) =>
-		(folded.current = folded.current.includes(key)
-			? folded.current.filter((other) => other !== key)
-			: [...folded.current, key]);
+	const folds = $derived(rowFolds(folded));
 
 	let hovered = $state<string>();
 	let focused = $state<string>();
@@ -450,12 +449,12 @@
 			</div>
 		</div>
 
-		<div class="scroller -mx-2 scroll-fade px-2" {@attach watchScrollEdges}>
+		<Outline {folds} class="-mx-2 scroll-fade px-2" watch={watchScrollEdges}>
 			<div aria-hidden="true"></div>
 			{#if nav}
 				{#each groups as { repoId, goals } (repoId)}
 					{@const key = groupKey(repoId)}
-					{@const isFolded = folded.current.includes(key)}
+					{@const isFolded = !folds.isOpen(key)}
 					{@const name = repoNames.get(repoId) ?? repoId}
 					{@const home = resolve('/repos/[id]', { id: repoId })}
 					<div
@@ -476,51 +475,47 @@
 							endRepoDrag();
 						}}
 					>
-						<!-- svelte-ignore a11y_no_static_element_interactions -->
-						<div
-							class="group relative flex h-7 items-center pr-1.5"
-							draggable={groups.length > 1}
-							ondragstart={(event) => {
-								if (!event.dataTransfer || event.target !== event.currentTarget) return;
-								draggingRepo = repoId;
-								event.dataTransfer.effectAllowed = 'move';
-								event.dataTransfer.setData('application/x-geordi-repo', repoId);
+						<OutlineNode
+							rowKey={key}
+							count={goals.length}
+							row={{
+								class: 'group relative flex h-7 items-center pr-1.5',
+								draggable: groups.length > 1,
+								ondragstart: (event) => {
+									if (!event.dataTransfer || event.target !== event.currentTarget) return;
+									draggingRepo = repoId;
+									event.dataTransfer.effectAllowed = 'move';
+									event.dataTransfer.setData('application/x-geordi-repo', repoId);
+								},
+								ondragend: endRepoDrag
 							}}
-							ondragend={endRepoDrag}
+							title={name}
+							href={repoNames.has(repoId) ? home : undefined}
+							current={path === home}
+							unread={isFolded &&
+								goals.some(
+									({ goal, work }) =>
+										unread.has(goal.id) ||
+										work.some(({ workspace }) => !!workspace && unread.has(workspace.id))
+								)}
+							class="h-6 rounded-control text-sm font-semibold text-muted hover:text-ink aria-[current=page]:text-ink"
 						>
-							<RowLabel
-								title={name}
-								href={repoNames.has(repoId) ? home : undefined}
-								current={path === home}
-								fold={{
-									folded: isFolded,
-									count: goals.length,
-									unread:
-										isFolded &&
-										goals.some(
-											({ goal, work }) =>
-												unread.has(goal.id) ||
-												work.some(({ workspace }) => !!workspace && unread.has(workspace.id))
-										),
-									toggle: () => toggleFolded(key)
-								}}
-								class="h-6 rounded-control text-sm font-semibold text-muted hover:text-ink aria-[current=page]:text-ink"
-							>
-								{#snippet icon()}
-									<RepoIcon id={repoId} {name} />
-								{/snippet}
-							</RowLabel>
-							{#if repoNames.has(repoId)}
-								<Button
-									variant="ghost"
-									size="sm"
-									href={`${resolve('/')}?repo=${repoId}`}
-									icon="icon-[lucide--plus]"
-									class="invisible reveal:visible"
-									label={`New workspace in ${name}`}
-								/>
-							{/if}
-						</div>
+							{#snippet icon()}
+								<RepoIcon id={repoId} {name} />
+							{/snippet}
+							{#snippet actions()}
+								{#if repoNames.has(repoId)}
+									<Button
+										variant="ghost"
+										size="sm"
+										href={`${resolve('/')}?repo=${repoId}`}
+										icon="icon-[lucide--plus]"
+										class="invisible reveal:visible"
+										label={`New workspace in ${name}`}
+									/>
+								{/if}
+							{/snippet}
+						</OutlineNode>
 						{#if !isFolded}
 							{@const siblings = goals
 								.map(({ goal }) => goal)
@@ -528,7 +523,7 @@
 							<ul class="space-y-px">
 								{#each goals as { goal, work } (goal.id)}
 									{@const { rows, rails, trace, description } = stackRails(goal, work)}
-									{@const collapsed = folded.current.includes(goal.id)}
+									{@const collapsed = !folds.isOpen(goal.id)}
 									{@const pathToBase = trace(hovered ?? focused)}
 									{@const lanes = Math.max(...rails.map((line) => line.length))}
 									<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -636,7 +631,7 @@
 				{/if}
 			{/if}
 			<div aria-hidden="true"></div>
-		</div>
+		</Outline>
 	</nav>
 
 	<nav class="p-2" aria-label="Workspace navigation">
@@ -705,7 +700,7 @@
 		icon,
 		pull: goal.pull ?? undefined,
 		description,
-		fold: count ? { count, folded: isFolded, toggle: () => toggleFolded(goal.id) } : undefined,
+		fold: count ? folds.fold(goal.id, count) : undefined,
 		asking: asking ? resolve('/workspaces/[id]', { id: asking.id }) : false,
 		working: goal.working || (isFolded && busy),
 		standing: work.length ? goalStanding(goal, work) : goal.standing,

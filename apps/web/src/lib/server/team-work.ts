@@ -1,4 +1,4 @@
-import { pullRevision, teamPullKey } from '../review.ts';
+import { teamPullSummary, teamPullKey } from '../review.ts';
 import type { Changes, FileChange, PullRequest } from '@geordi/protocol';
 import type { Standing } from './standings.ts';
 import { UNTITLED, type createWorkspaces } from './workspaces.ts';
@@ -99,24 +99,13 @@ export function teamWork(
 		}
 		if (remote?.repoUrl) urls.set(remote.repoUrl.replace(/\/$/, ''), member.repoId);
 		for (const pull of [remote?.pull, ...(others ?? [])]) {
-			if (!pull || pull.state === 'unknown') continue;
+			if (!pull) continue;
+			const summary = teamPullSummary(pull);
+			if (!summary) continue;
 			const key = keyFor(pull.number);
 			if (pull !== remote?.pull && pulls.has(key)) continue;
 			pullDetails[key] = pull === remote?.pull ? { ...pull, branch: remote.branch } : pull;
-			pulls.set(key, {
-				...repo,
-				number: pull.number,
-				title: pull.title,
-				stats: pull.stats,
-				state: pull.state,
-				revision: pullRevision(pull),
-				...(pull.state === 'open' && {
-					draft: pull.draft,
-					checks: pull.checks?.state,
-					review: pull.review,
-					conflicts: pull.conflicts
-				})
-			});
+			pulls.set(key, { ...repo, ...summary });
 		}
 		if (!changes || member.archived) continue;
 		const pull = onBranch ? remote?.pull : null;
@@ -166,12 +155,26 @@ export function teamWork(
 		if (url && !pullDetails[key]?.url) pull.linkedUrl = url;
 		return key;
 	}
+	// Creation reports outside the branch history are reviewable in Outline only.
+	// Never look up a foreign URL by number in the lead repository.
+	const reports = new Map<
+		string,
+		{ number: string; url: string; repoId?: string; unmatched?: true }
+	>();
 	function linkPull(link: string, mention = false) {
-		for (const [url, repoId] of urls) {
-			if (!link.startsWith(url + '/')) continue;
-			const path = /^(?:pull|pulls|-\/merge_requests)\/(\d+)\b/.exec(link.slice(url.length + 1));
-			if (path) return remember(path[1], repoId, url + '/' + path[0], mention);
+		const match = /^(https?:\/\/[^?#]+?)\/(?:pull|pulls|-\/merge_requests)\/(\d{1,10})\b/.exec(
+			link
+		);
+		if (!match) return;
+		const [url, origin, number] = match;
+		if (!urls.has(origin)) {
+			if (!mention) reports.set(url, { url, number, unmatched: true });
+			return;
 		}
+		const repoId = urls.get(origin);
+		const key = remember(number, repoId, url, mention);
+		if (!key && !mention) reports.set(teamPullKey(number, repoId), { url, number, repoId });
+		return key;
 	}
 	for (const post of chat.posts) {
 		if (post.author)
@@ -209,6 +212,7 @@ export function teamWork(
 	return {
 		...chat,
 		work,
+		...(reports.size && { reportedPulls: [...reports.values()] }),
 		// What the team shared comes first, in the order it was shared; then what only Git knows.
 		pulls: [...pulls]
 			.sort(([a], [b]) => (shared.get(a) ?? shared.size) - (shared.get(b) ?? shared.size))

@@ -2,6 +2,7 @@
 	import type { WorkspaceAction, WorkspaceStanding } from './actions.ts';
 	import QuestionLink from './QuestionLink.svelte';
 	import Button from './Button.svelte';
+	import StandingIcon from './StandingIcon.svelte';
 	import ButtonGroup from './ButtonGroup.svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { prefersReducedMotion } from 'svelte/motion';
@@ -29,6 +30,8 @@
 		compact?: boolean;
 		/** Keep the Work card ribbon on one line, shortening the status first. */
 		fill?: boolean;
+		/** Actions beside an outline title. Keep labels where the row has room. */
+		inline?: boolean;
 		onopenpull?(): void;
 		onaction(action: WorkspaceAction): void;
 	};
@@ -42,6 +45,7 @@
 		askingIn,
 		compact = false,
 		fill = false,
+		inline = false,
 		onopenpull,
 		onaction
 	}: Props = $props();
@@ -105,14 +109,96 @@
 		merged: 'tone-merged',
 		neutral: 'bg-sunken text-muted'
 	};
+	const ribbonTone = $derived(
+		quietCard
+			? 'bg-sunken text-muted dark:bg-frame dark:text-prose'
+			: tones[standing?.tone ?? 'neutral']
+	);
+	const filled = $derived(standing?.tone === 'ok' || standing?.tone === 'merged');
 </script>
+
+{#snippet actionButtons()}
+	{#if ordered.length}
+		<!-- Work colours the whole ribbon. In Outline only the button group has that background. -->
+		<ButtonGroup label="Actions" fill={fill && !inline} class={inline ? ribbonTone : undefined}>
+			{#each ordered as action (action.id)}
+				{@const next = action === primary}
+				{@const count = action.incomingCommits}
+				{@const label =
+					count === undefined
+						? action.label
+						: action.label + ' ' + count + ' incoming ' + (count === 1 ? 'commit' : 'commits')}
+				<Button
+					size={inline ? 'xs' : 'sm'}
+					variant={next && filled ? 'primary' : 'soft'}
+					tone={standing?.tone === 'merged' ? 'merged' : 'ok'}
+					class={[
+						inline
+							? 'whitespace-nowrap first:pl-2 last:pr-2'
+							: 'group-data-icons/ribbon:size-7 group-data-icons/ribbon:p-0 @max-md/titlebar:size-7 @max-md/titlebar:p-0',
+						quiet && 'text-ink',
+						quietCard && 'dark:bg-current/20 dark:hover:bg-current/30'
+					]}
+					aria-label={inline ? label : undefined}
+					title={action.unavailable ?? (inline ? label : action.label)}
+					icon={action.icon}
+					disabled={disabled || !!action.unavailable}
+					busy={pending.includes(action.id)}
+					onclick={() => onaction(action)}
+				>
+					{#if inline}
+						<!-- Show the primary action's name first as the row gets wider. -->
+						<span
+							class={[
+								'hidden',
+								next
+									? ordered.length > 2
+										? '@sm/outline:inline'
+										: '@xs/outline:inline'
+									: ordered.length > 2
+										? '@3xl/outline:inline'
+										: '@sm/outline:inline'
+							]}
+						>
+							{action.label}
+						</span>
+					{:else}
+						<span class="group-data-icons/ribbon:sr-only @max-md/titlebar:sr-only">
+							{action.label}
+						</span>
+					{/if}
+					{#if count !== undefined}
+						<span
+							class={[
+								'font-normal tabular-nums opacity-60',
+								!inline && 'group-data-icons/ribbon:sr-only @max-md/titlebar:sr-only',
+								quietCard && 'dark:opacity-80'
+							]}
+						>
+							{count}
+						</span>
+						{#if !inline}<span class="sr-only">
+								incoming {count === 1 ? 'commit' : 'commits'}
+							</span>{/if}
+					{/if}
+				</Button>
+			{/each}
+		</ButtonGroup>
+	{/if}
+{/snippet}
 
 <!--
 	Its pull request, as a quiet pill of its own before the rest: the way to it. Then where the workspace stands and what to do about it, as one
 	unit: the standing colours the whole thing, and the first action is the next step. A
 	question appears at its head while an agent waits for an answer.
 -->
-<div class={['flex max-w-full flex-wrap items-center gap-2', compact && 'min-w-0 flex-1']}>
+<div
+	class={[
+		'flex max-w-full flex-wrap items-center',
+		inline ? 'gap-1' : 'gap-2',
+		compact && 'min-w-0 flex-1'
+	]}
+>
 	{#if unreachable && !compact}
 		{@const label = `The forge cannot be reached, so this is how things stood when it last could. (${unreachable})`}
 		<span
@@ -159,7 +245,27 @@
 			{/if}
 		</div>
 	{/if}
-	{#if standing || ordered.length > 0 || askingIn}
+	{#if inline && (standing || ordered.length)}
+		<div role="group" aria-label="Next steps" class="flex items-center gap-1">
+			{#if standing}
+				{#if standing.hint}
+					<Button
+						variant="ghost"
+						size="sm"
+						label={standing.label}
+						title={standing.hint.text}
+						href={standing.hint.href}
+						target="_blank"
+						rel="external noreferrer"
+						icon={standing.icon}
+					/>
+				{:else}
+					<StandingIcon {standing} />
+				{/if}
+			{/if}
+			{@render actionButtons()}
+		</div>
+	{:else if standing || ordered.length > 0 || askingIn}
 		<!-- a new standing or next step is a new ribbon -->
 		{#key `${standing?.label}|${primary?.id}`}
 			<div
@@ -175,8 +281,7 @@
 					!fill && (standing || askingIn ? (compact ? 'pl-2.5' : 'pl-3') : 'pl-1'),
 					// buttons reach the end of the pill; text keeps its distance
 					ordered.length > 0 ? 'pr-1' : compact ? 'pr-2.5' : 'pr-3',
-					tones[standing?.tone ?? 'neutral'],
-					quietCard && 'dark:bg-frame dark:text-prose'
+					ribbonTone
 				]}
 			>
 				{#if askingIn}
@@ -223,54 +328,7 @@
 						</span>
 					{/if}
 				{/if}
-				{#if ordered.length > 0}
-					<!-- several ways to go are one pill, not several -->
-					<ButtonGroup label="Actions" {fill}>
-						{#each ordered as action (action.id)}
-							<!--
-							The next step is filled where the way is clear (`ok`) or the work has landed
-							(`merged`), in that colour. Every other button takes the ribbon's colour; on a
-							quiet ribbon, ink, so that all read alike.
-						-->
-							{@const busy = pending.includes(action.id)}
-							{@const next = action === primary}
-							{@const filled = standing?.tone === 'ok' || standing?.tone === 'merged'}
-							<Button
-								size="sm"
-								variant={next && filled ? 'primary' : 'soft'}
-								tone={standing?.tone === 'merged' ? 'merged' : 'ok'}
-								class={[
-									'group-data-icons/ribbon:size-7 group-data-icons/ribbon:p-0 @max-md/titlebar:size-7 @max-md/titlebar:p-0',
-									quiet && 'text-ink',
-									quietCard && 'dark:bg-current/20 dark:hover:bg-current/30'
-								]}
-								label={action.label}
-								title={action.unavailable ?? action.label}
-								icon={action.icon}
-								disabled={disabled || !!action.unavailable}
-								{busy}
-								onclick={() => onaction(action)}
-							>
-								<span class="group-data-icons/ribbon:sr-only @max-md/titlebar:sr-only">
-									{action.label}
-								</span>
-								{#if action.incomingCommits !== undefined}
-									<span
-										class={[
-											'font-normal tabular-nums opacity-60 group-data-icons/ribbon:sr-only @max-md/titlebar:sr-only',
-											quietCard && 'dark:opacity-80'
-										]}
-									>
-										{action.incomingCommits}
-									</span>
-									<span class="sr-only">
-										incoming {action.incomingCommits === 1 ? 'commit' : 'commits'}
-									</span>
-								{/if}
-							</Button>
-						{/each}
-					</ButtonGroup>
-				{/if}
+				{@render actionButtons()}
 			</div>
 		{/key}
 	{/if}

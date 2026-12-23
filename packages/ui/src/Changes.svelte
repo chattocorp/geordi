@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { inOutline } from './outline.ts';
 	import Button from './Button.svelte';
 	import Segmented from './Segmented.svelte';
 	import Loading from './Loading.svelte';
@@ -61,6 +62,7 @@
 		viewed?: (file: FileChange) => boolean;
 		onviewed?: (file: FileChange, viewed: boolean) => void;
 	};
+	const outline = inOutline();
 	let {
 		git,
 		scope,
@@ -183,8 +185,8 @@
 	}
 </script>
 
-<section class="flex min-h-0 flex-1 flex-col text-sm" aria-label="Changes">
-	{#if listed || scope}
+<section class={outline ? undefined : 'flex min-h-0 flex-1 flex-col text-sm'} aria-label="Changes">
+	{#if !outline && (listed || scope)}
 		<!-- the branch's sign and name line up with the files' letters and names below -->
 		<div class={['flex shrink-0 items-center gap-2', flush ? 'min-h-8 pr-1' : 'px-2 pt-1.5']}>
 			<div class="flex min-w-0 flex-1 items-center">
@@ -242,7 +244,7 @@
 			{/if}
 		</div>
 	{/if}
-	<div class={['scroller', flush ? 'overflow-x-hidden' : 'py-1.5']}>
+	<div class={outline ? undefined : ['scroller', flush ? 'overflow-x-hidden' : 'py-1.5']}>
 		{#if gone}
 			<!-- what happened, calmly; the way out is in the workspace's title bar -->
 			<div class="space-y-1.5 px-3.5 py-2 text-muted">
@@ -265,14 +267,15 @@
 		{:else}
 			<!-- rows you can pick (`item`), a hair apart, as in the Tasks tab: each starts with a
 			     cell for its sign, the chevron of what folds or the letter of a file -->
-			<ul class={['grouped-rows', !flush && 'px-2']}>
+			<ul class={outline ? undefined : ['grouped-rows', !flush && 'px-2']}>
 				{#each rows.slice(0, drawn) as row (row.key)}
 					<li data-group-start={row.kind === 'section' || undefined}>
 						{#if row.kind === 'section'}
-							<div class="group item h-8 pr-2">
+							<div class="group item h-8 pr-2" class:outline-row={outline}>
 								<RowLabel
 									title={row.group.title}
 									picture={row.group.icon && picture?.(row.group.icon)}
+									pictureBesideTitle={outline}
 									hint={row.group.path ?? undefined}
 									fold={{
 										folded: !row.open,
@@ -283,7 +286,7 @@
 								/>
 								<!-- folded, it says how much changed in it, where its files say theirs -->
 								{#if !row.open}
-									<DiffStat class="text-xs tabular-nums" {...linesOf(row.group.files)} />
+									<DiffStat class="item-meta" {...linesOf(row.group.files)} />
 								{/if}
 							</div>
 						{:else if row.kind === 'dir'}
@@ -294,6 +297,7 @@
 								onclick={() => toggle('dirs', row.path)}
 								title={row.path}
 								style:padding-left={inset(row.depth)}
+								class:outline-row={outline}
 								class="item h-8 w-full gap-1 overflow-hidden pr-2 text-left whitespace-nowrap"
 							>
 								{@render chevron(!!row.open)}
@@ -317,12 +321,19 @@
 <!-- a file's row: in the list with its path, in the tree with its name at its depth -->
 {#snippet file(entry: File, depth?: number)}
 	{@const { letter, tone, means } = flag(entry)}
+	<!-- In Outline, match RowLabel's picture and title columns after the chevron. -->
+	{@const underSection = outline && groups.length > 1 && depth === undefined}
 	{@const deleted = entry.status === 'deleted'}
 	{@const seen = !!viewed?.(entry)}
 	{@const active = entry.path === activePath}
 	<div
-		class={['group item h-8 w-full pr-1', active && 'item-active']}
-		style:padding-left={inset(depth ?? 0)}
+		class={[
+			'group item h-8 w-full pr-1',
+			outline && 'outline-row',
+			underSection && 'pl-8',
+			active && 'item-active'
+		]}
+		style:padding-left={underSection ? undefined : inset(depth ?? 0)}
 	>
 		<button
 			type="button"
@@ -336,7 +347,8 @@
 		>
 			<span
 				class={[
-					'grid size-6 shrink-0 place-items-center font-semibold',
+					'grid h-6 shrink-0 place-items-center font-semibold',
+					underSection ? 'w-4' : 'w-6',
 					seen ? 'text-faint' : tone
 				]}
 				aria-label={means}
@@ -352,12 +364,7 @@
 					{entry.path.slice(entry.path.lastIndexOf('/') + 1)}
 				</span>
 			{/if}
-			<DiffStat
-				class="text-xs tabular-nums"
-				faint={seen}
-				added={entry.added}
-				removed={entry.removed}
-			/>
+			<DiffStat class="item-meta" faint={seen} added={entry.added} removed={entry.removed} />
 		</button>
 		{#if onviewed && entry.version}
 			<ViewedToggle path={entry.path} viewed={seen} onchange={(on) => onviewed(entry, on)} />
@@ -371,7 +378,7 @@
 		<span
 			aria-hidden="true"
 			class={[
-				'icon-[lucide--chevron-right] size-4 transition-transform motion-reduce:transition-none',
+				'disclosure-chevron icon-[lucide--chevron-right] size-4 transition-transform motion-reduce:transition-none',
 				open && 'rotate-90'
 			]}
 		></span>

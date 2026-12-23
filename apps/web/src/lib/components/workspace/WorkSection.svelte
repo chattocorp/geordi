@@ -1,10 +1,12 @@
 <script lang="ts">
+	import { inOutline } from '@geordi/ui/outline';
 	import type { Snippet } from 'svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import type { TransitionConfig } from 'svelte/transition';
 	import Disclosure from '@geordi/ui/Disclosure.svelte';
 
+	const outline = inOutline();
 	let {
 		title,
 		resizable = false,
@@ -59,9 +61,10 @@
 </script>
 
 <Disclosure
+	leading={outline}
 	bind:open
 	class="work-section group/section open:mb-1 motion-safe:transition-[margin-bottom] motion-safe:duration-120"
-	summaryClass="item w-full py-1 pr-2 pl-1 text-xs whitespace-nowrap group-open/section:text-ink motion-safe:*:duration-120"
+	summaryClass={`item w-full pr-2 pl-1 whitespace-nowrap group-open/section:text-ink motion-safe:*:duration-120 ${outline ? 'outline-row' : 'py-1 text-xs'}`}
 >
 	{#snippet heading()}
 		<span class="flex min-w-0 flex-1 items-center gap-2">
@@ -72,7 +75,9 @@
 			{@render summary()}
 		</span>
 	{/snippet}
-	{#if open}
+	{#if open && outline}
+		<div class="pl-7">{@render children()}</div>
+	{:else if open}
 		<div class="grid grid-cols-1 items-start fold-body" transition:expand onintroend={onexpanded}>
 			<div
 				bind:clientHeight={measured}

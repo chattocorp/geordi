@@ -27,10 +27,15 @@
 			busy = false;
 		}
 	}
+	export function content() {
+		return ribbonContent;
+	}
 </script>
 
-{#if restore}<div class="p-1">
+{#snippet ribbonContent(inline = false)}
+	{#if restore}
 		<WorkspaceActions
+			{inline}
 			fill
 			standing={{
 				label: 'Worktree missing',
@@ -43,4 +48,5 @@
 			onaction={run}
 		/>
 		{#if problem}<Notice>{problem}</Notice>{/if}
-	</div>{/if}
+	{/if}
+{/snippet}

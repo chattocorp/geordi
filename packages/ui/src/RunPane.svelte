@@ -1,11 +1,12 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import { inOutline } from './outline.ts';
+	import { untrack, type Snippet } from 'svelte';
 	import type { Task } from '@geordi/protocol';
 	import Button from './Button.svelte';
 	import JobMark, { type JobState } from './JobMark.svelte';
 	import Loading from './Loading.svelte';
 	import RowLabel from './RowLabel.svelte';
-	import { persisted } from './persisted.svelte.ts';
+	import { persisted, rowFolds } from './persisted.svelte.ts';
 
 	/**
 	 * The repository's tasks (FDR-006), and how each is: what a workspace runs, in one place,
@@ -16,6 +17,7 @@
 	 * (`Sorties / Ring 1`) are a group of their own, which folds; it stands where its first
 	 * task would. What comes before them (a problem with the configuration, say) is `children`.
 	 */
+	const outline = inOutline();
 	let {
 		tasks,
 		stateOf,
@@ -25,6 +27,7 @@
 		show,
 		loading = false,
 		flush = false,
+		foldKey = 'geordi:tasks-folded',
 		children
 	}: {
 		tasks: Task[];
@@ -42,6 +45,7 @@
 		loading?: boolean;
 		/** In a `fold-body`: its rows reach both edges. */
 		flush?: boolean;
+		foldKey?: string;
 		children?: Snippet;
 	} = $props();
 
@@ -72,11 +76,12 @@
 		return list;
 	});
 	/** Groups folded away, in this browser. */
-	const folded = persisted<string[]>('geordi:tasks-folded', []);
-	function fold(group: string, open: boolean) {
-		const others = folded.current.filter((name) => name !== group);
-		folded.current = open ? others : [...others, group];
-	}
+	const folds = rowFolds(
+		persisted<string[]>(
+			untrack(() => foldKey),
+			[]
+		)
+	);
 	/** How a folded group is, at a glance: starting if anything is, else running if anything is. */
 	function groupState(names: string[]): JobState {
 		const states = names.map(stateOf);
@@ -159,6 +164,7 @@
 			{@attach pointing(task.name)}
 			class={[
 				'group/task relative item h-8 gap-1 pr-1 text-ink',
+				outline && 'outline-row',
 				grouped ? 'pl-5' : 'pl-1',
 				needed.includes(task.name) && 'bg-hover'
 			]}
@@ -232,7 +238,8 @@
 			<!-- where it is: the first to give way when there is no room -->
 			<span
 				class={[
-					'pointer-events-none min-w-0 shrink-1000 truncate pl-1 code-dense text-xs text-muted',
+					'pointer-events-none min-w-0 shrink-1000 truncate pl-1 text-muted',
+					'font-mono item-meta',
 					!active && 'hidden group-hover/task:inline group-has-focus-visible/task:inline'
 				]}
 			>
@@ -257,21 +264,18 @@
 			{#each entries as entry ('group' in entry ? `group:${entry.group}` : entry.task.name)}
 				{#if 'group' in entry}
 					{@const names = entry.tasks.map(({ task }) => task.name)}
-					{@const open = !folded.current.includes(entry.group)}
+					{@const open = folds.isOpen(entry.group)}
 					<li data-group-start data-group-end>
 						<div
 							class={[
 								'item h-8 pr-1 text-ink select-none',
+								outline && 'outline-row',
 								!open && names.some((name) => needed.includes(name)) && 'bg-hover'
 							]}
 						>
 							<RowLabel
 								title={entry.group}
-								fold={{
-									folded: !open,
-									count: entry.tasks.length,
-									toggle: () => fold(entry.group, !open)
-								}}
+								fold={folds.fold(entry.group, entry.tasks.length)}
 								class="h-full pr-1 font-medium aria-[expanded=false]:not-hover:text-prose"
 							>
 								<!-- folded, it still says whether anything in it is at work -->

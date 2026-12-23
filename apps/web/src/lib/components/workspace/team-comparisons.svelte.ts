@@ -32,7 +32,11 @@ export function teamComparisons(
 	const preferences = workPreferences(id);
 
 	// PRs without a checkout may only be known by a link in chat.
-	function details(item: Pull, fetch: boolean, checks = false) {
+	function details(
+		item: Pick<Pull, 'number' | 'repoId' | 'worktreeId'>,
+		fetch: boolean,
+		checks = false
+	) {
 		const { number } = item;
 		const known = chat().pullDetails[teamPullKey(number, item.repoId)];
 		const thread =

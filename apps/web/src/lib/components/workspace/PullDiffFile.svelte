@@ -32,8 +32,15 @@
 	} = $props();
 	const lines = getWrapLines();
 	const contextKey = $derived(file.context);
-	const context = $derived(contextKey && loadContext ? loadContext(contextKey) : undefined);
-	const source = $derived(context?.current);
+	// Each key identifies an immutable blob. A refresh of that query must
+	// never downgrade a complete diff to a partial patch while it waits.
+	const readContext = $derived.by(() => {
+		if (!contextKey || !loadContext) return;
+		const request = loadContext(contextKey);
+		let text: string | undefined;
+		return () => (text ??= request.current ?? undefined);
+	});
+	const source = $derived(readContext?.());
 	const patch = $derived(file.patch);
 	const path = $derived(file.path);
 	let parse = $state.raw<typeof parsePullPatch | null>();

@@ -22,7 +22,7 @@
 		open?: boolean;
 		height?: number;
 		/** Opens a note's file as a diff. */
-		onopen: (path: string) => void;
+		onopen?: (path: string) => void;
 		/** The person agrees to the tool being asked in this repository. */
 		onallow: (command: string) => void;
 	} = $props();
@@ -51,7 +51,7 @@
 		{#snippet icon()}<span class="icon-[lucide--package] size-4"></span>{/snippet}
 		{#snippet summary()}
 			<span
-				class="ml-auto truncate"
+				class="ml-auto truncate item-meta"
 				class:text-danger={breaking || !!plan.problem || problems.length > 0}
 				title={plan.problem ?? undefined}
 			>
@@ -77,7 +77,7 @@
 							<span class="min-w-0 flex-1 truncate font-medium text-ink" title={pkg.path}>
 								{pkg.name ?? pkg.path}
 							</span>
-							<span class="flex shrink-0 items-center gap-1 code-dense">
+							<span class="flex shrink-0 items-center gap-1 font-mono item-meta">
 								{pkg.version}
 								{#if pkg.nextVersion}
 									<span class="icon-[lucide--arrow-right] size-3"></span>

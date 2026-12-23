@@ -90,6 +90,15 @@
 			return () => node.remove();
 		};
 
+	// A PR patch can gain its surrounding lines after the reader has started
+	// reviewing it. Update the mounted viewer without tearing down its container.
+	const hasPatch = $derived(!!patch);
+	$effect(() => {
+		if (!view || !patch || patch === shown) return;
+		view.render({ fileDiff: patch });
+		shown = patch;
+	});
+
 	// The diff is rendered afresh (losing any expanded context) when these change, so they
 	// must only change when the text really does, not whenever the data is fetched again.
 	const name = $derived(path);
@@ -105,8 +114,8 @@
 	 */
 	const diff: Attachment<HTMLElement> = (node) => {
 		// Read here so that a change to the file renders the diff afresh.
-		const [was, is, parsed] = [before, after, patch];
-		if (was === null && is === null && !parsed) return;
+		const [was, is] = [before, after];
+		if (!hasPatch && was === null && is === null) return;
 
 		ready = false;
 		let dispose = () => {};
@@ -145,7 +154,7 @@
 				}
 			});
 			const fileDiff =
-				parsed ??
+				patch ??
 				parseDiffFromFile(
 					was === null ? null : { name, contents: was },
 					is === null ? null : { name, contents: is }

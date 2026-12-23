@@ -4,6 +4,7 @@
 	import Panes from '#lib/ui/Panes.svelte';
 	import DiffView from '@geordi/ui/DiffView.svelte';
 	import { open, singleGroup, type Layout } from '#lib/layout.ts';
+	import Outline from '@geordi/ui/Outline.svelte';
 	import Changes from '@geordi/ui/Changes.svelte';
 	import Select from '#lib/ui/Select.svelte';
 	import type { PullFile } from '@geordi/upstream';
@@ -626,6 +627,33 @@
 		await waitFor(() => expect(docs.querySelector('img')).toBeNull());
 	}}
 >
+	{@render picturedSections()}
+</Story>
+
+<Story
+	name="Outline sections with pictures"
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		const web = canvas.getByRole('button', { name: /Web app/ });
+		await waitFor(() => expect(web.querySelector('img')).toBeVisible());
+		const icon = web.querySelector('img')!.getBoundingClientRect();
+		const file = canvas.getByTitle('Modified: apps/web/src/routes/+page.svelte');
+		const status = file.querySelector('[aria-label="Modified"]')!.getBoundingClientRect();
+		await expect(status.left).toBeCloseTo(icon.left);
+		await expect(status.width).toBeCloseTo(icon.width);
+		await userEvent.click(web);
+		await expect(web).toHaveAttribute('aria-expanded', 'false');
+		await expect(web.querySelector('img')).toBeVisible();
+		await expect(web.querySelector('[aria-hidden="true"]')).toBeVisible();
+		await userEvent.click(web);
+		const docs = canvas.getByRole('button', { name: /Documentation/ });
+		await waitFor(() => expect(docs.querySelector('img')).toBeNull());
+	}}
+>
+	<Outline>{@render picturedSections()}</Outline>
+</Story>
+
+{#snippet picturedSections()}
 	<div class="w-80 sheet-quiet">
 		<Changes
 			sections={[
@@ -653,7 +681,7 @@
 			onopen={() => {}}
 		/>
 	</div>
-</Story>
+{/snippet}
 
 <Story
 	name="Remembered folds"

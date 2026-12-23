@@ -16,15 +16,13 @@
 	import type { TeamComparisons } from './team-comparisons.svelte.ts';
 	import RepoIcon from '../RepoIcon.svelte';
 	import WorkAgents from './WorkAgents.svelte';
-	import TeamPullRibbon from './TeamPullRibbon.svelte';
-	import type { watchPullActions as watchActions } from './review.svelte.ts';
+	import type TeamActions from './TeamActions.svelte';
 	import {
 		keyOf,
 		repeatsTotals,
 		type ExtraTree,
 		type StackBase,
 		type TeamItem,
-		type Tree,
 		type Work,
 		type WorkGroup,
 		type Pull
@@ -33,10 +31,6 @@
 	import Badge from '@geordi/ui/Badge.svelte';
 	import DiffStat from '@geordi/ui/DiffStat.svelte';
 	import StatusIcon from '@geordi/ui/StatusIcon.svelte';
-	import TeamRestoreRibbon from './TeamRestoreRibbon.svelte';
-	import TeamArchiveRibbon from './TeamArchiveRibbon.svelte';
-	import { CLOSED, MERGED } from '@geordi/ui/actions';
-
 	let {
 		leadId,
 		askForTasks,
@@ -51,12 +45,7 @@
 		openDiff,
 		repositoryLink,
 		activePath,
-		watchPullActions,
-		continuePull,
-		archivePull,
-		archiveTree,
-		restoreTree,
-		visible,
+		actions,
 		selected,
 		scope: selectedScope,
 		work
@@ -74,29 +63,12 @@
 		openDiff: (item: TeamItem, path?: string, scope?: DiffScope) => void;
 		repositoryLink: Snippet<[Pull]>;
 		activePath?: string;
-		watchPullActions?: typeof watchActions;
-		continuePull?: (args: {
-			worktreeId: string;
-			branch: string;
-			pullNumber: string;
-			repoId?: string;
-		}) => Promise<unknown>;
-		/** Puts a finished pull request's card away; after a merge, with a worktree of its own. */
-		archivePull?: (pull: Pull) => Promise<unknown>;
-		/** Archives a teammate's worktree with its sessions, if nothing is lost by it. */
-		archiveTree?: (id: string) => Promise<unknown>;
-		restoreTree?: (id: string) => Promise<unknown>;
-		visible: boolean;
+		actions?: TeamActions;
 		selected?: TeamItem;
 		scope?: DiffScope;
 		work: Work;
 	} = $props();
-	let ribbons = $state<Record<string, TeamPullRibbon | TeamArchiveRibbon | undefined>>({});
-	let recoveries = $state<Record<string, TeamRestoreRibbon | undefined>>({});
 	let nodes = $state<Record<string, HTMLElement | undefined>>({});
-	export function steps(card: string) {
-		return (recoveries[card] ?? ribbons[card])?.steps() ?? [];
-	}
 	export function revealCard(card: string) {
 		void tick().then(() => nodes[card]?.scrollIntoView({ block: 'nearest' }));
 	}
@@ -115,13 +87,6 @@
 			const top = positions.get(list);
 			if (top && !list.scrollTop) list.scrollTop = top;
 		}
-	}
-
-	// A teammate's worktree with nothing to review and nobody at work. The lead's
-	// stays: archiving it would end the team.
-	function idle(entry: WorkGroup): entry is WorkGroup & { item: Tree } {
-		const { item } = entry;
-		return 'id' in item && item.id !== leadId && !entry.trees.length && !entry.active.length;
 	}
 
 	function chosen(item: TeamItem) {
@@ -300,10 +265,10 @@
 	</button>
 {/snippet}
 
-{#snippet card(entry: WorkGroup, ribbon?: Snippet)}
+{#snippet card(entry: WorkGroup)}
+	{@const ribbon = actions?.ribbonFor(entry.key)}
 	{@const { item, trees, agents, active } = entry}
 	{@const base = work.stacks.get(entry.card)?.base}
-	{@const missing = entry.worktreeIds.find((id) => runs[id]?.live.current?.missing)}
 	{@const prefs = comparisons.preferences(() => entry.card)}
 	{@const stats = 'number' in item ? item.stats : undefined}
 	<div
@@ -398,7 +363,7 @@
 				bind:this={pullSections[entry.key]}
 				{item}
 				{comparisons}
-				ribbon={!!ribbon || !!missing}
+				ribbon={!!ribbon}
 			/>
 		{/if}
 		{#if 'number' in item ? stats?.files !== 0 : item.files > 0}
@@ -442,13 +407,7 @@
 		{#if agents.length}
 			<WorkAgents {leadId} {removeMember} {current} {inspect} {agents} {active} />
 		{/if}
-		{#if missing}
-			<TeamRestoreRibbon
-				bind:this={recoveries[entry.card]}
-				tree={missing}
-				restore={active.some((agent) => agent.worktreeId === missing) ? undefined : restoreTree}
-			/>
-		{:else if ribbon}
+		{#if ribbon}
 			<div class="p-1">{@render ribbon()}</div>
 		{/if}
 	</div>
@@ -483,50 +442,6 @@
 			<div class="min-w-0 flex-1">
 				{#if 'checkout' in entry}
 					<div class="rounded-card bg-bg p-1">{@render checkout(entry.checkout)}</div>
-				{:else if archivePull && 'number' in entry.item && entry.item.state !== 'open'}
-					{@const pull = entry.item}
-					{@const tree = pull.worktreeId}
-					{@const local = tree ? runs[tree]?.live.current : undefined}
-					{@const branch = local?.available ? local.branch : undefined}
-					{#snippet ribbon()}
-						<TeamArchiveRibbon
-							bind:this={ribbons[entry.card]}
-							continuation={continuePull && tree && branch
-								? {
-										...work.continuation(tree),
-										run: () =>
-											continuePull({
-												worktreeId: tree,
-												branch,
-												pullNumber: pull.number,
-												repoId: pull.repoId
-											})
-									}
-								: undefined}
-							standing={pull.state === 'merged' ? MERGED : CLOSED}
-							attached={!!tree}
-							archive={() => archivePull(pull)}
-						/>
-					{/snippet}
-					{@render card(entry, ribbon)}
-				{:else if watchPullActions || (archiveTree && idle(entry))}
-					{@const { item, trees } = entry}
-					{@const pull = 'number' in item ? item : undefined}
-					{@const idleTree = idle(entry) ? entry.item.id : undefined}
-					<TeamPullRibbon
-						bind:this={ribbons[entry.card]}
-						{pull}
-						archive={archiveTree && idleTree ? () => archiveTree(idleTree) : undefined}
-						tree={'id' in item
-							? item
-							: item.state === 'open' && trees.length === 1
-								? trees[0]
-								: undefined}
-						watch={watchPullActions}
-						visible={visible || !!chosen(item)}
-					>
-						{#snippet children(ribbon)}{@render card(entry, ribbon)}{/snippet}
-					</TeamPullRibbon>
 				{:else}
 					{@render card(entry)}
 				{/if}

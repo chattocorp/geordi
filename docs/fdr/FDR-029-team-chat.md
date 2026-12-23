@@ -1,7 +1,7 @@
 # FDR-029: Team chat
 
 **Status:** Active
-**Last reviewed:** 2026-12-22
+**Last reviewed:** 2026-12-23
 
 ## Overview
 
@@ -157,6 +157,14 @@ New workspaces you start in Geordi open in Team Chat. You can work with one lead
 **Decision:** Geordi tells the lead of a teammate’s failed turn. Teammates report everything else themselves.
 **Why:** A teammate that failed cannot report it. Without a word from Geordi the team stands still until you notice.
 **Tradeoff:** The lead spends a turn on each failure, also when you are about to press Retry. An interruption is left to you: telling the lead would start it when Geordi opens.
+
+### 11. Navigate by agent, worktree or pull request
+
+**Decision:** Keep Work as the default. In Outline, expand Team to open a session, Worktrees to open a diff, terminal, tasks or release notes, and Pull Requests to revisit work across branches. Expand Changes or Tasks under a checkout to open individual file diffs, run tasks or inspect their output without leaving Outline. The Tasks row shows running activity and lets you run the default tasks or stop all running tasks in that checkout while the list is folded. Expand Terminals to select an open terminal in that checkout, including task output you have open. The plus button starts a new shell even if you already have one. Hover over a terminal row to close it. Closing task output leaves the task running. Read and edit release notes in place. Select an agent under a checkout to open its conversation for that checkout directly. Team keeps its place and stays folded if you closed it. A shortcut under a checkout opens and focuses its pull request in Pull Requests, expanding the section if needed. A shortcut under the pull request takes you back to each linked worktree, opening and focusing it. On first use only Team, Worktrees and Pull Requests start open. Their members, worktrees and pull requests are visible but folded. This browser remembers the open rows, the last shortcut destination and the scroll position separately for each workspace. Open pull requests come first. Outline indents stacked pull requests beneath their base and connects them with lines. Folding a pull request hides its review details and keeps dependent pull requests visible. Expand a pull request to see its checks and published files, even after its checkout has moved on. Select a file to open its diff. Outline looks up pull requests that agents reported creating, even after they leave the branch history. You can expand their checks and files without adding a Work card. If the repository or pull request is unavailable, the number still links to the original report’s destination.
+
+Checks and changed files scroll with the rest of Outline. Files are listed under their repository sections. The Changes row shows lines added and removed for that checkout or published pull request. Status and action icons sit to the right of each title so you can use them with the item folded. In Outline, Dismiss hides a merged or closed pull request’s Work card. The pull request stays in Outline and the checkout and its sessions stay available. Continue and Archive appear on the corresponding worktree. The lead worktree has no Archive action because removing it would end the team.
+
+**Why:** A teammate can work in several checkouts. A checkout can be clean and still have running tasks. A pull request can outlast its checkout. Separate lists let you find each one without knowing which card to look for.
 
 ## Related
 

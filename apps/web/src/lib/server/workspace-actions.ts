@@ -158,7 +158,7 @@ export async function continueTeamWork({
 	const pull = teamWork(chat, (key) => standings().get(key)).pulls.find(
 		(p) => p.number === pullNumber && p.repoId === repoId
 	);
-	if (!pull || pull.archived || pull.state === 'open' || pull.worktreeId !== worktreeId)
+	if (!pull || pull.state === 'open' || pull.worktreeId !== worktreeId)
 		error(409, 'This pull request no longer has a unique, finished checkout.');
 	const state = standings().state(worktreeId);
 	if (
@@ -171,8 +171,8 @@ export async function continueTeamWork({
 }
 
 /**
- * Puts a finished pull request's Work card away (FDR-029). After a merge, a worktree of
- * its own, still on that branch with nothing left in it, is archived with its sessions.
+ * Puts a finished pull request's Work card away (FDR-029). Dismiss always leaves the checkout in place.
+ * Archive also removes a merged branch's own clean worktree and archives its sessions.
  * A closed pull request leaves its worktree, which may hold the work that was given up.
  * The team's own checkout stays: removing it would end the team.
  * `shown` is the worktree the card had, if any: dismissing a card that had none must
@@ -182,7 +182,8 @@ export async function archiveTeamWork(
 	id: string,
 	number: string,
 	shown: string | null,
-	repoId?: string
+	repoId?: string,
+	mode: 'archive' | 'dismiss' = 'archive'
 ) {
 	const domain = workspaces();
 	const root = domain.teamRoot(id) ?? (domain.isLegacyOwner(id) ? id : undefined);
@@ -193,7 +194,7 @@ export async function archiveTeamWork(
 	if (!pull || pull.state === 'open')
 		error(409, 'Only a merged or closed pull request can be archived.');
 	if ((pull.worktreeId ?? null) !== shown) error(409, 'The checkout changed. Try again from Work.');
-	const tree = pull.state === 'merged' && pull.worktreeId;
+	const tree = mode === 'archive' && pull.state === 'merged' && pull.worktreeId;
 	if (tree && tree !== domain.summary(root).worktreeId && !work.work.some((t) => t.id === tree))
 		await archiveWorkspace(tree, false);
 	domain.archiveWork(root, number, repoId);

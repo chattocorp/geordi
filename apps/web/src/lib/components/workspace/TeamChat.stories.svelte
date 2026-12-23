@@ -436,6 +436,24 @@ function saveRoom(input: RoomInput) {
 		},
 		watchPullActions: (key) => pullControls(review.chat, key)
 	};
+	const runningChecks = {
+		...review.chat,
+		pullDetails: {
+			'4050': {
+				...checking,
+				checks: {
+					state: 'pending',
+					total: 8,
+					failed: 0,
+					url: null,
+					counts: { passed: 5, skipped: 1, pending: 2, failed: 0 }
+				},
+				autoMerge: { enabled: true, canEnable: false, canDisable: true }
+			},
+			'4042': { ...checking, number: failing.number, title: failing.title }
+		},
+		pulls: review.chat.pulls.map((pull) => ({ ...pull, checks: 'pending' as const }))
+	} satisfies ComponentProps<typeof TeamChat>['chat'];
 	const withRelease: PullRequest = {
 		...ready,
 		checks: {
@@ -653,7 +671,32 @@ function saveRoom(input: RoomInput) {
 			p.number === '4050' ? { ...p, stats: { files: 14, additions: 15, deletions: 1 } } : p
 		)
 	};
+	let outlineWorkspace = $state('Ada');
+	const longOutline = {
+		...rooms,
+		chat: {
+			...rooms.chat,
+			pulls: [{ ...rooms.chat.pulls[0], stats: { files: 230 } }],
+			pullDetails: { '4050': withRelease }
+		},
+		loadPull: () => ({
+			current: {
+				warning: null,
+				files: Array.from({ length: 230 }, (_, i) => ({
+					path:
+						i === 229
+							? 'tests/rooms.test.ts'
+							: `src/proto/chatto/admin/v1/message_types_${i}.proto`,
+					added: 1,
+					removed: 0,
+					status: 'modified' as const,
+					version: String(i)
+				}))
+			}
+		})
+	} satisfies ComponentProps<typeof TeamChat>;
 	let liveChat = $state.raw(reviewChat);
+	let contextReady = $state(false);
 	let refreshing = $state(false);
 	const livePull = fn((args: Parameters<typeof rooms.loadPull>[0]) => {
 		const result = rooms.loadPull(args).current;
@@ -665,6 +708,13 @@ function saveRoom(input: RoomInput) {
 				path: 'tests/fixture-' + (i + 1) + '.ts'
 			}))
 		];
+		if (args.revision === 'rooms-changed')
+			files[0] = {
+				...files[0],
+				version: 'rooms-2',
+				context: undefined,
+				patch: files[0].patch?.replace('Missing name', 'Room name required')
+			};
 		if (args.revision === 'updated')
 			files.push({ ...result.files[1], path: 'tests/invites.test.ts' });
 		return {
@@ -898,6 +948,9 @@ function saveRoom(input: RoomInput) {
 			for (const id of ['Ada', 'Grace']) {
 				localStorage.removeItem('geordi:team-layout:' + id);
 				localStorage.removeItem('geordi:work:' + id);
+				for (const key of Object.keys(localStorage)) {
+					if (key.startsWith('geordi:outline:' + id)) localStorage.removeItem(key);
+				}
 				sessionStorage.removeItem('geordi:draft:team:' + id);
 			}
 		}
@@ -939,6 +992,19 @@ function saveRoom(input: RoomInput) {
 		senderSession: 'permissions-review',
 		text: 'The API enforces the same policy.',
 		mentions: ['Ada']
+	};
+	const finishedRooms: typeof rooms.chat = {
+		...rooms.chat,
+		work: [rooms.chat.work[0]],
+		pulls: [
+			{ ...rooms.chat.pulls[0], state: 'merged', worktreeId: 'Linus', checks: undefined },
+			{ ...rooms.chat.pulls[1], state: 'closed', worktreeId: 'Grace', checks: undefined },
+			rooms.chat.pulls[2]
+		],
+		pullDetails: {
+			'4050': { ...ready, state: 'merged' },
+			'4042': { ...failing, state: 'closed' }
+		}
 	};
 </script>
 
@@ -1009,7 +1075,9 @@ function saveRoom(input: RoomInput) {
 		await expect(runTasks).toHaveBeenLastCalledWith(
 			expect.objectContaining({ workspaceId: 'Grace', tasks: ['check'] })
 		);
-		await userEvent.click(canvas.getByText('Scoped role assignments'));
+		await userEvent.click(
+			within(canvas.getByRole('tabpanel', { name: 'Work' })).getByText('Scoped role assignments')
+		);
 		runTasks.mockClear();
 		await shortcut('KeyR', true);
 		await expect(runTasks).not.toHaveBeenCalled();
@@ -1685,6 +1753,7 @@ function saveRoom(input: RoomInput) {
 	asChild
 	beforeEach={() => {
 		liveChat = reviewChat;
+		contextReady = false;
 		refreshing = false;
 		livePull.mockClear();
 	}}
@@ -1695,7 +1764,17 @@ function saveRoom(input: RoomInput) {
 		await userEvent.click(within(card).getByText('Changes'));
 		const row = within(card).getByTitle('Modified: src/rooms.ts');
 		await userEvent.click(within(card).getByRole('button', { name: 'Open combined diff' }));
-		const viewer = () => canvasElement.querySelector('diffs-container');
+		// Lazy viewers can mount out of order. Track the file whose context arrives late.
+		const viewer = () =>
+			canvasElement
+				.querySelector('summary [title="src/rooms.ts"]')
+				?.closest('details')
+				?.querySelector('diffs-container');
+		await waitFor(() => expect(viewer()?.shadowRoot?.querySelector('code')).toBeTruthy(), {
+			timeout: 5000
+		});
+		const diff = viewer()!;
+		contextReady = true;
 		const expand = await waitFor(
 			() => {
 				const button = viewer()?.shadowRoot?.querySelector<HTMLElement>('[data-expand-button]');
@@ -1704,8 +1783,8 @@ function saveRoom(input: RoomInput) {
 			},
 			{ timeout: 5000 }
 		);
+		await expect(viewer() === diff).toBe(true);
 		await userEvent.click(expand);
-		const diff = viewer()!;
 		const folded = canvas.getByTitle('tests/rooms.test.ts').closest('details')!;
 		await userEvent.click(folded.querySelector('summary')!);
 		await waitFor(() =>
@@ -1717,16 +1796,29 @@ function saveRoom(input: RoomInput) {
 			await expect(list.scrollTop).toBeGreaterThan(0);
 		}
 		const scroll = list.scrollTop;
+		const review = diff.closest('.scroller')!;
+		review.scrollTop = 80;
+		const position = review.scrollTop;
+		await expect(position).toBeGreaterThan(0);
+		// Even a mounted viewer can replace its rendered lines during a refresh.
+		const rendered = diff.shadowRoot!.querySelector('code');
 		const stillOpen = async () => {
 			await tick();
 			await new Promise(requestAnimationFrame);
 			await expect(row.isConnected).toBe(true);
 			await expect(list.scrollTop).toBe(scroll);
 			await expect(row.closest('details')!.open).toBe(true);
-			await expect(diff.isConnected).toBe(true);
+			await expect(viewer() === diff).toBe(true);
+			await expect(diff.shadowRoot?.querySelector('code') === rendered).toBe(true);
+			await expect(review.scrollTop).toBe(position);
 			await expect(folded.isConnected && !folded.open).toBe(true);
 			await expect(diff.shadowRoot?.querySelector('code')?.textContent).toContain('RoomInput =');
 		};
+		// A background refresh of the same blob must not collapse expanded context.
+		contextReady = false;
+		await stillOpen();
+		contextReady = true;
+		await stillOpen();
 		// A fresh workspace snapshot changes the objects, not the comparison.
 		livePull.mockClear();
 		liveChat = structuredClone(liveChat);
@@ -1772,12 +1864,29 @@ function saveRoom(input: RoomInput) {
 			)
 		};
 		await stillOpen();
+		// A real edit to the reviewed file must still replace the previous patch.
+		liveChat = {
+			...attached,
+			pulls: attached.pulls.map((p) =>
+				p.number === '4050' ? { ...p, revision: 'rooms-changed' } : p
+			)
+		};
+		await waitFor(() =>
+			expect(viewer()?.shadowRoot?.querySelector('code')?.textContent).toContain(
+				'Room name required'
+			)
+		);
 	}}
 >
 	<TeamChat
 		{...rooms}
 		chat={liveChat}
 		loadPull={livePull}
+		loadContext={(key) => ({
+			get current() {
+				return contextReady ? rooms.loadContext!(key).current : undefined;
+			}
+		})}
 		watchPullActions={(key) => pullControls(liveChat, key)}
 	/>
 </Story>
@@ -2204,6 +2313,8 @@ function saveRoom(input: RoomInput) {
 				'Check the invite flow'
 			)
 		);
+		// Moving Scratchpad leaves Outline selected beside Work.
+		await userEvent.click(canvas.getByRole('tab', { name: 'Work' }));
 		// Work stays where it is.
 		await drag(
 			canvas.getByRole('tab', { name: 'Work' }),
@@ -2995,23 +3106,51 @@ function saveRoom(input: RoomInput) {
 />
 
 <Story
+	name="Outline finished actions"
+	args={{
+		...rooms,
+		execution,
+		chat: finishedRooms,
+		archivePull: fn(async () => {}),
+		archiveTree: fn(async () => {}),
+		continuePull: fn(async () => {})
+	}}
+	play={async ({ args, canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		const outline = within(canvas.getByRole('tabpanel', { name: 'Outline' }));
+		const trees = within(outline.getByRole('region', { name: 'Worktrees' }));
+		const pulls = within(outline.getByRole('region', { name: 'Pull Requests' }));
+		const dismiss = await pulls.findAllByRole('button', { name: 'Dismiss' });
+		await expect(dismiss).toHaveLength(3);
+		await expect(pulls.queryByRole('button', { name: /^(Continue|Archive)$/ })).toBeNull();
+		await userEvent.click(dismiss[0]);
+		await expect(args.archivePull).toHaveBeenCalledWith(args.chat.pulls[0], 'dismiss');
+		await expect(args.archiveTree).not.toHaveBeenCalled();
+		const next = trees.getAllByRole('button', { name: 'Continue' });
+		await expect(next).toHaveLength(2);
+		await expect(next[0]).toBeDisabled();
+		await userEvent.click(next[1]);
+		await expect(args.continuePull).toHaveBeenCalledWith({
+			worktreeId: 'Grace',
+			pullNumber: '4042',
+			branch: 'feat/room-permissions',
+			repoId: undefined
+		});
+		await userEvent.click(trees.getAllByRole('button', { name: 'Archive' })[1]);
+		await expect(args.archiveTree).toHaveBeenCalledWith('Grace');
+		await userEvent.click(trees.getByRole('button', { name: 'feat/room-permissions' }));
+		await userEvent.click(trees.getByRole('link', { name: '#4042 Scoped role assignments' }));
+		await expect(pulls.getByRole('link', { name: 'feat/room-permissions' })).toBeVisible();
+	}}
+/>
+<Story
 	name="Continue on a new branch"
 	args={{
 		...rooms,
 		execution,
-		chat: {
-			...rooms.chat,
-			work: [rooms.chat.work[0]],
-			pulls: [
-				{ ...rooms.chat.pulls[0], state: 'merged', worktreeId: 'Linus', checks: undefined },
-				{ ...rooms.chat.pulls[1], state: 'closed', worktreeId: 'Grace', checks: undefined },
-				rooms.chat.pulls[2]
-			],
-			pullDetails: {
-				'4050': { ...ready, state: 'merged' },
-				'4042': { ...failing, state: 'closed' }
-			}
-		},
+		chat: finishedRooms,
 		archivePull: fn(async () => {}),
 		continuePull: fn(async () => {
 			throw new Error('Local changes conflict with the new branch.');
@@ -5414,6 +5553,50 @@ function saveRoom(input: RoomInput) {
 </Story>
 
 <Story
+	name="Outline PR stacks"
+	args={{
+		...review,
+		chat: {
+			...review.chat,
+			pulls: [
+				review.chat.pulls[1],
+				review.chat.pulls[0],
+				{ number: '4051', title: 'Limit invites to room owners', state: 'open' },
+				{ number: '4052', title: 'Show a preview of private rooms', state: 'open' },
+				rooms.chat.pulls[2]
+			],
+			pullDetails: {
+				'4050': { ...ready, branch: 'rooms' },
+				'4042': { ...failing, branch: 'roles', base: 'rooms' },
+				'4051': { ...ready, number: '4051', branch: 'invites', base: 'roles' },
+				'4052': { ...ready, number: '4052', branch: 'preview', base: 'rooms' }
+			}
+		}
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
+		const row = (n: string) => pulls.getByText('#' + n).closest('button')!;
+		const left = (n: string) => row(n).getBoundingClientRect().left;
+		await expect(left('4042')).toBeGreaterThan(left('4050'));
+		await expect(left('4051')).toBeGreaterThan(left('4042'));
+		await expect(left('4052')).toBe(left('4042'));
+		await expect(left('4049')).toBe(left('4050'));
+		await expect(row('4050').getBoundingClientRect().top).toBeLessThan(
+			row('4042').getBoundingClientRect().top
+		);
+		await userEvent.click(row('4042'));
+		await userEvent.click(row('4050'));
+		await userEvent.click(row('4050'));
+		await expect(row('4042')).toHaveAttribute('aria-expanded', 'true');
+		await expect(row('4051')).toBeVisible();
+		await userEvent.click(row('4042'));
+		await expect(row('4051')).toBeVisible();
+	}}
+/>
+<Story
 	name="Stacked pull requests"
 	args={{
 		...review,
@@ -5449,3 +5632,425 @@ function saveRoom(input: RoomInput) {
 		await expect(work.getByRole('group', { name: ready.title })).toHaveFocus();
 	}}
 />
+
+<Story
+	name="Outline running checks"
+	args={{
+		...review,
+		chat: runningChecks,
+		watchPullActions: (key) => pullControls(runningChecks, key)
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
+		await expect(
+			await pulls.findByLabelText('Checks: 2 running, 5 passed, 1 skipped · merges automatically')
+		).toBeVisible();
+		await expect(pulls.getByText('Checks running', { selector: 'title' })).toBeInTheDocument();
+	}}
+/>
+<Story
+	name="Reported pull request"
+	args={{
+		...rooms,
+		chat: {
+			...rooms.chat,
+			reportedPulls: [{ number: '4051', url: 'https://github.com/acme/chatto/pull/4051' }]
+		},
+		loadThread: ({ number, id }) => ({
+			current:
+				number === '4051' && id === 'chatto'
+					? {
+							pull: {
+								summary: {
+									...withRelease,
+									number,
+									title: 'Add room invitations',
+									state: 'merged',
+									stats: { files: 2, additions: 3, deletions: 1 }
+								}
+							}
+						}
+					: { problem: 'Unavailable' }
+		})
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
+		const row = await pulls.findByRole('button', { name: /Add room invitations/ });
+		await expect(pulls.getAllByText('#4051')).toHaveLength(1);
+		await userEvent.click(row);
+		await userEvent.click(pulls.getByText('Checks'));
+		await expect(pulls.getByText('Desktop (Linux)')).toBeVisible();
+		await userEvent.click(pulls.getByText('Changes'));
+		await expect(await pulls.findByTitle('Modified: src/rooms.ts')).toBeVisible();
+	}}
+/>
+<Story
+	name="Workspace outline"
+	beforeEach={() => {
+		shells = ['first', 'second', 'run-web'];
+		terminalsReady = true;
+		followFailed = false;
+	}}
+	args={{
+		...rooms,
+		execution: reconnecting,
+		watchPullActions: (key) =>
+			pullControls(
+				{ ...rooms.chat, pullDetails: { ...rooms.chat.pullDetails, '4050': withRelease } },
+				key
+			),
+		archivePull: fn(async () => {}),
+		chat: {
+			...rooms.chat,
+			members: rooms.chat.members.map((m) => {
+				if (m.id === 'Grace') return { ...m, branch: 'feat/room-permissions' };
+				if (m.id === 'Pip')
+					return {
+						...m,
+						sessions: [
+							m,
+							{
+								...m,
+								sessionId: 'pip-review',
+								status: 'running' as const,
+								worktreeId: 'Grace',
+								branch: 'feat/room-permissions'
+							}
+						]
+					};
+				return m;
+			}),
+			pulls: rooms.chat.pulls.map((p) =>
+				p.number === '4050' ? { ...p, revision: pullRevision(withRelease) } : p
+			),
+			pullDetails: { ...rooms.chat.pullDetails, '4050': withRelease },
+			reportedPulls: [{ number: '4051', url: 'https://github.com/acme/chatto/pull/4051' }],
+			posts: [
+				{
+					seq: 1,
+					at,
+					author: 'Grace',
+					text: 'I opened a follow-up.',
+					mentions: [],
+					createdPulls: ['https://github.com/acme/chatto/pull/4051']
+				}
+			]
+		}
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		const workTab = canvas.getByRole('tab', { name: 'Work' });
+		const outlineTab = canvas.getByRole('tab', { name: 'Outline' });
+		for (const tab of [workTab, outlineTab])
+			await expect(tab.querySelector('[aria-hidden="true"]')).toBeVisible();
+		await userEvent.click(outlineTab);
+		const outline = within(canvas.getByRole('tabpanel', { name: 'Outline' }));
+		for (const name of ['Team', 'Worktrees', 'Pull Requests']) {
+			const heading = outline.getByRole('button', { name });
+			await expect(heading).toHaveAttribute('aria-expanded', 'true');
+			await userEvent.click(heading);
+			await expect(heading).toHaveAttribute('aria-expanded', 'false');
+			await userEvent.click(heading);
+		}
+		const team = within(outline.getByRole('region', { name: 'Team' }));
+		const trees = within(outline.getByRole('region', { name: 'Worktrees' }));
+		const pulls = within(outline.getByRole('region', { name: 'Pull Requests' }));
+		for (const section of [team, trees, pulls]) {
+			const rows = section.getAllByRole('button', { expanded: false });
+			await expect(rows).toHaveLength(section === team ? 4 : 3);
+			await expect(section.getAllByRole('button', { expanded: true })).toHaveLength(1);
+		}
+		await expect(team.getByRole('button', { name: 'Grace' })).toHaveTextContent(/^Grace$/);
+		await expect(trees.getByRole('button', { name: 'Linus · rooms' })).toHaveTextContent(
+			/^Linus · rooms$/
+		);
+		const localRow = trees
+			.getByRole('button', { name: 'feat/room-permissions' })
+			.closest<HTMLElement>('.item')!;
+		await expect(localRow).toHaveTextContent('+84 −12');
+		const totals = within(localRow).getByText('−12');
+		const status = within(localRow).getByRole('group', { name: 'Next steps' });
+		await expect(totals.getBoundingClientRect().right).toBeLessThan(
+			status.getBoundingClientRect().left
+		);
+		await expect(team.queryByRole('link')).toBeNull();
+		await expect(trees.queryByRole('link')).toBeNull();
+		await expect(trees.queryByText('Terminals')).toBeNull();
+		await expect(trees.queryByText('Tasks')).toBeNull();
+		await expect(pulls.queryByText('Checks')).toBeNull();
+		await expect(pulls.queryByText('Changes')).toBeNull();
+		for (const tree of trees.getAllByRole('button', { expanded: false }))
+			await userEvent.click(tree);
+		const pip = team.getByRole('button', { name: /^Pip/ });
+		await userEvent.click(pip);
+		const session = team.getByRole('link', { name: /room-permissions.*Working/ });
+		const activityRight = (row: HTMLElement) =>
+			within(row).getByRole('img', { name: 'Working' }).getBoundingClientRect().right;
+		await expect(activityRight(session)).toBeCloseTo(activityRight(pip));
+		const chevron = pip.querySelector('.disclosure-chevron')!;
+		const resting = getComputedStyle(chevron).color;
+		await userEvent.hover(pip);
+		await expect(chevron).toHaveStyle({ color: resting });
+		await expect(getComputedStyle(pip).color).not.toBe(resting);
+		await userEvent.click(pip);
+		await userEvent.click(team.getByRole('button', { name: 'Team' }));
+		const reviews = trees.getAllByRole('link', { name: 'Pip' });
+		await expect(reviews).toHaveLength(2);
+		for (const [index, key] of ['Pip', 'pip-review'].entries()) {
+			const review = reviews[index];
+			const href = '/workspaces/Ada?agent=' + key;
+			await expect(review).toHaveAttribute('href', href);
+			await userEvent.click(review);
+			const dialog = within(await canvas.findByRole('dialog', { name: 'Pip conversation' }));
+			await expect(dialog.getByRole('link', { name: 'Expand conversation' })).toHaveAttribute(
+				'href',
+				href
+			);
+			await userEvent.click(dialog.getByRole('button', { name: 'Close conversation' }));
+			await expect(review).toHaveFocus();
+			await expect(team.getByRole('button', { name: 'Team' })).toHaveAttribute(
+				'aria-expanded',
+				'false'
+			);
+		}
+		await expect(outline.getByText('#4049')).toBeVisible();
+		await expect(outline.getByRole('link', { name: '#4051 Unavailable' })).toHaveAttribute(
+			'href',
+			'https://github.com/acme/chatto/pull/4051'
+		);
+		await expect(outline.queryByRole('link', { name: /in repository/ })).toBeNull();
+		const terminals = outline.getAllByRole('button', { name: 'Terminals' });
+		await userEvent.click(terminals[0]);
+		await expect(outline.getByText('No open terminals')).toBeVisible();
+		await userEvent.click(terminals[0]);
+		await userEvent.click(terminals[2]);
+		await expect(outline.getByRole('button', { name: 'Terminal 1' })).toBeVisible();
+		if (!toggle) {
+			await userEvent.click(outline.getByRole('button', { name: 'Terminal 2' }));
+			await expect(
+				canvas.getByRole('tab', { name: /Terminal 2.*room-permissions/, selected: true })
+			).toBeVisible();
+			const currentTerminal = () => outline.queryByRole('button', { current: true });
+			await expect(currentTerminal()).toHaveTextContent('Terminal 2');
+			await userEvent.click(canvas.getByRole('tab', { name: /Terminal 1.*room-permissions/ }));
+			await expect(currentTerminal()).toHaveTextContent('Terminal 1');
+			await userEvent.click(canvas.getByRole('tab', { name: 'Team Chat' }));
+			await expect(currentTerminal()).toBeNull();
+			await userEvent.click(terminals[2]);
+			startTerminal.mockClear();
+			await userEvent.click(outline.getAllByRole('button', { name: 'New terminal' })[2]);
+			await expect(startTerminal).toHaveBeenCalledWith(
+				expect.objectContaining({ workspaceId: 'Grace' })
+			);
+			await expect(outline.getByRole('button', { name: 'Terminal 3' })).toBeVisible();
+			closeTerminal.mockClear();
+			const closeFirst = outline.getByRole('button', { name: 'Close Terminal 1' });
+			await userEvent.click(closeFirst);
+			await waitFor(() =>
+				expect(closeTerminal).toHaveBeenCalledWith({ workspaceId: 'Grace', terminal: 'first' })
+			);
+			await expect(outline.queryByRole('button', { name: 'Terminal 3' })).toBeNull();
+			await expect(outline.getByRole('button', { name: 'Terminal 2' })).toBeVisible();
+		}
+		await userEvent.click(outline.getByText('Release notes'));
+		await expect(
+			await outline.findByRole('button', { name: 'Edit quiet-room-owl.md' })
+		).toBeVisible();
+		const changes = outline.getAllByRole('button', { name: 'Changes' })[0];
+		const tasks = outline.getAllByRole('button', { name: /^Tasks/ })[1];
+		await expect(changes).toHaveTextContent('+54 −18');
+		await userEvent.click(outline.getByRole('button', { name: 'Create PR' }));
+		await expect(run).toHaveBeenLastCalledWith(
+			'Grace',
+			expect.objectContaining({ id: 'create-pull' })
+		);
+		const merge = outline.getByRole('button', { name: 'Merge PR' });
+		const pillSize = getComputedStyle(merge).fontSize;
+		await expect(getComputedStyle(totals).fontSize).toBe(pillSize);
+		await expect(merge).toBeVisible();
+		const pullRow = outline
+			.getByRole('button', { name: /Optional private room names/ })
+			.closest('.item')!;
+		await expect(pullRow).toContainElement(merge);
+		await userEvent.click(merge);
+		await expect(run).toHaveBeenLastCalledWith(
+			'Linus',
+			expect.objectContaining({ id: 'merge-pull', pullNumber: '4050' })
+		);
+		await expect(
+			outline.getByRole('button', { name: /Optional private room names/ })
+		).toHaveAttribute('aria-expanded', 'false');
+		const controls = within(tasks.parentElement!);
+		await userEvent.click(controls.getByRole('button', { name: 'Run Web server' }));
+		await expect(runTasks).toHaveBeenLastCalledWith(
+			expect.objectContaining({ workspaceId: 'Linus', tasks: ['web'] })
+		);
+		await userEvent.click(controls.getByRole('button', { name: 'Stop all' }));
+		await expect(stopJob).toHaveBeenLastCalledWith({ workspaceId: 'Linus', job: 'web' });
+		await expect(tasks).toHaveAttribute('aria-expanded', 'false');
+		if (!toggle) {
+			await userEvent.click(
+				within(changes.parentElement!).getByRole('button', { name: 'Open combined diff' })
+			);
+			await expect(changes).toHaveAttribute('aria-expanded', 'false');
+			await expect(canvas.getByRole('tabpanel', { name: /Combined diff.*rooms/ })).toBeVisible();
+		}
+		await userEvent.click(changes);
+		await userEvent.click(tasks);
+		const file = await outline.findByTitle('Modified: src/room-name.ts');
+		await expect(file).toBeVisible();
+		await expect(outline.getByText('Web server')).toBeVisible();
+		await expect(outline.getByText('Check')).toBeVisible();
+		if (!toggle) {
+			loadDiff.mockClear();
+			await userEvent.click(file);
+			await waitFor(() =>
+				expect(loadDiff).toHaveBeenCalledWith({ workspaceId: 'Linus', path: 'src/room-name.ts' })
+			);
+			await expect(tasks).toHaveAttribute('aria-expanded', 'true');
+			await expect(outline.getByText('Web server')).toBeVisible();
+		}
+		const shortcut = outline.getByRole('link', { name: '#4050 Optional private room names' });
+		await userEvent.click(outline.getByRole('button', { name: 'Pull Requests' }));
+		await userEvent.click(shortcut);
+		const pr = outline.getByRole('button', { name: /Optional private room names/ });
+		await expect(pr).toHaveFocus();
+		await expect(pr).toHaveAttribute('aria-expanded', 'true');
+		await userEvent.click(shortcut);
+		await expect(pr).toHaveFocus();
+		await expect(pr).toHaveAttribute('aria-expanded', 'true');
+		await userEvent.click(outline.getByRole('button', { name: 'Linus · rooms' }));
+		await userEvent.click(outline.getByRole('button', { name: 'Worktrees' }));
+		const treeLink = outline.getByRole('link', { name: 'Linus · rooms' });
+		await expect(treeLink.offsetHeight).toBe(pr.offsetHeight);
+		await userEvent.click(treeLink);
+		const tree = outline.getByRole('button', { name: 'Linus · rooms' });
+		await expect(tree).toHaveFocus();
+		await expect(tree).toHaveAttribute('aria-expanded', 'true');
+		await expect(pr).toHaveAttribute('aria-expanded', 'true');
+		const section = (name: string) =>
+			outline.getByText(name, { selector: 'summary span' }).closest('summary')!;
+		const checks = section('Checks');
+		const summary = section('Changes');
+		await expect(checks.closest('details')).not.toHaveAttribute('open');
+		await expect(summary.closest('details')).not.toHaveAttribute('open');
+		await expect(summary).toHaveTextContent('+3 −1');
+		for (const value of [
+			within(checks).getByText('2 passed · 1 skipped'),
+			within(summary).getByText('+3')
+		]) {
+			await expect(getComputedStyle(value).fontSize).toBe(pillSize);
+		}
+		await expect(parseFloat(getComputedStyle(checks).fontSize)).toBeGreaterThan(
+			parseFloat(pillSize)
+		);
+		await userEvent.click(checks);
+		const check = outline.getByText('Desktop (Linux)');
+		await expect(check).toBeVisible();
+		for (const node of [tree, checks, summary, check.closest('li')!])
+			await expect(node.offsetHeight).toBe(pr.offsetHeight);
+		await userEvent.click(summary);
+		const published = await outline.findByTitle('Modified: src/rooms.ts');
+		await expect(published).toBeVisible();
+		if (!toggle) {
+			await userEvent.click(within(summary).getByRole('button', { name: 'Open combined diff' }));
+			await expect(canvas.getByRole('tabpanel', { name: /Combined diff.*#4050/ })).toBeVisible();
+			await expect(published).toBeVisible();
+			await userEvent.click(published);
+			await expect(pr).toHaveAttribute('aria-expanded', 'true');
+			await expect(canvas.getByRole('tabpanel', { name: 'Outline' })).toBeVisible();
+		}
+		await userEvent.click(pr);
+		await expect(outline.queryByText('Desktop (Linux)')).toBeNull();
+		const merged = outline.getByRole('button', { name: /Update release notes/ });
+		await userEvent.click(merged);
+		await userEvent.click(section('Changes'));
+		await expect(await outline.findByTitle('Modified: src/rooms.ts')).toBeVisible();
+		await expect(outline.getByText('The pull request is unavailable.')).toBeVisible();
+		await userEvent.click(merged);
+		await userEvent.click(pr);
+		await expect(section('Checks').closest('details')).not.toHaveAttribute('open');
+		await expect(section('Changes').closest('details')).not.toHaveAttribute('open');
+	}}
+>
+	{#snippet template(args)}
+		<TeamChat {...args} agentPane={parallelPane} />
+	{/snippet}
+</Story>
+
+<Story
+	name="Long outline"
+	asChild
+	beforeEach={() => {
+		outlineWorkspace = 'Ada';
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		const outline = within(canvas.getByRole('tabpanel', { name: 'Outline' }));
+		await userEvent.click(outline.getByRole('button', { name: 'Team' }));
+		await userEvent.click(outline.getByRole('button', { name: 'Linus · rooms' }));
+		await userEvent.click(outline.getByRole('button', { name: /Optional private room names/ }));
+		for (const name of ['Checks', 'Changes'])
+			await userEvent.click(outline.getByText(name, { selector: 'summary span' }));
+		const file = await outline.findByTitle(
+			'Modified: src/proto/chatto/admin/v1/message_types_0.proto'
+		);
+		const scroller = file.closest<HTMLElement>('.workspace-outline')!;
+		await expect(file.closest('.scroller')).toBe(scroller);
+		await expect(outline.getByText('Desktop (Linux)').closest('.scroller')).toBe(scroller);
+		await expect(file.getBoundingClientRect().left).toBeGreaterThan(
+			outline.getByRole('button', { name: 'Application' }).getBoundingClientRect().left
+		);
+		await userEvent.click(outline.getByRole('link', { name: '#4050 Optional private room names' }));
+		scroller.scrollTop = scroller.scrollHeight;
+		await expect(await outline.findByTitle('Modified: tests/rooms.test.ts')).toBeVisible();
+		scroller.scrollTop = scroller.scrollHeight - 100 - scroller.clientHeight;
+		await new Promise(requestAnimationFrame);
+		const top = scroller.scrollTop;
+		await expect(top).toBeGreaterThan(0);
+		outlineWorkspace = 'Grace';
+		await tick();
+		if (toggle) await userEvent.click(canvas.getByRole('button', { name: 'Work' }));
+		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		const other = within(canvas.getByRole('tabpanel', { name: 'Outline' }));
+		await expect(other.getByRole('button', { name: 'Team' })).toHaveAttribute(
+			'aria-expanded',
+			'true'
+		);
+		await expect(
+			other.getByRole('button', { name: /Optional private room names/ })
+		).toHaveAttribute('aria-expanded', 'false');
+		await expect(other.queryByText('Desktop (Linux)')).toBeNull();
+		await expect(other.queryByTitle('Modified: tests/rooms.test.ts')).toBeNull();
+		await userEvent.click(other.getByRole('button', { name: /Optional private room names/ }));
+		outlineWorkspace = 'Ada';
+		await tick();
+		if (toggle) await userEvent.click(canvas.getByRole('button', { name: 'Work' }));
+		const restored = within(await canvas.findByRole('tabpanel', { name: 'Outline' }));
+		await expect(restored.getByRole('button', { name: 'Team' })).toHaveAttribute(
+			'aria-expanded',
+			'false'
+		);
+		await expect(
+			restored.getByRole('button', { name: /Optional private room names/ }).closest('.item')
+		).toHaveClass('item-active');
+		await expect(await restored.findByText('Desktop (Linux)')).toBeVisible();
+		const last = await restored.findByTitle('Modified: tests/rooms.test.ts');
+		const list = last.closest<HTMLElement>('.workspace-outline')!;
+		await waitFor(() => expect(list.scrollTop).toBe(top));
+		list.scrollTop = 0;
+	}}
+>
+	{#key outlineWorkspace}
+		<TeamChat {...longOutline} id={outlineWorkspace} />
+	{/key}
+</Story>

@@ -9,6 +9,7 @@ import {
 	repeatsTotals,
 	resolveReference,
 	teamRoster,
+	keyOf,
 	type Chat,
 	type Tree
 } from './team-work.ts';
@@ -87,7 +88,10 @@ it('keeps the same PR number in two repositories on distinct cards and in saved 
 	const other = { ...chat.pulls[0], repoId: 'client' };
 	const tree = { ...chat.work[1], repoId: 'client' };
 	const multi = { ...chat, pulls: [local, other], work: [chat.work[0], tree] };
-	const work = groupWork(multi);
+	const roster = teamRoster(multi);
+	expect(roster.checkouts.map((c) => c.linked)).toEqual([local, other]);
+	expect(roster.checkoutsFor.get('client#1')?.map((c) => c.tree)).toEqual(['two']);
+	const work = groupWork(multi, undefined, roster);
 	expect(work.cards).toMatchObject([
 		{ key: '#1', agents: [{ id: 'one' }] },
 		{ key: 'client#1', agents: [{ id: 'two' }, { id: 'reviewer' }] }
@@ -105,6 +109,14 @@ it('uses one card for both checkouts and lists the PR owner first, including tea
 	expect(work.forItem(chat.pulls[0]).agents.map((m) => m.id)).toEqual(['two', 'one', 'reviewer']);
 	expect(work.forItem(chat.pulls[1]).agents.map((m) => m.id)).toEqual(['one']);
 	expect(work.forItem(chat.pulls[1]).trees).toEqual([]);
+});
+
+it('reviews a reported PR without adding a Work card', () => {
+	const pull = { number: '4', title: 'Reported work', state: 'merged' as const };
+	const reportedPulls = [{ number: '4', url: 'https://github.com/acme/demo/pull/4' }];
+	const work = groupWork({ ...chat, reportedPulls }, pull);
+	expect(work.selected).toBe(pull);
+	expect(work.cards.map((c) => c.key)).toEqual(['#1', '#2', '#3']);
 });
 
 it('keeps an open pull from a saved draft in view until it is closed', () => {
@@ -139,6 +151,31 @@ it('orders checkouts as they were made, then pull requests without one, then unm
 		{ checkout }
 	]);
 	expect(work.entries.map((g) => g.key)).toEqual(['#1', '#2', '#3']);
+});
+
+it('keeps links and actions together when a finished PR leaves Work', () => {
+	const pull = { ...chat.pulls[2], worktreeId: 'one', archived: true as const };
+	const roster = teamRoster({ ...chat, work: [], pulls: [pull] });
+	expect(roster.checkoutsFor.get('#3')?.map((c) => c.tree)).toEqual(['one']);
+	expect(roster.treeFor(pull)).toBe('one');
+	expect(roster.finished).toEqual([pull]);
+	expect(groupWork({ ...chat, work: [], pulls: [pull] }).entries).toEqual([]);
+});
+
+it('links a clean checkout in both directions while keeping earlier PRs in Outline', () => {
+	const open = { ...chat.pulls[0], worktreeId: 'one' };
+	const past = { ...chat.pulls[2], worktreeId: 'one', archived: true as const };
+	const extra = { path: 'other', branch: 'rooms', pull: '1' };
+	const roster = teamRoster({ ...chat, work: [], pulls: [past, open], extraWorktrees: [extra] });
+	expect(roster.history).toEqual([open, past]);
+	expect(roster.checkouts[0].linked).toBe(open);
+	expect(roster.checkoutsFor.get('#1')?.map((c) => c.tree)).toEqual(['one']);
+	expect(roster.checkoutsFor.has('#3')).toBe(false);
+	expect(roster.treeFor(past)).toBeUndefined();
+	expect(roster.treeFor(open)).toBe('one');
+	expect(roster.finished).toEqual([]);
+	expect(roster.extras[0].linked).toBe(open);
+	expect(roster.extrasFor.get('#1')).toEqual([extra]);
 });
 
 it('keeps finished PRs without a checkout in the order they were shared until archived', () => {
@@ -416,6 +453,9 @@ it('orders stacks by upstream branches and keeps forks and repository boundaries
 	};
 	const work = groupWork(team);
 	expect(work.cards.map((c) => c.card)).toEqual(['#2', '#3', '#1', '#4', '#5', 'other#3']);
+	expect(work.pullsByBase.get(undefined)?.map(keyOf)).toEqual(['#2', '#3', 'other#3']);
+	expect(work.pullsByBase.get('#3')?.map(keyOf)).toEqual(['#1', '#5']);
+	expect(work.pullsByBase.get('#1')?.map(keyOf)).toEqual(['#4']);
 	expect(work.stacks.get('#1')).toMatchObject({ base: { card: '#3' }, fork: true, lanes: 1 });
 	expect(work.stacks.get('#4')).toMatchObject({ base: { card: '#1' }, fork: false, lanes: 1 });
 	expect(work.stacks.get('#5')).toMatchObject({ base: { card: '#3' }, lanes: 0 });
@@ -423,6 +463,7 @@ it('orders stacks by upstream branches and keeps forks and repository boundaries
 	expect(groupWork(team).stacks.get('#1')?.base).toBeUndefined();
 	pullDetails['1'].base = 'render';
 	expect(groupWork(team).stacks.has('#4')).toBe(false);
+	expect(groupWork(team).pullsByBase.get(undefined)?.map(keyOf)).toContain('#4');
 	pullDetails['2'].branch = 'design';
 	expect(groupWork(team).stacks.size).toBe(0);
 });

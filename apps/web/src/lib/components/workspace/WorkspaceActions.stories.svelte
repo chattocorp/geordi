@@ -3,7 +3,9 @@
 	import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import type { PullRequest, Upstream } from '@geordi/protocol';
-	import { actionsFor, standingOf } from '@geordi/ui/actions';
+	import { ARCHIVE, CARRY_ON, CLOSED, MERGED, actionsFor, standingOf } from '@geordi/ui/actions';
+	import Outline from '@geordi/ui/Outline.svelte';
+	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import WorkspaceActions from '@geordi/ui/WorkspaceActions.svelte';
 
 	const { Story } = defineMeta({ title: 'Geordi/Workspace actions', component: WorkspaceActions });
@@ -687,4 +689,127 @@
 
 <Story name="Archived workspace" asChild>
 	{@render bar({ archived: true, changes: null, upstream: null })}
+</Story>
+
+<Story
+	name="Outline actions"
+	asChild
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const [wide, medium, narrow] = canvas.getAllByRole('group', { name: 'Next steps' });
+		for (const group of [wide, medium, narrow]) {
+			const sync = within(group).getByRole('button', { name: 'Sync 3 incoming commits' });
+			const update = within(group).getByRole('button', { name: 'Update PR' });
+			const pill = within(group).getByRole('group', { name: 'Actions' });
+			await expect(within(pill).getAllByRole('button')).toEqual([sync, update]);
+			const row = pill.closest('.item')!.getBoundingClientRect();
+			const bounds = pill.getBoundingClientRect();
+			await expect(pill).toHaveClass('rounded-full');
+			await expect(getComputedStyle(sync).paddingLeft).toBe(getComputedStyle(update).paddingRight);
+			const inset = bounds.top - row.top;
+			await expect(inset).toBeGreaterThan(0);
+			await expect(row.right - bounds.right).toBeCloseTo(inset);
+			await expect(row.bottom - bounds.bottom).toBeCloseTo(inset);
+			await expect(
+				update.getBoundingClientRect().left - sync.getBoundingClientRect().right
+			).toBeCloseTo(1);
+			await expect(sync.firstElementChild).toHaveClass('icon-[lucide--arrow-down-to-line]');
+			await expect(update.firstElementChild).toHaveClass('icon-[lucide--arrow-up-from-line]');
+			await expect(within(sync).getByText('3')).toBeVisible();
+			await expect(group.scrollWidth).toBeLessThanOrEqual(group.clientWidth);
+		}
+		await expect(within(wide).getByText('Sync')).toBeVisible();
+		await expect(within(wide).getByText('Update PR')).toBeVisible();
+		await expect(within(medium).getByText('Sync')).not.toBeVisible();
+		await expect(within(medium).getByText('Update PR')).toBeVisible();
+		await expect(within(narrow).getByText('Sync')).not.toBeVisible();
+		await expect(within(narrow).getByText('Update PR')).not.toBeVisible();
+	}}
+>
+	{@const state = {
+		changes: { ...dirty, incoming: { branch: 'origin/main', commits: 3 } },
+		upstream: upstream({})
+	}}
+	{#each ['w-128', 'w-92', 'w-72'] as width (width)}
+		<Outline class={width + ' mb-2 sheet-quiet p-2'}>
+			<OutlineNode rowKey="rooms" title="#42 Optional private room names">
+				{#snippet actions()}
+					<WorkspaceActions
+						inline
+						standing={standingOf(state)}
+						actions={actionsFor(state)}
+						{onaction}
+					/>
+				{/snippet}
+			</OutlineNode>
+		</Outline>
+	{/each}
+</Story>
+
+<Story
+	name="Outline action colours"
+	asChild
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const [outline, work] = canvas.getAllByRole('region');
+		const buttons = (region: HTMLElement) =>
+			within(region)
+				.getAllByRole('group', { name: 'Actions' })
+				.flatMap((group) => within(group).getAllByRole('button'));
+		const reference = buttons(work);
+		await expect(buttons(outline)).toHaveLength(reference.length);
+		for (const [i, button] of buttons(outline).entries()) {
+			const original = getComputedStyle(reference[i]);
+			await expect(button).toHaveStyle({
+				color: original.color,
+				backgroundColor: original.backgroundColor
+			});
+		}
+	}}
+>
+	{@const blocked = { changes: pushed, upstream: upstream({ conflicts: true, checks: failing }) }}
+	{@const ready = {
+		changes: { ...pushed, incoming: { branch: 'origin/main', commits: 2 } },
+		upstream: upstream({})
+	}}
+	{@const rows = [
+		{
+			title: '#4207 Update navigation',
+			standing: standingOf(blocked),
+			actions: actionsFor(blocked)
+		},
+		{ title: '#4208 Refresh the sidebar', standing: standingOf(ready), actions: actionsFor(ready) },
+		{
+			title: '#4209 Add custom emoji',
+			standing: MERGED,
+			actions: [{ ...CARRY_ON, aside: true }, ARCHIVE]
+		},
+		{
+			title: '#4210 Simplify page titles',
+			standing: CLOSED,
+			actions: [{ ...CARRY_ON, aside: true }, ARCHIVE]
+		}
+	]}
+	{#each [true, false] as inline (inline)}
+		<section aria-label={inline ? 'Outline' : 'Work'} class="mb-2 w-144 sheet-quiet p-2">
+			<Outline class="space-y-1">
+				{#each rows as row (row.title)}
+					{#snippet controls()}
+						<WorkspaceActions
+							{inline}
+							fill
+							standing={row.standing}
+							actions={row.actions}
+							{onaction}
+						/>
+					{/snippet}
+					{#if inline}
+						<OutlineNode rowKey={row.title} title={row.title} actions={controls} />
+					{:else}
+						{@render controls()}
+					{/if}
+				{/each}
+			</Outline>
+		</section>
+	{/each}
 </Story>

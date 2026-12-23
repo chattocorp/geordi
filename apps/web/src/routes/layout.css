@@ -634,6 +634,10 @@
 @utility item {
 	@apply flex items-center gap-2 rounded-item text-sm text-muted hover:bg-hover hover:text-ink;
 }
+/* Secondary values beside a row title. Match compact controls and keep counts stable. */
+@utility item-meta {
+	@apply text-xs whitespace-nowrap tabular-nums;
+}
 /*
  * What a filled `Disclosure` folds out. Its rows reach both edges, so every `item` in it has
  * square corners, and the body rounds all four corners. Indent with padding inside a
