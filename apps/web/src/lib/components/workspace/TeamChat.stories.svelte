@@ -5597,9 +5597,16 @@ function saveRoom(input: RoomInput) {
 		}
 		const pr = outline.getByRole('button', { name: /Optional private room names/ });
 		await userEvent.click(pr);
-		await expect(outline.getByText('Desktop (Linux)')).toBeVisible();
-		const summary = outline.getByText('Changes', { selector: 'summary span' }).closest('summary')!;
+		const section = (name: string) =>
+			outline.getByText(name, { selector: 'summary span' }).closest('summary')!;
+		const checks = section('Checks');
+		const summary = section('Changes');
+		await expect(checks.closest('details')).not.toHaveAttribute('open');
+		await expect(summary.closest('details')).not.toHaveAttribute('open');
 		await expect(summary).toHaveTextContent('+3 −1');
+		await userEvent.click(checks);
+		await expect(outline.getByText('Desktop (Linux)')).toBeVisible();
+		await userEvent.click(summary);
 		const published = await outline.findByTitle('Modified: src/rooms.ts');
 		await expect(published).toBeVisible();
 		if (!toggle) {
@@ -5614,10 +5621,13 @@ function saveRoom(input: RoomInput) {
 		await expect(outline.queryByText('Desktop (Linux)')).toBeNull();
 		const merged = outline.getByRole('button', { name: /Update release notes/ });
 		await userEvent.click(merged);
+		await userEvent.click(section('Changes'));
 		await expect(await outline.findByTitle('Modified: src/rooms.ts')).toBeVisible();
 		await expect(outline.getByText('The pull request is unavailable.')).toBeVisible();
 		await userEvent.click(merged);
 		await userEvent.click(pr);
+		await expect(section('Checks').closest('details')).not.toHaveAttribute('open');
+		await expect(section('Changes').closest('details')).not.toHaveAttribute('open');
 	}}
 />
 
@@ -5654,6 +5664,8 @@ function saveRoom(input: RoomInput) {
 		for (const name of ['Team', 'Worktrees'])
 			await userEvent.click(outline.getByRole('button', { name }));
 		await userEvent.click(outline.getByRole('button', { name: /Optional private room names/ }));
+		for (const name of ['Checks', 'Changes'])
+			await userEvent.click(outline.getByText(name, { selector: 'summary span' }));
 		const file = await outline.findByTitle(
 			'Modified: src/proto/chatto/admin/v1/message_types_0.proto'
 		);

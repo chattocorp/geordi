@@ -375,8 +375,13 @@
 			</div>
 			{#if open}
 				<div class="pl-4">
-					<TeamChecks item={pull} details={comparisons.details(pull, true, true)} outline />
-					<WorkSection outline title="Changes" open={true}>
+					<TeamChecks
+						item={pull}
+						details={comparisons.details(pull, true, true)}
+						outline
+						open={false}
+					/>
+					<WorkSection outline title="Changes">
 						{#snippet icon()}<span class="icon-[lucide--files] size-4"></span>{/snippet}
 						{#snippet summary()}
 							<span class="ml-auto flex items-center gap-2">
