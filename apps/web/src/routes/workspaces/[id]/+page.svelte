@@ -3,6 +3,7 @@
 	import { snoozeAndNavigate } from '#lib/components/workspace/afar.svelte.ts';
 	import { getShowSnoozed } from '#lib/components/settings.svelte.ts';
 	import { RETRY } from '@geordi/ui/actions';
+	import type { CodexLogin } from '@geordi/protocol';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -45,6 +46,8 @@
 		replyInThread,
 		stopAgent,
 		stopTask,
+		signInToCodex,
+		cancelCodexLogin,
 		removeQueued,
 		removeTeamMember,
 		postToTeam,
@@ -71,6 +74,7 @@
 	// not another route's `id`, which this page sees while it is being left (see `ownParam`)
 	const id = ownParam('/workspaces/[id]', () => params.id);
 	const navigation = follow<Navigation>('navigation');
+	const codexLogin = follow<CodexLogin | null>('codexLogin');
 	const live = follow<WorkspaceLive>('workspace', () => id.current);
 	// the one asked for, not for a moment the one that was on screen before
 	const workspace = $derived(live.current?.id === id.current ? live.current : undefined);
@@ -279,6 +283,13 @@
 						{workspace}
 						retrySession={(workspaceId, prompt) =>
 							say({ workspaceId, text: prompt, action: RETRY.id })}
+						codexLogin={{
+							get current() {
+								return codexLogin.current;
+							},
+							start: signInToCodex,
+							cancel: cancelCodexLogin
+						}}
 						onstoptask={(stopId) => stopTask({ workspaceId: workspace.id, stopId })}
 						{chat}
 						harnesses={chat.legacy ? [] : (navigation.current?.harnesses ?? [])}

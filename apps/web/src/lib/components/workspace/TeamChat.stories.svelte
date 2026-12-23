@@ -4,7 +4,7 @@
 	import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test';
 	import HarnessPicker from './HarnessPicker.svelte';
 	import ContextMeter from './ContextMeter.svelte';
-	import { PERMISSION_MODES } from '@geordi/protocol';
+	import { PERMISSION_MODES, type CodexLogin } from '@geordi/protocol';
 	import { addComment, draftComments, dropComments } from '#lib/review-draft.svelte.ts';
 	import ContextMenu from '#lib/ui/ContextMenu.svelte';
 	import ConversationPage from './ConversationPage.svelte';
@@ -23,6 +23,7 @@
 	import MessageView from './MessageView.svelte';
 	import type { LoadDiff } from './DiffWindow.svelte';
 	const send = fn(async () => {});
+	let codexLogin = $state<CodexLogin | null>(null);
 	const restoreArchived = fn(async () => {
 		throw new Error('The original branch is missing.');
 	});
@@ -3150,6 +3151,55 @@ function saveRoom(input: RoomInput) {
 			'Grace',
 			expect.objectContaining({ id: 'merge-upstream', incomingCommits: 3 })
 		);
+	}}
+/>
+
+<Story
+	name="Signing in to Codex again"
+	args={{
+		...rooms,
+		chat: {
+			...rooms.chat,
+			members: members.map((m, i) => ({
+				...m,
+				agent: i === 2 ? 'claude' : 'codex',
+				status: 'idle',
+				lastTurn: 'failed',
+				failure: i === 2 ? 'Claude stopped unexpectedly' : 'Please re-authenticate',
+				...(i !== 2 && { needsHardwareKey: '2026-12-23T08:00:00.000Z' }),
+				activity: undefined
+			}))
+		},
+		retrySession: fn(async () => {}),
+		codexLogin: {
+			get current() {
+				return codexLogin;
+			},
+			start: fn(async () => {
+				codexLogin = { status: 'waiting', id: 'login-1' };
+			}),
+			cancel: fn(async () => {
+				codexLogin = null;
+			})
+		}
+	}}
+	play={async ({ args, canvas, userEvent }) => {
+		codexLogin = null;
+		const buttons = (name: string) => canvas.queryAllByRole('button', { name });
+		await waitFor(() => expect(buttons('Sign in again')).toHaveLength(2));
+		await expect(buttons('Retry')).toHaveLength(3);
+		// one login for both; the agent that failed for another reason is left alone
+		await userEvent.click(buttons('Sign in again')[1]);
+		await waitFor(() => expect(buttons('Cancel')).toHaveLength(2));
+		await expect(buttons('Retry')).toHaveLength(1);
+		await userEvent.click(buttons('Cancel')[0]);
+		await waitFor(() => expect(buttons('Sign in again')).toHaveLength(2));
+		await userEvent.click(buttons('Sign in again')[0]);
+		codexLogin = { status: 'succeeded', at: Date.parse('2026-12-23T08:05:00.000Z') };
+		await waitFor(() => expect(canvas.getAllByText(/^Signed in to Codex/)).toHaveLength(2));
+		await expect(args.retrySession).not.toHaveBeenCalled();
+		await userEvent.click(buttons('Retry')[0]);
+		await expect(args.retrySession).toHaveBeenCalledOnce();
 	}}
 />
 

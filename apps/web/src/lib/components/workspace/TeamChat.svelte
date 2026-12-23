@@ -31,6 +31,7 @@
 	import ConversationSupervisor from './ConversationSupervisor.svelte';
 	import TeamComposer from './TeamComposer.svelte';
 	import { tick, type ComponentProps, untrack, type Snippet } from 'svelte';
+	import { signInStep } from '#lib/codex-login.ts';
 	import { retryOf } from '@geordi/ui/actions';
 	import Button from '@geordi/ui/Button.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
@@ -53,7 +54,7 @@
 		type Zone
 	} from '#lib/layout.ts';
 	import QuestionLink from '@geordi/ui/QuestionLink.svelte';
-	import type { RepoSection, TurnUsage } from '@geordi/protocol';
+	import type { CodexLogin, RepoSection, TurnUsage } from '@geordi/protocol';
 	import DiffViewedButton from './DiffViewedButton.svelte';
 	import TeamReview from './TeamReview.svelte';
 	import ReviewDiff from './ReviewDiff.svelte';
@@ -111,6 +112,7 @@
 		transcript = workspace?.transcript,
 		management = [],
 		retrySession,
+		codexLogin,
 		onstoptask,
 		navigation,
 		execution,
@@ -157,6 +159,12 @@
 		transcript?: ComponentProps<typeof TeamMessages>['transcript'];
 		management?: Command[];
 		retrySession?: (id: string, prompt: string) => Promise<unknown>;
+		/** Signing in to Codex anew, for the agents that wait for it (FDR-030). */
+		codexLogin?: {
+			readonly current: CodexLogin | null | undefined;
+			start: (session: string) => Promise<unknown>;
+			cancel: (id: string) => Promise<unknown>;
+		};
 		onstoptask?: ComponentProps<typeof TeamMessages>['onstoptask'];
 		navigation?: Navigation;
 		execution?: TeamExecution;
@@ -1059,13 +1067,26 @@
 					keywords,
 					run: () => openAgent(key)
 				});
-			if (
-				retrySession &&
-				!m.archived &&
-				m.status === 'idle' &&
-				m.lastTurn === 'failed' &&
-				!retrying.has(key)
-			)
+			const failed = !m.archived && m.status === 'idle' && m.lastTurn === 'failed';
+			const signIn = failed && codexLogin && signInStep(m.needsHardwareKey, codexLogin.current);
+			if (codexLogin && signIn && signIn.step === 'sign-in' && !retrying.has(key))
+				result.push({
+					group: 'Next steps',
+					id: 'sign-in:' + key,
+					label: 'Sign in to Codex again',
+					icon: 'icon-[lucide--key-round]',
+					detail: m.name + ' · ' + detail,
+					run: async () => {
+						report(null);
+						try {
+							await codexLogin.start(key);
+						} catch (error) {
+							report(problemOf(error, 'Could not start signing in to Codex.'));
+						}
+					}
+				});
+			// while the login is open in the browser, there is nothing to retry yet
+			if (retrySession && failed && !(signIn && signIn.step === 'waiting') && !retrying.has(key))
 				result.push({
 					group: 'Next steps',
 					id: 'retry:' + key,
@@ -1321,6 +1342,9 @@
 				interrupted={m.interrupted}
 				reason={key !== id ? m.failure : undefined}
 				busy={retrying.has(key)}
+				signIn={codexLogin && signInStep(m.needsHardwareKey, codexLogin.current)}
+				onsignin={codexLogin && (() => codexLogin.start(key))}
+				oncancelsignin={codexLogin?.cancel}
 				onretry={retrySession && ((prompt) => retry(key, prompt))}
 			>
 				{#if key !== id}

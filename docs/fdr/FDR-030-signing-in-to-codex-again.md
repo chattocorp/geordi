@@ -12,6 +12,8 @@ Some Codex models answer only accounts that signed in with an authorized hardwar
 - A Codex turn that failed for this reason offers to sign in, in the notice every failed turn has. Turns that failed before Geordi knew of this offer it too.
 - Signing in opens Codex's own login in the browser of the daemon's machine. The person can cancel it. It gives up by itself after about ten minutes.
 - There is one login per machine. All agents waiting for it show the same progress, and asking again while it is open opens no second one.
+- The notice asks for the same account and the hardware key. Once signed in, it says what to do if the browser did not ask for the key: sign out of ChatGPT there and choose **Sign in again**.
+- Team Chat's command palette offers to sign in too. While the login is open, neither the notice nor the palette offers Retry.
 - Once signed in, the person chooses **Retry**. The agent continues its conversation in a new Codex process. Nothing is retried by itself.
 - Retry is there before signing in too, for someone who signed in elsewhere.
 - Canceling or failing leaves the earlier login as it was. A turn that fails the same way after signing in offers to sign in again.

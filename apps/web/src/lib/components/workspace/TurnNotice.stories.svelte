@@ -7,7 +7,12 @@
 	const { Story } = defineMeta({
 		title: 'Geordi/Turn notice',
 		component: TurnNotice,
-		args: { name: 'Linus', onretry: fn() }
+		args: {
+			name: 'Linus',
+			onretry: fn(),
+			onsignin: fn(async () => {}),
+			oncancelsignin: fn(async () => {})
+		}
 	});
 </script>
 
@@ -32,6 +37,76 @@
 		await expect(args.onretry).toHaveBeenLastCalledWith(RETRY.prompt);
 	}}
 />
+
+<Story
+	name="Needs to sign in"
+	args={{ signIn: { step: 'sign-in' } }}
+	play={async ({ canvas, userEvent, args }) => {
+		await expect(canvas.getByText('Linus needs you to sign in to Codex again')).toBeVisible();
+		await userEvent.click(canvas.getByRole('button', { name: 'Sign in again' }));
+		await expect(args.onsignin).toHaveBeenCalledOnce();
+		await expect(args.onretry).not.toHaveBeenCalled();
+		// for someone who signed in elsewhere
+		await userEvent.click(canvas.getByRole('button', { name: 'Retry' }));
+		await expect(args.onretry).toHaveBeenCalledWith(RETRY.prompt);
+	}}
+/>
+
+<Story
+	name="Signing in"
+	args={{ signIn: { step: 'waiting', id: 'login-1' } }}
+	play={async ({ canvas, userEvent, args }) => {
+		await expect(canvas.queryByRole('button', { name: 'Retry' })).toBeNull();
+		await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
+		await expect(args.oncancelsignin).toHaveBeenLastCalledWith('login-1');
+		// until the login says that it is over
+		await expect(canvas.getByRole('button', { name: /Cancel/ })).toBeDisabled();
+	}}
+/>
+
+<Story
+	name="Signed in"
+	args={{ signIn: { step: 'retry' } }}
+	play={async ({ canvas, userEvent, args }) => {
+		await expect(
+			canvas.getByText('Signed in to Codex. Retry to have Linus continue.')
+		).toBeVisible();
+		await expect(args.onretry).not.toHaveBeenCalled();
+		await userEvent.click(canvas.getByRole('button', { name: 'Retry' }));
+		await expect(args.onretry).toHaveBeenCalledWith(RETRY.prompt);
+		await expect(canvas.getByRole('button', { name: 'Sign in again' })).toBeVisible();
+	}}
+/>
+
+<Story
+	name="Sign-in failed"
+	args={{ signIn: { step: 'sign-in', problem: 'The login timed out. Try again.' } }}
+	play={async ({ canvas }) => {
+		await expect(canvas.getByText('The login timed out. Try again.')).toBeVisible();
+		await expect(canvas.getByRole('button', { name: 'Sign in again' })).toBeEnabled();
+	}}
+/>
+
+<Story
+	name="Sign-in could not start"
+	args={{
+		signIn: { step: 'sign-in' },
+		onsignin: fn(() => Promise.reject(new Error('No daemon connected')))
+	}}
+	play={async ({ canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole('button', { name: 'Sign in again' }));
+		await expect(await canvas.findByText('No daemon connected')).toBeVisible();
+		await expect(canvas.getByRole('button', { name: 'Sign in again' })).toBeEnabled();
+	}}
+/>
+
+<Story name="Signing in, narrow" asChild>
+	<div class="max-w-xs">
+		<TurnNotice name="Linus" signIn={{ step: 'sign-in' }} onretry={() => {}} />
+		<TurnNotice name="Linus" signIn={{ step: 'waiting', id: 'login-1' }} onretry={() => {}} />
+		<TurnNotice name="Linus" signIn={{ step: 'retry' }} onretry={() => {}} />
+	</div>
+</Story>
 
 <Story name="Failed, with a long reason" asChild>
 	<div class="max-w-md">

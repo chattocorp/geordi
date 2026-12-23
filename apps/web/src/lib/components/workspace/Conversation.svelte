@@ -14,12 +14,17 @@
 		findFiles,
 		composerPaths,
 		answerQuestion,
+		cancelCodexLogin,
 		removeQueued,
 		say,
 		sendMessage,
+		signInToCodex,
 		stopTask,
 		stopAgent
 	} from '../../../routes/workspaces.remote';
+	import type { CodexLogin } from '@geordi/protocol';
+	import { signInStep } from '#lib/codex-login.ts';
+	import { follow } from '#lib/live.svelte.ts';
 	import { RETRY } from '@geordi/ui/actions';
 	import { agentName } from '#lib/format.ts';
 	import { problemOf } from '#lib/problem.ts';
@@ -147,6 +152,7 @@
 		]);
 	}
 
+	const codexLogin = follow<CodexLogin | null>('codexLogin');
 	let retrying = $state(false);
 	let retryProblem = $state<string>();
 	async function retry(prompt: string) {
@@ -171,6 +177,9 @@
 		name={workspace.team?.name ?? agentName[workspace.agent]}
 		interrupted={workspace.interrupted}
 		busy={retrying}
+		signIn={signInStep(workspace.needsHardwareKey, codexLogin.current)}
+		onsignin={() => signInToCodex(workspace.id)}
+		oncancelsignin={cancelCodexLogin}
 		onretry={retry}
 	/>
 	{#if retryProblem}<Notice>{retryProblem}</Notice>{/if}
