@@ -704,6 +704,8 @@
 			await expect(within(pill).getAllByRole('button')).toEqual([sync, update]);
 			const row = pill.closest('.item')!.getBoundingClientRect();
 			const bounds = pill.getBoundingClientRect();
+			await expect(pill).toHaveClass('rounded-full');
+			await expect(getComputedStyle(sync).paddingLeft).toBe(getComputedStyle(update).paddingRight);
 			const inset = bounds.top - row.top;
 			await expect(inset).toBeGreaterThan(0);
 			await expect(row.right - bounds.right).toBeCloseTo(inset);

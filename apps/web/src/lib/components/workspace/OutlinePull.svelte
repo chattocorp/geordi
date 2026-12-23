@@ -55,6 +55,7 @@
 		{@render ribbonFor?.(keyOf(pull))?.(true)}
 		<Button
 			variant="ghost"
+			class="ml-1"
 			size="sm"
 			label={'Open ' + keyOf(pull) + ' in repository'}
 			icon="icon-[lucide--external-link]"

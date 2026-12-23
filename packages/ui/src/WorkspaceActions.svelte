@@ -120,12 +120,7 @@
 {#snippet actionButtons()}
 	{#if ordered.length}
 		<!-- Work colours the whole ribbon. In Outline only the button group has that background. -->
-		<ButtonGroup
-			label="Actions"
-			inset={inline}
-			fill={fill && !inline}
-			class={inline ? ribbonTone : undefined}
-		>
+		<ButtonGroup label="Actions" fill={fill && !inline} class={inline ? ribbonTone : undefined}>
 			{#each ordered as action (action.id)}
 				{@const next = action === primary}
 				{@const count = action.incomingCommits}
@@ -139,7 +134,7 @@
 					tone={standing?.tone === 'merged' ? 'merged' : 'ok'}
 					class={[
 						inline
-							? 'outline-action whitespace-nowrap'
+							? 'outline-action whitespace-nowrap first:pl-2 last:pr-2'
 							: 'group-data-icons/ribbon:size-7 group-data-icons/ribbon:p-0 @max-md/titlebar:size-7 @max-md/titlebar:p-0',
 						quiet && 'text-ink',
 						quietCard && 'dark:bg-current/20 dark:hover:bg-current/30'
