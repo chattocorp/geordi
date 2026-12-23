@@ -126,11 +126,9 @@
 				fold={fold(key, sessions.length)}
 				class="item w-full py-0.5 text-ink"
 			>
-				{#snippet beforeTitle()}<TeamAvatar
-						name={member.name}
-						compact
-						working={sessions.some(isWorking)}
-					/>{/snippet}
+				{#snippet beforeTitle()}<span class="size-4 shrink-0 *:size-full">
+						<TeamAvatar name={member.name} compact working={sessions.some(isWorking)} />
+					</span>{/snippet}
 				{#if sessions.some((m) => m.asking)}<span class="ml-auto text-accent-ink">
 						Needs input
 					</span>
@@ -139,12 +137,12 @@
 			{#if !folded.has(key)}
 				{#each sessions as m (sessionId(m))}
 					<a
-						class="item flex items-center gap-2 py-1 pr-2 pl-8 text-muted"
+						class="item flex items-center gap-1 py-1 pr-2 pl-12 text-muted"
 						href={resolve(`/workspaces/[id]${activityQuery(m)}`, { id })}
 						onclick={(event) => inspect(event, sessionId(m))}
 					>
 						<span class="icon-[lucide--git-branch] size-4 shrink-0"></span>
-						<span class="truncate font-mono" title={roster.sessionLabel(m)}>
+						<span class="outline-branch truncate font-mono" title={roster.sessionLabel(m)}>
 							{roster.sessionLabel(m)}
 						</span>
 						{#if sessions.length > 1 && isWorking(m)}<Spinner />{/if}
@@ -176,7 +174,7 @@
 					key,
 					Number(!!local?.files) + (live?.available ? 1 + Number(showTasks) + Number(showNotes) : 0)
 				)}
-				class="item w-full py-1 font-mono text-ink"
+				class="outline-branch item w-full py-1 font-mono text-ink"
 			/>
 			{#if !folded.has(key)}
 				<div class="pl-5">
@@ -295,7 +293,7 @@
 			{/if}
 		{/each}
 		{#each chat.extraWorktrees ?? [] as extra (extra.path)}
-			<p class="truncate px-2 py-1 font-mono text-muted" title={extra.path}>
+			<p class="outline-branch truncate px-2 py-1 font-mono text-muted" title={extra.path}>
 				{extra.branch ?? extra.path}
 			</p>
 		{/each}
@@ -416,5 +414,8 @@
 	/* Keep shared task and file rows at the same size as the rest of Outline. */
 	.workspace-outline :global(:is(.item, .text-sm, .text-xs, .code-dense, .code)) {
 		font-size: inherit;
+	}
+	.workspace-outline :global(.outline-branch) {
+		font-size: var(--text-xs);
 	}
 </style>

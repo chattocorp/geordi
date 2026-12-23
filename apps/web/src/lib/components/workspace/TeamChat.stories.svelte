@@ -5470,6 +5470,9 @@ function saveRoom(input: RoomInput) {
 		archivePull: fn(async () => {}),
 		chat: {
 			...rooms.chat,
+			members: rooms.chat.members.map((m) =>
+				m.id === 'Grace' ? { ...m, branch: 'feat/room-permissions' } : m
+			),
 			pulls: rooms.chat.pulls.map((p) =>
 				p.number === '4050' ? { ...p, revision: pullRevision(withRelease) } : p
 			),
