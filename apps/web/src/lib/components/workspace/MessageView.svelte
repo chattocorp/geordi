@@ -36,6 +36,7 @@
 	import { messageRows, type ChildExchange } from '#lib/message-rows.ts';
 	import type { Block, Part, TurnChanges } from '#lib/transcript.ts';
 	import AgentAvatar from '@geordi/ui/AgentAvatar.svelte';
+	import TeamAvatar from './TeamAvatar.svelte';
 	import AgentPart from './AgentPart.svelte';
 	import AgentMessage from '@geordi/ui/AgentMessage.svelte';
 	import UserMessage from '@geordi/ui/UserMessage.svelte';
@@ -62,6 +63,7 @@
 		withComposer = false,
 		showJump = false,
 		agent,
+		member,
 		running = false,
 		cwd,
 		pictures,
@@ -93,6 +95,8 @@
 		withComposer?: boolean;
 		showJump?: boolean;
 		agent: Agent;
+		/** The teammate whose conversation this is: its replies show its face. */
+		member?: { name: string; working: boolean };
 		running?: boolean;
 		cwd?: string;
 		/** Where the pictures the agent refers to are served. */
@@ -210,6 +214,8 @@
 			return [...blocks, { kind: 'agent', parts: [] }];
 		return blocks;
 	});
+	/** Only one avatar moves, even when a note or a message splits a running turn. */
+	const lastAgentRow = $derived(transcriptBlocks.findLastIndex((block) => block.kind === 'agent'));
 	const rows = $derived(
 		messageRows(
 			transcriptBlocks,
@@ -635,7 +641,20 @@
 								live || unfinished
 									? undefined
 									: { reply: block, latest: row.index === latestReply }}
-							<AgentMessage agent={block.provider ?? agent}>
+							{#snippet face()}
+								{#if member}
+									<TeamAvatar
+										name={member.name}
+										compact
+										working={member.working &&
+											running &&
+											!block.endedAt &&
+											row.index === lastAgentRow}
+									/>
+									<span class="sr-only">{member.name}</span>
+								{/if}
+							{/snippet}
+							<AgentMessage agent={block.provider ?? agent} avatar={member && face}>
 								{#each block.parts as part, j (j)}
 									{@render agentPart(
 										part,

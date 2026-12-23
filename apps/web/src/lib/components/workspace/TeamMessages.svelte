@@ -185,6 +185,7 @@
 		{...workspace
 			? workspaceMessages(workspace)
 			: { agent: lead.agent, running: root?.status === 'running' }}
+		member={{ name: lead.name, working: !!root && isWorking(root) }}
 		withComposer={!!onanswer}
 		showJump
 		{hiddenQueue}

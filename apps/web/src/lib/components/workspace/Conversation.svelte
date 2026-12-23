@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { tick, type ComponentProps } from 'svelte';
 	import { resolve } from '$app/paths';
 	import ForwardedQuestions from './ForwardedQuestions.svelte';
 	import MessageView, { workspaceMessages } from './MessageView.svelte';
@@ -42,6 +42,7 @@
 	 */
 	let {
 		workspace,
+		member,
 		withComposer = true,
 
 		questionTarget,
@@ -60,6 +61,7 @@
 				WorkspaceUpdate,
 				'background' | 'suggestion' | 'sessionModel' | 'forwardedQuestions' | 'supervisor'
 			>;
+		member?: ComponentProps<typeof MessageView>['member'];
 		threadTarget?: { input: number };
 		questionTarget?: { id: string; done(): void };
 		withComposer?: boolean;
@@ -189,6 +191,7 @@
 	{#key workspace.id}
 		<MessageView
 			bind:this={messages}
+			{member}
 			{questionTarget}
 			{threadTarget}
 			showJump
