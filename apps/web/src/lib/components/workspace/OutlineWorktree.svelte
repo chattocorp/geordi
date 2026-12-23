@@ -1,4 +1,5 @@
 <script lang="ts">
+	import OutlineItem from '@geordi/ui/OutlineItem.svelte';
 	import { addedNoteCount } from '#lib/release-notes.ts';
 	import RunTools from '@geordi/ui/RunTools.svelte';
 	import DiffStat from '@geordi/ui/DiffStat.svelte';
@@ -27,11 +28,15 @@
 		newTerminal,
 		showTerminal,
 		closeTerminal,
+		childMatch,
+		fileFilter,
 		comparisons,
 		activePath,
 		showDiff,
 		ribbonFor
 	}: OutlineReview & {
+		childMatch: boolean;
+		fileFilter: string;
 		id: string;
 		inspect: (event: MouseEvent, key: string) => void;
 		checkout: TeamRoster['checkouts'][number];
@@ -70,19 +75,18 @@
 		{@render ribbonFor?.(tree)?.(true)}
 	{/snippet}
 	{#each agents as session (sessionId(session))}
-		<a
-			class="outline-row item w-full gap-1 px-1 text-muted focus:item-active"
+		<OutlineItem
+			label={session.name}
 			href={resolve(`/workspaces/[id]${activityQuery(session)}`, { id })}
 			onclick={(event) => inspect(event, sessionId(session))}
 		>
-			<span class="mx-1 size-4 shrink-0 *:size-full">
-				<TeamAvatar name={session.name} compact working={isWorking(session)} />
-			</span>
-			<span class="truncate">{session.name}</span>
-		</a>
+			{#snippet icon()}<span class="size-4 *:size-full">
+					<TeamAvatar name={session.name} compact working={isWorking(session)} />
+				</span>{/snippet}
+		</OutlineItem>
 	{/each}
-	{#if linked}<OutlinePullLink pull={linked} />{/if}
-	{#if local?.files}
+	{#if linked && !childMatch}<OutlinePullLink pull={linked} />{/if}
+	{#if local?.files && (!childMatch || fileFilter)}
 		<OutlineNode rowKey={'changes:' + tree} title="Changes" count={local.files}>
 			{#snippet summary()}
 				<span aria-hidden="true" class="ml-auto">
@@ -93,6 +97,7 @@
 				<OutlineDiffButton open={() => showDiff(local)} />
 			{/snippet}
 			<OutlineChanges
+				{fileFilter}
 				{comparisons}
 				item={local}
 				open={(path) => showDiff(local, path)}
@@ -100,7 +105,7 @@
 			/>
 		</OutlineNode>
 	{/if}
-	{#if live?.available}
+	{#if !childMatch && live?.available}
 		{@const terminalKey = 'terminals:' + tree}
 		<OutlineNode rowKey={terminalKey} title="Terminals" count={terminals.length} indent="pl-5">
 			{#snippet actions()}
@@ -117,24 +122,22 @@
 				/>
 			{/snippet}
 			{#each terminals as terminal (terminal.name)}
-				<div class={['group/terminal outline-row item gap-0', terminal.active && 'item-active']}>
-					<button
-						class="flex min-w-0 flex-1 items-center gap-2 px-2 py-1"
-						aria-current={terminal.active || undefined}
-						onclick={() => showTerminal(tree, terminal.name)}
-					>
-						<span class="icon-[lucide--square-terminal] size-4 shrink-0"></span>
-						<span class="truncate">{terminal.label}</span>
-					</button>
-					<Button
-						variant="ghost"
-						size="sm"
-						label={'Close ' + terminal.label}
-						icon="icon-[lucide--x]"
-						class="opacity-0 group-hover/terminal:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-						onclick={() => closeTerminal(tree, terminal.name)}
-					/>
-				</div>
+				<OutlineItem
+					label={terminal.label}
+					current={terminal.active}
+					onclick={() => showTerminal(tree, terminal.name)}
+				>
+					{#snippet icon()}<span class="icon-[lucide--square-terminal] size-4"></span>{/snippet}
+					{#snippet actions()}<Button
+							variant="ghost"
+							size="sm"
+							label={'Close ' + terminal.label}
+							icon="icon-[lucide--x]"
+							class="opacity-0 group-hover/leaf:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+							onclick={() => closeTerminal(tree, terminal.name)}
+						/>
+					{/snippet}
+				</OutlineItem>
 			{:else}
 				<p class="px-2 py-1 text-muted">
 					{live.terminalsReady ? 'No open terminals' : 'Waiting for terminals'}
@@ -172,7 +175,7 @@
 				onopen={target ? (path) => showDiff(target, path) : undefined}
 			/>
 		{/if}
-	{:else if !local?.files}
+	{:else if !childMatch && !local?.files}
 		<p class="px-2 py-1 text-muted">
 			{live ? 'Unavailable' : 'Waiting for checkout'}
 		</p>

@@ -2,21 +2,53 @@
 	import { tick, untrack, type Snippet } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
 	import { persisted, rowFolds } from './persisted.svelte.ts';
-	import { provideOutline, type Folds } from './outline.ts';
+	import { focusFirstRow, navigateOutline, provideOutline, type Folds } from './outline.ts';
 
 	let {
 		folds,
+		filtering = false,
+		onclear,
+		onfilter,
 		storageKey,
 		class: extra,
 		watch,
 		children
 	}: {
 		folds?: Folds;
+		filtering?: boolean;
+		onclear?: () => void;
+		onfilter?: (letter?: string) => void;
 		storageKey?: string;
 		class?: string;
 		watch?: Attachment<HTMLElement>;
 		children: Snippet;
 	} = $props();
+	let list: HTMLElement;
+	export function focusFirst() {
+		focusFirstRow(list);
+	}
+	function shortcuts(event: KeyboardEvent) {
+		if (
+			event.defaultPrevented ||
+			event.isComposing ||
+			event.altKey ||
+			event.ctrlKey ||
+			event.metaKey ||
+			!(event.target instanceof HTMLElement) ||
+			event.target.closest('input, textarea, select, [contenteditable]')
+		)
+			return;
+		if (event.key.startsWith('Arrow') && !event.shiftKey) navigateOutline(list, event);
+		if (onfilter && (event.key === '/' || /^[\p{L}\p{N}]$/u.test(event.key))) {
+			event.preventDefault();
+			onfilter(event.key === '/' ? undefined : event.key);
+		}
+		if (event.key === 'Escape' && filtering) {
+			event.preventDefault();
+			onclear?.();
+			onfilter?.();
+		}
+	}
 	const key = untrack(() => storageKey);
 	const target = $state({ current: '' });
 	const destination = key ? persisted(key + ':target', '') : target;
@@ -35,6 +67,10 @@
 		nodeId,
 		active: (key) => destination.current === key,
 		async jump(key, reveal) {
+			if (filtering) {
+				onclear?.();
+				await tick();
+			}
 			for (const ancestor of reveal) (folds ?? local).setOpen(ancestor, true);
 			await tick();
 			const target = document.getElementById(nodeId(key));
@@ -46,6 +82,10 @@
 	// Lists grow as their data arrives. Restore until the offset fits or the reader takes over.
 	function rememberPosition(node: HTMLElement) {
 		if (!key) return;
+		if (filtering) {
+			node.scrollTop = 0;
+			return;
+		}
 		let restoring = true;
 		let top = 0;
 		const resize = new ResizeObserver(() => {
@@ -81,7 +121,10 @@
 	}
 </script>
 
+<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
+	bind:this={list}
+	onkeydown={shortcuts}
 	class={['outline-list scroller', extra]}
 	{@attach watch}
 	{@attach rememberPosition}

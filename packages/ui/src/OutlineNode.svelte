@@ -38,6 +38,7 @@
 <!-- Keep sibling controls inside the same hit area without nesting interactive elements. -->
 <div
 	{...row}
+	data-outline-row
 	class={[
 		row?.class ?? [
 			'outline-row @container/outline item flex-wrap gap-0 focus-within:item-active',
@@ -57,7 +58,7 @@
 	{@render actions?.()}
 </div>
 {#if open && children}
-	<div class={indent}>{@render children()}</div>
+	<div data-outline-children class={indent}>{@render children()}</div>
 {/if}
 
 <style>

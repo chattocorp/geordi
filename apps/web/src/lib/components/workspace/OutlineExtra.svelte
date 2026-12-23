@@ -1,18 +1,15 @@
 <script lang="ts">
-	import { useOutline } from '@geordi/ui/outline';
+	import OutlineItem from '@geordi/ui/OutlineItem.svelte';
 	import OutlinePullLink from './OutlinePullLink.svelte';
 	import type { TeamRoster } from './team-work.ts';
 	let { extra }: { extra: TeamRoster['extras'][number] } = $props();
-	const { nodeId, active } = useOutline();
 </script>
 
-<p
-	id={nodeId('extra:' + extra.path)}
-	tabindex="-1"
-	class:item-active={active('extra:' + extra.path)}
-	class="h-8 content-center truncate px-2 font-mono text-xs text-muted focus:item-active"
+<OutlineItem
+	rowKey={'extra:' + extra.path}
 	title={extra.path}
->
-	{extra.branch ?? extra.path}
-</p>
+	label={extra.branch ?? extra.path}
+	class="font-mono text-xs"
+	indent="px-2"
+/>
 {#if extra.linked}<div class="pl-5"><OutlinePullLink pull={extra.linked} /></div>{/if}

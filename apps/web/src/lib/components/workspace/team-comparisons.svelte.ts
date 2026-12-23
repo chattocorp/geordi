@@ -1,7 +1,10 @@
 import { workPreferences } from './work-preferences.ts';
+import { SvelteMap } from 'svelte/reactivity';
 import { untrack } from 'svelte';
 import type { RepoSection } from '@geordi/protocol';
-import { teamPullKey } from '#lib/review.ts';
+import { webUrl } from '#lib/url.ts';
+import type { WorkLinks } from '#lib/workspace-links.ts';
+import { teamPullSummary, teamPullKey } from '#lib/review.ts';
 import type { WorktreeChanges } from '#lib/server/views.ts';
 import { localComparison, pullComparison, type LoadPull } from './comparison.ts';
 import type { DiffScope } from './DiffWindow.svelte';
@@ -10,6 +13,7 @@ import {
 	pullOverview,
 	sessionsOf,
 	type Chat,
+	type Work,
 	type LoadThread,
 	type Pull,
 	type TeamItem
@@ -63,6 +67,55 @@ export function teamComparisons(
 		};
 	}
 
+	// Keep only file names for the latest reviewed revision, never the patches.
+	const index = new SvelteMap<string, { revision: string; paths: string[] | null }>();
+	function knownPaths(item: Pull) {
+		const cached = index.get(keyOf(item));
+		return cached?.revision === (item.revision ?? '') ? cached.paths : undefined;
+	}
+
+	// The same query serves a review and an explicit file search. Live status
+	// updates replace pull objects, so subscribe only to the actual query inputs.
+	function pullFiles(target: () => Pull | undefined, searching = false) {
+		const repo = $derived(target()?.repoId ?? repoId);
+		const number = $derived(target()?.number);
+		const revision = $derived(target()?.revision ?? '');
+		const request = $derived(number ? loadPull({ id: repo, number, revision }) : undefined);
+		$effect(() => {
+			const item = target();
+			if (!item) return;
+			const result = request?.current;
+			const cached = untrack(() => knownPaths(item));
+			if (cached) return;
+			if (result && 'files' in result) {
+				index.set(keyOf(item), { revision, paths: result.files.map((file) => file.path) });
+			} else if (searching && (result || request?.error)) {
+				index.set(keyOf(item), { revision, paths: null });
+			}
+		});
+		return () => request;
+	}
+
+	function retryFiles() {
+		for (const [key, entry] of index) if (!entry.paths) index.delete(key);
+	}
+
+	function fileIndex(target: () => TeamItem) {
+		const local = watchChanges(() => {
+			const item = target();
+			return 'id' in item ? item.id : undefined;
+		});
+		pullFiles(() => {
+			const item = target();
+			return 'number' in item ? item : undefined;
+		}, true);
+		const paths = $derived(
+			local.current?.files?.map((file) => file.path) ??
+				(local.error || local.current?.unavailable ? null : undefined)
+		);
+		return () => paths;
+	}
+
 	function follow(
 		target: () => TeamItem | undefined,
 		part: () => DiffScope | undefined = () => undefined
@@ -86,12 +139,10 @@ export function teamComparisons(
 			return { ...view, files, unavailable };
 		});
 		const info = $derived(selectedPull && details(selectedPull, true));
-		// A workspace update replaces the whole chat, including the pull objects.
-		// Keep the query subscribed until its actual inputs change.
 		const repo = $derived(selectedPull?.repoId ?? repoId);
 		const number = $derived(selectedPull?.number);
-		const revision = $derived(selectedPull?.revision ?? '');
-		const request = $derived(number ? loadPull({ id: repo, number, revision }) : undefined);
+		const filesForPull = pullFiles(() => selectedPull);
+		const request = $derived(filesForPull());
 		const result = $derived(request?.current);
 		// A new commit can leave the file under review untouched. Keep the
 		// current list mounted until we know which files actually changed.
@@ -143,7 +194,47 @@ export function teamComparisons(
 		};
 	}
 
-	return { details, follow, preferences, sections };
+	function reports(links: WorkLinks) {
+		return (chat().reportedPulls ?? []).filter((r) => webUrl(r.url) && !links.pull(r.url));
+	}
+
+	// Keep thread lookups lazy until the history is shown. Reports never create Work cards.
+	function history(
+		stacks: Work['pullsByBase'],
+		reported: ReturnType<typeof reports>,
+		pulls: Pull[]
+	) {
+		const roots = stacks.get(undefined) ?? [];
+		const resolved: Pull[] = [];
+		const pending = [];
+		for (const report of reported) {
+			const info = report.unmatched ? undefined : details(report, true);
+			const pull = info?.pull && teamPullSummary(info.pull);
+			if (pull) resolved.push({ ...pull, repoId: report.repoId, linkedUrl: report.url });
+			else pending.push({ ...report, loading: info?.loading });
+		}
+		return {
+			all: [...pulls, ...resolved],
+			roots: resolved.length
+				? [...roots, ...resolved].sort(
+						(a, b) => Number(b.state === 'open') - Number(a.state === 'open')
+					)
+				: roots,
+			pending
+		};
+	}
+
+	return {
+		details,
+		follow,
+		preferences,
+		sections,
+		reports,
+		history,
+		fileIndex,
+		knownPaths,
+		retryFiles
+	};
 }
 
 export type TeamComparisons = ReturnType<typeof teamComparisons>;

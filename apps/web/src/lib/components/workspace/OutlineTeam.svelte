@@ -1,16 +1,28 @@
 <script lang="ts">
+	import OutlineItem from '@geordi/ui/OutlineItem.svelte';
 	import Spinner from '@geordi/ui/Spinner.svelte';
 	import TeamAvatar from './TeamAvatar.svelte';
-	import { activityQuery, isWorking, sessionId, sessionsOf, type TeamRoster } from './team-work.ts';
+	import {
+		activityQuery,
+		isWorking,
+		sessionId,
+		sessionsOf,
+		type Member,
+		type TeamRoster
+	} from './team-work.ts';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import { resolve } from '$app/paths';
 	let {
+		members,
 		roster,
 		id,
 		inspect
-	}: { roster: TeamRoster; id: string; inspect: (event: MouseEvent, key: string) => void } =
-		$props();
-	const members = $derived([...roster.members.values()]);
+	}: {
+		members: Member[];
+		roster: TeamRoster;
+		id: string;
+		inspect: (event: MouseEvent, key: string) => void;
+	} = $props();
 </script>
 
 {#snippet activity()}
@@ -34,17 +46,17 @@
 		{/snippet}
 
 		{#each sessions as m (sessionId(m))}
-			<a
-				class="outline-row item flex items-center gap-1 pr-1 pl-12 text-muted focus:item-active"
+			<OutlineItem
+				label={roster.sessionLabel(m)}
+				title={roster.sessionLabel(m)}
+				indent="pl-11 pr-1"
+				class="font-mono text-xs"
 				href={resolve(`/workspaces/[id]${activityQuery(m)}`, { id })}
 				onclick={(event) => inspect(event, sessionId(m))}
 			>
-				<span class="icon-[lucide--git-branch] size-4 shrink-0"></span>
-				<span class="truncate font-mono text-xs" title={roster.sessionLabel(m)}>
-					{roster.sessionLabel(m)}
-				</span>
-				{#if sessions.length > 1 && isWorking(m)}{@render activity()}{/if}
-			</a>
+				{#snippet icon()}<span class="icon-[lucide--git-branch] size-4"></span>{/snippet}
+				{#snippet summary()}{#if sessions.length > 1 && isWorking(m)}{@render activity()}{/if}{/snippet}
+			</OutlineItem>
 		{/each}
 	</OutlineNode>
 {/each}

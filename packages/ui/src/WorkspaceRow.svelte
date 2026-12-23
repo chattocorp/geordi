@@ -103,6 +103,7 @@
 <!-- the whole row is the item: the link, and what appears beside it on hover. Where a long
      title wraps (`wrap`), what is beside it stays level with its first line -->
 <div
+	data-outline-row
 	class={[
 		'group relative item pr-1',
 		size === 'sm' ? 'text-xs' : 'text-base',

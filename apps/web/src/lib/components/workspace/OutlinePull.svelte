@@ -16,11 +16,13 @@
 		base,
 		roster,
 		checkoutLabel,
+		fileFilter,
 		comparisons,
 		activePath,
 		showDiff,
 		ribbonFor
 	}: OutlineReview & {
+		fileFilter: string;
 		pull: Pull;
 		base?: string;
 		roster: TeamRoster;
@@ -53,28 +55,30 @@
 	{#snippet actions()}
 		{@render ribbonFor?.(keyOf(pull))?.(true)}
 	{/snippet}
-	{#each roster.checkoutsFor.get(keyOf(pull)) ?? [] as { tree } (tree)}
-		<OutlineLink
-			target={'tree:' + tree}
-			reveal={['Worktrees', 'tree:' + tree]}
-			label={checkoutLabel(tree)}
-			class="font-mono text-xs"
+	{#if !fileFilter}
+		{#each roster.checkoutsFor.get(keyOf(pull)) ?? [] as { tree } (tree)}
+			<OutlineLink
+				target={'tree:' + tree}
+				reveal={['Worktrees', 'tree:' + tree]}
+				label={checkoutLabel(tree)}
+				class="font-mono text-xs"
+			/>
+		{/each}
+		{#each roster.extrasFor.get(keyOf(pull)) ?? [] as extra (extra.path)}
+			<OutlineLink
+				target={'extra:' + extra.path}
+				reveal={['Worktrees']}
+				label={extra.branch ?? extra.path}
+				class="font-mono text-xs"
+			/>
+		{/each}
+		<TeamChecks
+			item={pull}
+			details={comparisons.details(pull, true, checks.current || otherChecks.current)}
+			bind:open={checks.current}
+			bind:otherOpen={otherChecks.current}
 		/>
-	{/each}
-	{#each roster.extrasFor.get(keyOf(pull)) ?? [] as extra (extra.path)}
-		<OutlineLink
-			target={'extra:' + extra.path}
-			reveal={['Worktrees']}
-			label={extra.branch ?? extra.path}
-			class="font-mono text-xs"
-		/>
-	{/each}
-	<TeamChecks
-		item={pull}
-		details={comparisons.details(pull, true, checks.current || otherChecks.current)}
-		bind:open={checks.current}
-		bind:otherOpen={otherChecks.current}
-	/>
+	{/if}
 	<WorkSection title="Changes" bind:open={changes.current}>
 		{#snippet icon()}
 			<span class="icon-[lucide--files] size-4"></span>
@@ -93,6 +97,7 @@
 			</span>
 		{/snippet}
 		<OutlineChanges
+			{fileFilter}
 			{comparisons}
 			item={pull}
 			open={(path) => showDiff(pull, path)}

@@ -164,6 +164,10 @@ New workspaces you start in Geordi open in Team Chat. You can work with one lead
 
 Checks and changed files scroll with the rest of Outline. Files are listed under their repository sections. The Changes row shows lines added and removed for that checkout or published pull request. Status and action icons sit to the right of each title so you can use them with the item folded. In Outline, Dismiss hides a merged or closed pull request’s Work card. The pull request stays in Outline and the checkout and its sessions stay available. Continue and Archive appear on the corresponding worktree. The lead worktree has no Archive action because removing it would end the team.
 
+Type on an Outline row or press **/** to focus the filter. It matches agents, session labels, branches, pull request numbers and titles, and changed file paths. Results keep their ancestors, including the base of a stack. File matches open under Changes. The filter uses live checkout files and PR file lists already read in this workspace. Select **Search remaining PR files** to include the rest. Clearing the filter or pressing **Escape** restores the previous folds and scroll position.
+
+Use **Down** from the filter to enter the results. **Up** and **Down** move between visible rows. **Right** expands a row or moves to its first child. **Left** collapses a row or moves to its parent. **Enter** activates the focused control. **Tab** reaches the actions beside it.
+
 **Why:** A teammate can work in several checkouts. A checkout can be clean and still have running tasks. A pull request can outlast its checkout. Separate lists let you find each one without knowing which card to look for.
 
 ## Related

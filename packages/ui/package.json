@@ -37,6 +37,7 @@
 		"./Ring.svelte": "./src/Ring.svelte",
 		"./Outline.svelte": "./src/Outline.svelte",
 		"./OutlineNode.svelte": "./src/OutlineNode.svelte",
+		"./OutlineItem.svelte": "./src/OutlineItem.svelte",
 		"./OutlineLink.svelte": "./src/OutlineLink.svelte",
 		"./outline": "./src/outline.ts",
 		"./RowLabel.svelte": "./src/RowLabel.svelte",

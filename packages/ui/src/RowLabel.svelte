@@ -116,6 +116,7 @@
 {#if href}
 	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- callers pass resolved URLs -->
 	<a
+		data-row-label
 		{id}
 		{href}
 		class={labelClass}
@@ -145,6 +146,7 @@
 	<!-- named by what it says (its title, and what still shows when folded, such as a task at
 	     work); whether it is open, `aria-expanded` says -->
 	<button
+		data-row-label
 		{id}
 		type="button"
 		class={labelClass}
