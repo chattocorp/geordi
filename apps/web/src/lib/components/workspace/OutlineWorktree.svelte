@@ -64,7 +64,11 @@
 	indent="pl-5"
 >
 	{#snippet actions()}
-		{@render ribbonFor?.(tree)?.(true)}{/snippet}
+		{#if local?.files}
+			<DiffStat class="mr-2 font-mono" added={local.added} removed={local.removed} />
+		{/if}
+		{@render ribbonFor?.(tree)?.(true)}
+	{/snippet}
 	{#each agents as session (sessionId(session))}
 		<a
 			class="outline-row item w-full gap-1 px-1 text-muted focus:item-active"

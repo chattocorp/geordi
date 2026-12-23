@@ -5693,6 +5693,15 @@ function saveRoom(input: RoomInput) {
 		await expect(trees.getByRole('button', { name: 'Linus · rooms' })).toHaveTextContent(
 			/^Linus · rooms$/
 		);
+		const localRow = trees
+			.getByRole('button', { name: 'feat/room-permissions' })
+			.closest<HTMLElement>('.item')!;
+		await expect(localRow).toHaveTextContent('+84 −12');
+		const totals = within(localRow).getByText('−12');
+		const status = within(localRow).getByRole('group', { name: 'Next steps' });
+		await expect(totals.getBoundingClientRect().right).toBeLessThan(
+			status.getBoundingClientRect().left
+		);
 		await expect(team.queryByRole('link')).toBeNull();
 		await expect(trees.queryByRole('link')).toBeNull();
 		await expect(trees.queryByText('Terminals')).toBeNull();
