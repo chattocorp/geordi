@@ -42,6 +42,9 @@
 	const name = $derived(member ? member.name : (standalone!.team?.name ?? standalone!.title));
 	// A session outside a team has a title, but no face of its own.
 	const face = $derived(member?.name ?? standalone?.team?.name);
+	const working = $derived(
+		member ? isWorking(member) : standalone!.status === 'running' && !standalone!.asking
+	);
 	const agent = $derived(
 		workspace?.id === id ? workspace : workspace?.aides.find((a) => a.id === id)
 	);
@@ -112,7 +115,7 @@
 			withComposer={workspace.chat?.legacy ? workspace.id !== id : agent.team?.root !== id}
 			threadTarget={target?.input !== undefined ? { input: target.input } : undefined}
 			workspace={agent}
-			member={face ? { name: face, working: !!member && isWorking(member) } : undefined}
+			member={face ? { name: face, working } : undefined}
 			senders={{ ...workspace.senders, [workspace.id]: workspace.title }}
 			{onrun}
 			onmessagesupervisor={(event, supervisor) => {

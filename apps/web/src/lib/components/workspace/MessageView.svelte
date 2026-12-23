@@ -214,6 +214,8 @@
 			return [...blocks, { kind: 'agent', parts: [] }];
 		return blocks;
 	});
+	/** Only one avatar moves, even when a note or a message splits a running turn. */
+	const lastAgentRow = $derived(transcriptBlocks.findLastIndex((block) => block.kind === 'agent'));
 	const rows = $derived(
 		messageRows(
 			transcriptBlocks,
@@ -644,8 +646,12 @@
 									<TeamAvatar
 										name={member.name}
 										compact
-										working={member.working && (live || unfinished)}
+										working={member.working &&
+											running &&
+											!block.endedAt &&
+											row.index === lastAgentRow}
 									/>
+									<span class="sr-only">{member.name}</span>
 								{/if}
 							{/snippet}
 							<AgentMessage agent={block.provider ?? agent} avatar={member && face}>

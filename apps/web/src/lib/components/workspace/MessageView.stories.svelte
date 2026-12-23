@@ -313,10 +313,14 @@
 <Story
 	name="Teammate conversation"
 	asChild
-	play={async ({ canvas }) => {
+	play={async ({ canvas, canvasElement }) => {
 		await waitFor(() => expect(canvas.getByText('The release notes are ready.')).toBeVisible());
 		// The teammate's face replaces the provider's mark.
 		expect(canvas.queryByText('Codex')).toBeNull();
+		expect(canvas.getAllByText('Developer')).toHaveLength(3);
+		// A note splits the running turn. Only the latest avatar moves.
+		const faces = [...canvasElement.querySelectorAll('svg')];
+		expect(faces.map((face) => face.classList.contains('working'))).toEqual([false, false, true]);
 	}}
 >
 	<div class="flex h-96 flex-col sheet">
@@ -332,7 +336,8 @@
 					endedAt: '2026-07-28T10:00:00.000Z'
 				},
 				{ kind: 'user', text: 'Please check the links too.' },
-				{ kind: 'agent', parts: [{ kind: 'text', text: 'I’ll check each link now.' }] }
+				{ kind: 'agent', parts: [{ kind: 'text', text: 'I’ll check each link now.' }] },
+				{ kind: 'note', text: 'Now compared with main' }
 			]}
 		/>
 	</div>

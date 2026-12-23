@@ -91,6 +91,7 @@
 	{:else if workspace}
 		<MessageView
 			{...workspaceMessages(workspace)}
+			member={workspace.team && { name: workspace.team.name, working: false }}
 			blocks={toBlocks(workspace.transcript)}
 			senders={workspace.senders}
 			showJump
