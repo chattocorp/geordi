@@ -42,6 +42,7 @@
 		links,
 		inspect,
 		showTerminal,
+		closeTerminal,
 		terminalTabs,
 		newTerminal,
 		showDiff,
@@ -57,6 +58,7 @@
 		runs: Record<string, TeamRun | undefined>;
 		links: WorkLinks;
 		inspect: (event: MouseEvent, key: string) => void;
+		closeTerminal: (tree: string, name: string) => void;
 		showTerminal: (tree: string, name: string) => void;
 		terminalTabs: ReadonlyMap<string, { name: string; label: string }[]>;
 		newTerminal: (tree: string) => void;
@@ -216,13 +218,23 @@
 						{#if expanded.has(terminalKey)}
 							<div class="pl-5">
 								{#each terminals as terminal (terminal.name)}
-									<button
-										class="item w-full px-2 py-1"
-										onclick={() => showTerminal(tree, terminal.name)}
-									>
-										<span class="icon-[lucide--square-terminal] size-4 shrink-0"></span>
-										<span class="truncate">{terminal.label}</span>
-									</button>
+									<div class="group/terminal item gap-0">
+										<button
+											class="flex min-w-0 flex-1 items-center gap-2 px-2 py-1"
+											onclick={() => showTerminal(tree, terminal.name)}
+										>
+											<span class="icon-[lucide--square-terminal] size-4 shrink-0"></span>
+											<span class="truncate">{terminal.label}</span>
+										</button>
+										<Button
+											variant="ghost"
+											size="sm"
+											label={'Close ' + terminal.label}
+											icon="icon-[lucide--x]"
+											class="opacity-0 group-hover/terminal:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+											onclick={() => closeTerminal(tree, terminal.name)}
+										/>
+									</div>
 								{:else}
 									<p class="px-2 py-1 text-muted">
 										{live.terminalsReady ? 'No open terminals' : 'Waiting for terminals'}

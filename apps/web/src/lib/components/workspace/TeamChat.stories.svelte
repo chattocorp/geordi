@@ -5516,6 +5516,14 @@ function saveRoom(input: RoomInput) {
 				expect.objectContaining({ workspaceId: 'Grace' })
 			);
 			await expect(outline.getByRole('button', { name: 'Terminal 3' })).toBeVisible();
+			closeTerminal.mockClear();
+			const closeFirst = outline.getByRole('button', { name: 'Close Terminal 1' });
+			await userEvent.click(closeFirst);
+			await waitFor(() =>
+				expect(closeTerminal).toHaveBeenCalledWith({ workspaceId: 'Grace', terminal: 'first' })
+			);
+			await expect(outline.queryByRole('button', { name: 'Terminal 3' })).toBeNull();
+			await expect(outline.getByRole('button', { name: 'Terminal 2' })).toBeVisible();
 		}
 		await userEvent.click(outline.getByText('Release notes'));
 		await expect(

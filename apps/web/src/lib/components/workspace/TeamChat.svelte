@@ -481,6 +481,9 @@
 			});
 		};
 	}
+	function closeTab(key: string) {
+		commit({ main: close(main, key), side: close(sideLayout, key) });
+	}
 	function commit(next: Areas) {
 		const remaining = [...tabsOf(next.main), ...tabsOf(next.side)];
 		if (
@@ -851,8 +854,7 @@
 		}
 		if (withActivity('', activity) === withActivity('', next)) return;
 		if ('session' in next && (!sessions.has(next.session) || !agentPane)) return;
-		if (tabsOf(main).includes('draft') || tabsOf(sideLayout).includes('draft'))
-			commit({ main: close(main, 'draft'), side: close(sideLayout, 'draft') });
+		if (tabsOf(main).includes('draft') || tabsOf(sideLayout).includes('draft')) closeTab('draft');
 		if (chat.legacy && 'session' in next && next.session === id && !next.target) {
 			selectTab('chat');
 			return;
@@ -1463,6 +1465,7 @@
 			{links}
 			{inspect}
 			{showTerminal}
+			closeTerminal={(tree, name) => closeTab(terminalTab(tree, name))}
 			{terminalTabs}
 			newTerminal={(tree) => openShell(tree, undefined, true)}
 			{showDiff}
