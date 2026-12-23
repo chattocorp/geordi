@@ -25,9 +25,11 @@
 		base?: string;
 		roster: TeamRoster;
 	} = $props();
-	const { state } = useOutline().folds;
+	const outline = useOutline();
+	const { state } = outline.folds;
 	const key = $derived('pull:' + keyOf(pull));
-	const checks = $derived(state('checks:' + key));
+	const checksKey = $derived('checks:' + key);
+	const checks = $derived(state(checksKey));
 	const otherChecks = $derived(state('other:' + key));
 	const changes = $derived(state('changes:' + key));
 </script>
@@ -51,7 +53,9 @@
 	{/snippet}
 	{#snippet summary()}{#if base}<span class="sr-only">Based on {base}</span>{/if}{/snippet}
 	{#snippet actions()}
-		{@render ribbonFor?.(keyOf(pull))?.(true)}
+		{@render ribbonFor?.(keyOf(pull))?.(true, () =>
+			outline.jump(checksKey, ['Pull Requests', key, checksKey])
+		)}
 	{/snippet}
 
 	{#each roster.checkoutsFor.get(keyOf(pull)) ?? [] as { tree } (tree)}
@@ -72,6 +76,7 @@
 	{/each}
 	<TeamChecks
 		item={pull}
+		rowKey={checksKey}
 		details={comparisons.details(pull, true, checks.current || otherChecks.current)}
 		bind:open={checks.current}
 		bind:otherOpen={otherChecks.current}

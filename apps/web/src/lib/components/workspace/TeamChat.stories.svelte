@@ -5731,11 +5731,12 @@ function saveRoom(input: RoomInput) {
 		const title = pulls.getByRole('button', { name: /Optional private room names/ });
 		title.focus();
 		await userEvent.tab();
+		await expect(pulls.getByRole('button', { name: 'Checks running · Show checks' })).toHaveFocus();
+		await userEvent.tab();
 		await expect(pulls.getByRole('button', { name: 'Sync 1 incoming commit' })).toHaveFocus();
 		await userEvent.tab();
 		await expect(pulls.getByRole('button', { name: 'Auto-merge' })).toHaveFocus();
-		await userEvent.tab({ shift: true });
-		await userEvent.tab({ shift: true });
+		for (let i = 0; i < 3; i++) await userEvent.tab({ shift: true });
 		await expect(title).toHaveFocus();
 	}}
 />
@@ -5755,6 +5756,19 @@ function saveRoom(input: RoomInput) {
 			await pulls.findByLabelText('Checks: 2 running, 5 passed, 1 skipped · merges automatically')
 		).toBeVisible();
 		await expect(pulls.getByText('Checks running', { selector: 'title' })).toBeInTheDocument();
+		const pr = pulls.getByRole('button', { name: /Optional private room names/ });
+		const circle = within(pr.closest<HTMLElement>('.item')!).getByRole('button', {
+			name: 'Checks running · Show checks'
+		});
+		await expect(pr).toHaveAttribute('aria-expanded', 'false');
+		// Again once open: it stays open and takes the focus back.
+		for (let i = 0; i < 2; i++) {
+			await userEvent.click(circle);
+			await expect(pr).toHaveAttribute('aria-expanded', 'true');
+			const checks = pulls.getByText('Checks', { selector: 'summary span' }).closest('summary')!;
+			await waitFor(() => expect(checks).toHaveFocus());
+			await expect(checks.closest('details')).toHaveAttribute('open');
+		}
 	}}
 />
 <Story
