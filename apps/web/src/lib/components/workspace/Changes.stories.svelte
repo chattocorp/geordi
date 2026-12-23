@@ -4,6 +4,7 @@
 	import Panes from '#lib/ui/Panes.svelte';
 	import DiffView from '@geordi/ui/DiffView.svelte';
 	import { open, singleGroup, type Layout } from '#lib/layout.ts';
+	import Outline from '@geordi/ui/Outline.svelte';
 	import Changes from '@geordi/ui/Changes.svelte';
 	import Select from '#lib/ui/Select.svelte';
 	import type { PullFile } from '@geordi/upstream';
@@ -626,7 +627,7 @@
 		await waitFor(() => expect(docs.querySelector('img')).toBeNull());
 	}}
 >
-	{@render picturedSections(false)}
+	{@render picturedSections()}
 </Story>
 
 <Story
@@ -644,13 +645,12 @@
 		await waitFor(() => expect(docs.querySelector('img')).toBeNull());
 	}}
 >
-	{@render picturedSections(true)}
+	<Outline>{@render picturedSections()}</Outline>
 </Story>
 
-{#snippet picturedSections(outline: boolean)}
+{#snippet picturedSections()}
 	<div class="w-80 sheet-quiet">
 		<Changes
-			{outline}
 			sections={[
 				{ path: 'apps/web', title: 'Web app', icon: 'apps/web/static/favicon.svg' },
 				{ path: 'apps/api', title: 'API', icon: 'apps/api/logo.svg' },

@@ -87,7 +87,10 @@ it('keeps the same PR number in two repositories on distinct cards and in saved 
 	const other = { ...chat.pulls[0], repoId: 'client' };
 	const tree = { ...chat.work[1], repoId: 'client' };
 	const multi = { ...chat, pulls: [local, other], work: [chat.work[0], tree] };
-	const work = groupWork(multi);
+	const roster = teamRoster(multi);
+	expect(roster.checkouts.map((c) => c.linked)).toEqual([local, other]);
+	expect(roster.checkoutsFor.get('client#1')?.map((c) => c.tree)).toEqual(['two']);
+	const work = groupWork(multi, undefined, roster);
 	expect(work.cards).toMatchObject([
 		{ key: '#1', agents: [{ id: 'one' }] },
 		{ key: 'client#1', agents: [{ id: 'two' }, { id: 'reviewer' }] }
@@ -139,6 +142,19 @@ it('orders checkouts as they were made, then pull requests without one, then unm
 		{ checkout }
 	]);
 	expect(work.entries.map((g) => g.key)).toEqual(['#1', '#2', '#3']);
+});
+
+it('links a clean checkout in both directions while keeping earlier PRs in Outline', () => {
+	const open = { ...chat.pulls[0], worktreeId: 'one' };
+	const past = { ...chat.pulls[2], worktreeId: 'one', archived: true as const };
+	const extra = { path: 'other', branch: 'rooms', pull: '1' };
+	const roster = teamRoster({ ...chat, work: [], pulls: [past, open], extraWorktrees: [extra] });
+	expect(roster.history).toEqual([open, past]);
+	expect(roster.checkouts[0].linked).toBe(open);
+	expect(roster.checkoutsFor.get('#1')?.map((c) => c.tree)).toEqual(['one']);
+	expect(roster.checkoutsFor.has('#3')).toBe(false);
+	expect(roster.extras[0].linked).toBe(open);
+	expect(roster.extrasFor.get('#1')).toEqual([extra]);
 });
 
 it('keeps finished PRs without a checkout in the order they were shared until archived', () => {

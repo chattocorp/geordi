@@ -33,21 +33,20 @@
 </script>
 
 {#snippet ribbonContent(inline = false)}
-	{#if restore}<div class={inline ? 'contents' : 'p-1'}>
-			<WorkspaceActions
-				{inline}
-				fill
-				standing={{
-					label: 'Worktree missing',
-					tone: 'danger',
-					icon: 'icon-[lucide--triangle-alert]'
-				}}
-				actions={[action]}
-				pending={busy ? [action.id] : []}
-				disabled={busy}
-				onaction={run}
-			/>
-			{#if problem}<Notice>{problem}</Notice>{/if}
-		</div>{/if}
+	{#if restore}
+		<WorkspaceActions
+			{inline}
+			fill
+			standing={{
+				label: 'Worktree missing',
+				tone: 'danger',
+				icon: 'icon-[lucide--triangle-alert]'
+			}}
+			actions={[action]}
+			pending={busy ? [action.id] : []}
+			disabled={busy}
+			onaction={run}
+		/>
+		{#if problem}<Notice>{problem}</Notice>{/if}
+	{/if}
 {/snippet}
-{@render ribbonContent()}

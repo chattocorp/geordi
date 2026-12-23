@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import Loading from '@geordi/ui/Loading.svelte';
-	import StatusIcon from '@geordi/ui/StatusIcon.svelte';
+	import PullStatus from './PullStatus.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import TeamChecks from './TeamChecks.svelte';
 	import Markdown from '../Markdown.svelte';
@@ -50,29 +50,7 @@
 	onexpanded={expanded}
 >
 	{#snippet icon()}
-		<StatusIcon
-			label={item.draft ? 'Draft pull request' : 'Pull request'}
-			tone={item.state === 'merged'
-				? 'merged'
-				: item.state === 'closed'
-					? 'danger'
-					: item.draft
-						? 'neutral'
-						: 'ok'}
-		>
-			<span
-				class={[
-					'size-4',
-					item.state === 'merged'
-						? 'icon-[lucide--git-merge]'
-						: item.state === 'closed'
-							? 'icon-[lucide--git-pull-request-closed]'
-							: item.draft
-								? 'icon-[lucide--git-pull-request-draft]'
-								: 'icon-[lucide--git-pull-request]'
-				]}
-			></span>
-		</StatusIcon>
+		<PullStatus {item} label={item.draft ? 'Draft pull request' : 'Pull request'} />
 	{/snippet}
 	{#snippet summary()}
 		<span

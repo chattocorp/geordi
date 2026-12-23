@@ -42,7 +42,7 @@
 		current?: boolean;
 		hint?: string;
 		/** `unread`: something folded away is unread, which the count then shows. */
-		fold?: { folded: boolean; count: number; unread?: boolean; toggle(): void };
+		fold?: { folded: boolean; count?: number; unread?: boolean; toggle(): void };
 		/** What follows the title (and the count): what it still says when folded. */
 		children?: Snippet;
 		/** Whether a long title wraps, as a line of the outline does; else it is cut short. */
@@ -99,7 +99,7 @@
 	{/if}
 	{@render beforeTitle?.()}
 	<span class={['min-w-0', wrap ? 'break-words' : 'truncate']}>{title}</span>
-	{#if fold?.folded}
+	{#if fold?.folded && fold.count !== undefined}
 		<span
 			aria-hidden="true"
 			class={[

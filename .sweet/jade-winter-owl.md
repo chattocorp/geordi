@@ -2,4 +2,4 @@
 type: feature
 ---
 
-Use Work card actions directly in Outline. Each Changes row shows the lines added and removed in that worktree or pull request.
+Run tasks, manage terminals, and use Work card actions directly in Outline. Each Changes row shows the diff totals and lets you open the combined diff.

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { inOutline } from '@geordi/ui/outline';
 	import { countChecks } from '@geordi/protocol';
 	import Button from '@geordi/ui/Button.svelte';
 	import Loading from '@geordi/ui/Loading.svelte';
@@ -8,18 +9,17 @@
 	import WorkSection from './WorkSection.svelte';
 	import type { TeamComparisons } from './team-comparisons.svelte.ts';
 	import type { Pull } from './team-work.ts';
+	const outline = inOutline();
 	let {
 		item,
 		details,
 		open = $bindable(true),
-		otherOpen = $bindable(false),
-		outline = false
+		otherOpen = $bindable(false)
 	}: {
 		item: Pull;
 		details: ReturnType<TeamComparisons['details']>;
 		open?: boolean;
 		otherOpen?: boolean;
-		outline?: boolean;
 	} = $props();
 	const { pull, problem, loading } = $derived(details);
 	const commitChecks = $derived(pull?.commitChecks);
@@ -38,7 +38,7 @@
 </script>
 
 {#if results}
-	<WorkSection {outline} title={commitChecks?.length ? 'Commit checks' : 'Checks'} bind:open>
+	<WorkSection title={commitChecks?.length ? 'Commit checks' : 'Checks'} bind:open>
 		{#snippet icon()}
 			<Ring parts={results.parts} label={results.text} />
 		{/snippet}
@@ -46,9 +46,9 @@
 			<span class="ml-auto truncate" title={results.text}>{brief(results.text)}</span>
 		{/snippet}
 		{#if commitChecks?.length}
-			<PullChecks checks={commitChecks} listOnly {outline} />
+			<PullChecks checks={commitChecks} listOnly />
 		{:else if pull?.checks?.items?.length}
-			<PullChecks checks={pull.checks} listOnly {outline} />
+			<PullChecks checks={pull.checks} listOnly />
 		{:else if loading}
 			<Loading label="Loading checks…" />
 		{:else}
@@ -76,13 +76,13 @@
 {#if pull?.otherChecks?.length}
 	{@const other = pull.otherChecks}
 	{@const results = describeCounts(countChecks(other))}
-	<WorkSection {outline} title="Other checks" bind:open={otherOpen}>
+	<WorkSection title="Other checks" bind:open={otherOpen}>
 		{#snippet icon()}
 			<Ring parts={results.parts} label={results.text} />
 		{/snippet}
 		{#snippet summary()}
 			<span class="ml-auto truncate" title={results.text}>{brief(results.text)}</span>
 		{/snippet}
-		<PullChecks checks={other} listOnly {outline} />
+		<PullChecks checks={other} listOnly />
 	</WorkSection>
 {/if}

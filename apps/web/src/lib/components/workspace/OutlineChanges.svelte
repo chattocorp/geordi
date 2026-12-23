@@ -24,7 +24,6 @@
 
 {#if review.comparison.warning}<Notice>{review.comparison.warning}</Notice>{/if}
 <Changes
-	outline
 	{...changesProps(review.comparison)}
 	{activePath}
 	sections={review.groups}

@@ -1,13 +1,14 @@
 <script lang="ts">
+	import { inOutline } from '@geordi/ui/outline';
 	import type { Snippet } from 'svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import type { TransitionConfig } from 'svelte/transition';
 	import Disclosure from '@geordi/ui/Disclosure.svelte';
 
+	const outline = inOutline();
 	let {
 		title,
-		outline = false,
 		resizable = false,
 		height = $bindable(),
 		icon,
@@ -17,7 +18,6 @@
 		open = $bindable(false)
 	}: {
 		title: string;
-		outline?: boolean;
 		resizable?: boolean;
 		height?: number;
 		icon: Snippet;
@@ -61,6 +61,7 @@
 </script>
 
 <Disclosure
+	leading={outline}
 	bind:open
 	class="work-section group/section open:mb-1 motion-safe:transition-[margin-bottom] motion-safe:duration-120"
 	summaryClass="item w-full py-1 pr-2 pl-1 text-xs whitespace-nowrap group-open/section:text-ink motion-safe:*:duration-120"

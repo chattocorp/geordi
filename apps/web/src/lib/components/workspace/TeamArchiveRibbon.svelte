@@ -81,4 +81,3 @@
 		</Notice>
 	{/if}
 {/snippet}
-{@render ribbonContent()}

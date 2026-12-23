@@ -5675,6 +5675,13 @@ function saveRoom(input: RoomInput) {
 		);
 		const merge = outline.getByRole('button', { name: 'Merge PR' });
 		await expect(merge).toBeVisible();
+		const pullRow = outline
+			.getByRole('button', { name: /Optional private room names/ })
+			.closest('.item')!;
+		await expect(pullRow).toContainElement(merge);
+		await expect(pullRow).toContainElement(
+			outline.getByRole('link', { name: /Open #4050 in repository/ })
+		);
 		await userEvent.click(merge);
 		await expect(run).toHaveBeenLastCalledWith(
 			'Linus',
@@ -5821,9 +5828,9 @@ function saveRoom(input: RoomInput) {
 			'aria-expanded',
 			'false'
 		);
-		await expect(restored.getByRole('button', { name: /Optional private room names/ })).toHaveClass(
-			'item-active'
-		);
+		await expect(
+			restored.getByRole('button', { name: /Optional private room names/ }).closest('.item')
+		).toHaveClass('item-active');
 		await expect(await restored.findByText('Desktop (Linux)')).toBeVisible();
 		const last = await restored.findByTitle('Modified: tests/rooms.test.ts');
 		const list = last.closest<HTMLElement>('.workspace-outline')!;

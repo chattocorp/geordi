@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack, type Snippet } from 'svelte';
+	import { untrack } from 'svelte';
 	import { problemOf } from '#lib/problem.ts';
 	import { ARCHIVE, type WorkspaceAction } from '@geordi/ui/actions';
 	import WorkspaceActions from '@geordi/ui/WorkspaceActions.svelte';
@@ -12,15 +12,13 @@
 		pull,
 		tree,
 		watch,
-		visible,
-		children
+		visible
 	}: {
 		archive?: () => Promise<unknown>;
 		pull?: Pull;
 		tree?: Tree;
 		watch?: typeof watchPullActions;
 		visible: boolean;
-		children: Snippet<[ribbon?: Snippet]>;
 	} = $props();
 
 	// A clean checkout can still be behind its base.
@@ -139,5 +137,3 @@
 		{/if}
 	{/if}
 {/snippet}
-
-{@render children(content())}

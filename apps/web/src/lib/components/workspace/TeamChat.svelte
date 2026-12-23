@@ -84,6 +84,7 @@
 	import type { Feedback } from './team-feedback.ts';
 	import { commentToShow } from '#lib/review-draft.svelte.ts';
 	import TeamOutline from './TeamOutline.svelte';
+	import TeamActions from './TeamActions.svelte';
 	import TeamWork from './TeamWork.svelte';
 	import { conversationCopy, tabCopy } from './conversation-copy.svelte.ts';
 	import { copyTeam } from './team-conversation.ts';
@@ -184,11 +185,11 @@
 		sections?: RepoSection[];
 		loadDiff: LoadDiff;
 		loadContext?: ComponentProps<typeof ReviewDiff>['loadContext'];
-		watchPullActions?: ComponentProps<typeof TeamWork>['watchPullActions'];
-		continuePull?: ComponentProps<typeof TeamWork>['continuePull'];
-		archivePull?: ComponentProps<typeof TeamWork>['archivePull'];
-		archiveTree?: ComponentProps<typeof TeamWork>['archiveTree'];
-		restoreTree?: ComponentProps<typeof TeamWork>['restoreTree'];
+		watchPullActions?: ComponentProps<typeof TeamActions>['watchPullActions'];
+		continuePull?: ComponentProps<typeof TeamActions>['continuePull'];
+		archivePull?: ComponentProps<typeof TeamActions>['archivePull'];
+		archiveTree?: ComponentProps<typeof TeamActions>['archiveTree'];
+		restoreTree?: ComponentProps<typeof TeamActions>['restoreTree'];
 		watchChanges: WatchChanges;
 		threadActions?: ComponentProps<typeof TeamThread>['actions'];
 		watchThread?: WatchThread;
@@ -232,6 +233,7 @@
 	);
 	const pending = $derived(draft.pending);
 	let feed = $state<TeamMessages>();
+	let actions = $state<TeamActions>();
 	let workPane = $state<TeamWork>();
 	let showWork = $state(false);
 	type Arrangement = {
@@ -283,9 +285,7 @@
 	const roster = $derived(teamRoster(chat));
 	const { members, sessions } = $derived(roster);
 	const inspected = $derived(inspectedId ? sessions.get(inspectedId) : undefined);
-	const owners = $derived(
-		[...sessions.values()].filter((m) => !m.archived && sessionId(m) === m.worktreeId)
-	);
+	const owners = $derived(roster.owners);
 	let runs = $state<Record<string, TeamRun | undefined>>({});
 	const starting = new SvelteMap<string, Promise<unknown>>();
 	const closing = new SvelteSet<string>();
@@ -618,7 +618,7 @@
 			watchChanges
 		)
 	);
-	const work = $derived(groupWork(chat, opened));
+	const work = $derived(groupWork(chat, opened, roster));
 	// A checkout can move to a new card while its task runner stays mounted.
 	function taskSection(tree: string) {
 		const key = () =>
@@ -1240,7 +1240,7 @@
 						workPane?.revealCard(card);
 					}
 				});
-			for (const action of workPane?.steps(card) ?? [])
+			for (const action of actions?.steps(card) ?? [])
 				add({
 					group: 'Next steps',
 					id: action.id,
@@ -1463,13 +1463,12 @@
 		</div>
 	{:else if key === 'outline' && outlineVisible}
 		<TeamOutline
-			ribbonFor={workPane?.ribbonFor}
+			ribbonFor={actions?.ribbonFor}
 			{comparisons}
 			activePath={diffVisible && item ? { key: keyOf(item), path: diff?.path } : undefined}
 			{id}
 			{chat}
 			{roster}
-			{owners}
 			{runs}
 			{links}
 			{inspect}
@@ -1515,12 +1514,7 @@
 				}}
 				{repositoryLink}
 				activePath={diffVisible ? diff?.path : undefined}
-				{watchPullActions}
-				{continuePull}
-				{archivePull}
-				{archiveTree}
-				{restoreTree}
-				visible={palette || ribbonsVisible}
+				{actions}
 				{work}
 				selected={diffVisible ? item : undefined}
 				{scope}
@@ -1585,6 +1579,19 @@
 		/>
 	{/each}
 {/if}
+<TeamActions
+	bind:this={actions}
+	leadId={id}
+	{work}
+	{runs}
+	{watchPullActions}
+	{continuePull}
+	{archivePull}
+	{archiveTree}
+	{restoreTree}
+	visible={palette || ribbonsVisible}
+	selectedKey={diffVisible && item && !scope ? keyOf(item) : undefined}
+/>
 <svelte:head><title>{title} · Geordi</title></svelte:head>
 <svelte:window onkeydowncapture={keyboard} />
 <main

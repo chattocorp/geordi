@@ -121,14 +121,39 @@ export function pullLabel(number: string, repoId?: string) {
 }
 
 // A teammate has one name, but can have a different session in each checkout.
-export function teamRoster({ members: team, work, pulls }: Chat) {
+export function teamRoster({ members: team, work, pulls, extraWorktrees }: Chat) {
 	const members = new Map(team.map((m) => [m.id, m]));
 	const all = team.flatMap(sessionsOf);
 	const sessions = new Map(all.map((s) => [sessionId(s), s]));
+	const liveSessions = all.filter((s) => !s.archived);
+	const owners = liveSessions.filter((s) => sessionId(s) === s.worktreeId);
+	const byTree = Map.groupBy(liveSessions, (s) => s.worktreeId);
+	const history = pulls.toSorted((a, b) => Number(b.state === 'open') - Number(a.state === 'open'));
+	const byPull = new Map(history.map((p) => [keyOf(p), p]));
+	const localById = new Map(work.map((t) => [t.id, t]));
+	const pullKey = (tree: Tree | ExtraTree) => tree.pull && pullLabel(tree.pull, tree.repoId);
+	const attached = (tree: Tree | ExtraTree) => byPull.get(pullKey(tree) ?? '');
+
+	// An explicit local comparison takes precedence. A clean checkout can still be on an open PR.
+	const openOn = new Map(
+		history.filter((p) => p.state === 'open' && p.worktreeId).map((p) => [p.worktreeId, p])
+	);
+	const checkouts = owners.map(({ worktreeId: tree }) => {
+		const local = localById.get(tree);
+		return {
+			tree,
+			local,
+			linked: local?.pull ? attached(local) : openOn.get(tree),
+			agents: byTree.get(tree) ?? []
+		};
+	});
+	const extras = (extraWorktrees ?? []).map((extra) => ({ ...extra, linked: attached(extra) }));
+	const treesFor = Map.groupBy(work, pullKey);
+	const extrasFor = Map.groupBy(extraWorktrees ?? [], pullKey);
+	const checkoutsFor = Map.groupBy(checkouts, ({ linked }) => linked && keyOf(linked));
 	function sessionLabel(s: Member, compact = false) {
-		const tree = work.find((tree) => tree.id === s.worktreeId);
-		const pull =
-			tree?.pull ?? pulls.find((p) => p.worktreeId === s.worktreeId && p.state === 'open')?.number;
+		const tree = localById.get(s.worktreeId);
+		const pull = tree?.pull ?? openOn.get(s.worktreeId)?.number;
 		if (compact && pull) return '#' + pull;
 		return (
 			(pull ? '#' + pull + ' · ' : '') +
@@ -138,6 +163,15 @@ export function teamRoster({ members: team, work, pulls }: Chat) {
 	}
 	return {
 		members,
+		owners,
+		liveSessions,
+		history,
+		checkoutsFor,
+		checkouts,
+		extras,
+		treesFor,
+		extrasFor,
+		localById,
 		sessions,
 		sessionLabel,
 		nameOf: (id: string) => members.get(id)?.name ?? 'Former member',
@@ -225,16 +259,13 @@ export function ownerOf(chat: Chat, item: TeamItem) {
 
 // A member has a distinct conversation in each checkout. Never use the
 // member's current (possibly unrelated) session to show activity on a PR.
-function group(chat: Chat, item: TeamItem, byTree: Map<string, Member[]>) {
-	const trees =
-		'id' in item
-			? [item]
-			: chat.work.filter((tree) => tree.pull === item.number && tree.repoId === item.repoId);
+function group(chat: Chat, roster: TeamRoster, item: TeamItem, byTree: Map<string, Member[]>) {
+	const trees = 'id' in item ? [item] : (roster.treesFor.get(keyOf(item)) ?? []);
 	const owner = ownerOf(chat, item);
 	const ids = trees.map((tree) => tree.id);
 	// A clean checkout can still be on a merged PR's branch. Once it has
 	// local work of its own, only that comparison shows the agent's activity.
-	if ('number' in item && item.worktreeId && !chat.work.some((tree) => tree.id === item.worktreeId))
+	if ('number' in item && item.worktreeId && !roster.localById.has(item.worktreeId))
 		ids.push(item.worktreeId);
 	const agents = ids.flatMap((id) => byTree.get(id) ?? []);
 	if (owner) {
@@ -251,11 +282,7 @@ function group(chat: Chat, item: TeamItem, byTree: Map<string, Member[]>) {
 		}
 	}
 	const linked =
-		'number' in item
-			? chat.extraWorktrees?.filter(
-					(tree) => tree.pull === item.number && tree.repoId === item.repoId
-				)
-			: undefined;
+		'number' in item && chat.extraWorktrees ? (roster.extrasFor.get(keyOf(item)) ?? []) : undefined;
 	// A past author on a PR without a checkout may be busy elsewhere.
 	const active = ids.length ? agents.filter(isBusy) : [];
 	const key = keyOf(item);
@@ -309,24 +336,20 @@ function stackCards(cards: WorkGroup[], details: Chat['pullDetails']) {
 }
 
 /** One grouping for Work and the comparison picker. */
-export function groupWork(chat: Chat, selected?: TeamItem) {
+export function groupWork(chat: Chat, selected?: TeamItem, roster = teamRoster(chat)) {
 	// A saved PR can outlive its checkout. Only a current branch match owns activity.
 	const pull = selected && 'number' in selected ? selected : undefined;
 	const current = pull && chat.pulls.find((p) => keyOf(p) === keyOf(pull));
 	const shown = chat.pulls.filter((p) => !p.archived);
 	const pulls = pull && !current ? [...shown, { ...pull, worktreeId: undefined }] : shown;
 	const byTree = Map.groupBy(
-		chat.members
-			.flatMap(sessionsOf)
-			.filter(
-				(s) =>
-					!s.archived &&
-					(chat.legacy || isBusy(s) || s.lastTurn !== null || sessionId(s) === s.worktreeId)
-			),
+		roster.liveSessions.filter(
+			(s) => chat.legacy || isBusy(s) || s.lastTurn !== null || sessionId(s) === s.worktreeId
+		),
 		(s) => s.worktreeId
 	);
 	const entries = [...chat.work.filter((tree) => !tree.pull), ...pulls].map((item) =>
-		group(chat, item, byTree)
+		group(chat, roster, item, byTree)
 	);
 	const covered = new Set(entries.flatMap((entry) => entry.worktreeIds));
 	// A new worktree can have an assignment before the agent sets a title.
@@ -406,7 +429,7 @@ export function groupWork(chat: Chat, selected?: TeamItem) {
 		forItem(item: TeamItem) {
 			const key = 'id' in item && item.pull ? pullLabel(item.pull, item.repoId) : keyOf(item);
 			// A saved comment can still refer to a checkout after its last push.
-			return entries.find((entry) => entry.key === key) ?? group(chat, item, byTree);
+			return entries.find((entry) => entry.key === key) ?? group(chat, roster, item, byTree);
 		}
 	};
 }

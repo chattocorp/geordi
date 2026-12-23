@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { inOutline } from './outline.ts';
 	import Button from './Button.svelte';
 	import Segmented from './Segmented.svelte';
 	import Loading from './Loading.svelte';
@@ -31,8 +32,6 @@
 		 * the edges, so that their signs and names line up with the heading's.
 		 */
 		flush?: boolean;
-		/** Plain list nested in an outline. Its parent owns scrolling. */
-		outline?: boolean;
 		/** The branch of a worktree that was removed outside Geordi, if that is what happened. */
 		gone?: string | null;
 		/** The file whose diff is visible in the selected scope. */
@@ -63,11 +62,11 @@
 		viewed?: (file: FileChange) => boolean;
 		onviewed?: (file: FileChange, viewed: boolean) => void;
 	};
+	const outline = inOutline();
 	let {
 		git,
 		scope,
 		flush = false,
-		outline = false,
 		gone = null,
 		activePath,
 		onopen,

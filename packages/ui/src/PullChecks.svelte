@@ -1,18 +1,18 @@
 <script lang="ts">
+	import { inOutline } from './outline.ts';
 	import { countChecks, type PullCheck, type PullRequest } from '@geordi/protocol';
 	import Button from './Button.svelte';
 	import { persisted } from './persisted.svelte.ts';
 	import { duration } from './duration.ts';
 	import { describeChecks, describeCounts } from './checks.ts';
 
+	const outline = inOutline();
 	let {
 		checks,
 		label: listTitle = 'Other checks',
-		outline = false,
 		listOnly = false
 	}: {
 		label?: string;
-		outline?: boolean;
 		listOnly?: boolean;
 		checks: NonNullable<PullRequest['checks']> | PullCheck[];
 	} = $props();
