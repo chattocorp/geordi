@@ -12,7 +12,7 @@
 	import Conversation from './Conversation.svelte';
 	import MessageView from './MessageView.svelte';
 	import type { ThreadTarget } from './TeamThread.svelte';
-	import { sessionId, type Member } from './team-work.ts';
+	import { isWorking, sessionId, type Member } from './team-work.ts';
 
 	import { teamFiles, hasTeamFiles } from './file-links.svelte.ts';
 	import { setChangedFiles } from '#lib/changedFiles.ts';
@@ -40,6 +40,8 @@
 	const workspace = $derived(standalone ?? live.current);
 	const id = $derived(member ? sessionId(member) : standalone!.id);
 	const name = $derived(member ? member.name : (standalone!.team?.name ?? standalone!.title));
+	// A session outside a team has a title, but no face of its own.
+	const face = $derived(member?.name ?? standalone?.team?.name);
 	const agent = $derived(
 		workspace?.id === id ? workspace : workspace?.aides.find((a) => a.id === id)
 	);
@@ -110,6 +112,7 @@
 			withComposer={workspace.chat?.legacy ? workspace.id !== id : agent.team?.root !== id}
 			threadTarget={target?.input !== undefined ? { input: target.input } : undefined}
 			workspace={agent}
+			member={face ? { name: face, working: !!member && isWorking(member) } : undefined}
 			senders={{ ...workspace.senders, [workspace.id]: workspace.title }}
 			{onrun}
 			onmessagesupervisor={(event, supervisor) => {

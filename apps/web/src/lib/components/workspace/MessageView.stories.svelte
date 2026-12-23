@@ -310,6 +310,34 @@
 	</div>
 </Story>
 
+<Story
+	name="Teammate conversation"
+	asChild
+	play={async ({ canvas }) => {
+		await waitFor(() => expect(canvas.getByText('The release notes are ready.')).toBeVisible());
+		// The teammate's face replaces the provider's mark.
+		expect(canvas.queryByText('Codex')).toBeNull();
+	}}
+>
+	<div class="flex h-96 flex-col sheet">
+		<MessageView
+			agent="codex"
+			member={{ name: 'Developer', working: true }}
+			running
+			blocks={[
+				{ kind: 'user', text: 'Please write the release notes.' },
+				{
+					kind: 'agent',
+					parts: [{ kind: 'text', text: 'The release notes are ready.' }],
+					endedAt: '2026-07-28T10:00:00.000Z'
+				},
+				{ kind: 'user', text: 'Please check the links too.' },
+				{ kind: 'agent', parts: [{ kind: 'text', text: 'I’ll check each link now.' }] }
+			]}
+		/>
+	</div>
+</Story>
+
 <Story name="Empty" asChild>
 	<div class="flex h-80 flex-col overflow-hidden card">
 		<MessageView blocks={[]} agent="claude" onremove={() => {}} onanswer={() => {}} />
