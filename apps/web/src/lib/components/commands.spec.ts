@@ -154,24 +154,27 @@ it('lists changed files by name, with their folder beside them', () => {
 	expect([file.label, file.detail, file.keywords]).toEqual(['a.ts', 'src/lib', 'src/lib/a.ts']);
 });
 
-it('runs a task or stops it, and opens one that is only a URL', () => {
+it('runs a task or stops it, and opens one that only has a URL', () => {
 	const runTask = vi.fn();
 	const commands = checkoutCommands(
 		workspace({
 			runTask,
 			tasks: [
-				{ name: 'web', label: 'Web server', live: true, opens: false },
-				{ name: 'storybook', label: 'Storybook', live: false, opens: false },
-				{ name: 'docs', label: 'Docs', live: false, opens: true }
+				{ name: 'web', label: 'Web server', live: true, opens: false, onlyOpens: false },
+				{ name: 'app', label: 'Geordi', live: false, opens: true, onlyOpens: false },
+				{ name: 'storybook', label: 'Storybook', live: false, opens: false, onlyOpens: false },
+				{ name: 'docs', label: 'Docs', live: false, opens: true, onlyOpens: true }
 			]
 		})
 	);
 	const tasks = commands.filter((command) => command.group === 'Tasks');
 	expect(tasks.map(({ label }) => label)).toEqual([
 		'Stop Web server',
+		'Run Geordi',
 		'Run Storybook',
 		'Open Docs'
 	]);
-	tasks[2].run();
+	expect(tasks[1].keywords).toBe('open Geordi');
+	tasks[3].run();
 	expect(runTask).toHaveBeenCalledWith('docs');
 });

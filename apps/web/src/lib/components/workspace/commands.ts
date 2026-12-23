@@ -9,8 +9,11 @@ export type CheckoutSource = {
 	shells: { tab: string; title: string }[] | null;
 	/** Whether the run shortcut does something. */
 	canRunDefault: boolean;
-	/** The repository's tasks: whether each is running, and whether it only opens a URL. */
-	tasks: (Named & { live: boolean; opens: boolean })[];
+	/**
+	 * The repository's tasks: whether each is running, whether it has a URL to open, and
+	 * whether that is all it does (it starts nothing).
+	 */
+	tasks: (Named & { live: boolean; opens: boolean; onlyOpens: boolean })[];
 	/** Jobs whose output there is to read. */
 	outputs: Named[];
 	show(tab: string): void;
@@ -65,7 +68,7 @@ export function checkoutCommands(at: CheckoutSource): Command[] {
 		});
 	add(
 		'Tasks',
-		...at.tasks.map(({ name, label, live, opens }) =>
+		...at.tasks.map(({ name, label, live, opens, onlyOpens }) =>
 			live
 				? {
 						id: `stop:${name}`,
@@ -75,8 +78,10 @@ export function checkoutCommands(at: CheckoutSource): Command[] {
 					}
 				: {
 						id: `task:${name}`,
-						label: `${opens ? 'Open' : 'Run'} ${label}`,
-						icon: opens ? 'icon-[lucide--external-link]' : 'icon-[lucide--play]',
+						label: `${onlyOpens ? 'Open' : 'Run'} ${label}`,
+						// one that starts something first is found by either word
+						keywords: opens ? `open ${label}` : undefined,
+						icon: onlyOpens ? 'icon-[lucide--external-link]' : 'icon-[lucide--play]',
 						run: () => at.runTask(name)
 					}
 		)
