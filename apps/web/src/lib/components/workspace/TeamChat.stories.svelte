@@ -695,6 +695,14 @@ function saveRoom(input: RoomInput) {
 			}
 		})
 	} satisfies ComponentProps<typeof TeamChat>;
+	let reportTitle = $state('Add room invitations');
+	const reportThread = fn(({ number }: { number: string }) => ({
+		get current() {
+			return {
+				pull: { summary: { ...withRelease, number, title: reportTitle, state: 'merged' as const } }
+			};
+		}
+	}));
 	let liveChat = $state.raw(reviewChat);
 	let contextReady = $state(false);
 	let refreshing = $state(false);
@@ -6166,4 +6174,49 @@ function saveRoom(input: RoomInput) {
 	{#key outlineWorkspace}
 		<TeamChat {...longOutline} id={outlineWorkspace} />
 	{/key}
+</Story>
+
+<Story
+	name="Outline live refresh"
+	asChild
+	beforeEach={() => {
+		reportTitle = 'Add room invitations';
+		liveChat = {
+			...rooms.chat,
+			reportedPulls: [{ number: '4051', url: 'https://github.com/acme/chatto/pull/4051' }]
+		};
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		const list = canvas.getByRole('region', { name: 'Pull Requests' });
+		await within(list).findByText('#4051');
+		const row = within(list).getByRole('button', { name: /Add room invitations/ });
+		reportThread.mockClear();
+		const changes: MutationRecord[] = [];
+		const observer = new MutationObserver((records) => changes.push(...records));
+		observer.observe(list, { subtree: true, childList: true, characterData: true });
+		try {
+			for (let i = 0; i < 3; i++) {
+				liveChat = structuredClone(liveChat);
+				await tick();
+			}
+		} finally {
+			observer.disconnect();
+		}
+		await expect(reportThread).not.toHaveBeenCalled();
+		await expect(changes).toHaveLength(0);
+		reportTitle = 'Updated invitation title';
+		await tick();
+		await expect(row).toHaveTextContent(reportTitle);
+	}}
+>
+	<TeamChat
+		{...rooms}
+		chat={liveChat}
+		archivePull={async () => {}}
+		watchPullActions={(key) => pullControls(liveChat, key)}
+		loadThread={reportThread}
+	/>
 </Story>
