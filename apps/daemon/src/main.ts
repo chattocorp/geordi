@@ -13,6 +13,7 @@ import {
 	folderIn,
 	openFolder,
 	openInBrowser,
+	openPage,
 	revealFile,
 	sortPaths,
 	composerPaths
@@ -816,9 +817,15 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 			openFolder(folder);
 			return null;
 		}
+		case 'openPage': {
+			const entry = entryIn(worktree, request.path);
+			if (entry?.kind !== 'file') throw new Error('There is no such file in the worktree');
+			await openPage(entry.at, request.fragment);
+			return null;
+		}
 		case 'reveal': {
 			const entry = entryIn(worktree, request.path);
-			if (entry?.kind === 'file') {
+			if (entry) {
 				revealFile(entry.at);
 				return null;
 			}

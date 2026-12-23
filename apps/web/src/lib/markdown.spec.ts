@@ -138,6 +138,33 @@ describe('renderMarkdown', () => {
 		expect(html).not.toContain('data-file');
 	});
 
+	it('opens file:// links into the worktree, and says where others lead', () => {
+		const render = (text: string) => renderMarkdown(text, { root: '/work/tree' });
+		expect(render('[Open](file:///work/tree/.context/a%20b.html#1/4/0)')).toBe(
+			'<p><button type="button" data-source=".context/a b.html" data-fragment="#1/4/0">Open</button></p>\n'
+		);
+		expect(render('[`x`](file://localhost/work/tree/x.ts:12)')).toContain(
+			'data-source="x.ts" data-line="12"><code>x</code></button>'
+		);
+		expect(render('[Open](.context/a.html#1/4)')).toContain('data-fragment="#1/4"');
+		expect(render('<file:///work/tree/x.ts>')).toContain('data-source="x.ts"');
+		expect(render('[dir](file:///work/tree/src/)')).toContain('data-source="src"');
+		expect(render('[root](file:///work/tree/)')).toContain('data-source="."');
+		for (const path of ['/etc/passwd', '/work/tree/../private', '/work/tree-other/a'])
+			expect(render(`[label](file://${path})`)).toBe(
+				`<p><span>label</span> (<code>${path}</code>)</p>\n`
+			);
+		expect(renderMarkdown('[label](file:///a/b)')).not.toContain('href');
+		expect(render('[label](file://server/share)')).not.toMatch(/<(a|button)/);
+		expect(render('[label](javascript:alert(1))')).not.toContain('<a');
+	});
+
+	it('shows pictures linked with file://', () => {
+		expect(renderMarkdown('![shot](file:///work/a%20b.png)', { pictures: '/picture' })).toContain(
+			'src="/picture?path=%2Fwork%2Fa%20b.png"'
+		);
+	});
+
 	it('opens relative worktree links in diff panes unless they cite a line', () => {
 		const html = renderMarkdown('[`test`](./src/../tests/a%20b.ts:42) [read](README#usage)', {
 			root: '/work/tree',

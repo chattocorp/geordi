@@ -195,9 +195,11 @@ export type ChangedFiles = {
 	kindOf?: (path: string) => Promise<'file' | 'folder' | null>;
 	/** Opens a directory in the worktree in the file manager (Finder). */
 	openFolder?: (path: string) => void;
+	/** Opens an HTML file in the worktree in the browser, at a fragment (`#…`) if given. */
+	openPage?: (path: string, fragment?: string) => void;
 	/** Downloads the current worktree file. */
 	download?: (path: string) => void;
-	/** Shows a worktree file or agent media in the file manager. */
+	/** Shows a worktree file or directory, or agent media, in the file manager. */
 	reveal?: (path: string) => void;
 };
 

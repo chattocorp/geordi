@@ -4,8 +4,8 @@
 	import type { Attachment } from 'svelte/attachments';
 	import { changedFiles } from '#lib/changedFiles.ts';
 	import { drawDiagrams } from '#lib/diagrams.ts';
-	import { changedFileIn, renderMarkdown } from '#lib/markdown.ts';
-	import { contextMenu } from '#lib/ui/menu.svelte.ts';
+	import { changedFileIn, isPage, renderMarkdown } from '#lib/markdown.ts';
+	import { contextMenu, type MenuItem } from '#lib/ui/menu.svelte.ts';
 	import ImageViewer from '#lib/ui/ImageViewer.svelte';
 	import SoundPlayer from '#lib/ui/SoundPlayer.svelte';
 	import { workLinksContext, workspaceLinksContext } from '#lib/workspace-links.ts';
@@ -143,7 +143,73 @@
 				button.append(mark);
 			});
 		}
+		// A link says nothing of what it leads to: one to a directory opens as a directory
+		for (const link of content.querySelectorAll<HTMLElement>(
+			'button[data-source]:not([data-line]), button[data-file]'
+		)) {
+			const path = link.dataset.source ?? link.dataset.file!;
+			if (files.paths.has(path)) continue;
+			void kindOf(path).then((kind) => {
+				if (kind !== 'folder') return;
+				delete link.dataset.source;
+				delete link.dataset.file;
+				link.dataset.folder = path;
+				link.title ||= 'Open this folder';
+			});
+		}
 	});
+
+	/** What a button made of a file or directory leads to, and how it opens. */
+	function linked(target: Element) {
+		const data = target.closest<HTMLElement>(
+			'button[data-source], button[data-folder], button[data-file]'
+		)?.dataset;
+		if (!data || !files) return;
+		const { source, folder, file, line, fragment } = data;
+		if (source)
+			return {
+				path: source,
+				fragment,
+				open: () => files.openSource(source, line ? Number(line) : undefined)
+			};
+		if (folder) return { path: folder, folder: true, open: () => files.openFolder?.(folder) };
+		if (file) return { path: file, fragment, open: () => files.open(file) };
+	}
+
+	function linkMenu(event: MouseEvent): MenuItem[] {
+		const link = event.target instanceof Element && linked(event.target);
+		if (!link || !files) return [];
+		const { path, folder, fragment, open } = link;
+		const { root, download, reveal, openPage } = files;
+		const items: MenuItem[] = [
+			{ label: 'Open', icon: 'icon-[lucide--external-link]', onselect: open }
+		];
+		if (openPage && !folder && isPage(path))
+			items.push({
+				label: 'Open in browser',
+				icon: 'icon-[lucide--globe]',
+				onselect: () => openPage(path, fragment)
+			});
+		if (root)
+			items.push({
+				label: 'Copy path',
+				icon: 'icon-[lucide--link]',
+				onselect: () => void navigator.clipboard.writeText(path === '.' ? root : `${root}/${path}`)
+			});
+		if (reveal)
+			items.push({
+				label: 'Show in Finder',
+				icon: 'icon-[lucide--folder-open]',
+				onselect: () => reveal(path)
+			});
+		if (download && !folder)
+			items.push({
+				label: 'Download',
+				icon: 'icon-[lucide--download]',
+				onselect: () => download(path)
+			});
+		return items;
+	}
 
 	/**
 	 * Clicks on what `renderMarkdown` made a button: a code block's copy button, a changed
@@ -170,13 +236,8 @@
 				viewing = { src: target.src, alt: target.alt };
 				return;
 			}
-			const source = target.closest<HTMLElement>('[data-source]')?.dataset;
-			if (source?.source)
-				return files?.openSource(source.source, source.line ? Number(source.line) : undefined);
-			const folder = target.closest<HTMLElement>('button[data-folder]')?.dataset.folder;
-			if (folder) return files?.openFolder?.(folder);
-			const file = target.closest<HTMLElement>('[data-file]')?.dataset.file;
-			if (file) return files?.open(file);
+			const link = linked(target);
+			if (link) return link.open();
 			const button = target.closest<HTMLElement>('button[data-copy], button[data-run]');
 			if (!button) return;
 			const code = button.parentElement?.querySelector('pre')?.textContent;
@@ -211,18 +272,7 @@
 	class:opacity-75={dimmed}
 	bind:this={content}
 	{@attach buttons}
-	{@attach contextMenu((event) => {
-		const target = event.target;
-		if (!(target instanceof Element) || !files?.download || !files.reveal) return [];
-		const link = target.closest<HTMLElement>('button[data-file], button[data-source]');
-		const path = link?.dataset.file ?? link?.dataset.source;
-		if (!path) return [];
-		const { download, reveal } = files;
-		return [
-			{ label: 'Download', icon: 'icon-[lucide--download]', onselect: () => download(path) },
-			{ label: 'Show in Finder', icon: 'icon-[lucide--folder-open]', onselect: () => reveal(path) }
-		];
-	})}
+	{@attach contextMenu(linkMenu)}
 	{@attach missingPictures}
 >
 	<!-- eslint-disable-next-line svelte/no-at-html-tags -- markdown-it escapes raw HTML -->

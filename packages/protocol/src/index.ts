@@ -782,8 +782,10 @@ export type DaemonRequest =
 	| ({ kind: 'paths'; paths: string[] } & WorktreeRef)
 	/** Opens a directory in the worktree in the file manager of the daemon's machine (Finder). */
 	| ({ kind: 'openFolder'; path: string } & WorktreeRef)
+	/** Opens an HTML file in the worktree in the browser of the daemon's machine, at a fragment (`#…`) if given. */
+	| ({ kind: 'openPage'; path: string; fragment?: string } & WorktreeRef)
 	/**
-	 * Shows a worktree file or a picture or sound the workspace's agent referred to (`path` as for `picture`) in
+	 * Shows a worktree file or directory, or a picture or sound the workspace's agent referred to (`path` as for `picture`) in
 	 * its folder, in the file manager of the daemon's machine (Finder).
 	 */
 	| ({ kind: 'reveal'; path: string } & WorktreeRef)
@@ -868,6 +870,7 @@ export type DaemonResults = {
 	download: { data: string; size: number; version: string } | null;
 	paths: { files: string[]; folders: string[] };
 	openFolder: null;
+	openPage: null;
 	reveal: null;
 	picture: Picture | Sound | null;
 	/** `null` if the repository has no `origin`, or the worktree is on no branch. */
