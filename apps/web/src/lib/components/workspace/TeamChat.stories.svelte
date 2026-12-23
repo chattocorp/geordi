@@ -5470,9 +5470,23 @@ function saveRoom(input: RoomInput) {
 		archivePull: fn(async () => {}),
 		chat: {
 			...rooms.chat,
-			members: rooms.chat.members.map((m) =>
-				m.id === 'Grace' ? { ...m, branch: 'feat/room-permissions' } : m
-			),
+			members: rooms.chat.members.map((m) => {
+				if (m.id === 'Grace') return { ...m, branch: 'feat/room-permissions' };
+				if (m.id === 'Pip')
+					return {
+						...m,
+						sessions: [
+							m,
+							{
+								...m,
+								sessionId: 'pip-review',
+								worktreeId: 'Grace',
+								branch: 'feat/room-permissions'
+							}
+						]
+					};
+				return m;
+			}),
 			pulls: rooms.chat.pulls.map((p) =>
 				p.number === '4050' ? { ...p, revision: pullRevision(withRelease) } : p
 			),
@@ -5501,6 +5515,22 @@ function saveRoom(input: RoomInput) {
 			await expect(heading).toHaveAttribute('aria-expanded', 'false');
 			await userEvent.click(heading);
 		}
+		const team = within(outline.getByRole('region', { name: 'Team' }));
+		const trees = within(outline.getByRole('region', { name: 'Worktrees' }));
+		await userEvent.click(team.getByRole('button', { name: 'Pip' }));
+		await userEvent.click(team.getByRole('button', { name: 'Team' }));
+		const reviews = trees.getAllByRole('link', { name: 'Pip' });
+		await expect(reviews).toHaveLength(2);
+		await userEvent.click(reviews[1]);
+		await expect(document.activeElement).toHaveAttribute(
+			'href',
+			expect.stringContaining('?agent=pip-review')
+		);
+		await userEvent.click(reviews[0]);
+		await expect(document.activeElement).toHaveAttribute(
+			'href',
+			expect.stringContaining('?agent=Pip')
+		);
 		await expect(outline.getByText('#4049')).toBeVisible();
 		await expect(outline.getByRole('link', { name: 'acme/chatto/pull/4051' })).toHaveAttribute(
 			'href',

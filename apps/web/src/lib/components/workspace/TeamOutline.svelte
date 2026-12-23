@@ -76,9 +76,12 @@
 		return outlineId + '-' + encodeURIComponent(key);
 	}
 
-	async function jumpTo(event: MouseEvent, key: string) {
+	async function jumpTo(event: MouseEvent, key: string, session?: Member) {
 		event.preventDefault();
-		if (key.startsWith('pull:')) {
+		if (session) {
+			folded.delete('Team');
+			folded.delete('member:' + session.id);
+		} else if (key.startsWith('pull:')) {
 			folded.delete('Pull Requests');
 			expanded.add(key);
 		} else {
@@ -113,7 +116,10 @@
 			const linked = local?.pull
 				? pulls.find((p) => p.number === local.pull && p.repoId === local.repoId)
 				: pulls.find((p) => p.worktreeId === tree && p.state === 'open');
-			return { tree, local, linked };
+			const agents = [...roster.sessions.values()].filter(
+				(m) => !m.archived && m.worktreeId === tree
+			);
+			return { tree, local, linked, agents };
 		})
 	);
 	const extras = $derived(
@@ -136,15 +142,20 @@
 	});
 </script>
 
-{#snippet shortcut(key: string, label: string)}
+{#snippet shortcut(key: string, label: string, session?: Member)}
 	<a
 		class="item w-full gap-1 px-1 py-1 text-muted hover:text-ink"
 		href={'#' + nodeId(key)}
 		title={'Jump to ' + label}
-		onclick={(event) => jumpTo(event, key)}
+		onclick={(event) => jumpTo(event, key, session)}
 	>
 		<span class="mx-1 icon-[lucide--corner-down-right] size-4 shrink-0"></span>
-		<span class={['truncate', !key.startsWith('pull:') && 'outline-branch font-mono']}>
+		{#if session}
+			<span class="size-4 shrink-0 *:size-full">
+				<TeamAvatar name={label} compact working={isWorking(session)} />
+			</span>
+		{/if}
+		<span class={['truncate', !session && !key.startsWith('pull:') && 'outline-branch font-mono']}>
 			{label}
 		</span>
 	</a>
@@ -205,7 +216,8 @@
 			{#if !folded.has(key)}
 				{#each sessions as m (sessionId(m))}
 					<a
-						class="item flex items-center gap-1 py-1 pr-2 pl-12 text-muted"
+						id={nodeId('session:' + sessionId(m))}
+						class="item flex items-center gap-1 py-1 pr-2 pl-12 text-muted focus:item-active"
 						href={resolve(`/workspaces/[id]${activityQuery(m)}`, { id })}
 						onclick={(event) => inspect(event, sessionId(m))}
 					>
@@ -222,7 +234,7 @@
 	{@render group('Team', chat.members.length, team)}
 
 	{#snippet trees()}
-		{#each checkouts as { tree, local, linked } (tree)}
+		{#each checkouts as { tree, local, linked, agents } (tree)}
 			{@const key = 'tree:' + tree}
 			{@const branch = checkoutLabel(tree)}
 			{@const run = runs[tree]}
@@ -240,7 +252,8 @@
 					hint={branch}
 					fold={fold(
 						key,
-						Number(!!linked) +
+						agents.length +
+							Number(!!linked) +
 							Number(!!local?.files) +
 							(live?.available ? 1 + Number(showTasks) + Number(showNotes) : 0)
 					)}
@@ -250,6 +263,9 @@
 			</div>
 			{#if !folded.has(key)}
 				<div class="pl-5">
+					{#each agents as session (sessionId(session))}
+						{@render shortcut('session:' + sessionId(session), session.name, session)}
+					{/each}
 					{#if linked}{@render pullShortcut(linked)}{/if}
 					{#if local?.files}
 						{@const changesKey = 'changes:' + tree}
