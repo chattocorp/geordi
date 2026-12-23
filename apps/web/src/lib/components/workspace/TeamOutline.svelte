@@ -128,7 +128,7 @@
 			{#if base}
 				<span
 					aria-hidden="true"
-					class="pointer-events-none absolute start-4 top-0 h-4 w-3 rounded-es-control border-s border-b border-faint dark:border-line"
+					class="stack-connector pointer-events-none absolute start-4 top-0 h-4 w-3 rounded-es-control border-s border-b border-faint dark:border-line"
 				></span>
 				{#if index < siblings.length - 1}
 					<span
@@ -137,11 +137,12 @@
 					></span>
 				{/if}
 			{/if}
-			<div class:relative={hasChildren}>
+			<!-- Keep the last open section’s margin inside the connector’s height. -->
+			<div class:relative={hasChildren} class:flow-root={hasChildren}>
 				{#if hasChildren}
 					<span
 						aria-hidden="true"
-						class="pointer-events-none absolute start-4 top-8 bottom-0 border-s border-faint dark:border-line"
+						class="stack-connector pointer-events-none absolute start-4 top-8 bottom-0 border-s border-faint dark:border-line"
 					></span>
 				{/if}
 				<OutlinePull {pull} {base} {roster} {...review} />

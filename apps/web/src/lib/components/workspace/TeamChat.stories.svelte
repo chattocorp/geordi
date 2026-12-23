@@ -5587,8 +5587,13 @@ function saveRoom(input: RoomInput) {
 		await expect(row('4050').getBoundingClientRect().top).toBeLessThan(
 			row('4042').getBoundingClientRect().top
 		);
-		await userEvent.click(row('4042'));
 		await userEvent.click(row('4050'));
+		await userEvent.click(pulls.getByText('Changes'));
+		await expect(await pulls.findByTitle('Modified: src/rooms.ts')).toBeVisible();
+		const [stem, elbow] = row('4050').closest('section')!.querySelectorAll('.stack-connector');
+		await expect(stem.getBoundingClientRect().bottom).toBe(elbow.getBoundingClientRect().top);
+		await userEvent.click(pulls.getByText('Changes'));
+		await userEvent.click(row('4042'));
 		await userEvent.click(row('4050'));
 		await expect(row('4042')).toHaveAttribute('aria-expanded', 'true');
 		await expect(row('4051')).toBeVisible();
