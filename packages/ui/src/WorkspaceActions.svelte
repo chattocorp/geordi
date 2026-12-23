@@ -2,7 +2,7 @@
 	import type { WorkspaceAction, WorkspaceStanding } from './actions.ts';
 	import QuestionLink from './QuestionLink.svelte';
 	import Button from './Button.svelte';
-	import StatusIcon from './StatusIcon.svelte';
+	import StandingIcon from './StandingIcon.svelte';
 	import ButtonGroup from './ButtonGroup.svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { prefersReducedMotion } from 'svelte/motion';
@@ -260,9 +260,7 @@
 						icon={standing.icon}
 					/>
 				{:else}
-					<StatusIcon tone={standing.tone} label={standing.label}>
-						<span class={[standing.icon, 'size-4']}></span>
-					</StatusIcon>
+					<StandingIcon {standing} />
 				{/if}
 			{/if}
 			{@render actionButtons()}

@@ -436,6 +436,24 @@ function saveRoom(input: RoomInput) {
 		},
 		watchPullActions: (key) => pullControls(review.chat, key)
 	};
+	const runningChecks = {
+		...review.chat,
+		pullDetails: {
+			'4050': {
+				...checking,
+				checks: {
+					state: 'pending',
+					total: 8,
+					failed: 0,
+					url: null,
+					counts: { passed: 5, skipped: 1, pending: 2, failed: 0 }
+				},
+				autoMerge: { enabled: true, canEnable: false, canDisable: true }
+			},
+			'4042': { ...checking, number: failing.number, title: failing.title }
+		},
+		pulls: review.chat.pulls.map((pull) => ({ ...pull, checks: 'pending' as const }))
+	} satisfies ComponentProps<typeof TeamChat>['chat'];
 	const withRelease: PullRequest = {
 		...ready,
 		checks: {
@@ -5613,6 +5631,24 @@ function saveRoom(input: RoomInput) {
 	}}
 />
 
+<Story
+	name="Outline running checks"
+	args={{
+		...review,
+		chat: runningChecks,
+		watchPullActions: (key) => pullControls(runningChecks, key)
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
+		await expect(
+			await pulls.findByLabelText('Checks: 2 running, 5 passed, 1 skipped · merges automatically')
+		).toBeVisible();
+		await expect(pulls.getByText('Checks running', { selector: 'title' })).toBeInTheDocument();
+	}}
+/>
 <Story
 	name="Reported pull request"
 	args={{

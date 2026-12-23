@@ -17,8 +17,8 @@
 				{ size: standing.merged.of - standing.merged.done, tone: 'neutral' }
 			]}
 		/>
-	{:else if standing.checks}
-		<ChecksRing counts={standing.checks} autoMerge={standing.autoMerge} />
+	{:else if standing.checks !== undefined}
+		<ChecksRing counts={standing.checks ?? undefined} autoMerge={standing.autoMerge} />
 	{:else}
 		<span class={['size-4', standing.icon]}></span>
 	{/if}
