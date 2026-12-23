@@ -5537,6 +5537,14 @@ function saveRoom(input: RoomInput) {
 		).toBeVisible();
 		const changes = outline.getAllByRole('button', { name: 'Changes' })[0];
 		const tasks = outline.getAllByRole('button', { name: /^Tasks/ })[1];
+		const controls = within(tasks.parentElement!);
+		await userEvent.click(controls.getByRole('button', { name: 'Run Web server' }));
+		await expect(runTasks).toHaveBeenLastCalledWith(
+			expect.objectContaining({ workspaceId: 'Linus', tasks: ['web'] })
+		);
+		await userEvent.click(controls.getByRole('button', { name: 'Stop all' }));
+		await expect(stopJob).toHaveBeenLastCalledWith({ workspaceId: 'Linus', job: 'web' });
+		await expect(tasks).toHaveAttribute('aria-expanded', 'false');
 		await userEvent.click(changes);
 		await userEvent.click(tasks);
 		const file = await outline.findByTitle('Modified: src/room-name.ts');

@@ -3,6 +3,7 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import type { Snippet } from 'svelte';
 	import StatusIcon from '@geordi/ui/StatusIcon.svelte';
+	import RunTools from '@geordi/ui/RunTools.svelte';
 	import RowLabel from '@geordi/ui/RowLabel.svelte';
 	import DiffStat from '@geordi/ui/DiffStat.svelte';
 	import Spinner from '@geordi/ui/Spinner.svelte';
@@ -157,7 +158,6 @@
 			{@const live = run?.live.current}
 			{@const terminals = terminalTabs.get(tree) ?? []}
 			{@const tasks = run?.runner.tasks ?? []}
-			{@const running = tasks.filter((t) => run?.runner.jobState(t.name) === 'running').length}
 			{@const release = live?.release}
 			{@const notes = release && addedNoteCount(release.packages)}
 			{@const showTasks = !!(tasks.length || run?.runner.config?.problem)}
@@ -245,13 +245,25 @@
 						{/if}
 						{#if showTasks && run}
 							{@const tasksKey = 'tasks:' + tree}
-							<RowLabel
-								title="Tasks"
-								class="item w-full py-1"
-								fold={fold(tasksKey, tasks.length, false)}
-							>
-								{#if running}<span class="ml-auto text-muted">{running} running</span>{/if}
-							</RowLabel>
+							<div class="flex items-center">
+								<RowLabel
+									title="Tasks"
+									class="item py-1"
+									fold={fold(tasksKey, tasks.length, false)}
+								/>
+								{#if run.runner.config?.problem}
+									<span class="truncate text-danger">Invalid configuration</span>
+								{:else}
+									<div class="tools">
+										<RunTools
+											{tasks}
+											stateOf={run.runner.jobState}
+											runDefault={run.runner.runDefault}
+											stop={run.runner.stop}
+										/>
+									</div>
+								{/if}
+							</div>
 							{#if expanded.has(tasksKey)}
 								<div class="pl-3"><TaskList runner={run.runner} /></div>
 							{/if}
