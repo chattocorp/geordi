@@ -4742,7 +4742,7 @@ it('uses creation reports for teammates sharing a branch or when branch ownershi
 	const linked = url + '/pull/43';
 	const opened = url + '/pull/42';
 	const other = url + '/pull/44';
-	const read = (source: typeof w) =>
+	const view = (source: typeof w) =>
 		teamWork(source.teamChat(root)!, (id) =>
 			id === root
 				? {
@@ -4767,8 +4767,10 @@ it('uses creation reports for teammates sharing a branch or when branch ownershi
 						}
 					}
 				: null
-		).pulls;
+		);
+	const read = (source: typeof w) => view(source).pulls;
 	w.agents.postMessage(root, 'Review ' + opened + ' and ' + linked, []);
+	expect(view(w).reportedPulls).toBeUndefined();
 	expect(read(w).map((p) => p.number)).toEqual(['42']);
 	expect(read(w)[0].recipientId).toBe(root);
 	w.agents.postMessage(teammate, 'I opened it', [], { createdPulls: [opened] });
@@ -4777,8 +4779,15 @@ it('uses creation reports for teammates sharing a branch or when branch ownershi
 		createdPulls: [opened, other, 'https://github.com/other/demo/pull/43']
 	});
 	w.agents.postMessage(root, 'Reviewed ' + other, []);
-	w.agents.postMessage(session, 'Opened a follow-up', [], { createdPulls: [url + '/pull/45'] });
+	w.agents.postMessage(session, 'Opened a follow-up', [], {
+		createdPulls: [url + '/pull/45', other + '/files#diff']
+	});
 	const replay = createWorkspaces(store, repos, dispatch);
+	expect(view(replay).reportedPulls).toEqual([
+		{ number: '44', url: other },
+		{ number: '43', url: 'https://github.com/other/demo/pull/43', unmatched: true },
+		{ number: '45', url: url + '/pull/45' }
+	]);
 	// Two reports no longer name one creator. What was only reported has no card.
 	expect(read(replay).map((p) => [p.number, p.recipientId])).toEqual([['42', root]]);
 });

@@ -19,6 +19,25 @@ export function pullRevision(pull?: PullRequest) {
 	return JSON.stringify([pull?.state, pull?.base, pull?.baseSha, pull?.headSha]);
 }
 
+// Keep comparison snapshots small, whether the PR came from branch history or a thread.
+export function teamPullSummary(pull: PullRequest) {
+	if (pull.state === 'unknown') return;
+	const { state } = pull;
+	return {
+		number: pull.number,
+		title: pull.title,
+		stats: pull.stats,
+		state,
+		revision: pullRevision(pull),
+		...(pull.state === 'open' && {
+			draft: pull.draft,
+			checks: pull.checks?.state,
+			review: pull.review,
+			conflicts: pull.conflicts
+		})
+	};
+}
+
 /**
  * Comments on a workspace's changes (FDR-023): written on lines of a diff, kept as a draft,
  * and sent to the agent as one message.

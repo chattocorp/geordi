@@ -13,13 +13,13 @@
 </script>
 
 <script lang="ts">
-	import { SvelteSet } from 'svelte/reactivity';
+	import { teamPullSummary } from '#lib/review.ts';
 	import { persisted, rowFolds } from '@geordi/ui/persisted';
 	import { webUrl } from '#lib/url.ts';
 	import type { WorkLinks } from '#lib/workspace-links.ts';
 	import type TeamRun from './TeamRun.svelte';
 	import { untrack, type Snippet } from 'svelte';
-	import { keyOf, type Chat, type Work, type TeamRoster } from './team-work.ts';
+	import { keyOf, type Chat, type Pull, type Work, type TeamRoster } from './team-work.ts';
 	import Outline from '@geordi/ui/Outline.svelte';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import OutlineTeam from './OutlineTeam.svelte';
@@ -62,17 +62,33 @@
 		(key) => !key.includes(':')
 	);
 	const { history: pulls, checkouts, extras } = $derived(roster);
-	// Keep explicit creation reports visible while upstream is unavailable. A URL in prose may only be a reference.
-	const reports = $derived.by(() => {
-		const urls = new SvelteSet<string>();
-		for (const post of chat.posts) {
-			if (!post.author) continue;
-			for (const url of post.createdPulls ?? []) {
-				if (webUrl(url) && !links.pull(url))
-					urls.add(url.replace(/[?#].*$/, '').replace(/\/+$/, ''));
-			}
+	const reports = $derived(
+		(chat.reportedPulls ?? []).filter((r) => webUrl(r.url) && !links.pull(r.url))
+	);
+	// Only subscribe to repository threads while Pull Requests is visible.
+	const historyRows = $derived.by(() => {
+		const roots = pullsByBase.get(undefined) ?? [];
+		const resolved: Pull[] = [];
+		const pending = [];
+		for (const report of reports) {
+			const details = report.unmatched ? undefined : review.comparisons.details(report, true);
+			const pull = details?.pull && teamPullSummary(details.pull);
+			if (pull) {
+				resolved.push({
+					...pull,
+					repoId: report.repoId,
+					linkedUrl: report.url
+				});
+			} else pending.push({ ...report, loading: details?.loading });
 		}
-		return [...urls];
+		return {
+			roots: resolved.length
+				? [...roots, ...resolved].sort(
+						(a, b) => Number(b.state === 'open') - Number(a.state === 'open')
+					)
+				: roots,
+			pending
+		};
 	});
 </script>
 
@@ -107,7 +123,7 @@
 	{/each}
 {/snippet}
 {#snippet stack(base?: string)}
-	{@const siblings = pullsByBase.get(base) ?? []}
+	{@const siblings = base ? (pullsByBase.get(base) ?? []) : historyRows.roots}
 	{#each siblings as pull, index (keyOf(pull))}
 		{@const hasChildren = pullsByBase.has(keyOf(pull))}
 		<div class:relative={!!base} class:pl-7={!!base}>
@@ -139,18 +155,19 @@
 {/snippet}
 {#snippet history()}
 	{@render stack()}
-	{#each reports as url (url)}
+	{#each historyRows.pending as report (report.url)}
 		<!-- eslint-disable svelte/no-navigation-without-resolve -- external creation report -->
 		<a
-			class="outline-row item flex items-center gap-2 px-2 text-muted"
-			href={url}
-			title={url}
+			class="outline-row item gap-2 pr-2 pl-8 text-muted"
+			href={report.url}
+			title={report.url}
 			target="_blank"
 			rel="noreferrer"
 		>
-			<span class="icon-[lucide--external-link] size-4 shrink-0"></span><span class="truncate">
-				{new URL(url).pathname.slice(1)}
-			</span>
+			<span class="icon-[lucide--git-pull-request] size-4 shrink-0"></span>
+			<span>{report.repoId ?? ''}#{report.number}</span>
+			<span class="text-faint">{report.loading ? 'Loading…' : 'Unavailable'}</span>
+			<span class="ml-auto icon-[lucide--external-link] size-4 shrink-0"></span>
 		</a>
 	{/each}
 {/snippet}

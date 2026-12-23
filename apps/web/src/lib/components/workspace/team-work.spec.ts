@@ -111,6 +111,14 @@ it('uses one card for both checkouts and lists the PR owner first, including tea
 	expect(work.forItem(chat.pulls[1]).trees).toEqual([]);
 });
 
+it('reviews a reported PR without adding a Work card', () => {
+	const pull = { number: '4', title: 'Reported work', state: 'merged' as const };
+	const reportedPulls = [{ number: '4', url: 'https://github.com/acme/demo/pull/4' }];
+	const work = groupWork({ ...chat, reportedPulls }, pull);
+	expect(work.selected).toBe(pull);
+	expect(work.cards.map((c) => c.key)).toEqual(['#1', '#2', '#3']);
+});
+
 it('keeps an open pull from a saved draft in view until it is closed', () => {
 	const saved = { number: '4', title: 'Archived work', state: 'merged' as const };
 	expect(groupWork(chat, saved).cards.map((entry) => entry.key)).toEqual(['#1', '#2', '#3', '#4']);

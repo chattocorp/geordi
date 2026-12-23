@@ -5614,6 +5614,49 @@ function saveRoom(input: RoomInput) {
 />
 
 <Story
+	name="Reported pull request"
+	args={{
+		...rooms,
+		chat: {
+			...rooms.chat,
+			reportedPulls: [{ number: '4051', url: 'https://github.com/acme/chatto/pull/4051' }]
+		},
+		loadThread: ({ number, id }) => ({
+			current:
+				number === '4051' && id === 'chatto'
+					? {
+							pull: {
+								summary: {
+									...withRelease,
+									number,
+									title: 'Add room invitations',
+									state: 'merged',
+									stats: { files: 2, additions: 3, deletions: 1 }
+								}
+							}
+						}
+					: { problem: 'Unavailable' }
+		})
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
+		const row = await pulls.findByRole('button', { name: /Add room invitations/ });
+		await expect(pulls.getAllByText('#4051')).toHaveLength(1);
+		await expect(pulls.getByRole('link', { name: /Open #4051/ })).toHaveAttribute(
+			'href',
+			'/repos/chatto/pulls/4051'
+		);
+		await userEvent.click(row);
+		await userEvent.click(pulls.getByText('Checks'));
+		await expect(pulls.getByText('Desktop (Linux)')).toBeVisible();
+		await userEvent.click(pulls.getByText('Changes'));
+		await expect(await pulls.findByTitle('Modified: src/rooms.ts')).toBeVisible();
+	}}
+/>
+<Story
 	name="Workspace outline"
 	beforeEach={() => {
 		shells = ['first', 'second', 'run-web'];
@@ -5653,6 +5696,7 @@ function saveRoom(input: RoomInput) {
 				p.number === '4050' ? { ...p, revision: pullRevision(withRelease) } : p
 			),
 			pullDetails: { ...rooms.chat.pullDetails, '4050': withRelease },
+			reportedPulls: [{ number: '4051', url: 'https://github.com/acme/chatto/pull/4051' }],
 			posts: [
 				{
 					seq: 1,
@@ -5743,7 +5787,7 @@ function saveRoom(input: RoomInput) {
 			);
 		}
 		await expect(outline.getByText('#4049')).toBeVisible();
-		await expect(outline.getByRole('link', { name: 'acme/chatto/pull/4051' })).toHaveAttribute(
+		await expect(outline.getByRole('link', { name: '#4051 Unavailable' })).toHaveAttribute(
 			'href',
 			'https://github.com/acme/chatto/pull/4051'
 		);

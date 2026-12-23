@@ -358,7 +358,14 @@ export function groupWork(chat: Chat, selected?: TeamItem, roster = teamRoster(c
 	const pull = selected && 'number' in selected ? selected : undefined;
 	const current = pull && chat.pulls.find((p) => keyOf(p) === keyOf(pull));
 	const shown = chat.pulls.filter((p) => !p.archived);
-	const pulls = pull && !current ? [...shown, { ...pull, worktreeId: undefined }] : shown;
+	// Opening a reported PR's diff should not create a temporary Work card.
+	const reported =
+		pull &&
+		chat.reportedPulls?.some(
+			(r) => !r.unmatched && r.repoId === pull.repoId && r.number === pull.number
+		);
+	const pulls =
+		pull && !current && !reported ? [...shown, { ...pull, worktreeId: undefined }] : shown;
 	const byTree = Map.groupBy(
 		roster.liveSessions.filter(
 			(s) => chat.legacy || isBusy(s) || s.lastTurn !== null || sessionId(s) === s.worktreeId
