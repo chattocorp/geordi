@@ -1705,7 +1705,12 @@ function saveRoom(input: RoomInput) {
 		await userEvent.click(within(card).getByText('Changes'));
 		const row = within(card).getByTitle('Modified: src/rooms.ts');
 		await userEvent.click(within(card).getByRole('button', { name: 'Open combined diff' }));
-		const viewer = () => canvasElement.querySelector('diffs-container');
+		// Lazy viewers can mount out of order. Track the file whose context arrives late.
+		const viewer = () =>
+			canvasElement
+				.querySelector('summary [title="src/rooms.ts"]')
+				?.closest('details')
+				?.querySelector('diffs-container');
 		await waitFor(() => expect(viewer()?.shadowRoot?.querySelector('code')).toBeTruthy(), {
 			timeout: 5000
 		});
