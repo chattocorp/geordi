@@ -118,4 +118,13 @@
 	.outline-list :global(.outline-row .disclosure-chevron) {
 		color: var(--color-faint);
 	}
+
+	/* Focus the whole row when its label has focus. Tabbed actions keep their own ring. */
+	.outline-list :global(.outline-row:is(:focus-visible, :has(> :first-child:focus-visible))) {
+		outline: 1px solid var(--color-muted);
+		outline-offset: -1px;
+	}
+	.outline-list :global(.outline-row > :first-child:focus-visible) {
+		outline: none;
+	}
 </style>

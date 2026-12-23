@@ -5721,6 +5721,25 @@ function saveRoom(input: RoomInput) {
 	}}
 />
 <Story
+	name="Outline keyboard focus"
+	args={activeRooms}
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
+		const title = pulls.getByRole('button', { name: /Optional private room names/ });
+		title.focus();
+		await userEvent.tab();
+		await expect(pulls.getByRole('button', { name: 'Sync 1 incoming commit' })).toHaveFocus();
+		await userEvent.tab();
+		await expect(pulls.getByRole('button', { name: 'Auto-merge' })).toHaveFocus();
+		await userEvent.tab({ shift: true });
+		await userEvent.tab({ shift: true });
+		await expect(title).toHaveFocus();
+	}}
+/>
+<Story
 	name="Outline running checks"
 	args={{
 		...review,
