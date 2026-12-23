@@ -1491,7 +1491,7 @@
 			{showTerminal}
 			closeTerminal={(tree, name) => closeTab(terminalTab(tree, name))}
 			{terminalTabs}
-			newTerminal={(tree) => openShell(tree, undefined, true)}
+			{openShell}
 			{showDiff}
 			{checkoutLabel}
 		/>

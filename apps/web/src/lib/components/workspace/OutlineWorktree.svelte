@@ -25,7 +25,7 @@
 		checkoutLabel,
 		runs,
 		terminalTabs,
-		newTerminal,
+		openShell,
 		showTerminal,
 		closeTerminal,
 		comparisons,
@@ -39,7 +39,7 @@
 		storageKey: string;
 		runs: Record<string, TeamRun | undefined>;
 		terminalTabs: ReadonlyMap<string, { name: string; label: string; active: boolean }[]>;
-		newTerminal: (tree: string) => void;
+		openShell: (tree: string, initialCommand?: string, fresh?: boolean) => void;
 		showTerminal: (tree: string, name: string) => void;
 		closeTerminal: (tree: string, name: string) => void;
 	} = $props();
@@ -57,6 +57,15 @@
 	const showNotes = $derived(!!(notes || release?.problem || release?.ask));
 </script>
 
+{#snippet runTools({ runner }: TeamRun)}
+	<RunTools
+		tasks={runner.tasks}
+		stateOf={runner.jobState}
+		runDefault={runner.runDefault}
+		stop={runner.stop}
+	/>
+{/snippet}
+
 <OutlineNode
 	rowKey={key}
 	title={branch}
@@ -66,7 +75,25 @@
 >
 	{#snippet actions()}
 		{#if local?.files}
-			<DiffStat class="mr-2 font-mono item-meta" added={local.added} removed={local.removed} />
+			<!-- Beside next steps in a narrow pane, the branch needs the room. Changes has the totals too. -->
+			<DiffStat
+				class={['mr-2 font-mono item-meta', ribbonFor?.(tree) && '@max-sm/outline:hidden']}
+				added={local.added}
+				removed={local.removed}
+			/>
+		{/if}
+		{#if run && live?.available}
+			<div class="tools not-last:mr-1">
+				{@render runTools(run)}
+				<Button
+					variant="ghost"
+					size="sm"
+					label="Open terminal"
+					icon="icon-[lucide--square-terminal]"
+					disabled={!live.terminalsReady || !!run.live.error}
+					onclick={() => openShell(tree)}
+				/>
+			</div>
 		{/if}
 		{@render ribbonFor?.(tree)?.(true)}
 	{/snippet}
@@ -112,7 +139,7 @@
 					disabled={!live.terminalsReady || !!run?.live.error}
 					onclick={() => {
 						setOpen(terminalKey, true);
-						newTerminal(tree);
+						openShell(tree, undefined, true);
 					}}
 				/>
 			{/snippet}
@@ -146,12 +173,7 @@
 						<span class="truncate item-meta text-danger">Invalid configuration</span>
 					{:else}
 						<div class="tools">
-							<RunTools
-								{tasks}
-								stateOf={run.runner.jobState}
-								runDefault={run.runner.runDefault}
-								stop={run.runner.stop}
-							/>
+							{@render runTools(run)}
 						</div>
 					{/if}
 				{/snippet}

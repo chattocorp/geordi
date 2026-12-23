@@ -109,10 +109,11 @@
 	}
 </script>
 
-{#snippet ribbonContent(inline = false)}
+{#snippet ribbonContent(inline = false, onopenchecks?: () => void)}
 	{#if ribbon || outgoing || archive}
 		<WorkspaceActions
 			{inline}
+			{onopenchecks}
 			fill
 			standing={outgoing ?? ribbon?.standing ?? null}
 			{actions}

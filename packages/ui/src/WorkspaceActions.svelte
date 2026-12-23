@@ -33,6 +33,8 @@
 		/** Actions beside an outline title. Keep labels where the row has room. */
 		inline?: boolean;
 		onopenpull?(): void;
+		/** Shows the checks: makes an inline standing that is about them a button. */
+		onopenchecks?(): void;
 		onaction(action: WorkspaceAction): void;
 	};
 	let {
@@ -47,6 +49,7 @@
 		fill = false,
 		inline = false,
 		onopenpull,
+		onopenchecks,
 		onaction
 	}: Props = $props();
 
@@ -264,6 +267,15 @@
 						rel="external noreferrer"
 						icon={standing.icon}
 					/>
+				{:else if onopenchecks && (standing.checks !== undefined || standing.checksFailed)}
+					<button
+						type="button"
+						class="rounded-control hover:bg-hover"
+						aria-label={standing.label + ' · Show checks'}
+						onclick={onopenchecks}
+					>
+						<StandingIcon {standing} />
+					</button>
 				{:else}
 					<StandingIcon {standing} />
 				{/if}
