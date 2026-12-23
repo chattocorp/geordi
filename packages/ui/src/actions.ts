@@ -130,7 +130,7 @@ export function actionsFor(state: State): WorkspaceAction[] {
 		id: 'merge-upstream',
 		label: 'Sync',
 		incomingCommits: incoming.commits,
-		icon: 'icon-[lucide--git-merge]',
+		icon: 'icon-[lucide--arrow-down-to-line]',
 		aside: actions.some((action) => action.id !== 'archive'),
 		prompt: mergeFrom(incoming.branch)
 	};
@@ -263,7 +263,7 @@ function nextActions(state: State): WorkspaceAction[] {
 		actions.push({
 			id: 'update-pull',
 			label: 'Update PR',
-			icon: 'icon-[lucide--git-pull-request-arrow]',
+			icon: 'icon-[lucide--arrow-up-from-line]',
 			prompt: `Commit any uncommitted changes with clear commit messages and push them to ${number}. Update its description if the change calls for it.`
 		});
 
@@ -282,7 +282,7 @@ function nextActions(state: State): WorkspaceAction[] {
 			id: 'merge-upstream',
 			label: 'Sync',
 			...(incoming && incoming.commits > 0 && { incomingCommits: incoming.commits }),
-			icon: 'icon-[lucide--git-merge]',
+			icon: 'icon-[lucide--arrow-down-to-line]',
 			prompt: `${mergeFrom(pull.base && `origin/${pull.base}`)} Then push.`
 		});
 	}

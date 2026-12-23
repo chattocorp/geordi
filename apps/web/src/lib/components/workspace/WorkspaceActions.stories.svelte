@@ -4,6 +4,8 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import type { PullRequest, Upstream } from '@geordi/protocol';
 	import { actionsFor, standingOf } from '@geordi/ui/actions';
+	import Outline from '@geordi/ui/Outline.svelte';
+	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import WorkspaceActions from '@geordi/ui/WorkspaceActions.svelte';
 
 	const { Story } = defineMeta({ title: 'Geordi/Workspace actions', component: WorkspaceActions });
@@ -687,4 +689,46 @@
 
 <Story name="Archived workspace" asChild>
 	{@render bar({ archived: true, changes: null, upstream: null })}
+</Story>
+
+<Story
+	name="Outline actions"
+	asChild
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const [wide, medium, narrow] = canvas.getAllByRole('group', { name: 'Next steps' });
+		for (const group of [wide, medium, narrow]) {
+			const sync = within(group).getByRole('button', { name: 'Sync 3 incoming commits' });
+			const update = within(group).getByRole('button', { name: 'Update PR' });
+			await expect(sync.firstElementChild).toHaveClass('icon-[lucide--arrow-down-to-line]');
+			await expect(update.firstElementChild).toHaveClass('icon-[lucide--arrow-up-from-line]');
+			await expect(within(sync).getByText('3')).toBeVisible();
+			await expect(group.scrollWidth).toBeLessThanOrEqual(group.clientWidth);
+		}
+		await expect(within(wide).getByText('Sync')).toBeVisible();
+		await expect(within(wide).getByText('Update PR')).toBeVisible();
+		await expect(within(medium).getByText('Sync')).not.toBeVisible();
+		await expect(within(medium).getByText('Update PR')).toBeVisible();
+		await expect(within(narrow).getByText('Sync')).not.toBeVisible();
+		await expect(within(narrow).getByText('Update PR')).not.toBeVisible();
+	}}
+>
+	{@const state = {
+		changes: { ...dirty, incoming: { branch: 'origin/main', commits: 3 } },
+		upstream: upstream({})
+	}}
+	{#each ['w-128', 'w-92', 'w-72'] as width (width)}
+		<Outline class={width + ' mb-2 sheet-quiet p-2'}>
+			<OutlineNode rowKey="rooms" title="#42 Optional private room names">
+				{#snippet actions()}
+					<WorkspaceActions
+						inline
+						standing={standingOf(state)}
+						actions={actionsFor(state)}
+						{onaction}
+					/>
+				{/snippet}
+			</OutlineNode>
+		</Outline>
+	{/each}
 </Story>

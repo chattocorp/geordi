@@ -2,6 +2,7 @@
 	import type { WorkspaceAction, WorkspaceStanding } from './actions.ts';
 	import QuestionLink from './QuestionLink.svelte';
 	import Button from './Button.svelte';
+	import ProgressIcon from './ProgressIcon.svelte';
 	import StatusIcon from './StatusIcon.svelte';
 	import ButtonGroup from './ButtonGroup.svelte';
 	import { cubicOut } from 'svelte/easing';
@@ -30,7 +31,7 @@
 		compact?: boolean;
 		/** Keep the Work card ribbon on one line, shortening the status first. */
 		fill?: boolean;
-		/** Icon controls beside a title in Outline. */
+		/** Actions beside an outline title. Keep labels where the row has room. */
 		inline?: boolean;
 		onopenpull?(): void;
 		onaction(action: WorkspaceAction): void;
@@ -170,7 +171,7 @@
 		</div>
 	{/if}
 	{#if inline && (standing || ordered.length)}
-		<div role="group" aria-label="Next steps" class="tools rounded-control bg-hover">
+		<div role="group" aria-label="Next steps" class="flex items-center gap-1">
 			{#if standing}
 				{#if standing.hint}
 					<Button
@@ -198,16 +199,40 @@
 							action.incomingCommits +
 							' incoming ' +
 							(action.incomingCommits === 1 ? 'commit' : 'commits')}
-				<Button
-					variant="ghost"
-					size="sm"
-					{label}
+				{@const busy = pending.includes(action.id)}
+				<!-- Keep targets still under the pointer. Give the primary action its name first. -->
+				<button
+					type="button"
+					class="inline-flex h-6 min-w-6 shrink-0 items-center justify-center gap-1 rounded-full bg-hover px-1 label whitespace-nowrap enabled:hover:bg-current/20 enabled:hover:text-ink disabled:opacity-60"
+					aria-label={label}
 					title={action.unavailable ?? label}
-					icon={action.icon}
-					disabled={disabled || !!action.unavailable}
-					busy={pending.includes(action.id)}
+					disabled={disabled || !!action.unavailable || busy}
+					aria-busy={busy || undefined}
 					onclick={() => onaction(action)}
-				/>
+				>
+					{#if busy}
+						<ProgressIcon label="Under way" class="size-4" />
+					{:else}
+						<span class={[action.icon, 'size-4 shrink-0']}></span>
+					{/if}
+					<span
+						class={[
+							'hidden pr-1',
+							action === primary
+								? ordered.length > 2
+									? '@sm/outline:inline'
+									: '@xs/outline:inline'
+								: ordered.length > 2
+									? '@3xl/outline:inline'
+									: '@sm/outline:inline'
+						]}
+					>
+						{action.label}
+					</span>
+					{#if action.incomingCommits !== undefined}
+						<span class="pr-1 tabular-nums">{action.incomingCommits}</span>
+					{/if}
+				</button>
 			{/each}
 		</div>
 	{:else if standing || ordered.length > 0 || askingIn}
