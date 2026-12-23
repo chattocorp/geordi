@@ -17,7 +17,7 @@
 		 * colour that says so.
 		 */
 		tone?: 'accent' | 'merged' | 'ok';
-		size?: 'md' | 'sm';
+		size?: 'md' | 'sm' | 'xs';
 		/** An Iconify class, e.g. `icon-[lucide--plus]`. */
 		icon?: string;
 		/**
@@ -77,7 +77,8 @@
 	const shapes = $derived({
 		// with text, and as a bare icon
 		md: ['h-9 gap-2 text-sm', pill ? 'size-9' : 'size-8'],
-		sm: ['h-7 gap-1.5 text-xs', pill ? 'size-7' : 'size-6']
+		sm: ['h-7 gap-1.5 text-xs', pill ? 'size-7' : 'size-6'],
+		xs: ['h-6 gap-1 text-xs', 'size-6']
 	});
 </script>
 
@@ -91,7 +92,7 @@
 		'inline-flex shrink-0 items-center justify-center select-none disabled:opacity-60',
 		tones[variant],
 		shapes[size][children ? 0 : 1],
-		children && (icon ? 'pr-4 pl-3' : 'px-4'),
+		children && (size === 'xs' ? 'px-1.5' : icon ? 'pr-4 pl-3' : 'px-4'),
 		extra
 	]}
 	{...rest}

@@ -157,7 +157,7 @@
 	:global(.workspace-outline :is(.item, .text-sm, .text-xs, .code-dense, .code)) {
 		font-size: inherit;
 	}
-	:global(.workspace-outline .outline-branch) {
+	:global(.workspace-outline :is(.outline-branch, .outline-action)) {
 		font-size: var(--text-xs);
 	}
 </style>

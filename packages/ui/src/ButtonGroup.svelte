@@ -8,10 +8,11 @@
 		fill?: boolean;
 		/** Match the inner corners of an outline row. */
 		inset?: boolean;
+		class?: string;
 		/** `Button`s, which become segments of one pill. */
 		children: Snippet;
 	};
-	let { label, fill = false, inset = false, children }: Props = $props();
+	let { label, fill = false, inset = false, class: extra, children }: Props = $props();
 </script>
 
 <!--
@@ -24,7 +25,8 @@
 	class={[
 		'inline-flex shrink-0 gap-px overflow-hidden *:not-focus-visible:rounded-none *:focus-visible:-outline-offset-2',
 		inset ? 'rounded-control-inset' : 'rounded-full',
-		fill ? 'grow *:grow' : 'max-w-full flex-wrap'
+		fill ? 'grow *:grow' : 'max-w-full flex-wrap',
+		extra
 	]}
 >
 	{@render children()}

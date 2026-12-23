@@ -3,7 +3,7 @@
 	import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import type { PullRequest, Upstream } from '@geordi/protocol';
-	import { actionsFor, standingOf } from '@geordi/ui/actions';
+	import { ARCHIVE, CARRY_ON, CLOSED, MERGED, actionsFor, standingOf } from '@geordi/ui/actions';
 	import Outline from '@geordi/ui/Outline.svelte';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import WorkspaceActions from '@geordi/ui/WorkspaceActions.svelte';
@@ -741,5 +741,73 @@
 				{/snippet}
 			</OutlineNode>
 		</Outline>
+	{/each}
+</Story>
+
+<Story
+	name="Outline action colours"
+	asChild
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const [outline, work] = canvas.getAllByRole('region');
+		const buttons = (region: HTMLElement) =>
+			within(region)
+				.getAllByRole('group', { name: 'Actions' })
+				.flatMap((group) => within(group).getAllByRole('button'));
+		const reference = buttons(work);
+		await expect(buttons(outline)).toHaveLength(reference.length);
+		for (const [i, button] of buttons(outline).entries()) {
+			const original = getComputedStyle(reference[i]);
+			await expect(button).toHaveStyle({
+				color: original.color,
+				backgroundColor: original.backgroundColor
+			});
+		}
+	}}
+>
+	{@const blocked = { changes: pushed, upstream: upstream({ conflicts: true, checks: failing }) }}
+	{@const ready = {
+		changes: { ...pushed, incoming: { branch: 'origin/main', commits: 2 } },
+		upstream: upstream({})
+	}}
+	{@const rows = [
+		{
+			title: '#4207 Update navigation',
+			standing: standingOf(blocked),
+			actions: actionsFor(blocked)
+		},
+		{ title: '#4208 Refresh the sidebar', standing: standingOf(ready), actions: actionsFor(ready) },
+		{
+			title: '#4209 Add custom emoji',
+			standing: MERGED,
+			actions: [{ ...CARRY_ON, aside: true }, ARCHIVE]
+		},
+		{
+			title: '#4210 Simplify page titles',
+			standing: CLOSED,
+			actions: [{ ...CARRY_ON, aside: true }, ARCHIVE]
+		}
+	]}
+	{#each [true, false] as inline (inline)}
+		<section aria-label={inline ? 'Outline' : 'Work'} class="mb-2 w-144 sheet-quiet p-2">
+			<Outline class="space-y-1">
+				{#each rows as row (row.title)}
+					{#snippet controls()}
+						<WorkspaceActions
+							{inline}
+							fill
+							standing={row.standing}
+							actions={row.actions}
+							{onaction}
+						/>
+					{/snippet}
+					{#if inline}
+						<OutlineNode rowKey={row.title} title={row.title} actions={controls} />
+					{:else}
+						{@render controls()}
+					{/if}
+				{/each}
+			</Outline>
+		</section>
 	{/each}
 </Story>
