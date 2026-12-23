@@ -24,6 +24,13 @@ function nominate(owners: Map<string, string | null>, number: string, id: string
 	owners.set(number, previous === undefined || previous === id ? id : null);
 }
 
+export function reportedPullUrl(link: string) {
+	const match = /^(https?:\/\/[^?#]+?)\/(?:pull|pulls|-\/merge_requests)\/(\d{1,10})\b/.exec(link);
+	if (!match) return;
+	const [url, origin, number] = match;
+	return { url, origin, number };
+}
+
 /** Work is the team's worktrees and the pull requests of the branches they are or were
  * on (FDR-029). A link posted by an agent never makes a card: it can only say who opened
  * a pull request Git already knows, and where it lives. */
@@ -162,11 +169,9 @@ export function teamWork(
 		{ number: string; url: string; repoId?: string; unmatched?: true }
 	>();
 	function linkPull(link: string, mention = false) {
-		const match = /^(https?:\/\/[^?#]+?)\/(?:pull|pulls|-\/merge_requests)\/(\d{1,10})\b/.exec(
-			link
-		);
+		const match = reportedPullUrl(link);
 		if (!match) return;
-		const [url, origin, number] = match;
+		const { url, origin, number } = match;
 		if (!urls.has(origin)) {
 			if (!mention) reports.set(url, { url, number, unmatched: true });
 			return;

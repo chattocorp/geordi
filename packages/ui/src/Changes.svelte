@@ -269,7 +269,11 @@
 			     cell for its sign, the chevron of what folds or the letter of a file -->
 			<ul class={outline ? undefined : ['grouped-rows', !flush && 'px-2']}>
 				{#each rows.slice(0, drawn) as row (row.key)}
-					<li data-group-start={row.kind === 'section' || undefined}>
+					<li
+						data-outline-children={(outline && groups.length > 1 && row.kind !== 'section') ||
+							undefined}
+						data-group-start={row.kind === 'section' || undefined}
+					>
 						{#if row.kind === 'section'}
 							<div class="group item h-8 pr-2" class:outline-row={outline}>
 								<RowLabel

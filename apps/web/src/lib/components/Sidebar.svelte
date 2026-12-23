@@ -358,20 +358,6 @@
 		];
 	}
 
-	function rowKeys(event: KeyboardEvent & { currentTarget: HTMLLIElement }) {
-		if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
-		const sibling =
-			event.key === 'ArrowUp'
-				? event.currentTarget.previousElementSibling
-				: event.key === 'ArrowDown'
-					? event.currentTarget.nextElementSibling
-					: null;
-		const link = sibling?.querySelector<HTMLAnchorElement>('a[href]');
-		if (!link) return;
-		event.preventDefault();
-		link.focus();
-	}
-
 	const settingsHint = hint('settings');
 	const inSettings = $derived(path.startsWith('/settings'));
 </script>
@@ -520,18 +506,16 @@
 							{@const siblings = goals
 								.map(({ goal }) => goal)
 								.filter((goal) => !beingArchived.has(goal.id))}
-							<ul class="space-y-px">
+							<ul data-outline-children class="space-y-px">
 								{#each goals as { goal, work } (goal.id)}
 									{@const { rows, rails, trace, description } = stackRails(goal, work)}
 									{@const collapsed = !folds.isOpen(goal.id)}
 									{@const pathToBase = trace(hovered ?? focused)}
 									{@const lanes = Math.max(...rails.map((line) => line.length))}
-									<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 									<li
 										class={['relative', dragging === goal.id && 'opacity-60']}
 										style:margin-inline-start="calc(var(--spacing) * 4)"
 										transition:slide={motion()}
-										onkeydown={rowKeys}
 										{@attach trackRow(goal.id)}
 										draggable={siblings.length > 1 && !beingArchived.has(goal.id)}
 										ondragstart={(event) => startDrag(event, goal)}
@@ -574,13 +558,12 @@
 									{#if !collapsed}
 										{#each rows as row, index (row.workspace.id)}
 											{@const last = index === rows.length - 1}
-											<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 											<li
+												data-outline-children
 												class="relative"
 												style:margin-inline-start="calc(var(--spacing) * 8)"
 												transition:slide={motion()}
 												{@attach trackRow(row.workspace.id)}
-												onkeydown={rowKeys}
 												ondragover={(event) => {
 													// a drop on a goal's work lands after the goal, and all of it
 													const target = dragPosition(event, siblings, goal);

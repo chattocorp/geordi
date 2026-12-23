@@ -1,4 +1,5 @@
 <script lang="ts">
+	import OutlineItem from './OutlineItem.svelte';
 	import { useOutline } from './outline.ts';
 	let {
 		target,
@@ -9,8 +10,9 @@
 	const outline = useOutline();
 </script>
 
-<a
-	class="outline-row item w-full gap-1 px-1 text-muted hover:text-ink"
+<OutlineItem
+	{label}
+	class={extra}
 	href={'#' + outline.nodeId(target)}
 	title={'Jump to ' + label}
 	onclick={(event) => {
@@ -18,6 +20,5 @@
 		void outline.jump(target, reveal);
 	}}
 >
-	<span class="mx-1 icon-[lucide--corner-down-right] size-4 shrink-0"></span>
-	<span class={['truncate', extra]}>{label}</span>
-</a>
+	{#snippet icon()}<span class="icon-[lucide--corner-down-right] size-4"></span>{/snippet}
+</OutlineItem>

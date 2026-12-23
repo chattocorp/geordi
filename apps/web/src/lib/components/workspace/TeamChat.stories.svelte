@@ -993,6 +993,7 @@ function saveRoom(input: RoomInput) {
 		text: 'The API enforces the same policy.',
 		mentions: ['Ada']
 	};
+	let dismissed = $state<string[]>([]);
 	const finishedRooms: typeof rooms.chat = {
 		...rooms.chat,
 		work: [rooms.chat.work[0]],
@@ -3105,6 +3106,53 @@ function saveRoom(input: RoomInput) {
 	}}
 />
 
+<Story
+	name="Dismiss finished pull requests"
+	asChild
+	beforeEach={() => {
+		dismissed = [];
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
+		const trees = within(canvas.getByRole('region', { name: 'Worktrees' }));
+		await userEvent.click(trees.getByRole('button', { name: 'feat/room-permissions' }));
+		for (const number of ['4042', '4050', '4051', '4049']) {
+			const row = pulls.getByText('#' + number).closest<HTMLElement>('.item')!;
+			await userEvent.click(await within(row).findByRole('button', { name: 'Dismiss' }));
+			await expect(pulls.queryByText('#' + number)).toBeNull();
+		}
+		await expect(pulls.getByText('None yet')).toBeVisible();
+		await expect(trees.queryByRole('link', { name: /#4042/ })).toBeNull();
+		await expect(trees.getAllByRole('button', { name: 'Continue' })).toHaveLength(2);
+		await expect(trees.getAllByRole('button', { name: 'Archive' })).toHaveLength(2);
+	}}
+>
+	<TeamChat
+		{...rooms}
+		{execution}
+		chat={{
+			...finishedRooms,
+			archivedPulls: dismissed,
+			pulls: finishedRooms.pulls.map((p) =>
+				dismissed.includes(p.number) ? { ...p, archived: true as const } : p
+			),
+			reportedPulls: [{ number: '4051', url: 'https://github.com/acme/chatto/pull/4051' }]
+		}}
+		loadThread={({ number }) => ({
+			current: {
+				pull: { summary: { ...ready, number, title: 'Add invitations', state: 'merged' } }
+			}
+		})}
+		archivePull={async (pull, mode) => {
+			if (mode === 'dismiss') dismissed.push(pull.number);
+		}}
+		continuePull={fn(async () => {})}
+		archiveTree={fn(async () => {})}
+	/>
+</Story>
 <Story
 	name="Outline finished actions"
 	args={{
@@ -5587,13 +5635,30 @@ function saveRoom(input: RoomInput) {
 		await expect(row('4050').getBoundingClientRect().top).toBeLessThan(
 			row('4042').getBoundingClientRect().top
 		);
-		await userEvent.click(row('4042'));
 		await userEvent.click(row('4050'));
+		await userEvent.click(pulls.getByText('Changes'));
+		await expect(await pulls.findByTitle('Modified: src/rooms.ts')).toBeVisible();
+		const [stem, elbow] = row('4050').closest('section')!.querySelectorAll('.stack-connector');
+		await expect(stem.getBoundingClientRect().bottom).toBe(elbow.getBoundingClientRect().top);
+		await userEvent.click(pulls.getByText('Changes'));
+		await userEvent.click(row('4042'));
 		await userEvent.click(row('4050'));
 		await expect(row('4042')).toHaveAttribute('aria-expanded', 'true');
 		await expect(row('4051')).toBeVisible();
 		await userEvent.click(row('4042'));
 		await expect(row('4051')).toBeVisible();
+		const filter = canvas.getByRole('searchbox', { name: 'Filter outline' });
+		await userEvent.type(filter, 'invites');
+		const matches = within(canvas.getByRole('region', { name: 'Pull Requests' }));
+		for (const number of ['4050', '4042', '4051'])
+			await expect(matches.getByText('#' + number)).toBeVisible();
+		await expect(matches.queryByText('#4052')).toBeNull();
+		await userEvent.clear(filter);
+		await userEvent.type(filter, 'rooms.test.ts');
+		await userEvent.click(canvas.getByRole('button', { name: 'Search remaining PR files' }));
+		await waitFor(() => expect(canvas.getAllByTitle('Added: tests/rooms.test.ts')).toHaveLength(5));
+		await expect(canvas.queryByText('Searching files…')).toBeNull();
+		await userEvent.clear(filter);
 	}}
 />
 <Story
@@ -5633,6 +5698,54 @@ function saveRoom(input: RoomInput) {
 	}}
 />
 
+<Story
+	name="Filter and navigate Outline"
+	args={review}
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		const outline = within(canvas.getByRole('tabpanel', { name: 'Outline' }));
+		const search = outline.getByRole('searchbox', { name: 'Filter outline' });
+		const team = () => outline.getByRole('button', { name: 'Team' });
+		const pr = () => outline.getByRole('button', { name: /Optional private room names/ });
+		await userEvent.click(team());
+		pr().focus();
+		await userEvent.keyboard('{ArrowRight}');
+		await expect(pr()).toHaveAttribute('aria-expanded', 'true');
+		await userEvent.keyboard('{ArrowRight}');
+		await expect(outline.getByRole('link', { name: 'Linus · rooms' })).toHaveFocus();
+		await userEvent.keyboard('{ArrowLeft}');
+		await expect(pr()).toHaveFocus();
+		await userEvent.keyboard('optional');
+		await expect(search).toHaveFocus();
+		await expect(search).toHaveValue('optional');
+		await expect(outline.queryByText('#4042')).toBeNull();
+		await userEvent.keyboard('{ArrowDown}{ArrowDown}');
+		await expect(pr()).toHaveFocus();
+		await userEvent.keyboard('{Enter}');
+		await expect(pr()).toHaveAttribute('aria-expanded', 'true');
+		await userEvent.keyboard('{ArrowLeft}{Escape}');
+		await expect(search).toHaveValue('');
+		await expect(team()).toHaveAttribute('aria-expanded', 'false');
+		await expect(pr()).toHaveAttribute('aria-expanded', 'true');
+		await userEvent.type(search, 'ROOM-NAME.TS');
+		await expect(await outline.findByTitle('Modified: src/room-name.ts')).toBeVisible();
+		await expect(outline.queryByText('Terminals')).toBeNull();
+		await userEvent.clear(search);
+		await userEvent.type(search, 'rooms.test.ts');
+		await userEvent.click(outline.getByRole('button', { name: 'Search remaining PR files' }));
+		await waitFor(() =>
+			expect(outline.getAllByTitle('Added: tests/rooms.test.ts')).toHaveLength(2)
+		);
+		await expect(outline.queryByTitle('Modified: src/rooms.ts')).toBeNull();
+		await userEvent.clear(search);
+		await userEvent.type(search, 'linus');
+		await expect(outline.getByRole('button', { name: 'Linus' })).toBeVisible();
+		await userEvent.keyboard('{Escape}');
+		await expect(team()).toHaveAttribute('aria-expanded', 'false');
+	}}
+/>
 <Story
 	name="Outline running checks"
 	args={{

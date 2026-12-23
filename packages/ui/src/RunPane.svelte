@@ -289,7 +289,7 @@
 						</div>
 						<!-- its tasks, under the group's name -->
 						{#if open}
-							<ul aria-label={entry.group} class="mt-px space-y-px">
+							<ul data-outline-children aria-label={entry.group} class="mt-px space-y-px">
 								{#each entry.tasks as { task, label } (task.name)}
 									{@render taskRow(task, label, true)}
 								{/each}

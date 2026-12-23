@@ -171,7 +171,7 @@
 					rel={check.url ? 'noreferrer' : undefined}
 					class={[
 						'group/row flex items-center gap-2 rounded-item px-2',
-						outline ? 'h-8' : 'py-1.5',
+						outline ? 'outline-row' : 'py-1.5',
 						check.url && 'hover:bg-hover'
 					]}
 				>

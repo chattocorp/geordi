@@ -7,7 +7,8 @@ import {
 	tryUpdateWorkspace,
 	workspaces
 } from './app.ts';
-import { teamWork } from './team-work.ts';
+import { repositoryThread } from '@geordi/upstream';
+import { reportedPullUrl, teamWork } from './team-work.ts';
 import { views, type PullActions } from './views.ts';
 import type { ActionId } from './workspace-projection.ts';
 
@@ -191,6 +192,19 @@ export async function archiveTeamWork(
 	if (!root || !chat) error(409, 'No active team chat');
 	const work = teamWork(chat, (key) => standings().get(key));
 	const pull = work.pulls.find((p) => p.number === number && p.repoId === repoId);
+	// Only explicit reports matched to a team repository can be dismissed without
+	// a branch record. Verify the upstream state and never touch a checkout here.
+	if (!pull && mode === 'dismiss' && shown === null) {
+		const report = work.reportedPulls?.find(
+			(r) => !r.unmatched && r.number === number && r.repoId === repoId
+		);
+		const origin = report && reportedPullUrl(report.url)?.origin;
+		if (origin) {
+			const { pull: remote } = await repositoryThread(origin, 'pull', number);
+			if (remote?.summary.state === 'merged' || remote?.summary.state === 'closed')
+				return domain.archiveWork(root, number, repoId);
+		}
+	}
 	if (!pull || pull.state === 'open')
 		error(409, 'Only a merged or closed pull request can be archived.');
 	if ((pull.worktreeId ?? null) !== shown) error(409, 'The checkout changed. Try again from Work.');

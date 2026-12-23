@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ForgeMessage } from '@geordi/protocol';
+import { repositoryThread } from '@geordi/upstream';
 import { RESUME } from '@geordi/ui/actions';
 import { EventStore, type GeordiEvent } from './events/index.ts';
 import { createRepos } from './repos.ts';
@@ -13,6 +14,11 @@ import {
 	requestWorkspaceAction
 } from './workspace-actions.ts';
 import { continueWorkspace, archiveWorkspace, tryUpdateWorkspace } from './app.ts';
+
+vi.mock('@geordi/upstream', async (original) => ({
+	...(await original<typeof import('@geordi/upstream')>()),
+	repositoryThread: vi.fn()
+}));
 
 vi.mock('./app.ts', () => ({
 	workspaces: () => domain,
@@ -350,6 +356,27 @@ it('puts a finished PR away, and with a merge the worktree of its own', async ()
 	await archiveTeamWork(lead, '43', tree);
 	expect(archiveWorkspace).toHaveBeenCalledWith(tree, false);
 	expect(archived()).toEqual(['42', '43']);
+});
+
+it('dismisses only confirmed finished reports from the matching repository', async () => {
+	const { lead, checkout } = setup();
+	const { standing } = checkout(lead);
+	domain.agents.postMessage(lead, 'Opened', [], {
+		createdPulls: ['https://github.com/acme/demo/pull/7', 'https://github.com/other/demo/pull/8']
+	});
+	const dismiss = (number: string) => archiveTeamWork(lead, number, null, undefined, 'dismiss');
+	await expect(dismiss('8')).rejects.toMatchObject({ status: 409 });
+	await expect(archiveTeamWork(lead, '7', null)).rejects.toMatchObject({ status: 409 });
+	expect(repositoryThread).not.toHaveBeenCalled();
+	const thread = vi.mocked(repositoryThread, { partial: true, deep: true });
+	thread.mockResolvedValueOnce({ pull: { summary: { state: 'open' } } });
+	await expect(dismiss('7')).rejects.toMatchObject({ status: 409 });
+	expect(domain.teamChat(lead)!.archivedPulls).toBeUndefined();
+	thread.mockResolvedValueOnce({ pull: { summary: { state: 'merged' } } });
+	await dismiss('7');
+	expect(thread).toHaveBeenCalledWith(standing.upstream!.repoUrl, 'pull', '7');
+	expect(domain.teamChat(lead)!.archivedPulls).toEqual(['7']);
+	expect(archiveWorkspace).not.toHaveBeenCalled();
 });
 
 it('dismisses only the merged PR card and still lets the team continue in its checkout', async () => {

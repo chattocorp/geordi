@@ -524,7 +524,13 @@
 		await waitFor(() => expect(trace()).toHaveLength(0));
 		await userEvent.keyboard('{ArrowDown}');
 		await waitFor(() => expect(trace()).toHaveLength(5));
-		canvas.getByText('Client SDK').closest('a')!.blur();
+		await userEvent.keyboard('{ArrowLeft}');
+		await expect(goal).toHaveFocus();
+		await userEvent.keyboard('{ArrowLeft}');
+		await waitFor(() => expect(canvas.queryByText('Client SDK')).toBeNull());
+		await userEvent.keyboard('{ArrowRight}');
+		await waitFor(() => expect(canvas.getByText('Client SDK')).toBeVisible());
+		goal.blur();
 		await waitFor(() => expect(trace()).toHaveLength(0));
 	}}
 >

@@ -17,6 +17,7 @@
 	let {
 		leadId,
 		roster,
+		reported = [],
 		runs,
 		work,
 		watchPullActions,
@@ -29,6 +30,7 @@
 	}: {
 		leadId: string;
 		roster: TeamRoster;
+		reported?: Pull[];
 		runs: Record<string, TeamRun | undefined>;
 		work: Work;
 		selectedKey?: string;
@@ -109,7 +111,7 @@
 {/each}
 
 {#if archivePull}
-	{#each roster.finished as pull (keyOf(pull))}
+	{#each [...roster.finished, ...reported] as pull (keyOf(pull))}
 		{@const tree = roster.treeFor(pull)}
 		{@const local = tree ? runs[tree]?.live.current : undefined}
 		{@const branch = local?.available ? local.branch : undefined}
