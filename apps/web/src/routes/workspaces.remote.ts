@@ -338,11 +338,11 @@ export const say = command(
 
 /**
  * Opens Codex's browser login on the daemon's machine, for an agent whose last turn failed
- * for want of a hardware key (FDR-030). The `codexLogin` view says how it goes.
+ * for want of a login (FDR-030). The `codexLogin` view says how it goes.
  */
 export const signInToCodex = command(v.string(), async (workspaceId) => {
-	const { archivedAt, status, needsHardwareKey } = workspaces().summary(workspaceId);
-	if (archivedAt || status !== 'idle' || !needsHardwareKey)
+	const { archivedAt, status, needsCodexLogin } = workspaces().summary(workspaceId);
+	if (archivedAt || status !== 'idle' || !needsCodexLogin)
 		error(409, 'This agent is no longer waiting for you to sign in.');
 	await hub()
 		.request({ kind: 'startCodexLogin' })

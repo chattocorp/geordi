@@ -59,7 +59,7 @@ export async function requestWorkspaceAction(
 	)
 		error(409, 'This turn is no longer waiting for a retry.');
 	// It takes a new Codex to use the new login, which would end what the old one has running.
-	if (action === 'retry' && session.needsHardwareKey && hub().background(id).length)
+	if (action === 'retry' && session.needsCodexLogin && hub().background(id).length)
 		error(409, 'Stop its background tasks first, or wait for them to finish.');
 	const root = domain.teamRoot(id);
 	if (!root && !(expected && domain.isLegacyOwner(id))) {

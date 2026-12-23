@@ -26,7 +26,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
 	AGENT_NAMES,
-	needsHardwareKey,
+	codexLoginNeeded,
 	stoppedUnexpectedly,
 	type AgentLive
 } from '@geordi/protocol';
@@ -170,7 +170,7 @@ function follow(
 		}
 		if (event.kind === 'turn.completed' || event.kind === 'turn.failed') {
 			open = false;
-			outdated = event.kind === 'turn.failed' && needsHardwareKey(meta.agent, event.error);
+			outdated = event.kind === 'turn.failed' && !!codexLoginNeeded(meta.agent, event.error);
 			questions.clear();
 			if (!replay) rmSync(file('stopping'), { force: true });
 		}

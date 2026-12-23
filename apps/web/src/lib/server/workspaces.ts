@@ -1904,7 +1904,7 @@ export function createWorkspaces(
 			lastTurn: w.lastTurn,
 			...(w.failure && { failure: w.failure }),
 			...(w.interrupted && { interrupted: true as const }),
-			...(w.needsHardwareKey && { needsHardwareKey: w.needsHardwareKey }),
+			...(w.needsCodexLogin && { needsCodexLogin: w.needsCodexLogin }),
 			worktreeId: w.worktreeId,
 			branch: worktreeOf(w).branch ?? undefined
 		});

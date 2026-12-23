@@ -40,7 +40,7 @@
 
 <Story
 	name="Needs to sign in"
-	args={{ signIn: { step: 'sign-in' } }}
+	args={{ signIn: { hardwareKey: true, step: 'sign-in' } }}
 	play={async ({ canvas, userEvent, args }) => {
 		await expect(canvas.getByText('Linus needs you to sign in to Codex again')).toBeVisible();
 		await userEvent.click(canvas.getByRole('button', { name: 'Sign in again' }));
@@ -54,7 +54,7 @@
 
 <Story
 	name="Signing in"
-	args={{ signIn: { step: 'waiting', id: 'login-1' } }}
+	args={{ signIn: { hardwareKey: true, step: 'waiting', id: 'login-1' } }}
 	play={async ({ canvas, userEvent, args }) => {
 		await expect(canvas.queryByRole('button', { name: 'Retry' })).toBeNull();
 		await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
@@ -66,7 +66,7 @@
 
 <Story
 	name="Signed in"
-	args={{ signIn: { step: 'retry' } }}
+	args={{ signIn: { hardwareKey: true, step: 'retry' } }}
 	play={async ({ canvas, userEvent, args }) => {
 		await expect(
 			canvas.getByText('Signed in to Codex. Retry to have Linus continue.')
@@ -80,7 +80,9 @@
 
 <Story
 	name="Sign-in failed"
-	args={{ signIn: { step: 'sign-in', problem: 'The login timed out. Try again.' } }}
+	args={{
+		signIn: { hardwareKey: true, step: 'sign-in', problem: 'The login timed out. Try again.' }
+	}}
 	play={async ({ canvas }) => {
 		await expect(canvas.getByText('The login timed out. Try again.')).toBeVisible();
 		await expect(canvas.getByRole('button', { name: 'Sign in again' })).toBeEnabled();
@@ -90,7 +92,7 @@
 <Story
 	name="Sign-in could not start"
 	args={{
-		signIn: { step: 'sign-in' },
+		signIn: { hardwareKey: true, step: 'sign-in' },
 		onsignin: fn(() => Promise.reject(new Error('No daemon connected')))
 	}}
 	play={async ({ canvas, userEvent }) => {
@@ -102,9 +104,13 @@
 
 <Story name="Signing in, narrow" asChild>
 	<div class="max-w-xs">
-		<TurnNotice name="Linus" signIn={{ step: 'sign-in' }} onretry={() => {}} />
-		<TurnNotice name="Linus" signIn={{ step: 'waiting', id: 'login-1' }} onretry={() => {}} />
-		<TurnNotice name="Linus" signIn={{ step: 'retry' }} onretry={() => {}} />
+		<TurnNotice name="Linus" signIn={{ hardwareKey: true, step: 'sign-in' }} onretry={() => {}} />
+		<TurnNotice
+			name="Linus"
+			signIn={{ hardwareKey: true, step: 'waiting', id: 'login-1' }}
+			onretry={() => {}}
+		/>
+		<TurnNotice name="Linus" signIn={{ hardwareKey: true, step: 'retry' }} onretry={() => {}} />
 	</div>
 </Story>
 

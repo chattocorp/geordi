@@ -13,6 +13,7 @@ import {
 	StateUpdate,
 	SessionUpdate
 } from '@agentclientprotocol/sdk/experimental/v2/unstable';
+import { codexLoginNeeded } from '@geordi/protocol';
 import type {
 	Agent,
 	AgentCommand,
@@ -99,6 +100,28 @@ export function offeredCommands(provider: Agent, list: AvailableCommand[]): Agen
 	});
 }
 
+/** Codex's wrapper tells what Codex is signed in with. Only the kind is read: never the account. */
+const AUTH_STATUS = '_auth/status_update';
+
+/**
+ * How Codex's failure is told, in regard to its login (FDR-030). The wrapper says
+ * “Authentication required” when any model provider refuses Codex, but signing in to ChatGPT
+ * mends only a login to it: a key of the person's own is told apart by `signedInWith`. When
+ * a session does not open, the reason can be in `data` alone. That may hold anything, so it
+ * is only recognised, and never passed on.
+ */
+function codexFailure(message: string, data: unknown, signedInWith: string | undefined) {
+	const nested =
+		typeof data === 'string' ? data : (data as { details?: unknown } | null | undefined)?.details;
+	const lost = [message, nested].some(
+		(said) => typeof said === 'string' && codexLoginNeeded('codex', said) === 'login'
+	);
+	if (!lost) return message;
+	return signedInWith && ['api_key', 'gateway', 'external'].includes(signedInWith)
+		? "The model provider did not accept Codex's API key or credentials."
+		: 'Authentication required';
+}
+
 /** The host owns this connection across daemon and forge restarts. */
 export function connectAgent(
 	provider: Exclude<Agent, 'opencode'>,
@@ -109,6 +132,15 @@ export function connectAgent(
 	emit: (event: HostEvent) => void
 ) {
 	let id = '';
+	let signedInWith: string | undefined;
+	const failure = (message: string, data?: unknown) =>
+		provider === 'codex' ? codexFailure(message, data, signedInWith) : message;
+	/** A request that failed, with its reason in the words `failure` has for it. */
+	function refused(error: unknown): never {
+		if (!(error instanceof Error)) throw error;
+		const message = failure(error.message, 'data' in error ? error.data : undefined);
+		throw message === error.message ? error : new Error(message);
+	}
 	let running = false;
 	let tasks: BackgroundTask[] = [];
 	const publishTasks = () => emit({ kind: 'background', tasks });
@@ -183,8 +215,10 @@ export function connectAgent(
 							error:
 								u.stopReason === 'cancelled'
 									? 'Stopped'
-									: ((IdleStateUpdate.isError(u) ? u.error?.message : undefined) ??
-										String(u.stopReason)),
+									: failure(
+											(IdleStateUpdate.isError(u) ? u.error?.message : undefined) ??
+												String(u.stopReason)
+										),
 							...usage
 						});
 					else emit({ kind: 'turn.completed', ...usage });
@@ -290,6 +324,11 @@ export function connectAgent(
 			if (SessionUpdate.isSubagentUpdate(params.update) && root) flush();
 			if (!children.receive(id, params.sessionId, params.update) && root) update(params.update);
 		})
+		.onNotification(
+			AUTH_STATUS,
+			(params) => (params as { authStatus?: { kind?: string } } | undefined)?.authStatus?.kind,
+			({ params: kind }) => void (signedInWith = kind)
+		)
 		.onRequest(methods.client.session.requestPermission, ({ params, signal }) => {
 			const deny = params.options.find((option) => option.kind === 'reject_once');
 			if (params.sessionId === id && !signal.aborted && deny)
@@ -403,7 +442,7 @@ export function connectAgent(
 		emit({ kind: 'resume', id });
 	}
 	return {
-		initialize,
+		initialize: () => initialize().catch(refused),
 		async message({ prompt: text, images = [] }: Said) {
 			const pictures: ContentBlock[] = images.map((i) => ({
 				type: 'image',
@@ -412,23 +451,24 @@ export function connectAgent(
 			}));
 			const prompt: ContentBlock[] = text ? [{ type: 'text', text }, ...pictures] : pictures;
 			if (running && steering) {
-				const r = await agent.request<{ outcome: string }>('_session/steering', {
-					sessionId: id,
-					prompt,
-					_meta: { steering: { idleBehavior: 'promptRequired' } }
-				});
+				const r = await agent
+					.request<{ outcome: string }>('_session/steering', {
+						sessionId: id,
+						prompt,
+						_meta: { steering: { idleBehavior: 'promptRequired' } }
+					})
+					.catch(refused);
 				if (r.outcome === 'startedNewTurn') return;
 				if (r.outcome === 'promptRequired') {
-					await agent.request(methods.agent.session.prompt, {
-						sessionId: id,
-						prompt
-					});
+					await agent
+						.request(methods.agent.session.prompt, { sessionId: id, prompt })
+						.catch(refused);
 					return;
 				}
 				if (r.outcome !== 'injected') throw new Error('Steering failed: ' + r.outcome);
 			} else {
 				// Claude accepts a new prompt on the live stream.
-				await agent.request(methods.agent.session.prompt, { sessionId: id, prompt });
+				await agent.request(methods.agent.session.prompt, { sessionId: id, prompt }).catch(refused);
 			}
 		},
 		async stopTask(stopId: string) {

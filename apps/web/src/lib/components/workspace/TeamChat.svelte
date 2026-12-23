@@ -1068,7 +1068,7 @@
 					run: () => openAgent(key)
 				});
 			const failed = !m.archived && m.status === 'idle' && m.lastTurn === 'failed';
-			const signIn = failed && codexLogin && signInStep(m.needsHardwareKey, codexLogin.current);
+			const signIn = failed && codexLogin && signInStep(m.needsCodexLogin, codexLogin.current);
 			if (codexLogin && signIn && signIn.step === 'sign-in' && !retrying.has(key))
 				result.push({
 					group: 'Next steps',
@@ -1342,7 +1342,7 @@
 				interrupted={m.interrupted}
 				reason={key !== id ? m.failure : undefined}
 				busy={retrying.has(key)}
-				signIn={codexLogin && signInStep(m.needsHardwareKey, codexLogin.current)}
+				signIn={codexLogin && signInStep(m.needsCodexLogin, codexLogin.current)}
 				onsignin={codexLogin && (() => codexLogin.start(key))}
 				oncancelsignin={codexLogin?.cancel}
 				onretry={retrySession && ((prompt) => retry(key, prompt))}

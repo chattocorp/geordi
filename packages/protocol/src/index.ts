@@ -40,11 +40,31 @@ export const AGENT_NAMES: Record<Agent, string> = {
 export const stoppedUnexpectedly = (agent: Agent) => `${AGENT_NAMES[agent]} stopped unexpectedly`;
 
 /**
- * Whether a turn failed because Codex's login was not made with a hardware key the account
- * asks for (FDR-030). Known by its words: Codex gives no code for it.
+ * What Codex and its ACP wrapper say when the person has to sign in: no login at all, one
+ * that expired or was revoked, one that could not be renewed. Each in full where the words
+ * alone could be about something else, such as an MCP server's sign-in.
  */
-export const needsHardwareKey = (agent: Agent, error: string) =>
-	agent === 'codex' && /not authenticated with one of your authorized hardware keys/i.test(error);
+const SIGNED_OUT = [
+	/^authentication required\.?$/i,
+	/\baccess token could not be refreshed\b.*\bsign in again\b/is,
+	/\byou have been logged out\. please try again\.$/i,
+	/^workspace routing discovery unauthorized \(401\)$/i,
+	/^selected workspace missing from routing discovery$/i,
+	/^workspace routing requires a chatgpt account id$/i
+];
+
+/**
+ * Whether a turn failed because Codex needs the person to sign in to ChatGPT again
+ * (FDR-030), and if so, whether with a hardware key the account asks for. Known by its
+ * words: a recorded failure has nothing else, and Codex gives no code for the hardware key.
+ */
+export function codexLoginNeeded(agent: Agent, error: string): 'login' | 'hardware-key' | null {
+	if (agent !== 'codex') return null;
+	if (/not authenticated with one of your authorized hardware keys/i.test(error))
+		return 'hardware-key';
+	const said = error.trim().replace(/^internal error: /i, '');
+	return SIGNED_OUT.some((words) => words.test(said)) ? 'login' : null;
+}
 
 /**
  * The latest attempt to sign in to Codex anew on the daemon's machine (FDR-030); `null` if

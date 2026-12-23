@@ -2,4 +2,4 @@
 type: feature
 ---
 
-When Codex asks you to authenticate with your hardware key, you can sign in again from the failed turn and retry without losing the conversation.
+When Codex needs you to sign in, because your login expired or was revoked or because it asks for your hardware key, you can sign in again from the failed turn. Retry then carries on with your request in the same conversation.

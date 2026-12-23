@@ -9,7 +9,7 @@ import { addUsage } from '#lib/tokens.ts';
 import { promptTitle } from '#lib/prompt-title.ts';
 import { isExternal } from './agent-access.ts';
 import { worktreeHints } from './worktree-hints.ts';
-import { needsHardwareKey } from '@geordi/protocol';
+import { codexLoginNeeded } from '@geordi/protocol';
 import type {
 	PresetRef,
 	Agent,
@@ -483,7 +483,8 @@ export function toldIn({ status, transcript }: Workspace, unacted = false) {
 }
 
 /**
- * Has an agent resume the turn that was cut off (ADR-010). What it did nothing about yet it
+ * Has an agent resume the turn that was cut off (ADR-010), or that Codex refused for want of a
+ * login (FDR-030). What it did nothing about yet it
  * is told again, images included: in its session there may be nothing of it. Without a
  * session, it also hears the conversation before that.
  */
@@ -500,6 +501,9 @@ function resumption(workspace: Workspace, text: string) {
 		})
 	};
 }
+
+/** `at`: when the turn failed. `hardwareKey`: whether the account asks for one. */
+export type NeedsCodexLogin = { at: string; hardwareKey: boolean };
 
 export type Status = 'running' | 'idle';
 
@@ -549,11 +553,8 @@ export type Workspace = {
 	failure?: string;
 	/** Whether its latest turn was cut off from outside (ADR-010), a failure the person can resume. */
 	interrupted?: true;
-	/**
-	 * When its latest turn failed for want of a Codex login made with a hardware key
-	 * (FDR-030); absent unless that is why it failed.
-	 */
-	needsHardwareKey?: string;
+	/** That its latest turn failed because Codex needs the person to sign in again (FDR-030). */
+	needsCodexLogin?: NeedsCodexLogin;
 	/** Whether a turn of its failed, and it has completed none since. */
 	recovering?: true;
 	/** Whether its team's lead is still to be told that its latest turn failed. */
@@ -747,7 +748,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		workspace.lastTurn = null;
 		delete workspace.failure;
 		delete workspace.interrupted;
-		delete workspace.needsHardwareKey;
+		delete workspace.needsCodexLogin;
 		delete workspace.failureUntold;
 		// what it suggested was for the turn that ended, not for this one
 		workspace.suggestion = null;
@@ -941,7 +942,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				workspace.needsHistory = true;
 				workspace.usage = null;
 				workspace.suggestion = null;
-				delete workspace.needsHardwareKey;
+				delete workspace.needsCodexLogin;
 			}
 			workspace.settings = event.data.settings;
 			return;
@@ -1117,7 +1118,9 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			const threadInput = event.data.queued
 				? workspace.queuedTeam?.[0]?.threadInput
 				: event.data.threadInput;
-			const resumes = event.data.action === 'retry' && workspace.interrupted;
+			// Codex may never have heard what it was told when it had no login to open a session with.
+			const resumes =
+				event.data.action === 'retry' && !!(workspace.interrupted || workspace.needsCodexLogin);
 			if (event.data.deliveryId)
 				(workspace.pendingMessages ??= []).push({
 					deliveryId: event.data.deliveryId,
@@ -1222,7 +1225,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				...(workspace.team && { teamInput: seq }),
 				...(workspace.team?.root === id && post && { teamPost: post }),
 				...(threadInput && { threadInput }),
-				...(resumes && { resumes }),
+				...(resumes && { resumes: true as const }),
 				text: event.data.text,
 				...(event.data.pills?.length && { pills: event.data.pills }),
 				...(event.data.images?.length && { images: event.data.images }),
@@ -1372,7 +1375,12 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 					if (workspace.lastTurn === 'failed') {
 						workspace.failure = output.error;
 						if (output.interrupted) workspace.interrupted = true;
-						if (needsHardwareKey(workspace.agent, output.error)) workspace.needsHardwareKey = at;
+						const login = codexLoginNeeded(workspace.agent, output.error);
+						if (login) {
+							workspace.needsCodexLogin = { at, hardwareKey: login === 'hardware-key' };
+							// without a session, whatever it is told next comes with the conversation so far
+							if (!workspace.resumeId) workspace.needsHistory = true;
+						}
 						workspace.recovering = true;
 						if (event.data.toParent) workspace.failureUntold = true;
 					}

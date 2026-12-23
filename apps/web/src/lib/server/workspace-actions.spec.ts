@@ -186,11 +186,12 @@ it('retries only the failed session before the first Git report, even across che
 	});
 });
 
-it('retries for want of a hardware key only once nothing runs in the background', async () => {
+it('retries for want of a login only once nothing runs in the background', async () => {
 	const { sent } = setup();
 	const error = 'This session was not authenticated with one of your authorized hardware keys.';
 	const id = domain.create({ repoId: 'r', agent: 'codex', prompt: 'Go' });
 	domain.record(id, { kind: 'resume', id: 'thread' });
+	domain.record(id, { kind: 'text', text: 'On it' });
 	domain.record(id, { kind: 'turn.failed', error });
 	background.mockReturnValue([{ id: 'server' }]);
 	const before = sent.length;

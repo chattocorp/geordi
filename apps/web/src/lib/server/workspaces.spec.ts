@@ -23,7 +23,7 @@ import { rosterFor } from '#lib/available-presets.ts';
 import { EventStore, type GeordiEvent } from './events/index.ts';
 import { createRepos } from './repos.ts';
 import { createWorkspaces } from './workspaces.ts';
-import { RESUME } from '@geordi/ui/actions';
+import { RESUME, RETRY } from '@geordi/ui/actions';
 
 function conversation(domain: ReturnType<typeof createWorkspaces>, lead: string) {
 	const { transcript } = domain.get(lead);
@@ -2661,12 +2661,12 @@ describe('a turn that was cut off from outside', () => {
 		const replayed = createWorkspaces(store, repos, dispatch);
 		expect(replayed.summary(id)).toMatchObject({
 			resumeId: 'thread',
-			needsHardwareKey: expect.stringMatching(/^\d{4}-/)
+			needsCodexLogin: { at: expect.stringMatching(/^\d{4}-/), hardwareKey: true }
 		});
 		replayed.send(id, 'Carry on');
-		expect(replayed.summary(id)).not.toHaveProperty('needsHardwareKey');
+		expect(replayed.summary(id)).not.toHaveProperty('needsCodexLogin');
 		replayed.record(id, { kind: 'turn.failed', error: 'Usage limit reached' });
-		expect(replayed.summary(id)).not.toHaveProperty('needsHardwareKey');
+		expect(replayed.summary(id)).not.toHaveProperty('needsCodexLogin');
 
 		const other = replayed.create({
 			repoId: replayed.summary(id).repoId,
@@ -2674,7 +2674,87 @@ describe('a turn that was cut off from outside', () => {
 			prompt: 'Go'
 		});
 		replayed.record(other, { kind: 'turn.failed', error });
-		expect(replayed.summary(other)).not.toHaveProperty('needsHardwareKey');
+		expect(replayed.summary(other)).not.toHaveProperty('needsCodexLogin');
+	});
+
+	describe('for want of a Codex login', () => {
+		const signedOut = { kind: 'turn.failed', error: 'Authentication required' } as const;
+		const retry = (domain: ReturnType<typeof createWorkspaces>, id: string) =>
+			domain.send(id, RETRY.prompt, null, [], RETRY.id);
+		const retried = (told: string) => again(told).replace(RESUME.prompt, RETRY.prompt);
+
+		it('is told its request again, however often it is retried before signing in', () => {
+			const { workspaces, store, repos, repo, sent } = setup();
+			const imageStore = createImages(store);
+			const picture = imageStore.add(Buffer.from('GIF89a picture'));
+			const id = workspaces.create({
+				repoId: repo.id,
+				agent: 'codex',
+				prompt: 'Build',
+				images: [picture]
+			});
+			// the host took the message, but Codex had no login to open a session with
+			acknowledgePrompt(workspaces, sent.at(-1));
+			workspaces.record(id, signedOut);
+			const restarted = createWorkspaces(store, repos, (message) => (sent.push(message), true));
+			expect(restarted.summary(id).needsCodexLogin).toMatchObject({ hardwareKey: false });
+			for (let i = 0; i < 3; i++) {
+				retry(restarted, id);
+				expect(sent.at(-1)).toMatchObject({
+					prompt: retried('Build'),
+					images: [imageStore.get(picture)],
+					resumeId: null
+				});
+				acknowledgePrompt(restarted, sent.at(-1));
+				restarted.record(id, signedOut);
+			}
+		});
+
+		it('is told again what a saved session never opened for, but not what it began', () => {
+			const { workspaces, create, sent } = setup();
+			const id = create('Build', 'codex');
+			acknowledgePrompt(workspaces, sent.at(-1));
+			workspaces.record(id, { kind: 'resume', id: 'thread' });
+			workspaces.record(id, { kind: 'turn.completed' });
+			workspaces.send(id, 'Test it');
+			acknowledgePrompt(workspaces, sent.at(-1));
+			workspaces.record(id, signedOut);
+			retry(workspaces, id);
+			expect(sent.at(-1)).toMatchObject({ resumeId: 'thread', prompt: retried('Test it') });
+			acknowledgePrompt(workspaces, sent.at(-1));
+			workspaces.record(id, { kind: 'tool', id: 't', name: 'Bash', input: 'pnpm test' });
+			workspaces.record(id, signedOut);
+			// and so for a login lost again before it did anything more
+			for (let i = 0; i < 2; i++) {
+				retry(workspaces, id);
+				expect(sent.at(-1)).toMatchObject({ resumeId: 'thread', prompt: RETRY.prompt });
+				acknowledgePrompt(workspaces, sent.at(-1));
+				workspaces.record(id, signedOut);
+			}
+		});
+
+		it('hears what it missed with another message too, until it has a session', () => {
+			const { workspaces, create, sent } = setup();
+			const id = create('Build', 'codex');
+			acknowledgePrompt(workspaces, sent.at(-1));
+			workspaces.record(id, signedOut);
+			workspaces.send(id, 'Go on');
+			expect(prompts(sent).at(-1)).toMatch(/Build[^]*Current request:\n\nGo on$/);
+			acknowledgePrompt(workspaces, sent.at(-1));
+			workspaces.record(id, { kind: 'resume', id: 'thread' });
+			workspaces.record(id, { kind: 'turn.completed' });
+			workspaces.send(id, 'And test it');
+			expect(prompts(sent).at(-1)).toBe('And test it');
+		});
+
+		it('repeats nothing after another failure', () => {
+			const { workspaces, create, sent } = setup();
+			const id = create('Build', 'codex');
+			acknowledgePrompt(workspaces, sent.at(-1));
+			workspaces.record(id, { kind: 'turn.failed', error: 'Usage limit reached' });
+			retry(workspaces, id);
+			expect(prompts(sent).at(-1)).toBe(RETRY.prompt);
+		});
 	});
 
 	it('does not wake the agent that started it, which hears of the end once it was resumed', () => {

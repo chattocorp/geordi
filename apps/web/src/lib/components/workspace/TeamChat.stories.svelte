@@ -3166,7 +3166,7 @@ function saveRoom(input: RoomInput) {
 				status: 'idle',
 				lastTurn: 'failed',
 				failure: i === 2 ? 'Claude stopped unexpectedly' : 'Please re-authenticate',
-				...(i !== 2 && { needsHardwareKey: '2026-12-23T08:00:00.000Z' }),
+				...(i !== 2 && { needsCodexLogin: { at: '2026-12-23T08:00:00.000Z', hardwareKey: true } }),
 				activity: undefined
 			}))
 		},

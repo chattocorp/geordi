@@ -177,7 +177,7 @@
 		name={workspace.team?.name ?? agentName[workspace.agent]}
 		interrupted={workspace.interrupted}
 		busy={retrying}
-		signIn={signInStep(workspace.needsHardwareKey, codexLogin.current)}
+		signIn={signInStep(workspace.needsCodexLogin, codexLogin.current)}
 		onsignin={() => signInToCodex(workspace.id)}
 		oncancelsignin={cancelCodexLogin}
 		onretry={retry}
