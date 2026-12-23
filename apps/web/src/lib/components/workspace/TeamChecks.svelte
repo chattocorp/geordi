@@ -13,11 +13,13 @@
 	let {
 		item,
 		details,
+		rowKey,
 		open = $bindable(true),
 		otherOpen = $bindable(false)
 	}: {
 		item: Pull;
 		details: ReturnType<TeamComparisons['details']>;
+		rowKey?: string;
 		open?: boolean;
 		otherOpen?: boolean;
 	} = $props();
@@ -38,7 +40,7 @@
 </script>
 
 {#if results}
-	<WorkSection title={commitChecks?.length ? 'Commit checks' : 'Checks'} bind:open>
+	<WorkSection title={commitChecks?.length ? 'Commit checks' : 'Checks'} {rowKey} bind:open>
 		{#snippet icon()}
 			<Ring parts={results.parts} label={results.text} />
 		{/snippet}

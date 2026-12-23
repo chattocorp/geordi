@@ -341,6 +341,8 @@ export type WorkspaceStanding = {
 	icon: string;
 	/** Check progress. Null while checks run without counts from the forge. */
 	checks?: CheckCounts | null;
+	/** Failed checks, which show as an icon of their own instead of their progress. */
+	checksFailed?: boolean;
 	/** A goal with several pull requests: how many of them have merged (FDR-024). */
 	merged?: { done: number; of: number };
 	/** While checks run: the pull request merges by itself once they pass. */
@@ -446,7 +448,12 @@ export function openPullStanding(
 	if (pull.conflicts)
 		return { label: 'Conflicts', tone: 'danger', icon: 'icon-[lucide--git-merge-conflict]' };
 	if (pull.checks?.state === 'failure')
-		return { label: 'Checks failing', tone: 'danger', icon: 'icon-[lucide--circle-x]' };
+		return {
+			label: 'Checks failing',
+			tone: 'danger',
+			icon: 'icon-[lucide--circle-x]',
+			checksFailed: true
+		};
 	if (pull.review === 'changes_requested')
 		return {
 			label: 'Changes requested',

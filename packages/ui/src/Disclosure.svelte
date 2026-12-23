@@ -7,6 +7,7 @@
 		open = $bindable(false),
 		class: extra,
 		summaryClass,
+		summaryId,
 		leading = false,
 		collapsedChevron = true
 	}: {
@@ -15,6 +16,7 @@
 		open?: boolean;
 		class?: string;
 		summaryClass?: string;
+		summaryId?: string;
 		leading?: boolean;
 		collapsedChevron?: boolean;
 	} = $props();
@@ -22,6 +24,7 @@
 
 <details bind:open class={extra}>
 	<summary
+		id={summaryId}
 		class={[
 			'flex list-none items-center rounded-control select-none',
 			leading ? 'gap-1' : 'gap-2',
