@@ -160,7 +160,7 @@ New workspaces you start in Geordi open in Team Chat. You can work with one lead
 
 ### 11. Navigate by agent, worktree or pull request
 
-**Decision:** Keep Work as the default. In Outline, expand Team to open a session, Worktrees to open a diff, terminal, tasks or release notes, and Pull Requests to revisit work across branches. Open pull requests come first. A pull request put away in Work opens in the repository. An agent’s creation report keeps a link available even when the forge has no details.
+**Decision:** Keep Work as the default. In Outline, expand Team to open a session, Worktrees to open a diff, terminal, tasks or release notes, and Pull Requests to revisit work across branches. Expand Changes or Tasks under a checkout to open individual file diffs, run tasks or inspect their output without leaving Outline. Read and edit release notes in place. Pull requests open directly in the repository, with open pull requests listed first. An agent’s creation report keeps a link available even when the forge has no details.
 
 **Why:** A teammate can work in several checkouts. A checkout can be clean and still have running tasks. A pull request can outlast its checkout. Separate lists let you find each one without knowing which card to look for.
 

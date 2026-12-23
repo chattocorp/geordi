@@ -5488,8 +5488,30 @@ function saveRoom(input: RoomInput) {
 			'href',
 			'https://github.com/acme/chatto/pull/4051'
 		);
-		await userEvent.click(outline.getByText('#4049'));
-		await expect(canvas.getByRole('tabpanel', { name: 'Work' })).toBeVisible();
-		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		await expect(outline.getByRole('link', { name: /#4049/ })).toHaveAttribute(
+			'href',
+			'/repos/chatto/pulls/4049'
+		);
+		await userEvent.click(outline.getByText('Release notes'));
+		await expect(
+			await outline.findByRole('button', { name: 'Edit quiet-room-owl.md' })
+		).toBeVisible();
+		const changes = outline.getAllByRole('button', { name: 'Changes' })[0];
+		const tasks = outline.getAllByRole('button', { name: /^Tasks/ })[1];
+		await userEvent.click(changes);
+		await userEvent.click(tasks);
+		const file = await outline.findByTitle('Modified: src/room-name.ts');
+		await expect(file).toBeVisible();
+		await expect(outline.getByText('Web server')).toBeVisible();
+		await expect(outline.getByText('Check')).toBeVisible();
+		if (!toggle) {
+			loadDiff.mockClear();
+			await userEvent.click(file);
+			await waitFor(() =>
+				expect(loadDiff).toHaveBeenCalledWith({ workspaceId: 'Linus', path: 'src/room-name.ts' })
+			);
+			await expect(tasks).toHaveAttribute('aria-expanded', 'true');
+			await expect(outline.getByText('Web server')).toBeVisible();
+		}
 	}}
 />

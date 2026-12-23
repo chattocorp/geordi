@@ -22,7 +22,7 @@
 		open?: boolean;
 		height?: number;
 		/** Opens a note's file as a diff. */
-		onopen: (path: string) => void;
+		onopen?: (path: string) => void;
 		/** The person agrees to the tool being asked in this repository. */
 		onallow: (command: string) => void;
 	} = $props();

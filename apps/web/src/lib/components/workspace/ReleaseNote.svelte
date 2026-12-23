@@ -16,7 +16,7 @@
 		pkg: string;
 		editor: ReleaseEditor;
 		editorVisible: boolean;
-		onopen(path: string): void;
+		onopen?(path: string): void;
 		onsave?: (path: string, original: string, body: string) => Promise<unknown>;
 	} = $props();
 	const draft = $derived(editor.draft);
@@ -26,8 +26,9 @@
 <div class="flex items-center gap-1 pb-2">
 	<button
 		type="button"
-		onclick={() => onopen(note.path)}
-		title="Open {note.path}"
+		disabled={!onopen}
+		onclick={() => onopen?.(note.path)}
+		title={onopen ? 'Open ' + note.path : note.path}
 		class="group flex min-w-0 flex-1 items-center gap-2 text-left text-xs"
 	>
 		<span class={['dot', note.breaking ? 'bg-danger' : 'bg-accent']}></span>
@@ -39,8 +40,9 @@
 		<span class="min-w-0 flex-1 truncate text-right code-dense text-muted group-hover:text-ink">
 			{note.path.split('/').at(-1)}
 		</span>
-		<span class="icon-[lucide--chevron-right] size-3 shrink-0 text-muted group-hover:text-ink"
-		></span>
+		{#if onopen}<span
+				class="icon-[lucide--chevron-right] size-3 shrink-0 text-muted group-hover:text-ink"
+			></span>{/if}
 	</button>
 	{#if onsave && !editorVisible}
 		<Button

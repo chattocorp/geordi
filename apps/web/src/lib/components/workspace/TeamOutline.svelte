@@ -9,6 +9,10 @@
 	import { addedNoteCount } from '#lib/release-notes.ts';
 	import { webUrl } from '#lib/url.ts';
 	import type { WorkLinks } from '#lib/workspace-links.ts';
+	import TeamReleaseNotes from './TeamReleaseNotes.svelte';
+	import OutlineChanges from './OutlineChanges.svelte';
+	import TaskList from './TaskList.svelte';
+	import type { TeamComparisons } from './team-comparisons.svelte.ts';
 	import TeamAvatar from './TeamAvatar.svelte';
 	import type TeamRun from './TeamRun.svelte';
 	import { jobOf } from './task-runner.svelte.ts';
@@ -21,11 +25,12 @@
 		type Chat,
 		type Member,
 		type TeamRoster,
-		type Pull,
-		type Tree
+		type TeamItem
 	} from './team-work.ts';
 
 	let {
+		comparisons,
+		activePath,
 		id,
 		chat,
 		roster,
@@ -36,11 +41,11 @@
 		showTerminal,
 		openShell,
 		showDiff,
-		revealSection,
 		checkoutLabel,
-		showPull,
 		repoId
 	}: {
+		comparisons: TeamComparisons;
+		activePath?: { tree: string; path?: string };
 		id: string;
 		chat: Chat;
 		roster: TeamRoster;
@@ -50,20 +55,20 @@
 		inspect: (event: MouseEvent, key: string) => void;
 		showTerminal: (tree: string, name: string) => void;
 		openShell: (tree: string) => void;
-		showDiff: (tree: Tree) => void;
-		revealSection: (tree: string, section: 'tasks' | 'release') => void;
+		showDiff: (tree: TeamItem, path?: string) => void;
 		checkoutLabel: (tree: string) => string;
-		showPull: (pull: Pull) => void;
 		repoId: string;
 	} = $props();
 
+	const expanded = new SvelteSet<string>();
 	const folded = new SvelteSet<string>();
-	function fold(key: string, count: number) {
+	function fold(key: string, count: number, initiallyOpen = true) {
+		const changed = initiallyOpen ? folded : expanded;
 		return {
-			folded: folded.has(key),
+			folded: initiallyOpen ? folded.has(key) : !expanded.has(key),
 			count,
 			toggle() {
-				if (!folded.delete(key)) folded.add(key);
+				if (!changed.delete(key)) changed.add(key);
 			}
 		};
 	}
@@ -90,20 +95,19 @@
 		{#if !folded.has(title)}
 			<div class="pl-3">
 				{@render children()}
-				{#if !count}<p class="px-5 py-1 text-xs text-muted">None yet</p>{/if}
+				{#if !count}<p class="px-5 py-1 text-muted">None yet</p>{/if}
 			</div>
 		{/if}
 	</section>
 {/snippet}
 
-{#snippet action(label: string, icon: string, run: () => void, detail?: string)}
+{#snippet action(label: string, icon: string, run: () => void)}
 	<button class="item flex w-full items-center gap-2 px-2 py-1" onclick={run}>
 		<span class={[icon, 'size-4 shrink-0 text-muted']}></span>{label}
-		{#if detail}<span class="ml-auto text-xs text-muted">{detail}</span>{/if}
 	</button>
 {/snippet}
 
-<div class="scroller flex min-h-0 flex-1 flex-col gap-3 px-2 pb-2 text-sm">
+<div class="workspace-outline scroller flex min-h-0 flex-1 flex-col gap-3 px-2 pb-2 text-base">
 	{#snippet team()}
 		{#each chat.members as member (member.id)}
 			{@const sessions = sessionsOf(member)}
@@ -118,7 +122,7 @@
 						compact
 						working={sessions.some(isWorking)}
 					/>{/snippet}
-				{#if sessions.some((m) => m.asking)}<span class="ml-auto text-xs text-accent-ink">
+				{#if sessions.some((m) => m.asking)}<span class="ml-auto text-accent-ink">
 						Needs input
 					</span>
 				{:else if sessions.some(isWorking)}<span class="ml-auto"><Spinner /></span>{/if}
@@ -131,7 +135,7 @@
 						onclick={(event) => inspect(event, sessionId(m))}
 					>
 						<span class="icon-[lucide--git-branch] size-4 shrink-0"></span>
-						<span class="truncate code-dense" title={roster.sessionLabel(m)}>
+						<span class="truncate font-mono" title={roster.sessionLabel(m)}>
 							{roster.sessionLabel(m)}
 						</span>
 						{#if sessions.length > 1 && isWorking(m)}<Spinner />{/if}
@@ -167,21 +171,31 @@
 							? Math.max(1, terminals.length) + Number(showTasks) + Number(showNotes)
 							: 0)
 				)}
-				class="item w-full py-1 code-dense text-ink"
+				class="item w-full py-1 font-mono text-ink"
 			>
 				{#if local?.files}<span class="ml-auto">
-						<DiffStat added={local.added} removed={local.removed} />
+						<DiffStat class="font-mono" added={local.added} removed={local.removed} />
 					</span>{/if}
 			</RowLabel>
 			{#if !folded.has(key)}
 				<div class="pl-5">
 					{#if local?.files}
-						{@render action(
-							'Changes',
-							'icon-[lucide--file-diff]',
-							() => showDiff(local),
-							String(local.files)
-						)}
+						{@const changesKey = 'changes:' + tree}
+						<RowLabel
+							title="Changes"
+							class="item w-full py-1"
+							fold={fold(changesKey, local.files, false)}
+						/>
+						{#if expanded.has(changesKey)}
+							<div class="pl-3">
+								<OutlineChanges
+									{comparisons}
+									tree={local}
+									open={(path) => showDiff(local, path)}
+									activePath={activePath?.tree === tree ? activePath.path : undefined}
+								/>
+							</div>
+						{/if}
 					{/if}
 					{#if live?.available}
 						{#each terminals as name, i (name)}
@@ -195,24 +209,31 @@
 								openShell(tree)
 							)}
 						{/each}
-						{#if showTasks}
-							{@render action(
-								'Tasks',
-								'icon-[lucide--play]',
-								() => revealSection(tree, 'tasks'),
-								running + ' / ' + tasks.length
-							)}
+						{#if showTasks && run}
+							{@const tasksKey = 'tasks:' + tree}
+							<RowLabel
+								title="Tasks"
+								class="item w-full py-1"
+								fold={fold(tasksKey, tasks.length, false)}
+							>
+								{#if running}<span class="ml-auto text-muted">{running} running</span>{/if}
+							</RowLabel>
+							{#if expanded.has(tasksKey)}
+								<div class="pl-3"><TaskList runner={run.runner} /></div>
+							{/if}
 						{/if}
-						{#if showNotes}
-							{@render action(
-								'Release notes',
-								'icon-[lucide--notebook-text]',
-								() => revealSection(tree, 'release'),
-								notes ? String(notes) : undefined
-							)}
+						{#if showNotes && release && run}
+							{@const target = local ?? chat.pulls.find((p) => p.worktreeId === tree)}
+							<TeamReleaseNotes
+								plan={release}
+								editor={run.releaseEditor}
+								onsave={run.saveNote}
+								onallow={run.allowRelease}
+								onopen={target ? (path) => showDiff(target, path) : undefined}
+							/>
 						{/if}
 					{:else if !local?.files}
-						<p class="px-2 py-1 text-xs text-muted">
+						<p class="px-2 py-1 text-muted">
 							{live ? 'Unavailable' : 'Waiting for checkout'}
 						</p>
 					{/if}
@@ -220,7 +241,7 @@
 			{/if}
 		{/each}
 		{#each chat.extraWorktrees ?? [] as extra (extra.path)}
-			<p class="truncate px-2 py-1 code-dense text-muted" title={extra.path}>
+			<p class="truncate px-2 py-1 font-mono text-muted" title={extra.path}>
 				{extra.branch ?? extra.path}
 			</p>
 		{/each}
@@ -237,12 +258,6 @@
 					number: pull.number
 				})}
 				title={pull.title}
-				onclick={(event) => {
-					if (pull.archived || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-						return;
-					event.preventDefault();
-					showPull(pull);
-				}}
 			>
 				<StatusIcon
 					label={pull.draft ? 'Draft' : pull.state}
@@ -287,3 +302,10 @@
 	{/snippet}
 	{@render group('Pull Requests', pulls.length + reports.length, history)}
 </div>
+
+<style>
+	/* Keep shared task and file rows at the same size as the rest of Outline. */
+	.workspace-outline :global(:is(.item, .text-sm, .text-xs, .code-dense, .code)) {
+		font-size: inherit;
+	}
+</style>

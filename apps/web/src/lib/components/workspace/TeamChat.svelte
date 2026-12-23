@@ -1432,6 +1432,10 @@
 		</div>
 	{:else if key === 'outline'}
 		<TeamOutline
+			{comparisons}
+			activePath={diffVisible && item && 'id' in item
+				? { tree: item.id, path: diff?.path }
+				: undefined}
 			{id}
 			{chat}
 			{roster}
@@ -1442,9 +1446,7 @@
 			{showTerminal}
 			{openShell}
 			{showDiff}
-			{revealSection}
 			{checkoutLabel}
-			{showPull}
 			{repoId}
 		/>
 	{:else if key === 'work'}
