@@ -36,7 +36,7 @@
 		showTerminal,
 		closeTerminal,
 		terminalTabs,
-		newTerminal,
+		openShell,
 		...review
 	}: OutlineReview & {
 		id: string;
@@ -48,7 +48,7 @@
 		closeTerminal: (tree: string, name: string) => void;
 		showTerminal: (tree: string, name: string) => void;
 		terminalTabs: ReadonlyMap<string, { name: string; label: string; active: boolean }[]>;
-		newTerminal: (tree: string) => void;
+		openShell: (tree: string, initialCommand?: string, fresh?: boolean) => void;
 	} = $props();
 
 	const storageKey = 'geordi:outline:' + untrack(() => id) + ':v1';
@@ -93,7 +93,7 @@
 			{storageKey}
 			{runs}
 			{terminalTabs}
-			{newTerminal}
+			{openShell}
 			{showTerminal}
 			{closeTerminal}
 			{...review}
