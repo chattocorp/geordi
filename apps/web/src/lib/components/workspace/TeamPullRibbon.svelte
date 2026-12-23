@@ -102,6 +102,13 @@
 			return;
 		void controls?.run(ribbon.id, action);
 	}
+	export function content() {
+		return archive ||
+			outgoing ||
+			(ribbon && (ribbon.standing || ribbon.actions.length || ribbon.problem))
+			? ribbonContent
+			: undefined;
+	}
 </script>
 
 {#snippet ribbonContent()}
@@ -132,8 +139,4 @@
 	{/if}
 {/snippet}
 
-{@render children(
-	archive || outgoing || (ribbon && (ribbon.standing || ribbon.actions.length || ribbon.problem))
-		? ribbonContent
-		: undefined
-)}
+{@render children(content())}

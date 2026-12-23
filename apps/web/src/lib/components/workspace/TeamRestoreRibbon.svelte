@@ -27,20 +27,26 @@
 			busy = false;
 		}
 	}
+	export function content() {
+		return ribbonContent;
+	}
 </script>
 
-{#if restore}<div class="p-1">
-		<WorkspaceActions
-			fill
-			standing={{
-				label: 'Worktree missing',
-				tone: 'danger',
-				icon: 'icon-[lucide--triangle-alert]'
-			}}
-			actions={[action]}
-			pending={busy ? [action.id] : []}
-			disabled={busy}
-			onaction={run}
-		/>
-		{#if problem}<Notice>{problem}</Notice>{/if}
-	</div>{/if}
+{#snippet ribbonContent()}
+	{#if restore}<div class="p-1">
+			<WorkspaceActions
+				fill
+				standing={{
+					label: 'Worktree missing',
+					tone: 'danger',
+					icon: 'icon-[lucide--triangle-alert]'
+				}}
+				actions={[action]}
+				pending={busy ? [action.id] : []}
+				disabled={busy}
+				onaction={run}
+			/>
+			{#if problem}<Notice>{problem}</Notice>{/if}
+		</div>{/if}
+{/snippet}
+{@render ribbonContent()}

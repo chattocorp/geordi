@@ -94,6 +94,13 @@
 	let ribbons = $state<Record<string, TeamPullRibbon | TeamArchiveRibbon | undefined>>({});
 	let recoveries = $state<Record<string, TeamRestoreRibbon | undefined>>({});
 	let nodes = $state<Record<string, HTMLElement | undefined>>({});
+	// Outline renders the same actions, including pending commands and errors.
+	// Match the comparison key: a card can keep its checkout ID after a PR opens.
+	export function ribbonFor(key: string) {
+		const entry = cards.find((card) => card.key === key);
+		if (!entry || 'checkout' in entry) return;
+		return (recoveries[entry.card] ?? ribbons[entry.card])?.content();
+	}
 	export function steps(card: string) {
 		return (recoveries[card] ?? ribbons[card])?.steps() ?? [];
 	}

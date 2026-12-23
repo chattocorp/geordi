@@ -59,19 +59,25 @@
 			busy = undefined;
 		}
 	}
+	export function content() {
+		return ribbonContent;
+	}
 </script>
 
-<WorkspaceActions
-	fill
-	standing={attached ? standing : { ...standing, tone: 'neutral' }}
-	{actions}
-	pending={busy ? [busy] : []}
-	disabled={!!busy}
-	onaction={run}
-/>
-{#if problem}
-	<Notice>
-		{problem}
-		<button class="quiet-action" onclick={() => (problem = undefined)}>Dismiss</button>
-	</Notice>
-{/if}
+{#snippet ribbonContent()}
+	<WorkspaceActions
+		fill
+		standing={attached ? standing : { ...standing, tone: 'neutral' }}
+		{actions}
+		pending={busy ? [busy] : []}
+		disabled={!!busy}
+		onaction={run}
+	/>
+	{#if problem}
+		<Notice>
+			{problem}
+			<button class="quiet-action" onclick={() => (problem = undefined)}>Dismiss</button>
+		</Notice>
+	{/if}
+{/snippet}
+{@render ribbonContent()}

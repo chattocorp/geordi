@@ -562,7 +562,14 @@
 	const chatPane = $derived(panes.find((pane) => pane.tabs.includes('chat'))!);
 	const chatVisible = $derived(chatPane.active === 'chat');
 	const diffVisible = $derived(panes.some((pane) => pane.active === 'diff'));
-	const workVisible = $derived(panes.some((pane) => pane.active === 'work'));
+	const outlineVisible = $derived(panes.some((pane) => pane.active === 'outline'));
+	const ribbonsVisible = $derived(
+		panes.some((pane) =>
+			pane.active === 'work' || pane.active === 'outline'
+				? groupsOf(main).includes(pane) || (wide.current ? !collapsed : showWork)
+				: false
+		)
+	);
 	type Selection = Pick<Arrangement, 'review' | 'diff'>;
 	/** Brings a tab to the front where it is, or opens it where it belongs. */
 	function reveal(tab: string, selection: Selection = saved) {
@@ -1456,6 +1463,7 @@
 		</div>
 	{:else if key === 'outline'}
 		<TeamOutline
+			ribbonFor={outlineVisible ? workPane?.ribbonFor : undefined}
 			{comparisons}
 			activePath={diffVisible && item ? { key: keyOf(item), path: diff?.path } : undefined}
 			{id}
@@ -1512,7 +1520,7 @@
 				{archivePull}
 				{archiveTree}
 				{restoreTree}
-				visible={palette || (workVisible && (wide.current ? !collapsed : showWork))}
+				visible={palette || ribbonsVisible}
 				{work}
 				selected={diffVisible ? item : undefined}
 				{scope}

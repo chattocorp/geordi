@@ -33,6 +33,7 @@
 	} from './team-work.ts';
 
 	let {
+		ribbonFor,
 		comparisons,
 		activePath,
 		id,
@@ -50,6 +51,7 @@
 		checkoutLabel,
 		repoId
 	}: {
+		ribbonFor?: (key: string) => Snippet | undefined;
 		comparisons: TeamComparisons;
 		activePath?: { key: string; path?: string };
 		id: string;
@@ -96,6 +98,11 @@
 		return [...urls];
 	});
 </script>
+
+{#snippet actions(key: string)}
+	{@const ribbon = ribbonFor?.(key)}
+	{#if ribbon}<div class="py-1">{@render ribbon()}</div>{/if}
+{/snippet}
 
 {#snippet group(title: string, count: number, children: Snippet)}
 	<section aria-label={title}>
@@ -170,11 +177,7 @@
 					Number(!!local?.files) + (live?.available ? 1 + Number(showTasks) + Number(showNotes) : 0)
 				)}
 				class="item w-full py-1 font-mono text-ink"
-			>
-				{#if local?.files}<span class="ml-auto">
-						<DiffStat class="font-mono" added={local.added} removed={local.removed} />
-					</span>{/if}
-			</RowLabel>
+			/>
 			{#if !folded.has(key)}
 				<div class="pl-5">
 					{#if local?.files}
@@ -183,7 +186,11 @@
 							title="Changes"
 							class="item w-full py-1"
 							fold={fold(changesKey, local.files, false)}
-						/>
+						>
+							<span aria-hidden="true" class="ml-auto">
+								<DiffStat class="font-mono" added={local.added} removed={local.removed} />
+							</span>
+						</RowLabel>
 						{#if expanded.has(changesKey)}
 							<div class="pl-3">
 								<OutlineChanges
@@ -283,6 +290,7 @@
 							{live ? 'Unavailable' : 'Waiting for checkout'}
 						</p>
 					{/if}
+					{@render actions(tree)}
 				</div>
 			{/if}
 		{/each}
@@ -351,7 +359,18 @@
 					<TeamChecks item={pull} details={comparisons.details(pull, true, true)} showEmpty />
 					<WorkSection title="Changes" open={true}>
 						{#snippet icon()}<span class="icon-[lucide--files] size-4"></span>{/snippet}
-						{#snippet summary()}<span class="ml-auto">{pull.stats?.files ?? ''}</span>{/snippet}
+						{#snippet summary()}
+							{#if pull.stats}
+								<span class="ml-auto flex items-center gap-2">
+									{pull.stats.files}
+									<DiffStat
+										class="font-mono"
+										added={pull.stats.additions ?? 0}
+										removed={pull.stats.deletions ?? 0}
+									/>
+								</span>
+							{/if}
+						{/snippet}
 						<OutlineChanges
 							{comparisons}
 							item={pull}
@@ -359,6 +378,7 @@
 							activePath={activePath?.key === keyOf(pull) ? activePath.path : undefined}
 						/>
 					</WorkSection>
+					{@render actions(keyOf(pull))}
 				</div>
 			{/if}
 		{/each}

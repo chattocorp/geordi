@@ -5462,8 +5462,17 @@ function saveRoom(input: RoomInput) {
 	args={{
 		...rooms,
 		execution: reconnecting,
+		watchPullActions: (key) =>
+			pullControls(
+				{ ...rooms.chat, pullDetails: { ...rooms.chat.pullDetails, '4050': withRelease } },
+				key
+			),
+		archivePull: fn(async () => {}),
 		chat: {
 			...rooms.chat,
+			pulls: rooms.chat.pulls.map((p) =>
+				p.number === '4050' ? { ...p, revision: pullRevision(withRelease) } : p
+			),
 			pullDetails: { ...rooms.chat.pullDetails, '4050': withRelease },
 			posts: [
 				{
@@ -5537,6 +5546,13 @@ function saveRoom(input: RoomInput) {
 		).toBeVisible();
 		const changes = outline.getAllByRole('button', { name: 'Changes' })[0];
 		const tasks = outline.getAllByRole('button', { name: /^Tasks/ })[1];
+		await expect(changes).toHaveTextContent('+54 −18');
+		await userEvent.click(outline.getByRole('button', { name: 'Create PR' }));
+		await expect(run).toHaveBeenLastCalledWith(
+			'Grace',
+			expect.objectContaining({ id: 'create-pull' })
+		);
+		await expect(outline.queryByRole('button', { name: 'Merge PR' })).toBeNull();
 		const controls = within(tasks.parentElement!);
 		await userEvent.click(controls.getByRole('button', { name: 'Run Web server' }));
 		await expect(runTasks).toHaveBeenLastCalledWith(
@@ -5563,6 +5579,14 @@ function saveRoom(input: RoomInput) {
 		const pr = outline.getByRole('button', { name: /Optional private room names/ });
 		await userEvent.click(pr);
 		await expect(outline.getByText('Desktop (Linux)')).toBeVisible();
+		await expect(
+			outline.getByText('Changes', { selector: 'summary span' }).closest('summary')!
+		).toHaveTextContent('+3 −1');
+		await userEvent.click(outline.getByRole('button', { name: 'Merge PR' }));
+		await expect(run).toHaveBeenLastCalledWith(
+			'Linus',
+			expect.objectContaining({ id: 'merge-pull', pullNumber: '4050' })
+		);
 		const published = await outline.findByTitle('Modified: src/rooms.ts');
 		await expect(published).toBeVisible();
 		if (!toggle) {
