@@ -363,6 +363,7 @@
 				untrack(() => navigation) ?? {
 					findPaths: async () => ({ files: [], folders: [] }),
 					openFolder: async () => {},
+					openPage: async () => {},
 					revealFile: async () => {}
 				},
 				(path) => {

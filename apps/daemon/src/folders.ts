@@ -1,5 +1,6 @@
-import { stat } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { realpathSync, statSync } from 'node:fs';
@@ -87,6 +88,34 @@ export function openInBrowser(url: string): Promise<void> {
 		child.on('exit', (code) => (code ? reject(new Error(`${command} failed`)) : resolve()));
 		child.unref();
 	});
+}
+
+/**
+ * Opens an HTML file in the browser of the daemon's machine. Only HTML: opening anything
+ * else could run it. The system passes a file on without its fragment, so one is reached
+ * through a page of our own that leads there.
+ */
+export async function openPage(file: string, fragment?: string, open = openInBrowser) {
+	if (!/\.html?$/i.test(file)) throw new Error('Only HTML files open in the browser');
+	const url = pathToFileURL(file);
+	if (!fragment) return open(url.href);
+	url.hash = fragment;
+	const folder = await mkdtemp(join(tmpdir(), 'geordi-page-'));
+	const remove = () => rm(folder, { recursive: true, force: true }).catch(() => {});
+	try {
+		const page = join(folder, 'open.html');
+		const target = url.href.replaceAll('&', '&amp;').replaceAll('"', '&quot;');
+		await writeFile(
+			page,
+			`<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${target}">`
+		);
+		await open(pathToFileURL(page).href);
+	} catch (error) {
+		await remove();
+		throw error;
+	}
+	// the browser reads it in its own time
+	setTimeout(remove, 60_000).unref();
 }
 
 function launch(command: string, args: string[]) {

@@ -21,6 +21,7 @@
 	const openDiff = fn();
 	const openSource = fn();
 	const openFolder = fn();
+	const openPage = fn();
 	const download = fn();
 	const reveal = fn();
 	const FOLDERS = new Set(['.', 'assets/audio']);
@@ -246,7 +247,8 @@
 		kindOf: async (path) => (FOLDERS.has(path) ? 'folder' : FILES.has(path) ? 'file' : null),
 		download,
 		reveal,
-		openFolder
+		openFolder,
+		openPage
 	});
 </script>
 
@@ -263,6 +265,43 @@
 	}}
 >
 	<Markdown text="[`Report`](reports/a%20b.pdf) and [Source](/work/src/git.ts:42)" />
+	<ContextMenu />
+</Story>
+
+<Story
+	name="file:// links"
+	asChild
+	play={async ({ canvas }) => {
+		userEvent.setup();
+		openSource.mockClear();
+		openFolder.mockClear();
+		reveal.mockClear();
+		const choose = async (link: string, name: string) => {
+			await fireEvent.contextMenu(canvas.getByRole('button', { name: link }));
+			await fireEvent.click(await canvas.findByRole('menuitem', { name }));
+		};
+		await userEvent.click(canvas.getByRole('button', { name: 'Open the prototype' }));
+		await expect(openSource).toHaveBeenCalledWith('.context/ff314/index.html', undefined);
+		await choose('Open the prototype', 'Open in browser');
+		await expect(openPage).toHaveBeenCalledWith('.context/ff314/index.html', '#1/4/0');
+		await choose('Open the prototype', 'Copy path');
+		await expect(await navigator.clipboard.readText()).toBe('/work/.context/ff314/index.html');
+
+		await waitFor(() =>
+			expect(canvas.getByRole('button', { name: 'the takes' })).toHaveAttribute('data-folder')
+		);
+		await choose('the takes', 'Open');
+		await expect(openFolder).toHaveBeenCalledWith('assets/audio');
+		await choose('the takes', 'Show in Finder');
+		await expect(reveal).toHaveBeenCalledWith('assets/audio');
+		await fireEvent.contextMenu(canvas.getByRole('button', { name: 'the takes' }));
+		await expect(await canvas.findByRole('menuitem', { name: 'Copy path' })).toBeVisible();
+		await expect(canvas.queryByRole('menuitem', { name: 'Download' })).toBeNull();
+	}}
+>
+	<Markdown
+		text="[Open the prototype](file:///work/.context/ff314/index.html#1/4/0), listen to [the takes](file:///work/assets/audio), or read [the system log](file:///var/log/system.log)."
+	/>
 	<ContextMenu />
 </Story>
 

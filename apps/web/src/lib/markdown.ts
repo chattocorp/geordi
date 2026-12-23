@@ -22,6 +22,26 @@ const md = new MarkdownIt({
 	}
 });
 
+/** Whether a file is a web page, which can also be opened in the browser. */
+export const isPage = (path: string) => /\.html?$/i.test(path);
+
+/** Keeps where in a web page a link leads, for opening it in the browser. */
+function keepFragment(token: Token, href: string, path: string) {
+	const at = href.indexOf('#');
+	if (at >= 0 && isPage(path)) token.attrSet('data-fragment', href.slice(at));
+}
+
+/**
+ * The path in a link to a file on this machine (`file:///…`), still encoded as a URL and
+ * without any query or fragment. A `file:` address that names another computer has none.
+ */
+const filePath = (href: string) => /^file:\/\/(?:localhost)?(\/(?!\/)[^?#]*)/i.exec(href)?.[1];
+
+// markdown-it refuses every `file:` link. None reaches the page as an address:
+// `workspace_links` and the image rule turn them into paths.
+const validateLink = md.validateLink;
+md.validateLink = (href) => filePath(href) !== undefined || validateLink(href);
+
 md.renderer.rules.softbreak = (_tokens, _index, _options, env) =>
 	(env as Options).preserveLineBreaks ? '<br>\n' : '\n';
 
@@ -120,7 +140,8 @@ const local = (src: string) => src !== '' && !/^([a-z][a-z0-9+.-]*:|\/\/|#)/i.te
 // steered by prompt injection) send data to any server, simply by being displayed.
 md.renderer.rules.image = (tokens, index, _options, env) => {
 	const pictures = (env as { pictures?: string } | undefined)?.pictures;
-	const src = String(tokens[index].attrGet('src') ?? '');
+	const address = String(tokens[index].attrGet('src') ?? '');
+	const src = filePath(address) ?? address;
 	const alt = escapeHtml(tokens[index].content);
 	const documentPath = (env as Options).documentPath;
 	if (!pictures || !local(src)) return `<a href="${escapeHtml(src)}">${alt || escapeHtml(src)}</a>`;
@@ -211,6 +232,7 @@ md.core.ruler.after('linkify', 'workspace_links', (state) => {
 		let inLink = false;
 		let tag: string | undefined;
 		let punctuation = '';
+		let outside: string | undefined;
 		const children: typeof state.tokens = [];
 		for (const [index, token] of block.children.entries()) {
 			children.push(token);
@@ -236,6 +258,26 @@ md.core.ruler.after('linkify', 'workspace_links', (state) => {
 					token.attrSet('href', workspaceHref(pulled));
 					continue;
 				}
+				const absolute = filePath(href);
+				if (absolute !== undefined) {
+					const path = decoded(absolute).replace(/(?<=.)\/+$/, '');
+					const found = path === root ? { file: '.', line: undefined } : sourceLink(absolute, root);
+					if (!found) {
+						// not where the agent works, so not ours to open: say where it is
+						tag = token.tag = 'span';
+						token.attrs = [];
+						if (token.info !== 'auto') outside = path;
+						continue;
+					}
+					tag = token.tag = 'button';
+					token.attrs = [
+						['type', 'button'],
+						['data-source', found.file.replace(/\/+$/, '')]
+					];
+					if (found.line) token.attrSet('data-line', found.line);
+					keepFragment(token, href, found.file);
+					continue;
+				}
 				// a directory: `Markdown.svelte` makes it a button once the daemon confirms it is one
 				const folder =
 					href.endsWith('/') && !/[?#]/.test(href) && worktreePath(decoded(href), root);
@@ -259,6 +301,7 @@ md.core.ruler.after('linkify', 'workspace_links', (state) => {
 				];
 				if (title !== null) token.attrSet('title', title);
 				if (line) token.attrSet('data-line', line);
+				keepFragment(token, href, path);
 			} else if (token.type === 'link_close') {
 				if (punctuation) {
 					const suffix = new state.Token('text', '', 0);
@@ -267,6 +310,16 @@ md.core.ruler.after('linkify', 'workspace_links', (state) => {
 					punctuation = '';
 				}
 				if (tag) token.tag = tag;
+				if (outside !== undefined) {
+					const [before, path, after] = ['text', 'code_inline', 'text'].map(
+						(type) => new state.Token(type, type === 'code_inline' ? 'code' : '', 0)
+					);
+					before.content = ' (';
+					path.content = outside;
+					after.content = ')';
+					children.push(before, path, after);
+					outside = undefined;
+				}
 				tag = undefined;
 				inLink = false;
 			} else if (inLink && token.type === 'code_inline') token.meta = { inLink: true };

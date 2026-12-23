@@ -1196,6 +1196,7 @@ function saveRoom(input: RoomInput) {
 		navigation: {
 			findPaths: async ({ paths }) => ({ files: paths, folders: [] }),
 			openFolder: async () => {},
+			openPage: async () => {},
 			revealFile: async () => {},
 			getSource: ({ workspaceId }) => ({
 				current: { content: '// ' + workspaceId + '\nexport const allowed = true;' },
@@ -2271,6 +2272,7 @@ function saveRoom(input: RoomInput) {
 		navigation={{
 			findPaths: async () => ({ files: [], folders: [] }),
 			openFolder: async () => {},
+			openPage: async () => {},
 			revealFile: revealNotes,
 			getSource: () => ({ refresh: async () => {} }),
 			getTurnFile: async () => null
