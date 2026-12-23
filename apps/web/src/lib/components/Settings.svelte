@@ -2,6 +2,7 @@
 	import { version } from '../../../package.json';
 	import changelog from '../../../../../CHANGELOG.md?raw';
 	import { onMount } from 'svelte';
+	import OnOffSetting from './OnOffSetting.svelte';
 	import Providers from './Providers.svelte';
 	import AgentAccess from './AgentAccess.svelte';
 	import DesktopUpdates, { type UpdateBridge, type UpdateState } from './DesktopUpdates.svelte';
@@ -123,20 +124,22 @@
 						/>
 					</div>
 					<PalettePicker bind:value={theme.palette} />
-					<div class="flex items-center justify-between gap-4 pt-6">
-						<div>
-							<p class="text-sm font-medium">Low Battery Anxiety mode</p>
-							<p class="text-sm text-muted">Hides the usage-limit batteries.</p>
-						</div>
-						<Segmented
-							label="Low Battery Anxiety mode"
-							bind:value={() => (lba.on ? 'on' : 'off'), (value) => (lba.on = value === 'on')}
-							options={[
-								{ value: 'on', label: 'On' },
-								{ value: 'off', label: 'Off' }
-							]}
+					<OnOffSetting
+						title="Low Battery Anxiety mode"
+						description="Hides the usage-limit batteries."
+						bind:on={lba.on}
+					/>
+					{#if nav.current}
+						<OnOffSetting
+							title="Keep the computer awake"
+							description="Prevents sleep while agents are working. Closing the lid can still put it to sleep."
+							bind:on={
+								() => nav.current?.preferences.keepAwake ?? false,
+								(on) => void attempt(() => setPreferences({ keepAwake: on }), 'Could not change it')
+							}
 						/>
-					</div>
+					{/if}
+					{#if problem}<Notice>{problem}</Notice>{/if}
 				{:else if section === 'notifications'}
 					<h2 class="heading">Notifications</h2>
 					<p class="pb-4 text-sm text-muted">

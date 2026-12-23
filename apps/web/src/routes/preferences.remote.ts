@@ -5,8 +5,12 @@ import { hub, workspaces } from '#lib/server/app.ts';
 
 /** Changes what was chosen for the whole installation in Settings. */
 export const setPreferences = command(
-	v.partial(v.object({ identifyClaude: v.boolean() })),
-	(change) => workspaces().preferences.set(change)
+	v.partial(v.object({ identifyClaude: v.boolean(), keepAwake: v.boolean() })),
+	(change) => {
+		workspaces().preferences.set(change);
+		// a daemon that is away hears of it when it connects
+		if (change.keepAwake !== undefined) hub().send({ type: 'keepAwake', on: change.keepAwake });
+	}
 );
 
 const executablePath = v.pipe(v.string(), v.trim(), v.maxLength(4096));

@@ -34,6 +34,7 @@ import { createNonce, prove, verify } from '@geordi/protocol/auth';
 import { agentExecutableProblem, agentProgram } from './agents/program.ts';
 import { adapterFor } from './agents/adapter.ts';
 import { createApprovals } from './approvals.ts';
+import { keepAwake } from './awake.ts';
 import { canSandbox } from './sandbox.ts';
 import {
 	baseEnv,
@@ -453,6 +454,16 @@ const { beginning, startMessage } = turnStarts({
 const { sessionsIn, workingIn } = worktreeSessions(sessions, beginning);
 
 /**
+ * Agents at work keep the computer awake, if the person wants that. One that waits for an answer
+ * doesn't, nor does what an idle one left running: a dev server would do so for ever.
+ */
+const awake = keepAwake(
+	() =>
+		beginning.size > 0 ||
+		[...sessions.values()].some((session) => session.working() && !session.asking())
+);
+
+/**
  * The workspaces whose agent the forge takes to be at work, and must not give up: those at
  * work as far as it was told, those about to start, and those with events waiting in the
  * outbox. Leaving the latter out would have the forge give them up as lost, a moment before
@@ -521,6 +532,7 @@ function connect(delay = 500) {
 		} else if (message.type === 'welcome' && verify(token, 'forge', nonce, message.proof)) {
 			console.log(`connected to ${forgeUrl}`);
 			socket = ws;
+			awake.set(message.keepAwake ?? false);
 			void useExecutables(message.executables ?? {}).catch((error) =>
 				console.error('could not read agent offers', error)
 			);
@@ -817,6 +829,8 @@ async function handle(message: ForgeMessage, removals: Map<string, AbortControll
 			return startMessage(message);
 		case 'agent.executables':
 			return useExecutables(message.executables);
+		case 'keepAwake':
+			return awake.set(message.on);
 
 		case 'cancelRemoval':
 			removals.get(message.id)?.abort();

@@ -56,6 +56,8 @@ type ActiveDaemon = { socket: WebSocket; id: string; harnesses: Harness[]; assig
 
 type Handlers = {
 	agentExecutables?(): AgentExecutables | undefined;
+	/** Whether the computer is to stay awake while agents are at work. */
+	keepAwake?(): boolean;
 	admit(id: string): boolean;
 	/** A daemon (re)connected, running these workspaces' turns and these terminals. */
 	onHello(
@@ -180,7 +182,8 @@ export function createHub(port: number, token: string, handlers: Handlers) {
 				const welcome: ForgeMessage = {
 					type: 'welcome',
 					proof: prove(token, 'forge', message.nonce),
-					executables: handlers.agentExecutables?.()
+					executables: handlers.agentExecutables?.(),
+					keepAwake: handlers.keepAwake?.()
 				};
 				socket.send(JSON.stringify(welcome));
 

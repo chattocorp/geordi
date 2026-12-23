@@ -407,6 +407,7 @@ export const watchers = lazy(() =>
 export const hub: () => ReturnType<typeof createHub> = lazy(() =>
 	createHub(GEORDI_DAEMON_PORT, loadSecret(join(GEORDI_DATA_DIR, 'daemon-token')), {
 		agentExecutables: () => workspaces().preferences.get().executables,
+		keepAwake: () => workspaces().preferences.get().keepAwake,
 		admit: daemonAdmission(store(), () => workspaces().hasRunningTurn()),
 		onHello: (_daemonId, running, runningTerminals, ended, skippedSetups) => {
 			workspaces().reconcile(running);

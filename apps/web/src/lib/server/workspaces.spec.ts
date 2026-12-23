@@ -3743,7 +3743,7 @@ describe('team chat', () => {
 				data: { teamChat, identifyClaude: true }
 			});
 			const replay = createWorkspaces(store, repos, dispatch);
-			expect(replay.preferences.get()).toEqual({ identifyClaude: true });
+			expect(replay.preferences.get()).toEqual({ identifyClaude: true, keepAwake: false });
 			expect(replay.teamChat(classic)).toBeNull();
 			replay.postToTeam(id, 'Still here', [member]);
 			expect(replay.teamChat(id)?.posts.at(-1)?.text).toBe('Still here');

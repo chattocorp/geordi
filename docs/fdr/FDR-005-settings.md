@@ -1,7 +1,7 @@
 # FDR-005: Settings
 
 **Status:** Active
-**Last reviewed:** 2026-12-05
+**Last reviewed:** 2026-12-22
 
 ## Overview
 
@@ -12,6 +12,7 @@ One place for what is set up once and then left alone: how Geordi looks, and whi
 - Settings are a page of their own, in the main content area beside the sidebar, at `/settings/<section>`. Cmd+, (Ctrl+, elsewhere than on a Mac) opens it, as does "Settings" at the foot of the sidebar (marked while one is there) and, in the desktop app, "Settings…" in the app menu. One leaves it as any other page.
 - It has sections, listed on its left, each at an address of its own, and opens where it was left. The sections are General, Notifications, Keyboard, Repositories, Providers, Agent access and About.
 - **General** lets you choose a color mode (System, Light, or Dark) and a palette (Geordi, Graphite, Slate, Parchment, Forest, or Plum). Each palette has a miniature workspace preview in the current mode. Selection applies immediately. System follows the computer’s appearance and keeps the chosen palette. Geordi is the default palette. These choices apply across workspaces in this browser.
+- **General** also offers **Keep the computer awake**, off by default. See decision 6.
 - **Keyboard** lists the keyboard shortcuts, by group, as they are pressed on this platform. They are all defined in one place (`@geordi/ui/keys`), which is what the page lists: a new shortcut shows there by being added.
 - **Notifications** turns telling of finished agents on or off (FDR-008), and sends a test: a notification and the sound, as when an agent is done, with a word on what came of it and where to look if nothing showed.
 - **Repositories** lists the repositories Geordi knows, with their paths and how many workspaces are in use in each. **Add repository…** opens a folder chooser on desktop. In a browser, enter a Git checkout’s path on the Geordi host. Geordi explains invalid paths and lets you try again.
@@ -58,3 +59,9 @@ and jobs. Detached agent turns continue.
 **Decision:** An installation setting (the `preferences.changed` event), off by default. On, the forge marks each Claude turn it sends (`identify` on `agent.message`), and the host starts the ACP wrapper with `CLAUDE_CODE_ENTRYPOINT=geordi` (`apps/daemon/src/agents/entrypoint.ts`). Off, the variable is removed, so the Agent SDK puts in its own `sdk-ts`. A value inherited from the daemon's environment (`cli` from a Claude Code terminal, say) is never passed on. Our own name is the only one we set; never one of Anthropic's clients (`cli`, `claude-vscode`, `claude-desktop`). It takes effect when an agent's CLI next starts (a new or resumed session, or after five idle minutes); a running one keeps its label. Claude Code records the label as `entrypoint` in each transcript line.
 **Why:** The wrapper runs Claude Code through the TypeScript Agent SDK, which labels it `sdk-ts`. People measured `sdk-*` sessions filling the 5-hour limit about 1.8–2.9× as fast as interactive ones for the same tokens, and a custom label at about the interactive rate ([anthropics/claude-code#97074](https://github.com/anthropics/claude-code/issues/97074)). A setting, not an environment variable, because nobody should have to edit the app's environment.
 **Tradeoff:** The variable is undocumented and Anthropic has not said whether third parties should set it, so this is no promised saving and may stop mattering or change. A custom label also changes some of Claude Code's own behaviour (Paseo found the `claude-code-guide` agent added, background memory consolidation allowed, and the sessions listed in `claude --resume`). That is why it is off by default, a rare option where Geordi otherwise decides.
+
+### 6. Keeping the computer awake while agents work
+
+**Decision:** An installation setting (`preferences.changed`), off by default. The forge tells the daemon, which holds off sleep while an agent is at work or about to start (`apps/daemon/src/awake.ts`). An agent waiting for the person's answer does not count, nor does what an idle agent left running in the background. Each system's own means is held by a helper process that ends with the daemon: `caffeinate` on macOS, `systemd-inhibit` on Linux, `SetThreadExecutionState` through PowerShell on Windows.
+**Why:** A computer left alone goes to sleep in the middle of long turns. The daemon runs the agents, so it knows when they work even while the forge restarts, and it works the same for the desktop app and `npx geordi`. Off by default, because it uses battery.
+**Tradeoff:** The display still turns off, and closing the lid can still put the computer to sleep. Agents that go on after Geordi quits no longer keep it awake. On Linux, the lock covers `sleep` as well as `idle`, because GNOME's own idle suspend does not look at logind's `idle` locks. So suspending by hand can be refused while agents work. Where the system refuses the lock (no systemd, or a session over SSH), the daemon says so in its log and leaves it.
