@@ -473,6 +473,13 @@ export const usageLimits = () =>
 		also: (changed) => limits().subscribe(changed)
 	}) satisfies View<unknown>;
 
+/** How signing in to Codex goes on the daemon's machine (FDR-030), for `signInStep`. */
+const codexLogin = () =>
+	({
+		read: () => hub().codexLogin(),
+		also: (changed) => hub().followCodexLogin(changed)
+	}) satisfies View<unknown>;
+
 /** A repository's home page (FDR-013): looked at upstream while anyone follows it. */
 export const repository = (id: string) =>
 	({
@@ -667,6 +674,7 @@ export const views = {
 	commands,
 	archive,
 	limits: usageLimits,
+	codexLogin,
 	repository,
 	repoList
 };

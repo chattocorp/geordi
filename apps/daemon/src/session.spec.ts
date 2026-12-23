@@ -10,6 +10,9 @@ import type { HostEvent, Meta } from './host.ts';
 import { signalTree } from './session-process.ts';
 import { resumeSessions, startSession, type Session } from './session.ts';
 
+const HARDWARE_KEY =
+	'You’re approved for Daybreak Blue, but this response cannot be shown as this session was not authenticated with one of your authorized hardware keys. Please re-authenticate with your hardware key and try your request again.';
+
 /** A small ACP peer for the detached host's restart and delivery tests. */
 const bin = mkdtempSync(join(tmpdir(), 'geordi-wrapper-'));
 const fixture = join(bin, 'fixture.cjs');
@@ -31,8 +34,12 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line=
  const result=result=>out({id:req.id,result});
  switch(req.method){
  case 'initialize': return result({protocolVersion:2,_meta:{steering:{supported:process.env.STEERING==='1'}},info:{name:'fixture',version:'1'},capabilities:{},authMethods:[]});
- case 'session/resume': if(req.params.sessionId==='unsaved')return out({id:req.id,error:{code:-32002,message:'Resource not found'}});
- case 'session/new': return result({sessionId:id,configOptions});
+ case 'session/resume':
+ case 'session/new':
+  if(process.env.SIGNED_IN)out({method:'_auth/status_update',params:{authStatus:{kind:process.env.SIGNED_IN,label:'Test',account:{email:'nobody@example.com'}}}});
+  if(process.env.NO_SESSION)return out({id:req.id,error:JSON.parse(process.env.NO_SESSION)});
+  if(req.method==='session/resume'&&req.params.sessionId==='unsaved')return out({id:req.id,error:{code:-32002,message:'Resource not found'}});
+  return result({sessionId:id,configOptions});
  case 'session/set_config_option': if(!process.env.REFUSE_MODE)configOptions[0].currentValue=req.params.value;return result({configOptions});
  case '_session/async_task/stop': {
   const stopped=req.params.sessionId===id && req.params.asyncTaskId==='exec-preview';
@@ -99,6 +106,9 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line=
    if(said==='refuse later'){setTimeout(()=>refuse('Usage limit reached'),700);return;}
    process.on('SIGTERM',()=>{refuse('Internal error');setTimeout(()=>process.exit(0),200);});return;
   }
+  if(said==='hardware key'){state('running');result({messageId:String(req.id)});return state('idle',{stopReason:'error',error:{code:-32603,message:${JSON.stringify(HARDWARE_KEY)}}});}
+  if(said==='signed out'){state('running');result({messageId:String(req.id)});return state('idle',{stopReason:'error',error:{code:-32000,message:'Authentication required'}});}
+  if(said==='unauthorized')return out({id:req.id,error:{code:-32000,message:'Authentication required'}});
   if(said==='exit 143')process.exit(143);
   if(said.startsWith('later ')){state('running');result({messageId:String(req.id)});setTimeout(()=>state('idle',{stopReason:said.slice(6)}),700);return;}
   state('running');result({messageId:String(req.id)});
@@ -886,6 +896,85 @@ describe('a session', () => {
 });
 
 describe('a session that goes wrong', () => {
+	it('needs a new CLI once Codex refused its login, also for a daemon that restarted', async () => {
+		const { session, events, ended, dir } = begin('hardware key', {
+			launch: { ...meta(), agent: 'codex' }
+		});
+		await ended(1);
+		expect(events.at(-1)).toEqual({ kind: 'turn.failed', error: HARDWARE_KEY });
+		expect(session.outdated()).toBe(true);
+		session.detach();
+		const again = resumeSessions(join(dir, '..'), () => () => {}).get('w')!;
+		started.push(again);
+		expect(again.outdated()).toBe(true);
+		expect(again.resumeId()).toBe('cli-1');
+	});
+
+	describe('for want of a Codex login', () => {
+		const LOST = { code: -32000, message: 'Authentication required' };
+		const KEY = "The model provider did not accept Codex's API key or credentials.";
+		const nested = (data: unknown) => ({ code: -32603, message: 'Internal error', data });
+		const failing = async (
+			prompt: string,
+			env: Record<string, string>,
+			{
+				agent = 'codex',
+				resumeId = null
+			}: { agent?: 'codex' | 'claude'; resumeId?: string | null } = {}
+		) => {
+			const { options } = meta(env);
+			const { session, events, ended } = begin(prompt, {
+				launch: { agent, options: { ...options, resumeId } }
+			});
+			await ended(1);
+			expect(JSON.stringify(events)).not.toMatch(/nobody@example.com|private/);
+			const end = events.at(-1);
+			return { error: end?.kind === 'turn.failed' && end.error, outdated: session.outdated() };
+		};
+
+		it.each([
+			['', false],
+			['account', false],
+			['none', false],
+			['api_key', true],
+			['gateway', true],
+			['external', true]
+		])('tells a lost login from a refused key wherever it shows: “%s”', async (kind, keyed) => {
+			const env = { ...(kind && { SIGNED_IN: kind }) };
+			const noSession = { ...env, NO_SESSION: JSON.stringify(LOST) };
+			const failures = await Promise.all([
+				failing('signed out', env),
+				failing('unauthorized', env),
+				failing('hi', noSession),
+				failing('hi', noSession, { resumeId: 'cli-1' })
+			]);
+			const expected = keyed
+				? { error: KEY, outdated: false }
+				: { error: LOST.message, outdated: true };
+			expect(failures).toEqual(failures.map(() => expected));
+		});
+
+		it('recognises it in what the wrapper hides, without passing that on', async () => {
+			const logout = 'private: log out\n\nYou have been logged out. Please try again.';
+			const refresh =
+				'private: Your access token could not be refreshed. Please log out and sign in again.';
+			const open = (data: unknown, agent?: 'claude') =>
+				failing('hi', { NO_SESSION: JSON.stringify(nested(data)) }, { agent });
+			const lost = { error: LOST.message, outdated: true };
+			const other = { error: 'Internal error', outdated: false };
+			expect(
+				await Promise.all([
+					open(logout),
+					open({ details: refresh }),
+					open('private: no such thread'),
+					open({ details: 'private: disk full' }),
+					open(logout, 'claude'),
+					open({ details: refresh }, 'claude')
+				])
+			).toEqual([lost, lost, other, other, other, other]);
+		});
+	});
+
 	it('fails the turn when the CLI exits in the middle of it', async () => {
 		const { session, events } = begin('crash');
 		await session.done;

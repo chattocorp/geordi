@@ -18,7 +18,7 @@ import type { Sound } from './sounds.ts';
  * The daemon connects to the forge over a WebSocket; each frame is one JSON message.
  * Both sides authenticate before anything else is exchanged (see `./auth.ts`). See ADR-002.
  */
-export const PROTOCOL_VERSION = 53;
+export const PROTOCOL_VERSION = 54;
 /** A first search can include a cold scan of a large checkout. */
 export const FILE_SEARCH_TIMEOUT_MS = 120_000;
 
@@ -38,6 +38,44 @@ export const AGENT_NAMES: Record<Agent, string> = {
 	opencode: 'OpenCode'
 };
 export const stoppedUnexpectedly = (agent: Agent) => `${AGENT_NAMES[agent]} stopped unexpectedly`;
+
+/**
+ * What Codex and its ACP wrapper say when the person has to sign in: no login at all, one
+ * that expired or was revoked, one that could not be renewed. Each in full where the words
+ * alone could be about something else, such as an MCP server's sign-in.
+ */
+const SIGNED_OUT = [
+	/^authentication required\.?$/i,
+	/\baccess token could not be refreshed\b.*\bsign in again\b/is,
+	/\byou have been logged out\. please try again\.$/i,
+	/^workspace routing discovery unauthorized \(401\)$/i,
+	/^selected workspace missing from routing discovery$/i,
+	/^workspace routing requires a chatgpt account id$/i
+];
+
+/**
+ * Whether a turn failed because Codex needs the person to sign in to ChatGPT again
+ * (FDR-030), and if so, whether with a hardware key the account asks for. Known by its
+ * words: a recorded failure has nothing else, and Codex gives no code for the hardware key.
+ */
+export function codexLoginNeeded(agent: Agent, error: string): 'login' | 'hardware-key' | null {
+	if (agent !== 'codex') return null;
+	if (/not authenticated with one of your authorized hardware keys/i.test(error))
+		return 'hardware-key';
+	const said = error.trim().replace(/^internal error: /i, '');
+	return SIGNED_OUT.some((words) => words.test(said)) ? 'login' : null;
+}
+
+/**
+ * The latest attempt to sign in to Codex anew on the daemon's machine (FDR-030); `null` if
+ * there was none since the daemon started, or it was canceled. Live data, and never with an
+ * address, a code or a credential in it. `at`: when it ended, in milliseconds since the epoch.
+ */
+export type CodexLogin =
+	| { status: 'waiting'; id: string }
+	| { status: 'succeeded'; at: number }
+	| { status: 'failed'; at: number; error: string };
+
 /** Executable paths on the agent's machine. An empty path uses auto-detection. */
 export type AgentExecutables = Partial<Record<Agent, string>>;
 
@@ -668,6 +706,9 @@ export type PortConflict = {
 export type DaemonRequest =
 	| { kind: 'closeAgentSession'; workspaceId: string }
 	| { kind: 'validateAgentExecutables'; executables: AgentExecutables }
+	/** Opens Codex's browser login on the daemon's machine; `codex.login` says how it goes. */
+	| { kind: 'startCodexLogin' }
+	| { kind: 'cancelCodexLogin'; id: string }
 	/** What changed since the workspace branched off, and whether it is committed and pushed. */
 	| ({ kind: 'changes'; includePending?: boolean; worktreeHints?: WorktreeHint[] } & WorktreeRef)
 	/**
@@ -797,6 +838,8 @@ export type FileMatch = { path: string; indices: number[] };
 export type DaemonResults = {
 	closeAgentSession: boolean;
 	validateAgentExecutables: { problem: string | null };
+	startCodexLogin: null;
+	cancelCodexLogin: null;
 	changes: Changes;
 	/** The branch the worktree was on, as with `changes`; `null` if it was not there or on none. */
 	removeWorktree: { branch: string | null };
@@ -1154,6 +1197,8 @@ export type ForgeMessage =
 /** Daemon → forge. */
 export type DaemonMessage =
 	| { type: 'agent.harnesses'; harnesses: Harness[] }
+	/** How signing in to Codex goes: said as it changes, and again on reconnecting. */
+	| { type: 'codex.login'; login: CodexLogin | null }
 	/**
 	 * What changed in what the workspace's agent says of its session (`AgentLive`). Live,
 	 * unacknowledged: said as it changes, and all of it again on reconnecting.

@@ -4,7 +4,7 @@
 	import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test';
 	import HarnessPicker from './HarnessPicker.svelte';
 	import ContextMeter from './ContextMeter.svelte';
-	import { PERMISSION_MODES } from '@geordi/protocol';
+	import { PERMISSION_MODES, type CodexLogin } from '@geordi/protocol';
 	import { addComment, draftComments, dropComments } from '#lib/review-draft.svelte.ts';
 	import ContextMenu from '#lib/ui/ContextMenu.svelte';
 	import ConversationPage from './ConversationPage.svelte';
@@ -23,6 +23,7 @@
 	import MessageView from './MessageView.svelte';
 	import type { LoadDiff } from './DiffWindow.svelte';
 	const send = fn(async () => {});
+	let codexLogin = $state<CodexLogin | null>(null);
 	const restoreArchived = fn(async () => {
 		throw new Error('The original branch is missing.');
 	});
@@ -3150,6 +3151,66 @@ function saveRoom(input: RoomInput) {
 			'Grace',
 			expect.objectContaining({ id: 'merge-upstream', incomingCommits: 3 })
 		);
+	}}
+/>
+
+<Story
+	name="Signing in to Codex, with and without a hardware key"
+	args={{
+		...rooms,
+		chat: {
+			...rooms.chat,
+			members: members.map((m, i) => ({
+				...m,
+				agent: i === 2 ? 'claude' : 'codex',
+				status: 'idle',
+				lastTurn: 'failed',
+				failure: i === 2 ? 'Claude stopped unexpectedly' : 'Please re-authenticate',
+				...(i !== 2 && {
+					needsCodexLogin: { at: '2026-12-23T08:00:00.000Z', hardwareKey: i === 0 }
+				}),
+				activity: undefined
+			}))
+		},
+		retrySession: fn(async () => {}),
+		codexLogin: {
+			get current() {
+				return codexLogin;
+			},
+			start: fn(async () => {
+				codexLogin = { status: 'waiting', id: crypto.randomUUID() };
+			}),
+			cancel: fn(async () => {
+				codexLogin = null;
+			})
+		}
+	}}
+	play={async ({ args, canvas, userEvent }) => {
+		codexLogin = null;
+		const buttons = (name: string) => canvas.queryAllByRole('button', { name });
+		// one agent needs a hardware key, one an ordinary login, one failed for another reason
+		const offered = () =>
+			waitFor(async () => {
+				await expect(buttons('Sign in again')).toHaveLength(1);
+				await expect(buttons('Sign in')).toHaveLength(1);
+				await expect(buttons('Retry')).toHaveLength(3);
+			});
+		await offered();
+		await expect(canvas.getAllByText(/hardware key/)).toHaveLength(1);
+		// one login for both
+		await userEvent.click(buttons('Sign in')[0]);
+		await waitFor(() => expect(buttons('Cancel')).toHaveLength(2));
+		await expect(buttons('Retry')).toHaveLength(1);
+		await expect(canvas.getAllByText(/hardware key/)).toHaveLength(1);
+		await userEvent.click(buttons('Cancel')[0]);
+		await offered();
+		await userEvent.click(buttons('Sign in again')[0]);
+		codexLogin = { status: 'succeeded', at: Date.parse('2026-12-23T08:05:00.000Z') };
+		await waitFor(() => expect(canvas.getAllByText(/^Signed in to Codex/)).toHaveLength(2));
+		await expect(canvas.getAllByText(/hardware key/)).toHaveLength(1);
+		await expect(args.retrySession).not.toHaveBeenCalled();
+		await userEvent.click(buttons('Retry')[0]);
+		await expect(args.retrySession).toHaveBeenCalledOnce();
 	}}
 />
 

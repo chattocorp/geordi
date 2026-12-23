@@ -23,7 +23,7 @@ import { rosterFor } from '#lib/available-presets.ts';
 import { EventStore, type GeordiEvent } from './events/index.ts';
 import { createRepos } from './repos.ts';
 import { createWorkspaces } from './workspaces.ts';
-import { RESUME } from '@geordi/ui/actions';
+import { RESUME, RETRY } from '@geordi/ui/actions';
 
 function conversation(domain: ReturnType<typeof createWorkspaces>, lead: string) {
 	const { transcript } = domain.get(lead);
@@ -2648,6 +2648,113 @@ describe('a turn that was cut off from outside', () => {
 		});
 		expect(updated.summary(id)).not.toHaveProperty('interrupted');
 		expect(updated.get(id).transcript.at(-2)).toMatchObject({ detail: 'Exit code 1\nOh' });
+	});
+
+	it('says when a Codex turn failed for want of a hardware key, until the next turn', () => {
+		const { store, repos, dispatch, workspaces, create } = setup();
+		const error =
+			'You’re approved for Daybreak Blue, but this response cannot be shown as this session was not authenticated with one of your authorized hardware keys. Please re-authenticate with your hardware key and try your request again.';
+		const id = create('Go', 'codex');
+		workspaces.record(id, { kind: 'resume', id: 'thread' });
+		workspaces.record(id, { kind: 'turn.failed', error });
+		// one recorded before Geordi knew of this counts too
+		const replayed = createWorkspaces(store, repos, dispatch);
+		expect(replayed.summary(id)).toMatchObject({
+			resumeId: 'thread',
+			needsCodexLogin: { at: expect.stringMatching(/^\d{4}-/), hardwareKey: true }
+		});
+		replayed.send(id, 'Carry on');
+		expect(replayed.summary(id)).not.toHaveProperty('needsCodexLogin');
+		replayed.record(id, { kind: 'turn.failed', error: 'Usage limit reached' });
+		expect(replayed.summary(id)).not.toHaveProperty('needsCodexLogin');
+
+		const other = replayed.create({
+			repoId: replayed.summary(id).repoId,
+			agent: 'claude',
+			prompt: 'Go'
+		});
+		replayed.record(other, { kind: 'turn.failed', error });
+		expect(replayed.summary(other)).not.toHaveProperty('needsCodexLogin');
+	});
+
+	describe('for want of a Codex login', () => {
+		const signedOut = { kind: 'turn.failed', error: 'Authentication required' } as const;
+		const retry = (domain: ReturnType<typeof createWorkspaces>, id: string) =>
+			domain.send(id, RETRY.prompt, null, [], RETRY.id);
+		const retried = (told: string) => again(told).replace(RESUME.prompt, RETRY.prompt);
+
+		it('is told its request again, however often it is retried before signing in', () => {
+			const { workspaces, store, repos, repo, sent } = setup();
+			const imageStore = createImages(store);
+			const picture = imageStore.add(Buffer.from('GIF89a picture'));
+			const id = workspaces.create({
+				repoId: repo.id,
+				agent: 'codex',
+				prompt: 'Build',
+				images: [picture]
+			});
+			// the host took the message, but Codex had no login to open a session with
+			acknowledgePrompt(workspaces, sent.at(-1));
+			workspaces.record(id, signedOut);
+			const restarted = createWorkspaces(store, repos, (message) => (sent.push(message), true));
+			expect(restarted.summary(id).needsCodexLogin).toMatchObject({ hardwareKey: false });
+			for (let i = 0; i < 3; i++) {
+				retry(restarted, id);
+				expect(sent.at(-1)).toMatchObject({
+					prompt: retried('Build'),
+					images: [imageStore.get(picture)],
+					resumeId: null
+				});
+				acknowledgePrompt(restarted, sent.at(-1));
+				restarted.record(id, signedOut);
+			}
+		});
+
+		it('is told again what a saved session never opened for, but not what it began', () => {
+			const { workspaces, create, sent } = setup();
+			const id = create('Build', 'codex');
+			acknowledgePrompt(workspaces, sent.at(-1));
+			workspaces.record(id, { kind: 'resume', id: 'thread' });
+			workspaces.record(id, { kind: 'turn.completed' });
+			workspaces.send(id, 'Test it');
+			acknowledgePrompt(workspaces, sent.at(-1));
+			workspaces.record(id, signedOut);
+			retry(workspaces, id);
+			expect(sent.at(-1)).toMatchObject({ resumeId: 'thread', prompt: retried('Test it') });
+			acknowledgePrompt(workspaces, sent.at(-1));
+			workspaces.record(id, { kind: 'tool', id: 't', name: 'Bash', input: 'pnpm test' });
+			workspaces.record(id, signedOut);
+			// and so for a login lost again before it did anything more
+			for (let i = 0; i < 2; i++) {
+				retry(workspaces, id);
+				expect(sent.at(-1)).toMatchObject({ resumeId: 'thread', prompt: RETRY.prompt });
+				acknowledgePrompt(workspaces, sent.at(-1));
+				workspaces.record(id, signedOut);
+			}
+		});
+
+		it('hears what it missed with another message too, until it has a session', () => {
+			const { workspaces, create, sent } = setup();
+			const id = create('Build', 'codex');
+			acknowledgePrompt(workspaces, sent.at(-1));
+			workspaces.record(id, signedOut);
+			workspaces.send(id, 'Go on');
+			expect(prompts(sent).at(-1)).toMatch(/Build[^]*Current request:\n\nGo on$/);
+			acknowledgePrompt(workspaces, sent.at(-1));
+			workspaces.record(id, { kind: 'resume', id: 'thread' });
+			workspaces.record(id, { kind: 'turn.completed' });
+			workspaces.send(id, 'And test it');
+			expect(prompts(sent).at(-1)).toBe('And test it');
+		});
+
+		it('repeats nothing after another failure', () => {
+			const { workspaces, create, sent } = setup();
+			const id = create('Build', 'codex');
+			acknowledgePrompt(workspaces, sent.at(-1));
+			workspaces.record(id, { kind: 'turn.failed', error: 'Usage limit reached' });
+			retry(workspaces, id);
+			expect(prompts(sent).at(-1)).toBe(RETRY.prompt);
+		});
 	});
 
 	it('does not wake the agent that started it, which hears of the end once it was resumed', () => {

@@ -2,6 +2,7 @@ import { once } from 'node:events';
 import {
 	PROTOCOL_VERSION,
 	type AgentExecutables,
+	type CodexLogin,
 	type DaemonMessage,
 	type Harness
 } from '@geordi/protocol';
@@ -54,6 +55,12 @@ it('only reconciles the first authenticated daemon until it disconnects', async 
 		const harnesses: Harness[] = [{ agent: 'codex', models: [], efforts: [], permissionModes: [] }];
 		active.send(JSON.stringify({ type: 'agent.harnesses', harnesses } satisfies DaemonMessage));
 		await vi.waitFor(() => expect(hub.harnesses()).toEqual(harnesses));
+		const login: CodexLogin = { status: 'waiting', id: 'login' };
+		const told = vi.fn();
+		hub.followCodexLogin(told);
+		active.send(JSON.stringify({ type: 'codex.login', login } satisfies DaemonMessage));
+		await vi.waitFor(() => expect(hub.codexLogin()).toEqual(login));
+		expect(told).toHaveBeenCalledOnce();
 		const second = await connect('b');
 		expect((await once(second, 'close'))[0]).toBe(1008);
 		expect(onHello).toHaveBeenCalledTimes(1);
@@ -63,6 +70,8 @@ it('only reconciles the first authenticated daemon until it disconnects', async 
 		await disconnected;
 		vi.useRealTimers();
 		await vi.waitFor(() => expect(hub.connected()).toEqual([]));
+		// it ended with the daemon, or a reconnecting one says it again
+		expect(hub.codexLogin()).toBeNull();
 		const replacement = await connect('b');
 		const [resynced] = await once(replacement, 'message');
 		expect(JSON.parse(String(resynced))).toMatchObject({

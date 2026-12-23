@@ -73,6 +73,22 @@ export function revealFile(file: string) {
 	else launch('xdg-open', [dirname(file)]);
 }
 
+/** Opens a web address in the browser of the daemon's machine. Rejects if it says it can't. */
+export function openInBrowser(url: string): Promise<void> {
+	const [command, ...args] =
+		process.platform === 'darwin'
+			? ['open']
+			: process.platform === 'win32'
+				? ['rundll32', 'url.dll,FileProtocolHandler']
+				: ['xdg-open'];
+	return new Promise((resolve, reject) => {
+		const child = spawn(command, [...args, url], { detached: true, stdio: 'ignore' });
+		child.on('error', reject);
+		child.on('exit', (code) => (code ? reject(new Error(`${command} failed`)) : resolve()));
+		child.unref();
+	});
+}
+
 function launch(command: string, args: string[]) {
 	spawn(command, args, { detached: true, stdio: 'ignore' })
 		.on('error', (error) => console.warn(`could not open ${args.at(-1)}: ${error.message}`))

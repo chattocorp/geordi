@@ -17,7 +17,7 @@ import { continueWorkspace, archiveWorkspace, tryUpdateWorkspace } from './app.t
 vi.mock('./app.ts', () => ({
 	workspaces: () => domain,
 	standings: () => ({ get: state, state, look }),
-	hub: () => ({ request, background: () => [] }),
+	hub: () => ({ request, background }),
 	tryUpdateWorkspace: vi.fn(),
 	continueWorkspace: vi.fn(),
 	archiveWorkspace: vi.fn()
@@ -25,6 +25,7 @@ vi.mock('./app.ts', () => ({
 
 let domain: ReturnType<typeof createWorkspaces>;
 const request = vi.fn();
+const background = vi.fn();
 const look = vi.fn();
 const trees = new Map<string, WorktreeStanding>();
 const state = (key: string) => trees.get(key) ?? null;
@@ -32,6 +33,7 @@ const state = (key: string) => trees.get(key) ?? null;
 beforeEach(() => {
 	trees.clear();
 	vi.resetAllMocks();
+	background.mockReturnValue([]);
 });
 
 function setup() {
@@ -182,6 +184,24 @@ it('retries only the failed session before the first Git report, even across che
 	await expect(requestWorkspaceAction(lead, 'Resume', 'retry')).rejects.toMatchObject({
 		status: 409
 	});
+});
+
+it('retries for want of a login only once nothing runs in the background', async () => {
+	const { sent } = setup();
+	const error = 'This session was not authenticated with one of your authorized hardware keys.';
+	const id = domain.create({ repoId: 'r', agent: 'codex', prompt: 'Go' });
+	domain.record(id, { kind: 'resume', id: 'thread' });
+	domain.record(id, { kind: 'text', text: 'On it' });
+	domain.record(id, { kind: 'turn.failed', error });
+	background.mockReturnValue([{ id: 'server' }]);
+	const before = sent.length;
+	await expect(requestWorkspaceAction(id, 'Carry on', 'retry')).rejects.toMatchObject({
+		status: 409
+	});
+	expect(sent).toHaveLength(before);
+	background.mockReturnValue([]);
+	await requestWorkspaceAction(id, 'Carry on', 'retry');
+	expect(sent.at(-1)).toMatchObject({ workspaceId: id, resumeId: 'thread', prompt: 'Carry on' });
 });
 
 it('syncs an otherwise clean checkout and rejects a click after it catches up', async () => {

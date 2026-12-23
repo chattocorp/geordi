@@ -8,7 +8,15 @@ import { pruneFileCheckpoints } from './file-index-cache.ts';
 import { createFileSearch } from './file-search.ts';
 import { git, originOf } from './git.ts';
 import { repoIcon, withIcons } from './icon.ts';
-import { entryIn, folderIn, openFolder, revealFile, sortPaths, composerPaths } from './folders.ts';
+import {
+	entryIn,
+	folderIn,
+	openFolder,
+	openInBrowser,
+	revealFile,
+	sortPaths,
+	composerPaths
+} from './folders.ts';
 import { pictureFile, readPicture } from './picture.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -34,6 +42,7 @@ import { createNonce, prove, verify } from '@geordi/protocol/auth';
 import { agentExecutableProblem, agentProgram } from './agents/program.ts';
 import { adapterFor } from './agents/adapter.ts';
 import { createApprovals } from './approvals.ts';
+import { createCodexLogin } from './codex-login.ts';
 import { keepAwake } from './awake.ts';
 import { canSandbox } from './sandbox.ts';
 import {
@@ -486,6 +495,12 @@ function sendLive(message: DaemonMessage) {
 	if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
 }
 
+/** Signing in to Codex anew, when a person asks to (FDR-030). */
+const codexLogin = createCodexLogin(
+	(login) => sendLive({ type: 'codex.login', login }),
+	openInBrowser
+);
+
 function connect(delay = 500) {
 	// never long: until we are connected, nobody can start an agent
 	const retry = () => setTimeout(() => connect(Math.min(delay * 2, 2000)), delay);
@@ -536,6 +551,7 @@ function connect(delay = 500) {
 			void useExecutables(message.executables ?? {}).catch((error) =>
 				console.error('could not read agent offers', error)
 			);
+			sendLive({ type: 'codex.login', login: codexLogin.current() });
 			for (const [workspaceId, session] of sessions) {
 				if (session.over()) continue;
 				const live = session.live();
@@ -605,6 +621,15 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 	}
 	if (request.kind === 'validateAgentExecutables')
 		return { problem: agentExecutableProblem(request.executables) };
+	if (request.kind === 'startCodexLogin') {
+		// the program its sessions run
+		codexLogin.start(agentProgram('codex', process.env, executables.codex));
+		return null;
+	}
+	if (request.kind === 'cancelCodexLogin') {
+		codexLogin.cancel(request.id);
+		return null;
+	}
 	if (request.kind === 'turnFile')
 		return hasCheckout(request.repoPath) ? turnFile(request.repoPath, request.blobs) : null;
 	if (request.kind === 'releaseTurnRefs') {

@@ -2,6 +2,8 @@ import { expect, it, vi } from 'vitest';
 import { turnStarts } from './turn-starts.ts';
 import { ensureWorktree, fetchUpstream, hasWorktree } from './worktree.ts';
 import type { Session } from './session.ts';
+import { permissionModeOf } from '@geordi/protocol';
+import { canSandbox } from './sandbox.ts';
 
 vi.mock('./worktree.ts', () => ({
 	CONTEXT_DIR: '.context',
@@ -280,4 +282,67 @@ it('tells a resumed lead the workflow, but no role, once its role is gone from t
 	expect(begin.mock.calls[0][1].options.instructions).toBe(
 		'# This repository’s workflow\n\nPlan first.'
 	);
+});
+
+it.each([
+	['starts anew, where it left off,', [], true],
+	['goes on, for what it runs in the background,', [{ type: 'terminal' }], false]
+])('a session whose login was refused %s', async (_, background, anew) => {
+	const begin = vi.fn();
+	const say = vi.fn();
+	const closed = Promise.withResolvers<never[]>();
+	const sessions = new Map<string, Session>();
+	sessions.set('w', {
+		agent: 'codex',
+		options: { settings: { permissionMode: permissionModeOf({}, canSandbox()) } },
+		over: () => false,
+		working: () => false,
+		outdated: () => true,
+		live: () => ({ background }),
+		say,
+		close: () => {
+			sessions.delete('w');
+			closed.resolve([]);
+		},
+		done: closed.promise
+	} as unknown as Session);
+	const { startMessage } = turnStarts({
+		worktreesDir: '/trees',
+		sessions,
+		setups: new Map(),
+		apiUrl: '',
+		prepared: vi.fn(),
+		emitFor: () => vi.fn(),
+		begin,
+		configFor: async () => ({ config: {}, env: {} })
+	});
+	vi.mocked(hasWorktree).mockReturnValue(true);
+	vi.mocked(ensureWorktree).mockResolvedValue({
+		path: '/worktree',
+		adminDir: '',
+		commonDir: '',
+		writableRoots: [],
+		branch: 'main',
+		created: false,
+		restored: false
+	} as Awaited<ReturnType<typeof ensureWorktree>>);
+	await startMessage({
+		type: 'agent.message',
+		agent: 'codex',
+		settings: {},
+		repoPath: '/repo',
+		worktreeId: 'w',
+		workspaceId: 'w',
+		apiToken: '',
+		resumeId: 'thread',
+		prompt: 'Carry on'
+	});
+	expect(begin).toHaveBeenCalledTimes(anew ? 1 : 0);
+	expect(say).toHaveBeenCalledTimes(anew ? 0 : 1);
+	if (anew)
+		expect(begin).toHaveBeenCalledWith(
+			'w',
+			expect.objectContaining({ options: expect.objectContaining({ resumeId: 'thread' }) }),
+			[expect.objectContaining({ prompt: 'Carry on' })]
+		);
 });
