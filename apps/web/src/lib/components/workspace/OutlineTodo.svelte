@@ -23,7 +23,7 @@
 	const children = $derived(Map.groupBy(items, (item) => item.parentId));
 	const byId = $derived(new Map(items.map((item) => [item.id, item])));
 	type Position = { parentId?: string; beforeId?: string };
-	type Draft = Position & { item?: Todo; text: string };
+	type Draft = Position & { item?: Todo; text: string; description: string };
 	let draft = $state<Draft>();
 	let busy = $state(false);
 	let problem = $state('');
@@ -38,15 +38,24 @@
 		return { parentId: item.parentId, beforeId: siblings[index + 1]?.id };
 	}
 	let input = $state<HTMLInputElement>();
-	async function start(position: Position = {}, item?: Todo, text = item?.text ?? '') {
+	let notes = $state<HTMLTextAreaElement>();
+	async function start(
+		position: Position = {},
+		item?: Todo,
+		options: { text?: string; description?: string; focusNotes?: boolean } = {}
+	) {
+		const { text = item?.text ?? '', description = item?.description ?? '', focusNotes } = options;
 		if (busy) return;
 		removing = undefined;
 		problem = '';
 		folds.setOpen(key(position.parentId), true);
-		draft = { ...position, item, text };
+		draft = { ...position, item, text, description };
 		await tick();
-		input?.focus();
-		input?.select();
+		if (focusNotes) notes?.focus();
+		else {
+			input?.focus();
+			input?.select();
+		}
 	}
 	async function commit(change: TodoChange) {
 		if (!save || busy) return false;
@@ -66,10 +75,23 @@
 		if (!draft || busy) return;
 		const { text, item, parentId, beforeId } = draft;
 		const value = text.trim();
-		if (value && value !== item?.text) {
+		const description = draft.description.trim();
+		const renamed = value !== item?.text;
+		const described = description !== (item?.description ?? '');
+		if (!value && description) {
+			problem = 'Give this todo a title.';
+			input?.focus();
+			return;
+		}
+		if (value && (renamed || described)) {
 			const change: TodoChange = item
-				? { kind: 'edit', id: item.id, text: value, previous: item.text }
-				: { kind: 'add', text: value, parentId, beforeId };
+				? {
+						kind: 'edit',
+						id: item.id,
+						...(renamed && { text: value, previous: item.text }),
+						...(described && { description, previousDescription: item.description ?? '' })
+					}
+				: { kind: 'add', text: value, parentId, beforeId, ...(description && { description }) };
 			if (!(await commit(change))) return;
 		}
 		draft = undefined;
@@ -152,18 +174,24 @@
 			cancel();
 			return;
 		}
+		if (event.target === notes && !(event.key === 'Enter' && (event.metaKey || event.ctrlKey)))
+			return;
 		if (event.key === 'Enter') {
 			event.preventDefault();
+			if (event.shiftKey) {
+				notes?.focus();
+				return;
+			}
 			void finish(!event.metaKey && !event.ctrlKey);
 		}
 		if (event.key === 'Tab' && draft.item) {
-			const { item, text } = draft;
+			const { item, text, description } = draft;
 			const position = moveTarget(item, event.shiftKey ? 'out' : 'in');
 			if (position) {
 				event.preventDefault();
 				draft = undefined;
 				void move(item, position).then((ok) => {
-					void start(ok ? position : { parentId: item.parentId }, item, text);
+					void start(ok ? position : { parentId: item.parentId }, item, { text, description });
 				});
 			}
 			return;
@@ -173,11 +201,11 @@
 			if (target) {
 				event.preventDefault();
 				folds.setOpen(key(target.parentId), true);
-				draft = { ...target, text: draft.text };
+				draft = { ...target, text: draft.text, description: draft.description };
 				void tick().then(() => input?.focus());
 			}
 		}
-		if (event.key === 'Backspace' && !draft.text && !draft.item) {
+		if (event.key === 'Backspace' && !draft.text && !draft.description && !draft.item) {
 			event.preventDefault();
 			cancel();
 		}
@@ -247,27 +275,44 @@
 
 {#snippet editor()}
 	{#if draft}
-		<div class="item h-8 gap-1 item-active pr-1 pl-7">
-			<span class="icon-[lucide--square] size-4 shrink-0 text-faint"></span>
-			<input
-				class="min-w-0 flex-1 bg-transparent px-1 text-base outline-none"
-				aria-label={draft.item ? 'Edit todo' : 'New todo'}
-				placeholder="New todo"
-				maxlength="1000"
-				value={draft.text}
-				oninput={(e) => {
-					if (draft) draft.text = e.currentTarget.value;
-				}}
+		<div
+			class="item flex-col items-stretch gap-0 item-active pr-2 pb-1 pl-7"
+			onfocusout={(e) => {
+				const editor = e.currentTarget;
+				if (e.relatedTarget instanceof Node && editor.contains(e.relatedTarget)) return;
+				queueMicrotask(() => {
+					if (editor.isConnected && !editor.contains(document.activeElement)) void finish();
+				});
+			}}
+		>
+			<div class="flex h-8 items-center gap-1">
+				<span class="icon-[lucide--square] size-4 shrink-0 text-faint"></span>
+				<input
+					class="min-w-0 flex-1 bg-transparent px-1 text-base outline-none"
+					aria-label={draft.item ? 'Edit todo' : 'New todo'}
+					placeholder="New todo"
+					maxlength="1000"
+					value={draft.text}
+					oninput={(e) => {
+						if (draft) draft.text = e.currentTarget.value;
+					}}
+					readonly={busy}
+					bind:this={input}
+					onkeydown={editKeys}
+				/>
+			</div>
+			<textarea
+				rows="1"
+				class="ml-6 field-sizing-content resize-none bg-transparent text-sm text-muted outline-none placeholder:text-faint"
+				aria-label="Todo description"
+				placeholder="Add a description…"
 				readonly={busy}
-				bind:this={input}
-				onkeydown={editKeys}
-				onblur={(e) => {
-					const input = e.currentTarget;
-					queueMicrotask(() => {
-						if (input.isConnected) void finish();
-					});
+				value={draft.description}
+				bind:this={notes}
+				oninput={(e) => {
+					if (draft) draft.description = e.currentTarget.value;
 				}}
-			/>
+				onkeydown={editKeys}></textarea>
 		</div>
 	{/if}
 {/snippet}
@@ -284,6 +329,7 @@
 			<div
 				role="group"
 				class="outline-row group/todo relative item gap-0 pr-1 focus-within:item-active"
+				class:described={!!item.description}
 				class:item-picked={zone === 'inside'}
 				class:opacity-60={dragging === item.id}
 				ondragover={(e) => dragOver(e, item)}
@@ -307,14 +353,31 @@
 					}}
 					ondragend={endDrag}
 					title={item.text}
-					class={[
-						'order-3 h-full min-w-0 flex-1 truncate px-1 text-left',
-						item.checked ? 'text-faint line-through' : 'text-ink'
-					]}
+					aria-label={item.text}
+					aria-describedby={item.description ? nodeId(rowKey + '-description') : undefined}
+					class="order-3 min-w-0 flex-1 px-1 text-left"
 					onkeydown={(event) => rowKeys(event, item)}
-					onclick={() => start({ parentId }, item)}
+					onclick={(event) =>
+						start({ parentId }, item, {
+							focusNotes:
+								event.target instanceof HTMLElement &&
+								event.target.id === nodeId(rowKey + '-description')
+						})}
 				>
-					{item.text}
+					<span
+						class={[
+							'block h-8 truncate leading-8',
+							item.checked ? 'text-faint line-through' : 'text-ink'
+						]}
+					>
+						{item.text}
+					</span>
+					{#if item.description}<span
+							id={nodeId(rowKey + '-description')}
+							class="block pb-1.5 text-sm wrap-anywhere whitespace-pre-wrap text-muted"
+						>
+							{item.description}
+						</span>{/if}
 				</button>
 				{#if zone === 'before' || zone === 'after'}<span
 						aria-hidden="true"
@@ -401,3 +464,13 @@
 		{#if problem}<Notice>{problem}</Notice>{/if}
 	</OutlineNode>
 </section>
+
+<style>
+	:global(.outline-list) .outline-row.described {
+		height: auto;
+		align-items: flex-start;
+	}
+	.described > :is(button:not([data-row-label]), .tools) {
+		margin-top: var(--spacing);
+	}
+</style>

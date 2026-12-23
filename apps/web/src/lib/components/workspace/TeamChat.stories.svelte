@@ -6226,7 +6226,16 @@ function saveRoom(input: RoomInput) {
 		const list = within(canvas.getByRole('region', { name: 'Todo' }));
 		await expect(list.queryByRole('checkbox')).toBeNull();
 		await userEvent.click(list.getByRole('button', { name: 'Add todo' }));
-		await userEvent.keyboard('Room permissions{Enter}');
+		await userEvent.keyboard('Room permissions{Shift>}{Enter}{/Shift}');
+		const description = () => list.getByRole('textbox', { name: 'Todo description' });
+		await expect(description()).toHaveFocus();
+		await userEvent.keyboard('Check guest access before release.{Control>}{Enter}{/Control}');
+		await userEvent.click(list.getByText('Check guest access before release.'));
+		await expect(description()).toHaveFocus();
+		await userEvent.keyboard('{End}{Enter}Include private rooms.{Control>}{Enter}{/Control}');
+		await expect(list.getByText(/Include private rooms/)).toBeVisible();
+		list.getByRole('button', { name: 'Room permissions' }).focus();
+		await userEvent.keyboard('{Enter}');
 		await userEvent.keyboard('{Tab}Review access rules{Enter}');
 		await userEvent.keyboard('Add coverage{Enter}{Escape}');
 		const button = (name: string) => list.getByRole('button', { name });
@@ -6252,11 +6261,16 @@ function saveRoom(input: RoomInput) {
 		await userEvent.keyboard('Test guest accounts{Enter}{Escape}');
 		await expect(button('Test guest accounts')).toBeVisible();
 		await userEvent.click(button('Add child to Room permissions'));
-		await expect(list.getByRole('textbox')).toHaveFocus();
+		await expect(list.getByRole('textbox', { name: 'New todo' })).toHaveFocus();
+		await userEvent.click(description());
+		await expect(description()).toHaveFocus();
+		await userEvent.keyboard('Optional details');
+		await userEvent.clear(description());
+		await userEvent.click(list.getByRole('textbox', { name: 'New todo' }));
 		await userEvent.keyboard('Temporary{Enter}');
 		await waitFor(() => expect(list.getByRole('textbox', { name: 'New todo' })).toHaveValue(''));
 		await userEvent.keyboard('{Escape}');
-		await waitFor(() => expect(list.queryByRole('textbox')).toBeNull());
+		await waitFor(() => expect(list.queryByRole('textbox', { name: 'New todo' })).toBeNull());
 		button('Temporary').focus();
 		await userEvent.keyboard('{Delete}');
 

@@ -369,19 +369,20 @@ const tools = {
 	},
 	list_todos: {
 		description:
-			'Read the shared Todo outline of this workspace. Items have stable IDs, text, checked state and optional parentId. Array order within each parent is sibling order.',
+			'Read the shared Todo outline of this workspace. Items have stable IDs, single-line text, optional multiline description, checked state and optional parentId. Array order within each parent is sibling order.',
 		input: v.strictObject({}),
 		run: (agents: Agents, caller: string) => agents.listTodos(caller)
 	},
 	add_todo: {
 		description:
-			'Add a todo. Set parentId to nest it. Omit parentId for the root. Set beforeId to insert before a sibling, otherwise append.',
+			'Add a todo with a single-line title in text and an optional multiline description. Set parentId to nest it. Omit parentId for the root. Set beforeId to insert before a sibling, otherwise append.',
 		input: todoInputs.add,
 		run: (agents: Agents, caller: string, input: v.InferOutput<typeof todoInputs.add>) =>
 			agents.changeTodo(caller, { kind: 'add', ...input })
 	},
 	edit_todo: {
-		description: 'Rename a todo. Supply previous to guard against concurrent edits.',
+		description:
+			'Edit text (single-line title), description, or both. Omit a field to keep it. Set description to an empty string to clear it. Use previous and previousDescription to guard against concurrent edits.',
 		input: todoInputs.edit,
 		run: (agents: Agents, caller: string, input: v.InferOutput<typeof todoInputs.edit>) =>
 			agents.changeTodo(caller, { kind: 'edit', ...input })

@@ -1391,3 +1391,22 @@ it('shares a nested Todo outline across team sessions and replays edits in order
 	expect((await member('remove_todo', { id: a.id, subtree: true })).items).toEqual([b]);
 	expect(createWorkspaces(store, repos, () => true).workspaceChat(lead)?.todos?.items).toEqual([b]);
 });
+
+it('edits todo descriptions independently of single-line titles', async () => {
+	const { call, store, repos, caller } = setup();
+	const { id } = await call('add_todo', { text: 'Plan', description: 'First line\nSecond line' });
+	const renamed = await call('edit_todo', { id, text: 'Release' });
+	expect(renamed.items[0].description).toBe('First line\nSecond line');
+	expect(
+		await call('edit_todo', { id, description: 'New', previousDescription: 'Old' })
+	).toHaveProperty('error');
+	expect(await call('edit_todo', { id, text: 'Two\nlines' })).toHaveProperty('error');
+	expect(await call('edit_todo', { id })).toHaveProperty('error');
+	expect((await call('edit_todo', { id, description: '' })).items[0]).not.toHaveProperty(
+		'description'
+	);
+	await call('edit_todo', { id, description: 'Updated' });
+	expect(
+		createWorkspaces(store, repos, () => true).workspaceChat(caller)?.todos?.items[0]
+	).toMatchObject({ text: 'Release', description: 'Updated' });
+});

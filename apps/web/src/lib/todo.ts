@@ -1,14 +1,27 @@
 import * as v from 'valibot';
 
-export type Todo = { id: string; parentId?: string; text: string; checked: boolean };
+export type Todo = {
+	id: string;
+	parentId?: string;
+	text: string;
+	description?: string;
+	checked: boolean;
+};
 export type TodoList = { version: number; items: Todo[] };
 export const emptyTodos: TodoList = { version: 0, items: [] };
 const id = v.pipe(v.string(), v.minLength(1));
 const text = v.pipe(v.string(), v.minLength(1), v.maxLength(1000), v.regex(/^[^\r\n]*\S[^\r\n]*$/));
+const description = v.optional(v.string());
 const position = { parentId: v.optional(id), beforeId: v.optional(id) };
 export const todoInputs = {
-	add: v.strictObject({ text, ...position }),
-	edit: v.strictObject({ id, text, previous: v.optional(v.string()) }),
+	add: v.strictObject({ text, description, ...position }),
+	edit: v.strictObject({
+		id,
+		text: v.optional(text),
+		description,
+		previous: v.optional(v.string()),
+		previousDescription: v.optional(v.string())
+	}),
 	check: v.strictObject({ id, checked: v.boolean() }),
 	move: v.strictObject({ id, ...position }),
 	remove: v.strictObject({ id, subtree: v.optional(v.boolean()) })
@@ -32,17 +45,25 @@ export function applyTodo(list: TodoList, change: TodoEvent): TodoList {
 	if (change.kind !== 'add' && !item) throw new Error('This todo no longer exists.');
 	const next = (items: Todo[]) => ({ items, version: list.version + 1 });
 	if (change.kind === 'edit' || change.kind === 'check') {
-		if (change.kind === 'edit' && change.previous !== undefined && change.previous !== item?.text)
-			throw new Error('This todo changed. Cancel and reopen it to edit the latest text.');
-		return next(
-			items.map((row) =>
-				row.id !== change.id
-					? row
-					: change.kind === 'edit'
-						? { ...row, text: change.text.trim() }
-						: { ...row, checked: change.checked }
+		const updated = { ...item! };
+		if (change.kind === 'check') updated.checked = change.checked;
+		else {
+			if (change.text === undefined && change.description === undefined)
+				throw new Error('Supply a title or a description.');
+			if (
+				(change.previous !== undefined && change.previous !== updated.text) ||
+				(change.previousDescription !== undefined &&
+					change.previousDescription !== (updated.description ?? ''))
 			)
-		);
+				throw new Error('This todo changed. Cancel and reopen it to edit the latest text.');
+			if (change.text !== undefined) updated.text = change.text.trim();
+			if (change.description !== undefined) {
+				const value = change.description.trim();
+				if (value) updated.description = value;
+				else delete updated.description;
+			}
+		}
+		return next(items.map((row) => (row.id === change.id ? updated : row)));
 	}
 	if (change.kind === 'remove') {
 		const children = Map.groupBy(items, (row) => row.parentId);
@@ -65,7 +86,15 @@ export function applyTodo(list: TodoList, change: TodoEvent): TodoList {
 		? rows.findIndex((row) => row.id === beforeId && row.parentId === parentId)
 		: rows.length;
 	if (index < 0) throw new Error('The destination must be a sibling at the new level.');
-	const row = change.kind === 'add' ? { id, text: change.text.trim(), checked: false } : item!;
+	const row =
+		change.kind === 'add'
+			? {
+					id,
+					text: change.text.trim(),
+					checked: false,
+					...(change.description?.trim() && { description: change.description.trim() })
+				}
+			: item!;
 	rows.splice(index, 0, { ...row, parentId });
 	return next(rows);
 }
