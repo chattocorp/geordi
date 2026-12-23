@@ -20,6 +20,11 @@
 			list,
 			change.kind === 'add' ? { ...change, id: crypto.randomUUID() } : change
 		));
+	let pending = Promise.withResolvers<void>();
+	const delayedSave: SaveOutline = async (change) => {
+		await pending.promise;
+		return save(change);
+	};
 </script>
 
 <Story
@@ -79,6 +84,56 @@
 		);
 		await expect(list.items.at(-2)).toMatchObject({ text: 'Draft', description: 'Details' });
 		await userEvent.keyboard('{Escape}');
+	}}
+>
+	<Outline class="max-w-md sheet-quiet p-2">
+		<EditableOutline title="Plan" itemName="step" {list} {save} />
+	</Outline>
+</Story>
+
+<Story
+	name="Pending save"
+	asChild
+	beforeEach={() => {
+		list = initial;
+		pending = Promise.withResolvers<void>();
+	}}
+	play={async ({ canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole('button', { name: 'Prototype' }));
+		await userEvent.keyboard('{End} sketch');
+		await userEvent.click(canvas.getByRole('button', { name: 'Research' }));
+		await expect(list).toEqual(initial);
+		pending.resolve();
+		await waitFor(() =>
+			expect(canvas.getByRole('textbox', { name: 'Edit step' })).toHaveValue('Research')
+		);
+		await expect(canvas.getByRole('textbox', { name: 'Edit step' })).toHaveFocus();
+		await expect(canvas.getByRole('button', { name: 'Prototype sketch' })).toBeVisible();
+	}}
+>
+	<Outline class="max-w-md sheet-quiet p-2">
+		<EditableOutline title="Plan" itemName="step" {list} save={delayedSave} />
+	</Outline>
+</Story>
+
+<Story
+	name="Removed sibling"
+	asChild
+	beforeEach={() => {
+		list = initial;
+	}}
+	play={async ({ canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole('button', { name: 'Research' }));
+		await userEvent.keyboard('{Enter}Confirm guests');
+		const draft = canvas.getByRole('textbox', { name: 'New step' });
+		await save({ kind: 'remove', id: 'b' });
+		await waitFor(() => expect(canvas.queryByText('Schedule calls')).toBeNull());
+		await expect(draft).toHaveFocus();
+		await expect(draft).toHaveValue('Confirm guests');
+		await userEvent.keyboard('{Control>}{Enter}{/Control}');
+		await waitFor(() =>
+			expect(list.items.at(-1)).toMatchObject({ text: 'Confirm guests', parentId: 'a' })
+		);
 	}}
 >
 	<Outline class="max-w-md sheet-quiet p-2">

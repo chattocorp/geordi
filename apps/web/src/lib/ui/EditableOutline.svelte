@@ -38,6 +38,24 @@
 	type Draft = Position & { item?: OutlineEntry; text: string; description: string };
 	let draft = $state<Draft>();
 	let busy = $state(false);
+	let blurSave: Promise<boolean | undefined> | undefined;
+	// A new row has its own key, independent of the sibling it precedes.
+	// If that sibling moves away or disappears, append under the same parent.
+	const insertion = $derived.by(() => {
+		if (!draft || draft.item) return;
+		const { parentId, beforeId } = draft;
+		const sibling = beforeId ? byId.get(beforeId) : undefined;
+		return { parentId, beforeId: sibling?.parentId === parentId ? sibling?.id : undefined };
+	});
+	function rows(parentId?: string): (OutlineEntry | null)[] {
+		const siblings = children.get(parentId) ?? [];
+		if (!items.length && !draft) return [null];
+		if (!insertion || insertion.parentId !== parentId) return siblings;
+		const index = insertion.beforeId
+			? siblings.findIndex((row) => row.id === insertion.beforeId)
+			: siblings.length;
+		return [...siblings.slice(0, index), null, ...siblings.slice(index)];
+	}
 	let problem = $state('');
 	let removing = $state<string>();
 	function focus(id?: string) {
@@ -89,7 +107,8 @@
 	}
 	async function finish(next = false) {
 		if (!draft || busy) return;
-		const { text, item, parentId, beforeId } = draft;
+		const { text, item } = draft;
+		const { parentId, beforeId } = insertion ?? draft;
 		const value = text.trim();
 		const description = draft.description.trim();
 		const renamed = value !== item?.text;
@@ -264,7 +283,10 @@
 		}
 		if (reorder || event.key === 'Tab') {
 			const { item, text, description } = draft;
-			const position = moveTarget(item ?? draft, reorder ?? (event.shiftKey ? 'out' : 'in'));
+			const position = moveTarget(
+				item ?? insertion ?? draft,
+				reorder ?? (event.shiftKey ? 'out' : 'in')
+			);
 			if (!position && !reorder) return;
 			event.preventDefault();
 			if (!position) return;
@@ -298,7 +320,8 @@
 			cancel();
 		}
 	}
-	function editAt(event: MouseEvent, item: OutlineEntry) {
+	async function editAt(event: MouseEvent, item: OutlineEntry) {
+		const button = event.currentTarget;
 		const target = event.target;
 		const focusNotes =
 			target instanceof HTMLElement && target.id === nodeId(key(item.id) + '-description');
@@ -310,7 +333,10 @@
 			point.offsetNode.nodeType === Node.TEXT_NODE
 				? point.offset
 				: undefined;
-		start({ parentId: item.parentId }, item, { focusNotes, caret });
+		// A click on a second title can arrive while focusout is still saving the first.
+		if (blurSave && (!(await blurSave) || document.activeElement !== button)) return;
+		const current = byId.get(item.id);
+		if (current) start({ parentId: current.parentId }, current, { focusNotes, caret });
 	}
 	function check(item: OutlineEntry) {
 		void commit({ kind: 'check', id: item.id, checked: !item.checked });
@@ -381,7 +407,11 @@
 			const editor = e.currentTarget;
 			if (e.relatedTarget instanceof Node && editor.contains(e.relatedTarget)) return;
 			queueMicrotask(() => {
-				if (editor.isConnected && !editor.contains(document.activeElement)) void finish();
+				if (editor.isConnected && !editor.contains(document.activeElement) && !blurSave) {
+					blurSave = finish().finally(() => {
+						blurSave = undefined;
+					});
+				}
 			});
 		}}
 	>
@@ -436,135 +466,141 @@
 	</div>
 {/snippet}
 {#snippet branch(parentId?: string)}
-	{#each children.get(parentId) ?? [] as item (item.id)}
-		{@const rowKey = key(item.id)}
-		{@const nested = children.has(item.id) || draft?.parentId === item.id}
-		{@const open = folds.isOpen(rowKey)}
-		{#if draft && !draft.item && draft.parentId === parentId && draft.beforeId === item.id}{@render editor()}{/if}
-		{#if draft?.item?.id === item.id}
-			{@render editor()}
+	{#each rows(parentId) as item (item?.id ?? null)}
+		{#if item}
+			{@render row(item)}
 		{:else}
-			{@const zone = drop?.id === item.id ? drop.zone : undefined}
-			<div
-				role="group"
-				data-entry={item.id}
-				class="outline-row group/entry relative item gap-0 pr-1 focus-within:item-active"
-				class:described={!!item.description}
-				class:item-picked={zone === 'inside'}
-				class:opacity-60={dragging === item.id}
-				ondragover={(e) => dragOver(e, item)}
-				ondragleave={({ currentTarget, relatedTarget }) => {
-					if (!(relatedTarget instanceof Node && currentTarget.contains(relatedTarget)))
-						drop = undefined;
+			{@render editor()}
+		{/if}
+	{/each}
+{/snippet}
+{#snippet row(item: OutlineEntry)}
+	{@const rowKey = key(item.id)}
+	{@const nested = children.has(item.id) || draft?.parentId === item.id}
+	{@const open = folds.isOpen(rowKey)}
+
+	{#if draft?.item?.id === item.id}
+		{@render editor()}
+	{:else}
+		{@const zone = drop?.id === item.id ? drop.zone : undefined}
+		<div
+			role="group"
+			data-entry={item.id}
+			class="outline-row group/entry relative item gap-0 pr-1 focus-within:item-active"
+			class:described={!!item.description}
+			class:item-picked={zone === 'inside'}
+			class:opacity-60={dragging === item.id}
+			ondragover={(e) => dragOver(e, item)}
+			ondragleave={({ currentTarget, relatedTarget }) => {
+				if (!(relatedTarget instanceof Node && currentTarget.contains(relatedTarget)))
+					drop = undefined;
+			}}
+			ondrop={(e) => dropOn(e, item)}
+			{@attach contextMenu(() => menu(item))}
+		>
+			<button
+				type="button"
+				data-row-label
+				id={nodeId(rowKey)}
+				draggable={!busy}
+				ondragstart={(event) => {
+					if (!event.dataTransfer) return;
+					dragging = item.id;
+					event.dataTransfer.effectAllowed = 'move';
+					event.dataTransfer.setData('application/x-geordi-outline', item.id);
 				}}
-				ondrop={(e) => dropOn(e, item)}
-				{@attach contextMenu(() => menu(item))}
+				ondragend={endDrag}
+				title={item.text}
+				aria-label={item.text}
+				aria-describedby={item.description ? nodeId(rowKey + '-description') : undefined}
+				class="order-3 min-w-0 flex-1 px-1 text-left"
+				onkeydown={(event) => rowKeys(event, item)}
+				onclick={(event) => editAt(event, item)}
 			>
-				<button
-					type="button"
-					data-row-label
-					id={nodeId(rowKey)}
-					draggable={!busy}
-					ondragstart={(event) => {
-						if (!event.dataTransfer) return;
-						dragging = item.id;
-						event.dataTransfer.effectAllowed = 'move';
-						event.dataTransfer.setData('application/x-geordi-outline', item.id);
-					}}
-					ondragend={endDrag}
-					title={item.text}
-					aria-label={item.text}
-					aria-describedby={item.description ? nodeId(rowKey + '-description') : undefined}
-					class="order-3 min-w-0 flex-1 px-1 text-left"
-					onkeydown={(event) => rowKeys(event, item)}
-					onclick={(event) => editAt(event, item)}
+				<span
+					class={[
+						'block h-8 truncate leading-8',
+						item.checked ? 'text-faint line-through' : 'text-ink'
+					]}
 				>
-					<span
+					{item.text}
+				</span>
+				{#if item.description}<span
+						id={nodeId(rowKey + '-description')}
 						class={[
-							'block h-8 truncate leading-8',
-							item.checked ? 'text-faint line-through' : 'text-ink'
+							'block pb-1.5 text-sm wrap-anywhere whitespace-pre-wrap',
+							item.checked ? 'text-faint' : 'text-muted'
 						]}
 					>
-						{item.text}
-					</span>
-					{#if item.description}<span
-							id={nodeId(rowKey + '-description')}
-							class={[
-								'block pb-1.5 text-sm wrap-anywhere whitespace-pre-wrap',
-								item.checked ? 'text-faint' : 'text-muted'
-							]}
-						>
-							{item.description}
-						</span>{/if}
-				</button>
-				{#if zone === 'before' || zone === 'after'}<span
-						aria-hidden="true"
-						class={[
-							'pointer-events-none absolute start-0 end-0 z-10 h-0.5 rounded-full bg-accent',
-							zone === 'before' ? '-top-px' : '-bottom-px'
-						]}
-					></span>{/if}
-				{#if nested}
-					<button
-						type="button"
-						aria-expanded={open}
-						aria-label={(open ? 'Collapse ' : 'Expand ') + item.text}
-						onclick={() => folds.setOpen(rowKey, !open)}
-						class="grid size-6 shrink-0 place-items-center rounded-control hover:bg-hover"
-					>
-						<span
-							class="disclosure-chevron icon-[lucide--chevron-right] size-4"
-							class:rotate-90={open}
-						></span>
-					</button>
-				{:else}<span class="size-6 shrink-0"></span>{/if}
+						{item.description}
+					</span>{/if}
+			</button>
+			{#if zone === 'before' || zone === 'after'}<span
+					aria-hidden="true"
+					class={[
+						'pointer-events-none absolute start-0 end-0 z-10 h-0.5 rounded-full bg-accent',
+						zone === 'before' ? '-top-px' : '-bottom-px'
+					]}
+				></span>{/if}
+			{#if nested}
 				<button
 					type="button"
-					role="checkbox"
-					aria-checked={item.checked}
-					aria-label={item.text}
-					onclick={() => check(item)}
+					aria-expanded={open}
+					aria-label={(open ? 'Collapse ' : 'Expand ') + item.text}
+					onclick={() => folds.setOpen(rowKey, !open)}
 					class="grid size-6 shrink-0 place-items-center rounded-control hover:bg-hover"
 				>
 					<span
-						class={[
-							'size-4',
-							item.checked
-								? 'icon-[lucide--square-check] text-ok'
-								: 'icon-[lucide--square] text-muted'
-						]}
+						class="disclosure-chevron icon-[lucide--chevron-right] size-4"
+						class:rotate-90={open}
 					></span>
 				</button>
-				<div
-					class="order-4 tools opacity-0 group-focus-within/entry:opacity-100 group-hover/entry:opacity-100"
-				>
-					<Button
-						size="sm"
-						variant="ghost"
-						label={'Add child to ' + item.text}
-						icon="icon-[lucide--plus]"
-						onclick={() => start({ parentId: item.id })}
-					/>
-					<Button
-						size="sm"
-						variant="ghost"
-						label={'Actions for ' + item.text}
-						icon="icon-[lucide--ellipsis]"
-						onclick={(e) => openMenu(e.currentTarget, menu(item))}
-					/>
-				</div>
+			{:else}<span class="size-6 shrink-0"></span>{/if}
+			<button
+				type="button"
+				role="checkbox"
+				aria-checked={item.checked}
+				aria-label={item.text}
+				onclick={() => check(item)}
+				class="grid size-6 shrink-0 place-items-center rounded-control hover:bg-hover"
+			>
+				<span
+					class={[
+						'size-4',
+						item.checked
+							? 'icon-[lucide--square-check] text-ok'
+							: 'icon-[lucide--square] text-muted'
+					]}
+				></span>
+			</button>
+			<div
+				class="order-4 tools opacity-0 group-focus-within/entry:opacity-100 group-hover/entry:opacity-100"
+			>
+				<Button
+					size="sm"
+					variant="ghost"
+					label={'Add child to ' + item.text}
+					icon="icon-[lucide--plus]"
+					onclick={() => start({ parentId: item.id })}
+				/>
+				<Button
+					size="sm"
+					variant="ghost"
+					label={'Actions for ' + item.text}
+					icon="icon-[lucide--ellipsis]"
+					onclick={(e) => openMenu(e.currentTarget, menu(item))}
+				/>
 			</div>
-		{/if}
-		{#if removing === item.id}
-			<div class="flex items-center gap-1 pl-6 text-sm">
-				Remove with children?
-				<Button size="sm" onclick={() => (removing = undefined)}>Cancel</Button>
-				<Button size="sm" class="text-danger" onclick={() => remove(item)}>Remove</Button>
-			</div>
-		{/if}
-		{#if open && nested}<div data-outline-children class="pl-6">{@render branch(item.id)}</div>{/if}
-	{/each}
-	{#if (!items.length && !draft) || (draft && !draft.item && draft.parentId === parentId && !draft.beforeId)}{@render editor()}{/if}
+		</div>
+	{/if}
+	{#if removing === item.id}
+		<div class="flex items-center gap-1 pl-6 text-sm">
+			Remove with children?
+			<Button size="sm" onclick={() => (removing = undefined)}>Cancel</Button>
+			<Button size="sm" class="text-danger" onclick={() => remove(item)}>Remove</Button>
+		</div>
+	{/if}
+	{#if open && nested}<div data-outline-children class="pl-6">{@render branch(item.id)}</div>{/if}
 {/snippet}
 
 <section bind:this={section} aria-label={title}>
