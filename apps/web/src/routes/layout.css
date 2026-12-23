@@ -351,7 +351,8 @@
 	 */
 	--radius-card: 1rem;
 	--radius-control: 0.5rem;
-	/* Derived corners for surfaces that sit close to a card or sheet. */
+	/* Derive inner corners from the surrounding surface and its padding. */
+	--radius-control-inset: calc(var(--radius-control) - var(--spacing));
 	--radius-card-inset: calc(var(--radius-card) - var(--spacing-card-inset));
 	/* Rows you can pick (`item`): square where they reach both edges of a `fold-body`. */
 	--radius-item: var(--item-radius, var(--radius-control));

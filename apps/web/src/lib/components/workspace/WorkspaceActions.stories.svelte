@@ -702,6 +702,12 @@
 			const update = within(group).getByRole('button', { name: 'Update PR' });
 			const pill = within(group).getByRole('group', { name: 'Actions' });
 			await expect(within(pill).getAllByRole('button')).toEqual([sync, update]);
+			const row = pill.closest('.item')!.getBoundingClientRect();
+			const bounds = pill.getBoundingClientRect();
+			const inset = bounds.top - row.top;
+			await expect(inset).toBeGreaterThan(0);
+			await expect(row.right - bounds.right).toBeCloseTo(inset);
+			await expect(row.bottom - bounds.bottom).toBeCloseTo(inset);
 			await expect(
 				update.getBoundingClientRect().left - sync.getBoundingClientRect().right
 			).toBeCloseTo(1);

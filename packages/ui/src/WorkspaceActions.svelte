@@ -191,7 +191,7 @@
 				{/if}
 			{/if}
 			{#if ordered.length}
-				<ButtonGroup label="Actions">
+				<ButtonGroup label="Actions" inset>
 					{#each ordered as action (action.id)}
 						{@const label =
 							action.incomingCommits === undefined
@@ -205,7 +205,7 @@
 						<!-- Keep targets still under the pointer. Give the primary action its name first. -->
 						<button
 							type="button"
-							class="inline-flex h-6 min-w-6 shrink-0 items-center justify-center gap-1 bg-hover px-1 label whitespace-nowrap enabled:hover:bg-current/20 enabled:hover:text-ink disabled:opacity-60"
+							class="inline-flex h-6 min-w-6 shrink-0 items-center justify-center gap-1 bg-hover px-1.5 label whitespace-nowrap enabled:hover:bg-current/20 enabled:hover:text-ink disabled:opacity-60"
 							aria-label={label}
 							title={action.unavailable ?? label}
 							disabled={disabled || !!action.unavailable || busy}
@@ -219,7 +219,7 @@
 							{/if}
 							<span
 								class={[
-									'hidden pr-1',
+									'hidden',
 									action === primary
 										? ordered.length > 2
 											? '@sm/outline:inline'
@@ -232,7 +232,7 @@
 								{action.label}
 							</span>
 							{#if action.incomingCommits !== undefined}
-								<span class="pr-1 tabular-nums">{action.incomingCommits}</span>
+								<span class="tabular-nums">{action.incomingCommits}</span>
 							{/if}
 						</button>
 					{/each}

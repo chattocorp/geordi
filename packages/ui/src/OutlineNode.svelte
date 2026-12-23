@@ -39,7 +39,10 @@
 <div
 	{...row}
 	class={[
-		row?.class ?? '@container/outline item flex-wrap gap-0 focus-within:item-active',
+		row?.class ?? [
+			'@container/outline item h-8 flex-wrap gap-0 focus-within:item-active',
+			actions && 'pr-1'
+		],
 		outline.active(rowKey) && 'item-active'
 	]}
 >
