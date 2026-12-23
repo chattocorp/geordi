@@ -170,14 +170,17 @@
 					target={check.url ? '_blank' : undefined}
 					rel={check.url ? 'noreferrer' : undefined}
 					class={[
-						'group/row flex items-center gap-2 rounded-item px-2 py-1.5',
+						'group/row flex items-center gap-2 rounded-item px-2',
+						outline ? 'h-8' : 'py-1.5',
 						check.url && 'hover:bg-hover'
 					]}
 				>
 					<span aria-hidden="true" class={['size-4 shrink-0', states[check.state].icon]}></span>
 					<span
+						title={outline ? check.name : undefined}
 						class={[
-							'min-w-0 flex-1 text-sm wrap-anywhere',
+							'min-w-0 flex-1 text-sm',
+							outline ? 'truncate' : 'wrap-anywhere',
 							check.url && 'group-hover/row:underline'
 						]}
 					>

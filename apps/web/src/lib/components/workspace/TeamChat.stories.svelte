@@ -5688,7 +5688,9 @@ function saveRoom(input: RoomInput) {
 		await expect(pr).toHaveAttribute('aria-expanded', 'true');
 		await userEvent.click(outline.getByRole('button', { name: 'Linus · rooms' }));
 		await userEvent.click(outline.getByRole('button', { name: 'Worktrees' }));
-		await userEvent.click(outline.getByRole('link', { name: 'Linus · rooms' }));
+		const treeLink = outline.getByRole('link', { name: 'Linus · rooms' });
+		await expect(treeLink.offsetHeight).toBe(pr.offsetHeight);
+		await userEvent.click(treeLink);
 		const tree = outline.getByRole('button', { name: 'Linus · rooms' });
 		await expect(tree).toHaveFocus();
 		await expect(tree).toHaveAttribute('aria-expanded', 'true');
@@ -5701,7 +5703,10 @@ function saveRoom(input: RoomInput) {
 		await expect(summary.closest('details')).not.toHaveAttribute('open');
 		await expect(summary).toHaveTextContent('+3 −1');
 		await userEvent.click(checks);
-		await expect(outline.getByText('Desktop (Linux)')).toBeVisible();
+		const check = outline.getByText('Desktop (Linux)');
+		await expect(check).toBeVisible();
+		for (const node of [tree, checks, summary, check.closest('li')!])
+			await expect(node.offsetHeight).toBe(pr.offsetHeight);
 		await userEvent.click(summary);
 		const published = await outline.findByTitle('Modified: src/rooms.ts');
 		await expect(published).toBeVisible();

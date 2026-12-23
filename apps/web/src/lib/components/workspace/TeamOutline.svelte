@@ -144,7 +144,7 @@
 
 {#snippet shortcut(key: string, label: string, session?: Member)}
 	<a
-		class="item w-full gap-1 px-1 py-1 text-muted hover:text-ink"
+		class="item w-full gap-1 px-1 text-muted hover:text-ink"
 		href={'#' + nodeId(key)}
 		title={'Jump to ' + label}
 		onclick={(event) => jumpTo(event, key, session)}
@@ -189,7 +189,7 @@
 
 {#snippet group(title: string, count: number, children: Snippet)}
 	<section aria-label={title}>
-		<RowLabel {title} fold={fold(title, count)} class="item w-full py-1 font-semibold text-ink" />
+		<RowLabel {title} fold={fold(title, count)} class="item w-full font-semibold text-ink" />
 		{#if !folded.has(title)}
 			<div class="pl-3">
 				{@render children()}
@@ -204,11 +204,7 @@
 		{#each chat.members as member (member.id)}
 			{@const sessions = sessionsOf(member)}
 			{@const key = 'member:' + member.id}
-			<RowLabel
-				title={member.name}
-				fold={fold(key, sessions.length)}
-				class="item w-full py-0.5 text-ink"
-			>
+			<RowLabel title={member.name} fold={fold(key, sessions.length)} class="item w-full text-ink">
 				{#snippet beforeTitle()}<span class="size-4 shrink-0 *:size-full">
 						<TeamAvatar name={member.name} compact working={sessions.some(isWorking)} />
 					</span>{/snippet}
@@ -221,7 +217,7 @@
 				{#each sessions as m (sessionId(m))}
 					<a
 						id={nodeId('session:' + sessionId(m))}
-						class="item flex items-center gap-1 py-1 pr-1 pl-12 text-muted focus:item-active"
+						class="item flex items-center gap-1 pr-1 pl-12 text-muted focus:item-active"
 						href={resolve(`/workspaces/[id]${activityQuery(m)}`, { id })}
 						onclick={(event) => inspect(event, sessionId(m))}
 					>
@@ -261,7 +257,7 @@
 							Number(!!local?.files) +
 							(live?.available ? 1 + Number(showTasks) + Number(showNotes) : 0)
 					)}
-					class="outline-branch item py-1 font-mono text-ink focus:item-active"
+					class="outline-branch item font-mono text-ink focus:item-active"
 				/>
 				{@render actions(tree)}
 			</div>
@@ -274,11 +270,7 @@
 					{#if local?.files}
 						{@const changesKey = 'changes:' + tree}
 						<div class="flex items-center">
-							<RowLabel
-								title="Changes"
-								class="item py-1"
-								fold={fold(changesKey, local.files, false)}
-							>
+							<RowLabel title="Changes" class="item" fold={fold(changesKey, local.files, false)}>
 								<span aria-hidden="true" class="ml-auto">
 									<DiffStat class="font-mono" added={local.added} removed={local.removed} />
 								</span>
@@ -301,7 +293,7 @@
 						<div class="flex items-center">
 							<RowLabel
 								title="Terminals"
-								class="item py-1"
+								class="item"
 								fold={fold(terminalKey, terminals.length, false)}
 							/>
 							<Button
@@ -347,11 +339,7 @@
 						{#if showTasks && run}
 							{@const tasksKey = 'tasks:' + tree}
 							<div class="flex items-center">
-								<RowLabel
-									title="Tasks"
-									class="item py-1"
-									fold={fold(tasksKey, tasks.length, false)}
-								/>
+								<RowLabel title="Tasks" class="item" fold={fold(tasksKey, tasks.length, false)} />
 								{#if run.runner.config?.problem}
 									<span class="truncate text-danger">Invalid configuration</span>
 								{:else}
@@ -393,7 +381,7 @@
 			<p
 				id={nodeId('extra:' + extra.path)}
 				tabindex="-1"
-				class="outline-branch truncate px-2 py-1 font-mono text-muted focus:item-active"
+				class="outline-branch h-8 content-center truncate px-2 font-mono text-muted focus:item-active"
 				title={extra.path}
 			>
 				{extra.branch ?? extra.path}
@@ -410,7 +398,7 @@
 			<div class="outline-heading flex flex-wrap items-center gap-x-1">
 				<button
 					id={nodeId(key)}
-					class="item min-w-0 flex-1 gap-1 py-1 pl-1 focus:item-active"
+					class="item min-w-0 flex-1 gap-1 pl-1 focus:item-active"
 					title={pull.title}
 					aria-expanded={open}
 					onclick={() => {
@@ -502,7 +490,7 @@
 		{#each reports as url (url)}
 			<!-- eslint-disable svelte/no-navigation-without-resolve -- external creation report -->
 			<a
-				class="item flex items-center gap-2 px-2 py-1 text-muted"
+				class="item flex items-center gap-2 px-2 text-muted"
 				href={url}
 				title={url}
 				target="_blank"
@@ -530,6 +518,12 @@
 	.workspace-outline :global(.work-section > summary > [aria-hidden='true']) {
 		order: -1;
 		margin-inline: var(--spacing);
+	}
+
+	/* Branch labels use a smaller font, but every node has the same hit area. */
+	.workspace-outline :global(.item) {
+		height: calc(var(--spacing) * 8);
+		padding-block: 0;
 	}
 
 	/* Keep shared task and file rows at the same size as the rest of Outline. */
