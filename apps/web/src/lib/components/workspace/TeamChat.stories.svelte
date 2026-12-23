@@ -5521,6 +5521,7 @@ function saveRoom(input: RoomInput) {
 							{
 								...m,
 								sessionId: 'pip-review',
+								status: 'running' as const,
 								worktreeId: 'Grace',
 								branch: 'feat/room-permissions'
 							}
@@ -5558,7 +5559,12 @@ function saveRoom(input: RoomInput) {
 		}
 		const team = within(outline.getByRole('region', { name: 'Team' }));
 		const trees = within(outline.getByRole('region', { name: 'Worktrees' }));
-		await userEvent.click(team.getByRole('button', { name: 'Pip' }));
+		const pip = team.getByRole('button', { name: /^Pip/ });
+		const session = team.getByRole('link', { name: /room-permissions.*Working/ });
+		const activityRight = (row: HTMLElement) =>
+			within(row).getByRole('img', { name: 'Working' }).getBoundingClientRect().right;
+		await expect(activityRight(session)).toBeCloseTo(activityRight(pip));
+		await userEvent.click(pip);
 		await userEvent.click(team.getByRole('button', { name: 'Team' }));
 		const reviews = trees.getAllByRole('link', { name: 'Pip' });
 		await expect(reviews).toHaveLength(2);

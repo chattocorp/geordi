@@ -183,6 +183,10 @@
 	{@render ribbon?.(true)}
 {/snippet}
 
+{#snippet activity()}
+	<span class="ml-auto flex shrink-0 items-center"><Spinner /></span>
+{/snippet}
+
 {#snippet group(title: string, count: number, children: Snippet)}
 	<section aria-label={title}>
 		<RowLabel {title} fold={fold(title, count)} class="item w-full py-1 font-semibold text-ink" />
@@ -211,13 +215,13 @@
 				{#if sessions.some((m) => m.asking)}<span class="ml-auto text-accent-ink">
 						Needs input
 					</span>
-				{:else if sessions.some(isWorking)}<span class="ml-auto"><Spinner /></span>{/if}
+				{:else if sessions.some(isWorking)}{@render activity()}{/if}
 			</RowLabel>
 			{#if !folded.has(key)}
 				{#each sessions as m (sessionId(m))}
 					<a
 						id={nodeId('session:' + sessionId(m))}
-						class="item flex items-center gap-1 py-1 pr-2 pl-12 text-muted focus:item-active"
+						class="item flex items-center gap-1 py-1 pr-1 pl-12 text-muted focus:item-active"
 						href={resolve(`/workspaces/[id]${activityQuery(m)}`, { id })}
 						onclick={(event) => inspect(event, sessionId(m))}
 					>
@@ -225,7 +229,7 @@
 						<span class="outline-branch truncate font-mono" title={roster.sessionLabel(m)}>
 							{roster.sessionLabel(m)}
 						</span>
-						{#if sessions.length > 1 && isWorking(m)}<Spinner />{/if}
+						{#if sessions.length > 1 && isWorking(m)}{@render activity()}{/if}
 					</a>
 				{/each}
 			{/if}
