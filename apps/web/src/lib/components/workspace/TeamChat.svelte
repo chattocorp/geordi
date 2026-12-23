@@ -1322,6 +1322,8 @@
 			{branch.label}
 		</span>
 	{:else if SIDE_TABS.has(key)}
+		{#if key === 'outline'}<span aria-hidden="true" class="icon-[lucide--list-tree] size-4 shrink-0"
+			></span>{/if}
 		{#if key === 'scratchpad'}<span
 				class="icon-[lucide--notebook-pen] size-4 shrink-0"
 				{@attach scratchpadCopy.menu}
