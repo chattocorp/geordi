@@ -12,7 +12,7 @@ A Codex turn fails when the person is not signed in to ChatGPT: they never were,
 - A Codex turn that failed for either reason offers to sign in, in the notice every failed turn has. Turns that failed before Geordi knew of this offer it too.
 - Signing in opens Codex's own login in the browser of the daemon's machine. The person can cancel it. It gives up by itself after about ten minutes.
 - There is one login per machine. All agents waiting for it show the same progress, and asking again while it is open opens no second one.
-- Where the model wants a hardware key, the notice asks for the same account and that key. Once signed in, it says what to do if the browser did not ask for the key: sign out of ChatGPT there and choose **Sign in again**. For an ordinary login it mentions no key.
+- Where the model wants a hardware key, the notice asks for the same account and that key. Once signed in, it says what to do if the browser did not ask for the key: sign out of ChatGPT there and choose **Sign in again**. For an ordinary login it mentions no key, and says “sign in” rather than “sign in again”: Codex does not always tell a first login from a lost one.
 - A refused API key or custom model provider is an ordinary failure that says so. Signing in to ChatGPT would not mend it, and would replace the key. The same goes for usage limits, MCP servers' sign-ins and other agents.
 - Team Chat's command palette offers to sign in too. While the login is open, neither the notice nor the palette offers Retry.
 - Once signed in, the person chooses **Retry**. The agent continues its conversation in a new Codex process. Nothing is retried by itself.

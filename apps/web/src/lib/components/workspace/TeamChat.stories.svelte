@@ -3155,7 +3155,7 @@ function saveRoom(input: RoomInput) {
 />
 
 <Story
-	name="Signing in to Codex again"
+	name="Signing in to Codex, with and without a hardware key"
 	args={{
 		...rooms,
 		chat: {
@@ -3166,7 +3166,9 @@ function saveRoom(input: RoomInput) {
 				status: 'idle',
 				lastTurn: 'failed',
 				failure: i === 2 ? 'Claude stopped unexpectedly' : 'Please re-authenticate',
-				...(i !== 2 && { needsCodexLogin: { at: '2026-12-23T08:00:00.000Z', hardwareKey: true } }),
+				...(i !== 2 && {
+					needsCodexLogin: { at: '2026-12-23T08:00:00.000Z', hardwareKey: i === 0 }
+				}),
 				activity: undefined
 			}))
 		},
@@ -3176,7 +3178,7 @@ function saveRoom(input: RoomInput) {
 				return codexLogin;
 			},
 			start: fn(async () => {
-				codexLogin = { status: 'waiting', id: 'login-1' };
+				codexLogin = { status: 'waiting', id: crypto.randomUUID() };
 			}),
 			cancel: fn(async () => {
 				codexLogin = null;
@@ -3186,17 +3188,26 @@ function saveRoom(input: RoomInput) {
 	play={async ({ args, canvas, userEvent }) => {
 		codexLogin = null;
 		const buttons = (name: string) => canvas.queryAllByRole('button', { name });
-		await waitFor(() => expect(buttons('Sign in again')).toHaveLength(2));
-		await expect(buttons('Retry')).toHaveLength(3);
-		// one login for both; the agent that failed for another reason is left alone
-		await userEvent.click(buttons('Sign in again')[1]);
+		// one agent needs a hardware key, one an ordinary login, one failed for another reason
+		const offered = () =>
+			waitFor(async () => {
+				await expect(buttons('Sign in again')).toHaveLength(1);
+				await expect(buttons('Sign in')).toHaveLength(1);
+				await expect(buttons('Retry')).toHaveLength(3);
+			});
+		await offered();
+		await expect(canvas.getAllByText(/hardware key/)).toHaveLength(1);
+		// one login for both
+		await userEvent.click(buttons('Sign in')[0]);
 		await waitFor(() => expect(buttons('Cancel')).toHaveLength(2));
 		await expect(buttons('Retry')).toHaveLength(1);
+		await expect(canvas.getAllByText(/hardware key/)).toHaveLength(1);
 		await userEvent.click(buttons('Cancel')[0]);
-		await waitFor(() => expect(buttons('Sign in again')).toHaveLength(2));
+		await offered();
 		await userEvent.click(buttons('Sign in again')[0]);
 		codexLogin = { status: 'succeeded', at: Date.parse('2026-12-23T08:05:00.000Z') };
 		await waitFor(() => expect(canvas.getAllByText(/^Signed in to Codex/)).toHaveLength(2));
+		await expect(canvas.getAllByText(/hardware key/)).toHaveLength(1);
 		await expect(args.retrySession).not.toHaveBeenCalled();
 		await userEvent.click(buttons('Retry')[0]);
 		await expect(args.retrySession).toHaveBeenCalledOnce();

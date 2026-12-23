@@ -8,7 +8,7 @@
 	/**
 	 * Says above the composer that an agent did not get to the end of its turn, and offers to
 	 * have it carry on. One that was cut off from outside only waits for that: nothing is wrong.
-	 * One that Codex refused for want of a hardware key first offers to sign in (FDR-030).
+	 * One that Codex refused for want of a login first offers to sign in (FDR-030).
 	 */
 	let {
 		name,
@@ -35,6 +35,9 @@
 		children?: Snippet;
 	} = $props();
 	const action = $derived(retryOf({ interrupted }));
+	const signInIcon = $derived(
+		signIn?.hardwareKey ? 'icon-[lucide--key-round]' : 'icon-[lucide--log-in]'
+	);
 
 	let starting = $state(false);
 	// The login given up: Codex may take a moment to let go of it.
@@ -44,6 +47,8 @@
 	const problem = $derived(
 		requestProblem ?? (signIn?.step === 'sign-in' ? signIn.problem : undefined)
 	);
+
+	const oneLine = $derived(signIn?.step === 'retry' && !signIn.hardwareKey && !problem);
 
 	async function start() {
 		if (!onsignin || starting) return;
@@ -75,11 +80,11 @@
 		aria-hidden="true"
 		class={[
 			'size-4 shrink-0',
-			signIn && 'mt-0.5 self-start',
+			signIn && !oneLine && 'mt-0.5 self-start',
 			signIn?.step === 'retry'
 				? 'icon-[lucide--circle-check] text-ok'
 				: signIn?.step === 'waiting'
-					? 'icon-[lucide--key-round] text-muted'
+					? [signInIcon, 'text-muted']
 					: interrupted
 						? 'icon-[lucide--circle-pause] text-muted'
 						: 'icon-[lucide--triangle-alert] text-danger'
@@ -88,20 +93,28 @@
 	{#if signIn}
 		<div role="status" class="min-w-0 flex-1 basis-60 break-words">
 			{#if signIn.step === 'sign-in'}
-				<p>{name} needs you to sign in to Codex again</p>
-				<p class="text-muted">Use the same account and your hardware key.</p>
+				{#if signIn.hardwareKey}
+					<p>{name} needs you to sign in to Codex again</p>
+					<p class="text-muted">Use the same account and your hardware key.</p>
+				{:else}
+					<!-- never “again”: Codex does not say whether there was a login before -->
+					<p>{name} needs you to sign in to Codex</p>
+					<p class="text-muted">You are not signed in, or your login no longer works.</p>
+				{/if}
 			{:else if signIn.step === 'waiting'}
 				<p>Finish signing in to Codex so that {name} can continue</p>
 				<p class="text-muted">
-					The page opens in the browser on the machine that runs your agents. Use the same account
-					and your hardware key.
+					The page opens in the browser on the machine that runs your agents.
+					{#if signIn.hardwareKey}Use the same account and your hardware key.{/if}
 				</p>
 			{:else}
 				<p>Signed in to Codex. Retry to have {name} continue.</p>
-				<p class="text-muted">
-					If the browser did not ask for your hardware key, sign out of ChatGPT there, then sign in
-					again.
-				</p>
+				{#if signIn.hardwareKey}
+					<p class="text-muted">
+						If the browser did not ask for your hardware key, sign out of ChatGPT there, then sign
+						in again.
+					</p>
+				{/if}
 			{/if}
 			{#if problem}<p class="text-danger">{problem}</p>{/if}
 		</div>
@@ -139,14 +152,8 @@
 				</Button>
 			{/if}
 			{#if signIn?.step === 'sign-in'}
-				<Button
-					size="sm"
-					icon="icon-[lucide--key-round]"
-					busy={starting}
-					disabled={busy}
-					onclick={start}
-				>
-					Sign in again
+				<Button size="sm" icon={signInIcon} busy={starting} disabled={busy} onclick={start}>
+					{signIn.hardwareKey ? 'Sign in again' : 'Sign in'}
 				</Button>
 			{/if}
 		{/if}

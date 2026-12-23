@@ -1073,8 +1073,8 @@
 				result.push({
 					group: 'Next steps',
 					id: 'sign-in:' + key,
-					label: 'Sign in to Codex again',
-					icon: 'icon-[lucide--key-round]',
+					label: signIn.hardwareKey ? 'Sign in to Codex again' : 'Sign in to Codex',
+					icon: signIn.hardwareKey ? 'icon-[lucide--key-round]' : 'icon-[lucide--log-in]',
 					detail: m.name + ' · ' + detail,
 					run: async () => {
 						report(null);

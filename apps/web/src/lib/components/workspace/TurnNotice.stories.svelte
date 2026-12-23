@@ -39,7 +39,7 @@
 />
 
 <Story
-	name="Needs to sign in"
+	name="Needs to sign in with a hardware key"
 	args={{ signIn: { hardwareKey: true, step: 'sign-in' } }}
 	play={async ({ canvas, userEvent, args }) => {
 		await expect(canvas.getByText('Linus needs you to sign in to Codex again')).toBeVisible();
@@ -53,7 +53,7 @@
 />
 
 <Story
-	name="Signing in"
+	name="Signing in with a hardware key"
 	args={{ signIn: { hardwareKey: true, step: 'waiting', id: 'login-1' } }}
 	play={async ({ canvas, userEvent, args }) => {
 		await expect(canvas.queryByRole('button', { name: 'Retry' })).toBeNull();
@@ -65,7 +65,7 @@
 />
 
 <Story
-	name="Signed in"
+	name="Signed in, hardware key asked for"
 	args={{ signIn: { hardwareKey: true, step: 'retry' } }}
 	play={async ({ canvas, userEvent, args }) => {
 		await expect(
@@ -99,6 +99,40 @@
 		await userEvent.click(canvas.getByRole('button', { name: 'Sign in again' }));
 		await expect(await canvas.findByText('No daemon connected')).toBeVisible();
 		await expect(canvas.getByRole('button', { name: 'Sign in again' })).toBeEnabled();
+	}}
+/>
+
+<Story
+	name="Needs to sign in"
+	args={{ signIn: { hardwareKey: false, step: 'sign-in' } }}
+	play={async ({ canvas, canvasElement, userEvent, args }) => {
+		// it may be the first time
+		await expect(canvas.getByText('Linus needs you to sign in to Codex')).toBeVisible();
+		await expect(canvasElement).not.toHaveTextContent(/hardware|key|again/i);
+		await userEvent.click(canvas.getByRole('button', { name: 'Sign in' }));
+		await expect(args.onsignin).toHaveBeenCalledOnce();
+		await expect(args.onretry).not.toHaveBeenCalled();
+		await expect(canvas.getByRole('button', { name: 'Retry' })).toBeVisible();
+	}}
+/>
+
+<Story
+	name="Signing in"
+	args={{ signIn: { hardwareKey: false, step: 'waiting', id: 'login-1' } }}
+	play={async ({ canvas, canvasElement }) => {
+		await expect(canvas.getByRole('button', { name: 'Cancel' })).toBeVisible();
+		await expect(canvas.queryByRole('button', { name: 'Retry' })).toBeNull();
+		await expect(canvasElement).not.toHaveTextContent(/hardware|key/i);
+	}}
+/>
+
+<Story
+	name="Signed in"
+	args={{ signIn: { hardwareKey: false, step: 'retry' } }}
+	play={async ({ canvas, canvasElement, userEvent, args }) => {
+		await expect(canvasElement).not.toHaveTextContent(/hardware|key/i);
+		await userEvent.click(canvas.getByRole('button', { name: 'Retry' }));
+		await expect(args.onretry).toHaveBeenCalledWith(RETRY.prompt);
 	}}
 />
 
