@@ -32,6 +32,16 @@
 		const button = (name: string) => canvas.getByRole('button', { name });
 		const title = () => canvas.getByRole('textbox', { name: 'Edit step' }) as HTMLInputElement;
 		const notes = () => canvas.getByRole('textbox', { name: 'Plan description' });
+		await userEvent.click(button('Prototype'));
+		await userEvent.keyboard('{End} draft{Alt>}{ArrowUp}{/Alt}');
+		await expect(title()).toHaveValue('Prototype draft');
+		await expect(title().selectionStart).toBe(15);
+		await expect(list.items[0].id).toBe('c');
+		await userEvent.keyboard('{Shift>}{Enter}{/Shift}Notes{Alt>}{ArrowDown}{/Alt}');
+		await expect(notes()).toHaveFocus();
+		await expect(notes()).toHaveValue('Notes');
+		await expect(list.items[0].id).toBe('a');
+		await userEvent.keyboard('{Escape}');
 		await userEvent.click(button('Collapse Research'));
 		await userEvent.click(button('Prototype'));
 		await userEvent.keyboard('{End} sketch{Home}{ArrowRight}{ArrowRight}{ArrowUp}');
@@ -63,6 +73,12 @@
 		await expect(list.items.find((item) => item.text === 'First child')?.parentId).toBe('a');
 		await expect(list.items.find((item) => item.text === 'Next heading')?.parentId).toBeUndefined();
 		await expect(button('Next heading')).toBeVisible();
+		await userEvent.click(button('Add step'));
+		await userEvent.keyboard(
+			'Draft{Alt>}{ArrowUp}{/Alt}{Shift>}{Enter}{/Shift}Details{Shift>}{Enter}{/Shift}'
+		);
+		await expect(list.items.at(-2)).toMatchObject({ text: 'Draft', description: 'Details' });
+		await userEvent.keyboard('{Escape}');
 	}}
 >
 	<Outline class="max-w-md sheet-quiet p-2">

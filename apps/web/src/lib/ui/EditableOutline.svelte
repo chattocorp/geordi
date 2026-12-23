@@ -2,7 +2,7 @@
 	import { flushSync } from 'svelte';
 	import Button from '@geordi/ui/Button.svelte';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
-	import { useOutline } from '@geordi/ui/outline';
+	import { navigateOutline, useOutline } from '@geordi/ui/outline';
 	import { contextMenu, openMenu, type MenuItem } from '#lib/ui/menu.svelte.ts';
 	import Notice from '#lib/ui/Notice.svelte';
 	import { problemOf } from '#lib/problem.ts';
@@ -19,9 +19,16 @@
 	let {
 		title,
 		itemName,
+		emptyPlaceholder = 'Enter an item here',
 		list = emptyOutline,
 		save
-	}: { title: string; itemName: string; list?: OutlineList; save?: SaveOutline } = $props();
+	}: {
+		title: string;
+		itemName: string;
+		emptyPlaceholder?: string;
+		list?: OutlineList;
+		save?: SaveOutline;
+	} = $props();
 	const { folds, nodeId } = useOutline();
 	const key = (id?: string) => (id ? title.toLowerCase() + ':' + id : title);
 	// A command acknowledgement can arrive before the live workspace snapshot.
@@ -198,6 +205,10 @@
 		const left = event.key === 'ArrowLeft';
 		const right = event.key === 'ArrowRight';
 		const up = event.key === 'ArrowUp';
+		if (!items.length && !showNotes && !field.value && (up || event.key === 'ArrowDown')) {
+			const outline = section.closest<HTMLElement>('.outline-list');
+			if (outline) return navigateOutline(outline, event);
+		}
 		if ((left && at) || (right && at < field.value.length)) return;
 		const before = field.value.slice(0, at);
 		const column = at - before.lastIndexOf('\n') - 1;
@@ -216,19 +227,27 @@
 			focusDescription(right ? 0 : column);
 		} else void adjacent(left || up ? -1 : 1, column, left || right);
 	}
+	function moveKey(event: KeyboardEvent, editing = false) {
+		if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+		if (event.key === 'ArrowUp') return 'up';
+		if (event.key === 'ArrowDown') return 'down';
+		if (!editing && event.key === 'ArrowLeft') return 'out';
+		if (!editing && event.key === 'ArrowRight') return 'in';
+	}
 	function editKeys(
 		event: KeyboardEvent & { currentTarget: HTMLInputElement | HTMLTextAreaElement }
 	) {
 		if (!draft || busy || event.isComposing) return;
 		const field = event.currentTarget;
-		if (event.key.startsWith('Arrow')) return arrow(event, field);
+		const reorder = moveKey(event, true);
+		if (!reorder && event.key.startsWith('Arrow')) return arrow(event, field);
 		if (event.key === 'Escape') {
 			event.preventDefault();
 			cancel();
 			return;
 		}
 		if (event.key === 'Enter') {
-			if (field === notes && !event.metaKey && !event.ctrlKey) return;
+			if (field === notes && !event.shiftKey && !event.metaKey && !event.ctrlKey) return;
 			event.preventDefault();
 			if (event.shiftKey && field === input) focusDescription(0);
 			else if (
@@ -243,13 +262,12 @@
 			else void finish(!event.metaKey && !event.ctrlKey);
 			return;
 		}
-		if (event.key === 'Tab') {
+		if (reorder || event.key === 'Tab') {
 			const { item, text, description } = draft;
-			const position = item
-				? moveTarget(item, event.shiftKey ? 'out' : 'in')
-				: indent(draft, event.shiftKey);
-			if (!position) return;
+			const position = moveTarget(item ?? draft, reorder ?? (event.shiftKey ? 'out' : 'in'));
+			if (!position && !reorder) return;
 			event.preventDefault();
+			if (!position) return;
 			const options = {
 				text,
 				description,
@@ -311,14 +329,7 @@
 	}
 	function rowKeys(event: KeyboardEvent, item: OutlineEntry) {
 		if (event.isComposing) return;
-		const dir = event.altKey
-			? (
-					{ ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'out', ArrowRight: 'in' } as Record<
-						string,
-						string
-					>
-				)[event.key]
-			: undefined;
+		const dir = moveKey(event);
 		if (dir) void move(item, moveTarget(item, dir));
 		else if (event.key === 'Tab') {
 			const position = moveTarget(item, event.shiftKey ? 'out' : 'in');
@@ -347,13 +358,13 @@
 			},
 			'separator',
 			...[
-				['Indent', 'in'],
-				['Outdent', 'out'],
-				['Move up', 'up'],
-				['Move down', 'down']
-			].map(([label, dir]) => {
+				{ label: 'Indent', dir: 'in', keys: ['Tab'] },
+				{ label: 'Outdent', dir: 'out', keys: ['shift', 'Tab'] },
+				{ label: 'Move up', dir: 'up', keys: ['alt', '↑'] },
+				{ label: 'Move down', dir: 'down', keys: ['alt', '↓'] }
+			].map(({ label, dir, keys }) => {
 				const position = moveTarget(item, dir);
-				return { label, disabled: !position, onselect: () => void move(item, position) };
+				return { label, keys, disabled: !position, onselect: () => void move(item, position) };
 			}),
 			'separator',
 			{ label: 'Remove', tone: 'danger', onselect: () => void remove(item) }
@@ -362,61 +373,67 @@
 </script>
 
 {#snippet editor()}
-	{#if draft}
-		<div
-			data-entry={draft.item?.id ?? ''}
-			class="relative item flex-col items-stretch gap-0 item-active pr-2 pl-7"
-			onfocusout={(e) => {
-				const editor = e.currentTarget;
-				if (e.relatedTarget instanceof Node && editor.contains(e.relatedTarget)) return;
-				queueMicrotask(() => {
-					if (editor.isConnected && !editor.contains(document.activeElement)) void finish();
-				});
-			}}
-		>
-			{#if draft.item && children.has(draft.item.id)}
-				<span
-					aria-hidden="true"
-					class="absolute top-2 left-1 icon-[lucide--chevron-right] size-4 text-faint"
-					class:rotate-90={folds.isOpen(key(draft.item.id))}
-				></span>
-			{/if}
-			<div class="flex h-8 items-center gap-1">
-				<span
-					class={[
-						'size-4 shrink-0',
-						draft.item?.checked
-							? 'icon-[lucide--square-check] text-ok'
-							: 'icon-[lucide--square] text-muted'
-					]}
-				></span>
-				<input
-					class="min-w-0 flex-1 bg-transparent px-1 text-base outline-none"
-					aria-label={(draft.item ? 'Edit ' : 'New ') + itemName}
-					placeholder={'New ' + itemName}
-					maxlength="1000"
-					value={draft.text}
-					oninput={(e) => {
-						if (draft) draft.text = e.currentTarget.value;
-					}}
-					readonly={busy}
-					bind:this={input}
-					onkeydown={editKeys}
-				/>
-			</div>
-			{#if showNotes}<textarea
-					rows="1"
-					class="mr-12 mb-1.5 ml-6 field-sizing-content resize-none bg-transparent pr-px text-sm wrap-anywhere text-muted outline-none"
-					aria-label={title + ' description'}
-					readonly={busy}
-					value={draft.description}
-					bind:this={notes}
-					oninput={(e) => {
-						if (draft) draft.description = e.currentTarget.value;
-					}}
-					onkeydown={editKeys}></textarea>{/if}
+	<div
+		data-outline-row
+		data-entry={draft?.item?.id ?? ''}
+		class="relative item flex-col items-stretch gap-0 pr-2 pl-7 focus-within:item-active"
+		onfocusout={(e) => {
+			const editor = e.currentTarget;
+			if (e.relatedTarget instanceof Node && editor.contains(e.relatedTarget)) return;
+			queueMicrotask(() => {
+				if (editor.isConnected && !editor.contains(document.activeElement)) void finish();
+			});
+		}}
+	>
+		{#if draft?.item && children.has(draft.item.id)}
+			<span
+				aria-hidden="true"
+				class="absolute top-2 left-1 icon-[lucide--chevron-right] size-4 text-faint"
+				class:rotate-90={folds.isOpen(key(draft.item.id))}
+			></span>
+		{/if}
+		<div class="flex h-8 items-center gap-1">
+			<span
+				class={[
+					'size-4 shrink-0',
+					draft?.item?.checked
+						? 'icon-[lucide--square-check] text-ok'
+						: 'icon-[lucide--square] text-muted'
+				]}
+			></span>
+			<input
+				class="min-w-0 flex-1 bg-transparent px-1 text-base outline-none placeholder:text-faint"
+				aria-label={(draft?.item ? 'Edit ' : 'New ') + itemName}
+				data-row-label
+				placeholder={items.length ? 'New ' + itemName : emptyPlaceholder}
+				onfocus={() => {
+					if (!draft) {
+						showNotes = false;
+						draft = { text: '', description: '' };
+					}
+				}}
+				maxlength="1000"
+				value={draft?.text ?? ''}
+				oninput={(e) => {
+					if (draft) draft.text = e.currentTarget.value;
+				}}
+				readonly={busy}
+				bind:this={input}
+				onkeydown={editKeys}
+			/>
 		</div>
-	{/if}
+		{#if draft && showNotes}<textarea
+				rows="1"
+				class="mr-12 mb-1.5 ml-6 field-sizing-content resize-none bg-transparent pr-px text-sm wrap-anywhere text-muted outline-none"
+				aria-label={title + ' description'}
+				readonly={busy}
+				value={draft.description}
+				bind:this={notes}
+				oninput={(e) => {
+					if (draft) draft.description = e.currentTarget.value;
+				}}
+				onkeydown={editKeys}></textarea>{/if}
+	</div>
 {/snippet}
 {#snippet branch(parentId?: string)}
 	{#each children.get(parentId) ?? [] as item (item.id)}
@@ -544,7 +561,7 @@
 		{/if}
 		{#if open && nested}<div data-outline-children class="pl-4">{@render branch(item.id)}</div>{/if}
 	{/each}
-	{#if draft && !draft.item && draft.parentId === parentId && !draft.beforeId}{@render editor()}{/if}
+	{#if (!items.length && !draft) || (draft && !draft.item && draft.parentId === parentId && !draft.beforeId)}{@render editor()}{/if}
 {/snippet}
 
 <section bind:this={section} aria-label={title}>

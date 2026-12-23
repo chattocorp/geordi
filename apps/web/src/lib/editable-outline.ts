@@ -120,16 +120,19 @@ export function outlineTree(items: OutlineEntry[]) {
 		const index = beforeId ? siblings.findIndex((row) => row.id === beforeId) : siblings.length;
 		if (index > 0) return { parentId: siblings[index - 1].id };
 	}
-	function moveTarget(item: OutlineEntry, direction: string) {
-		const { id, parentId } = item;
+	// A draft occupies the gap just before beforeId, or the end of the list.
+	function moveTarget(row: Position & { id?: string }, direction: string) {
+		const { id, parentId } = row;
+		const beforeId = id ?? row.beforeId;
+		if (direction === 'in' || direction === 'out')
+			return indent({ parentId, beforeId }, direction === 'out');
 		const siblings = children.get(parentId) ?? [];
-		const index = siblings.findIndex((row) => row.id === item.id);
+		const index = beforeId ? siblings.findIndex((item) => item.id === beforeId) : siblings.length;
+		if (index < 0) return;
 		if (direction === 'up')
 			return index > 0 ? { parentId, beforeId: siblings[index - 1].id } : undefined;
-		if (direction === 'down')
-			return index + 1 < siblings.length ? after(siblings[index + 1]) : undefined;
-		return indent({ parentId, beforeId: id }, direction === 'out');
+		const next = siblings[index + (id ? 1 : 0)];
+		return next ? after(next) : undefined;
 	}
-
 	return { children, byId, after, indent, moveTarget };
 }
