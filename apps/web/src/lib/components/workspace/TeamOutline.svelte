@@ -21,7 +21,7 @@
 	import type { WorkLinks } from '#lib/workspace-links.ts';
 	import type TeamRun from './TeamRun.svelte';
 	import { untrack, type Snippet } from 'svelte';
-	import { keyOf, type Chat, type Work, type TeamRoster } from './team-work.ts';
+	import { keyOf, type LoadThread, type Chat, type Work, type TeamRoster } from './team-work.ts';
 	import Outline from '@geordi/ui/Outline.svelte';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import OutlineTeam from './OutlineTeam.svelte';
@@ -61,7 +61,9 @@
 	const folds = rowFolds(persisted<string[]>(storageKey + ':folds', []), root);
 	const { history: pulls } = $derived(roster);
 	const reports = $derived(review.comparisons.reports(links));
-	const historyRows = $derived(review.comparisons.history(pullsByBase, reports, pulls));
+	// Non-reactive handles scoped to this Outline. Their current values are reactive.
+	const threads = new Map<string, ReturnType<LoadThread>>();
+	const historyRows = $derived(review.comparisons.history(pullsByBase, reports, pulls, threads));
 	let query = $state('');
 	const filter = $derived(query.trim().toLowerCase());
 	// Let reported PRs use the same actions without fetching threads for a folded section.

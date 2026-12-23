@@ -39,7 +39,8 @@ export function teamComparisons(
 	function details(
 		item: Pick<Pull, 'number' | 'repoId' | 'worktreeId'>,
 		fetch: boolean,
-		checks = false
+		checks = false,
+		lookup = loadThread
 	) {
 		const { number } = item;
 		const known = chat().pullDetails[teamPullKey(number, item.repoId)];
@@ -49,7 +50,7 @@ export function teamComparisons(
 				(!known.checks?.items?.length &&
 					!known.commitChecks?.length &&
 					(checks || (!item.worktreeId && known.state === 'open'))))
-				? loadThread({ id: item.repoId ?? repoId, number, kind: 'pull' })
+				? lookup({ id: item.repoId ?? repoId, number, kind: 'pull' })
 				: undefined;
 		const result = thread?.current;
 		const linked = result && 'pull' in result ? result.pull : undefined;
@@ -209,19 +210,32 @@ export function teamComparisons(
 	function history(
 		stacks: Work['pullsByBase'],
 		reported: ReturnType<typeof reports>,
-		pulls: Pull[]
+		pulls: Pull[],
+		threads: Map<string, ReturnType<LoadThread>>
 	) {
+		// A SvelteKit query can be evicted when its last handle is collected.
+		// Keep the handle (not a snapshot of its result) while this report is shown.
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- temporary keys for this pass only
+		const unused = new Set(threads.keys());
+		const lookup: LoadThread = (args) => {
+			const key = teamPullKey(args.number, args.id);
+			unused.delete(key);
+			const thread = threads.get(key) ?? loadThread(args);
+			threads.set(key, thread);
+			return thread;
+		};
 		const roots = stacks.get(undefined) ?? [];
 		const resolved: Pull[] = [];
 		const pending = [];
 		for (const report of reported) {
-			const info = report.unmatched ? undefined : details(report, true);
+			const info = report.unmatched ? undefined : details(report, true, false, lookup);
 			const pull = info?.pull && teamPullSummary(info.pull);
 			// A dismissed PR may leave branch history and return through its creation report.
 			if (report.archived && pull?.state !== 'open') continue;
 			if (pull) resolved.push({ ...pull, repoId: report.repoId, linkedUrl: report.url });
 			else pending.push({ ...report, loading: info?.loading });
 		}
+		for (const key of unused) threads.delete(key);
 		return {
 			all: [...pulls, ...resolved],
 			resolved,
