@@ -2,4 +2,4 @@
 type: feature
 ---
 
-Return to a workspace with Outline still open where you left it, including expanded sections and your scroll position.
+Outline starts with only Team, Worktrees, and Pull Requests expanded. When you return to a workspace, Outline remembers your expanded rows and scroll position.

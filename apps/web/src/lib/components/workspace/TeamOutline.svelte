@@ -55,14 +55,24 @@
 	} = $props();
 
 	const storageKey = 'geordi:outline:' + untrack(() => id);
+	// Older arrays recorded closed members, worktrees and PRs. Those rows now
+	// start closed, so don't interpret those entries as requests to expand them.
+	const saved = persisted<string[] | { overrides: string[] }>(storageKey, { overrides: [] });
+	const overrides = $derived(
+		Array.isArray(saved.current)
+			? saved.current.filter((key) => !/^(member|tree|pull):/.test(key))
+			: saved.current.overrides
+	);
 	const folds = rowFolds(
-		persisted<string[]>(storageKey, []),
-		// Root groups and their direct children start open.
-		(key) =>
-			!key.includes(':') ||
-			key.startsWith('member:') ||
-			key.startsWith('tree:') ||
-			key.startsWith('pull:')
+		{
+			get current() {
+				return overrides;
+			},
+			set current(next: string[]) {
+				saved.current = { overrides: next };
+			}
+		},
+		(key) => !key.includes(':')
 	);
 	const { history: pulls, checkouts, extras } = $derived(roster); // Keep explicit creation reports visible while upstream is unavailable. A URL in prose may only be a reference.
 	const reports = $derived.by(() => {

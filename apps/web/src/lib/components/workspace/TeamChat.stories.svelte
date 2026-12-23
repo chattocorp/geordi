@@ -5589,18 +5589,24 @@ function saveRoom(input: RoomInput) {
 			await expect(heading).toHaveAttribute('aria-expanded', 'false');
 			await userEvent.click(heading);
 		}
-		for (const name of [
-			/Optional private room names/,
-			/Scoped role assignments/,
-			/Update release notes/
-		]) {
-			const pull = outline.getByRole('button', { name });
-			await expect(pull).toHaveAttribute('aria-expanded', 'true');
-			await userEvent.click(pull);
-		}
 		const team = within(outline.getByRole('region', { name: 'Team' }));
 		const trees = within(outline.getByRole('region', { name: 'Worktrees' }));
+		const pulls = within(outline.getByRole('region', { name: 'Pull Requests' }));
+		for (const section of [team, trees, pulls]) {
+			const rows = section.getAllByRole('button', { expanded: false });
+			await expect(rows).toHaveLength(section === team ? 4 : 3);
+			await expect(section.getAllByRole('button', { expanded: true })).toHaveLength(1);
+		}
+		await expect(team.queryByRole('link')).toBeNull();
+		await expect(trees.queryByRole('link')).toBeNull();
+		await expect(trees.queryByText('Terminals')).toBeNull();
+		await expect(trees.queryByText('Tasks')).toBeNull();
+		await expect(pulls.queryByText('Checks')).toBeNull();
+		await expect(pulls.queryByText('Changes')).toBeNull();
+		for (const tree of trees.getAllByRole('button', { expanded: false }))
+			await userEvent.click(tree);
 		const pip = team.getByRole('button', { name: /^Pip/ });
+		await userEvent.click(pip);
 		const session = team.getByRole('link', { name: /room-permissions.*Working/ });
 		const activityRight = (row: HTMLElement) =>
 			within(row).getByRole('img', { name: 'Working' }).getBoundingClientRect().right;
@@ -5803,6 +5809,8 @@ function saveRoom(input: RoomInput) {
 		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
 		const outline = within(canvas.getByRole('tabpanel', { name: 'Outline' }));
 		await userEvent.click(outline.getByRole('button', { name: 'Team' }));
+		await userEvent.click(outline.getByRole('button', { name: 'Linus · rooms' }));
+		await userEvent.click(outline.getByRole('button', { name: /Optional private room names/ }));
 		for (const name of ['Checks', 'Changes'])
 			await userEvent.click(outline.getByText(name, { selector: 'summary span' }));
 		const file = await outline.findByTitle(
@@ -5832,7 +5840,7 @@ function saveRoom(input: RoomInput) {
 		);
 		await expect(
 			other.getByRole('button', { name: /Optional private room names/ })
-		).toHaveAttribute('aria-expanded', 'true');
+		).toHaveAttribute('aria-expanded', 'false');
 		await expect(other.queryByText('Desktop (Linux)')).toBeNull();
 		await expect(other.queryByTitle('Modified: tests/rooms.test.ts')).toBeNull();
 		await userEvent.click(other.getByRole('button', { name: /Optional private room names/ }));
