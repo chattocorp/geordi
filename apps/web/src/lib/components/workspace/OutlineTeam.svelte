@@ -23,9 +23,9 @@
 {#each roster.members.values() as member (member.id)}
 	{@const sessions = sessionsOf(member)}
 	{@const key = 'member:' + member.id}
-	<OutlineNode title={member.name} rowKey={key} class="h-full text-ink" indent="">
+	<OutlineNode title={member.name} rowKey={key} class="h-full text-ink">
 		{#snippet beforeTitle()}
-			<span class="size-4 shrink-0 *:size-full">
+			<span class="mr-1 size-4 shrink-0 *:size-full">
 				<TeamAvatar name={member.name} compact working={sessions.some(isWorking)} />
 			</span>
 		{/snippet}
@@ -40,7 +40,6 @@
 			<OutlineItem
 				label={roster.sessionLabel(m)}
 				title={roster.sessionLabel(m)}
-				indent="pl-11 pr-1"
 				class="font-mono text-xs"
 				href={resolve(`/workspaces/[id]${activityQuery(m)}`, { id })}
 				onclick={(event) => inspect(event, sessionId(m))}

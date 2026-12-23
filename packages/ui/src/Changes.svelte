@@ -334,7 +334,7 @@
 		class={[
 			'group item h-8 w-full pr-1',
 			outline && 'outline-row',
-			underSection && 'pl-8',
+			underSection && 'outline-indent',
 			active && 'item-active'
 		]}
 		style:padding-left={underSection ? undefined : inset(depth ?? 0)}
@@ -345,6 +345,7 @@
 			onclick={() => onopen(entry.path)}
 			title="{means}: {entry.path}"
 			class={[
+				underSection && 'pl-1',
 				'flex h-full min-w-0 flex-1 items-center gap-1 overflow-hidden text-left whitespace-nowrap',
 				seen ? 'text-faint' : 'text-ink'
 			]}
@@ -352,7 +353,7 @@
 			<span
 				class={[
 					'grid h-6 shrink-0 place-items-center font-semibold',
-					underSection ? 'w-4' : 'w-6',
+					underSection ? 'mx-1 w-4' : 'w-6',
 					seen ? 'text-faint' : tone
 				]}
 				aria-label={means}

@@ -95,7 +95,7 @@
 		</span>
 	{/if}
 	{#if pictureBesideTitle && picture && !pictureFailed}
-		<PictureIcon src={picture} small bind:failed={pictureFailed} />
+		<span class="mr-1"><PictureIcon src={picture} small bind:failed={pictureFailed} /></span>
 	{/if}
 	{@render beforeTitle?.()}
 	<span class={['min-w-0', wrap ? 'break-words' : 'truncate']}>{title}</span>

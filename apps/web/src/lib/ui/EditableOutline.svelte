@@ -402,7 +402,7 @@
 	<div
 		data-outline-row
 		data-entry={draft?.item?.id ?? ''}
-		class="relative item flex-col items-stretch gap-0 pr-2 pl-7 focus-within:item-active"
+		class="relative item flex-col items-stretch gap-0 pr-2 pl-8 focus-within:item-active"
 		onfocusout={(e) => {
 			const editor = e.currentTarget;
 			if (e.relatedTarget instanceof Node && editor.contains(e.relatedTarget)) return;
@@ -418,7 +418,7 @@
 		{#if draft?.item && children.has(draft.item.id)}
 			<span
 				aria-hidden="true"
-				class="absolute top-2 left-1 icon-[lucide--chevron-right] size-4 text-faint"
+				class="absolute top-2 left-2 icon-[lucide--chevron-right] size-4 text-faint"
 				class:rotate-90={folds.isOpen(key(draft.item.id))}
 			></span>
 		{/if}
@@ -486,7 +486,7 @@
 		<div
 			role="group"
 			data-entry={item.id}
-			class="outline-row group/entry relative item gap-0 pr-1 focus-within:item-active"
+			class="outline-row group/entry relative item gap-0 px-1 focus-within:item-active"
 			class:described={!!item.description}
 			class:item-picked={zone === 'inside'}
 			class:opacity-60={dragging === item.id}
@@ -600,11 +600,13 @@
 			<Button size="sm" class="text-danger" onclick={() => remove(item)}>Remove</Button>
 		</div>
 	{/if}
-	{#if open && nested}<div data-outline-children class="pl-6">{@render branch(item.id)}</div>{/if}
+	{#if open && nested}<div data-outline-children class="outline-indent">
+			{@render branch(item.id)}
+		</div>{/if}
 {/snippet}
 
 <section bind:this={section} aria-label={title}>
-	<OutlineNode rowKey={title} {title} class="h-full font-semibold text-ink" indent="pl-3">
+	<OutlineNode rowKey={title} {title} class="h-full font-semibold text-ink">
 		{#snippet actions()}
 			<Button
 				variant="ghost"

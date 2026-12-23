@@ -5894,7 +5894,15 @@ function saveRoom(input: RoomInput) {
 			await expect(rows).toHaveLength(section === team ? 4 : 3);
 			await expect(section.getAllByRole('button', { expanded: true })).toHaveLength(1);
 		}
-		await expect(team.getByRole('button', { name: 'Grace' })).toHaveTextContent(/^Grace$/);
+		// The starter checkbox and the agent picture share a column. So do their labels.
+		const starter = outline.getByRole('textbox', { name: 'New todo' });
+		const grace = team.getByRole('button', { name: 'Grace' });
+		const left = (el: Element) => el.getBoundingClientRect().left;
+		await expect(left(starter.previousElementSibling!)).toBe(left(grace.children[1]));
+		await expect(left(starter) + parseFloat(getComputedStyle(starter).paddingLeft)).toBe(
+			left(team.getByText('Grace'))
+		);
+		await expect(grace).toHaveTextContent(/^Grace$/);
 		await expect(trees.getByRole('button', { name: 'Linus · rooms' })).toHaveTextContent(
 			/^Linus · rooms$/
 		);

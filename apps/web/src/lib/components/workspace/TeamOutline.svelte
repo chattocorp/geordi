@@ -82,9 +82,9 @@
 
 {#snippet group(title: string, count: number, children: Snippet)}
 	<section aria-label={title}>
-		<OutlineNode {title} rowKey={title} {count} class="h-full font-semibold text-ink" indent="pl-3">
+		<OutlineNode {title} rowKey={title} {count} class="h-full font-semibold text-ink">
 			{@render children()}
-			{#if !count}<p class="px-5 py-1 text-muted">None yet</p>{/if}
+			{#if !count}<p class="px-2 py-1 text-muted">None yet</p>{/if}
 		</OutlineNode>
 	</section>
 {/snippet}
@@ -114,11 +114,15 @@
 	{@const siblings = base ? (pullsByBase.get(base) ?? []) : historyRows.roots}
 	{#each siblings as pull, index (keyOf(pull))}
 		{@const hasChildren = pullsByBase.has(keyOf(pull))}
-		<div data-outline-children={base || undefined} class:relative={!!base} class:pl-7={!!base}>
+		<div
+			data-outline-children={base || undefined}
+			class:relative={!!base}
+			class:outline-indent={!!base}
+		>
 			{#if base}
 				<span
 					aria-hidden="true"
-					class="stack-connector pointer-events-none absolute start-4 top-0 h-4 w-3 rounded-es-control border-s border-b border-faint dark:border-line"
+					class="stack-connector pointer-events-none absolute start-4 top-0 h-4 w-2 rounded-es-control border-s border-b border-faint dark:border-line"
 				></span>
 				{#if index < siblings.length - 1}
 					<span

@@ -12,7 +12,6 @@
 		summary,
 		children,
 		oncollapse,
-		indent = 'pl-4',
 		row,
 		...label
 	}: Omit<ComponentProps<typeof RowLabel>, 'fold' | 'id' | 'children'> & {
@@ -23,7 +22,6 @@
 		summary?: Snippet;
 		children?: Snippet;
 		oncollapse?: () => void;
-		indent?: string;
 		row?: HTMLAttributes<HTMLDivElement>;
 	} = $props();
 	const outline = useOutline();
@@ -58,7 +56,7 @@
 	{@render actions?.()}
 </div>
 {#if open && children}
-	<div data-outline-children class={indent}>{@render children()}</div>
+	<div data-outline-children class="outline-indent">{@render children()}</div>
 {/if}
 
 <style>
