@@ -136,8 +136,11 @@ export function connectAgent(
 	const failure = (message: string, data?: unknown) =>
 		provider === 'codex' ? codexFailure(message, data, signedInWith) : message;
 	/** A request that failed, with its reason in the words `failure` has for it. */
-	function refused(error: unknown): never {
-		if (!(error instanceof Error)) throw error;
+	async function refused(error: unknown): Promise<never> {
+		if (provider !== 'codex' || !(error instanceof Error)) throw error;
+		// A reply settles before the notifications read with it are handled, though they came
+		// first: what Codex is signed in with may be among them.
+		await new Promise(setImmediate);
 		const message = failure(error.message, 'data' in error ? error.data : undefined);
 		throw message === error.message ? error : new Error(message);
 	}
