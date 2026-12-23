@@ -9,22 +9,35 @@ const system32 = () => {
 };
 
 /**
- * Runs a script in Windows PowerShell 5. It is given its own modules only: a `PSModulePath`
+ * How to run a script in Windows PowerShell 5. It is given its own modules only: a `PSModulePath`
  * inherited from PowerShell 7 has it load modules it can't (`Get-Acl`, `ConvertTo-Json`).
  * The scripts use .NET and the language itself, no cmdlets, all the same.
  */
-function powershell(script: string, env: Record<string, string> = {}) {
+export function powershellCommand(script: string, env: Record<string, string> = {}) {
 	const shellDirectory = join(system32(), 'WindowsPowerShell', 'v1.0');
-	return execFileSync(
-		join(shellDirectory, 'powershell.exe'),
-		['-NoProfile', '-NonInteractive', '-Command', "$ErrorActionPreference = 'Stop'\n" + script],
-		{
+	return {
+		file: join(shellDirectory, 'powershell.exe'),
+		args: [
+			'-NoProfile',
+			'-NonInteractive',
+			'-Command',
+			"$ErrorActionPreference = 'Stop'\n" + script
+		],
+		options: {
 			env: { ...process.env, PSModulePath: join(shellDirectory, 'Modules'), ...env },
-			encoding: 'utf8',
-			windowsHide: true,
-			stdio: ['ignore', 'pipe', 'pipe']
+			windowsHide: true
 		}
-	).trim();
+	};
+}
+
+/** Runs a script in PowerShell and returns what it says. */
+function powershell(script: string, env?: Record<string, string>) {
+	const { file, args, options } = powershellCommand(script, env);
+	return execFileSync(file, args, {
+		...options,
+		encoding: 'utf8',
+		stdio: ['ignore', 'pipe', 'pipe']
+	}).trim();
 }
 
 /**

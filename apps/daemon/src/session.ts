@@ -66,6 +66,8 @@ export type Session = Meta & {
 	 * its end, or a message was sent that the report of a turn is still to come for.
 	 */
 	working(): boolean;
+	/** Whether its turn waits for the person to answer a question. */
+	asking(): boolean;
 	/** What the agent has said of its session that is live data, as last heard. */
 	live(): AgentLive;
 	/** Whether the session is over: there is nobody to say anything to any more. */
@@ -133,6 +135,8 @@ function follow(
 	let finished = false;
 	let offset = existsSync(file('offset')) ? Number(readFileSync(file('offset'), 'utf8')) : 0;
 	let open = false;
+	/** The questions its turn waits for the person to answer. */
+	const questions = new Set<string>();
 	const live: AgentLive = {};
 	let expecting = existsSync(file('expecting'));
 	let resumeId = meta.options.resumeId;
@@ -141,6 +145,9 @@ function follow(
 	function note(event: HostEvent, replay = false) {
 		if (isLive(event)) Object.assign(live, liveOf(event));
 		if (event.kind === 'resume') resumeId = event.id;
+		if (event.kind === 'question' && event.blocking !== false) questions.add(event.id);
+		if (event.kind === 'answer.received' || event.kind === 'question.closed')
+			questions.delete(event.id);
 		if (event.kind === 'turn.started') {
 			open = true;
 			// what it suggested was for the turn that ended
@@ -152,6 +159,7 @@ function follow(
 		}
 		if (event.kind === 'turn.completed' || event.kind === 'turn.failed') {
 			open = false;
+			questions.clear();
 			if (!replay) rmSync(file('stopping'), { force: true });
 		}
 	}
@@ -311,6 +319,7 @@ function follow(
 		detach: () => finish(),
 		live: () => live,
 		working: () => open || expecting,
+		asking: () => questions.size > 0,
 		over: () => finished,
 		resumeId: () => resumeId,
 		done

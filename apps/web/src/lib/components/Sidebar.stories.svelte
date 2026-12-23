@@ -148,7 +148,7 @@
 			)
 		],
 		access: [],
-		preferences: { identifyClaude: false },
+		preferences: { identifyClaude: false, keepAwake: false },
 		activeAgents: [],
 		harnesses: null
 	};

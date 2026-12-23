@@ -699,6 +699,7 @@ describe('a session', () => {
 		await until(() => kinds().includes('question.closed'));
 		const question = events.find((e) => e.kind === 'question')!;
 		expect(question.blocking).toBe(false);
+		expect(session.asking()).toBe(false);
 		expect(events.at(-1)).toEqual({ kind: 'question.closed', id: question.id });
 		expect(session.working()).toBe(true);
 		session.answer(question.id, ['Late']);
@@ -849,8 +850,10 @@ describe('a session', () => {
 		});
 		const question = events.at(-1)!;
 		if (question.kind !== 'question') throw new Error('Missing question');
+		expect(session.asking()).toBe(true);
 		session.answer(question.id, ['Coffee']);
 		await ended(1);
+		expect(session.asking()).toBe(false);
 		expect(events.at(-2)).toEqual({ kind: 'text', text: 'You said Coffee' });
 	});
 

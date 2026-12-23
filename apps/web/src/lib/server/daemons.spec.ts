@@ -16,6 +16,7 @@ it('only reconciles the first authenticated daemon until it disconnects', async 
 	const executables: AgentExecutables = { codex: '/opt/wrappers/codex' };
 	const hub = createHub(0, 'secret', {
 		agentExecutables: () => executables,
+		keepAwake: () => true,
 		admit: () => true,
 		onHello,
 		onMessage: vi.fn(),
@@ -45,7 +46,11 @@ it('only reconciles the first authenticated daemon until it disconnects', async 
 		vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
 		const active = await connect('a', false);
 		const [welcome] = await once(active, 'message');
-		expect(JSON.parse(String(welcome))).toMatchObject({ type: 'welcome', executables });
+		expect(JSON.parse(String(welcome))).toMatchObject({
+			type: 'welcome',
+			executables,
+			keepAwake: true
+		});
 		const harnesses: Harness[] = [{ agent: 'codex', models: [], efforts: [], permissionModes: [] }];
 		active.send(JSON.stringify({ type: 'agent.harnesses', harnesses } satisfies DaemonMessage));
 		await vi.waitFor(() => expect(hub.harnesses()).toEqual(harnesses));
@@ -60,7 +65,11 @@ it('only reconciles the first authenticated daemon until it disconnects', async 
 		await vi.waitFor(() => expect(hub.connected()).toEqual([]));
 		const replacement = await connect('b');
 		const [resynced] = await once(replacement, 'message');
-		expect(JSON.parse(String(resynced))).toMatchObject({ type: 'welcome', executables });
+		expect(JSON.parse(String(resynced))).toMatchObject({
+			type: 'welcome',
+			executables,
+			keepAwake: true
+		});
 		expect(hub.connected()).toEqual(['b']);
 		expect(onHello).toHaveBeenCalledTimes(2);
 	} finally {

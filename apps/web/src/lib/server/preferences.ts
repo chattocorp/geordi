@@ -8,6 +8,8 @@ export type Preferences = {
 	 * the Agent SDK's own `sdk-ts`. Experimental: Anthropic does not document the variable.
 	 */
 	identifyClaude: boolean;
+	/** Whether the computer Geordi runs on stays awake while agents are at work. */
+	keepAwake: boolean;
 	/** The paths chosen for the agent programs on the runner. */
 	executables?: AgentExecutables;
 };
@@ -19,7 +21,7 @@ export type PreferenceEvent = {
 	data: Partial<Preferences> & { teamChat?: boolean };
 };
 
-const DEFAULTS: Preferences = { identifyClaude: false };
+const DEFAULTS: Preferences = { identifyClaude: false, keepAwake: false };
 
 export function createPreferences(store: EventStore<GeordiEvent>) {
 	const preferences = store.project(
