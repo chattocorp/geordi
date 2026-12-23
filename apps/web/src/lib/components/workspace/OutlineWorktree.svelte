@@ -28,15 +28,11 @@
 		newTerminal,
 		showTerminal,
 		closeTerminal,
-		childMatch,
-		fileFilter,
 		comparisons,
 		activePath,
 		showDiff,
 		ribbonFor
 	}: OutlineReview & {
-		childMatch: boolean;
-		fileFilter: string;
 		id: string;
 		inspect: (event: MouseEvent, key: string) => void;
 		checkout: TeamRoster['checkouts'][number];
@@ -85,8 +81,8 @@
 				</span>{/snippet}
 		</OutlineItem>
 	{/each}
-	{#if linked && !childMatch}<OutlinePullLink pull={linked} />{/if}
-	{#if local?.files && (!childMatch || fileFilter)}
+	{#if linked}<OutlinePullLink pull={linked} />{/if}
+	{#if local?.files}
 		<OutlineNode rowKey={'changes:' + tree} title="Changes" count={local.files}>
 			{#snippet summary()}
 				<span aria-hidden="true" class="ml-auto">
@@ -97,7 +93,6 @@
 				<OutlineDiffButton open={() => showDiff(local)} />
 			{/snippet}
 			<OutlineChanges
-				{fileFilter}
 				{comparisons}
 				item={local}
 				open={(path) => showDiff(local, path)}
@@ -105,7 +100,7 @@
 			/>
 		</OutlineNode>
 	{/if}
-	{#if !childMatch && live?.available}
+	{#if live?.available}
 		{@const terminalKey = 'terminals:' + tree}
 		<OutlineNode rowKey={terminalKey} title="Terminals" count={terminals.length} indent="pl-5">
 			{#snippet actions()}
@@ -175,7 +170,7 @@
 				onopen={target ? (path) => showDiff(target, path) : undefined}
 			/>
 		{/if}
-	{:else if !childMatch && !local?.files}
+	{:else if !local?.files}
 		<p class="px-2 py-1 text-muted">
 			{live ? 'Unavailable' : 'Waiting for checkout'}
 		</p>

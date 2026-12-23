@@ -2,23 +2,14 @@
 	import OutlineItem from '@geordi/ui/OutlineItem.svelte';
 	import Spinner from '@geordi/ui/Spinner.svelte';
 	import TeamAvatar from './TeamAvatar.svelte';
-	import {
-		activityQuery,
-		isWorking,
-		sessionId,
-		sessionsOf,
-		type Member,
-		type TeamRoster
-	} from './team-work.ts';
+	import { activityQuery, isWorking, sessionId, sessionsOf, type TeamRoster } from './team-work.ts';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import { resolve } from '$app/paths';
 	let {
-		members,
 		roster,
 		id,
 		inspect
 	}: {
-		members: Member[];
 		roster: TeamRoster;
 		id: string;
 		inspect: (event: MouseEvent, key: string) => void;
@@ -29,7 +20,7 @@
 	<span class="ml-auto flex shrink-0 items-center"><Spinner /></span>
 {/snippet}
 
-{#each members as member (member.id)}
+{#each roster.members.values() as member (member.id)}
 	{@const sessions = sessionsOf(member)}
 	{@const key = 'member:' + member.id}
 	<OutlineNode title={member.name} rowKey={key} class="h-full text-ink" indent="">

@@ -5655,18 +5655,6 @@ function saveRoom(input: RoomInput) {
 		await expect(row('4051')).toBeVisible();
 		await userEvent.click(row('4042'));
 		await expect(row('4051')).toBeVisible();
-		const filter = canvas.getByRole('searchbox', { name: 'Filter outline' });
-		await userEvent.type(filter, 'invites');
-		const matches = within(canvas.getByRole('region', { name: 'Pull Requests' }));
-		for (const number of ['4050', '4042', '4051'])
-			await expect(matches.getByText('#' + number)).toBeVisible();
-		await expect(matches.queryByText('#4052')).toBeNull();
-		await userEvent.clear(filter);
-		await userEvent.type(filter, 'rooms.test.ts');
-		await userEvent.click(canvas.getByRole('button', { name: 'Search remaining PR files' }));
-		await waitFor(() => expect(canvas.getAllByTitle('Added: tests/rooms.test.ts')).toHaveLength(5));
-		await expect(canvas.queryByText('Searching files…')).toBeNull();
-		await userEvent.clear(filter);
 	}}
 />
 <Story
@@ -5707,14 +5695,14 @@ function saveRoom(input: RoomInput) {
 />
 
 <Story
-	name="Filter and navigate Outline"
+	name="Navigate Outline"
 	args={review}
 	play={async ({ canvas, userEvent }) => {
 		const toggle = canvas.queryByRole('button', { name: 'Work' });
 		if (toggle) await userEvent.click(toggle);
 		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
 		const outline = within(canvas.getByRole('tabpanel', { name: 'Outline' }));
-		const search = outline.getByRole('searchbox', { name: 'Filter outline' });
+		await expect(outline.queryByRole('searchbox')).toBeNull();
 		const team = () => outline.getByRole('button', { name: 'Team' });
 		const pr = () => outline.getByRole('button', { name: /Optional private room names/ });
 		await userEvent.click(team());
@@ -5726,32 +5714,29 @@ function saveRoom(input: RoomInput) {
 		await userEvent.keyboard('{ArrowLeft}');
 		await expect(pr()).toHaveFocus();
 		await userEvent.keyboard('optional');
-		await expect(search).toHaveFocus();
-		await expect(search).toHaveValue('optional');
-		await expect(outline.queryByText('#4042')).toBeNull();
-		await userEvent.keyboard('{ArrowDown}{ArrowDown}');
 		await expect(pr()).toHaveFocus();
 		await userEvent.keyboard('{Enter}');
-		await expect(pr()).toHaveAttribute('aria-expanded', 'true');
-		await userEvent.keyboard('{ArrowLeft}{Escape}');
-		await expect(search).toHaveValue('');
+		await expect(pr()).toHaveAttribute('aria-expanded', 'false');
 		await expect(team()).toHaveAttribute('aria-expanded', 'false');
-		await expect(pr()).toHaveAttribute('aria-expanded', 'true');
-		await userEvent.type(search, 'ROOM-NAME.TS');
-		await expect(await outline.findByTitle('Modified: src/room-name.ts')).toBeVisible();
-		await expect(outline.queryByText('Terminals')).toBeNull();
-		await userEvent.clear(search);
-		await userEvent.type(search, 'rooms.test.ts');
-		await userEvent.click(outline.getByRole('button', { name: 'Search remaining PR files' }));
-		await waitFor(() =>
-			expect(outline.getAllByTitle('Added: tests/rooms.test.ts')).toHaveLength(2)
-		);
-		await expect(outline.queryByTitle('Modified: src/rooms.ts')).toBeNull();
-		await userEvent.clear(search);
-		await userEvent.type(search, 'linus');
-		await expect(outline.getByRole('button', { name: 'Linus' })).toBeVisible();
-		await userEvent.keyboard('{Escape}');
-		await expect(team()).toHaveAttribute('aria-expanded', 'false');
+	}}
+/>
+<Story
+	name="Outline keyboard focus"
+	args={activeRooms}
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
+		const title = pulls.getByRole('button', { name: /Optional private room names/ });
+		title.focus();
+		await userEvent.tab();
+		await expect(pulls.getByRole('button', { name: 'Sync 1 incoming commit' })).toHaveFocus();
+		await userEvent.tab();
+		await expect(pulls.getByRole('button', { name: 'Auto-merge' })).toHaveFocus();
+		await userEvent.tab({ shift: true });
+		await userEvent.tab({ shift: true });
+		await expect(title).toHaveFocus();
 	}}
 />
 <Story

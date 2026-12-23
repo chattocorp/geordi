@@ -22,10 +22,6 @@ function primary(row: HTMLElement) {
 		: (row.querySelector<HTMLElement>('[data-row-label]') ??
 				row.querySelector<HTMLElement>('button:not(:disabled), a[href], [tabindex="-1"]'));
 }
-export function focusFirstRow(list: HTMLElement) {
-	const row = list.querySelector<HTMLElement>(rowSelector);
-	if (row) primary(row)?.focus();
-}
 function depth(row: HTMLElement) {
 	let level = 0;
 	for (let parent = row.parentElement; parent; parent = parent.parentElement) {
