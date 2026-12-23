@@ -265,8 +265,9 @@
 						loadDiff={getDiff}
 						{watchPullActions}
 						continuePull={(target) => continuePull({ workspaceId: workspace.id, ...target })}
-						archivePull={(pull) =>
+						archivePull={(pull, mode = 'archive') =>
 							archiveWork({
+								mode,
 								workspaceId: workspace.id,
 								pullNumber: pull.number,
 								worktreeId: pull.worktreeId ?? null,

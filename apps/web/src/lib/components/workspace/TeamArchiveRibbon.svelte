@@ -15,6 +15,8 @@
 		standing,
 		attached,
 		continuation,
+		dismiss,
+		archiveTree,
 		archive
 	}: {
 		continuation?: { busy: boolean; dirty: boolean; run: () => Promise<unknown> };
@@ -22,6 +24,8 @@
 		/** Whether a worktree is still on its branch. Without one, only the card is left to put away. */
 		attached: boolean;
 		archive: () => Promise<unknown>;
+		dismiss?: () => Promise<unknown>;
+		archiveTree?: () => Promise<unknown>;
 	} = $props();
 
 	const actions = $derived<WorkspaceAction[]>(
@@ -38,7 +42,10 @@
 				]
 			: [attached ? ARCHIVE : DISMISS]
 	);
+	type Scope = 'work' | 'tree' | 'dismiss';
+	const treeActions = $derived(actions.filter((a) => a.id !== 'archive' || archiveTree));
 	let busy = $state<WorkspaceAction['id']>();
+	let source = $state<Scope>('work');
 	let problem = $state<string>();
 
 	export function steps() {
@@ -46,12 +53,15 @@
 			? []
 			: actions.filter((a) => !a.unavailable).map((a) => ({ ...a, run: () => run(a) }));
 	}
-	async function run(action: WorkspaceAction) {
+	async function run(action: WorkspaceAction, scope: Scope = 'work') {
 		if (busy || action.unavailable) return;
+		source = scope;
 		busy = action.id;
 		problem = undefined;
 		try {
 			if (action.id === 'continue') await continuation?.run();
+			else if (scope === 'dismiss') await dismiss?.();
+			else if (scope === 'tree') await archiveTree?.();
 			else await archive();
 		} catch (error) {
 			problem = problemOf(error, `Could not ${action.label.toLowerCase()}`);
@@ -59,22 +69,30 @@
 			busy = undefined;
 		}
 	}
-	export function content() {
+	export function content(scope: Scope = 'work') {
+		if (scope === 'dismiss') return dismiss ? dismissRibbon : undefined;
+		if (scope === 'tree') return treeActions.length ? treeRibbon : undefined;
 		return ribbonContent;
 	}
 </script>
 
-{#snippet ribbonContent(inline = false)}
+{#snippet dismissRibbon()}
+	{@render ribbonContent(true, 'dismiss')}
+{/snippet}
+{#snippet treeRibbon()}
+	{@render ribbonContent(true, 'tree')}
+{/snippet}
+{#snippet ribbonContent(inline = false, scope: Scope = 'work')}
 	<WorkspaceActions
 		{inline}
 		fill
-		standing={attached ? standing : { ...standing, tone: 'neutral' }}
-		{actions}
-		pending={busy ? [busy] : []}
+		standing={attached && scope !== 'dismiss' ? standing : { ...standing, tone: 'neutral' }}
+		actions={scope === 'dismiss' ? [DISMISS] : scope === 'tree' ? treeActions : actions}
+		pending={busy && source === scope ? [busy] : []}
 		disabled={!!busy}
-		onaction={run}
+		onaction={(a) => run(a, scope)}
 	/>
-	{#if problem}
+	{#if problem && source === scope}
 		<Notice>
 			{problem}
 			<button class="quiet-action" onclick={() => (problem = undefined)}>Dismiss</button>

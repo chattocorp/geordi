@@ -5,10 +5,11 @@
 	import { CLOSED, MERGED } from '@geordi/ui/actions';
 	import type { watchPullActions as watchActions } from './review.svelte.ts';
 	import type TeamRun from './TeamRun.svelte';
-	import type { Work, WorkGroup, Pull, Tree } from './team-work.ts';
+	import { keyOf, type Work, type WorkGroup, type Pull, type Tree } from './team-work.ts';
 
 	let {
 		leadId,
+		pulls,
 		runs,
 		work,
 		watchPullActions,
@@ -20,6 +21,7 @@
 		selectedKey
 	}: {
 		leadId: string;
+		pulls: Pull[];
 		runs: Record<string, TeamRun | undefined>;
 		work: Work;
 		selectedKey?: string;
@@ -31,7 +33,7 @@
 			repoId?: string;
 		}) => Promise<unknown>;
 		/** Puts a finished pull request's card away; after a merge, with a worktree of its own. */
-		archivePull?: (pull: Pull) => Promise<unknown>;
+		archivePull?: (pull: Pull, mode?: 'archive' | 'dismiss') => Promise<unknown>;
 		/** Archives a teammate's worktree with its sessions, if nothing is lost by it. */
 		archiveTree?: (id: string) => Promise<unknown>;
 		restoreTree?: (id: string) => Promise<unknown>;
@@ -39,15 +41,31 @@
 	} = $props();
 
 	// One live controller per stable card, shared by both views and the palette.
-	type Ribbon = TeamPullRibbon | TeamArchiveRibbon | TeamRestoreRibbon;
+	// A dismissed card can still have a checkout where work can continue.
+	const finished = $derived(
+		pulls.filter((p) => p.state !== 'open' && (!p.archived || p.worktreeId))
+	);
+	const byTree = $derived(
+		new Map(finished.filter((p) => p.worktreeId).map((p) => [p.worktreeId, keyOf(p)]))
+	);
+	const finishedRibbons = $state<Record<string, TeamArchiveRibbon | undefined>>({});
+	type Ribbon = TeamPullRibbon | TeamRestoreRibbon;
 	const ribbons = $state<Record<string, Ribbon | undefined>>({});
 	const cards = $derived(new Map(work.cards.map((entry) => [entry.key, entry.card])));
 	export function ribbonFor(key: string) {
 		const card = cards.get(key);
-		return card ? ribbons[card]?.content() : undefined;
+		return card ? (ribbons[card] ?? finishedRibbons[key])?.content() : undefined;
 	}
-	export function steps(card: string) {
-		return ribbons[card]?.steps() ?? [];
+	export function outlineFor(key: string) {
+		if (finishedRibbons[key]) return finishedRibbons[key].content('dismiss');
+		const pullKey = byTree.get(key);
+		if (!pullKey) return ribbonFor(key);
+		// Restore belongs on the missing checkout, even when it shares a Work card.
+		if (runs[key]?.live.current?.missing) return ribbonFor(cards.has(key) ? key : pullKey);
+		return finishedRibbons[pullKey]?.content('tree');
+	}
+	export function steps({ card, key }: WorkGroup) {
+		return (ribbons[card] ?? finishedRibbons[key])?.steps() ?? [];
 	}
 
 	// A teammate's worktree with nothing to review and nobody at work. The lead's
@@ -69,31 +87,7 @@
 					? undefined
 					: restoreTree}
 			/>
-		{:else if archivePull && 'number' in entry.item && entry.item.state !== 'open'}
-			{@const pull = entry.item}
-			{@const tree = pull.worktreeId}
-			{@const local = tree ? runs[tree]?.live.current : undefined}
-			{@const branch = local?.available ? local.branch : undefined}
-
-			<TeamArchiveRibbon
-				bind:this={ribbons[entry.card]}
-				continuation={continuePull && tree && branch
-					? {
-							...work.continuation(tree),
-							run: () =>
-								continuePull({
-									worktreeId: tree,
-									branch,
-									pullNumber: pull.number,
-									repoId: pull.repoId
-								})
-						}
-					: undefined}
-				standing={pull.state === 'merged' ? MERGED : CLOSED}
-				attached={!!tree}
-				archive={() => archivePull(pull)}
-			/>
-		{:else if watchPullActions || (archiveTree && idle(entry))}
+		{:else if ('id' in entry.item || entry.item.state === 'open') && (watchPullActions || (archiveTree && idle(entry)))}
 			{@const { item, trees } = entry}
 			{@const pull = 'number' in item ? item : undefined}
 			{@const idleTree = idle(entry) ? entry.item.id : undefined}
@@ -112,3 +106,32 @@
 		{/if}
 	{/if}
 {/each}
+
+{#if archivePull}
+	{#each finished as pull (keyOf(pull))}
+		{@const tree = pull.worktreeId}
+		{@const local = tree ? runs[tree]?.live.current : undefined}
+		{@const branch = local?.available ? local.branch : undefined}
+
+		<TeamArchiveRibbon
+			bind:this={finishedRibbons[keyOf(pull)]}
+			continuation={continuePull && tree && branch
+				? {
+						...work.continuation(tree),
+						run: () =>
+							continuePull({
+								worktreeId: tree,
+								branch,
+								pullNumber: pull.number,
+								repoId: pull.repoId
+							})
+					}
+				: undefined}
+			standing={pull.state === 'merged' ? MERGED : CLOSED}
+			attached={!!tree}
+			archive={() => archivePull(pull)}
+			dismiss={pull.archived ? undefined : () => archivePull(pull, 'dismiss')}
+			archiveTree={archiveTree && tree && tree !== leadId ? () => archiveTree(tree) : undefined}
+		/>
+	{/each}
+{/if}

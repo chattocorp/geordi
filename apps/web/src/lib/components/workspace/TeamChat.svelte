@@ -1240,7 +1240,7 @@
 						workPane?.revealCard(card);
 					}
 				});
-			for (const action of actions?.steps(card) ?? [])
+			for (const action of actions?.steps(entry) ?? [])
 				add({
 					group: 'Next steps',
 					id: action.id,
@@ -1463,7 +1463,7 @@
 		</div>
 	{:else if key === 'outline' && outlineVisible}
 		<TeamOutline
-			ribbonFor={actions?.ribbonFor}
+			ribbonFor={actions?.outlineFor}
 			{comparisons}
 			activePath={diffVisible && item ? { key: keyOf(item), path: diff?.path } : undefined}
 			{id}
@@ -1582,6 +1582,7 @@
 <TeamActions
 	bind:this={actions}
 	leadId={id}
+	pulls={chat.pulls}
 	{work}
 	{runs}
 	{watchPullActions}

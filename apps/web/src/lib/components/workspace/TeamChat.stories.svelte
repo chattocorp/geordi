@@ -975,6 +975,19 @@ function saveRoom(input: RoomInput) {
 		text: 'The API enforces the same policy.',
 		mentions: ['Ada']
 	};
+	const finishedRooms: typeof rooms.chat = {
+		...rooms.chat,
+		work: [rooms.chat.work[0]],
+		pulls: [
+			{ ...rooms.chat.pulls[0], state: 'merged', worktreeId: 'Linus', checks: undefined },
+			{ ...rooms.chat.pulls[1], state: 'closed', worktreeId: 'Grace', checks: undefined },
+			rooms.chat.pulls[2]
+		],
+		pullDetails: {
+			'4050': { ...ready, state: 'merged' },
+			'4042': { ...failing, state: 'closed' }
+		}
+	};
 </script>
 
 <Story
@@ -3070,23 +3083,48 @@ function saveRoom(input: RoomInput) {
 />
 
 <Story
+	name="Outline finished actions"
+	args={{
+		...rooms,
+		execution,
+		chat: finishedRooms,
+		archivePull: fn(async () => {}),
+		archiveTree: fn(async () => {}),
+		continuePull: fn(async () => {})
+	}}
+	play={async ({ args, canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		const outline = within(canvas.getByRole('tabpanel', { name: 'Outline' }));
+		const trees = within(outline.getByRole('region', { name: 'Worktrees' }));
+		const pulls = within(outline.getByRole('region', { name: 'Pull Requests' }));
+		const dismiss = await pulls.findAllByRole('button', { name: 'Dismiss' });
+		await expect(dismiss).toHaveLength(3);
+		await expect(pulls.queryByRole('button', { name: /^(Continue|Archive)$/ })).toBeNull();
+		await userEvent.click(dismiss[0]);
+		await expect(args.archivePull).toHaveBeenCalledWith(args.chat.pulls[0], 'dismiss');
+		await expect(args.archiveTree).not.toHaveBeenCalled();
+		const next = trees.getAllByRole('button', { name: 'Continue' });
+		await expect(next).toHaveLength(2);
+		await expect(next[0]).toBeDisabled();
+		await userEvent.click(next[1]);
+		await expect(args.continuePull).toHaveBeenCalledWith({
+			worktreeId: 'Grace',
+			pullNumber: '4042',
+			branch: 'feat/room-permissions',
+			repoId: undefined
+		});
+		await userEvent.click(trees.getAllByRole('button', { name: 'Archive' })[1]);
+		await expect(args.archiveTree).toHaveBeenCalledWith('Grace');
+	}}
+/>
+<Story
 	name="Continue on a new branch"
 	args={{
 		...rooms,
 		execution,
-		chat: {
-			...rooms.chat,
-			work: [rooms.chat.work[0]],
-			pulls: [
-				{ ...rooms.chat.pulls[0], state: 'merged', worktreeId: 'Linus', checks: undefined },
-				{ ...rooms.chat.pulls[1], state: 'closed', worktreeId: 'Grace', checks: undefined },
-				rooms.chat.pulls[2]
-			],
-			pullDetails: {
-				'4050': { ...ready, state: 'merged' },
-				'4042': { ...failing, state: 'closed' }
-			}
-		},
+		chat: finishedRooms,
 		archivePull: fn(async () => {}),
 		continuePull: fn(async () => {
 			throw new Error('Local changes conflict with the new branch.');
