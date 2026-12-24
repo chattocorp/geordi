@@ -86,10 +86,10 @@
 		flushSync();
 		// Restore the caret before the next keydown, even when keys repeat.
 		const field = focusNotes ? notes : input;
+		// Focus scrolls to the caret, so place it first. A long title then stays where it was.
+		if (caret !== undefined) field?.setSelectionRange(caret, caret);
 		field?.focus();
-		if (caret === undefined) {
-			if (!focusNotes) field?.select();
-		} else field?.setSelectionRange(caret, caret);
+		if (caret === undefined && !focusNotes) field?.select();
 	}
 	async function commit(change: OutlineChange) {
 		if (!save || busy) return false;
@@ -432,7 +432,7 @@
 				]}
 			></span>
 			<input
-				class="min-w-0 flex-1 bg-transparent px-1 text-base outline-none placeholder:text-faint"
+				class="mr-11 h-8 min-w-0 flex-1 bg-transparent px-1 text-base leading-8 outline-none placeholder:text-faint"
 				aria-label={(draft?.item ? 'Edit ' : 'New ') + itemName}
 				data-row-label
 				placeholder={items.length ? 'New ' + itemName : emptyPlaceholder}
@@ -513,7 +513,7 @@
 				title={item.text}
 				aria-label={item.text}
 				aria-describedby={item.description ? nodeId(rowKey + '-description') : undefined}
-				class="order-3 min-w-0 flex-1 px-1 text-left"
+				class="order-3 min-w-0 flex-1 cursor-text px-1 text-left"
 				onkeydown={(event) => rowKeys(event, item)}
 				onclick={(event) => editAt(event, item)}
 			>
