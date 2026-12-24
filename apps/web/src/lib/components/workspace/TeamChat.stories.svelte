@@ -5653,8 +5653,14 @@ function saveRoom(input: RoomInput) {
 		await userEvent.click(row('4050'));
 		await userEvent.click(pulls.getByText('Changes'));
 		await expect(await pulls.findByTitle('Modified: src/rooms.ts')).toBeVisible();
-		const [stem, elbow] = row('4050').closest('section')!.querySelectorAll('.stack-connector');
-		await expect(stem.getBoundingClientRect().bottom).toBe(elbow.getBoundingClientRect().top);
+		// The frame holds its own details. Dependent pull requests connect to it from outside.
+		const frame = row('4050').closest('[data-outline-frame]')!;
+		// An unknown colour would leave it without a ground.
+		await expect(getComputedStyle(frame).backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+		await expect(frame).toContainElement(pulls.getByTitle('Modified: src/rooms.ts'));
+		await expect(frame).not.toContainElement(row('4042'));
+		const elbow = row('4050').closest('section')!.querySelector('.stack-connector')!;
+		await expect(elbow.getBoundingClientRect().top).toBe(frame.getBoundingClientRect().bottom);
 		await userEvent.click(pulls.getByText('Changes'));
 		await userEvent.click(row('4042'));
 		await userEvent.click(row('4050'));

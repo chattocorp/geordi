@@ -66,7 +66,13 @@
 	/>
 {/snippet}
 
-<OutlineNode rowKey={key} title={branch} hint={branch} class="h-full font-mono text-xs text-ink">
+<OutlineNode
+	color="var(--color-faint)"
+	rowKey={key}
+	title={branch}
+	hint={branch}
+	class="h-full font-mono text-xs text-ink"
+>
 	{#snippet actions()}
 		{#if local?.files}
 			<!-- Beside next steps in a narrow pane, the branch needs the room. Changes has the totals too. -->
