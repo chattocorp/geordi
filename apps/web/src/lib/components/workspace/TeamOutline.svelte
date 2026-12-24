@@ -22,6 +22,7 @@
 	import { untrack, type Snippet } from 'svelte';
 	import { keyOf, type LoadThread, type Work, type TeamRoster } from './team-work.ts';
 	import Outline from '@geordi/ui/Outline.svelte';
+	import { neutralFrame } from '@geordi/ui/outline';
 	import OutlineFrame from '@geordi/ui/OutlineFrame.svelte';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import OutlineTeam from './OutlineTeam.svelte';
@@ -93,32 +94,30 @@
 	<OutlineTeam {roster} {id} {inspect} />
 {/snippet}
 {#snippet trees()}
-	<div class="flex flex-col gap-1 pt-1">
-		{#each checkouts as checkout (checkout.tree)}
-			<OutlineWorktree
-				{checkout}
-				{id}
-				{inspect}
-				{storageKey}
-				{runs}
-				{terminalTabs}
-				{openShell}
-				{showTerminal}
-				{closeTerminal}
-				{...review}
-			/>
-		{/each}
-		{#each extras as extra (extra.path)}
-			<OutlineExtra {extra} />
-		{/each}
-	</div>
+	{#each checkouts as checkout (checkout.tree)}
+		<OutlineWorktree
+			{checkout}
+			{id}
+			{inspect}
+			{storageKey}
+			{runs}
+			{terminalTabs}
+			{openShell}
+			{showTerminal}
+			{closeTerminal}
+			{...review}
+		/>
+	{/each}
+	{#each extras as extra (extra.path)}
+		<OutlineExtra {extra} />
+	{/each}
 {/snippet}
 {#snippet stack(base?: string)}
 	{@const siblings = base ? (pullsByBase.get(base) ?? []) : historyRows.roots}
 	{#each siblings as pull, index (keyOf(pull))}
 		<div
 			data-outline-children={base || undefined}
-			class={['pt-1', base && 'relative outline-indent']}
+			class={base && 'relative flow-root outline-indent'}
 		>
 			{#if base}
 				<!-- From the bottom of the frame above to the middle of this one's first row. -->
@@ -142,22 +141,20 @@
 {#snippet history()}
 	{@render stack()}
 	{#each historyRows.pending as report (report.url)}
-		<div class="pt-1">
-			<OutlineFrame color="var(--color-faint)">
-				<OutlineItem
-					href={report.url}
-					title={report.url}
-					external
-					label={(report.repoId ?? '') + '#' + report.number}
-					indent="pl-7 pr-2"
-				>
-					{#snippet icon()}<span class="icon-[lucide--git-pull-request] size-4"></span>{/snippet}
-					{#snippet summary()}<span class="text-faint">
-							{report.loading ? 'Loading…' : 'Unavailable'}
-						</span>{/snippet}
-				</OutlineItem>
-			</OutlineFrame>
-		</div>
+		<OutlineFrame color={neutralFrame}>
+			<OutlineItem
+				href={report.url}
+				title={report.url}
+				external
+				label={(report.repoId ?? '') + '#' + report.number}
+				indent="pl-7 pr-2"
+			>
+				{#snippet icon()}<span class="icon-[lucide--git-pull-request] size-4"></span>{/snippet}
+				{#snippet summary()}<span class="text-faint">
+						{report.loading ? 'Loading…' : 'Unavailable'}
+					</span>{/snippet}
+			</OutlineItem>
+		</OutlineFrame>
 	{/each}
 {/snippet}
 <Outline

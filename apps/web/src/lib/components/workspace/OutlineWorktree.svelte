@@ -14,7 +14,7 @@
 	import { resolve } from '$app/paths';
 	import OutlinePullLink from './OutlinePullLink.svelte';
 	import OutlineDiffButton from './OutlineDiffButton.svelte';
-	import { useOutline } from '@geordi/ui/outline';
+	import { neutralFrame, useOutline } from '@geordi/ui/outline';
 	import type { OutlineReview } from './TeamOutline.svelte';
 
 	let {
@@ -67,7 +67,7 @@
 {/snippet}
 
 <OutlineNode
-	color="var(--color-faint)"
+	color={neutralFrame}
 	rowKey={key}
 	title={branch}
 	hint={branch}

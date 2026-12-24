@@ -1,11 +1,16 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
-	/** Frames rows in `color`: a soft border, and a ground that is barely there. */
+	/** Frames rows in `color`: a soft border, and a ground that is barely there.
+	 * It keeps its own distance from what is above it. */
 	let { color, children }: { color: string; children: Snippet } = $props();
 </script>
 
-<div data-outline-frame class="frame flow-root rounded-item border" style:--frame-color={color}>
+<div
+	data-outline-frame
+	class="frame mt-1 flow-root rounded-item border"
+	style:--frame-color={color}
+>
 	{@render children()}
 </div>
 

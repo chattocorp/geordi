@@ -1,12 +1,13 @@
 <script lang="ts">
 	import OutlineFrame from '@geordi/ui/OutlineFrame.svelte';
 	import OutlineItem from '@geordi/ui/OutlineItem.svelte';
+	import { neutralFrame } from '@geordi/ui/outline';
 	import OutlinePullLink from './OutlinePullLink.svelte';
 	import type { TeamRoster } from './team-work.ts';
 	let { extra }: { extra: TeamRoster['extras'][number] } = $props();
 </script>
 
-<OutlineFrame color="var(--color-faint)">
+<OutlineFrame color={neutralFrame}>
 	<OutlineItem
 		rowKey={'extra:' + extra.path}
 		title={extra.path}
