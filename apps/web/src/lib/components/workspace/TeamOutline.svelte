@@ -177,5 +177,5 @@
 	/>
 	{@render group('Team', members.size, team)}
 	{@render group('Worktrees', checkouts.length + extras.length, trees)}
-	{@render group('Pull Requests', pullCount, history)}
+	{#if pullCount}{@render group('Pull Requests', pullCount, history)}{/if}
 </Outline>
