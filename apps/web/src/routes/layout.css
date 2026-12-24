@@ -584,6 +584,53 @@
 @utility code {
 	@apply font-mono text-sm;
 }
+/* Formatted text in a row, and in the editor that takes its place: compact, in the row's type. */
+@utility rich-text {
+	/* The editor has none, so that the caret fits between any two letters. */
+	font-variant-ligatures: none;
+	font-feature-settings: 'liga' 0;
+
+	:is(p, ul, ol, pre) {
+		@apply my-1;
+	}
+	> :first-child {
+		@apply mt-0;
+	}
+	> :last-child {
+		@apply mb-0;
+	}
+	:is(ul, ol) {
+		@apply pl-5;
+	}
+	ul {
+		@apply list-disc;
+	}
+	ol {
+		@apply list-decimal;
+	}
+	li :is(p, ul, ol) {
+		@apply my-0;
+	}
+	a {
+		@apply cursor-pointer underline decoration-accent underline-offset-2;
+	}
+	:is(code, pre) {
+		@apply font-mono text-sm;
+	}
+	&:not(.text-faint) code {
+		color: var(--inline-code);
+	}
+	pre {
+		@apply scrollbar-none overflow-x-auto rounded-control bg-sunken px-2 py-1 whitespace-pre;
+	}
+	&:not(.text-faint) pre code {
+		@apply text-ink;
+	}
+	p.is-editor-empty:first-child::before {
+		@apply pointer-events-none float-left h-0 text-faint;
+		content: attr(data-placeholder);
+	}
+}
 @utility code-dense {
 	@apply font-mono text-xs;
 }
