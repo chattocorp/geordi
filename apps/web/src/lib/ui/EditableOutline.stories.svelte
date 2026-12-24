@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
-	import { expect, waitFor } from 'storybook/test';
+	import { expect, waitFor, within } from 'storybook/test';
 	import Outline from '@geordi/ui/Outline.svelte';
 	import EditableOutline from './EditableOutline.svelte';
 
@@ -137,6 +137,48 @@
 	}}
 >
 	<Outline class="max-w-md sheet-quiet p-2">
+		<EditableOutline title="Plan" itemName="step" {list} {save} />
+	</Outline>
+</Story>
+
+<Story
+	name="Edit in place"
+	asChild
+	beforeEach={() => {
+		list = applyOutline(initial, {
+			kind: 'edit',
+			id: 'c',
+			text: 'Prototype the invitation flow with every kind of guest account',
+			previous: 'Prototype'
+		});
+	}}
+	play={async ({ canvas, userEvent }) => {
+		for (const { text } of [list.items[0], list.items[2]]) {
+			const button = canvas.getByRole('button', { name: text });
+			const title = within(button).getByText(text);
+			await expect(getComputedStyle(title).cursor).toBe('text');
+			const before = title.getBoundingClientRect();
+			const { right } = button.getBoundingClientRect();
+			const font = getComputedStyle(title);
+			const [size, line] = [font.fontSize, font.lineHeight];
+			await userEvent.pointer({
+				keys: '[MouseLeft]',
+				target: title,
+				coords: { clientX: before.left + 30, clientY: before.top + 16 }
+			});
+			const input = canvas.getByRole('textbox', { name: 'Edit step' }) as HTMLInputElement;
+			const after = input.getBoundingClientRect();
+			const style = getComputedStyle(input);
+			await expect([style.fontSize, style.lineHeight]).toEqual([size, line]);
+			await expect([after.top, after.height]).toEqual([before.top, before.height]);
+			await expect(after.left + parseFloat(style.paddingLeft)).toBe(before.left);
+			await expect(Math.abs(after.right - right)).toBeLessThanOrEqual(1);
+			await expect(input.scrollLeft).toBe(0);
+			await userEvent.keyboard('{Escape}');
+		}
+	}}
+>
+	<Outline class="max-w-xs sheet-quiet p-2">
 		<EditableOutline title="Plan" itemName="step" {list} {save} />
 	</Outline>
 </Story>
