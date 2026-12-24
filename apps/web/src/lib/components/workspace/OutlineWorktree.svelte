@@ -14,7 +14,7 @@
 	import { resolve } from '$app/paths';
 	import OutlinePullLink from './OutlinePullLink.svelte';
 	import OutlineDiffButton from './OutlineDiffButton.svelte';
-	import { useOutline } from '@geordi/ui/outline';
+	import { neutralFrame, useOutline } from '@geordi/ui/outline';
 	import type { OutlineReview } from './TeamOutline.svelte';
 
 	let {
@@ -66,7 +66,13 @@
 	/>
 {/snippet}
 
-<OutlineNode rowKey={key} title={branch} hint={branch} class="h-full font-mono text-xs text-ink">
+<OutlineNode
+	color={neutralFrame}
+	rowKey={key}
+	title={branch}
+	hint={branch}
+	class="h-full font-mono text-xs text-ink"
+>
 	{#snippet actions()}
 		{#if local?.files}
 			<!-- Beside next steps in a narrow pane, the branch needs the room. Changes has the totals too. -->

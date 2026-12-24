@@ -22,6 +22,8 @@
 	import { untrack, type Snippet } from 'svelte';
 	import { keyOf, type LoadThread, type Work, type TeamRoster } from './team-work.ts';
 	import Outline from '@geordi/ui/Outline.svelte';
+	import { neutralFrame } from '@geordi/ui/outline';
+	import OutlineFrame from '@geordi/ui/OutlineFrame.svelte';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import OutlineTeam from './OutlineTeam.svelte';
 	import OutlinePull from './OutlinePull.svelte';
@@ -113,16 +115,15 @@
 {#snippet stack(base?: string)}
 	{@const siblings = base ? (pullsByBase.get(base) ?? []) : historyRows.roots}
 	{#each siblings as pull, index (keyOf(pull))}
-		{@const hasChildren = pullsByBase.has(keyOf(pull))}
 		<div
 			data-outline-children={base || undefined}
-			class:relative={!!base}
-			class:outline-indent={!!base}
+			class={base && 'relative flow-root outline-indent'}
 		>
 			{#if base}
+				<!-- From the bottom of the frame above to the middle of this one's first row. -->
 				<span
 					aria-hidden="true"
-					class="stack-connector pointer-events-none absolute start-4 top-0 h-4 w-2 rounded-es-control border-s border-b border-faint dark:border-line"
+					class="stack-connector pointer-events-none absolute start-4 top-0 h-5 w-2 rounded-es-control border-s border-b border-faint dark:border-line"
 				></span>
 				{#if index < siblings.length - 1}
 					<span
@@ -131,36 +132,29 @@
 					></span>
 				{/if}
 			{/if}
-			<!-- Keep the last open section’s margin inside the connector’s height. -->
-			<div class:relative={hasChildren} class:flow-root={hasChildren}>
-				{#if hasChildren}
-					<span
-						aria-hidden="true"
-						class="stack-connector pointer-events-none absolute start-4 top-8 bottom-0 border-s border-faint dark:border-line"
-					></span>
-				{/if}
-				<OutlinePull {pull} {base} {roster} {...review} />
-			</div>
+			<OutlinePull {pull} {base} {roster} {...review} />
 			<!-- Stack children stay visible when the parent folds its review details. -->
-			{#if hasChildren}{@render stack(keyOf(pull))}{/if}
+			{#if pullsByBase.has(keyOf(pull))}{@render stack(keyOf(pull))}{/if}
 		</div>
 	{/each}
 {/snippet}
 {#snippet history()}
 	{@render stack()}
 	{#each historyRows.pending as report (report.url)}
-		<OutlineItem
-			href={report.url}
-			title={report.url}
-			external
-			label={(report.repoId ?? '') + '#' + report.number}
-			indent="pl-7 pr-2"
-		>
-			{#snippet icon()}<span class="icon-[lucide--git-pull-request] size-4"></span>{/snippet}
-			{#snippet summary()}<span class="text-faint">
-					{report.loading ? 'Loading…' : 'Unavailable'}
-				</span>{/snippet}
-		</OutlineItem>
+		<OutlineFrame color={neutralFrame}>
+			<OutlineItem
+				href={report.url}
+				title={report.url}
+				external
+				label={(report.repoId ?? '') + '#' + report.number}
+				indent="pl-7 pr-2"
+			>
+				{#snippet icon()}<span class="icon-[lucide--git-pull-request] size-4"></span>{/snippet}
+				{#snippet summary()}<span class="text-faint">
+						{report.loading ? 'Loading…' : 'Unavailable'}
+					</span>{/snippet}
+			</OutlineItem>
+		</OutlineFrame>
 	{/each}
 {/snippet}
 <Outline

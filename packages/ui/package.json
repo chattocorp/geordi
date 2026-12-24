@@ -24,6 +24,7 @@
 		"./Keys.svelte": "./src/Keys.svelte",
 		"./LinkCard.svelte": "./src/LinkCard.svelte",
 		"./MessageCopy.svelte": "./src/MessageCopy.svelte",
+		"./OutlineFrame.svelte": "./src/OutlineFrame.svelte",
 		"./PaneTabs.svelte": "./src/PaneTabs.svelte",
 		"./PictureIcon.svelte": "./src/PictureIcon.svelte",
 		"./ProgressIcon.svelte": "./src/ProgressIcon.svelte",

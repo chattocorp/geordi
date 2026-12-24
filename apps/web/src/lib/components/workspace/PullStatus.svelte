@@ -1,19 +1,10 @@
 <script lang="ts">
 	import StatusIcon from '@geordi/ui/StatusIcon.svelte';
-	import type { Pull } from './team-work.ts';
+	import { pullTone, type Pull } from './team-work.ts';
 	let { item, label }: { item: Pull; label: string } = $props();
 </script>
 
-<StatusIcon
-	{label}
-	tone={item.state === 'merged'
-		? 'merged'
-		: item.state === 'closed'
-			? 'danger'
-			: item.draft
-				? 'neutral'
-				: 'ok'}
->
+<StatusIcon {label} tone={pullTone(item)}>
 	<span
 		class={[
 			'size-4',

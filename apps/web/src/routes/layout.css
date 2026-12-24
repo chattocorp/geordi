@@ -651,8 +651,9 @@
 	--item-radius: 0px;
 	@apply overflow-clip rounded-control bg-sidebar;
 }
+/* Raised, unless what holds the rows gives a wash of its own to blend in (`OutlineFrame`). */
 @utility item-active {
-	@apply bg-surface text-ink shadow-soft hover:bg-surface;
+	@apply bg-[var(--item-active-wash,var(--surface))] text-ink shadow-[var(--item-active-shadow,var(--shadow))] hover:bg-[var(--item-active-wash,var(--surface))];
 }
 @utility item-picked {
 	@apply bg-sunken text-ink hover:bg-sunken;

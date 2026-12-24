@@ -5625,14 +5625,15 @@ function saveRoom(input: RoomInput) {
 				review.chat.pulls[1],
 				review.chat.pulls[0],
 				{ number: '4051', title: 'Limit invites to room owners', state: 'open' },
-				{ number: '4052', title: 'Show a preview of private rooms', state: 'open' },
-				rooms.chat.pulls[2]
+				{ number: '4052', title: 'Show a preview of private rooms', state: 'open', draft: true },
+				rooms.chat.pulls[2],
+				{ number: '4048', title: 'Room archive', state: 'closed' }
 			],
 			pullDetails: {
 				'4050': { ...ready, branch: 'rooms' },
 				'4042': { ...failing, branch: 'roles', base: 'rooms' },
 				'4051': { ...ready, number: '4051', branch: 'invites', base: 'roles' },
-				'4052': { ...ready, number: '4052', branch: 'preview', base: 'rooms' }
+				'4052': { ...ready, number: '4052', draft: true, branch: 'preview', base: 'rooms' }
 			}
 		}
 	}}
@@ -5651,10 +5652,25 @@ function saveRoom(input: RoomInput) {
 			row('4042').getBoundingClientRect().top
 		);
 		await userEvent.click(row('4050'));
+		// The current row lets its frame's colour through.
+		await expect(
+			getComputedStyle(row('4050').closest('[data-outline-row]')!).backgroundColor
+		).toMatch(/\/ 0\.12\)$/);
 		await userEvent.click(pulls.getByText('Changes'));
 		await expect(await pulls.findByTitle('Modified: src/rooms.ts')).toBeVisible();
-		const [stem, elbow] = row('4050').closest('section')!.querySelectorAll('.stack-connector');
-		await expect(stem.getBoundingClientRect().bottom).toBe(elbow.getBoundingClientRect().top);
+		// The frame holds its own details. Dependent pull requests connect to it from outside.
+		const frameOf = (n: string) => row(n).closest('[data-outline-frame]')!;
+		const frame = frameOf('4050');
+		// Open, draft, merged and closed each have a ground of their own. An unknown colour has none.
+		const grounds = ['4050', '4052', '4049', '4048'].map(
+			(n) => getComputedStyle(frameOf(n)).backgroundColor
+		);
+		await expect(new Set(grounds).size).toBe(4);
+		await expect(grounds).not.toContain('rgba(0, 0, 0, 0)');
+		await expect(frame).toContainElement(pulls.getByTitle('Modified: src/rooms.ts'));
+		await expect(frame).not.toContainElement(row('4042'));
+		const elbow = row('4050').closest('section')!.querySelector('.stack-connector')!;
+		await expect(elbow.getBoundingClientRect().top).toBe(frame.getBoundingClientRect().bottom);
 		await userEvent.click(pulls.getByText('Changes'));
 		await userEvent.click(row('4042'));
 		await userEvent.click(row('4050'));
