@@ -3,7 +3,7 @@
 	import TeamChecks from './TeamChecks.svelte';
 	import WorkSection from './WorkSection.svelte';
 	import OutlineChanges from './OutlineChanges.svelte';
-	import { keyOf, type Pull, type TeamRoster } from './team-work.ts';
+	import { keyOf, pullColor, type Pull, type TeamRoster } from './team-work.ts';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import OutlineLink from '@geordi/ui/OutlineLink.svelte';
 	import PullStatus from './PullStatus.svelte';
@@ -35,6 +35,7 @@
 </script>
 
 <OutlineNode
+	color={pullColor(pull)}
 	rowKey={key}
 	title={pull.title}
 	hint={base ? `${pull.title} · Based on ${base}` : pull.title}
@@ -45,7 +46,9 @@
 	}}
 >
 	{#snippet beforeTitle()}
-		<span class="-ml-1"><PullStatus item={pull} label={pull.draft ? 'Draft' : pull.state} /></span>
+		<span class="-ml-1">
+			<PullStatus item={pull} label={pull.draft ? 'Draft' : pull.state} />
+		</span>
 		<span class="shrink-0 text-muted">
 			{keyOf(pull)}
 		</span>

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet, ComponentProps } from 'svelte';
 	import type { HTMLAttributes } from 'svelte/elements';
+	import OutlineFrame from './OutlineFrame.svelte';
 	import RowLabel from './RowLabel.svelte';
 	import { useOutline } from './outline.ts';
 
@@ -13,6 +14,7 @@
 		children,
 		oncollapse,
 		row,
+		color,
 		...label
 	}: Omit<ComponentProps<typeof RowLabel>, 'fold' | 'id' | 'children'> & {
 		rowKey: string;
@@ -23,6 +25,8 @@
 		children?: Snippet;
 		oncollapse?: () => void;
 		row?: HTMLAttributes<HTMLDivElement>;
+		/** Any CSS colour: frames the row and everything under it. */
+		color?: string;
 	} = $props();
 	const outline = useOutline();
 	const open = $derived(outline.folds.isOpen(rowKey));
@@ -33,30 +37,38 @@
 	}
 </script>
 
-<!-- Keep sibling controls inside the same hit area without nesting interactive elements. -->
-<div
-	{...row}
-	data-outline-row
-	class={[
-		row?.class ?? [
-			'outline-row @container/outline item flex-wrap gap-0 focus-within:item-active',
-			actions && 'pr-1'
-		],
-		outline.active(rowKey) && 'item-active'
-	]}
->
-	<RowLabel
-		{...label}
-		id={outline.nodeId(rowKey)}
-		class={label.class ?? 'h-full'}
-		fold={{ count, unread, folded: !open, toggle }}
+{#snippet node()}
+	<!-- Keep sibling controls inside the same hit area without nesting interactive elements. -->
+	<div
+		{...row}
+		data-outline-row
+		class={[
+			row?.class ?? [
+				'outline-row @container/outline item flex-wrap gap-0 focus-within:item-active',
+				actions && 'pr-1'
+			],
+			outline.active(rowKey) && 'item-active'
+		]}
 	>
-		{@render summary?.()}
-	</RowLabel>
-	{@render actions?.()}
-</div>
-{#if open && children}
-	<div data-outline-children class="outline-indent">{@render children()}</div>
+		<RowLabel
+			{...label}
+			id={outline.nodeId(rowKey)}
+			class={label.class ?? 'h-full'}
+			fold={{ count, unread, folded: !open, toggle }}
+		>
+			{@render summary?.()}
+		</RowLabel>
+		{@render actions?.()}
+	</div>
+	{#if open && children}
+		<div data-outline-children class="outline-indent">{@render children()}</div>
+	{/if}
+{/snippet}
+
+{#if color}
+	<OutlineFrame {color}>{@render node()}</OutlineFrame>
+{:else}
+	{@render node()}
 {/if}
 
 <style>

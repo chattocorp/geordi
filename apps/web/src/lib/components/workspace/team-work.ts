@@ -1,3 +1,4 @@
+import { neutralFrame } from '@geordi/ui/outline';
 import { teamPullKey } from '#lib/review.ts';
 import { resolve } from '$app/paths';
 import { countChecks, type PullRequest } from '@geordi/protocol';
@@ -483,4 +484,16 @@ export function repeatsTotals(tree: Tree, stats?: Pull['stats']) {
 		tree.added === stats.additions &&
 		tree.removed === stats.deletions
 	);
+}
+
+/** What a pull request's state says, as a tone. */
+export function pullTone({ state, draft }: Pull) {
+	if (state === 'merged') return 'merged';
+	if (state === 'closed') return 'danger';
+	return draft ? 'neutral' : 'ok';
+}
+
+export function pullColor(pull: Pull) {
+	const tone = pullTone(pull);
+	return tone === 'neutral' ? neutralFrame : `var(--${tone})`;
 }

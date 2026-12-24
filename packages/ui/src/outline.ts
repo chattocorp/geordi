@@ -1,6 +1,9 @@
 import { getContext, setContext } from 'svelte';
 import type { rowFolds } from './persisted.svelte.ts';
 
+/** For a frame that groups rows and says nothing else. */
+export const neutralFrame = 'var(--color-faint)';
+
 export type Folds = ReturnType<typeof rowFolds>;
 type Outline = {
 	folds: Folds;
