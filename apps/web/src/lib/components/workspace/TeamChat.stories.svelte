@@ -3137,9 +3137,9 @@ function saveRoom(input: RoomInput) {
 		for (const number of ['4042', '4050', '4051', '4049']) {
 			const row = pulls.getByText('#' + number).closest<HTMLElement>('.item')!;
 			await userEvent.click(await within(row).findByRole('button', { name: 'Dismiss' }));
-			await expect(pulls.queryByText('#' + number)).toBeNull();
+			await expect(row).not.toBeInTheDocument();
 		}
-		await expect(pulls.getByText('None yet')).toBeVisible();
+		await expect(canvas.queryByRole('region', { name: 'Pull Requests' })).toBeNull();
 		await expect(trees.queryByRole('link', { name: /#4042/ })).toBeNull();
 		await expect(trees.getAllByRole('button', { name: 'Continue' })).toHaveLength(2);
 		await expect(trees.getAllByRole('button', { name: 'Archive' })).toHaveLength(2);
