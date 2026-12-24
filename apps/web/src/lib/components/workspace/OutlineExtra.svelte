@@ -10,6 +10,6 @@
 	title={extra.path}
 	label={extra.branch ?? extra.path}
 	class="font-mono text-xs"
-	indent="px-2"
+	indent="pl-8 pr-2"
 />
-{#if extra.linked}<div class="pl-5"><OutlinePullLink pull={extra.linked} /></div>{/if}
+{#if extra.linked}<div class="outline-indent"><OutlinePullLink pull={extra.linked} /></div>{/if}

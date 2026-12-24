@@ -634,6 +634,10 @@
 @utility item {
 	@apply flex items-center gap-2 rounded-item text-sm text-muted hover:bg-hover hover:text-ink;
 }
+/* Each level advances by one icon cell. */
+@utility outline-indent {
+	@apply pl-6;
+}
 /* Secondary values beside a row title. Match compact controls and keep counts stable. */
 @utility item-meta {
 	@apply text-xs whitespace-nowrap tabular-nums;

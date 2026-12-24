@@ -45,9 +45,8 @@
 	}}
 >
 	{#snippet beforeTitle()}
-		<PullStatus item={pull} label={pull.draft ? 'Draft' : pull.state} /><span
-			class="shrink-0 text-muted"
-		>
+		<span class="-ml-1"><PullStatus item={pull} label={pull.draft ? 'Draft' : pull.state} /></span>
+		<span class="shrink-0 text-muted">
 			{keyOf(pull)}
 		</span>
 	{/snippet}

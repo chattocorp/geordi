@@ -72,15 +72,17 @@
 >
 	{#snippet heading()}
 		<span class="flex min-w-0 flex-1 items-center gap-2">
-			<span class="flex shrink-0 items-center gap-1 font-medium">
-				<span class="grid size-6 shrink-0 place-items-center">{@render icon()}</span>
+			<span class={['flex shrink-0 items-center font-medium', outline ? 'gap-2' : 'gap-1']}>
+				<span class={['grid shrink-0 place-items-center', outline ? 'size-4' : 'size-6']}>
+					{@render icon()}
+				</span>
 				<span>{title}</span>
 			</span>
 			{@render summary()}
 		</span>
 	{/snippet}
 	{#if open && outline}
-		<div class="pl-7">{@render children()}</div>
+		<div class="outline-indent">{@render children()}</div>
 	{:else if open}
 		<div class="grid grid-cols-1 items-start fold-body" transition:expand onintroend={onexpanded}>
 			<div

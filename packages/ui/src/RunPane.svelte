@@ -165,7 +165,7 @@
 			class={[
 				'group/task relative item h-8 gap-1 pr-1 text-ink',
 				outline && 'outline-row',
-				grouped ? 'pl-5' : 'pl-1',
+				grouped && !outline ? 'pl-5' : 'pl-1',
 				needed.includes(task.name) && 'bg-hover'
 			]}
 		>
@@ -289,7 +289,12 @@
 						</div>
 						<!-- its tasks, under the group's name -->
 						{#if open}
-							<ul data-outline-children aria-label={entry.group} class="mt-px space-y-px">
+							<ul
+								data-outline-children
+								class:outline-indent={outline}
+								aria-label={entry.group}
+								class="mt-px space-y-px"
+							>
 								{#each entry.tasks as { task, label } (task.name)}
 									{@render taskRow(task, label, true)}
 								{/each}

@@ -66,13 +66,7 @@
 	/>
 {/snippet}
 
-<OutlineNode
-	rowKey={key}
-	title={branch}
-	hint={branch}
-	class="h-full font-mono text-xs text-ink"
-	indent="pl-5"
->
+<OutlineNode rowKey={key} title={branch} hint={branch} class="h-full font-mono text-xs text-ink">
 	{#snippet actions()}
 		{#if local?.files}
 			<!-- Beside next steps in a narrow pane, the branch needs the room. Changes has the totals too. -->
@@ -129,7 +123,7 @@
 	{/if}
 	{#if live?.available}
 		{@const terminalKey = 'terminals:' + tree}
-		<OutlineNode rowKey={terminalKey} title="Terminals" count={terminals.length} indent="pl-5">
+		<OutlineNode rowKey={terminalKey} title="Terminals" count={terminals.length}>
 			{#snippet actions()}
 				<Button
 					variant="ghost"
@@ -167,7 +161,7 @@
 			{/each}
 		</OutlineNode>
 		{#if showTasks && run}
-			<OutlineNode rowKey={'tasks:' + tree} title="Tasks" count={tasks.length} indent="pl-3">
+			<OutlineNode rowKey={'tasks:' + tree} title="Tasks" count={tasks.length}>
 				{#snippet actions()}
 					{#if run.runner.config?.problem}
 						<span class="truncate item-meta text-danger">Invalid configuration</span>

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { inOutline } from '@geordi/ui/outline';
+	const outline = inOutline();
 	import type { ReleasePackage, ReleasePlan } from '@geordi/protocol';
 	import Button from '@geordi/ui/Button.svelte';
 	import { addedNoteCount } from '#lib/release-notes.ts';
@@ -58,7 +60,7 @@
 				{brief}
 			</span>
 		{/snippet}
-		<div class="scroller space-y-3 px-3 py-2 wrap-anywhere">
+		<div class={['scroller space-y-3 py-2 wrap-anywhere', outline ? 'px-2' : 'px-3']}>
 			{#if plan.ask}
 				{@const ask = plan.ask}
 				<!-- asked once per repository: the tool runs as the person, where the agent can write -->
