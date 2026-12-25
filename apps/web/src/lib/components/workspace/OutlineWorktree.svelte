@@ -47,14 +47,17 @@
 	const { tree, local, linked, agents } = $derived(checkout);
 	const key = $derived('tree:' + tree);
 	const branch = $derived(checkoutLabel(tree));
-	// Folded, the row shows who worked here: those still at it first.
+	// Folded, the row shows who worked here: those still at it first. A teammate nobody
+	// has given work yet has a session too, but no turn.
 	const crew = $derived(
 		isOpen(key)
 			? []
-			: agents.toSorted(
-					(a, b) =>
-						Number(isWorking(b)) - Number(isWorking(a)) || Number(isBusy(b)) - Number(isBusy(a))
-				)
+			: agents
+					.filter((s) => isBusy(s) || s.lastTurn !== null)
+					.toSorted(
+						(a, b) =>
+							Number(isWorking(b)) - Number(isWorking(a)) || Number(isBusy(b)) - Number(isBusy(a))
+					)
 	);
 	const crewLabel = $derived(
 		crew
@@ -92,16 +95,23 @@
 >
 	{#snippet summary()}
 		{#if crew.length}
-			<!-- A narrow pane keeps the branch readable: only those still at work show there. -->
+			<!-- A narrow pane keeps the branch readable: only the first agent shows there, unless it has finished. -->
 			<span
 				aria-hidden="true"
 				title={crewLabel}
 				data-crew
-				class="mr-2 ml-auto flex shrink-0 items-center gap-1 pl-1"
+				class={[
+					'mr-2 ml-auto flex shrink-0 items-center gap-1 pl-1',
+					!isBusy(crew[0]) && '@max-sm/outline:hidden'
+				]}
 			>
-				{#each crew.slice(0, 3) as session (sessionId(session))}
+				{#each crew.slice(0, 3) as session, i (sessionId(session))}
 					<span
-						class={['size-4 *:size-full', !isBusy(session) && 'opacity-60 @max-sm/outline:hidden']}
+						class={[
+							'size-4 *:size-full',
+							!isBusy(session) && 'opacity-60',
+							i > 0 && '@max-sm/outline:hidden'
+						]}
 					>
 						<TeamAvatar name={session.name} compact working={isWorking(session)} />
 					</span>

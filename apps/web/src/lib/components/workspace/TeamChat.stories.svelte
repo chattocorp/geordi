@@ -359,6 +359,7 @@ function saveRoom(input: RoomInput) {
 		]
 	};
 	// Worktrees with one, four and five agents: finished, at work and waiting for an answer.
+	// Rhea has a session, but no work yet.
 	const crewChat: ComponentProps<typeof TeamChat>['chat'] = {
 		...drafts,
 		members: [
@@ -366,8 +367,10 @@ function saveRoom(input: RoomInput) {
 				...m,
 				status: m.id === 'Sam' || m.id === 'Kim' ? ('running' as const) : ('idle' as const),
 				asking: m.id === 'Kim',
+				lastTurn: 'completed' as const,
 				activity: undefined
 			})),
+			{ ...members[2], id: 'Rhea', name: 'Rhea', worktreeId: 'Linus' },
 			...['Mira', 'Atlas', 'Noor', 'Theo'].map((name) => ({
 				...members[2],
 				id: name,
@@ -5681,11 +5684,17 @@ function saveRoom(input: RoomInput) {
 		);
 		await expect(within(crew('feat/room-permissions')).getByText('+2')).toBeVisible();
 
-		// Beside the branch in a narrow pane, only those not finished show.
+		// A narrow pane leaves the branch its room: one agent, and only if it has not finished.
 		outline.style.width = '360px';
-		await waitFor(() => expect(shown('Linus · rooms')).toHaveLength(2));
+		await waitFor(() => expect(shown('Linus · rooms')).toEqual([avatars('Linus · rooms')[0]]));
+		await expect(shown('feat/room-permissions')).toHaveLength(1);
+		await expect(row('Linus · rooms')).toHaveAccessibleDescription(
+			'Sam (working), Kim (needs input), Linus, Pip'
+		);
 		await expect(within(crew('Linus · rooms')).getByText('+1')).not.toBeVisible();
-		await expect(shown('Ada · rooms')).toHaveLength(0);
+		// With everyone finished, not even their gap takes room from the branch.
+		await expect(row('Ada · rooms')).toHaveAccessibleDescription('Ada');
+		await expect(crew('Ada · rooms')).not.toBeVisible();
 		outline.style.width = '';
 
 		// They are part of the row: a click on one unfolds it, and its agents take their place.
@@ -5694,6 +5703,7 @@ function saveRoom(input: RoomInput) {
 		await expect(crew('Linus · rooms')).toBeNull();
 		await expect(row('Linus · rooms')).not.toHaveAccessibleDescription(/Sam/);
 		await expect(trees.getByRole('link', { name: 'Sam' })).toBeVisible();
+		await expect(trees.getByRole('link', { name: 'Rhea' })).toBeVisible();
 		await userEvent.click(row('Linus · rooms'));
 		await expect(crew('Linus · rooms')).toBeVisible();
 	}}
