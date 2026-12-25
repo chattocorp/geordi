@@ -17,6 +17,7 @@ import { attendant } from '../../../../daemon/src/attend.ts';
 import { eventDelivery } from '../../../../daemon/src/event-delivery.ts';
 import { resumeSessions, startSession, type Session } from '../../../../daemon/src/session.ts';
 import { turnStarts } from '../../../../daemon/src/turn-starts.ts';
+import { inWorktree } from '../../../../daemon/src/worktree-queue.ts';
 import { createHub } from './daemons.ts';
 import { EventStore, type GeordiEvent } from './events/index.ts';
 import { createRepos } from './repos.ts';
@@ -120,13 +121,12 @@ async function setup() {
 		attend(id, session);
 	};
 	let life = 0;
-	let { beginning, startMessage } = daemon();
+	let starts = daemon();
 	const attend = attendant({
 		sessions,
 		retired: left,
-		beginning: () => beginning,
+		starts: () => starts,
 		begin,
-		emitFor,
 		sendLive: send
 	});
 	/** What of a daemon goes away with it. */
@@ -161,8 +161,10 @@ async function setup() {
 				if (message.type === 'welcome') socket = next;
 				else if (message.type === 'agent.message') {
 					sent.push(message.prompt);
-					void startMessage(message);
-				} else if (message.type === 'workspace.ack')
+					void starts.startMessage(message);
+				} else if (message.type === 'agent.stop')
+					(starts.beginning.get(message.workspaceId) ?? sessions.get(message.workspaceId))?.stop();
+				else if (message.type === 'workspace.ack')
 					acknowledge(message.workspaceId, message.cursor, sessions.get(message.workspaceId)?.read);
 			});
 		});
@@ -202,6 +204,18 @@ async function setup() {
 		journal,
 		reconnect,
 		repoId: repos.register(repoPath).id,
+		/**
+		 * Keeps everyone else from the worktree, as a fetch does, until what it returns is called:
+		 * that resolves once those who waited have had their turn.
+		 */
+		occupy(id: string) {
+			const { cwd } = sessions.get(id)!.options;
+			const { promise, resolve } = Promise.withResolvers<void>();
+			void inWorktree(cwd, () => promise);
+			return () => (resolve(), inWorktree(cwd, async () => {}));
+		},
+		/** Whether the daemon still follows a session that is not over. */
+		followed: (id: string) => sessions.get(id)?.over() === false,
 		heard: () => (existsSync(heard) ? readFileSync(heard, 'utf8').trim().split('\n') : []),
 		endOfTurn: (what: typeof end, ending: typeof kind = 'turn.completed') =>
 			([end, kind] = [what, ending]),
@@ -218,7 +232,7 @@ async function setup() {
 				session.detach();
 			}
 			await vi.waitFor(() => expect(sessions.size).toBe(0));
-			({ beginning, startMessage } = daemon());
+			starts = daemon();
 			for (const [id, session] of resumeSessions(sessionsDir, emitFor, connected))
 				follow(id, session);
 			await reconnect();
@@ -388,4 +402,23 @@ describe.skipIf(process.platform === 'win32')('while the host does not read', ()
 			});
 		}
 	);
+
+	it('stops what a dead session had not read, before the next one starts with it', () =>
+		working('auto', async (team, id) => {
+			const { workspaces } = team;
+			team.release();
+			await vi.waitFor(() => expect(workspaces.get(id).status).toBe('idle'), WAIT);
+			team.freeze(id);
+			workspaces.send(id, 'Next');
+			await vi.waitFor(() => expect(team.journal(id, 'in')).toContain('Next'), WAIT);
+			const leave = team.occupy(id);
+			team.die(id);
+			await vi.waitFor(() => expect(team.followed(id)).toBe(false), WAIT);
+			workspaces.stop(id);
+			await vi.waitFor(() => expect(workspaces.get(id).lastTurn).toBe('stopped'), WAIT);
+			await leave();
+			expect(team.followed(id)).toBe(false);
+			expect(team.heard()).toEqual(['First in auto']);
+			expect(workspaces.get(id).status).toBe('idle');
+		}));
 });
