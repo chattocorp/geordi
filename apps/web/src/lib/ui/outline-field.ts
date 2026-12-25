@@ -1,4 +1,4 @@
-import { Editor, Extension, isNodeEmpty, Node } from '@tiptap/core';
+import { Editor, Extension, Node } from '@tiptap/core';
 import { Placeholder } from '@tiptap/extensions';
 import type { Node as Doc } from '@tiptap/pm/model';
 import { Plugin, Selection } from '@tiptap/pm/state';
@@ -125,12 +125,15 @@ export class OutlineField {
 					]
 				}),
 				// Selecting all of an empty field would show its line break as a bar at the caret.
+				// An empty list or code block can still be selected, to replace it.
 				Extension.create({
 					name: 'emptySelection',
 					addProseMirrorPlugins: () => [
 						new Plugin({
 							appendTransaction: (_trs, _old, { doc, selection, tr }) =>
-								isNodeEmpty(doc) && !selection.empty
+								!selection.empty &&
+								doc.content.size === 2 &&
+								doc.firstChild?.type.name === 'paragraph'
 									? tr.setSelection(Selection.atStart(doc))
 									: null
 						})
