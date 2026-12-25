@@ -1,9 +1,7 @@
 import { persisted } from '@geordi/ui/persisted';
 import { untrack } from 'svelte';
-import type { PullRequest, RepoSection } from '@geordi/protocol';
-import { webUrl } from '#lib/url.ts';
-import type { WorkLinks } from '#lib/workspace-links.ts';
-import { teamPullSummary, teamPullKey } from '#lib/review.ts';
+import type { RepoSection } from '@geordi/protocol';
+import { teamPullKey } from '#lib/review.ts';
 import type { WorktreeChanges } from '#lib/server/views.ts';
 import { localComparison, pullComparison, type LoadPull } from './comparison.ts';
 import type { DiffScope } from './DiffWindow.svelte';
@@ -12,7 +10,6 @@ import {
 	pullOverview,
 	sessionsOf,
 	type Chat,
-	type Work,
 	type LoadThread,
 	type Pull,
 	type TeamItem
@@ -39,26 +36,30 @@ export function teamComparisons(
 	const view = persisted<'list' | 'tree'>('geordi:changes-view', 'list');
 	const folded = persisted<Record<string, { folds?: Folds }>>(`geordi:work:${id}`, {});
 
-	// PRs without a checkout may only be known by a link in chat.
+	// What the forge sends of every pull request is enough to list it. The description of
+	// one only reported and its checks one by one are looked up when someone opens them.
 	function details(
-		item: Pick<Pull, 'number' | 'repoId' | 'worktreeId'>,
+		item: Pick<Pull, 'number' | 'repoId' | 'worktreeId' | 'reported'>,
 		fetch: boolean,
-		checks = false,
-		lookup = loadThread
+		checks = false
 	) {
 		const { number } = item;
 		const known = chat().pullDetails[teamPullKey(number, item.repoId)];
 		const thread =
 			fetch &&
 			(!known ||
+				item.reported ||
 				(!known.checks?.items?.length &&
 					!known.commitChecks?.length &&
 					(checks || (!item.worktreeId && known.state === 'open'))))
-				? lookup({ id: item.repoId ?? repoId, number, kind: 'pull' })
+				? loadThread({ id: item.repoId ?? repoId, number, kind: 'pull', head: known?.headSha })
 				: undefined;
 		const result = thread?.current;
 		const linked = result && 'pull' in result ? result.pull : undefined;
-		const pull = pullOverview(known, linked);
+		const pull = pullOverview(
+			known && linked && item.reported ? { ...known, body: linked.summary.body ?? '' } : known,
+			linked
+		);
 		const problem =
 			result && 'problem' in result
 				? result.problem
@@ -67,6 +68,8 @@ export function teamComparisons(
 		return {
 			pull,
 			problem,
+			// SvelteKit forgets a query once nothing holds on to it: this does while it is shown.
+			thread,
 			head: known?.branch ?? linked?.head ?? undefined,
 			loading: !!thread && !result && !problem
 		};
@@ -160,69 +163,9 @@ export function teamComparisons(
 		};
 	}
 
-	function reports(links: WorkLinks) {
-		const { reportedPulls, archivedPulls } = chat();
-		return (reportedPulls ?? [])
-			.filter((r) => webUrl(r.url) && !links.pull(r.url))
-			.map((report) => ({
-				...report,
-				archived:
-					!report.unmatched && archivedPulls?.includes(teamPullKey(report.number, report.repoId))
-			}));
-	}
-
-	// Keep thread lookups lazy until the history is shown. A reported PR is not the team's own work.
-	function history(
-		stacks: Work['pullsByBase'],
-		reported: ReturnType<typeof reports>,
-		threads: Map<string, ReturnType<LoadThread>>
-	) {
-		// A SvelteKit query can be evicted when its last handle is collected.
-		// Keep the handle (not a snapshot of its result) while this report is shown.
-		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- temporary keys for this pass only
-		const unused = new Set(threads.keys());
-		const lookup: LoadThread = (args) => {
-			const key = teamPullKey(args.number, args.id);
-			unused.delete(key);
-			const thread = threads.get(key) ?? loadThread(args);
-			threads.set(key, thread);
-			return thread;
-		};
-		const roots = stacks.get(undefined) ?? [];
-		const resolved: Pull[] = [];
-		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- made anew with each pass
-		const loaded = new Map<string, PullRequest>();
-		const pending = [];
-		for (const report of reported) {
-			const info = report.unmatched ? undefined : details(report, true, false, lookup);
-			const pull = info?.pull && teamPullSummary(info.pull);
-			// A dismissed PR may leave branch history and return through its creation report.
-			if (report.archived && pull?.state !== 'open') continue;
-			if (info?.pull && pull) {
-				const row = { ...pull, repoId: report.repoId, linkedUrl: report.url };
-				resolved.push(row);
-				loaded.set(keyOf(row), info.pull);
-			} else pending.push({ ...report, loading: info?.loading });
-		}
-		for (const key of unused) threads.delete(key);
-		const all = [...roots, ...resolved];
-		return {
-			resolved,
-			/** What was fetched to list them. */
-			loaded,
-			/** Those open and based on no other. */
-			roots: all.filter((p) => p.state === 'open'),
-			/** Merged and closed ones, which are never part of a stack. */
-			finished: all.filter((p) => p.state !== 'open'),
-			pending
-		};
-	}
-
 	return {
 		details,
-		follow,
-		reports,
-		history
+		follow
 	};
 }
 

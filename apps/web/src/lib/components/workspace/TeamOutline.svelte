@@ -31,10 +31,9 @@
 	import EditableOutline from '#lib/ui/EditableOutline.svelte';
 	import type { SaveTodo, TodoList } from '#lib/todo.ts';
 	import OutlineItem from '@geordi/ui/OutlineItem.svelte';
-	import type { WorkLinks } from '#lib/workspace-links.ts';
 	import type TeamRun from './TeamRun.svelte';
 	import { untrack, type ComponentProps } from 'svelte';
-	import { keyOf, type LoadThread, type Work, type TeamRoster } from './team-work.ts';
+	import { keyOf, pullLabel, type Chat, type Work, type TeamRoster } from './team-work.ts';
 	import Outline from '@geordi/ui/Outline.svelte';
 	import { neutralFrame } from '@geordi/ui/outline';
 	import OutlineFrame from '@geordi/ui/OutlineFrame.svelte';
@@ -53,8 +52,8 @@
 		saveTodo,
 		roster,
 		pullsByBase,
+		unavailable = [],
 		runs,
-		links,
 		inspect,
 		inspected,
 		showTerminal,
@@ -71,8 +70,9 @@
 		saveTodo?: SaveTodo;
 		roster: TeamRoster;
 		pullsByBase: Work['pullsByBase'];
+		/** Reported pull requests that could not be looked up. */
+		unavailable?: Chat['unavailablePulls'];
 		runs: Record<string, TeamRun | undefined>;
-		links: WorkLinks;
 		inspect: (event: MouseEvent, key: string) => void;
 		/** The session whose conversation is open. */
 		inspected?: string;
@@ -88,27 +88,16 @@
 	export function jump(path: RowPath) {
 		return outline?.jump(path);
 	}
-	const { history: pulls } = $derived(roster);
-	const reports = $derived(review.comparisons.reports(links));
-	// Non-reactive handles scoped to this Outline. Their current values are reactive.
-	const threads = new Map<string, ReturnType<LoadThread>>();
-	const historyRows = $derived(review.comparisons.history(pullsByBase, reports, threads));
-	// Let reported PRs use the same actions without fetching threads for a folded section.
-	export function reportedFinished() {
-		return folds.isOpen('Pull Requests')
-			? historyRows.resolved.filter((p) => p.state !== 'open')
-			: [];
-	}
 	const { members, checkouts, extras } = $derived(roster);
-	const pullCount = $derived.by(() => {
-		const open = pulls.filter((p) => p.state === 'open').length;
-		// Folded, nothing is fetched: whether a reported one is finished is not known yet.
-		if (!folds.isOpen('Pull Requests'))
-			return open + reports.filter((r) => !r.archived).length + Number(open < pulls.length);
-		const { resolved, finished, pending } = historyRows;
-		const reportedOpen = resolved.filter((p) => p.state === 'open').length;
-		return open + reportedOpen + pending.length + Number(finished.length > 0);
-	});
+	/** Those based on no other. Merged and closed ones are never part of a stack. */
+	const roots = $derived(pullsByBase.get(undefined) ?? []);
+	const open = $derived(roots.filter((p) => p.state === 'open'));
+	const finished = $derived(roots.filter((p) => p.state !== 'open'));
+	const pullCount = $derived(
+		roster.history.filter((p) => p.state === 'open').length +
+			unavailable.length +
+			Number(finished.length > 0)
+	);
 </script>
 
 {#snippet group(title: string, count: number, children: Snippet, rowKey = title)}
@@ -161,42 +150,33 @@
 					></span>
 				{/if}
 			{/if}
-			<OutlinePull
-				{pull}
-				{base}
-				{roster}
-				{runs}
-				loaded={historyRows.loaded.get(keyOf(pull))}
-				{...review}
-			/>
+			<OutlinePull {pull} {base} {roster} {runs} {...review} />
 			<!-- Stack children stay visible when the parent folds its review details. -->
 			{@render stack(pullsByBase.get(keyOf(pull)) ?? [], keyOf(pull))}
 		</div>
 	{/each}
 {/snippet}
 {#snippet history()}
-	{@render stack(historyRows.roots)}
-	{#each historyRows.pending as report (report.url)}
+	{@render stack(open)}
+	{#each unavailable as { url, number, repoId } (url)}
 		<OutlineFrame color={neutralFrame}>
 			<OutlineItem
-				href={report.url}
-				title={report.url}
+				href={url}
+				title={url}
 				external
-				label={(report.repoId ?? '') + '#' + report.number}
+				label={pullLabel(number, repoId)}
 				indent="pl-7 pr-2"
 			>
 				{#snippet icon()}<span class="icon-[lucide--git-pull-request] size-4"></span>{/snippet}
-				{#snippet summary()}<span class="text-faint">
-						{report.loading ? 'Loading…' : 'Unavailable'}
-					</span>{/snippet}
+				{#snippet summary()}<span class="text-faint">Unavailable</span>{/snippet}
 			</OutlineItem>
 		</OutlineFrame>
 	{/each}
-	{#if historyRows.finished.length}
+	{#if finished.length}
 		<!-- As far from the frame above as frames are from each other. -->
 		<div class="mt-1">
-			<OutlineNode title="Done" rowKey={doneRow.at(-1)!} count={historyRows.finished.length}>
-				{@render stack(historyRows.finished)}
+			<OutlineNode title="Done" rowKey={doneRow.at(-1)!} count={finished.length}>
+				{@render stack(finished)}
 			</OutlineNode>
 		</div>
 	{/if}

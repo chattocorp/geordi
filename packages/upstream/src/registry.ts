@@ -69,6 +69,12 @@ export async function unknownForge(remote: string): Promise<string | null> {
 	return host && !(await forges()).parseUrl(remote) ? host : null;
 }
 
+/** The address of a repository's page, where its `remote` is on a forge we know. */
+export async function repositoryUrl(remote: string): Promise<string | null> {
+	const found = (await forges()).parseUrl(remote);
+	return found?.provider.urlFor({ repo: found.repo }) ?? null;
+}
+
 async function loadForges() {
 	let unsure = false;
 	const providers = providersFromEnv(process.env, { fetch: limits.fetch }).flatMap(

@@ -107,11 +107,34 @@ it('compares both checkouts of a pull request with it, and a finished one with n
 });
 
 it('reviews a reported PR without making it one of the team', () => {
-	const pull = { number: '4', title: 'Reported work', state: 'merged' as const };
-	const reportedPulls = [{ number: '4', url: 'https://github.com/acme/demo/pull/4' }];
-	const work = groupWork({ ...chat, reportedPulls }, pull);
+	const pull = {
+		number: '4',
+		title: 'Reported work',
+		state: 'merged' as const,
+		reported: true as const
+	};
+	const work = groupWork({ ...chat, pulls: [...chat.pulls, pull] }, pull);
 	expect(work.selected).toBe(pull);
 	expect(work.entries.map((c) => c.key)).toEqual(['#1', '#2', '#3']);
+	expect(work.pullsByBase.get(undefined)).toContain(pull);
+	// Nor does a saved one that is yet to be looked up again.
+	expect(groupWork(chat, pull).entries.map((c) => c.key)).toEqual(['#1', '#2', '#3']);
+});
+
+it('stacks a reported PR on the one whose branch it is based on', () => {
+	const details = { title: '', url: null, draft: false, checks: null, review: null };
+	const base = { ...chat.pulls[0], state: 'open' as const };
+	const pull = { number: '4', title: 'Next', state: 'open' as const, reported: true as const };
+	const { pullsByBase } = groupWork({
+		...chat,
+		pulls: [base, pull],
+		pullDetails: {
+			'1': { ...details, number: '1', state: 'open', base: 'main', branch: 'rooms' },
+			'4': { ...details, number: '4', state: 'open', base: 'rooms', branch: 'topics' }
+		}
+	});
+	expect(pullsByBase.get('#1')).toEqual([pull]);
+	expect(pullsByBase.get(undefined)).toEqual([base]);
 });
 
 it('keeps an open pull from a saved draft in view until it is closed', () => {

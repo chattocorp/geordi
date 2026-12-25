@@ -623,14 +623,23 @@ function saveRoom(input: RoomInput) {
 			}
 		})
 	} satisfies ComponentProps<typeof TeamChat>;
-	let reportTitle = $state('Add room invitations');
-	const reportThread = fn(({ number }: { number: string }) => ({
-		get current() {
-			return {
-				pull: { summary: { ...withRelease, number, title: reportTitle, state: 'merged' as const } }
-			};
-		}
-	}));
+	/** A pull request only known because an agent reported it, as the forge looked it up. */
+	function withReported(
+		chat: typeof rooms.chat,
+		details: Pick<PullRequest, 'state' | 'title'> & Partial<PullRequest>
+	): typeof rooms.chat {
+		const number = '4051';
+		const { items: _, ...checks } = withRelease.checks!;
+		const { otherChecks: _other, body: _body, ...pull } = withRelease;
+		const { state, title, stats } = details;
+		if (state === 'unknown') return chat;
+		return {
+			...chat,
+			pulls: [...chat.pulls, { number, title, state, stats, reported: true }],
+			pullDetails: { ...chat.pullDetails, [number]: { ...pull, checks, ...details, number } }
+		};
+	}
+	const reportThread = fn(() => ({}));
 	let liveChat = $state.raw(reviewChat);
 	let contextReady = $state(false);
 	let refreshing = $state(false);
@@ -1126,6 +1135,7 @@ function saveRoom(input: RoomInput) {
 			'4042': { ...failing, state: 'closed' }
 		}
 	};
+	const reportedRooms = withReported(finishedRooms, { title: 'Add invitations', state: 'merged' });
 </script>
 
 <Story
@@ -2906,18 +2916,12 @@ function saveRoom(input: RoomInput) {
 		{...rooms}
 		{execution}
 		chat={{
-			...finishedRooms,
+			...reportedRooms,
 			archivedPulls: dismissed,
-			pulls: finishedRooms.pulls.map((p) =>
+			pulls: reportedRooms.pulls.map((p) =>
 				dismissed.includes(p.number) ? { ...p, archived: true as const } : p
-			),
-			reportedPulls: [{ number: '4051', url: 'https://github.com/acme/chatto/pull/4051' }]
+			)
 		}}
-		loadThread={({ number }) => ({
-			current: {
-				pull: { summary: { ...ready, number, title: 'Add invitations', state: 'merged' } }
-			}
-		})}
 		dismissPull={async (pull) => {
 			dismissed.push(pull.number);
 		}}
@@ -5737,8 +5741,12 @@ function saveRoom(input: RoomInput) {
 	args={{
 		...rooms,
 		chat: {
-			...rooms.chat,
-			reportedPulls: [{ number: '4051', url: 'https://github.com/acme/chatto/pull/4051' }]
+			...withReported(rooms.chat, {
+				title: 'Add room invitations',
+				state: 'merged',
+				stats: { files: 2, additions: 3, deletions: 1 }
+			}),
+			unavailablePulls: [{ number: '7', url: 'https://github.com/other/client/pull/7' }]
 		},
 		loadThread: ({ number, id }) => ({
 			current:
@@ -5749,9 +5757,11 @@ function saveRoom(input: RoomInput) {
 									...withRelease,
 									number,
 									title: 'Add room invitations',
+									body: 'Members can invite others.',
 									state: 'merged',
 									stats: { files: 2, additions: 3, deletions: 1 }
-								}
+								},
+								checks: withRelease.checks!.items!.map((check) => ({ ...check, state: 'success' }))
 							}
 						}
 					: { problem: 'Unavailable' }
@@ -5761,22 +5771,33 @@ function saveRoom(input: RoomInput) {
 		const toggle = canvas.queryByRole('button', { name: 'Outline' });
 		if (toggle) await userEvent.click(toggle);
 		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
-		// Its own merged one and the reported one.
+		// Its own merged one and the reported one, there from the start.
 		const done = pulls.getByRole('button', { name: 'Done' });
-		await waitFor(() => expect(done).toHaveTextContent(/^Done 2$/));
+		await expect(done).toHaveTextContent(/^Done 2$/);
+		await expect(pulls.queryByText('Loading…')).toBeNull();
+		await expect(pulls.getByRole('link', { name: '#7 Unavailable' })).toHaveAttribute(
+			'href',
+			'https://github.com/other/client/pull/7'
+		);
+		// The same count folded: two open, one out of reach, and Done.
+		const section = pulls.getByRole('button', { name: 'Pull Requests' });
+		await userEvent.click(section);
+		await expect(section).toHaveTextContent(/^Pull Requests 4$/);
+		await userEvent.click(section);
 		await expect(pulls.queryByText('#4051')).toBeNull();
 		await unfoldDone(pulls);
 		const row = await pulls.findByRole('button', { name: /Add room invitations/ });
 		await expect(pulls.getAllByText('#4051')).toHaveLength(1);
-		// Description, Checks, Other checks and Changes: listing it has loaded them.
-		await expect(row).toHaveTextContent(/ 4$/);
+		// Description, Checks and Changes. Opening it looks up the rest.
+		await expect(row).toHaveTextContent(/ 3$/);
 		await userEvent.click(row);
+		await userEvent.click(pulls.getByText('Description'));
+		await expect(pulls.getByText('Members can invite others.')).toBeVisible();
 		await userEvent.click(pulls.getByText('Checks'));
 		await expect(pulls.getByText('Desktop (Linux)')).toBeVisible();
 		await userEvent.click(pulls.getByText('Changes'));
 		await expect(await pulls.findByTitle('Modified: src/rooms.ts')).toBeVisible();
-		await userEvent.click(row);
-		await expect(row).toHaveTextContent(/ 4$/);
+		await expect(pulls.getByText('Other checks')).toBeVisible();
 	}}
 />
 <Story
@@ -5819,7 +5840,7 @@ function saveRoom(input: RoomInput) {
 				p.number === '4050' ? { ...p, revision: pullRevision(withRelease) } : p
 			),
 			pullDetails: { ...rooms.chat.pullDetails, '4050': withRelease },
-			reportedPulls: [{ number: '4051', url: 'https://github.com/acme/chatto/pull/4051' }],
+			unavailablePulls: [{ number: '4051', url: 'https://github.com/acme/chatto/pull/4051' }],
 			posts: [
 				{
 					seq: 1,
@@ -6279,11 +6300,7 @@ function saveRoom(input: RoomInput) {
 	name="Outline live refresh"
 	asChild
 	beforeEach={() => {
-		reportTitle = 'Add room invitations';
-		liveChat = {
-			...rooms.chat,
-			reportedPulls: [{ number: '4051', url: 'https://github.com/acme/chatto/pull/4051' }]
-		};
+		liveChat = withReported(rooms.chat, { title: 'Add room invitations', state: 'merged' });
 	}}
 	play={async ({ canvas, userEvent }) => {
 		const toggle = canvas.queryByRole('button', { name: 'Outline' });
@@ -6305,9 +6322,10 @@ function saveRoom(input: RoomInput) {
 		}
 		await expect(reportThread).not.toHaveBeenCalled();
 		await expect(changes).toHaveLength(0);
-		reportTitle = 'Updated invitation title';
+		const title = 'Updated invitation title';
+		liveChat = withReported(rooms.chat, { title, state: 'merged' });
 		await tick();
-		await expect(row).toHaveTextContent(reportTitle);
+		await expect(row).toHaveTextContent(title);
 	}}
 >
 	<TeamChat

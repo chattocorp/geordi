@@ -1485,6 +1485,7 @@
 			{saveTodo}
 			bind:this={outlinePane}
 			pullsByBase={work.pullsByBase}
+			unavailable={chat.unavailablePulls}
 			ribbonFor={actions?.ribbonFor}
 			{folds}
 			{repositoryLink}
@@ -1496,7 +1497,6 @@
 			{id}
 			{roster}
 			{runs}
-			{links}
 			{inspect}
 			inspected={inspectedId}
 			{showTerminal}
@@ -1569,7 +1569,6 @@
 {/if}
 <TeamActions
 	bind:this={actions}
-	reported={outlinePane?.reportedFinished()}
 	leadId={id}
 	{roster}
 	{runs}

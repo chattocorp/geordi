@@ -1,6 +1,6 @@
 import { teamPullSummary, teamPullKey } from '../review.ts';
 import type { Changes, FileChange, PullRequest } from '@geordi/protocol';
-import type { Standing } from './standings.ts';
+import type { Standing, Standings } from './standings.ts';
 import { UNTITLED, type createWorkspaces } from './workspaces.ts';
 type Team = NonNullable<ReturnType<ReturnType<typeof createWorkspaces>['teamChat']>>;
 
@@ -31,13 +31,14 @@ export function reportedPullUrl(link: string) {
 	return { url, origin, number };
 }
 
-/** Work is the team's worktrees and the pull requests of the branches they are or were
- * on (FDR-029). A link posted by an agent never makes a row: it can only say who opened
- * a pull request Git already knows, and where it lives. */
-export function teamWork(
-	{ replyCandidates, ...chat }: Team,
-	standing: (id: string) => Standing | undefined | null
-) {
+type Known = Pick<Standings, 'address' | 'reported'> & {
+	get: (id: string) => Standing | undefined | null;
+};
+
+/** Work is the team's worktrees, the pull requests of the branches they are or were on, and
+ * those agents reported creating (FDR-029). A link in a message never makes a row: it can
+ * only fill in where a known pull request lives. What has not been looked up yet is left out. */
+export function teamWork({ replyCandidates, homeRepoId, ...chat }: Team, known: Known) {
 	// Keep descriptions and check runs out of the comparison snapshots saved in chat drafts.
 	const pullDetails: Partial<Record<string, PullRequest & { branch?: string }>> = {};
 	const pulls = new Map<
@@ -56,12 +57,15 @@ export function teamWork(
 			checks?: NonNullable<PullRequest['checks']>['state'];
 			review?: PullRequest['review'];
 			conflicts?: boolean;
+			/** Known only because an agent reported creating it: not on a branch of a team worktree. */
+			reported?: true;
 			/** It was dismissed. Still known, for links in messages. */
 			archived?: true;
 		}
 	>();
 	const currentOwners = new Map<string, string | null>();
 	const pastOwners = new Map<string, string | null>();
+	/** Where the team's repositories are, in lower case, and their IDs. */
 	const urls = new Map<string, string | undefined>();
 	const work = [];
 	const extraWorktrees: {
@@ -79,7 +83,7 @@ export function teamWork(
 		owners.set(tree, member.id);
 		const repo = member.repoId ? { repoId: member.repoId } : {};
 		const keyFor = (number: string) => teamPullKey(number, member.repoId);
-		const current = standing(tree);
+		const current = known.get(tree);
 		const remote = current?.upstream;
 		const changes = current?.changes;
 		// The pull requests of earlier branches stay known while the forge is asked about a new one.
@@ -115,7 +119,7 @@ export function teamWork(
 					nominate(pastOwners, keyFor(other.number), tree);
 			}
 		}
-		if (remote?.repoUrl) urls.set(remote.repoUrl.replace(/\/$/, ''), member.repoId);
+		if (remote?.repoUrl) urls.set(remote.repoUrl.replace(/\/$/, '').toLowerCase(), member.repoId);
 		for (const pull of [remote?.pull, ...(others ?? [])]) {
 			if (!pull) continue;
 			const summary = teamPullSummary(pull);
@@ -173,24 +177,38 @@ export function teamWork(
 		if (url && !pullDetails[key]?.url) pull.linkedUrl = url;
 		return key;
 	}
-	// Creation reports outside the branch history are reviewable in Outline only.
-	// Never look up a foreign URL by number in the lead repository.
-	const reports = new Map<
-		string,
-		{ number: string; url: string; repoId?: string; unmatched?: true }
-	>();
+	/** Whether a repository's address is yet to be learnt: a link may then still be the team's. */
+	let unsure = false;
+	for (const repoId of new Set(sessions.map((m) => m.repoId))) {
+		const url = known.address(repoId ?? homeRepoId);
+		if (url) urls.set(url.replace(/\/$/, '').toLowerCase(), repoId);
+		else if (url === undefined && ![...urls.values()].includes(repoId)) unsure = true;
+	}
+	/** Reported pull requests that could not be looked up, or are in no repository of the team. */
+	const unavailable = new Map<string, { number: string; url: string; repoId?: string }>();
 	function linkPull(link: string, mention = false) {
 		const match = reportedPullUrl(link);
 		if (!match) return;
 		const { url, origin, number } = match;
-		if (!urls.has(origin)) {
-			if (!mention) reports.set(url, { url, number, unmatched: true });
+		// Never look up a foreign URL by its number in a repository of the team.
+		if (!urls.has(origin.toLowerCase())) {
+			if (!mention && !unsure) unavailable.set(url, { url, number });
 			return;
 		}
-		const repoId = urls.get(origin);
-		const key = remember(number, repoId, url, mention);
-		if (!key && !mention) reports.set(teamPullKey(number, repoId), { url, number, repoId });
-		return key;
+		const repoId = urls.get(origin.toLowerCase());
+		const key = teamPullKey(number, repoId);
+		if (!mention && !pulls.has(key)) {
+			const pull = known.reported(origin, number);
+			const summary = pull && teamPullSummary(pull);
+			if (summary) {
+				// The view is sent whole with each change: a long history must not carry its texts.
+				const { body: _, ...details } = pull;
+				pullDetails[key] = details;
+				pulls.set(key, { ...(repoId && { repoId }), ...summary, reported: true });
+			} else if (pull !== undefined && !chat.archivedPulls?.includes(key))
+				unavailable.set(key, { url, number, repoId });
+		}
+		return remember(number, repoId, url, mention);
 	}
 	for (const post of chat.posts) {
 		if (post.author)
@@ -228,7 +246,7 @@ export function teamWork(
 	return {
 		...chat,
 		work,
-		...(reports.size && { reportedPulls: [...reports.values()] }),
+		...(unavailable.size && { unavailablePulls: [...unavailable.values()] }),
 		// What the team shared comes first, in the order it was shared; then what only Git knows.
 		pulls: [...pulls]
 			.sort(([a], [b]) => (shared.get(a) ?? shared.size) - (shared.get(b) ?? shared.size))

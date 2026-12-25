@@ -1,8 +1,8 @@
 import { createArchiver } from './archive.ts';
 import { teamConversation } from '../components/workspace/team-conversation.ts';
 import { groupWork, teamRoster } from '../components/workspace/team-work.ts';
-import { teamWork } from './team-work.ts';
-import type { Standing } from './standings.ts';
+import { teamWork as workOf } from './team-work.ts';
+import type { ReportedPull, Standing } from './standings.ts';
 import { createImages } from './images.ts';
 import {
 	cpSync,
@@ -24,6 +24,19 @@ import { EventStore, type GeordiEvent } from './events/index.ts';
 import { createRepos } from './repos.ts';
 import { createWorkspaces } from './workspaces.ts';
 import { RESUME, RETRY } from '@geordi/ui/actions';
+
+type Team = Parameters<typeof workOf>[0];
+/** `reported`: what was looked up by address and number. Every repository is on `address`. */
+const teamWork = (
+	team: Team,
+	get: (id: string) => Standing | null | undefined,
+	{ address, reported = {} }: { address?: string | null; reported?: Record<string, unknown> } = {}
+) =>
+	workOf(team, {
+		get,
+		address: () => address,
+		reported: (origin, number) => reported[`${origin}/pull/${number}`] as ReportedPull | null
+	});
 
 function conversation(domain: ReturnType<typeof createWorkspaces>, lead: string) {
 	const { transcript } = domain.get(lead);
@@ -5109,7 +5122,6 @@ it('uses creation reports for teammates sharing a branch or when branch ownershi
 		);
 	const read = (source: typeof w) => view(source).pulls;
 	w.agents.postMessage(root, 'Review ' + opened + ' and ' + linked, []);
-	expect(view(w).reportedPulls).toBeUndefined();
 	expect(read(w).map((p) => p.number)).toEqual(['42']);
 	expect(read(w)[0].recipientId).toBe(root);
 	w.agents.postMessage(teammate, 'I opened it', [], { createdPulls: [opened] });
@@ -5122,13 +5134,89 @@ it('uses creation reports for teammates sharing a branch or when branch ownershi
 		createdPulls: [url + '/pull/45', other + '/files#diff']
 	});
 	const replay = createWorkspaces(store, repos, dispatch);
-	expect(view(replay).reportedPulls).toEqual([
-		{ number: '44', url: other },
-		{ number: '43', url: 'https://github.com/other/demo/pull/43', unmatched: true },
-		{ number: '45', url: url + '/pull/45' }
-	]);
-	// Two reports no longer name one creator. What was only reported has no card.
+	// Two reports no longer name one creator. What has not been looked up yet has no row.
 	expect(read(replay).map((p) => [p.number, p.recipientId])).toEqual([['42', root]]);
+	expect(view(replay).unavailablePulls).toEqual([
+		{ number: '43', url: 'https://github.com/other/demo/pull/43' }
+	]);
+});
+
+it('lists reported pull requests once they are looked up, and says which could not be', () => {
+	const { workspaces: w, createTeam, store, repos, dispatch } = setup();
+	const [root, teammate] = createTeam('Start', ['Ada', 'Linus']);
+	const address = 'https://github.com/acme/demo';
+	const link = (number: number) => `${address}/pull/${number}`;
+	const foreign = 'https://github.com/other/demo/pull/43';
+	w.agents.postMessage(teammate, 'Opened', [], {
+		createdPulls: [...[41, 42, 43, 44, 45].map(link), foreign]
+	});
+	w.archiveWork(root, '44');
+	const pull = (number: string, state: string, more = {}) => ({
+		number,
+		title: 'Pull ' + number,
+		body: 'A long text',
+		url: link(Number(number)),
+		state,
+		draft: false,
+		base: 'main',
+		checks: null,
+		review: null,
+		...more
+	});
+	const read = (known?: Parameters<typeof teamWork>[2], source = w) => {
+		const { pulls, pullDetails, unavailablePulls } = teamWork(
+			source.teamChat(root)!,
+			() => null,
+			known
+		);
+		return {
+			pulls: pulls.map((p) => [p.number, p.state, p.recipientId, p.archived]),
+			unavailable: unavailablePulls?.map((p) => p.url),
+			pullDetails
+		};
+	};
+	// After a restart, before anyone could be asked where the repository is: neither ours nor not.
+	const nothing = { pulls: [], unavailable: undefined, pullDetails: {} };
+	expect(read(undefined, createWorkspaces(store, repos, dispatch))).toEqual(nothing);
+	// The address is known. Only what is elsewhere can be said to be out of reach.
+	expect(read({ address })).toEqual({ ...nothing, unavailable: [foreign] });
+
+	const reported = {
+		[link(41)]: pull('41', 'open', { branch: 'rooms' }),
+		[link(42)]: pull('42', 'merged'),
+		[link(43)]: null,
+		[link(44)]: pull('44', 'closed')
+	};
+	// The foreign #43 is never mistaken for the team's own.
+	const known = read({ address: 'https://github.com/Acme/Demo', reported });
+	expect(known.pulls).toEqual([
+		['41', 'open', teammate, undefined],
+		['42', 'merged', teammate, undefined],
+		['44', 'closed', teammate, true]
+	]);
+	expect(known.unavailable).toEqual([link(43), foreign]);
+	expect(known.pullDetails['41']).toMatchObject({ branch: 'rooms', base: 'main' });
+	expect(known.pullDetails['41']).not.toHaveProperty('body');
+	// One dismissed is back once reopened, and no row while it cannot be read.
+	const dismissed = (it: unknown) => read({ address, reported: { [link(44)]: it } });
+	expect(dismissed(pull('44', 'open')).pulls).toEqual([['44', 'open', teammate, undefined]]);
+	expect(dismissed(null)).toEqual({ ...nothing, unavailable: [foreign] });
+});
+
+it('names the pull requests reported to active teams, and where they may be', () => {
+	const { workspaces: w, createTeam } = setup();
+	const [root, teammate] = createTeam('Start', ['Ada', 'Linus']);
+	expect(w.pullReports()).toEqual([]);
+	const urls = [1, 2].map((n) => 'https://github.com/acme/demo/pull/' + n);
+	w.agents.postMessage(teammate, 'One', [], { createdPulls: [urls[0]] });
+	w.agents.postMessage(root, 'Two', [], { createdPulls: urls });
+	const { repoId } = w.summary(root);
+	expect(w.pullReports()).toEqual([{ team: root, repoIds: [repoId], urls }]);
+	for (const id of [teammate, root]) {
+		if (w.summary(id).status === 'running') w.record(id, { kind: 'turn.completed' });
+		w.archive(id, 'person');
+	}
+	expect(w.pullReports()).toEqual([]);
 });
 
 it('starts a model picked instead of the team on its own, without a role', () => {
