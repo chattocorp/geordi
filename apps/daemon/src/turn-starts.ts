@@ -24,6 +24,14 @@ import type { Session, Said } from './session.ts';
 type Message = Extract<ForgeMessage, { type: 'agent.message' }>;
 type Worktree = Awaited<ReturnType<typeof ensureWorktree>>;
 
+/** One attempt to start a session. Stop ends it, whatever it waits for. */
+type Attempt = {
+	/** Whether another start took over, with all this one was to begin with. */
+	replaced(): boolean;
+	checkStop(): void;
+	unlessStopped<T>(work: Promise<T>): Promise<T>;
+};
+
 export function turnStarts({
 	worktreesDir,
 	sessions,
@@ -46,7 +54,57 @@ export function turnStarts({
 	begin(id: string, meta: Meta, heard: Said[]): void;
 	emitFor(id: string): (event: AgentEvent) => void;
 }) {
-	const beginning = new Map<string, { cwd: string; heard: Said[]; stop(): void }>();
+	const beginning = new Map<
+		string,
+		{ cwd: string; heard: Said[]; stop(): void; handoff: boolean }
+	>();
+
+	/**
+	 * Takes a workspace's session from here to where it runs. Whatever is said to the workspace
+	 * meanwhile is added to `heard`, and Stop ends the attempt with all of it. A `handoff` only
+	 * says again what an ended session did not read, with its settings: the next message takes
+	 * that over, and starts with its own.
+	 */
+	async function start(
+		workspaceId: string,
+		cwd: string,
+		heard: Said[],
+		run: (attempt: Attempt) => Promise<void>,
+		handoff = false
+	) {
+		const stopped = Promise.withResolvers<never>();
+		stopped.promise.catch(() => {}); // nobody may be waiting when it comes
+		let canceled = false;
+		const entry = {
+			cwd,
+			heard,
+			handoff,
+			stop: () => {
+				canceled = true;
+				sessions.get(workspaceId)?.stop(); // nor is what the one before did not read to come back
+				stopped.reject(new Error('Stopped'));
+			}
+		};
+		beginning.set(workspaceId, entry);
+		const replaced = () => beginning.get(workspaceId) !== entry;
+		try {
+			await run({
+				replaced,
+				checkStop() {
+					if (canceled) throw new Error('Stopped');
+				},
+				unlessStopped: (work) => Promise.race([stopped.promise, work])
+			});
+		} catch (error) {
+			emitFor(workspaceId)({
+				kind: 'turn.failed',
+				error: error instanceof Error ? error.message : String(error)
+			});
+		} finally {
+			if (!replaced()) beginning.delete(workspaceId);
+		}
+	}
+
 	async function startMessage(message: Message) {
 		const { workspaceId, worktreeId, agent } = message;
 		// The mode decided here, once: a workspace that never chose is sandboxed where this
@@ -70,27 +128,13 @@ export function turnStarts({
 
 		// one that is about to start hears it when it does
 		const sooner = beginning.get(workspaceId);
-		if (sooner) {
+		if (sooner && !sooner.handoff) {
 			sooner.heard.push(said);
 			return;
 		}
-		const heard = [said];
-		const stopped = Promise.withResolvers<never>();
+		const heard = [...(sooner?.heard ?? []), said];
 		const cwd = worktreePath(worktreesDir, message);
-		let canceled = false;
-		function checkStop() {
-			if (canceled) throw new Error('Stopped');
-		}
-		beginning.set(workspaceId, {
-			cwd,
-			heard,
-			stop: () => {
-				canceled = true;
-				sessions.get(workspaceId)?.stop(); // nor is what the one before did not read to come back
-				stopped.reject(new Error('Stopped'));
-			}
-		});
-		try {
+		await start(workspaceId, cwd, heard, async ({ checkStop, unlessStopped }) => {
 			const prepare = inWorktree(cwd, async () => {
 				checkStop();
 				// Never started without the sandbox it was meant to have (FDR-017).
@@ -110,11 +154,9 @@ export function turnStarts({
 								(session.outdated() && !session.live().background?.length))))
 				) {
 					session.close();
-					await Promise.race([
-						stopped.promise,
-						session.done,
-						new Promise((resolve) => setTimeout(resolve, 15_000))
-					]);
+					await unlessStopped(
+						Promise.race([session.done, new Promise((resolve) => setTimeout(resolve, 15_000))])
+					);
 					checkStop();
 					session = sessions.get(workspaceId);
 					if (session && !session.over())
@@ -131,7 +173,7 @@ export function turnStarts({
 				// branch it starts from.
 				const { repoPath } = message;
 				if (!hasWorktree(worktreesDir, message)) {
-					const problem = await Promise.race([stopped.promise, fetchUpstream(repoPath)]);
+					const problem = await unlessStopped(fetchUpstream(repoPath));
 					if (problem) console.warn(`could not fetch ${repoPath}: ${problem}`);
 				}
 				checkStop();
@@ -145,14 +187,14 @@ export function turnStarts({
 
 				return worktree;
 			});
-			const worktree = await Promise.race([stopped.promise, prepare]);
+			const worktree = await unlessStopped(prepare);
 			if (!worktree) return;
 
 			// The agent starts once the directory is set up, and hears how that went. Stopped
 			// meanwhile, the turn ends; the setup goes on, for the next one to wait for.
 			const setup = setups.get(worktreeId);
 			if (setup) {
-				const note = await Promise.race([stopped.promise, setup]);
+				const note = await unlessStopped(setup);
 				if (setups.get(worktreeId) === setup) setups.delete(worktreeId);
 				if (note) heard[0] = { ...heard[0], prompt: `${note}\n\n${heard[0].prompt}` };
 			}
@@ -190,12 +232,8 @@ export function turnStarts({
 				verifyLinks(worktree);
 				begin(workspaceId, { agent, options, apiToken: message.apiToken }, heard);
 			});
-			await Promise.race([stopped.promise, launch]);
-		} catch (error) {
-			emit({ kind: 'turn.failed', error: error instanceof Error ? error.message : String(error) });
-		} finally {
-			beginning.delete(workspaceId);
-		}
+			await unlessStopped(launch);
+		});
 	}
-	return { beginning, startMessage };
+	return { beginning, start, startMessage };
 }

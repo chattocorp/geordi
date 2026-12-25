@@ -396,9 +396,8 @@ const sessions = resumeSessions(sessionsDir, emitFor, connected);
 const attend = attendant({
 	sessions,
 	retired,
-	beginning: () => beginning,
+	starts: () => starts,
 	begin,
-	emitFor,
 	sendLive
 });
 for (const [workspaceId, session] of sessions) attend(workspaceId, session);
@@ -417,7 +416,7 @@ function begin(workspaceId: string, meta: Meta, [first, ...rest]: Said[]) {
  * Workspaces whose session is about to start (its worktree is being made, or set up), with
  * what was said to them since: all of it is the new session's to hear.
  */
-const { beginning, startMessage } = turnStarts({
+const starts = turnStarts({
 	worktreesDir,
 	sessions,
 	setups,
@@ -431,6 +430,7 @@ const { beginning, startMessage } = turnStarts({
 		setUp(worktree, message);
 	}
 });
+const { beginning, startMessage } = starts;
 const { sessionsIn, workingIn } = worktreeSessions(sessions, beginning);
 
 /**
