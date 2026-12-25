@@ -21,6 +21,12 @@ export const permissionName = (mode: PermissionMode, agent: Harness['agent']) =>
 		'full-access': 'Full Permissions'
 	})[mode];
 
+export const permissionIcons: Record<PermissionMode, string> = {
+	auto: 'icon-[lucide--radar]',
+	sandboxed: 'icon-[lucide--shield-check]',
+	'full-access': 'icon-[lucide--key-round]'
+};
+
 /** What a repository's agent runs on, in a few words: `Opus · High`. */
 export const presetSetup = (preset: Pick<Preset, 'model' | 'effort'>, model?: { name: string }) =>
 	[model?.name ?? preset.model, preset.effort && effortName(preset.effort)]
@@ -47,26 +53,45 @@ function describe(
 	const efforts = known?.efforts ?? harness?.efforts;
 	const mode =
 		permissionMode ?? (harness?.permissionModes && defaultPermissionMode(harness.permissionModes));
+	/** What was not chosen is the provider's to decide. */
+	const word = (value: string | undefined, chosen?: string) =>
+		value ? value + (chosen ? '' : ' (default)') : 'Default';
 	return {
 		...runs,
 		mode,
 		/** `Opus · High`; empty where the provider decides both. */
 		brief: presetSetup(runs, name ? { name } : undefined),
 		words: {
-			model: name ? name + (model ? '' : ' (default)') : 'Default model',
-			effort: runs.effort
-				? effortName(runs.effort) + ' effort' + (effort ? '' : ' (default)')
-				: efforts?.length !== 0 && 'Default effort',
+			model: word(name, model),
+			effort:
+				runs.effort || efforts?.length !== 0
+					? word(runs.effort && effortName(runs.effort), effort)
+					: undefined,
 			permissions: mode && permissionName(mode, agent)
 		}
 	};
 }
-const line = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(' · ');
+
+/** One thing a session runs with: a row of the Outline. */
+export type SetupFact = {
+	label: 'Provider' | 'Model' | 'Effort' | 'Permissions';
+	/** What runs now. */
+	value: string;
+	/** What it changes to with the next turn. */
+	next?: string;
+	/** All of it in words, for where it is cut short or only heard. */
+	full: string;
+};
+function fact(label: SetupFact['label'], value?: string, next?: string): SetupFact[] {
+	if (!value && !next) return [];
+	const now = value ?? 'None';
+	const full = `${label}: ${now}` + (next ? `, from the next turn: ${next}` : '');
+	return [{ label, value: now, next, full }];
+}
 
 /**
- * What a teammate's session runs on, in words. What was not chosen is the provider's to
- * decide: only a session that reported its model says which that is. Settings changed while
- * it works wait for its next turn.
+ * What a teammate's session runs on, in words. Only a session that reported its model says
+ * what the provider's default is. Settings changed while it works wait for its next turn.
  */
 export function memberSetup(member: Member, harnesses: Harness[] = [], reported?: SessionModel) {
 	const { agent, runningSettings } = member;
@@ -75,21 +100,28 @@ export function memberSetup(member: Member, harnesses: Harness[] = [], reported?
 	const { words, ...running } = describe(agent, chosen, harness, reported);
 	const next = describe(agent, member, harness, reported);
 	// By what was chosen: a session reports its defaults only for the settings it runs with.
-	const waiting = line(
-		member.model !== chosen.model && next.words.model,
-		member.effort !== chosen.effort && next.words.effort,
-		next.mode !== running.mode && next.words.permissions
-	);
-	const runsOn = line(agentName[agent], words.model, words.effort);
-	const change = waiting && 'From the next turn: ' + waiting;
+	const effortChanges = member.effort !== chosen.effort || !words.effort !== !next.words.effort;
+	const modeChanges = next.mode !== running.mode;
+	const facts = [
+		...fact('Provider', agentName[agent]),
+		...fact('Model', words.model, member.model !== chosen.model ? next.words.model : undefined),
+		...fact(
+			'Effort',
+			words.effort,
+			effortChanges ? (next.words.effort ?? (words.effort && 'None')) : undefined
+		),
+		...fact(
+			'Permissions',
+			words.permissions ?? (modeChanges ? 'Default' : undefined),
+			modeChanges ? (next.words.permissions ?? 'Default') : undefined
+		)
+	];
 	return {
 		agent,
 		...running,
-		runsOn,
 		permissions: words.permissions,
-		/** What changes with the next turn, if anything. */
-		change,
-		full: line(runsOn, words.permissions) + (change && '. ' + change)
+		facts,
+		full: facts.map((f) => f.full).join(' · ')
 	};
 }
 export type MemberSetup = ReturnType<typeof memberSetup>;

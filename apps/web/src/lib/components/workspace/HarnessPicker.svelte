@@ -1,6 +1,6 @@
 <script lang="ts" module>
 	import { availablePresets } from '#lib/available-presets.ts';
-	import { effortName, permissionName, presetSetup } from './agent-setup.ts';
+	import { effortName, permissionIcons, permissionName, presetSetup } from './agent-setup.ts';
 	import {
 		MODEL_SETTING,
 		defaultPermissionMode,
@@ -380,16 +380,6 @@
 	}
 >
 	{#snippet icon(option)}
-		<span
-			aria-hidden="true"
-			class={[
-				'size-4 shrink-0',
-				{
-					auto: 'icon-[lucide--radar]',
-					sandboxed: 'icon-[lucide--shield-check]',
-					'full-access': 'icon-[lucide--key-round]'
-				}[option.value]
-			]}
-		></span>
+		<span aria-hidden="true" class={['size-4 shrink-0', permissionIcons[option.value]]}></span>
 	{/snippet}
 </Select>

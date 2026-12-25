@@ -20,33 +20,43 @@ const harnesses: Harness[] = [
 		permissionModes: ['auto', 'full-access']
 	}
 ];
+/** What each row says, by its label: `High`, or `High → Low` while a change waits. */
+const rows = ({ facts }: ReturnType<typeof memberSetup>) =>
+	Object.fromEntries(facts.map((f) => [f.label, f.value + (f.next ? ' → ' + f.next : '')]));
 const session = (settings: Partial<Member>) => ({ agent: 'claude', ...settings }) as Member;
 
 it('says what was chosen, by the names on offer', () => {
 	const chosen = session({ model: 'opus', effort: 'xhigh', permissionMode: 'sandboxed' });
 	expect(memberSetup(chosen, harnesses)).toMatchObject({
 		brief: 'Opus · Extra high',
-		full: 'Claude Code · Opus · Extra high effort · Full Permissions (Sandboxed)'
+		full: 'Provider: Claude Code · Model: Opus · Effort: Extra high · Permissions: Full Permissions (Sandboxed)'
 	});
 	// Its provider may not be on offer, or not yet.
-	expect(memberSetup(session({ model: 'opus-5' })).full).toBe(
-		'Claude Code · opus-5 · Default effort'
-	);
-	expect(memberSetup(session({ model: 'haiku' }), harnesses).full).toBe(
-		'Claude Code · Haiku · Full Permissions'
-	);
+	expect(rows(memberSetup(session({ model: 'opus-5' })))).toEqual({
+		Provider: 'Claude Code',
+		Model: 'opus-5',
+		Effort: 'Default'
+	});
+	// Haiku has no effort to choose.
+	expect(rows(memberSetup(session({ model: 'haiku' }), harnesses))).toEqual({
+		Provider: 'Claude Code',
+		Model: 'Haiku',
+		Permissions: 'Full Permissions'
+	});
 });
 
 it('leaves what was not chosen to the provider, unless the session says what it is', () => {
-	expect(memberSetup(session({}), harnesses)).toMatchObject({
-		brief: '',
-		full: 'Claude Code · Default model · Default effort · Full Permissions'
-	});
+	const unset = memberSetup(session({}), harnesses);
+	expect(unset.brief).toBe('');
+	expect(rows(unset)).toMatchObject({ Model: 'Default', Effort: 'Default' });
 	const open = session({ agent: 'opencode', permissionMode: 'auto' });
 	const reported = { requested: {}, model: 'some/big', effort: 'high' };
-	expect(memberSetup(open, harnesses, reported)).toMatchObject({
-		brief: 'Big · High',
-		full: 'OpenCode · Big (default) · High effort (default) · Configured permissions'
+	expect(memberSetup(open, harnesses, reported).brief).toBe('Big · High');
+	expect(rows(memberSetup(open, harnesses, reported))).toEqual({
+		Provider: 'OpenCode',
+		Model: 'Big (default)',
+		Effort: 'High (default)',
+		Permissions: 'Configured permissions'
 	});
 	// What it reported before another model was chosen no longer holds.
 	expect(memberSetup({ ...open, model: 'other' }, harnesses, reported).brief).toBe('other');
@@ -56,14 +66,36 @@ it('says what runs, and what of it changes with the next turn', () => {
 	const settings = { model: 'opus', effort: 'high', permissionMode: 'full-access' } as const;
 	const working = (next: Partial<Member>) =>
 		memberSetup(session({ ...settings, ...next, runningSettings: settings }), harnesses);
-	expect(working({ permissionMode: 'sandboxed' })).toMatchObject({
-		brief: 'Opus · High',
-		permissions: 'Full Permissions',
-		change: 'From the next turn: Full Permissions (Sandboxed)',
-		full: 'Claude Code · Opus · High effort · Full Permissions. From the next turn: Full Permissions (Sandboxed)'
+	const tightened = working({ permissionMode: 'sandboxed' });
+	expect(tightened.brief).toBe('Opus · High');
+	expect(rows(tightened)).toEqual({
+		Provider: 'Claude Code',
+		Model: 'Opus',
+		Effort: 'High',
+		Permissions: 'Full Permissions → Full Permissions (Sandboxed)'
 	});
-	expect(working({ model: 'haiku', effort: undefined }).change).toBe('From the next turn: Haiku');
-	expect(memberSetup(session(settings), harnesses).change).toBe('');
+	expect(tightened.facts.at(-1)!.full).toBe(
+		'Permissions: Full Permissions, from the next turn: Full Permissions (Sandboxed)'
+	);
+	// The next model may have no effort to choose.
+	expect(rows(working({ model: 'haiku', effort: undefined }))).toMatchObject({
+		Model: 'Opus → Haiku',
+		Effort: 'High → None'
+	});
+	const back = {
+		...session(settings),
+		runningSettings: { ...settings, model: 'haiku', effort: undefined }
+	};
+	expect(rows(memberSetup(back, harnesses))).toMatchObject({
+		Model: 'Haiku → Opus',
+		Effort: 'None → High'
+	});
+	expect(memberSetup(session(settings), harnesses).facts.some((f) => f.next)).toBe(false);
+
+	// The default is not known without the provider's offer.
+	expect(
+		rows(memberSetup(session({ permissionMode: 'sandboxed', runningSettings: {} })))
+	).toMatchObject({ Permissions: 'Default → Full Permissions (Sandboxed)' });
 
 	// Only what was chosen changes, also where the session reported its defaults.
 	const reported = { requested: {}, model: 'some/big', effort: 'high' };
@@ -72,8 +104,14 @@ it('says what runs, and what of it changes with the next turn', () => {
 		['high', 'High']
 	])
 		expect(
-			memberSetup(session({ agent: 'opencode', effort, runningSettings: {} }), harnesses, reported)
-		).toMatchObject({ brief: 'Big · High', change: `From the next turn: ${name} effort` });
+			rows(
+				memberSetup(
+					session({ agent: 'opencode', effort, runningSettings: {} }),
+					harnesses,
+					reported
+				)
+			)
+		).toMatchObject({ Model: 'Big (default)', Effort: 'High (default) → ' + name });
 });
 
 it('tells models of one name apart by their IDs', () => {

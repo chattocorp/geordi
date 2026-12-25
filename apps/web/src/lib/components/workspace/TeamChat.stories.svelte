@@ -5389,11 +5389,14 @@ function saveRoom(input: RoomInput) {
 		await expect(setup('Designer')).toHaveTextContent(/Opus · High$/);
 		await expect(setup('Reviewer')).toHaveTextContent(/GPT-6.3 Astra · Extra high$/);
 		await expect(row('Reviewer')).toHaveAccessibleDescription(
-			'Codex · GPT-6.3 Astra · Extra high effort · Full Permissions (Sandboxed)'
+			'Provider: Codex · Model: GPT-6.3 Astra · Effort: Extra high · Permissions: Full Permissions (Sandboxed)'
 		);
-		// The folded count is of the rows: instructions, workflow and one worktree.
-		await expect(row('Coordinator')).toHaveTextContent(/^Coordinator 3/);
-		await expect(row('Pip')).toHaveTextContent(/^Pip 1/);
+		const folded = new Map(
+			['Coordinator', 'Developer', 'Designer', 'Reviewer', 'Pip', 'Scout'].map((name) => [
+				name,
+				Number(row(name).querySelector('[data-row-count]')!.textContent)
+			])
+		);
 
 		// A narrow pane keeps the name, the mark and what needs you.
 		pane.style.width = '320px';
@@ -5404,29 +5407,51 @@ function saveRoom(input: RoomInput) {
 		await expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
 		pane.style.width = '420px';
 
-		for (const name of ['Coordinator', 'Developer', 'Designer', 'Reviewer', 'Pip', 'Scout'])
+		for (const [name, count] of folded) {
 			await userEvent.click(row(name));
-		await expect(under('Coordinator').getByText(/plans the work, delegates it/)).toBeVisible();
-		await expect(under('Coordinator').getByText('Claude Code · Opus · High effort')).toBeVisible();
-		await expect(under('Coordinator').getByText('Full Permissions (Sandboxed)')).toBeVisible();
-		// What was not chosen is the provider's to decide, and no role has no instructions.
-		await expect(under('Pip').getByText('Codex · Default model · Default effort')).toBeVisible();
-		await expect(under('Scout').getByText('OpenCode · Default model')).toBeVisible();
+			// The folded count is of the rows underneath, and nothing but rows is there.
+			const rows = row(name).closest('.item')!.nextElementSibling!;
+			await expect(rows.querySelectorAll(':scope > .outline-row')).toHaveLength(count);
+			await expect(rows.children).toHaveLength(count);
+		}
+		const fact = (name: string, label: string) =>
+			under(name).getByText(label).closest<HTMLElement>('.outline-row')!;
+		await expect(fact('Coordinator', 'Provider')).toHaveTextContent(/Claude Code$/);
+		await expect(fact('Coordinator', 'Model')).toHaveTextContent(/Opus$/);
+		await expect(fact('Coordinator', 'Effort')).toHaveTextContent(/High$/);
+		await expect(fact('Coordinator', 'Permissions')).toHaveTextContent(/Full \(Sandboxed\)$/);
+		// What was not chosen is the provider's to decide, and what does not exist has no row.
+		await expect(fact('Pip', 'Model')).toHaveTextContent(/Default$/);
+		await expect(fact('Pip', 'Effort')).toHaveTextContent(/Default$/);
+		await expect(under('Scout').queryByText('Effort')).toBeNull();
+		await expect(under('Pip').queryByRole('button', { name: 'Role' })).toBeNull();
 		for (const name of ['Pip', 'Scout'])
 			await expect(under(name).queryByRole('button', { name: 'Instructions' })).toBeNull();
 		// Only the lead is told the workflow.
 		await expect(team.getAllByRole('button', { name: 'Workflow' })).toHaveLength(1);
 
-		// What was changed during a turn is not what that turn runs with.
-		await expect(under('Designer').getByText('Claude Code · Opus · High effort')).toBeVisible();
-		await expect(under('Designer').getByText('Full Permissions')).toBeVisible();
+		// What was changed during a turn is not what that turn runs with. A narrow pane still
+		// says both.
+		pane.style.width = '320px';
+		await expect(fact('Designer', 'Model')).toHaveTextContent(/Opus$/);
+		await expect(fact('Designer', 'Effort')).toHaveTextContent(/High , from the next turn: Low$/);
+		const sandboxed = under('Coordinator').getByText('Full (Sandboxed)');
+		await expect(sandboxed.scrollWidth).toBeLessThanOrEqual(sandboxed.clientWidth);
+		const permissions = fact('Designer', 'Permissions');
+		const running = within(permissions).getByText('Full');
+		await expect(running.scrollWidth).toBeLessThanOrEqual(running.clientWidth);
+		const upcoming = within(permissions).getByText('Sandboxed');
+		await expect(upcoming.scrollWidth).toBeLessThanOrEqual(upcoming.clientWidth);
 		await expect(
-			under('Designer').getByText('From the next turn: Low effort · Full Permissions (Sandboxed)')
+			within(permissions).getByTitle(
+				'Permissions: Full Permissions, from the next turn: Full Permissions (Sandboxed)'
+			)
 		).toBeVisible();
 		await expect(row('Designer')).toHaveAccessibleDescription(
-			'Claude Code · Opus · High effort · Full Permissions. From the next turn: Low effort · Full Permissions (Sandboxed)'
+			/Effort: High, from the next turn: Low · Permissions: Full Permissions, from the next turn/
 		);
-		await expect(under('Developer').queryByText(/From the next turn/)).toBeNull();
+		await expect(under('Developer').queryByText(/from the next turn/)).toBeNull();
+		pane.style.width = '420px';
 
 		// Another session says only what it does not have in common with this one.
 		const worktrees = under('Developer').getAllByRole('link');
@@ -5435,9 +5460,14 @@ function saveRoom(input: RoomInput) {
 		await expect(worktrees[1]).toHaveTextContent(/Haiku$/);
 		await expect(worktrees[2]).toHaveTextContent(/Full Permissions$/);
 
-		// Text on demand; the arrow keys pass over it.
+		// Text on demand; the arrow keys pass over it, and go through every row.
 		row('Coordinator').focus();
 		await userEvent.keyboard('{ArrowRight}');
+		const role = under('Coordinator').getByRole('button', { name: 'Role' });
+		await expect(role).toHaveFocus();
+		await userEvent.keyboard('{ArrowRight}');
+		await expect(under('Coordinator').getByText(/plans the work, delegates it/)).toBeVisible();
+		await userEvent.keyboard('{ArrowDown}');
 		const instructions = under('Coordinator').getByRole('button', { name: 'Instructions' });
 		await expect(instructions).toHaveFocus();
 		await expect(team.queryByText(/You lead this team/)).toBeNull();
@@ -5446,6 +5476,12 @@ function saveRoom(input: RoomInput) {
 		await expect(under('Coordinator').getAllByRole('listitem')).toHaveLength(3);
 		await userEvent.keyboard('{ArrowDown}');
 		await expect(under('Coordinator').getByRole('button', { name: 'Workflow' })).toHaveFocus();
+		for (const label of ['Provider', 'Model', 'Effort', 'Permissions']) {
+			await userEvent.keyboard('{ArrowDown}');
+			await expect(fact('Coordinator', label)).toContainElement(
+				document.activeElement as HTMLElement
+			);
+		}
 		await userEvent.keyboard('{ArrowLeft}');
 		await expect(row('Coordinator')).toHaveFocus();
 
@@ -5454,7 +5490,7 @@ function saveRoom(input: RoomInput) {
 		await waitFor(() =>
 			expect(under('Reviewer').queryByRole('button', { name: 'Instructions' })).toBeNull()
 		);
-		await expect(under('Reviewer').getByText(/Reviews a branch/)).toBeVisible();
+		await expect(under('Reviewer').getByRole('button', { name: 'Role' })).toBeVisible();
 		rolesListed = true;
 		pane.style.width = '';
 	}}
@@ -5770,7 +5806,8 @@ function saveRoom(input: RoomInput) {
 		await expect(left(starter) + parseFloat(getComputedStyle(starter).paddingLeft)).toBe(
 			left(team.getByText('Grace'))
 		);
-		await expect(grace).toHaveTextContent(/^Grace 1\s/);
+		// Role, provider, model, effort and one worktree.
+		await expect(grace).toHaveTextContent(/^Grace 5\s/);
 		await expect(trees.getByRole('button', { name: 'Linus · rooms' })).toHaveTextContent(
 			/^Linus · rooms 7$/
 		);

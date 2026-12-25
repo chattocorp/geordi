@@ -17,10 +17,10 @@ export const extraRow = ({ owner, path }: { owner: string; path: string }): RowP
 	'extra:' + owner + ':' + path
 ];
 export const memberRow = (member: string): RowPath => ['Team', 'member:' + member];
-export const memberSection = (member: string, section: 'instructions' | 'workflow'): RowPath => [
-	...memberRow(member),
-	section + ':member:' + member
-];
+export const memberSection = (
+	member: string,
+	section: 'role' | 'instructions' | 'workflow'
+): RowPath => [...memberRow(member), section + ':member:' + member];
 /** The row that holds the finished pull requests. */
 export const doneRow: RowPath = ['Pull Requests', 'pulls:done'];
 export const pullRow = (pull: Pull): RowPath => [
