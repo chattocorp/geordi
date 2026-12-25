@@ -4429,6 +4429,52 @@ function saveRoom(input: RoomInput) {
 </Story>
 
 <Story
+	name="Files as a list or a tree"
+	args={rooms}
+	beforeEach={() => {
+		localStorage.removeItem('geordi:changes-view');
+		return () => localStorage.removeItem('geordi:changes-view');
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const pull = /Optional private room names/;
+		const tree = 'Grace · rooms';
+		const { title, row } = await showOutline(canvas);
+		for (const name of [pull, tree]) {
+			await userEvent.click(title(name));
+			await userEvent.click(row(name).getByRole('button', { name: /^Changes/ }));
+			await expect(row(name).queryByRole('button', { name: 'src' })).toBeNull();
+		}
+		const changes = async () => {
+			await showOutline(canvas);
+			await userEvent.click(canvas.getByRole('tab', { name: 'Changes' }));
+			return within(canvas.getByRole('tabpanel', { name: 'Changes' }));
+		};
+
+		// Chosen once, for every comparison here and in Outline.
+		await userEvent.click(row(pull).getByRole('button', { name: 'Open combined diff' }));
+		await userEvent.click((await changes()).getByRole('radio', { name: 'As a tree' }));
+		await expect(JSON.parse(localStorage.getItem('geordi:changes-view')!)).toBe('tree');
+		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		for (const name of [pull, tree])
+			await expect(row(name).getByRole('button', { name: 'src' })).toBeVisible();
+
+		// What is folded belongs to one comparison.
+		await userEvent.click(row(tree).getByRole('button', { name: 'src' }));
+		await expect(row(pull).getByRole('button', { name: 'src' })).toHaveAttribute(
+			'aria-expanded',
+			'true'
+		);
+		await userEvent.click(row(tree).getByRole('link', { name: 'Open combined diff' }));
+		const local = await changes();
+		await expect(local.getByRole('radio', { name: 'As a tree' })).toBeChecked();
+		await expect(local.getByRole('button', { name: 'src' })).toHaveAttribute(
+			'aria-expanded',
+			'false'
+		);
+	}}
+/>
+
+<Story
 	name="Outline and drafts"
 	args={{
 		...rooms,

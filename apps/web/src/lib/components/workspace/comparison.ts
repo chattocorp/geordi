@@ -1,4 +1,3 @@
-import { persisted } from '@geordi/ui/persisted';
 import { resolve } from '$app/paths';
 import type { FileChange } from '@geordi/protocol';
 import type { PullFile } from '@geordi/upstream';
@@ -83,16 +82,5 @@ export function changesProps(review: Comparison, target = review.target) {
 		viewed: (file: FileChange) => isViewed(reviewId, file, number),
 		onviewed: (file: FileChange, on: boolean) => setViewed(reviewId, file, on, number),
 		picture: (path: string) => sectionPicture(review, path)
-	};
-}
-
-// The list/tree preference belongs to this browser. Folds belong to the workspace.
-export function reviewPreferences(id: string) {
-	return {
-		view: persisted<'list' | 'tree'>('geordi:changes-view', 'list'),
-		folds: persisted('geordi:changes-folds:' + id, {
-			sections: [] as string[],
-			dirs: [] as string[]
-		})
 	};
 }

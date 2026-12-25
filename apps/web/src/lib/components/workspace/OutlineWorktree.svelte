@@ -1,9 +1,9 @@
 <script lang="ts">
-	import Spinner from '@geordi/ui/Spinner.svelte';
 	import BranchPicker from './BranchPicker.svelte';
 	import OutlineItem from '@geordi/ui/OutlineItem.svelte';
 	import RunTools from '@geordi/ui/RunTools.svelte';
 	import DiffStat from '@geordi/ui/DiffStat.svelte';
+	import OutlineSetup, { setupButton } from './OutlineSetup.svelte';
 	import OutlineRelease, { releaseOf } from './OutlineRelease.svelte';
 	import Button from '@geordi/ui/Button.svelte';
 	import OutlineChanges from './OutlineChanges.svelte';
@@ -88,9 +88,6 @@
 		showTasks,
 		release
 	]);
-	const setupIcon = $derived(
-		setup === 'failed' ? 'icon-[lucide--circle-alert]' : 'icon-[lucide--package-check]'
-	);
 </script>
 
 {#snippet runTools({ runner }: TeamRun)}
@@ -142,27 +139,8 @@
 			{/if}
 		{/snippet}
 		{#snippet actions()}
-			{#if (setup === 'review' || setup === 'failed') && !isOpen(key)}
-				<!-- Folded, it still says that it waits for the person. Short of room, the icon stays. -->
-				{@const label = setup === 'failed' ? 'Retry setup' : 'Review setup'}
-				<Button
-					size="xs"
-					variant="soft"
-					icon={setupIcon}
-					title={label}
-					aria-label={label}
-					class={['mr-1 px-2.5', setup === 'failed' ? 'text-danger' : 'text-accent-ink']}
-					onclick={run!.runner.setUp}
-				>
-					<span
-						class={[
-							'hidden',
-							local?.files || ribbonFor?.(tree) ? '@md/outline:inline' : '@2xs/outline:inline'
-						]}
-					>
-						{label}
-					</span>
-				</Button>
+			{#if setup && run && !isOpen(key)}
+				{@render setupButton(run.runner, setup, !!(local?.files || ribbonFor?.(tree)))}
 			{/if}
 			{#if local?.files}
 				<!-- Beside next steps in a narrow pane, the branch needs the room. Changes has the totals too. -->
@@ -187,34 +165,7 @@
 			{/if}
 			{@render ribbonFor?.(tree)?.()}
 		{/snippet}
-		{#if setup && run}
-			{@const { runner } = run}
-			<OutlineItem
-				label={setup === 'running'
-					? 'Setting up'
-					: setup === 'failed'
-						? 'Setup failed'
-						: 'Setup not run'}
-			>
-				{#snippet icon()}
-					{#if setup === 'running'}<Spinner label="Running" />
-					{:else}<span class={['size-4', setupIcon, setup === 'failed' && 'text-danger']}
-						></span>{/if}
-				{/snippet}
-				{#snippet actions()}
-					<span class="tools pr-1">
-						{#if setup === 'running' || setup === 'failed'}
-							<Button size="xs" variant="ghost" onclick={() => runner.show('setup')}>Output</Button>
-						{/if}
-						{#if setup !== 'running'}
-							<Button size="xs" class="px-2.5" onclick={runner.setUp}>
-								{setup === 'review' ? 'Review' : setup === 'failed' ? 'Retry' : 'Set up'}
-							</Button>
-						{/if}
-					</span>
-				{/snippet}
-			</OutlineItem>
-		{/if}
+		{#if setup && run}<OutlineSetup runner={run.runner} {setup} />{/if}
 		{#each agents as session (sessionId(session))}
 			<OutlineItem
 				label={session.name}
