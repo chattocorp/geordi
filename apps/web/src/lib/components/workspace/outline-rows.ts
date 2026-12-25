@@ -1,3 +1,5 @@
+import { keyOf, type Pull } from './team-work.ts';
+
 /**
  * Where the rows of the Outline are: the key of each, after the keys of the rows it is
  * under. All of them are unfolded to go there.
@@ -19,20 +21,24 @@ export const memberSection = (member: string, section: 'instructions' | 'workflo
 	...memberRow(member),
 	section + ':member:' + member
 ];
-/** `key`: from `keyOf`. */
-export const pullRow = (key: string): RowPath => ['Pull Requests', 'pull:' + key];
+/** The row that holds the finished pull requests. */
+export const doneRow: RowPath = ['Pull Requests', 'pulls:done'];
+export const pullRow = (pull: Pull): RowPath => [
+	...(pull.state === 'open' ? ['Pull Requests'] : doneRow),
+	'pull:' + keyOf(pull)
+];
 export const treeSection = (tree: string, section: TreeSection): RowPath => [
 	...treeRow(tree),
 	section + ':' + tree
 ];
-export const pullSection = (key: string, section: (typeof pullSections)[number]): RowPath => [
-	...pullRow(key),
-	section + ':pull:' + key
+export const pullSection = (pull: Pull, section: (typeof pullSections)[number]): RowPath => [
+	...pullRow(pull),
+	section + ':pull:' + keyOf(pull)
 ];
-export const pullSectionKeys = (key: string) =>
-	pullSections.map((section) => pullSection(key, section).at(-1)!);
+export const pullSectionKeys = (pull: Pull) =>
+	pullSections.map((section) => pullSection(pull, section).at(-1)!);
 /** A checkout's release notes are with the pull request it is linked to, if there is one. */
-export const releaseRow = (tree: string, pull?: string): RowPath => [
+export const releaseRow = (tree: string, pull?: Pull): RowPath => [
 	...(pull ? pullRow(pull) : treeRow(tree)),
 	'release:' + tree
 ];

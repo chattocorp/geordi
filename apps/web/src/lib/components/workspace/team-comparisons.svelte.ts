@@ -205,15 +205,15 @@ export function teamComparisons(
 			} else pending.push({ ...report, loading: info?.loading });
 		}
 		for (const key of unused) threads.delete(key);
+		const all = [...roots, ...resolved];
 		return {
 			resolved,
 			/** What was fetched to list them. */
 			loaded,
-			roots: resolved.length
-				? [...roots, ...resolved].sort(
-						(a, b) => Number(b.state === 'open') - Number(a.state === 'open')
-					)
-				: roots,
+			/** Those open and based on no other. */
+			roots: all.filter((p) => p.state === 'open'),
+			/** Merged and closed ones, which are never part of a stack. */
+			finished: all.filter((p) => p.state !== 'open'),
 			pending
 		};
 	}
