@@ -4,6 +4,7 @@ import type { Meta } from './host.ts';
 import type { Said, Session } from './session.ts';
 import type { turnStarts } from './turn-starts.ts';
 import { inWorktree } from './worktree-queue.ts';
+import { verifyLinks } from './worktree.ts';
 
 /**
  * Forgets a session once it is over. What was said to it too late (its CLI had just been
@@ -44,6 +45,7 @@ export function attendant({
 							checkStop();
 							if (replaced()) return;
 							if (!existsSync(options.cwd)) throw new Error(NO_WORKTREE);
+							if (options.worktree) verifyLinks(options.worktree);
 							begin(
 								workspaceId,
 								{ agent, apiToken, options: { ...options, resumeId: session.resumeId() } },
