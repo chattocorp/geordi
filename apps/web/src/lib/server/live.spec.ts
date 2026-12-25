@@ -43,7 +43,7 @@ vi.mock('./app.ts', () => ({
 		finished: () => ({})
 	})
 }));
-const watchState = vi.fn<() => { missing: boolean } | null>(() => null);
+const watchState = vi.fn<() => { missing?: boolean; config?: object } | null>(() => null);
 let standing: WorktreeStanding | null = null;
 const statsListeners = new Set<() => void>();
 const sessionListeners = new Set<(id: string) => void>();
