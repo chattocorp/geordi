@@ -1412,8 +1412,28 @@ describe('a daemon restart', () => {
 		).get('w')!;
 		started.push(session);
 		expect(session.busy()).toBe(false);
-		session.say({ prompt: 'next' });
+		session.say({ prompt: 'next', deliveryId: 'next' });
 		expect(session.busy()).toBe(true);
+	});
+
+	it('says that it stopped what came too late for a turn, if its host is gone', async () => {
+		const sessions = root();
+		const first = begin('slow', { dir: join(sessions, 'w') });
+		await until(() => first.kinds().includes('resume'));
+		first.session.detach();
+		signalTree(JSON.parse(readFileSync(join(first.dir, 'host.json'), 'utf8')).pid, 'SIGKILL');
+		appendFileSync(
+			join(first.dir, 'in.jsonl'),
+			'{"type":"message","deliveryId":"late","prompt":"late"}\n'
+		);
+		appendFileSync(join(first.dir, 'out.jsonl'), '{"kind":"turn.completed"}\n');
+
+		const events: HostEvent[] = [];
+		const session = resumeSessions(sessions, () => (event) => events.push(event)).get('w')!;
+		started.push(session);
+		session.stop();
+		expect(await session.done).toEqual([]);
+		expect(events.at(-1)).toMatchObject({ kind: 'turn.failed' });
 	});
 
 	it("does not take somebody else's process for the session's, nor signal it", async () => {

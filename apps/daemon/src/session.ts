@@ -67,14 +67,15 @@ export type Session = Meta & {
 	/** Stops following the session without ending it, as a daemon going away does. */
 	detach(): void;
 	/**
-	 * Whether the agent is at work, as far as has been passed on: a turn was reported and not
-	 * its end, or a message was sent that the report of a turn is still to come for.
+	 * Whether the agent is at work, as far as has been passed on: a turn is open, or something
+	 * said to it is not settled. That takes the end of a turn after its receipt: the end of the
+	 * turn it was too late for is none.
 	 */
 	working(): boolean;
 	/**
-	 * Whether the agent is at work now, passed on or not. The forge answers the end of a turn
-	 * with the next message before its acknowledgment, or resends that message as it reconnects:
-	 * then `working` still tells of the turn that is over.
+	 * The same by all that its host has written, passed on or not. The forge answers the end of
+	 * a turn with the next message before its acknowledgment, or resends that message as it
+	 * reconnects: then `working` still tells of the turn that is over.
 	 */
 	busy(): boolean;
 	/** Whether it was told this message already: the forge resends what it has no receipt for. */
@@ -108,6 +109,30 @@ const HOST = fileURLToPath(
 
 const hostOf = (dir: string) =>
 	JSON.parse(readFileSync(join(dir, 'host.json'), 'utf8')) as { pid: number; started?: string };
+
+type Standing = {
+	/** Whether a turn is under way. */
+	open: boolean;
+	/** Whether something was said between turns that no turn has begun for since. */
+	expecting: boolean;
+	/** Whether it confirmed reading a message that no turn has begun or ended for since. */
+	confirmed: boolean;
+	/** What it was told and has not confirmed reading, by delivery ID. */
+	unread: Set<string>;
+};
+/** Where things stand after what the host wrote next. */
+function advance(standing: Standing, event: HostEvent) {
+	if (event.kind === 'message.received') {
+		standing.unread.delete(event.id);
+		standing.confirmed = true;
+	} else if (event.kind === 'turn.started') {
+		standing.open = true;
+		standing.expecting = standing.confirmed = false;
+	} else if (event.kind === 'turn.completed' || event.kind === 'turn.failed')
+		standing.open = standing.confirmed = false;
+}
+const atWork = ({ open, expecting, confirmed, unread }: Standing) =>
+	open || expecting || confirmed || unread.size > 0;
 
 const alive = (pid: number) => {
 	try {
@@ -152,11 +177,23 @@ function follow(
 
 	let finished = false;
 	let offset = existsSync(file('offset')) ? Number(readFileSync(file('offset'), 'utf8')) : 0;
-	let open = false;
+	/** Everything it was told, by delivery ID. */
+	const received = new Set(
+		[...linesFrom(file('in.jsonl'), 0)].flatMap(({ line }) => {
+			const command = JSON.parse(line) as Command;
+			return command.type === 'message' && command.deliveryId ? [command.deliveryId] : [];
+		})
+	);
+	/** Where things stand, as far as has been passed on. */
+	const now: Standing = {
+		open: false,
+		expecting: existsSync(file('expecting')),
+		confirmed: false,
+		unread: new Set(received)
+	};
 	/** The questions its turn waits for the person to answer. */
 	const questions = new Set<string>();
 	const live: AgentLive = {};
-	let expecting = existsSync(file('expecting'));
 	let resumeId = meta.options.resumeId;
 	let outdated = false;
 
@@ -167,17 +204,13 @@ function follow(
 		if (event.kind === 'question' && event.blocking !== false) questions.add(event.id);
 		if (event.kind === 'answer.received' || event.kind === 'question.closed')
 			questions.delete(event.id);
+		advance(now, event);
 		if (event.kind === 'turn.started') {
-			open = true;
 			// what it suggested was for the turn that ended
 			if (live.suggestion) live.suggestion = null;
-			if (!replay) {
-				expecting = false;
-				rmSync(file('expecting'), { force: true });
-			}
+			if (!replay) rmSync(file('expecting'), { force: true });
 		}
 		if (event.kind === 'turn.completed' || event.kind === 'turn.failed') {
-			open = false;
 			outdated = event.kind === 'turn.failed' && !!codexLoginNeeded(meta.agent, event.error);
 			questions.clear();
 			if (!replay) rmSync(file('stopping'), { force: true });
@@ -188,6 +221,14 @@ function follow(
 	for (const { line, end } of linesFrom(file('out.jsonl'), 0)) {
 		if (end > offset) break;
 		note(parsed(line), true);
+	}
+
+	const working = () => atWork(now);
+	/** `working`, with what the host has written since taken into account. */
+	function busy() {
+		const ahead = { ...now, unread: new Set(now.unread) };
+		for (const { line } of linesFrom(file('out.jsonl'), offset)) advance(ahead, parsed(line));
+		return atWork(ahead);
 	}
 
 	/** Whether the turn under way was asked to stop, or the session ended on purpose. */
@@ -216,30 +257,15 @@ function follow(
 		return true;
 	}
 
-	/** Where things stand by all that its host has written, also what was not passed on yet. */
-	function busy() {
-		let atWork = open;
-		let awaited = expecting; // it stands until a turn starts: the end of the one before is no word of it
-		for (const { line } of linesFrom(file('out.jsonl'), offset)) {
-			const { kind } = parsed(line);
-			if (kind === 'turn.started') [atWork, awaited] = [true, false];
-			if (kind === 'turn.completed' || kind === 'turn.failed') atWork = false;
-		}
-		return atWork || awaited;
-	}
-
-	const received = new Set(
-		[...linesFrom(file('in.jsonl'), 0)].flatMap(({ line }) => {
-			const command = JSON.parse(line) as Command;
-			return command.type === 'message' && command.deliveryId ? [command.deliveryId] : [];
-		})
-	);
 	function tell(command: Command) {
 		if (finished) return false; // nobody left to tell
 		if (command.type === 'message' && command.deliveryId && received.has(command.deliveryId))
 			return false;
 		appendFileSync(file('in.jsonl'), JSON.stringify(command) + '\n', { mode: 0o600 });
-		if (command.type === 'message' && command.deliveryId) received.add(command.deliveryId);
+		if (command.type === 'message' && command.deliveryId) {
+			received.add(command.deliveryId);
+			now.unread.add(command.deliveryId);
+		}
 		return true;
 	}
 
@@ -281,7 +307,7 @@ function follow(
 	}
 
 	const { promise: done, resolve } = Promise.withResolvers<Said[]>();
-	const timer = setInterval(poll, POLL_MS);
+	const timer = setInterval(() => poll(true), POLL_MS);
 	function finish(left: Said[] = []) {
 		if (finished) return;
 		finished = true;
@@ -289,17 +315,33 @@ function follow(
 		resolve(left);
 	}
 
-	function poll() {
+	/**
+	 * Gives up a host that runs but does not read what it was told between turns. It is killed,
+	 * so that it can't act on that later, when the person was told that it failed. Counted in
+	 * looks, not by the clock: a computer that slept is no reason.
+	 */
+	const allowed = (Number(process.env.GEORDI_SESSION_RECEIPT_MS) || 60_000) / POLL_MS;
+	let looks = 0;
+	let givenUp = false;
+	function overdue() {
+		looks = now.unread.size > 0 && !now.open ? looks + 1 : 0;
+		if (looks < allowed || givenUp) return;
+		givenUp = true;
+		signal('SIGKILL');
+	}
+
+	function poll(look = false) {
 		if (finished || !ready()) return;
 		try {
 			if (!read()) return;
-			if (!existsSync(file('exit')) && running()) return;
+			if (!existsSync(file('exit')) && running()) return look ? overdue() : undefined;
 			if (!read()) return; // whatever it wrote last
 			if (!existsSync(file('exit'))) noteVanished();
 			const exit = JSON.parse(readFileSync(file('exit'), 'utf8')) as Exit;
-			const left = unheard(exit);
-			// A host ends every turn it began. One that went without a word did not.
-			if (open || (expecting && left.length === 0)) {
+			const left = givenUp ? [] : unheard(exit);
+			// A host ends every turn it began. One that went without a word did not. Nor is there
+			// a turn to come for what it was told, unless the next session hears it.
+			if (now.open || givenUp || (working() && left.length === 0)) {
 				const said = ['err.log', 'host.log']
 					.filter((name) => existsSync(file(name)))
 					.map((name) => readFileSync(file(name), 'utf8').trim())
@@ -311,7 +353,7 @@ function follow(
 					error: stoppedUnexpectedly(meta.agent),
 					...(said && { detail: said }),
 					// one that never began a turn failed to start
-					...(open && exit.vanished && { interrupted: true })
+					...(now.open && exit.vanished && { interrupted: true })
 				});
 				// With the host gone, wait for the same durable receipt.
 				if (emit(failure, meta.generation + '/exit') === false) return;
@@ -326,16 +368,16 @@ function follow(
 
 	return {
 		...meta,
-		read: poll,
+		read: () => poll(),
 		say(said) {
 			const steers = busy();
 			if (!tell({ type: 'message', ...said }) || steers) return;
-			expecting = true;
+			now.expecting = true;
 			writeFileSync(file('expecting'), '');
 		},
 		stopTask: (stopId) => tell({ type: 'stopTask', stopId }),
 		stop() {
-			if (tell({ type: 'interrupt' }) && (open || expecting)) writeFileSync(file('stopping'), '');
+			if (tell({ type: 'interrupt' }) && working()) writeFileSync(file('stopping'), '');
 		},
 		close: () => tell({ type: 'close' }),
 		answer: (id, answers) => tell({ type: 'answer', id, answers }),
@@ -351,7 +393,7 @@ function follow(
 		},
 		detach: () => finish(),
 		live: () => live,
-		working: () => open || expecting,
+		working,
 		busy,
 		heard: (deliveryId) => received.has(deliveryId),
 		asking: () => questions.size > 0,

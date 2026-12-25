@@ -257,7 +257,11 @@ export function createWorkspaces(
 	function record(id: string, event: AgentEvent, cursor?: string) {
 		const workspace = projection.get().get(id);
 		if (!workspace || workspace.archivedAt) return;
-		if (cursor && workspace.outputCursor === cursor) return;
+		if (cursor && workspace.outputCursor === cursor) {
+			// said again: we may have gone away between recording a turn's end and what follows it
+			if (event.kind === 'turn.completed') carryOn(workspace);
+			return;
+		}
 		// what the agent calls its session may come at any time, even after its turn
 		if (event.kind === 'title') return titleFromAgent(workspace, event.title);
 		if (event.kind === 'worktree') {
@@ -328,7 +332,7 @@ export function createWorkspaces(
 						if (member.failureUntold && member.team?.root === id) tellLead(member);
 				if (archiving.has(id)) deferredCompletions.add(id);
 				else {
-					promoteCompletedQueue(workspace);
+					carryOn(workspace);
 					notifyQuestion(workspace);
 				}
 			}
@@ -682,13 +686,17 @@ export function createWorkspaces(
 		if (workspace.status === 'idle') say(workspace, workspace.queue[0], actor, { from: 'queued' });
 	}
 
-	function promoteCompletedQueue(workspace: Workspace) {
-		if (
-			workspace.lastTurn === 'completed' &&
-			workspace.queue.length &&
-			!archiving.has(workspace.id)
-		)
-			say(workspace, workspace.queue[0], null, { from: 'queued' });
+	/**
+	 * What follows a completed turn. A steering message that came too late for it has a turn of
+	 * its own, in the same CLI: that counts as begun until the agent says so, and what waits in
+	 * the queue goes on waiting. Otherwise the next waiting message goes out.
+	 */
+	function carryOn(workspace: Workspace) {
+		if (workspace.lastTurn !== 'completed' || archiving.has(workspace.id)) return;
+		// one that began a turn has the settings of that turn; one that steers has none
+		if (workspace.pendingMessages?.some((message) => !message.settings))
+			record(workspace.id, { kind: 'turn.started' });
+		else if (workspace.queue.length) say(workspace, workspace.queue[0], null, { from: 'queued' });
 	}
 
 	/**
@@ -2313,7 +2321,7 @@ export function createWorkspaces(
 					if (!deferredCompletions.delete(id)) continue;
 					const workspace = find(id);
 					if (workspace.archivedAt || workspace.lastTurn !== 'completed') continue;
-					promoteCompletedQueue(workspace);
+					carryOn(workspace);
 					notifyQuestion(workspace);
 				}
 			};
@@ -2610,8 +2618,8 @@ export function createWorkspaces(
 							});
 				for (const message of workspace.pendingMessages ?? [])
 					if (deliver(workspace, message, working)) working = true;
-				// A restart can fall between recording completion and promoting the queue.
-				promoteCompletedQueue(workspace);
+				// A restart can fall between recording completion and what follows it.
+				carryOn(workspace);
 				if (workspace.lastTurn !== 'failed' && workspace.lastTurn !== 'stopped')
 					notifyQuestion(workspace);
 			}

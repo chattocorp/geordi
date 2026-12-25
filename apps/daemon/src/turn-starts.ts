@@ -62,16 +62,18 @@ export function turnStarts({
 			...(message.images && { images: message.images })
 		};
 
+		// Resent as the forge reconnects: neither its session nor the one about to replace
+		// that is to hear it again.
+		const current = sessions.get(workspaceId);
+		if (message.deliveryId && current && !current.over() && current.heard(message.deliveryId))
+			return;
+
 		// one that is about to start hears it when it does
 		const sooner = beginning.get(workspaceId);
 		if (sooner) {
 			sooner.heard.push(said);
 			return;
 		}
-		// Resent as the forge reconnects: its session must not be replaced to hear it again.
-		const current = sessions.get(workspaceId);
-		if (message.deliveryId && current && !current.over() && current.heard(message.deliveryId))
-			return;
 		const heard = [said];
 		const stopped = Promise.withResolvers<never>();
 		const cwd = worktreePath(worktreesDir, message);
