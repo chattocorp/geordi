@@ -14,7 +14,13 @@ import { applyWorkspaceUpdate } from '../workspace-update.ts';
 vi.mock('./app.ts', () => ({
 	workspaces: vi.fn(),
 	repos: () => ({ list: () => [] }),
-	standings: () => ({ state: () => standing, get: () => standing, subscribe: () => () => {} }),
+	standings: () => ({
+		state: () => standing,
+		get: () => standing,
+		address: () => undefined,
+		reported: () => undefined,
+		subscribe: () => () => {}
+	}),
 	jobs: () => ({ subscribe: () => () => {}, starting: () => [] }),
 	pullStats: () => ({
 		get: () => undefined,

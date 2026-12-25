@@ -1,6 +1,6 @@
 import type { Changes, Upstream } from '@geordi/protocol';
 import { describe, expect, it, vi } from 'vitest';
-import { createStandings, type Local } from './standings.ts';
+import { createStandings, type Local, type ReportedPull, type Reports } from './standings.ts';
 
 /** Lets pending loads settle. */
 const settled = () => new Promise((resolve) => setTimeout(resolve));
@@ -696,5 +696,147 @@ describe('pullsChanged', () => {
 		expect(looks(state.asked)).toHaveLength(2);
 		await standings.tick();
 		expect(looks(state.asked)).toHaveLength(2);
+	});
+});
+
+describe('reported pull requests', () => {
+	const origin = 'https://github.com/a/b';
+	const pull = (number: string, state: 'open' | 'merged', more = {}) =>
+		({ number, state, title: number, branch: 'feat/' + number, ...more }) as ReportedPull;
+
+	function setup(numbers: string[], worktrees: string[] = []) {
+		const state = {
+			now: 0,
+			address: origin as string | null | undefined | Error,
+			pulls: new Map<string, ReportedPull>(),
+			offline: false,
+			asked: [] as string[],
+			told: [] as string[],
+			worktrees,
+			upstream: null as Upstream | null,
+			teams: [
+				{ team: 't', repoIds: ['r'], pulls: numbers.map((number) => ({ origin, number })) }
+			] as Reports[]
+		};
+		const standings = createStandings({
+			worktrees: () => state.worktrees,
+			loadLocal: async () => ({ changes: changes(), unavailable: null, missing: false }),
+			loadUpstream: async () => state.upstream,
+			reports: () => state.teams,
+			loadAddress: async () => {
+				if (state.address instanceof Error) throw state.address;
+				return state.address;
+			},
+			loadPull: async (at, number) => {
+				state.asked.push(at === origin ? number : at + number);
+				if (state.offline) throw new Error('Forge unavailable');
+				return { pull: state.pulls.get(number) ?? null, refreshAfterMs: 60_000 };
+			},
+			now: () => state.now
+		});
+		standings.subscribe((id) => state.told.push(id));
+		const tick = async (after = 0) => {
+			state.now += after;
+			await standings.tick();
+			return state.asked.splice(0);
+		};
+		return { standings, state, tick, read: (n: string) => standings.reported(origin, n) };
+	}
+
+	it('looks them up in the background, the latest first, and once for all teams', async () => {
+		const { state, tick, read } = setup(['1', '2']);
+		state.pulls.set('1', pull('1', 'merged')).set('2', pull('2', 'open'));
+		state.teams.push({ ...state.teams[0], team: 'other' });
+		expect(read('1')).toBeUndefined();
+		expect(await tick()).toEqual(['2', '1']);
+		expect(read('1')?.state).toBe('merged');
+		expect(read('2')?.state).toBe('open');
+		expect(new Set(state.told)).toEqual(new Set(['t', 'other']));
+		// The open one now and then. Nobody is told of the same answer twice.
+		state.told = [];
+		expect(await tick(59_000)).toEqual([]);
+		expect(await tick(1000)).toEqual(['2']);
+		expect(await tick(3_600_000)).toEqual(['2']);
+		expect(state.told).toEqual([]);
+	});
+
+	it('looks at one again when its branch is listed as changed, finished or not', async () => {
+		const { standings, state, tick, read } = setup(['1', '2']);
+		state.pulls.set('1', pull('1', 'merged')).set('2', pull('2', 'open'));
+		await tick();
+		state.pulls.set('1', pull('1', 'open'));
+		standings.pullsChanged('https://github.com/other/b', ['feat/2']);
+		standings.pullsChanged(origin, ['feat/1']);
+		expect(await tick(2000)).toEqual(['1']);
+		expect(read('1')?.state).toBe('open');
+	});
+
+	it('does not know a repository until someone can say, and asks for nothing elsewhere', async () => {
+		const { standings, state, tick, read } = setup(['1']);
+		state.pulls.set('1', pull('1', 'open'));
+		state.teams[0].pulls.push({ origin: 'https://github.com/other/b', number: '1' });
+		// No daemon yet, for however long.
+		state.address = undefined;
+		for (let i = 0; i < 5; i++) expect(await tick(60_000)).toEqual([]);
+		expect(standings.address('r')).toBeUndefined();
+		state.address = origin;
+		expect(await tick(2000)).toEqual(['1']);
+		expect(standings.address('r')).toBe(origin);
+		expect(read('1')?.state).toBe('open');
+		expect(standings.reported('https://github.com/other/b', '1')).toBeUndefined();
+		// What was known of it stands while it cannot be said.
+		state.address = new Error('git failed');
+		for (let i = 0; i < 3; i++) await tick(3_600_000);
+		expect(standings.address('r')).toBe(origin);
+	});
+
+	it('gives up on an address only after failing twice', async () => {
+		const { standings, state, tick } = setup(['1']);
+		state.address = new Error('git failed');
+		await tick();
+		expect(standings.address('r')).toBeUndefined();
+		await tick(20_000);
+		expect(standings.address('r')).toBeNull();
+	});
+
+	it('keeps what it knew when a lookup fails, and says so only of what it never knew', async () => {
+		const { state, tick, read } = setup(['1']);
+		state.offline = true;
+		await tick();
+		// Once may be a hiccup.
+		expect(read('1')).toBeUndefined();
+		expect(await tick(2000)).toEqual([]);
+		await tick(20_000);
+		expect(read('1')).toBeNull();
+		expect(state.told).toContain('t');
+		// Asked less and less often, and there once the forge is.
+		expect(await tick(20_000)).toEqual([]);
+		state.offline = false;
+		state.pulls.set('1', pull('1', 'open'));
+		expect(await tick(20_000)).toEqual(['1']);
+		expect(read('1')?.state).toBe('open');
+		state.offline = true;
+		for (let i = 0; i < 3; i++) await tick(3_600_000);
+		expect(read('1')?.state).toBe('open');
+	});
+
+	it('says at once when the repository has no such pull request', async () => {
+		const { tick, read } = setup(['1']);
+		await tick();
+		expect(read('1')).toBeNull();
+	});
+
+	it('leaves those of a worktree to its standing, and keeps them once it is archived', async () => {
+		const { state, tick, read } = setup(['1'], ['w']);
+		state.upstream = upstream({ repoUrl: origin, pull: pull('1', 'open'), branch: 'feat/1' });
+		state.pulls.set('1', pull('1', 'open'));
+		await tick();
+		await tick(2000);
+		expect(await tick(3_600_000)).toEqual([]);
+		expect(read('1')).toMatchObject({ state: 'open', branch: 'feat/1' });
+		state.worktrees = [];
+		state.offline = true;
+		await tick(2000);
+		expect(read('1')).toMatchObject({ state: 'open' });
 	});
 });

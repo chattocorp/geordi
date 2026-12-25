@@ -1,6 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ForgeMessage } from '@geordi/protocol';
-import { repositoryThread } from '@geordi/upstream';
 import { RESUME } from '@geordi/ui/actions';
 import { EventStore, type GeordiEvent } from './events/index.ts';
 import { createRepos } from './repos.ts';
@@ -15,14 +14,9 @@ import {
 } from './workspace-actions.ts';
 import { continueWorkspace, archiveWorkspace, tryUpdateWorkspace } from './app.ts';
 
-vi.mock('@geordi/upstream', async (original) => ({
-	...(await original<typeof import('@geordi/upstream')>()),
-	repositoryThread: vi.fn()
-}));
-
 vi.mock('./app.ts', () => ({
 	workspaces: () => domain,
-	standings: () => ({ get: state, state, look }),
+	standings: () => ({ get: state, state, look, address: () => undefined, reported }),
 	hub: () => ({ request, background }),
 	tryUpdateWorkspace: vi.fn(),
 	continueWorkspace: vi.fn(),
@@ -33,6 +27,7 @@ let domain: ReturnType<typeof createWorkspaces>;
 const request = vi.fn();
 const background = vi.fn();
 const look = vi.fn();
+const reported = vi.fn();
 const trees = new Map<string, WorktreeStanding>();
 const state = (key: string) => trees.get(key) ?? null;
 
@@ -355,20 +350,20 @@ it('dismisses only a finished PR of the team, and never its worktree', async () 
 
 it('dismisses only confirmed finished reports from the matching repository', async () => {
 	const { lead, checkout } = setup();
-	const { standing } = checkout(lead);
+	checkout(lead);
 	domain.agents.postMessage(lead, 'Opened', [], {
 		createdPulls: ['https://github.com/acme/demo/pull/7', 'https://github.com/other/demo/pull/8']
 	});
 	const dismiss = (number: string) => dismissTeamPull(lead, number);
 	await expect(dismiss('8')).rejects.toMatchObject({ status: 409 });
-	expect(repositoryThread).not.toHaveBeenCalled();
-	const thread = vi.mocked(repositoryThread, { partial: true, deep: true });
-	thread.mockResolvedValueOnce({ pull: { summary: { state: 'open' } } });
+	// Not looked up yet, then open.
+	await expect(dismiss('7')).rejects.toMatchObject({ status: 409 });
+	reported.mockReturnValue({ number: '7', state: 'open' });
 	await expect(dismiss('7')).rejects.toMatchObject({ status: 409 });
 	expect(domain.teamChat(lead)!.archivedPulls).toBeUndefined();
-	thread.mockResolvedValueOnce({ pull: { summary: { state: 'merged' } } });
+	reported.mockReturnValue({ number: '7', state: 'merged' });
 	await dismiss('7');
-	expect(thread).toHaveBeenCalledWith(standing.upstream!.repoUrl, 'pull', '7');
+	expect(reported.mock.calls.every(([, number]) => number === '7')).toBe(true);
 	expect(domain.teamChat(lead)!.archivedPulls).toEqual(['7']);
 	expect(archiveWorkspace).not.toHaveBeenCalled();
 });

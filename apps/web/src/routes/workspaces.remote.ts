@@ -187,7 +187,7 @@ export const postToTeam = command(
 		if (reference && 'pull' in reference) {
 			const chat = domain.teamChat(id);
 			if (chat) {
-				const { pulls } = teamWork(chat, (key) => standings().get(key));
+				const { pulls } = teamWork(chat, standings());
 				worktree = pulls.find(
 					(p) => p.number === reference.pull && p.repoId === reference.repoId
 				)?.worktreeId;

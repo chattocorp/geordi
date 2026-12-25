@@ -120,6 +120,7 @@ async function setup(token = 'fixture') {
 		if (url.pathname !== '/graphql') {
 			const number = Number(/\/pulls\/(\d+)$/.exec(url.pathname)?.[1]);
 			const pull = github.pulls.find((pull) => pull.number === number);
+			if (!pull && number) return Response.json({ message: 'Not Found' }, { status: 404 });
 			if (!pull) return Response.json({ total_count: 0, check_runs: [], statuses: [] });
 			github.asked.push(`read ${number}`);
 			return Response.json({
@@ -444,5 +445,45 @@ describe('branchPulls', () => {
 		expect(asked()).toEqual(['recent widgets', 'find feat/two feat/none', 'read 2']);
 		expect(await look(30_000)).toHaveLength(1);
 		expect(asked()).toEqual(['recent widgets']);
+	});
+});
+
+describe('numberedPull', () => {
+	it('reads those asked about together at once, and has the repository polled', async () => {
+		const { numberedPull, pollPulls, github, asked, changes } = await setup();
+		github.pulls.push(
+			{ number: 1, state: 'open', updatedAt: day(9), branch: 'feat/two' },
+			{ number: 2, state: 'merged', updatedAt: day(8) },
+			{ number: 3, state: 'open', updatedAt: day(7), checks: 'PENDING' }
+		);
+		const found = await Promise.all(['1', '2', '3'].map((n) => numberedPull(remote, n, 1000)));
+		expect(asked()).toEqual(['read 1 2 3']);
+		expect(found.map(({ pull }) => [pull?.number, pull?.state, pull?.branch])).toEqual([
+			['1', 'open', 'feat/two'],
+			['2', 'merged', branch],
+			['3', 'open', branch]
+		]);
+		expect(found[2].refreshAfterMs).toBeLessThan(found[0].refreshAfterMs);
+		await pollPulls(11_000);
+		github.pulls[0].state = 'merged';
+		await pollPulls(21_000);
+		expect(asked()).toEqual(['recent widgets', 'recent widgets']);
+		expect(changes).toEqual([['https://github.com/acme/widgets', ['feat/two']]]);
+	});
+
+	it('tells one that is not there from a forge that cannot be asked', async () => {
+		const { numberedPull, github } = await setup();
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		expect((await numberedPull(remote, '9', 1000)).pull).toBeNull();
+		expect((await numberedPull('git@example.com:a/b.git', '9', 1000)).pull).toBeNull();
+		github.limited = true;
+		await expect(numberedPull(remote, '9', 2000)).rejects.toThrow('rate limiting');
+	});
+
+	it('takes a finished one from the listing without credentials', async () => {
+		const { numberedPull, github, asked } = await setup('');
+		github.pulls.push({ number: 2, state: 'closed', updatedAt: day(8) });
+		expect((await numberedPull(remote, '2', 1000)).pull).toMatchObject({ number: '2' });
+		expect(asked()).toEqual(['list']);
 	});
 });

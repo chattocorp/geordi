@@ -28,6 +28,7 @@ import {
 import { archiveConcerns, type Standing } from '../archiving.ts';
 import { createArchiver } from './archive.ts';
 import { openTeamPulls } from './team-standing.ts';
+import { reportedPullUrl } from './team-work.ts';
 import { store } from './events/index.ts';
 import { loadSecret } from './secret.ts';
 import { createHub, daemonAdmission } from './daemons.ts';
@@ -42,11 +43,13 @@ import {
 	branchPulls,
 	branchStanding,
 	knownPull,
+	numberedPull,
 	onPullsChanged,
 	pollPulls,
 	pullStats as readPullStats,
 	repositoryList,
 	repositoryOverview,
+	repositoryUrl,
 	settledPull,
 	unknownForge,
 	warmLists,
@@ -103,6 +106,12 @@ async function changesOf(ref: WorktreeRef): Promise<Changes> {
 
 const webCheck = (item: PullCheck) => ({ ...item, url: webUrl(item.url) ?? undefined });
 
+const withWebUrls = <P extends PullRequest>(pull: P): P => ({
+	...pull,
+	url: webUrl(pull.url),
+	checks: pull.checks && { ...pull.checks, url: webUrl(pull.checks.url) }
+});
+
 /** What the daemon was told of each worktree's pull request (`worktree.pull`). */
 const toldPulls = new Map<string, Extract<ForgeMessage, { type: 'worktree.pull' }>>();
 
@@ -141,11 +150,7 @@ async function upstreamOf(
 	tellPull(worktreeId, branch.local, pull);
 	const others = pulls
 		.filter((other) => other.number !== pull?.number)
-		.map((other) => ({
-			...other,
-			url: webUrl(other.url),
-			checks: other.checks && { ...other.checks, url: webUrl(other.checks.url) }
-		}))
+		.map(withWebUrls)
 		.sort((a, b) => Number(b.number) - Number(a.number) || b.number.localeCompare(a.number));
 	return {
 		...upstream,
@@ -192,6 +197,26 @@ export const standings = lazy(() => {
 					}
 				),
 		loadUpstream: async (id, fresh, branches) => upstreamOf(workspaces().ref(id), fresh, branches),
+		reports: () =>
+			workspaces()
+				.pullReports()
+				.map(({ urls, ...team }) => ({
+					...team,
+					pulls: urls.flatMap((url) => reportedPullUrl(url) ?? [])
+				})),
+		loadAddress: async (repoId) => {
+			if (!hub().connected().length) return undefined;
+			const { url, problem } = await hub().request({
+				kind: 'origin',
+				repoPath: repos().get(repoId).path
+			});
+			if (problem) throw new Error(problem);
+			return url ? webUrl(await repositoryUrl(url)) : null;
+		},
+		loadPull: async (origin, number) => {
+			const { pull, refreshAfterMs } = await numberedPull(origin, number);
+			return { pull: pull && withWebUrls(pull), refreshAfterMs };
+		},
 		busy: (id) =>
 			workspaces()
 				.sharing(id)

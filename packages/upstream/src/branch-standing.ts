@@ -8,9 +8,9 @@ import {
 import type { ForgeProvider, Thread } from 'forges';
 import { graphqlOf, groupPullChecks, toPullCheck } from './checks.ts';
 import { findNumber, findPull, isFor, pullRef, readThread } from './find-pull.ts';
-import { rollupCounts } from './pull-batch.ts';
+import { concernsOne, rollupCounts } from './pull-batch.ts';
 import { mergeUnknown, summarise, withKnownMergeability } from './pulls.ts';
-import { createRecentPulls, pickFor, type Repo } from './recent-pulls.ts';
+import { createRecentPulls, ownBranch, pickFor, type Repo } from './recent-pulls.ts';
 import { forges, limits } from './registry.ts';
 
 /**
@@ -87,6 +87,15 @@ async function poll(now: number) {
 function listingOf(provider: ForgeProvider, repo: Repo, fresh: boolean, now: number) {
 	const maxAge = graphqlOf(provider) ? 2 * CI_REFRESH_MS : CI_REFRESH_MS;
 	return recentPulls(provider, repo, fresh && provider.authKind !== 'anonymous' ? 0 : maxAge, now);
+}
+
+/** How soon to look again: soon while something is under way that no listing tells of. */
+function nextLook(provider: ForgeProvider, pull: PullRequest | null, unsettled = false): number {
+	if (provider.authKind === 'anonymous') return FRESH_ANONYMOUS_MS;
+	const polled = !!graphqlOf(provider);
+	if (pull?.state === 'open')
+		return polled && !unsettled && !isPending(pull) ? OPEN_READ_MS : CI_REFRESH_MS;
+	return polled ? POLLED_MS : pull ? SETTLED_MS : NO_PULL_MS;
 }
 
 const isPending = (pull: PullRequest) =>
@@ -281,7 +290,11 @@ async function lookUp(
 		const summary = !reread ? known : read && unknown ? withKnownMergeability(read, known) : read;
 		const value: Upstream = {
 			...base,
-			refreshAfterMs: nextLook(summary, unsettledNow > 0 && unsettledNow <= UNSETTLED_READS),
+			refreshAfterMs: nextLook(
+				provider,
+				summary,
+				unsettledNow > 0 && unsettledNow <= UNSETTLED_READS
+			),
 			pull: summary,
 			createUrl:
 				!summary && pushed && defaultBranch
@@ -302,14 +315,6 @@ async function lookUp(
 				value
 			});
 		return value;
-	}
-
-	/** How soon to look again: soon while something is under way that no listing tells of. */
-	function nextLook(pull: PullRequest | null, unsettled: boolean): number {
-		if (anonymous) return FRESH_ANONYMOUS_MS;
-		if (pull?.state === 'open')
-			return polled && !unsettled && !isPending(pull) ? OPEN_READ_MS : CI_REFRESH_MS;
-		return polled ? POLLED_MS : pull ? SETTLED_MS : NO_PULL_MS;
 	}
 
 	/** The pull request we know of, read again; or, closed or retargeted, its successor. */
@@ -385,4 +390,54 @@ export async function branchPulls(
 		);
 		return found.flat();
 	});
+}
+
+/** A pull request looked up by its number; `null` if there is none to read. */
+export type NumberedPull = {
+	/** With the branch it is from, unless that is a fork's. */
+	pull: (PullRequest & { branch?: string }) | null;
+	/** How soon to look again at an open one. */
+	refreshAfterMs: number;
+};
+
+/**
+ * A repository's pull request by its number, for one that no worktree is known to be on
+ * (FDR-029). Lookups that arrive together share a request where the forge can read several
+ * at once. Rejects if the forge could not be asked. From then on the repository is polled,
+ * so that `onPullsChanged` tells when it changes.
+ */
+export async function numberedPull(
+	remote: string,
+	number: string,
+	now = Date.now()
+): Promise<NumberedPull> {
+	const found = (await forges()).parseUrl(remote);
+	if (!found) return { pull: null, refreshAfterMs: POLLED_MS };
+	const { provider, repo } = found;
+	inUse.set(remote, now);
+
+	async function read(): Promise<Thread | null> {
+		// Without credentials there are few requests: the listing says enough of a finished one.
+		if (provider.authKind === 'anonymous' && provider.can('threads.list')) {
+			const { pulls } = await listingOf(provider, repo, false, now);
+			const thread = pulls.find((pull) => pull.number === number)?.thread;
+			if (thread && thread.state !== 'open') return thread;
+		}
+		try {
+			return await readThread(provider, pullRef(repo, number));
+		} catch (error) {
+			if (concernsOne(error)) return null;
+			throw error;
+		}
+	}
+
+	const thread = await limits.read(new URL(provider.baseUrl).host, read);
+	if (thread?.ref.kind !== 'pull_request')
+		return { pull: null, refreshAfterMs: nextLook(provider, null) };
+	const pull = summarise(thread, { counts: rollupCounts(thread) });
+	const branch = ownBranch(thread, repo);
+	return {
+		pull: { ...pull, ...(branch && { branch }) },
+		refreshAfterMs: nextLook(provider, pull)
+	};
 }
