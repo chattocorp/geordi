@@ -1,5 +1,5 @@
 import type { Changes, Upstream } from '@geordi/protocol';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStandings, type Local, type ReportedPull, type Reports } from './standings.ts';
 
 /** Lets pending loads settle. */
@@ -910,5 +910,85 @@ describe('reported pull requests', () => {
 		await slow;
 		expect(read('2')?.state).toBe('merged');
 		expect(await tick(2000)).toEqual([]);
+	});
+});
+
+describe('reported pull requests, read from a forge', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+	});
+
+	it('keeps one that a worktree saw reopened, after the worktree is gone', async () => {
+		vi.resetModules();
+		vi.stubEnv('FORGES_GITHUB_ENABLED', 'true');
+		vi.stubEnv('FORGES_GITHUB_TOKEN', 'fixture');
+		const github = { state: 'CLOSED', updatedAt: '2026-11-18T08:00:00Z', listed: true };
+		const reads: string[] = [];
+		vi.stubGlobal('fetch', async (_: unknown, init?: RequestInit) => {
+			const { operationName, variables } = JSON.parse(String(init?.body));
+			const { listed, ...changing } = github;
+			const pull = { number: 1, headRefName: 'feat/1', headRefOid: 'abc', ...changing };
+			const ours = { headRepositoryOwner: { login: 'a' }, headRepository: { name: 'b' } };
+			if (operationName === 'RecentPulls') {
+				const nodes = listed ? [{ ...pull, ...ours }] : [];
+				const pullRequests = { pageInfo: { hasNextPage: !listed }, nodes };
+				return Response.json({ data: { r0: { pullRequests } } });
+			}
+			reads.push(github.state);
+			const full = { __typename: 'PullRequest', id: 'PR_1', title: 'One', baseRefName: 'main' };
+			const url = 'https://github.com/a/b/pull/1';
+			const alias = Object.keys(variables)
+				.find((name) => /^k\d+$/.test(name))!
+				.slice(1);
+			return Response.json({
+				data: { [`t${alias}`]: { issueOrPullRequest: { ...full, url, ...pull } } }
+			});
+		});
+		const { branchStanding, numberedPull } = await import('@geordi/upstream');
+
+		const origin = 'https://github.com/a/b';
+		let time = 0;
+		let worktrees: string[] = [];
+		const standings = createStandings({
+			worktrees: () => worktrees,
+			loadLocal: async () => ({ changes: changes(), unavailable: null, missing: false }),
+			loadUpstream: (id, fresh) =>
+				branchStanding(
+					id,
+					{
+						remote: origin,
+						local: 'feat/1',
+						branch: 'feat/1',
+						sha: 'abc',
+						tracked: true,
+						defaultBranch: 'main'
+					},
+					{ fresh },
+					time
+				),
+			reports: () => [{ team: 't', repoIds: ['r'], pulls: [{ origin, number: '1' }] }],
+			loadAddress: async () => origin,
+			loadPull: (at, number) => numberedPull(at, number, time),
+			now: () => time
+		});
+		const tick = async (after: number) => {
+			time += after;
+			await standings.tick();
+			await standings.tick();
+			return standings.reported(origin, '1')?.state;
+		};
+		expect(await tick(0)).toBe('closed');
+		worktrees = ['w'];
+		Object.assign(github, { state: 'OPEN', updatedAt: '2026-11-18T09:00:00Z' });
+		expect(await tick(60_000)).toBe('open');
+		// Others were updated since: the listing no longer goes back to it.
+		github.listed = false;
+		expect(await tick(60_000)).toBe('open');
+		worktrees = [];
+		for (let i = 0; i < 5; i++) expect(await tick(300_000)).toBe('open');
+		expect(reads[0]).toBe('CLOSED');
+		github.state = 'MERGED';
+		expect(await tick(300_000)).toBe('merged');
 	});
 });

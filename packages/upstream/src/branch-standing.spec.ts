@@ -508,6 +508,57 @@ describe('numberedPull', () => {
 		expect(changes).toEqual([]);
 	});
 
+	it('goes by what a worktree or a branch learnt since, once nobody else knows it', async () => {
+		for (const by of ['worktree', 'branch'] as const) {
+			const { branchStanding, branchPulls, numberedPull, github, asked } = await setup();
+			const pull: Pull = { number: 1, state: 'closed', updatedAt: day(8) };
+			github.pulls.push(pull);
+			const look = async (at: number) => (await numberedPull(remote, '1', at)).pull?.state;
+			expect(await look(0)).toBe('closed');
+			Object.assign(pull, { state: 'open', updatedAt: day(9) });
+			const learnt =
+				by === 'worktree'
+					? (await branchStanding('w', facts(), {}, 30_000))?.pull
+					: (await branchPulls(remote, [branch], {}, 30_000))[0];
+			expect(learnt?.state).toBe('open');
+			// Then others were updated, and the listing no longer goes back to it.
+			github.paged = true;
+			asked();
+			expect(await look(60_000)).toBe('open');
+			expect(asked()).toEqual(['recent widgets']);
+			expect(await look(360_000)).toBe('open');
+			Object.assign(pull, { state: 'merged' });
+			expect(await look(720_000)).toBe('merged');
+		}
+	});
+
+	it('does not let a read that began earlier replace what was learnt since', async () => {
+		const { branchStanding, numberedPull, github } = await setup();
+		const pull: Pull = { number: 1, state: 'closed', updatedAt: day(8) };
+		github.pulls.push(pull);
+		const answer = globalThis.fetch;
+		let release = () => {};
+		const held = new Promise<void>((resolve) => (release = resolve));
+		let began = () => {};
+		const reading = new Promise<void>((resolve) => (began = resolve));
+		vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
+			const response = await answer(...args);
+			if (!String(args[1]?.body).includes('RecentPulls') && pull.state === 'closed') {
+				began();
+				await held;
+			}
+			return response;
+		});
+		const early = numberedPull(remote, '1', 0);
+		await reading;
+		Object.assign(pull, { state: 'open', updatedAt: day(9) });
+		expect((await branchStanding('w', facts(), {}, 30_000))?.pull?.state).toBe('open');
+		release();
+		await early;
+		github.paged = true;
+		expect((await numberedPull(remote, '1', 60_000)).pull?.state).toBe('open');
+	});
+
 	it('tells one that is not there from a forge that cannot be asked', async () => {
 		const { numberedPull, github } = await setup();
 		vi.spyOn(console, 'warn').mockImplementation(() => {});

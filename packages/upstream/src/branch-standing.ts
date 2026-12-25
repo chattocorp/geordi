@@ -286,6 +286,7 @@ async function lookUp(
 			pull = !known ? null : due ? await readKnown(known.number) : undefined;
 		} else pull = await findPull(provider, repo, branch);
 
+		if (pull) noteNumbered(repo, pull, listed?.stamp, now);
 		const reread = pull !== undefined;
 		const unknown = !!pull && mergeUnknown(pull);
 		const unsettledNow = reread ? (unknown ? unsettled + 1 : 0) : unsettled;
@@ -383,6 +384,7 @@ export async function branchPulls(
 			listed?.thread ??
 			(graphqlOf(provider) ? await readThread(provider, pullRef(repo, number)) : null);
 		if (!thread) return known?.pull ?? null;
+		noteNumbered(repo, thread, listed?.stamp, now);
 		const pull = summarise(thread, { counts: rollupCounts(thread) });
 		pulls.set(number, { at: now, stamp: listed?.stamp, pull });
 		return pull;
@@ -408,11 +410,31 @@ export type NumberedPull = {
 	refreshAfterMs: number;
 };
 
-/** Pull requests asked about by number, as last read, by repository and number. */
+/**
+ * Pull requests as last read, by repository and number, whoever read them: a worktree may
+ * have seen one reopened that has left the listing by the time it is asked about by number.
+ */
 const numbered = new Map<
 	string,
 	{ at: number; stamp?: string; pull: NonNullable<NumberedPull['pull']> }
 >();
+const numberedKey = (repo: Repo, number: string) =>
+	JSON.stringify([repo.instance, repo.owner, repo.name, number]).toLowerCase();
+
+/** Notes a pull request as read by a lookup that began at `at`, unless a later one has. */
+function noteNumbered(repo: Repo, thread: Thread, stamp: string | undefined, at: number) {
+	if (thread.state === 'unknown') return null;
+	const key = numberedKey(repo, thread.ref.number);
+	const latest = numbered.get(key);
+	if (latest && latest.at > at) return latest.pull;
+	const branch = ownBranch(thread, repo);
+	const pull = {
+		...summarise(thread, { counts: rollupCounts(thread) }),
+		...(branch && { branch })
+	};
+	numbered.set(key, { at, stamp, pull });
+	return pull;
+}
 
 /**
  * A repository's pull request by its number, for one that no worktree is known to be on
@@ -429,7 +451,6 @@ export async function numberedPull(
 	const found = (await forges()).parseUrl(remote);
 	if (!found) return { pull: null, refreshAfterMs: POLLED_MS };
 	const { provider, repo } = found;
-	const key = JSON.stringify([repo.instance, repo.owner, repo.name, number]).toLowerCase();
 	inUse.set(remote, now);
 
 	async function read(): Promise<NumberedPull['pull']> {
@@ -437,19 +458,13 @@ export async function numberedPull(
 			? await listingOf(provider, repo, false, now)
 			: null;
 		const listed = listing?.pulls.find((pull) => pull.number === number);
-		const known = numbered.get(key);
+		const known = numbered.get(numberedKey(repo, number));
 		if (known && !isDue(known, listed, false, now)) return known.pull;
 		// Without credentials there are few requests: the listing says enough of a finished one.
 		const enough = provider.authKind === 'anonymous' && listed && listed.state !== 'open';
 		const thread = (enough && listed.thread) || (await readThread(provider, pullRef(repo, number)));
-		if (thread.ref.kind !== 'pull_request' || thread.state === 'unknown') return null;
-		const branch = ownBranch(thread, repo);
-		const pull = {
-			...summarise(thread, { counts: rollupCounts(thread) }),
-			...(branch && { branch })
-		};
-		numbered.set(key, { at: now, stamp: listed?.stamp, pull });
-		return pull;
+		if (thread.ref.kind !== 'pull_request') return null;
+		return noteNumbered(repo, thread, listed?.stamp, now);
 	}
 
 	const pull = await limits.read(new URL(provider.baseUrl).host, () =>
