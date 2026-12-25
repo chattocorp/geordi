@@ -16,7 +16,9 @@
 
 <style>
 	.frame {
-		/* The current row deepens the ground instead of being raised off it. */
+		/* A row under the mouse deepens the ground, and the current row more so,
+		 * instead of being raised off it. */
+		--item-hover-wash: color-mix(in srgb, var(--frame-color) 8%, transparent);
 		--item-active-wash: color-mix(in srgb, var(--frame-color) 12%, transparent);
 		--item-active-shadow: 0 0 #0000;
 		border-color: color-mix(in srgb, var(--frame-color) 30%, transparent);

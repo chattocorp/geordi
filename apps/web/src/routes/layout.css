@@ -679,7 +679,7 @@
  * the keyboard, a control whose popup is open: sunken).
  */
 @utility item {
-	@apply flex items-center gap-2 rounded-item text-sm text-muted hover:bg-hover hover:text-ink;
+	@apply flex items-center gap-2 rounded-item text-sm text-muted hover:bg-[var(--item-hover-wash,var(--color-hover))] hover:text-ink;
 }
 /* Each level advances by one icon cell. */
 @utility outline-indent {
