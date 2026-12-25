@@ -17,6 +17,10 @@ import {
 	type Worktree
 } from './worktree.ts';
 
+// In the desktop app, Electron's `fs` takes an `.asar` file for a directory, and fails to delete
+// what holds one: any worktree with Electron installed. To the daemon they are files.
+if (process.versions.electron) Object.assign(process, { noAsar: true });
+
 /** Inspect directory entries without following a worktree's agent-writable Git links. */
 function entryExists(path: string) {
 	try {
@@ -50,12 +54,17 @@ function discard(baseDir: string, path: string) {
 	mkdirSync(trash, { recursive: true });
 	const doomed = join(trash, `${basename(path)}-${randomUUID()}`);
 	renameSync(path, doomed); // the same disk: a matter of a moment
-	rm(doomed, { recursive: true, force: true }).catch(() => {});
+	void destroy(doomed);
 }
 
+/** Deletes a directory for good. What can't be deleted is tried again at the next start. */
+const destroy = (path: string) =>
+	rm(path, { recursive: true, force: true }).catch((error) =>
+		console.warn(`could not delete ${path}: ${error}`)
+	);
+
 /** Deletes what an earlier daemon had put out of the way and didn't get to delete. */
-export const emptyTrash = (baseDir: string) =>
-	rm(join(baseDir, '.trash'), { recursive: true, force: true }).catch(() => {});
+export const emptyTrash = (baseDir: string) => destroy(join(baseDir, '.trash'));
 
 /**
  * Whether a nested checkout can go with its parent: it has no uncommitted or untracked
