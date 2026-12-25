@@ -1,10 +1,13 @@
 <script lang="ts">
-	import { flushSync } from 'svelte';
+	import { flushSync, onDestroy } from 'svelte';
+	import type { Attachment } from 'svelte/attachments';
 	import Button from '@geordi/ui/Button.svelte';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import { navigateOutline, useOutline } from '@geordi/ui/outline';
 	import { contextMenu, openMenu, type MenuItem } from '#lib/ui/menu.svelte.ts';
 	import Notice from '#lib/ui/Notice.svelte';
+	import { OutlineField, type Caret } from './outline-field.ts';
+	import { plainTitle, renderDescription, renderTitle } from './outline-text.ts';
 	import { problemOf } from '#lib/problem.ts';
 	import {
 		emptyOutline,
@@ -35,9 +38,11 @@
 	let saved = $state.raw<OutlineList>();
 	const items = $derived(saved && saved.version > list.version ? saved.items : list.items);
 	const { children, byId, after, indent, moveTarget } = $derived(outlineTree(items));
-	type Draft = Position & { item?: OutlineEntry; text: string; description: string };
-	let draft = $state<Draft>();
+	type Draft = Position & { item?: OutlineEntry; title: OutlineField; notes?: OutlineField };
+	let draft = $state.raw<Draft>();
 	let busy = $state(false);
+	// A row that moves takes the focus out of its editor for a moment.
+	let moving = false;
 	let blurSave: Promise<boolean | undefined> | undefined;
 	// A new row has its own key, independent of the sibling it precedes.
 	// If that sibling moves away or disappears, append under the same parent.
@@ -63,33 +68,60 @@
 		document.getElementById(nodeId(key(id)))?.focus();
 	}
 	let section: HTMLElement;
-	let showNotes = $state(false);
-	let input = $state<HTMLInputElement>();
-	let notes = $state<HTMLTextAreaElement>();
+	// Rows at rest and their editors share these, so that text stays where it is.
+	const titleClass = 'rich-text h-8 px-1 text-base leading-8';
+	const notesClass = 'rich-text px-1 pb-1.5 text-sm wrap-anywhere';
+	function field(kind: 'title' | 'description', text: string, item?: OutlineEntry) {
+		const isTitle = kind === 'title';
+		return new OutlineField(kind, {
+			text,
+			label: isTitle ? (item ? 'Edit ' : 'New ') + itemName : title + ' description',
+			placeholder: isTitle ? placeholder : undefined,
+			class: isTitle
+				? titleClass + ' text-ink overflow-x-auto scrollbar-none *:whitespace-pre outline-none'
+				: notesClass + ' text-muted outline-none',
+			busy: () => busy,
+			onkeydown: editKeys
+		});
+	}
+	const placeholder = $derived(items.length ? 'New ' + itemName : emptyPlaceholder);
+	const show =
+		(field: OutlineField): Attachment<HTMLElement> =>
+		(node) =>
+			node.append(field.element);
+	function close() {
+		const { title, notes } = draft ?? {};
+		draft = undefined;
+		flushSync();
+		title?.destroy();
+		notes?.destroy();
+	}
+	onDestroy(() => {
+		draft?.title.destroy();
+		draft?.notes?.destroy();
+	});
 	function start(
 		position: Position = {},
 		item?: OutlineEntry,
-		options: { text?: string; description?: string; focusNotes?: boolean; caret?: number } = {}
+		{ focusNotes, caret = focusNotes ? 'end' : 'all' }: { focusNotes?: boolean; caret?: Caret } = {}
 	) {
-		const {
-			text = item?.text ?? '',
-			description = item?.description ?? '',
-			focusNotes,
-			caret
-		} = options;
 		if (busy) return;
+		close();
 		removing = undefined;
 		problem = '';
 		folds.setOpen(key(position.parentId), true);
-		showNotes = !!focusNotes || !!description;
-		draft = { ...position, item, text, description };
+		draft = {
+			...position,
+			item,
+			title: field('title', item?.text ?? '', item),
+			notes:
+				focusNotes || item?.description
+					? field('description', item?.description ?? '', item)
+					: undefined
+		};
+		// Focus before the next keydown, even when keys repeat.
 		flushSync();
-		// Restore the caret before the next keydown, even when keys repeat.
-		const field = focusNotes ? notes : input;
-		// Focus scrolls to the caret, so place it first. A long title then stays where it was.
-		if (caret !== undefined) field?.setSelectionRange(caret, caret);
-		field?.focus();
-		if (caret === undefined && !focusNotes) field?.select();
+		(focusNotes ? draft.notes : draft.title)?.focus(caret);
 	}
 	async function commit(change: OutlineChange) {
 		if (!save || busy) return false;
@@ -107,15 +139,20 @@
 	}
 	async function finish(next = false) {
 		if (!draft || busy) return;
-		const { text, item } = draft;
+		const { item } = draft;
 		const { parentId, beforeId } = insertion ?? draft;
-		const value = text.trim();
-		const description = draft.description.trim();
+		const value = draft.title.empty ? '' : draft.title.text;
+		const description = !draft.notes || draft.notes.empty ? '' : draft.notes.text;
 		const renamed = value !== item?.text;
 		const described = description !== (item?.description ?? '');
 		if (!value && description) {
 			problem = 'Give this ' + itemName + ' a title.';
-			input?.focus();
+			draft.title.focus('end');
+			return;
+		}
+		if (value.length > 1000) {
+			problem = 'Keep the title under 1,000 characters. Details fit in the description.';
+			draft.title.focus();
 			return;
 		}
 		if (value && (renamed || described)) {
@@ -129,9 +166,8 @@
 				: { kind: 'add', text: value, parentId, beforeId, ...(description && { description }) };
 			if (!(await commit(change))) return;
 		}
-		draft = undefined;
+		close();
 		if (next && value) {
-			flushSync();
 			const first = item && folds.isOpen(key(item.id)) && children.get(item.id)?.[0];
 			if (first) start({ parentId: first.parentId, beforeId: first.id });
 			else start(item ? after(item) : { parentId, beforeId });
@@ -140,7 +176,7 @@
 	}
 	function cancel() {
 		const id = draft?.item?.id ?? draft?.parentId;
-		draft = undefined;
+		close();
 		problem = '';
 		focus(id);
 	}
@@ -185,66 +221,58 @@
 		endDrag();
 		if (from && target.beforeId !== from.id) void move(from, target);
 	}
+	// Move the row being edited. Its editors keep their text, caret and history.
+	async function moveDraft(position: Position, field: OutlineField) {
+		if (!draft) return;
+		const { item } = draft;
+		moving = true;
+		const moved = !item || (await commit({ kind: 'move', id: item.id, ...position }));
+		if (moved && draft) {
+			const { parentId, beforeId } = position;
+			folds.setOpen(key(parentId), true);
+			draft = { ...draft, parentId, beforeId, item: item && { ...item, parentId } };
+		}
+		flushSync();
+		field.focus();
+		// Let the row that lost the focus on its way look where it is now.
+		await Promise.resolve();
+		moving = false;
+	}
 	// Use the rendered order so folds and the unsaved insertion point count exactly once.
-	async function adjacent(step: number, column: number, horizontal: boolean) {
+	async function adjacent(step: number, caret: Caret) {
 		const rows = Array.from(section.querySelectorAll<HTMLElement>('[data-entry]'));
-		const index = rows.findIndex((row) => row.contains(input ?? null));
+		const index = rows.findIndex((row) => row.contains(document.activeElement));
 		const id = rows[index + step]?.dataset.entry;
 		if (!id || !(await finish())) return;
 		const item = byId.get(id);
 		if (!item) return;
-		const focusNotes = step < 0 && !!item.description;
-		const text = focusNotes ? item.description! : item.text;
-		const offset = focusNotes ? text.lastIndexOf('\n') + 1 : 0;
-		const caret = horizontal ? (step < 0 ? text.length : 0) : offset + column;
-		start({ parentId: item.parentId }, item, { focusNotes, caret });
-		if (focusNotes && notes && wraps(notes)) notes.setSelectionRange(text.length, text.length);
+		start({ parentId: item.parentId }, item, {
+			focusNotes: step < 0 && !!item.description,
+			caret
+		});
 	}
-	function focusDescription(column: number) {
-		showNotes = true;
-		flushSync();
-		notes?.focus();
-		const caret = Math.min(column, notes?.value.split('\n')[0].length ?? 0);
-		notes?.setSelectionRange(caret, caret);
+	function focusDescription(caret: Caret) {
+		if (!draft) return;
+		if (!draft.notes) {
+			draft = { ...draft, notes: field('description', '', draft.item) };
+			flushSync();
+		}
+		draft.notes?.focus(caret);
 	}
-	function wraps(field: HTMLTextAreaElement) {
-		const lineHeight = parseFloat(getComputedStyle(field).lineHeight);
-		return field.clientHeight > field.value.split('\n').length * lineHeight + 1;
-	}
-	function arrow(event: KeyboardEvent, field: HTMLInputElement | HTMLTextAreaElement) {
-		const at = field.selectionStart ?? 0;
-		if (
-			event.shiftKey ||
-			event.ctrlKey ||
-			event.altKey ||
-			event.metaKey ||
-			at !== field.selectionEnd
-		)
-			return;
-		const left = event.key === 'ArrowLeft';
-		const right = event.key === 'ArrowRight';
-		const up = event.key === 'ArrowUp';
-		if (!items.length && !showNotes && !field.value && (up || event.key === 'ArrowDown')) {
+	function arrow(event: KeyboardEvent, field: OutlineField) {
+		if (!draft || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+		const { title, notes } = draft;
+		const back = event.key === 'ArrowLeft' || event.key === 'ArrowUp';
+		if (!items.length && !notes && title.empty && /Up|Down/.test(event.key)) {
 			const outline = section.closest<HTMLElement>('.outline-list');
 			if (outline) return navigateOutline(outline, event);
 		}
-		if ((left && at) || (right && at < field.value.length)) return;
-		const before = field.value.slice(0, at);
-		const column = at - before.lastIndexOf('\n') - 1;
-		if (field === notes && !left && !right) {
-			// Soft wraps have no character offset. Let the browser move through them
-			// until it reaches the very start or end of the description.
-			if (wraps(field) && (up ? at > 0 : at < field.value.length)) return;
-			if (up ? before.includes('\n') : field.value.slice(at).includes('\n')) return;
-		}
+		const caret = field.leaves(event.key);
+		if (!caret) return;
 		event.preventDefault();
-		if ((left || up) && field === notes) {
-			input?.focus();
-			const caret = left ? (input?.value.length ?? 0) : column;
-			input?.setSelectionRange(caret, caret);
-		} else if ((right || event.key === 'ArrowDown') && field === input && showNotes) {
-			focusDescription(right ? 0 : column);
-		} else void adjacent(left || up ? -1 : 1, column, left || right);
+		if (back && field === notes) title.focus(caret);
+		else if (!back && field === title && notes) notes.focus(caret);
+		else void adjacent(back ? -1 : 1, caret);
 	}
 	function moveKey(event: KeyboardEvent, editing = false) {
 		if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -253,67 +281,41 @@
 		if (!editing && event.key === 'ArrowLeft') return 'out';
 		if (!editing && event.key === 'ArrowRight') return 'in';
 	}
-	function editKeys(
-		event: KeyboardEvent & { currentTarget: HTMLInputElement | HTMLTextAreaElement }
-	) {
+	function editKeys(event: KeyboardEvent, field: OutlineField) {
 		if (!draft || busy || event.isComposing) return;
-		const field = event.currentTarget;
+		const { title, notes } = draft;
 		const reorder = moveKey(event, true);
 		if (!reorder && event.key.startsWith('Arrow')) return arrow(event, field);
 		if (event.key === 'Escape') {
 			event.preventDefault();
 			cancel();
-			return;
-		}
-		if (event.key === 'Enter') {
+		} else if (event.key === 'Enter') {
 			if (field === notes && !event.shiftKey && !event.metaKey && !event.ctrlKey) return;
 			event.preventDefault();
-			if (event.shiftKey && field === input) focusDescription(0);
+			if (event.shiftKey && field === title) focusDescription('start');
 			else if (
 				!draft.item &&
-				!draft.text.trim() &&
-				!draft.description.trim() &&
+				title.empty &&
+				(!notes || notes.empty) &&
 				draft.parentId &&
 				!event.ctrlKey &&
 				!event.metaKey
 			)
 				start(indent(draft, true));
 			else void finish(!event.metaKey && !event.ctrlKey);
-			return;
-		}
-		if (reorder || event.key === 'Tab') {
-			const { item, text, description } = draft;
+		} else if (reorder || event.key === 'Tab') {
 			const position = moveTarget(
-				item ?? insertion ?? draft,
+				draft.item ?? insertion ?? draft,
 				reorder ?? (event.shiftKey ? 'out' : 'in')
 			);
 			if (!position && !reorder) return;
 			event.preventDefault();
-			if (!position) return;
-			const options = {
-				text,
-				description,
-				focusNotes: field === notes,
-				caret: field.selectionStart ?? 0
-			};
-			if (!item) start(position, undefined, options);
-			else {
-				draft = undefined;
-				void move(item, position).then((ok) =>
-					start(
-						ok ? position : { parentId: item.parentId },
-						ok ? { ...item, parentId: position.parentId } : item,
-						options
-					)
-				);
-			}
-			return;
-		}
-		if (
+			if (position) void moveDraft(position, field);
+		} else if (
 			event.key === 'Backspace' &&
-			field === input &&
-			!draft.text &&
-			!draft.description &&
+			field === title &&
+			title.empty &&
+			(!notes || notes.empty) &&
 			!draft.item
 		) {
 			event.preventDefault();
@@ -321,20 +323,16 @@
 		}
 	}
 	async function editAt(event: MouseEvent, item: OutlineEntry) {
-		const button = event.currentTarget;
-		const target = event.target;
-		const focusNotes =
-			target instanceof HTMLElement && target.id === nodeId(key(item.id) + '-description');
-		const point = event.detail && document.caretPositionFromPoint?.(event.clientX, event.clientY);
-		const caret =
-			point &&
-			target instanceof HTMLElement &&
-			target.contains(point.offsetNode) &&
-			point.offsetNode.nodeType === Node.TEXT_NODE
-				? point.offset
-				: undefined;
+		// Links open.
+		if (!(event.target instanceof Element) || event.target.closest('a')) return;
+		const row = document.getElementById(nodeId(key(item.id)));
+		const text = event.target.closest('[data-text]');
+		const box = text?.getBoundingClientRect();
+		const focusNotes = text?.id === nodeId(key(item.id) + '-description');
+		const caret = box && { dx: event.clientX - box.left, dy: event.clientY - box.top };
+		row?.focus({ preventScroll: true });
 		// A click on a second title can arrive while focusout is still saving the first.
-		if (blurSave && (!(await blurSave) || document.activeElement !== button)) return;
+		if (blurSave && (!(await blurSave) || document.activeElement !== row)) return;
 		const current = byId.get(item.id);
 		if (current) start({ parentId: current.parentId }, current, { focusNotes, caret });
 	}
@@ -407,7 +405,12 @@
 			const editor = e.currentTarget;
 			if (e.relatedTarget instanceof Node && editor.contains(e.relatedTarget)) return;
 			queueMicrotask(() => {
-				if (editor.isConnected && !editor.contains(document.activeElement) && !blurSave) {
+				if (
+					!moving &&
+					editor.isConnected &&
+					!editor.contains(document.activeElement) &&
+					!blurSave
+				) {
 					blurSave = finish().finally(() => {
 						blurSave = undefined;
 					});
@@ -431,38 +434,20 @@
 						: 'icon-[lucide--square] text-muted'
 				]}
 			></span>
-			<input
-				class="mr-11 h-8 min-w-0 flex-1 bg-transparent px-1 text-base leading-8 outline-none placeholder:text-faint"
-				aria-label={(draft?.item ? 'Edit ' : 'New ') + itemName}
-				data-row-label
-				placeholder={items.length ? 'New ' + itemName : emptyPlaceholder}
-				onfocus={() => {
-					if (!draft) {
-						showNotes = false;
-						draft = { text: '', description: '' };
-					}
-				}}
-				maxlength="1000"
-				value={draft?.text ?? ''}
-				oninput={(e) => {
-					if (draft) draft.text = e.currentTarget.value;
-				}}
-				readonly={busy}
-				bind:this={input}
-				onkeydown={editKeys}
-			/>
+			{#if draft}
+				<div class="mr-11 min-w-0 flex-1 pr-px" {@attach show(draft.title)}></div>
+			{:else}
+				<!-- An empty list shows where to type. The editor takes over with the focus. -->
+				<input
+					class="mr-11 h-8 min-w-0 flex-1 bg-transparent px-1 text-base leading-8 outline-none placeholder:text-faint"
+					aria-label={'New ' + itemName}
+					data-row-label
+					{placeholder}
+					onfocus={() => start()}
+				/>
+			{/if}
 		</div>
-		{#if draft && showNotes}<textarea
-				rows="1"
-				class="mr-12 mb-1.5 ml-6 field-sizing-content resize-none bg-transparent pr-px text-sm wrap-anywhere text-muted outline-none"
-				aria-label={title + ' description'}
-				readonly={busy}
-				value={draft.description}
-				bind:this={notes}
-				oninput={(e) => {
-					if (draft) draft.description = e.currentTarget.value;
-				}}
-				onkeydown={editKeys}></textarea>{/if}
+		{#if draft?.notes}<div class="mr-11 ml-5 pr-px" {@attach show(draft.notes)}></div>{/if}
 	</div>
 {/snippet}
 {#snippet branch(parentId?: string)}
@@ -478,6 +463,7 @@
 	{@const rowKey = key(item.id)}
 	{@const nested = children.has(item.id) || draft?.parentId === item.id}
 	{@const open = folds.isOpen(rowKey)}
+	{@const name = plainTitle(item.text)}
 
 	{#if draft?.item?.id === item.id}
 		{@render editor()}
@@ -498,43 +484,17 @@
 			ondrop={(e) => dropOn(e, item)}
 			{@attach contextMenu(() => menu(item))}
 		>
+			<!-- The row's own control lies beneath the text, whose links stay links. -->
 			<button
 				type="button"
 				data-row-label
 				id={nodeId(rowKey)}
-				draggable={!busy}
-				ondragstart={(event) => {
-					if (!event.dataTransfer) return;
-					dragging = item.id;
-					event.dataTransfer.effectAllowed = 'move';
-					event.dataTransfer.setData('application/x-geordi-outline', item.id);
-				}}
-				ondragend={endDrag}
-				title={item.text}
-				aria-label={item.text}
+				aria-label={name}
 				aria-describedby={item.description ? nodeId(rowKey + '-description') : undefined}
-				class="order-3 min-w-0 flex-1 cursor-text px-1 text-left"
+				class="absolute inset-0 cursor-text rounded-item"
 				onkeydown={(event) => rowKeys(event, item)}
 				onclick={(event) => editAt(event, item)}
-			>
-				<span
-					class={[
-						'block h-8 truncate leading-8',
-						item.checked ? 'text-faint line-through' : 'text-ink'
-					]}
-				>
-					{item.text}
-				</span>
-				{#if item.description}<span
-						id={nodeId(rowKey + '-description')}
-						class={[
-							'block pb-1.5 text-sm wrap-anywhere whitespace-pre-wrap',
-							item.checked ? 'text-faint' : 'text-muted'
-						]}
-					>
-						{item.description}
-					</span>{/if}
-			</button>
+			></button>
 			{#if zone === 'before' || zone === 'after'}<span
 					aria-hidden="true"
 					class={[
@@ -546,9 +506,9 @@
 				<button
 					type="button"
 					aria-expanded={open}
-					aria-label={(open ? 'Collapse ' : 'Expand ') + item.text}
+					aria-label={(open ? 'Collapse ' : 'Expand ') + name}
 					onclick={() => folds.setOpen(rowKey, !open)}
-					class="grid size-6 shrink-0 place-items-center rounded-control hover:bg-hover"
+					class="relative grid size-6 shrink-0 place-items-center rounded-control hover:bg-hover"
 				>
 					<span
 						class="disclosure-chevron icon-[lucide--chevron-right] size-4"
@@ -560,9 +520,9 @@
 				type="button"
 				role="checkbox"
 				aria-checked={item.checked}
-				aria-label={item.text}
+				aria-label={name}
 				onclick={() => check(item)}
-				class="grid size-6 shrink-0 place-items-center rounded-control hover:bg-hover"
+				class="relative grid size-6 shrink-0 place-items-center rounded-control hover:bg-hover"
 			>
 				<span
 					class={[
@@ -573,20 +533,50 @@
 					]}
 				></span>
 			</button>
+			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 			<div
-				class="order-4 tools opacity-0 group-focus-within/entry:opacity-100 group-hover/entry:opacity-100"
+				class="relative min-w-0 flex-1 cursor-text"
+				draggable={!busy}
+				ondragstart={(event) => {
+					if (!event.dataTransfer) return;
+					dragging = item.id;
+					event.dataTransfer.effectAllowed = 'move';
+					event.dataTransfer.setData('application/x-geordi-outline', item.id);
+				}}
+				ondragend={endDrag}
+				onclick={(event) => editAt(event, item)}
+			>
+				<!-- eslint-disable svelte/no-at-html-tags -- markdown-it escapes raw HTML -->
+				<div
+					data-text
+					title={name}
+					class={[titleClass, 'truncate', item.checked ? 'text-faint line-through' : 'text-ink']}
+				>
+					{@html renderTitle(item.text)}
+				</div>
+				{#if item.description}<div
+						data-text
+						id={nodeId(rowKey + '-description')}
+						class={[notesClass, item.checked ? 'text-faint' : 'text-muted']}
+					>
+						{@html renderDescription(item.description)}
+					</div>{/if}
+				<!-- eslint-enable svelte/no-at-html-tags -->
+			</div>
+			<div
+				class="relative tools opacity-0 group-focus-within/entry:opacity-100 group-hover/entry:opacity-100"
 			>
 				<Button
 					size="sm"
 					variant="ghost"
-					label={'Add child to ' + item.text}
+					label={'Add child to ' + name}
 					icon="icon-[lucide--plus]"
 					onclick={() => start({ parentId: item.id })}
 				/>
 				<Button
 					size="sm"
 					variant="ghost"
-					label={'Actions for ' + item.text}
+					label={'Actions for ' + name}
 					icon="icon-[lucide--ellipsis]"
 					onclick={(e) => openMenu(e.currentTarget, menu(item))}
 				/>
