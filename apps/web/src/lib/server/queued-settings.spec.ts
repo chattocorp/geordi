@@ -13,6 +13,7 @@ import {
 import { prove } from '@geordi/protocol/auth';
 import { WebSocket } from 'ws';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { attendant } from '../../../../daemon/src/attend.ts';
 import { eventDelivery } from '../../../../daemon/src/event-delivery.ts';
 import { resumeSessions, startSession, type Session } from '../../../../daemon/src/session.ts';
 import { turnStarts } from '../../../../daemon/src/turn-starts.ts';
@@ -103,6 +104,8 @@ async function setup() {
 	mkdirSync(sessionsDir, { mode: 0o700 });
 	const connected = () => socket?.readyState === WebSocket.OPEN;
 	const sessions = new Map<string, Session>();
+	/** The sessions a daemon that went away had followed. */
+	const left = new WeakSet<Session>();
 	const begin: Parameters<typeof turnStarts>[0]['begin'] = (id, meta, [first, ...rest]) => {
 		const env = { CLAUDE_CODE_EXECUTABLE: process.execPath, HEARD: heard, RELEASE: release };
 		const { agent, apiToken, options } = meta;
@@ -110,21 +113,22 @@ async function setup() {
 		const dir = join(sessionsDir, id);
 		const session = startSession(launch, first, emitFor(id), dir, connected, wrapper);
 		rest.forEach(session.say);
-		attend(id, session);
+		follow(id, session);
 	};
-	const attend = (id: string, session: Session) => {
+	const follow = (id: string, session: Session) => {
 		sessions.set(id, session);
-		// what the daemon does with what a session was told too late (`attend` in its main.ts)
-		void session.done.then((unheard) => {
-			if (sessions.get(id) === session) sessions.delete(id);
-			if (!unheard.length || !connected()) return;
-			const starting = beginning.get(id);
-			if (starting) starting.heard.unshift(...unheard);
-			else begin(id, session, unheard);
-		});
+		attend(id, session);
 	};
 	let life = 0;
 	let { beginning, startMessage } = daemon();
+	const attend = attendant({
+		sessions,
+		retired: left,
+		beginning: () => beginning,
+		begin,
+		emitFor,
+		sendLive: send
+	});
 	/** What of a daemon goes away with it. */
 	function daemon() {
 		const born = life;
@@ -209,11 +213,14 @@ async function setup() {
 		/** Another daemon takes over, with nothing but the sessions' files. */
 		async restartDaemon() {
 			life++;
-			for (const session of sessions.values()) session.detach();
+			for (const session of sessions.values()) {
+				left.add(session);
+				session.detach();
+			}
 			await vi.waitFor(() => expect(sessions.size).toBe(0));
 			({ beginning, startMessage } = daemon());
 			for (const [id, session] of resumeSessions(sessionsDir, emitFor, connected))
-				attend(id, session);
+				follow(id, session);
 			await reconnect();
 		},
 		async clean() {

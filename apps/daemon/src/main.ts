@@ -2,6 +2,7 @@ import { releaseTurnRefs, turnFile } from './turn-blobs.ts';
 import { claimDaemon } from './daemon-owner.ts';
 import { prepareSessionsDirectory } from './session-process.ts';
 import { inWorktree } from './worktree-queue.ts';
+import { attendant } from './attend.ts';
 import { turnStarts } from './turn-starts.ts';
 import { eventDelivery } from './event-delivery.ts';
 import { pruneFileCheckpoints } from './file-index-cache.ts';
@@ -19,12 +20,11 @@ import {
 	composerPaths
 } from './folders.ts';
 import { pictureFile, readPicture } from './picture.ts';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
-	NO_WORKTREE,
 	AGENTS,
 	JOB_TERMINAL,
 	TEARDOWN_TIMEOUT_MS,
@@ -393,6 +393,14 @@ endLegacyTurns(join(sessionsDir, '..', 'turns'));
 /** The agents' sessions (ADR-010), by workspace: ones we started, and ones we found running. */
 const retired = new WeakSet<Session>();
 const sessions = resumeSessions(sessionsDir, emitFor, connected);
+const attend = attendant({
+	sessions,
+	retired,
+	beginning: () => beginning,
+	begin,
+	emitFor,
+	sendLive
+});
 for (const [workspaceId, session] of sessions) attend(workspaceId, session);
 
 /** Starts a workspace's session with what is to be said to it, the first thing first. */
@@ -403,44 +411,6 @@ function begin(workspaceId: string, meta: Meta, [first, ...rest]: Said[]) {
 	rest.forEach(session.say);
 	sessions.set(workspaceId, session);
 	attend(workspaceId, session);
-}
-
-/**
- * Forgets a session once it is over. What was said to it too late (its CLI had just been
- * ended, for having nothing to do) is said to a new one, which carries on where it left off.
- */
-function attend(workspaceId: string, session: Session) {
-	void session.done.then((unheard) => {
-		if (sessions.get(workspaceId) === session && session.live().background?.length)
-			sendLive({ type: 'workspace.live', workspaceId, live: { background: [] } });
-		if (unheard.length === 0 || retired.has(session)) {
-			if (sessions.get(workspaceId) === session) sessions.delete(workspaceId);
-			return;
-		}
-		const { agent, options, apiToken } = session;
-		void inWorktree(options.cwd, async () => {
-			if (sessions.get(workspaceId) === session) sessions.delete(workspaceId);
-			if (retired.has(session)) return;
-			const starting = beginning.get(workspaceId);
-			if (starting) {
-				starting.heard.unshift(...unheard);
-				return;
-			}
-			const successor = sessions.get(workspaceId);
-			if (successor && !successor.over()) {
-				unheard.forEach(successor.say);
-				return;
-			}
-			if (!existsSync(options.cwd)) throw new Error(NO_WORKTREE);
-			begin(
-				workspaceId,
-				{ agent, apiToken, options: { ...options, resumeId: session.resumeId() } },
-				unheard
-			);
-		}).catch((error) => {
-			emitFor(workspaceId)({ kind: 'turn.failed', error: errorMessage(error) });
-		});
-	});
 }
 
 /**
