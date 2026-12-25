@@ -123,6 +123,21 @@ export class OutlineField {
 					addProseMirrorPlugins: () => [
 						new Plugin({ filterTransaction: (tr) => !tr.docChanged || !busy() })
 					]
+				}),
+				// Selecting all of an empty field would show its line break as a bar at the caret.
+				// An empty list or code block can still be selected, to replace it.
+				Extension.create({
+					name: 'emptySelection',
+					addProseMirrorPlugins: () => [
+						new Plugin({
+							appendTransaction: (_trs, _old, { doc, selection, tr }) =>
+								!selection.empty &&
+								doc.content.size === 2 &&
+								doc.firstChild?.type.name === 'paragraph'
+									? tr.setSelection(Selection.atStart(doc))
+									: null
+						})
+					]
 				})
 			],
 			editorProps: {

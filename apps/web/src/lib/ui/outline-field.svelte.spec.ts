@@ -63,6 +63,34 @@ test('writes typed characters as text and typed Markdown as formatting', async (
 	expect(notes.text).toBe('- one\n- two');
 });
 
+test('selects everything, but only places the caret in an empty field', async () => {
+	const selected = () => getSelection()!.isCollapsed === false;
+	for (const kind of ['title', 'description'] as const) {
+		const empty = field(kind);
+		empty.focus('all');
+		expect(selected()).toBe(false);
+		await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}');
+		expect(selected()).toBe(false);
+		await userEvent.keyboard('Hi');
+		expect(empty.text).toBe('Hi');
+		empty.focus('all');
+		expect(selected()).toBe(true);
+	}
+});
+
+test.each(['- ', '``` ', '{Enter}{Enter}'])(
+	'replaces all of a description without text: %j',
+	async (keys) => {
+		const notes = field('description');
+		notes.focus('end');
+		await userEvent.keyboard(keys);
+		expect(notes.element.querySelector('li, pre, p + p')).not.toBeNull();
+		await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Hi');
+		expect(notes.element.querySelector('li, pre, p + p')).toBeNull();
+		expect(notes.text).toBe('Hi');
+	}
+);
+
 test('pastes several lines into a title as one', () => {
 	const title = field('title', 'Try');
 	title.focus('end');
