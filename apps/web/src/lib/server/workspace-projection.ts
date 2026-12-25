@@ -376,7 +376,7 @@ type Item =
 			/** It has the agent resume the turn before, which was cut off from outside. */
 			resumes?: true;
 	  }
-	| { kind: 'text'; text: string; at: string }
+	| { kind: 'text'; id?: string; text: string; at: string }
 	| { kind: 'plan'; id: string; plan: AgentPlan; at: string }
 	| ({
 			kind: 'tool';
@@ -439,6 +439,14 @@ export function toolById(workspace: Workspace, id: string) {
 		(item): item is Extract<TranscriptItem, { kind: 'tool' }> =>
 			item.kind === 'tool' && item.id === id
 	);
+}
+
+/** A message of the current turn, which its agent may still be writing. */
+function textById({ transcript }: Workspace, id: string) {
+	const item = transcript.findLast(
+		(item) => item.kind === 'turn' || (item.kind === 'text' && item.id === id)
+	);
+	return item?.kind === 'text' ? item : undefined;
 }
 
 export function questionById(workspace: Workspace, id: string) {
@@ -1265,14 +1273,21 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				workspace.resumeId = output.id;
 				delete workspace.needsHistory;
 				break;
-			case 'text':
+			case 'text': {
+				const previous = output.id ? textById(workspace, output.id) : undefined;
 				if (!restoring && workspace.team?.root === id && /https?:/.test(output.text)) {
 					const candidates = replyCandidates.get(id) ?? [];
+					// a link can have been cut off in what was said of the message before
+					const known = previous ? candidates.lastIndexOf(previous.text) : -1;
+					if (known >= 0) candidates.splice(known, 1);
 					candidates.push(output.text);
 					replyCandidates.set(id, candidates);
 				}
-				append({ kind: 'text', text: output.text, at });
+				// it stays where it began
+				if (previous) replace(previous, { ...previous, text: output.text });
+				else append({ ...output, at });
 				break;
+			}
 			case 'plan': {
 				const index = transcript.findIndex((item) => item.kind === 'plan' && item.id === output.id);
 				// Wrappers can reuse a session-wide checklist in the next exchange.

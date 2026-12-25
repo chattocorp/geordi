@@ -163,7 +163,10 @@ export function connectAgent(
 		publishTasks();
 	});
 	let steering = false;
+	/** What the agent said in this turn, by message ID. */
 	const messages = new Map<string, string>();
+	/** The messages with text not passed on yet. */
+	const unsaid = new Set<string>();
 	// ACP tool IDs belong to the session. A command can span several foreground turns.
 	const tools = new Map<string, 'open' | 'closed'>();
 	const toolInfos = new ToolInfos();
@@ -185,8 +188,17 @@ export function connectAgent(
 	}
 
 	function flush() {
-		for (const text of messages.values()) if (text) emit({ kind: 'text', text });
-		messages.clear();
+		for (const id of unsaid) {
+			const text = messages.get(id);
+			if (text) emit({ kind: 'text', id, text });
+		}
+		unsaid.clear();
+	}
+	/** A message can go on after a flush (Codex starts tools while it writes): keep all of it. */
+	function say(id: string, text: string) {
+		if (messages.get(id) === text) return;
+		messages.set(id, text);
+		unsaid.add(id);
 	}
 	function update(u: SessionUpdate) {
 		if (terminalOutput.receive(u)) return;
@@ -208,6 +220,7 @@ export function connectAgent(
 					running = true;
 				} else if (StateUpdate.isIdle(u) && running) {
 					flush();
+					messages.clear();
 					running = false;
 					terminalOutput.retainOpen(tools);
 					questions.cancel();
@@ -229,11 +242,11 @@ export function connectAgent(
 				break;
 			case SessionUpdate.isAgentMessageChunk(u):
 				if (ContentBlock.isText(u.content))
-					messages.set(u.messageId, (messages.get(u.messageId) ?? '') + u.content.text);
+					say(u.messageId, (messages.get(u.messageId) ?? '') + u.content.text);
 				break;
 			case SessionUpdate.isAgentMessage(u):
 				if (u.content)
-					messages.set(
+					say(
 						u.messageId,
 						u.content.flatMap((c) => (ContentBlock.isText(c) ? [c.text] : [])).join('')
 					);
