@@ -3,7 +3,8 @@
 	import Loading from '@geordi/ui/Loading.svelte';
 	import PullStatus from './PullStatus.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
-	import TeamChecks from './TeamChecks.svelte';
+	import Ring from '@geordi/ui/Ring.svelte';
+	import TeamChecks, { checkSections, checksSummary } from './TeamChecks.svelte';
 	import Markdown from '../Markdown.svelte';
 	import WorkSection from './WorkSection.svelte';
 	import { keyOf, type Pull } from './team-work.ts';
@@ -74,9 +75,12 @@
 		{/if}
 	</div>
 </WorkSection>
-<TeamChecks
-	{item}
-	{details}
-	bind:open={prefs.checks.current}
-	bind:otherOpen={prefs.otherChecks.current}
-/>
+{#each checkSections(item, pull) as section (section.id)}
+	<WorkSection title={section.title} bind:open={prefs[section.id].current}>
+		{#snippet icon()}
+			<Ring parts={section.results.parts} label={section.results.text} />
+		{/snippet}
+		{#snippet summary()}{@render checksSummary(section)}{/snippet}
+		<TeamChecks {section} {details} />
+	</WorkSection>
+{/each}

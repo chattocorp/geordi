@@ -1,7 +1,8 @@
 <script lang="ts">
 	import DiffStat from '@geordi/ui/DiffStat.svelte';
-	import TeamChecks from './TeamChecks.svelte';
-	import WorkSection from './WorkSection.svelte';
+	import Loading from '@geordi/ui/Loading.svelte';
+	import Ring from '@geordi/ui/Ring.svelte';
+	import TeamChecks, { checkSections, checksSummary } from './TeamChecks.svelte';
 	import OutlineChanges from './OutlineChanges.svelte';
 	import { keyOf, pullColor, type Pull, type TeamRoster } from './team-work.ts';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
@@ -28,24 +29,28 @@
 	const outline = useOutline();
 	const checkouts = $derived(roster.checkoutsFor.get(keyOf(pull)) ?? []);
 	const extras = $derived(roster.extrasFor.get(keyOf(pull)) ?? []);
-	const { state } = outline.folds;
+	const { isOpen, setOpen } = outline.folds;
 	const key = $derived('pull:' + keyOf(pull));
-	const checksKey = $derived('checks:' + key);
-	const checks = $derived(state(checksKey));
-	const otherChecks = $derived(state('other:' + key));
-	const changes = $derived(state('changes:' + key));
+	const keys = $derived({
+		checks: 'checks:' + key,
+		otherChecks: 'other:' + key,
+		changes: 'changes:' + key
+	});
+	// Only an open row fetches what is not known yet.
+	const details = $derived(
+		comparisons.details(pull, isOpen(key), isOpen(keys.checks) || isOpen(keys.otherChecks))
+	);
+	const checks = $derived(checkSections(pull, details.pull));
 </script>
 
 <OutlineNode
 	color={pullColor(pull)}
 	rowKey={key}
-	count={checkouts.length + extras.length + 2}
+	count={checkouts.length + extras.length + checks.length + 1}
 	title={pull.title}
 	hint={base ? `${pull.title} · Based on ${base}` : pull.title}
 	oncollapse={() => {
-		checks.current = false;
-		otherChecks.current = false;
-		changes.current = false;
+		for (const section of Object.values(keys)) setOpen(section, false);
 	}}
 >
 	{#snippet beforeTitle()}
@@ -59,7 +64,7 @@
 	{#snippet summary()}{#if base}<span class="sr-only">Based on {base}</span>{/if}{/snippet}
 	{#snippet actions()}
 		{@render ribbonFor?.(keyOf(pull))?.(true, () =>
-			outline.jump(checksKey, ['Pull Requests', key, checksKey])
+			outline.jump(keys.checks, ['Pull Requests', key, keys.checks])
 		)}
 	{/snippet}
 
@@ -79,29 +84,38 @@
 			class="font-mono text-xs"
 		/>
 	{/each}
-	<TeamChecks
-		item={pull}
-		rowKey={checksKey}
-		details={comparisons.details(pull, true, checks.current || otherChecks.current)}
-		bind:open={checks.current}
-		bind:otherOpen={otherChecks.current}
-	/>
-	<WorkSection title="Changes" bind:open={changes.current}>
-		{#snippet icon()}
-			<span class="icon-[lucide--files] size-4"></span>
-		{/snippet}
+	{#each checks as section (section.id)}
+		<!-- Its summary counts the checks. -->
+		<OutlineNode rowKey={keys[section.id]} title={section.title} count={0} class="h-full pr-2">
+			{#snippet beforeTitle()}
+				<span class="mr-1 flex">
+					<Ring parts={section.results.parts} label={section.results.text} />
+				</span>
+			{/snippet}
+			{#snippet summary()}{@render checksSummary(section)}{/snippet}
+			<TeamChecks {section} {details} />
+		</OutlineNode>
+	{:else}
+		{#if details.loading}
+			<Loading label="Loading checks…" />
+		{:else}
+			<p class="px-2 py-1 text-muted">{details.problem ?? 'No checks reported'}</p>
+		{/if}
+	{/each}
+	<OutlineNode rowKey={keys.changes} title="Changes" count={pull.stats?.files ?? 0}>
 		{#snippet summary()}
-			<span class="ml-auto flex items-center gap-2 item-meta">
-				{#if pull.stats}
-					{pull.stats.files}
+			{#if pull.stats}
+				<span class="ml-auto">
 					<DiffStat
-						class="font-mono"
+						class="font-mono item-meta"
 						added={pull.stats.additions ?? 0}
 						removed={pull.stats.deletions ?? 0}
 					/>
-				{/if}
-				<OutlineDiffButton open={() => showDiff(pull)} />
-			</span>
+				</span>
+			{/if}
+		{/snippet}
+		{#snippet actions()}
+			<OutlineDiffButton open={() => showDiff(pull)} />
 		{/snippet}
 		<OutlineChanges
 			{comparisons}
@@ -109,5 +123,5 @@
 			open={(path) => showDiff(pull, path)}
 			activePath={activePath?.key === keyOf(pull) ? activePath.path : undefined}
 		/>
-	</WorkSection>
+	</OutlineNode>
 </OutlineNode>
