@@ -747,6 +747,38 @@
 	)}
 </Story>
 
+<!-- A command left running is no agent's work: no spinner. Archiving would end it, also from
+     the workspace above, so neither row offers that. -->
+<Story
+	name="Background command"
+	asChild
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await waitFor(() => expect(canvas.getByText('Watch the release build')).toBeVisible());
+		await expect(canvas.queryByRole('img', { name: 'Working' })).toBeNull();
+		await expect(canvas.queryByRole('button', { name: /^Archive — / })).toBeNull();
+	}}
+>
+	{@const archive = { id: 'archive', label: 'Archive', icon: 'icon-[lucide--archive]' } as const}
+	{@render frame(
+		{
+			...nav,
+			repos: [repo('geordi', 'geordi', 2)],
+			workspaces: [
+				workspace('release', 'Release plan', { standing: merged, actions: [archive] }),
+				workspace('build', 'Watch the release build', {
+					parentId: 'release',
+					delegated: true,
+					standing: merged,
+					unfinished: true,
+					outcome: null
+				})
+			]
+		},
+		'/workspaces/release'
+	)}
+</Story>
+
 <Story
 	name="Snoozed"
 	asChild

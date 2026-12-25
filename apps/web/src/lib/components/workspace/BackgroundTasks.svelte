@@ -64,7 +64,12 @@
 		summaryClass="min-h-9 w-full px-2 text-sm focus-visible:outline-offset-0"
 	>
 		{#snippet heading()}
-			<span aria-hidden="true" class="inline-flex text-muted"><Spinner still /></span>
+			<!-- the spinner means an agent is at work: a subagent is, a command is not -->
+			{#if rows.some((row) => row.task.type === 'subagent')}
+				<span aria-hidden="true" data-working class="inline-flex text-muted">
+					<Spinner still />
+				</span>
+			{/if}
 			<span class="shrink-0 font-semibold">Background tasks</span>
 			<span class="rounded-control bg-sunken px-1.5 text-xs font-semibold text-muted tabular-nums">
 				{rows.length}

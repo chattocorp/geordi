@@ -953,6 +953,24 @@
 </Story>
 
 <Story
+	name="Background command"
+	asChild
+	play={async ({ canvas }) => {
+		const tray = (await canvas.findByText('Background tasks')).closest('details')!;
+		// nobody is at work
+		await expect(tray.querySelector('[data-working]')).toBeNull();
+	}}
+>
+	<div class="mx-auto flex h-80 max-w-3xl flex-col sheet overflow-hidden">
+		<MessageView
+			agent="codex"
+			background={[{ type: 'terminal', id: 'dev', label: 'pnpm dev' }]}
+			blocks={[{ kind: 'user', text: 'Start the app.' }]}
+		/>
+	</div>
+</Story>
+
+<Story
 	name="Background tasks"
 	asChild
 	play={async ({ canvas }) => {
@@ -970,6 +988,8 @@
 		};
 		checkTray();
 		await expect(canvas.queryByRole('img', { name: 'Running' })).toBeNull();
+		// a subagent is at work
+		await expect(tray.querySelector('[data-working]')).not.toBeNull();
 		await expect(canvas.queryByRole('button', { name: /pnpm test/ })).toBeNull();
 		await userEvent.hover(heading);
 		await expect(heading.closest('summary')).toHaveStyle('background-color: rgba(0, 0, 0, 0)');

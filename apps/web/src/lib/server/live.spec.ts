@@ -357,6 +357,16 @@ describe('live', () => {
 		const stopChat = chat.also(chatChanged);
 		const reviewer = () => chat.read().chat!.members.find((m) => m.id === 'reviewer')!;
 		const row = () => nav.read().workspaces.find((w) => w.id === 'lead')!;
+		// Its work has landed everywhere: the team could be archived.
+		standing = {
+			changes: { branch: 'rooms', files: [], uncommitted: 0, unpushed: 0, landed: true },
+			unavailable: null,
+			missing: false,
+			upstreamProblem: null,
+			checking: false,
+			version: 1,
+			upstream: null
+		};
 		try {
 			for (const session of ['reviewer', 'second']) {
 				domain.record(session, { kind: 'turn.started' });
@@ -368,7 +378,14 @@ describe('live', () => {
 				background.set(session, [{ type: 'terminal', id: 'terminal', label: 'private command' }]);
 				for (const notify of sessionListeners) notify(session);
 				// Nobody is at work, but the result will wake the agent: not told as finished yet.
-				expect(row()).toMatchObject({ working: false, outcome: null });
+				// Archiving would end the command, so it is not offered.
+				expect(row()).toMatchObject({
+					working: false,
+					unfinished: true,
+					outcome: null,
+					actions: []
+				});
+				expect(row().standing).not.toBeNull();
 				const active = reviewer();
 				expect(active).toMatchObject({ status: 'idle', backgroundCount: 1 });
 				expect(active.subagentCount).toBeUndefined();
@@ -382,13 +399,19 @@ describe('live', () => {
 				for (const notify of sessionListeners) notify(session);
 				expect(navChanged).toHaveBeenCalledOnce();
 				expect(chatChanged).toHaveBeenCalledOnce();
-				expect(row()).toMatchObject({ working: false, outcome: 'completed' });
+				expect(row()).toMatchObject({
+					working: false,
+					outcome: 'completed',
+					actions: [{ id: 'archive' }]
+				});
+				expect(row().unfinished).toBeUndefined();
 				expect(reviewer().backgroundCount).toBeUndefined();
 			}
 		} finally {
 			stopChat();
 			stopNav();
 			background.clear();
+			standing = null;
 			store.close();
 		}
 	});
