@@ -1275,12 +1275,10 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				break;
 			case 'text': {
 				const previous = output.id ? textById(workspace, output.id) : undefined;
-				if (!restoring && workspace.team?.root === id && /https?:/.test(output.text)) {
-					const candidates = replyCandidates.get(id) ?? [];
+				if (!restoring && workspace.team?.root === id) {
 					// a link can have been cut off in what was said of the message before
-					const known = previous ? candidates.lastIndexOf(previous.text) : -1;
-					if (known >= 0) candidates.splice(known, 1);
-					candidates.push(output.text);
+					const candidates = (replyCandidates.get(id) ?? []).filter((t) => t !== previous?.text);
+					if (/https?:/.test(output.text)) candidates.push(output.text);
 					replyCandidates.set(id, candidates);
 				}
 				// it stays where it began

@@ -29,6 +29,7 @@ import { nativeSubagents } from './subagents.ts';
 import { ToolInfos } from './tool-info.ts';
 import { ToolDiffs } from './diffs.ts';
 import { Compactions } from './compactions.ts';
+import { agentMessages } from './messages.ts';
 import { promptSuggestion } from './suggestions.ts';
 import { limitsIn } from './limits.ts';
 import { API_SERVER, restrictedByDaemon, type SessionOptions } from './adapter.ts';
@@ -163,10 +164,7 @@ export function connectAgent(
 		publishTasks();
 	});
 	let steering = false;
-	/** What the agent said in this turn, by message ID. */
-	const messages = new Map<string, string>();
-	/** The messages with text not passed on yet. */
-	const unsaid = new Set<string>();
+	const messages = agentMessages(emit);
 	// ACP tool IDs belong to the session. A command can span several foreground turns.
 	const tools = new Map<string, 'open' | 'closed'>();
 	const toolInfos = new ToolInfos();
@@ -187,25 +185,12 @@ export function connectAgent(
 		emit({ kind: 'commands', commands: offered });
 	}
 
-	function flush() {
-		for (const id of unsaid) {
-			const text = messages.get(id);
-			if (text) emit({ kind: 'text', id, text });
-		}
-		unsaid.clear();
-	}
-	/** A message can go on after a flush (Codex starts tools while it writes): keep all of it. */
-	function say(id: string, text: string) {
-		if (messages.get(id) === text) return;
-		messages.set(id, text);
-		unsaid.add(id);
-	}
 	function update(u: SessionUpdate) {
 		if (terminalOutput.receive(u)) return;
 		// what the agent said before it compacts comes first
 		if (
 			compactions.receive(u, (event) => {
-				flush();
+				messages.flush();
 				emit(event);
 			})
 		)
@@ -219,8 +204,7 @@ export function connectAgent(
 					if (!running) emit({ kind: 'turn.started' });
 					running = true;
 				} else if (StateUpdate.isIdle(u) && running) {
-					flush();
-					messages.clear();
+					messages.end();
 					running = false;
 					terminalOutput.retainOpen(tools);
 					questions.cancel();
@@ -241,19 +225,18 @@ export function connectAgent(
 				}
 				break;
 			case SessionUpdate.isAgentMessageChunk(u):
-				if (ContentBlock.isText(u.content))
-					say(u.messageId, (messages.get(u.messageId) ?? '') + u.content.text);
+				if (ContentBlock.isText(u.content)) messages.append(u.messageId, u.content.text);
 				break;
 			case SessionUpdate.isAgentMessage(u):
 				if (u.content)
-					say(
+					messages.set(
 						u.messageId,
 						u.content.flatMap((c) => (ContentBlock.isText(c) ? [c.text] : [])).join('')
 					);
 				break;
 			case SessionUpdate.isPlanUpdate(u): {
 				const plan = u.plan;
-				flush();
+				messages.flush();
 				if (PlanUpdateContent.isItems(plan)) {
 					const entries = plan.entries.map(({ content, status }) => ({ content, status }));
 					emit({
@@ -298,7 +281,7 @@ export function connectAgent(
 				const { input = '', ...info } = toolInfos.news(u, output !== undefined);
 				if (!tools.has(u.toolCallId)) {
 					// Only a new tool adds a transcript row. Earlier tools can finish mid-reply.
-					flush();
+					messages.flush();
 					tools.set(u.toolCallId, 'open');
 					emit({
 						kind: 'tool',
@@ -337,7 +320,7 @@ export function connectAgent(
 			if (!id) return;
 			const root = params.sessionId === id;
 			background.receive(root ? undefined : params.sessionId, params.update);
-			if (SessionUpdate.isSubagentUpdate(params.update) && root) flush();
+			if (SessionUpdate.isSubagentUpdate(params.update) && root) messages.flush();
 			if (!children.receive(id, params.sessionId, params.update) && root) update(params.update);
 		})
 		.onNotification(

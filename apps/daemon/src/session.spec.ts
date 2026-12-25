@@ -178,6 +178,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line=
    chunk('Kit website.');
    return done();
   }
+  if(said==='same message ID'){update({sessionUpdate:'agent_message_chunk',messageId:'long',content:{type:'text',text:'New turn.'}});return done();}
   if(said==='tools while writing'){
    const chunk=(text,messageId='long')=>update({sessionUpdate:'agent_message_chunk',messageId,content:{type:'text',text}});
    const tool=(toolCallId)=>update({sessionUpdate:'tool_call_update',toolCallId,name:'shell',status:'in_progress'});
@@ -251,6 +252,14 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 		return send({id:req.id,result:{configOptions:config()}});
 	case 'session/prompt':
 		prompt = req.id;
+		if (req.params.prompt[0].text === 'tools while writing') {
+			const update = u => send({method:'session/update',params:{sessionId,update:u}});
+			const chunk = (text, messageId) => update({sessionUpdate:'agent_message_chunk',messageId,content:{type:'text',text}});
+			const tool = toolCallId => update({sessionUpdate:'tool_call',toolCallId,title:'read',status:'pending'});
+			chunk('ab', 'm1'); tool('a'); chunk('cd', 'm1'); tool('b'); chunk('Done.', 'm2');
+			tool('c'); chunk('no'); tool('d'); chunk(' ID');
+			return send({id:prompt,result:{stopReason:'end_turn'}});
+		}
 		if (req.params.prompt[0].text === 'Change model') {
 			const update = (sessionId, configOptions) => send({method:'session/update',params:{sessionId,update:{sessionUpdate:'config_option_update',configOptions}}});
 			model = 'provider/other-model';
@@ -479,6 +488,27 @@ describe('a session', () => {
 			]);
 		}
 	);
+
+	it('says a whole OpenCode message again when tools start while it is written', async () => {
+		const launch = meta({ OPENCODE_PATH: process.execPath });
+		launch.agent = 'opencode';
+		const { events, ended } = begin('tools while writing', { launch });
+		await ended(1);
+		const tool = (id: string) => expect.objectContaining({ kind: 'tool', id });
+		expect(events.slice(events.findIndex((e) => e.kind === 'text'))).toEqual([
+			{ kind: 'text', id: 'm1', text: 'ab' },
+			tool('a'),
+			{ kind: 'text', id: 'm1', text: 'abcd' },
+			tool('b'),
+			{ kind: 'text', id: 'm2', text: 'Done.' },
+			tool('c'),
+			// without an ID, each piece stands for itself
+			{ kind: 'text', text: 'no' },
+			tool('d'),
+			{ kind: 'text', text: ' ID' },
+			{ kind: 'turn.completed' }
+		]);
+	});
 
 	it('reports the OpenCode defaults without selecting a model or effort', async () => {
 		const launch = meta({ OPENCODE_PATH: process.execPath });
@@ -756,11 +786,10 @@ describe('a session', () => {
 		]);
 		// nothing of a message is carried into the next turn
 		const before = events.length;
-		session.say({ prompt: 'interleaved reply', deliveryId: 'next' });
+		session.say({ prompt: 'same message ID', deliveryId: 'next' });
 		await ended(2);
 		expect(events.slice(before).filter((e) => e.kind === 'text')).toEqual([
-			{ kind: 'text', id: 'start', text: 'Starting the build.' },
-			{ kind: 'text', id: 'final', text: 'A SvelteKit website.' }
+			{ kind: 'text', id: 'long', text: 'New turn.' }
 		]);
 	});
 
