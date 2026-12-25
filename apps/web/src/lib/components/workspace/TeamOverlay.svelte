@@ -73,7 +73,7 @@
 	}}
 />
 
-<!-- Only the conversation is covered. Work stays usable beside it. -->
+<!-- Only the conversation is covered. The sidebar stays usable beside it. -->
 <div class="@container absolute inset-0 z-10 overflow-hidden rounded-card">
 	<button
 		class="absolute inset-0 bg-frame/60"

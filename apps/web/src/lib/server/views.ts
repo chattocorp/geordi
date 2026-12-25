@@ -514,7 +514,7 @@ const repoList = (key: string) => {
 };
 export type RepositoryListView = ReturnType<ReturnType<typeof repoList>['read']>;
 
-// Work cards need command approvals, ports and job status even before the
+// The Outline needs command approvals, ports and job status even before the
 // first diff. Keep transcripts, patches and terminal output off this channel.
 const worktreeRun = (id: string) =>
 	({
@@ -604,7 +604,7 @@ const worktreeChanges = (id: string) =>
 	}) satisfies View<unknown>;
 export type WorktreeChanges = ReturnType<ReturnType<typeof worktreeChanges>['read']>;
 
-/** A visible Work card follows this checkout. No transcript, patches or PR body. */
+/** The Outline follows this checkout. No transcript, patches or PR body. */
 const pullActions = (id: string) =>
 	({
 		read: () => {

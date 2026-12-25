@@ -51,7 +51,7 @@
 </script>
 
 {#snippet checksSummary({ results: { text } }: Section)}
-	<!-- Keep the most urgent results legible in a narrow card. -->
+	<!-- Keep the most urgent results legible in a narrow pane. -->
 	<span class="ml-auto truncate item-meta" title={text}>
 		{text.split(', ').slice(0, 2).join(' · ')}
 	</span>

@@ -51,7 +51,6 @@ import {
 	type TranscriptUpdate,
 	type Workspace
 } from './workspace-projection.ts';
-import { teamActivity } from './team-activity.ts';
 import { instructionsFor, threadPrompt } from './instructions.ts';
 import type { createRepos } from './repos.ts';
 import { errorText, pageOf, turnBlobIndex, turnsOf } from './turns.ts';
@@ -1927,10 +1926,6 @@ export function createWorkspaces(
 			...(w.team?.description && { description: w.team.description }),
 			...(w.settings.model && { model: w.settings.model }),
 			...(w.settings.effort && { effort: w.settings.effort }),
-			...(w.status === 'running' && {
-				turnStartedAt: w.turnStartedAt,
-				activity: teamActivity(w.transcript, worktreeOf(w).path ?? undefined)
-			}),
 			agent: w.agent,
 			title: w.title,
 			status: w.status,
@@ -2472,7 +2467,7 @@ export function createWorkspaces(
 			if (locked) error(409, `“${locked.title}” is locked. Unlock it to archive it.`);
 		},
 
-		/** Puts a finished pull request's Work card away (FDR-029). */
+		/** Dismisses a finished pull request (FDR-029). */
 		archiveWork(id: string, pull: string, repoId?: string, actor: string | null = null) {
 			const root = find(id);
 			if (root.team?.root !== id && !isLegacyOwner(id)) error(409, 'No active team chat');

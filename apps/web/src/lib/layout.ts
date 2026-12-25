@@ -110,6 +110,31 @@ export function close(layout: Layout, tab: string): Layout {
 	return mapGroups(layout, (g) => (g.tabs.includes(tab) ? without(g, tab) : g)) ?? singleGroup([]);
 }
 
+/**
+ * The sidebar of a layout saved while Work was still a tab. The Outline takes its place, or
+ * keeps its own if it was in front and Work was not. If either was in front, it still is.
+ * Both could be in the main area then: they leave it. Later layouts stay as saved.
+ */
+export function outlineForWork(main: Layout, side: Layout): Layout {
+	const has = (layout: Layout, tab: string) => tabsOf(layout).includes(tab);
+	const inFront = (layout: Layout, tab: string) => groupsOf(layout).some((g) => g.active === tab);
+	const inMain = ['work', 'outline'].filter((tab) => has(main, tab));
+	if (!has(side, 'work') && !inMain.length) return side;
+	if (inFront(side, 'outline') && !inFront(side, 'work')) return close(side, 'work');
+	const placed = has(side, 'work')
+		? mapGroups(close(side, 'outline'), (g) =>
+				g.tabs.includes('work')
+					? {
+							...g,
+							tabs: g.tabs.map((tab) => (tab === 'work' ? 'outline' : tab)),
+							active: g.active === 'work' ? 'outline' : g.active
+						}
+					: g
+			)!
+		: add(side, 'outline', undefined, true);
+	return inMain.some((tab) => inFront(main, tab)) ? open(placed, 'outline') : placed;
+}
+
 /** Closes every tab `keep` rejects. */
 export function prune(layout: Layout, keep: (tab: string) => boolean): Layout {
 	return tabsOf(layout)

@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { expect, fireEvent, fn, waitFor, within } from 'storybook/test';
+	import { expect, fireEvent, waitFor, within } from 'storybook/test';
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import {
 		close,
@@ -14,12 +14,10 @@
 	import RunTools from '@geordi/ui/RunTools.svelte';
 	import type { Task } from '@geordi/protocol';
 	import Scratchpad from '#lib/components/workspace/Scratchpad.svelte';
-	import TaskHint from '#lib/components/workspace/TaskHint.svelte';
 	import Panes from './Panes.svelte';
 
 	const { Story } = defineMeta({ title: 'UI/Panes', component: Panes });
 
-	const ask = fn(async () => {});
 	const start = singleGroup(['One', 'Two', 'Three']);
 	const split = move(start, 'Three', groupsOf(start)[0].id, 'right');
 	const notesText = '## Next steps\n\n- [ ] Check the preview';
@@ -66,7 +64,7 @@
 	let notes = $state.raw<Layout>(open(singleGroup(['Changes']), 'Scratchpad'));
 	let files = $state.raw<Layout>(singleGroup(['Changes', 'notes.md']));
 	let dock = $state.raw<Layout>(singleGroup(['Tasks', 'Terminal']));
-	let docked = $state.raw<Layout>(singleGroup(['Work', 'Notes']));
+	let docked = $state.raw<Layout>(singleGroup(['Outline', 'Notes']));
 	let previewRunning = $state(false);
 	let wrap = $state(false);
 	let terminals = $state.raw<Layout>(singleGroup(['Terminal 1', 'Terminal 2']));
@@ -157,7 +155,7 @@
 	</div>
 </Story>
 
-<!-- A sidebar: Work stays put, and a tab dropped near the bottom docks below it. -->
+<!-- A sidebar: the Outline stays put, and a tab dropped near the bottom docks below it. -->
 <Story
 	name="Rows with a fixed tab"
 	asChild
@@ -174,15 +172,15 @@
 			});
 			await fireEvent.drop(to, { dataTransfer });
 		};
-		await drop('Work', 0.95);
+		await drop('Outline', 0.95);
 		await expect(canvas.queryByRole('separator')).toBeNull();
 		// at the right edge, still below: no columns here
 		await drop('Notes', 0.95);
 		await waitFor(() => expect(canvas.getByRole('separator')).toBeVisible());
-		const work = canvas.getByRole('tabpanel', { name: 'Work' }).getBoundingClientRect();
+		const outline = canvas.getByRole('tabpanel', { name: 'Outline' }).getBoundingClientRect();
 		const notes = canvas.getByRole('tabpanel', { name: 'Notes' }).getBoundingClientRect();
-		await expect(notes.top).toBeGreaterThan(work.top);
-		await expect(notes.left).toBe(work.left);
+		await expect(notes.top).toBeGreaterThan(outline.top);
+		await expect(notes.left).toBe(outline.left);
 	}}
 >
 	<div class="flex h-96 w-80 bg-frame p-2">
@@ -191,8 +189,8 @@
 			layout={docked}
 			onchange={(next) => (docked = next)}
 			splits="rows"
-			movable={(id) => id !== 'Work'}
-			closable={(id) => id !== 'Work'}
+			movable={(id) => id !== 'Outline'}
+			closable={(id) => id !== 'Outline'}
 			{tab}
 			{window}
 		/>
@@ -434,10 +432,8 @@
 <Story
 	name="Empty"
 	asChild
-	globals={{ theme: 'dark' }}
-	play={async ({ canvas, userEvent }) => {
-		await userEvent.click(canvas.getByRole('button', { name: 'Ask agent to set up tasks' }));
-		await expect(ask).toHaveBeenCalledWith(expect.stringContaining('.geordi.yml'));
+	play={async ({ canvas }) => {
+		await expect(canvas.getByText('Nothing open yet')).toBeVisible();
 	}}
 >
 	<div class="flex h-48 w-120 bg-frame p-2">
@@ -451,7 +447,7 @@
 			newLabel="New terminal"
 			newIcon="icon-[lucide--square-terminal]"
 		>
-			{#snippet empty()}<TaskHint {ask} />{/snippet}
+			{#snippet empty()}<p class="text-muted">Nothing open yet</p>{/snippet}
 		</Panes>
 	</div>
 </Story>

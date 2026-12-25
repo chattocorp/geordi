@@ -1,6 +1,6 @@
 import { createArchiver } from './archive.ts';
 import { teamConversation } from '../components/workspace/team-conversation.ts';
-import { groupWork } from '../components/workspace/team-work.ts';
+import { groupWork, teamRoster } from '../components/workspace/team-work.ts';
 import { teamWork } from './team-work.ts';
 import type { Standing } from './standings.ts';
 import { createImages } from './images.ts';
@@ -1769,7 +1769,7 @@ describe('archiving', () => {
 			['8', false],
 			['7', true]
 		]);
-		expect(groupWork(work).cards.map((card) => card.key)).toEqual(['#8']);
+		expect(groupWork(work).entries.map((entry) => entry.key)).toEqual(['#8']);
 		// A closed pull request can be put away too. Reopened, it is back.
 		const given = (state: 'open' | 'closed') =>
 			teamWork(chat, () => ({ changes: null, upstream: { pull: pull('7', state) } }) as never)
@@ -3722,7 +3722,6 @@ describe('team chat', () => {
 		restarted.record(lead, { kind: 'turn.completed' }, 'host/202');
 		const replay = createWorkspaces(store, repos, dispatch);
 		expect(conversation(replay, lead)).toEqual(['Build the menu', 'Status?', 'Testing', 'Done']);
-		expect(replay.teamChat(lead)!.members[0].activity).toBeUndefined();
 		expect(replay.agents.readChat(dev).messages.map((p) => p.text)).toEqual([
 			'Build the menu',
 			'Status?'
@@ -4510,7 +4509,9 @@ it('moves activity off a merged pull as soon as the checkout changes branch', ()
 		files: [{ path: 'rooms.ts', status: 'modified', added: 1, removed: 0 }]
 	});
 	expect(merged.work).toEqual([]);
-	expect(groupWork(merged).cards).toMatchObject([{ key: '#42', worktreeIds: [root] }]);
+	const linked = (chat: Parameters<typeof teamRoster>[0]) =>
+		teamRoster(chat).checkouts.map((c) => c.linked?.number);
+	expect(linked(merged)).toEqual(['42']);
 	expect(read({ ...clean, uncommitted: 1 }).work).toMatchObject([{ id: root, pull: null }]);
 	expect(read({ ...clean, unpushed: 1 }).work).toMatchObject([{ id: root, pull: null }]);
 
@@ -4530,13 +4531,11 @@ it('moves activity off a merged pull as soon as the checkout changes branch', ()
 		}
 	}));
 	for (const chat of [read(switched), refreshed]) {
-		expect(groupWork(chat).cards).toMatchObject([
-			{ key: root, item: { branch: 'api' } },
-			{ key: '#42', worktreeIds: [] }
-		]);
+		expect(linked(chat)).toEqual([undefined]);
+		expect(teamRoster(chat).history).toMatchObject([{ number: '42' }]);
 	}
 	w.onBranch(root, 'local-rooms');
-	expect(groupWork(read(clean)).cards).toMatchObject([{ key: '#42', worktreeIds: [root] }]);
+	expect(linked(read(clean))).toEqual(['42']);
 });
 
 it('keeps a delegated checkout, its PR and its owner in the originating team across replay', () => {
@@ -4673,7 +4672,7 @@ it('keeps linked pull requests from other checkouts alongside live team work', (
 		kind: 'agent',
 		parts: [{ kind: 'text', text: expect.stringContaining('Ready to review in #42.') }]
 	});
-	// #43 is only mentioned: it fills no Work card.
+	// #43 is only mentioned: it gets no row.
 	expect(view.pulls.map((p) => p.linkedUrl)).toEqual(['https://github.com/acme/demo/pull/42']);
 	expect(view.pulls).toMatchObject([
 		{
@@ -4723,7 +4722,7 @@ it('keeps earlier PRs while the forge is asked about a new branch, and makes no 
 	expect(read({ changes: null, upstream: null, earlier: [merged] })).toMatchObject(known);
 	expect(read({ changes: null, upstream: { ...upstream, others: [merged] } })).toMatchObject(known);
 	expect(read({ changes: null, upstream: { ...upstream, others: [merged] } })).toHaveLength(1);
-	// After a restart nothing is known until the forge answers. The cards then take
+	// After a restart nothing is known until the forge answers. The rows then take
 	// the order in which the team shared them.
 	const open = { ...merged, number: '42', title: 'Topics', state: 'open' as const };
 	expect(read(null)).toEqual([]);
@@ -4779,9 +4778,22 @@ it('routes PR discussions by current and earlier branches without agent posts', 
 						extraWorktrees: [{ path: '.context/rooms', branch: 'rooms' }]
 					}
 				}
-			: null
+			: {
+					...onBranch,
+					upstream: null,
+					changes: {
+						...onBranch.changes,
+						extraWorktrees: [{ path: '.context/rooms', branch: 'docs' }]
+					}
+				}
 	);
-	expect(linked.extraWorktrees).toEqual([{ path: '.context/rooms', branch: 'rooms', pull: '42' }]);
+	// Paths are relative to the checkout that reports them, so two can be the same.
+	expect(linked.extraWorktrees).toEqual(
+		expect.arrayContaining([
+			{ owner: first, path: '.context/rooms', branch: 'rooms', pull: '42' },
+			{ owner: second, path: '.context/rooms', branch: 'docs' }
+		])
+	);
 	expect(linked.pulls[0].number).toBe('42');
 	expect(linked.pulls[0].recipientId).toBeUndefined();
 	expect(linked.pulls[0].worktreeId).toBeUndefined();
@@ -4942,28 +4954,11 @@ it('seats repository roles before the first turn and starts only the selected le
 	});
 	// only the lead is told how the team works
 	expect('lead' in sent[1]).toBe(false);
-	w.record(pip, { kind: 'text', text: 'Checking HTML' });
-	w.record(pip, {
-		kind: 'tool',
-		id: 'check',
-		name: 'exec_command',
-		toolKind: 'execute',
-		input: '{"command":"node check.js --secret=hidden"}'
-	});
-	w.record(pip, { kind: 'tool', id: 'meta', name: 'mcp__geordi__name_workspace', input: '{}' });
 	const chat = w.teamChat(id)!;
 	expect(chat.members[0]).toMatchObject({ model: 'gpt-5', effort: 'high' });
 	expect(chat.members[1].effort).toBeUndefined();
-	expect(chat.members[1].turnStartedAt).toBe(w.get(pip).turnStartedAt);
-	expect(chat.members[1].turnStartedAt).toBeDefined();
-	expect(chat.members[1].activity).toMatchObject({
-		tool: { label: 'Run node check.js' }
-	});
-	expect(JSON.stringify(chat)).not.toContain('hidden');
 	expect(chat.posts.map((p) => p.text)).toEqual(['Check site', 'Check links']);
 	w.record(pip, { kind: 'turn.completed' });
-	expect(w.teamChat(id)!.members[1].activity).toBeUndefined();
-	expect(w.teamChat(id)!.members[1].turnStartedAt).toBeUndefined();
 	expect(w.agents.readChat(id).messages).toEqual([chat.posts[0]]);
 	expect(w.agents.readChat(pip).messages).toEqual(chat.posts);
 });

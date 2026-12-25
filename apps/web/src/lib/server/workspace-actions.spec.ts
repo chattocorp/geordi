@@ -10,7 +10,7 @@ import type { WorktreeStanding } from './standings.ts';
 import {
 	restoreMissingWorktree,
 	continueTeamWork,
-	archiveTeamWork,
+	dismissTeamPull,
 	requestWorkspaceAction
 } from './workspace-actions.ts';
 import { continueWorkspace, archiveWorkspace, tryUpdateWorkspace } from './app.ts';
@@ -335,27 +335,22 @@ it('offers Create PR on a branch and rejects the old action once a PR opens', as
 	});
 });
 
-it('puts a finished PR away, and with a merge the worktree of its own', async () => {
+it('dismisses only a finished PR of the team, and never its worktree', async () => {
 	const { lead, dev, checkout } = setup();
 	const tree = domain.agents.postMessage(lead, 'Rooms', [dev], { worktree: 'own' }).worktreeId!;
-	const { standing } = checkout(tree);
-	const pull = standing.upstream!.pull!;
+	const pull = checkout(tree).standing.upstream!.pull!;
 	const archived = () => domain.teamChat(lead)!.archivedPulls ?? [];
-	await expect(archiveTeamWork(lead, '42', tree)).rejects.toMatchObject({ status: 409 });
-	await expect(archiveTeamWork(lead, '7', tree)).rejects.toMatchObject({ status: 409 });
+	await expect(dismissTeamPull(lead, '42')).rejects.toMatchObject({ status: 409 });
+	await expect(dismissTeamPull(lead, '7')).rejects.toMatchObject({ status: 409 });
 	expect(archived()).toEqual([]);
 
-	// Closed: the work given up may still be in the worktree.
 	pull.state = 'closed';
-	await archiveTeamWork(lead, '42', tree);
-	expect(archiveWorkspace).not.toHaveBeenCalled();
-	expect(archived()).toEqual(['42']);
-
+	await dismissTeamPull(lead, '42');
 	pull.number = '43';
 	pull.state = 'merged';
-	await archiveTeamWork(lead, '43', tree);
-	expect(archiveWorkspace).toHaveBeenCalledWith(tree, false);
+	await dismissTeamPull(lead, '43');
 	expect(archived()).toEqual(['42', '43']);
+	expect(archiveWorkspace).not.toHaveBeenCalled();
 });
 
 it('dismisses only confirmed finished reports from the matching repository', async () => {
@@ -364,9 +359,8 @@ it('dismisses only confirmed finished reports from the matching repository', asy
 	domain.agents.postMessage(lead, 'Opened', [], {
 		createdPulls: ['https://github.com/acme/demo/pull/7', 'https://github.com/other/demo/pull/8']
 	});
-	const dismiss = (number: string) => archiveTeamWork(lead, number, null, undefined, 'dismiss');
+	const dismiss = (number: string) => dismissTeamPull(lead, number);
 	await expect(dismiss('8')).rejects.toMatchObject({ status: 409 });
-	await expect(archiveTeamWork(lead, '7', null)).rejects.toMatchObject({ status: 409 });
 	expect(repositoryThread).not.toHaveBeenCalled();
 	const thread = vi.mocked(repositoryThread, { partial: true, deep: true });
 	thread.mockResolvedValueOnce({ pull: { summary: { state: 'open' } } });
@@ -379,11 +373,11 @@ it('dismisses only confirmed finished reports from the matching repository', asy
 	expect(archiveWorkspace).not.toHaveBeenCalled();
 });
 
-it('dismisses only the merged PR card and still lets the team continue in its checkout', async () => {
+it('dismisses a merged PR and still lets the team continue in its checkout', async () => {
 	const { lead, dev, checkout } = setup();
 	const tree = domain.agents.postMessage(lead, 'Rooms', [dev], { worktree: 'own' }).worktreeId!;
 	checkout(tree).standing.upstream!.pull!.state = 'merged';
-	await archiveTeamWork(lead, '42', tree, undefined, 'dismiss');
+	await dismissTeamPull(lead, '42');
 	expect(archiveWorkspace).not.toHaveBeenCalled();
 	expect(domain.teamChat(lead)!.archivedPulls).toEqual(['42']);
 	await continueTeamWork({
@@ -393,24 +387,6 @@ it('dismisses only the merged PR card and still lets the team continue in its ch
 		pullNumber: '42'
 	});
 	expect(continueWorkspace).toHaveBeenCalledWith(tree, null, { branch: 'rooms', pullNumber: '42' });
-});
-
-it('never takes a worktree with a card that showed none', async () => {
-	const { lead, dev, checkout } = setup();
-	const tree = domain.agents.postMessage(lead, 'Rooms', [dev], { worktree: 'own' }).worktreeId!;
-	// The worktree is back on the merged branch by the time Dismiss arrives.
-	checkout(tree).standing.upstream!.pull!.state = 'merged';
-	await expect(archiveTeamWork(lead, '42', null)).rejects.toMatchObject({ status: 409 });
-	expect(archiveWorkspace).not.toHaveBeenCalled();
-	expect(domain.teamChat(lead)!.archivedPulls ?? []).toEqual([]);
-});
-
-it('keeps the checkout of the team when its merged PR is put away', async () => {
-	const { lead, checkout } = setup();
-	checkout(lead).standing.upstream!.pull!.state = 'merged';
-	await archiveTeamWork(lead, '42', lead);
-	expect(archiveWorkspace).not.toHaveBeenCalled();
-	expect(domain.teamChat(lead)!.archivedPulls).toEqual(['42']);
 });
 
 it('continues only the exact current checkout of a finished team PR', async () => {
@@ -442,7 +418,7 @@ it('continues only the exact current checkout of a finished team PR', async () =
 	expect(continueWorkspace).toHaveBeenCalledTimes(2);
 });
 
-it('routes a legacy Work card to the existing session and rejects a stale checkout', async () => {
+it('routes an action of a classic workspace to its session and rejects a stale checkout', async () => {
 	const { sent, checkout, replay } = setup();
 	const id = domain.create({ repoId: 'r', agent: 'claude', prompt: '' });
 	const { pull } = checkout(id);

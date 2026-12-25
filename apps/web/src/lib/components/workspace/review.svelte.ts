@@ -19,7 +19,7 @@ export function pullActionPending(workspaceId: string, action: WorkspaceAction) 
 }
 export const reviewProblems = $state<Record<string, string | undefined>>({});
 
-/** Follow only the checkout behind the displayed Work card, including work queued there. */
+/** Follow only the checkout behind the displayed row, including work queued there. */
 export function watchPullActions(key: () => string | undefined) {
 	const live = follow<PullActions | null>('pullActions', key);
 	return {

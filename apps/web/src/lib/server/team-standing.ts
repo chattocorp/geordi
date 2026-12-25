@@ -27,7 +27,7 @@ type Row = {
 	actions: WorkspaceAction[];
 };
 
-/** One row per team. Keep checkout-specific actions on the Work cards. */
+/** One row per team. Keep checkout-specific actions on the Outline's rows. */
 export function teamStanding(
 	trees: ((WorktreeStanding & { repoId?: string }) | null)[],
 	locked: boolean,
@@ -42,7 +42,7 @@ export function teamStanding(
 			const key = [tree.upstream?.forge, tree.upstream?.repo, pull.number].join(':');
 			if (!current && open.has(key)) continue;
 			const { number, url, title, state, branch, base } = pull;
-			// The badge describes the published PR. Unpublished edits have their own row in Work.
+			// The badge describes the published PR. Unpublished edits are on the row of their worktree.
 			const standing = openPullStanding(pull);
 			open.set(key, {
 				pull: {

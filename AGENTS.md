@@ -271,7 +271,7 @@ it, perhaps you.
     mode, the relative `hover` (a see-through tint of `ink`: use it for every hover wash, so
     it shows on any background) `faint` (`muted`, fainter still, for what need not be read: placeholders, rows put aside; never `text-muted/NN`), four font sizes, and the radii `rounded-card`, `rounded-control`, `rounded-full`.
   - **Utilities** (`@utility` in the same file): `raised` (the surface, shadow and ring that cards, inputs and small floating controls share), `card`, `card-float`, `input`,
-    `message`, `sheet`, `sheet-quiet`, `pane-bar`, `tools` (icon buttons side by side, always `gap-px` apart), `scroller`, `render-near` (a long page's part painted only near the screen), `scrollbar-none`, `page`, `title`, `heading`, `label`, `code`, `code-dense`, `rich-text` (formatted text in a row and in its editor), `file-link`, `quiet-action`, `item` (every row you can pick, its hover tinted with `--item-hover-wash`; `item-active` for the current one, which a container can tint with `--item-active-wash`, `item-picked` for one chosen or in hand), `fold-body` (what a filled `Disclosure` folds out: its rows reach both edges and are square),
+    `message`, `sheet`, `sheet-quiet`, `pane-bar`, `tools` (icon buttons side by side, always `gap-px` apart), `scroller`, `render-near` (a long page's part painted only near the screen), `scrollbar-none`, `page`, `title`, `heading`, `label`, `code`, `code-dense`, `rich-text` (formatted text in a row and in its editor), `file-link`, `quiet-action`, `item` (every row you can pick, its hover tinted with `--item-hover-wash`; `item-active` for the current one, which a container can tint with `--item-active-wash`, `item-picked` for one chosen or in hand),
     `menu-item`, `tab-active`, `tab-inactive`, `tab-drop-before`/`-after`, `dialog-actions`, `scroll-fade`, `scroll-fade-x`, `empty`, `dot`, `indicator-action`, `picture-raised`/`-gloss`/`-plate`,
     `tone-ok`/`-danger`/`-merged`/`-accent` (a colour that says something, as a soft see-through tint with text in it: never a hand-mixed `bg-…/NN text-…`; one that can be pressed adds `hover:bg-current/20`).
   - **Components** in `@geordi/ui` (`Badge`, `Button`, `ButtonGroup`, `Composer`, `Disclosure`, `Keys`, `LinkCard`, `Loading`, `OutlineNode` (a foldable row in an `Outline`; `color` frames it with everything under it, `neutralFrame` for no meaning), `PaneTabs`, `Ring`, `RowLabel` (a row's sign and title, and what folds under it: every foldable group of rows), `Segmented`, `Spinner`, `StatusIcon`, `TitleBar`) and `#lib/ui/` (`CommandPalette`, `ContextMenu`, `Dialog`, `ImageAttachments`, `ImageViewer`, `MarkdownEditor` (Tiptap with Markdown import and export), `Notice`, `Page`, `Panes`,
@@ -308,11 +308,13 @@ it, perhaps you.
   (repositories; choices in `preferences.ts`, such as telling Claude Code that Geordi started
   it) is events.
 - **Workspace UI:** components in `#lib/components/workspace/` (FDR-029). `TeamChat`
-  shows the lead conversation and Work, including for active classic workspaces.
+  shows the lead conversation and Outline, including for active classic workspaces.
   `TeamAgent` shows individual conversations over the chat. `ConversationPage` hosts
-  archived chats and sessions restored without their team. Work cards group changes,
-  tasks, release notes, agents and the action ribbon for each checkout or pull request.
-  `TeamRun` follows a checkout independently of its card. The main and side areas use
+  archived chats and sessions restored without their team. `TeamOutline`
+  is the sidebar's fixed first tab: Todo, Team, Worktrees and Pull Requests, whose rows
+  hold changes, tasks, release notes, agents and next actions. Rows are addressed by the
+  paths in `outline-rows.ts`: to lead to one, `jump` there.
+  `TeamRun` follows a checkout independently of its row. The main and side areas use
   `Panes` and `#lib/layout.ts`. Tab arrangements are per-browser preferences.
 - **Diffs** are rendered by `@geordi/ui/DiffView.svelte` with `@pierre/diffs`
   (https://diffs.com) from both whole file versions, which is what makes context

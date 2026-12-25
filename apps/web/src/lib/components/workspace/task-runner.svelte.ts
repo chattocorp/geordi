@@ -34,7 +34,7 @@ type State = Pick<WorkspaceLive, 'terminals' | 'startingJobs' | 'finished'> & {
 export const jobOf = (terminal?: string) =>
 	terminal?.startsWith(JOB_TERMINAL) ? terminal.slice(JOB_TERMINAL.length) : undefined;
 
-/** One runner per checkout, independent of which pane or card displays its tasks. */
+/** One runner per checkout, independent of which pane displays its tasks. */
 export function taskRunner(
 	id: string,
 	read: () => State,
@@ -237,6 +237,10 @@ export function taskRunner(
 	return {
 		get tasks() {
 			return tasks;
+		},
+		/** Whether there is a list to show: tasks, or what is wrong with the file that names them. */
+		get listed() {
+			return !!(tasks.length || config?.problem);
 		},
 		get config() {
 			return config;

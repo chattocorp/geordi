@@ -353,8 +353,6 @@
 	--radius-control: 0.5rem;
 	/* Derived corners for surfaces that sit close to a card or sheet. */
 	--radius-card-inset: calc(var(--radius-card) - var(--spacing-card-inset));
-	/* Rows you can pick (`item`): square where they reach both edges of a `fold-body`. */
-	--radius-item: var(--item-radius, var(--radius-control));
 	--radius-window: calc(var(--radius-card) + var(--spacing) * 2);
 
 	--color-bg: var(--bg);
@@ -675,7 +673,7 @@
  * the keyboard, a control whose popup is open: sunken).
  */
 @utility item {
-	@apply flex items-center gap-2 rounded-item text-sm text-muted hover:bg-[var(--item-hover-wash,var(--color-hover))] hover:text-ink;
+	@apply flex items-center gap-2 rounded-control text-sm text-muted hover:bg-[var(--item-hover-wash,var(--color-hover))] hover:text-ink;
 }
 /* Each level advances by one icon cell. */
 @utility outline-indent {
@@ -684,15 +682,6 @@
 /* Secondary values beside a row title. Match compact controls and keep counts stable. */
 @utility item-meta {
 	@apply text-xs whitespace-nowrap tabular-nums;
-}
-/*
- * What a filled `Disclosure` folds out. Its rows reach both edges, so every `item` in it has
- * square corners, and the body rounds all four corners. Indent with padding inside a
- * row, never around it. A control in it that is no row (a `Select`) keeps its own corners.
- */
-@utility fold-body {
-	--item-radius: 0px;
-	@apply overflow-clip rounded-control bg-sidebar;
 }
 /* Raised, unless what holds the rows gives a wash of its own to blend in (`OutlineFrame`). */
 @utility item-active {

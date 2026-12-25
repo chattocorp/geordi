@@ -54,7 +54,7 @@
 		postToTeam,
 		continuePull,
 		changeTodo,
-		archiveWork,
+		dismissPull,
 		archiveWorkspace,
 		editScratchpad
 	} from '../../workspaces.remote';
@@ -268,14 +268,8 @@
 						{watchPullActions}
 						continuePull={(target) => continuePull({ workspaceId: workspace.id, ...target })}
 						saveTodo={(change) => changeTodo({ workspaceId: workspace.id, change })}
-						archivePull={(pull, mode = 'archive') =>
-							archiveWork({
-								mode,
-								workspaceId: workspace.id,
-								pullNumber: pull.number,
-								worktreeId: pull.worktreeId ?? null,
-								repoId: pull.repoId
-							})}
+						dismissPull={({ number: pullNumber, repoId }) =>
+							dismissPull({ workspaceId: workspace.id, pullNumber, repoId })}
 						archiveTree={(workspaceId) =>
 							archiveWorkspace({ workspaceId, discard: false, stopAgents: false })}
 						watchChanges={(key) => follow<WorktreeChanges>('worktreeChanges', key)}

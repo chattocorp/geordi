@@ -8,7 +8,7 @@
 
 <div
 	data-outline-frame
-	class="frame mt-1 flow-root rounded-item border"
+	class="frame mt-1 flow-root rounded-control border"
 	style:--frame-color={color}
 >
 	{@render children()}

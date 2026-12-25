@@ -226,7 +226,7 @@ export type WorkspacesEvent =
 	| { type: 'workspace.locked'; stream: WorkspaceStream; data: { id: string } }
 	| { type: 'workspace.unlocked'; stream: WorkspaceStream; data: { id: string } }
 	| { type: 'workspace.restored'; stream: WorkspaceStream; data: { id: string } }
-	/** A person put a finished pull request's Work card away (FDR-029). On the team root. */
+	/** A person dismissed a finished pull request (FDR-029). On the team root. */
 	| {
 			type: 'workspace.workArchived';
 			stream: WorkspaceStream;
@@ -526,7 +526,7 @@ export type Workspace = {
 	team?: TeamMember;
 	posts?: TeamPost[];
 	todos?: TodoList;
-	/** Team pull request keys (`teamPullKey`) whose Work cards were archived. */
+	/** Team pull request keys (`teamPullKey`) that were dismissed. */
 	archivedPulls?: string[];
 	activeAction?: ActionId;
 	queuedPills?: Pill[][];

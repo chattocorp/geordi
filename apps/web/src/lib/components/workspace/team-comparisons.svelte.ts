@@ -1,4 +1,4 @@
-import { workPreferences } from './work-preferences.ts';
+import { persisted } from '@geordi/ui/persisted';
 import { untrack } from 'svelte';
 import type { PullRequest, RepoSection } from '@geordi/protocol';
 import { webUrl } from '#lib/url.ts';
@@ -23,6 +23,9 @@ export type WatchChanges = (key: () => string | undefined) => {
 	error?: { message: string };
 };
 
+type Folds = { sections: string[]; dirs: string[] };
+const UNFOLDED: Folds = { sections: [], dirs: [] };
+
 export function teamComparisons(
 	id: string,
 	repoId: string,
@@ -32,7 +35,9 @@ export function teamComparisons(
 	loadThread: LoadThread,
 	watchChanges: WatchChanges
 ) {
-	const preferences = workPreferences(id);
+	// Files are a list or a tree everywhere in this browser. What is folded belongs to a comparison.
+	const view = persisted<'list' | 'tree'>('geordi:changes-view', 'list');
+	const folded = persisted<Record<string, { folds?: Folds }>>(`geordi:work:${id}`, {});
 
 	// PRs without a checkout may only be known by a link in chat.
 	function details(
@@ -72,6 +77,7 @@ export function teamComparisons(
 		part: () => DiffScope | undefined = () => undefined
 	) {
 		const opened = $derived(target());
+		const key = $derived(opened ? keyOf(opened) : id);
 		const scope = $derived(part());
 		const localId = $derived(opened && 'id' in opened ? opened.id : undefined);
 		const selectedPull = $derived(opened && 'number' in opened ? opened : undefined);
@@ -130,7 +136,15 @@ export function teamComparisons(
 				(opened?.repoId ? undefined : sections())
 		);
 		return {
-			...preferences(() => (opened ? keyOf(opened) : id)),
+			view,
+			folds: {
+				get current() {
+					return folded.current[key]?.folds ?? UNFOLDED;
+				},
+				set current(folds: Folds) {
+					folded.current = { ...folded.current, [key]: { folds } };
+				}
+			},
 			get local() {
 				return local;
 			},
@@ -157,7 +171,7 @@ export function teamComparisons(
 			}));
 	}
 
-	// Keep thread lookups lazy until the history is shown. Reports never create Work cards.
+	// Keep thread lookups lazy until the history is shown. A reported PR is not the team's own work.
 	function history(
 		stacks: Work['pullsByBase'],
 		reported: ReturnType<typeof reports>,
@@ -207,8 +221,6 @@ export function teamComparisons(
 	return {
 		details,
 		follow,
-		preferences,
-		sections,
 		reports,
 		history
 	};

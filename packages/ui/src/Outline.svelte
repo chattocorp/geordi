@@ -42,20 +42,45 @@
 		return outlineId + '-' + encodeURIComponent(key);
 	}
 
+	/** What is hidden can't be scrolled or focused: a sidebar has no size until it slides in. */
+	function shown() {
+		if (list.clientHeight) return;
+		return new Promise<void>((resolve) => {
+			const resize = new ResizeObserver(() => {
+				if (!list.clientHeight) return;
+				resize.disconnect();
+				resolve();
+			});
+			resize.observe(list);
+		});
+	}
+	let stopRestoring = () => {};
+
+	/**
+	 * Goes to the row at the end of a path, unfolding it and what it is under. A row that is
+	 * not there (yet), such as the checks of a pull request without any, leaves the one it
+	 * would be under.
+	 */
+	export async function jump(path: string[]) {
+		for (const row of path) (folds ?? local).setOpen(row, true);
+		stopRestoring();
+		await tick();
+		await shown();
+		const key = path.findLast((row) => document.getElementById(nodeId(row)));
+		if (!key) return;
+		const target = document.getElementById(nodeId(key))!;
+		target.focus({ preventScroll: true });
+		target.scrollIntoView({ block: 'center' });
+		destination.current = key;
+	}
+
 	provideOutline({
 		get folds() {
 			return folds ?? local;
 		},
 		nodeId,
 		active: (key) => destination.current === key,
-		async jump(key, reveal) {
-			for (const ancestor of reveal) (folds ?? local).setOpen(ancestor, true);
-			await tick();
-			const target = document.getElementById(nodeId(key));
-			target?.focus({ preventScroll: true });
-			target?.scrollIntoView({ block: 'center' });
-			destination.current = key;
-		}
+		jump
 	});
 	// Lists grow as their data arrives. Restore until the offset fits or the reader takes over.
 	function rememberPosition(node: HTMLElement) {
@@ -79,6 +104,7 @@
 		function save() {
 			if (!restoring && top !== offset.current) offset.current = top;
 		}
+		stopRestoring = stop;
 		resize.observe(node);
 		for (const section of node.children) resize.observe(section);
 		const inputs = ['wheel', 'touchstart', 'pointerdown', 'keydown'];

@@ -10,7 +10,7 @@ export type NoteDraft = {
 	problem?: string;
 };
 
-// Keep the draft with the checkout when its Work section closes or moves to a PR.
+// Keep the draft with the checkout when its section closes.
 export class ReleaseEditor {
 	draft = $state<NoteDraft>();
 	saving = $state(false);

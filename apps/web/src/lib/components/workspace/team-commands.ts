@@ -25,7 +25,7 @@ export function teamCheckoutCommands(
 	const tasks = [...defaults, ...runner.tasks.filter((t) => !t.default)];
 	return checkoutCommands({
 		shells,
-		canRunDefault: !!runner.config,
+		canRunDefault: runner.listed,
 		tasks: tasks.map(({ name, label, command, href, needs }) => ({
 			name,
 			label: label ?? name,

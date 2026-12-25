@@ -28,5 +28,6 @@
 	{activePath}
 	sections={review.groups}
 	onopen={open}
+	view={review.view.current}
 	bind:folds={review.folds.current}
 />

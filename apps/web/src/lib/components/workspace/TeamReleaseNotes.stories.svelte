@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { expect, fn, waitFor, within } from 'storybook/test';
+	import { expect, fn, waitFor } from 'storybook/test';
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import type { ReleaseNote, ReleasePlan } from '@geordi/protocol';
 	import Outline from '@geordi/ui/Outline.svelte';
@@ -7,7 +7,6 @@
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import { touchedRelease } from '#lib/release-notes.ts';
 	import TeamReleaseNotes, { releaseSummary } from './TeamReleaseNotes.svelte';
-	import WorkSection from './WorkSection.svelte';
 
 	const { Story } = defineMeta({
 		title: 'Geordi/TeamReleaseNotes',
@@ -78,7 +77,6 @@
 	let current = $state.raw<ReleasePlan | null>(plan());
 </script>
 
-<!-- as in a Work card, and as in the Outline -->
 {#snippet template(args: { plan?: ReleasePlan | null })}
 	<!-- by itself, so that another plan leaves the draft alone -->
 	{@const editor = new ReleaseEditor()}
@@ -89,26 +87,15 @@
 		onsave: fn(),
 		onallow: fn()
 	}}
-	<div class="flex flex-wrap items-start gap-4">
-		<div class="w-80 card p-2" role="group" aria-label="Work card">
+	<div class="w-96 sheet-quiet p-2 text-sm">
+		<Outline>
 			{#if release}
-				<WorkSection title="Release notes" resizable open>
-					{#snippet icon()}<span class="icon-[lucide--package] size-4"></span>{/snippet}
+				<OutlineNode rowKey="release" title="Release notes" count={0} class="h-full pr-2">
 					{#snippet summary()}{@render releaseSummary(release)}{/snippet}
-					<div class="scroller px-3 py-2"><TeamReleaseNotes {release} {...props} /></div>
-				</WorkSection>
+					<div class="px-2 py-2"><TeamReleaseNotes {release} {...props} /></div>
+				</OutlineNode>
 			{/if}
-		</div>
-		<div class="w-96 sheet-quiet p-2 text-sm" role="group" aria-label="Outline">
-			<Outline>
-				{#if release}
-					<OutlineNode rowKey="release" title="Release notes" count={0} class="h-full pr-2">
-						{#snippet summary()}{@render releaseSummary(release)}{/snippet}
-						<div class="px-2 py-2"><TeamReleaseNotes {release} {...props} /></div>
-					</OutlineNode>
-				{/if}
-			</Outline>
-		</div>
+		</Outline>
 	</div>
 {/snippet}
 
@@ -118,19 +105,18 @@
 	name="Reworded"
 	args={{ plan: plan(reworded) }}
 	play={async ({ canvas, userEvent }) => {
-		const card = within(canvas.getByRole('group', { name: 'Work card' }));
-		await expect(card.getByText('1 edited note')).toBeVisible();
-		const removed = card.getAllByRole('deletion').map((mark) => mark.textContent);
+		await expect(canvas.getByText('1 edited note')).toBeVisible();
+		const removed = canvas.getAllByRole('deletion').map((mark) => mark.textContent);
 		await expect(removed).toEqual(['Invites', 'a week', 'the server']);
-		const inserted = card.getAllByRole('insertion').map((mark) => mark.textContent);
+		const inserted = canvas.getAllByRole('insertion').map((mark) => mark.textContent);
 		await expect(inserted).toEqual(['Your invites', 'the full seven days', '`chat`']);
-		await expect(card.getAllByRole('insertion')[0].closest('p')?.textContent).toBe(
+		await expect(canvas.getAllByRole('insertion')[0].closest('p')?.textContent).toBe(
 			'Invites Your invites no longer expire early. Links that you share stay valid for a week the full seven days, also when the server `chat` restarts.'
 		);
 		// The pencil opens the text as it is now
-		await userEvent.click(card.getByRole('button', { name: 'Edit old-blue-fern.md' }));
-		await expect(card.getByRole('textbox')).toHaveValue(reworded.body);
-		await userEvent.click(card.getByRole('button', { name: 'Cancel' }));
+		await userEvent.click(canvas.getByRole('button', { name: 'Edit old-blue-fern.md' }));
+		await expect(canvas.getByRole('textbox')).toHaveValue(reworded.body);
+		await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
 	}}
 />
 
@@ -138,10 +124,9 @@
 	name="Type changed"
 	args={{ plan: plan(typeChanged) }}
 	play={async ({ canvas }) => {
-		const card = within(canvas.getByRole('group', { name: 'Work card' }));
-		await expect(card.getByText('1 edited note · 2.4.0')).toBeVisible();
-		await expect(card.getByRole('img', { name: 'changed to' })).toBeVisible();
-		await expect(card.queryByRole('deletion')).toBeNull();
+		await expect(canvas.getByText('1 edited note · 2.4.0')).toBeVisible();
+		await expect(canvas.getByRole('img', { name: 'changed to' })).toBeVisible();
+		await expect(canvas.queryByRole('deletion')).toBeNull();
 	}}
 />
 
@@ -156,54 +141,53 @@
 	asChild
 	play={async ({ canvas, userEvent }) => {
 		current = plan(reworded);
-		const card = within(canvas.getByRole('group', { name: 'Work card' }));
-		const input = () => card.findByRole('textbox', { name: 'Change note text' });
-		const edit = () => card.findByRole('button', { name: 'Edit old-blue-fern.md' });
+		const input = () => canvas.findByRole('textbox', { name: 'Change note text' });
+		const edit = () => canvas.findByRole('button', { name: 'Edit old-blue-fern.md' });
 		await userEvent.click(await edit());
 		await userEvent.clear(await input());
 		await userEvent.type(await input(), 'My own words.');
 
 		current = plan({ ...reworded, change: null });
-		await expect(await card.findByRole('alert')).toHaveTextContent('no longer part of this work');
+		await expect(await canvas.findByRole('alert')).toHaveTextContent('no longer part of this work');
 		await expect(await input()).toHaveValue('My own words.');
 		await expect(await input()).toBeEnabled();
-		await expect(card.getByRole('button', { name: 'Save' })).toBeDisabled();
+		await expect(canvas.getByRole('button', { name: 'Save' })).toBeDisabled();
 
-		await expect(card.getByText('Unsaved note')).toBeVisible();
+		await expect(canvas.getByText('Unsaved note')).toBeVisible();
 		await expect(await input()).toHaveFocus();
 
 		// The plan can't be read, or not even asked for
 		current = { ...plan(), problem: 'sweet is not installed on this machine' };
 		await waitFor(() =>
-			expect(card.getByRole('alert')).toHaveTextContent('until the release plan can be read')
+			expect(canvas.getByRole('alert')).toHaveTextContent('until the release plan can be read')
 		);
 		await expect(await input()).toHaveValue('My own words.');
 		current = null;
-		await waitFor(() => expect(card.queryByText(/couldn't be asked/)).toBeNull());
+		await waitFor(() => expect(canvas.queryByText(/couldn't be asked/)).toBeNull());
 		await expect(await input()).toHaveValue('My own words.');
-		await expect(card.getByRole('button', { name: 'Save' })).toBeDisabled();
+		await expect(canvas.getByRole('button', { name: 'Save' })).toBeDisabled();
 
 		// Another note's pencil would replace the draft
 		current = plan({ ...reworded, change: null }, added);
-		await card.findByText('quiet-room-owl.md');
-		await expect(card.queryByRole('button', { name: 'Edit quiet-room-owl.md' })).toBeNull();
+		await canvas.findByText('quiet-room-owl.md');
+		await expect(canvas.queryByRole('button', { name: 'Edit quiet-room-owl.md' })).toBeNull();
 		await expect(await input()).toHaveValue('My own words.');
 
 		current = plan(reworded);
-		await waitFor(() => expect(card.queryByRole('alert')).toBeNull());
+		await waitFor(() => expect(canvas.queryByRole('alert')).toBeNull());
 		await expect(await input()).toHaveValue('My own words.');
-		await expect(card.getByRole('button', { name: 'Save' })).toBeEnabled();
+		await expect(canvas.getByRole('button', { name: 'Save' })).toBeEnabled();
 
 		current = plan();
-		await expect(await card.findByRole('alert')).toBeVisible();
-		await userEvent.click(card.getByRole('button', { name: 'Cancel' }));
-		await waitFor(() => expect(card.queryByText('Release notes')).toBeNull());
+		await expect(await canvas.findByRole('alert')).toBeVisible();
+		await userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
+		await waitFor(() => expect(canvas.queryByText('Release notes')).toBeNull());
 
 		current = plan(reworded);
 		await userEvent.click(await edit());
 		await userEvent.type(await input(), ' And more.');
 		current = plan({ ...reworded, change: null });
-		await card.findByRole('alert');
+		await canvas.findByRole('alert');
 	}}
 >
 	{@render template({

@@ -3,18 +3,23 @@
 	import OutlineItem from '@geordi/ui/OutlineItem.svelte';
 	import { neutralFrame } from '@geordi/ui/outline';
 	import OutlinePullLink from './OutlinePullLink.svelte';
+	import { extraRow } from './outline-rows.ts';
 	import type { TeamRoster } from './team-work.ts';
-	let { extra }: { extra: TeamRoster['extras'][number] } = $props();
+	let { extra, label }: { extra: TeamRoster['extras'][number]; label: string } = $props();
 </script>
 
 <OutlineFrame color={neutralFrame}>
 	<OutlineItem
-		rowKey={'extra:' + extra.path}
+		rowKey={extraRow(extra).at(-1)}
 		title={extra.path}
-		label={extra.branch ?? extra.path}
+		{label}
 		class="font-mono text-xs"
 		indent="pl-8 pr-2"
-	/>
+	>
+		{#snippet summary()}
+			<span class="ml-auto pl-1 item-meta" title="Worktree created outside Geordi">Unmanaged</span>
+		{/snippet}
+	</OutlineItem>
 	{#if extra.linked}<div data-outline-children class="outline-indent">
 			<OutlinePullLink pull={extra.linked} />
 		</div>{/if}

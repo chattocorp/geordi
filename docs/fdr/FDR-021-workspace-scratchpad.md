@@ -17,7 +17,7 @@ Every workspace has a scratchpad: a page of Markdown beside the conversation, fo
 - Enter carries a list on, and Backspace takes its mark away again. A task's `[ ]` shows as a checkbox, and a click ticks it.
 - What is typed is written to the file shortly after the last key, when the editor is left, and when the page is. The file is made with the first thing written.
 - When the file changes on disk, the editor shows it within a moment, in every window that has the workspace open. Agents are told of the file and what it is for (`instructions.ts`).
-- In Team Chat (FDR-029) the team shares one scratchpad: the lead's, a tab beside Work in the sidebar. The notepad button at the right of the tab bar opens it. It appears when the file does, and when someone writes in it while it is closed, it opens again in front. Closing it hides it until then. Like other tabs there, you can drag it into the main area or dock it below Work.
+- In Team Chat (FDR-029) the team shares one scratchpad: the lead's, a tab beside Outline in the sidebar. The notepad button at the right of the tab bar opens it. It appears when the file does, and when someone writes in it while it is closed, it opens again in front. Closing it hides it until then. Like other tabs there, you can drag it into the main area or dock it below Outline.
 - Every member of the team is told the scratchpad's absolute path, in the lead's worktree, also when working in another worktree or repository. Their sessions may write its `.context` folder in every permission mode.
 - Git ignores the file, as everything in `.context`: it is never committed, and it goes with the worktree when the workspace is archived. An archived workspace has no scratchpad.
 

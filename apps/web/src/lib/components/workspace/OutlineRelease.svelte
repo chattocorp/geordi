@@ -7,10 +7,10 @@
 		const live = run?.live.current;
 		return live?.available ? touchedRelease(live.release, run?.releaseEditor) : undefined;
 	}
-	export const releaseKey = (tree: string) => 'release:' + tree;
 </script>
 
 <script lang="ts">
+	import { releaseRow } from './outline-rows.ts';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import TeamReleaseNotes, { releaseSummary } from './TeamReleaseNotes.svelte';
 
@@ -31,28 +31,31 @@
 	} = $props();
 </script>
 
-<!-- Its summary counts the notes. They are text, not rows. -->
-<OutlineNode
-	rowKey={releaseKey(tree)}
-	title="Release notes"
-	hint={branch}
-	count={0}
-	class="h-full pr-2"
->
-	{#snippet summary()}
-		<!-- Only the branch gives way in a narrow pane. -->
-		{#if branch}<span class="min-w-0 flex-1 basis-0 truncate code-dense text-muted">
-				{branch}
-			</span>{/if}
-		{@render releaseSummary(release)}
-	{/snippet}
-	<div class="px-2 py-2">
-		<TeamReleaseNotes
-			{release}
-			editor={run.releaseEditor}
-			onsave={run.saveNote}
-			onallow={run.allowRelease}
-			{onopen}
-		/>
-	</div>
-</OutlineNode>
+<!-- Under a pull request with several checkouts, the shortcuts still use this one. -->
+<div data-checkout={tree}>
+	<!-- Its summary counts the notes. They are text, not rows. -->
+	<OutlineNode
+		rowKey={releaseRow(tree).at(-1)!}
+		title="Release notes"
+		hint={branch}
+		count={0}
+		class="h-full pr-2"
+	>
+		{#snippet summary()}
+			<!-- Only the branch gives way in a narrow pane. -->
+			{#if branch}<span class="min-w-0 flex-1 basis-0 truncate code-dense text-muted">
+					{branch}
+				</span>{/if}
+			{@render releaseSummary(release)}
+		{/snippet}
+		<div class="px-2 py-2">
+			<TeamReleaseNotes
+				{release}
+				editor={run.releaseEditor}
+				onsave={run.saveNote}
+				onallow={run.allowRelease}
+				{onopen}
+			/>
+		</div>
+	</OutlineNode>
+</div>

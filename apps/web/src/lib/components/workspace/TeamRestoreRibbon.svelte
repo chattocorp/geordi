@@ -32,11 +32,10 @@
 	}
 </script>
 
-{#snippet ribbonContent(inline = false)}
+{#snippet ribbonContent()}
 	{#if restore}
 		<WorkspaceActions
-			{inline}
-			fill
+			inline
 			standing={{
 				label: 'Worktree missing',
 				tone: 'danger',

@@ -53,6 +53,7 @@
 			{title}
 			{href}
 			{onclick}
+			aria-current={current || undefined}
 			target={external ? '_blank' : undefined}
 			rel={external ? 'noreferrer' : undefined}
 			class={style}

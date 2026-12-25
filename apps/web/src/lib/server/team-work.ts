@@ -32,7 +32,7 @@ export function reportedPullUrl(link: string) {
 }
 
 /** Work is the team's worktrees and the pull requests of the branches they are or were
- * on (FDR-029). A link posted by an agent never makes a card: it can only say who opened
+ * on (FDR-029). A link posted by an agent never makes a row: it can only say who opened
  * a pull request Git already knows, and where it lives. */
 export function teamWork(
 	{ replyCandidates, ...chat }: Team,
@@ -56,7 +56,7 @@ export function teamWork(
 			checks?: NonNullable<PullRequest['checks']>['state'];
 			review?: PullRequest['review'];
 			conflicts?: boolean;
-			/** Its Work card was put away. Still known, for links in messages. */
+			/** It was dismissed. Still known, for links in messages. */
 			archived?: true;
 		}
 	>();
@@ -64,8 +64,13 @@ export function teamWork(
 	const pastOwners = new Map<string, string | null>();
 	const urls = new Map<string, string | undefined>();
 	const work = [];
-	const extraWorktrees: { path: string; branch: string | null; pull?: string; repoId?: string }[] =
-		[];
+	const extraWorktrees: {
+		/** The checkout that reports it: `path` can be relative to that. */ owner: string;
+		path: string;
+		branch: string | null;
+		pull?: string;
+		repoId?: string;
+	}[] = [];
 	const sessions = chat.members.flatMap((m) => m.sessions ?? [m]);
 	const owners = new Map<string, string>();
 	for (const member of sessions) {
@@ -87,7 +92,13 @@ export function teamWork(
 		if (!member.archived) {
 			for (const { path, branch, upstream } of changes?.extraWorktrees ?? []) {
 				const pull = others?.find((p) => p.state === 'open' && p.branch === (upstream ?? branch));
-				extraWorktrees.push({ ...repo, path, branch, ...(pull && { pull: pull.number }) });
+				extraWorktrees.push({
+					...repo,
+					owner: tree,
+					path,
+					branch,
+					...(pull && { pull: pull.number })
+				});
 			}
 		}
 		// The daemon matches the current PR by head branch. The forge matches earlier branches
@@ -149,7 +160,7 @@ export function teamWork(
 	// A creation report can identify a teammate on a shared branch or fill a
 	// gap, e.g. for a manually created worktree.
 	const creators = new Map<string, string | null>();
-	/** Where the team first shared each PR: its card's place among those without a checkout. */
+	/** Where the team first shared each PR: its place among those without a checkout. */
 	const shared = new Map<string, number>();
 	/** A report or a comparison gives a known PR its place. A link in prose is often
 	 * background (an earlier fix, the base) and only fills in its address. */

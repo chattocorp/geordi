@@ -92,20 +92,6 @@ function saveRoom(input: RoomInput) {
 		agent: i === 0 ? ('claude' as const) : ('codex' as const),
 		description: ['Coordination', 'API review', 'Room permissions'][i],
 		status: i !== 2 ? ('running' as const) : ('idle' as const),
-		...(i === 0 && {
-			activity: {
-				tool: {
-					icon: 'icon-[lucide--terminal]',
-					label: 'Update the room picker and run the client validation tests',
-					failed: false
-				}
-			}
-		}),
-		...(i === 1 && {
-			activity: {
-				tool: { icon: 'icon-[lucide--file-text]', label: 'Read src/rooms.ts', failed: false }
-			}
-		}),
 		archived: false,
 		lastTurn: null,
 		asking: false,
@@ -367,8 +353,7 @@ function saveRoom(input: RoomInput) {
 				...m,
 				status: m.id === 'Sam' || m.id === 'Kim' ? ('running' as const) : ('idle' as const),
 				asking: m.id === 'Kim',
-				lastTurn: 'completed' as const,
-				activity: undefined
+				lastTurn: 'completed' as const
 			})),
 			{ ...members[2], id: 'Rhea', name: 'Rhea', worktreeId: 'Linus' },
 			...['Mira', 'Atlas', 'Noor', 'Theo'].map((name) => ({
@@ -446,7 +431,7 @@ function saveRoom(input: RoomInput) {
 		chat: {
 			...rooms.chat,
 			pullDetails: { '4050': ready, '4042': failing },
-			members: members.map((m) => ({ ...m, status: 'idle', activity: undefined })),
+			members: members.map((m) => ({ ...m, status: 'idle' })),
 			pulls: [ready, failing].map((p) => ({
 				number: p.number,
 				revision: pullRevision(p),
@@ -538,7 +523,6 @@ function saveRoom(input: RoomInput) {
 					worktreeId: i ? 'Linus' : 'Ada',
 					status: i === 1 ? ('running' as const) : ('idle' as const),
 					lastTurn: 'completed' as const,
-					activity: undefined,
 					tokenUsage:
 						i === 1 ? { totalTokens: 32000, inputTokens: 30000, outputTokens: 2000 } : undefined,
 					model: ['Sonnet', 'gpt-6.3-astra', 'Opus'][i]
@@ -577,13 +561,7 @@ function saveRoom(input: RoomInput) {
 			worktreeId: 'Ada',
 			title: 'Check the room picker',
 			status: i === 2 ? 'running' : 'idle',
-			lastTurn: i === 0 ? 'completed' : null,
-			activity:
-				i === 2
-					? {
-							tool: { icon: 'icon-[lucide--terminal]', label: 'Run command', failed: false }
-						}
-					: undefined
+			lastTurn: i === 0 ? 'completed' : null
 		})),
 		work: [],
 		pulls: []
@@ -608,92 +586,13 @@ function saveRoom(input: RoomInput) {
 							...m,
 							status: 'running',
 							title: 'Review private room invitations',
-							branch: 'geordi/invitations',
-							activity: {
-								tool: {
-									icon: 'icon-[lucide--file-text]',
-									label: 'Read src/rooms.ts',
-									failed: false
-								}
-							}
+							branch: 'geordi/invitations'
 						}
 					: m
 			)
 		}
 	};
-	const permissions = {
-		...failing,
-		branch: 'feat/room-permissions',
-		body: 'Room admins can now assign roles in their own rooms. The room picker filters out roles for other rooms, and the server checks each assignment.',
-		checks: {
-			state: 'failure',
-			total: 6,
-			failed: 1,
-			url: 'https://example.test/checks',
-			counts: { failed: 1, pending: 2, passed: 2, skipped: 1 },
-			items: [
-				{
-					id: 'unit',
-					name: 'Unit tests',
-					state: 'failure',
-					status: 'failure',
-					startedAt: Date.parse(at) - 19000,
-					completedAt: Date.parse(at),
-					url: 'https://example.test/checks/unit'
-				},
-				{
-					id: 'browser',
-					name: 'Browser tests',
-					state: 'pending',
-					status: 'in_progress',
-					startedAt: Date.now() - 46000
-				},
-				{ id: 'preview', name: 'Deploy preview', state: 'pending', status: 'queued' },
-				{ id: 'types', name: 'Type check', state: 'success', status: 'success' },
-				{ id: 'lint', name: 'Lint', state: 'success', status: 'success' },
-				{ id: 'mobile', name: 'Mobile tests', state: 'neutral', status: 'skipped' }
-			]
-		}
-	} satisfies PullRequest & { branch: string };
-	const permissionFiles = [
-		['server/rooms/permissions.go', 32, 8],
-		['server/rooms/permissions_test.go', 46, 2],
-		['apps/frontend/src/lib/rooms/permissions.ts', 16, 4],
-		['apps/frontend/src/lib/rooms/RolePicker.svelte', 18, 12],
-		['apps/frontend/src/lib/rooms/RolePanel.svelte', 9, 5],
-		['apps/frontend/src/lib/rooms/roles.test.ts', 7, 3]
-	] as const;
-	const permissionsReview = {
-		...activeRooms,
-		chat: {
-			...activeRooms.chat,
-			pullDetails: { ...inProgress.pullDetails, '4042': permissions },
-			pulls: inProgress.pulls.map((p) =>
-				p.number === '4042' ? { ...p, revision: pullRevision(permissions) } : p
-			)
-		},
-		sections: [
-			{ path: 'server', title: 'Server' },
-			{ path: 'apps/frontend', title: 'Frontend', icon: 'apps/frontend/favicon.svg' },
-			{ path: 'docs', title: 'Docs', icon: 'docs/logo.svg' }
-		],
-		loadPull: (args) =>
-			args.number === '4042'
-				? {
-						current: {
-							warning: null,
-							files: permissionFiles.map(([path, added, removed]) => ({
-								path,
-								added,
-								removed,
-								version: path,
-								status: 'modified'
-							}))
-						}
-					}
-				: rooms.loadPull(args)
-	} satisfies ComponentProps<typeof TeamChat>;
-	// Enough files to scroll both the card and the combined diff.
+	// Enough files to scroll both the Outline and the combined diff.
 	const reviewChat: ComponentProps<typeof TeamChat>['chat'] = {
 		...rooms.chat,
 		pulls: rooms.chat.pulls.map((p) =>
@@ -878,6 +777,7 @@ function saveRoom(input: RoomInput) {
 		}
 	};
 	// Every checkout has a note, each in its own file.
+	let notesAvailable = $state(true);
 	const notedExecution: TeamExecution = {
 		...execution,
 		watch(id) {
@@ -892,7 +792,13 @@ function saveRoom(input: RoomInput) {
 				change: { kind: 'added' as const }
 			};
 			return {
-				current: { ...run, release: { ...gracesRelease, packages: [{ ...pkg, notes: [note] }] } }
+				current: {
+					...run,
+					get available() {
+						return notesAvailable;
+					},
+					release: { ...gracesRelease, packages: [{ ...pkg, notes: [note] }] }
+				}
 			};
 		}
 	};
@@ -1000,6 +906,20 @@ function saveRoom(input: RoomInput) {
 			};
 		}
 	};
+	const narrow = () => !matchMedia('(min-width: 64rem)').matches;
+	/** Brings the Outline forward, which a narrow window keeps behind a button. */
+	async function showOutline(canvas: ReturnType<typeof within>) {
+		const toggle = canvas.queryByRole('button', { name: 'Outline' });
+		if (toggle) await userEvent.click(toggle);
+		const outline = within(canvas.getByRole('tabpanel', { name: 'Outline' }));
+		const title = (name: string | RegExp) => outline.getByRole('button', { name });
+		return {
+			outline,
+			title,
+			/** A worktree or pull request, with what is under it. */
+			row: (name: string | RegExp) => within(title(name).closest<HTMLElement>('[data-checkout]')!)
+		};
+	}
 	const { Story } = defineMeta({
 		parameters: { layout: 'fullscreen' },
 		title: 'Workspace/Team chat',
@@ -1009,6 +929,7 @@ function saveRoom(input: RoomInput) {
 			for (const id of ['Ada', 'Grace']) {
 				localStorage.removeItem('geordi:team-layout:' + id);
 				localStorage.removeItem('geordi:work:' + id);
+				localStorage.removeItem('geordi:team-scratchpad:' + id);
 				for (const key of Object.keys(localStorage)) {
 					if (key.startsWith('geordi:outline:' + id)) localStorage.removeItem(key);
 				}
@@ -1037,8 +958,8 @@ function saveRoom(input: RoomInput) {
 			}
 		]
 	};
-	let extraCard = $state(false);
 	let linkedSearch = $state('');
+	let linkedNews = $state(0);
 	let starting = $state(true);
 	let threadReply = $state('');
 	const stopSession = fn(async () => {});
@@ -1120,10 +1041,9 @@ function saveRoom(input: RoomInput) {
 			await shortcut('KeyK');
 			return await page.findByRole('combobox', { name: 'Go to or do in this workspace' });
 		};
-		const work = canvas.queryByRole('button', { name: 'Work' });
-		if (work) await userEvent.click(work);
-		const grace = within(canvas.getByRole('group', { name: 'Room permissions' }));
-		await userEvent.click(grace.getByText('Tasks'));
+		const { title, row } = await showOutline(canvas);
+		await userEvent.click(title('feat/room-permissions'));
+		await userEvent.click(row('feat/room-permissions').getByRole('button', { name: /^Tasks/ }));
 		await shortcut('KeyR', true);
 		await expect(runTasks).toHaveBeenLastCalledWith(
 			expect.objectContaining({ workspaceId: 'Grace', tasks: ['web'] })
@@ -1137,9 +1057,8 @@ function saveRoom(input: RoomInput) {
 		await expect(runTasks).toHaveBeenLastCalledWith(
 			expect.objectContaining({ workspaceId: 'Grace', tasks: ['check'] })
 		);
-		await userEvent.click(
-			within(canvas.getByRole('tabpanel', { name: 'Work' })).getByText('Scoped role assignments')
-		);
+		// No checkout is on the branch of this pull request.
+		await userEvent.click(title(/Scoped role assignments/));
 		runTasks.mockClear();
 		await shortcut('KeyR', true);
 		await expect(runTasks).not.toHaveBeenCalled();
@@ -1174,7 +1093,7 @@ function saveRoom(input: RoomInput) {
 		await find();
 		await waitFor(() =>
 			expect(
-				page.getByRole('option', { name: work ? /Hide right sidebar/ : /Show right sidebar/ })
+				page.getByRole('option', { name: narrow() ? /Hide right sidebar/ : /Show right sidebar/ })
 			).toBeVisible()
 		);
 		await userEvent.keyboard('{Escape}');
@@ -1201,8 +1120,18 @@ function saveRoom(input: RoomInput) {
 			expect.objectContaining({ id: 'create-pull' }),
 			expect.objectContaining({ branch: 'feat/room-permissions' })
 		);
-		await find();
-		await userEvent.click(page.getByRole('option', { name: 'Team Chat' }));
+		// Whatever leads to a pull request or a section goes to its row.
+		await userEvent.type(await find(), 'Pull request #4042');
+		await userEvent.click(page.getByRole('option', { name: /Pull request #4042/ }));
+		await waitFor(() => expect(title(/Scoped role assignments/)).toHaveFocus());
+		await userEvent.type(await find(), 'Release notes');
+		await userEvent.click(page.getByRole('option', { name: /Release notes.*room-permissions/ }));
+		await waitFor(() => expect(title(/^Release notes/)).toHaveFocus());
+		await expect(title(/^Release notes/)).toHaveAttribute('aria-expanded', 'true');
+		await userEvent.type(await find(), 'Outline');
+		await expect(page.getAllByRole('option', { name: /^Outline/ })).toHaveLength(1);
+		await expect(page.queryByRole('option', { name: /^Work\b/ })).toBeNull();
+		await userEvent.keyboard('{Escape}');
 	}}
 >
 	<TeamChat
@@ -1225,15 +1154,15 @@ function saveRoom(input: RoomInput) {
 	name="Edit a release note"
 	args={{ ...rooms, execution }}
 	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
-		const card = within(canvas.getByRole('group', { name: 'Room permissions' }));
-		const section = card.getByText('Release notes');
+		const { title, row } = await showOutline(canvas);
+		await userEvent.click(title('feat/room-permissions'));
+		const tree = row('feat/room-permissions');
+		const section = tree.getByText('Release notes');
 		await userEvent.click(section);
-		const edit = () => card.findByRole('button', { name: 'Edit quiet-room-owl.md' });
+		const edit = () => tree.findByRole('button', { name: 'Edit quiet-room-owl.md' });
 		await userEvent.click(await edit());
-		const input = () => card.findByRole('textbox', { name: 'Change note text' });
-		const save = () => card.getByRole('button', { name: 'Save' });
+		const input = () => tree.findByRole('textbox', { name: 'Change note text' });
+		const save = () => tree.getByRole('button', { name: 'Save' });
 		await expect(save()).toBeDisabled();
 		await userEvent.clear(await input());
 		await expect(save()).toBeDisabled();
@@ -1241,15 +1170,15 @@ function saveRoom(input: RoomInput) {
 		await userEvent.type(await input(), body);
 		await userEvent.click(section);
 		await waitFor(() =>
-			expect(card.queryByRole('textbox', { name: 'Change note text' })).toBeNull()
+			expect(tree.queryByRole('textbox', { name: 'Change note text' })).toBeNull()
 		);
 		await userEvent.click(section);
 		await expect(await input()).toHaveValue(body);
 		editReleaseNote.mockRejectedValueOnce(new Error('The note changed.'));
 		await userEvent.click(save());
-		await expect(await card.findByText('The note changed.')).toBeVisible();
+		await expect(await tree.findByText('The note changed.')).toBeVisible();
 		await expect(await input()).toHaveValue(body);
-		await userEvent.click(card.getByRole('button', { name: 'Cancel' }));
+		await userEvent.click(tree.getByRole('button', { name: 'Cancel' }));
 		await userEvent.click(await edit());
 		const original = 'Room owners can decide who may post in a room.';
 		await expect(await input()).toHaveValue(original);
@@ -1272,22 +1201,18 @@ function saveRoom(input: RoomInput) {
 	play={async ({ canvas, userEvent }) => {
 		comparisonBase = null;
 		revision = 1;
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
-		const work = within(canvas.getByRole('tabpanel', { name: 'Work' }));
-		const grace = within(work.getByRole('group', { name: 'Room permissions' }));
-		const linus = within(work.getByRole('group', { name: 'Optional private room names' }));
+		const { title, row } = await showOutline(canvas);
+		for (const name of ['feat/room-permissions', 'Linus · rooms', 'Ada · rooms'])
+			await userEvent.click(title(name));
+		const grace = row('feat/room-permissions');
+		const linus = row('Linus · rooms');
 		await expect(linus.queryByRole('button', { name: /Compared with/ })).toBeNull();
 		await expect(linus.getByTitle(/Set by the pull request/)).toBeVisible();
 		await expect(
-			within(work.getByRole('group', { name: 'Rooms' })).getByRole('button', {
-				name: 'Compared with: main'
-			})
+			row('Ada · rooms').getByRole('button', { name: 'Compared with: main' })
 		).toBeVisible();
-		if (!toggle) {
-			await userEvent.click(grace.getByText('Changes'));
+		if (!narrow()) {
 			await userEvent.click(grace.getByRole('link', { name: 'Open combined diff' }));
-			await userEvent.click(canvas.getByRole('tab', { name: 'Work' }));
 			await userEvent.type(
 				canvas.getByRole('combobox', { name: 'Message' }),
 				'Check the release branch'
@@ -1303,7 +1228,7 @@ function saveRoom(input: RoomInput) {
 		await expect(body.queryByRole('option', { name: 'feat/room-permissions' })).toBeNull();
 		await userEvent.click(release);
 		await expect(setBase).toHaveBeenCalledWith({ workspaceId: 'Grace', base: 'release/2' });
-		if (!toggle) {
+		if (!narrow()) {
 			await waitFor(() => expect(refresh).toHaveBeenCalled());
 			await expect(canvas.getByRole('combobox', { name: 'Message' })).toHaveTextContent(
 				'Check the release branch'
@@ -1392,65 +1317,22 @@ function saveRoom(input: RoomInput) {
 		);
 	}}
 />
-<Story
-	name="Set up tasks"
-	args={{
-		...rooms,
-		execution: {
-			...execution,
-			watch(id) {
-				const run = execution.watch(id).current!;
-				return {
-					current: { ...run, terminals: [], release: null, config: { ...run.config!, tasks: [] } }
-				};
-			}
-		}
-	}}
-	play={async ({ canvas, userEvent }) => {
-		send.mockClear();
-		const editor = canvas.getByRole('combobox', { name: 'Message' });
-		await userEvent.type(editor, 'Keep this draft');
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
-		const card = within(canvas.getByRole('group', { name: 'Room permissions' }));
-		const ask = () => card.queryByRole('button', { name: 'Ask agent to set up tasks' });
-		if (!ask()) await userEvent.click(await card.findByText('Tasks'));
-		const button = await card.findByRole('button', { name: 'Ask agent to set up tasks' });
-		send.mockRejectedValueOnce(new Error('Checkout busy'));
-		await userEvent.click(button);
-		expect(await card.findByRole('alert')).toHaveTextContent('Checkout busy');
-		await userEvent.click(button);
-		expect(send).toHaveBeenLastCalledWith(expect.stringContaining('.geordi.yml'), ['Grace'], {
-			reference: { worktree: 'Grace', branch: 'feat/room-permissions' }
-		});
-		expect(await canvas.findByRole('tab', { name: 'Team Chat', selected: true })).toBeVisible();
-		if (toggle) await userEvent.click(canvas.getByRole('button', { name: 'Work' }));
-		const lead = within(canvas.getByRole('group', { name: 'Rooms' }));
-		const setup = { name: 'Ask agent to set up tasks' };
-		if (!lead.queryByRole('button', setup)) await userEvent.click(lead.getByText('Tasks'));
-		await userEvent.click(await lead.findByRole('button', setup));
-		expect(send).toHaveBeenLastCalledWith(expect.stringContaining('.geordi.yml'), ['Ada'], {
-			queue: true,
-			reference: { worktree: 'Ada', branch: 'rooms' }
-		});
-		expect(editor).toHaveTextContent('Keep this draft');
-		await userEvent.click(editor);
-		await userEvent.keyboard('{Control>}a{/Control}{Backspace}');
-	}}
-/>
+
 <Story
 	name="Setup in two checkouts"
 	args={{ ...rooms, execution: setupExecution }}
 	play={async ({ canvas, userEvent }) => {
 		setupStatus = 'review';
-		const reveal = async () => {
-			const toggle = canvas.queryByRole('button', { name: 'Work' });
-			if (toggle) await userEvent.click(toggle);
-		};
-		await reveal();
-		const work = within(canvas.getByRole('tabpanel', { name: 'Work' }));
-		const card = within(work.getByRole('group', { name: 'Room permissions' }));
-		const other = within(work.getByRole('group', { name: 'Optional private room names' }));
+		const reveal = () => showOutline(canvas);
+		const { title, row } = await reveal();
+		const card = row('feat/room-permissions');
+		const other = row('Linus · rooms');
+		// Folded, a worktree says only what waits for the person.
+		await expect(await card.findByRole('button', { name: 'Review setup' })).toBeVisible();
+		await expect(other.queryByRole('button', { name: 'Set up' })).toBeNull();
+		await userEvent.click(title('feat/room-permissions'));
+		await userEvent.click(title('Linus · rooms'));
+		await expect(card.queryByRole('button', { name: 'Review setup' })).toBeNull();
 		const review = await card.findByRole('button', { name: 'Review' });
 		await userEvent.click(review);
 		const body = within(document.body);
@@ -1477,7 +1359,12 @@ function saveRoom(input: RoomInput) {
 		await reveal();
 		await expect(card.getByText('Setting up')).toBeVisible();
 		await expect(other.getByRole('button', { name: 'Set up' })).toBeVisible();
+		await userEvent.click(title('feat/room-permissions'));
+		await expect(card.queryByRole('button', { name: /setup/ })).toBeNull();
 		setupStatus = 'failed';
+		await expect(await card.findByRole('button', { name: 'Retry setup' })).toBeVisible();
+		await userEvent.click(title('feat/room-permissions'));
+		await expect(card.getByText('Setup failed')).toBeVisible();
 		await userEvent.click(await card.findByRole('button', { name: 'Output' }));
 		await reveal();
 		await userEvent.click(card.getByRole('button', { name: 'Retry' }));
@@ -1494,7 +1381,7 @@ function saveRoom(input: RoomInput) {
 	}}
 />
 <Story
-	name="Task header status"
+	name="Task status on folded worktrees"
 	globals={{ theme: 'dark' }}
 	args={{
 		...rooms,
@@ -1509,31 +1396,67 @@ function saveRoom(input: RoomInput) {
 		}
 	}}
 	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
-		const card = (name: string) => within(canvas.getByRole('group', { name }));
+		const { row } = await showOutline(canvas);
 		const run = async (name: string) =>
-			(await card(name).findByRole('button', { name: 'Run Web server' })).firstElementChild;
-		const busy = await run('Rooms');
+			(await row(name).findByRole('button', { name: 'Run Web server' })).firstElementChild;
+		const busy = await run('Ada · rooms');
 		expect(busy).toHaveClass(
 			'icon-[lucide--refresh-cw]',
 			'text-running',
 			'motion-safe:animate-checks-spin'
 		);
-		expect(await run('Optional private room names')).toHaveClass(
-			'icon-[lucide--play]',
-			'text-running'
-		);
-		const idle = await run('Room permissions');
+		expect(await run('Linus · rooms')).toHaveClass('icon-[lucide--play]', 'text-running');
+		const idle = await run('feat/room-permissions');
 		expect(idle).toHaveClass('icon-[lucide--play]');
 		expect(idle).not.toHaveClass('text-running');
-		await userEvent.click(card('Rooms').getByRole('button', { name: 'Run Web server' }));
+		await userEvent.click(row('Ada · rooms').getByRole('button', { name: 'Run Web server' }));
 		expect(runTasks).toHaveBeenLastCalledWith(
 			expect.objectContaining({ workspaceId: 'Ada', tasks: ['web'] })
 		);
-		await userEvent.click(card('Rooms').getByText('Tasks'));
 	}}
 />
+<Story
+	name="Task commands without tasks"
+	args={{
+		...rooms,
+		execution: {
+			...execution,
+			watch(id) {
+				const { current } = execution.watch(id);
+				return {
+					current: {
+						...current!,
+						terminals: [],
+						// One names no tasks, only a setup script. The other can't be read.
+						config: {
+							...current!.config!,
+							tasks: [],
+							setup: id === 'Linus' ? null : { command: 'pnpm install', approved: true },
+							problem: id === 'Linus' ? 'Unexpected end of file' : null
+						}
+					}
+				};
+			}
+		}
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const { title, row } = await showOutline(canvas);
+		for (const name of ['feat/room-permissions', 'Linus · rooms'])
+			await userEvent.click(title(name));
+		await expect(row('feat/room-permissions').queryByRole('button', { name: /^Tasks/ })).toBeNull();
+		await expect(row('Linus · rooms').getByRole('button', { name: /^Tasks/ })).toBeVisible();
+		const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+		await fireEvent.keyDown(document.body, { code: 'KeyK', metaKey: mac, ctrlKey: !mac });
+		const page = within(document.body);
+		const input = await page.findByRole('combobox', { name: 'Go to or do in this workspace' });
+		await userEvent.type(input, 'tasks');
+		const options = page.getAllByRole('option', { name: /^(Show tasks|Tasks)/ });
+		await expect(options).toHaveLength(2);
+		for (const option of options) await expect(option).toHaveTextContent('Linus · rooms');
+		await userEvent.keyboard('{Escape}');
+	}}
+/>
+
 <Story
 	name="Tasks and terminals in two checkouts"
 	args={{
@@ -1555,29 +1478,22 @@ function saveRoom(input: RoomInput) {
 		}
 	}}
 	play={async ({ canvas, userEvent }) => {
-		const reveal = async () => {
-			const toggle = canvas.queryByRole('button', { name: 'Work' });
-			if (toggle) await userEvent.click(toggle);
-		};
-		await reveal();
-		const work = within(canvas.getByRole('tabpanel', { name: 'Work' }));
-		const card = within(work.getByRole('group', { name: 'Optional private room names' }));
-		const remote = within(work.getByRole('group', { name: 'Scoped role assignments' }));
+		const reveal = () => showOutline(canvas);
+		const { title, row } = await reveal();
+		await userEvent.click(title(/Scoped role assignments/));
+		const remote = row(/Scoped role assignments/);
 		await expect(remote.queryByText('Tasks')).toBeNull();
 		await expect(remote.queryByRole('button', { name: 'Open terminal' })).toBeNull();
+		const card = row('Linus · rooms');
 		await expect(await card.findByRole('button', { name: 'Stop all' })).toBeVisible();
-		// the Tasks row runs the default tasks without opening the section
+		// the row runs the default tasks without unfolding
 		await userEvent.click(card.getByRole('button', { name: 'Run Web server' }));
 		await expect(runTasks).toHaveBeenLastCalledWith(
 			expect.objectContaining({ workspaceId: 'Linus', tasks: ['web'], seen: { web: 'pnpm dev' } })
 		);
-		await userEvent.click(card.getByText('Tasks'));
-		// Its rows reach both edges, like those of the other sections, and are square there too.
+		await userEvent.click(title('Linus · rooms'));
+		await userEvent.click(card.getByRole('button', { name: /^Tasks/ }));
 		const run = card.getByRole('button', { name: 'Run Check' });
-		const row = run.parentElement!.getBoundingClientRect();
-		const header = card.getByText('Tasks').closest('summary')!.getBoundingClientRect();
-		await expect([row.left, row.right]).toEqual([header.left, header.right]);
-		await expect(getComputedStyle(run.parentElement!).borderRadius).toBe('0px');
 		await userEvent.click(run);
 		await expect(runTasks).toHaveBeenLastCalledWith(
 			expect.objectContaining({
@@ -1592,25 +1508,15 @@ function saveRoom(input: RoomInput) {
 			expect(main.getByRole('tab', { name: /Web server.*rooms/, selected: true })).toBeVisible()
 		);
 		await reveal();
-		const local = within(work.getByRole('group', { name: 'Room permissions' }));
+		await userEvent.click(title('feat/room-permissions'));
+		const local = row('feat/room-permissions');
 		await expect(local.getByText('1 note · 2.4.0')).toBeVisible();
 		await userEvent.click(local.getByText('Release notes'));
 		await expect(
 			await local.findByText('Room owners can decide who may post in a room.')
 		).toBeVisible();
 		await expect(local.queryByText('Invites no longer expire early.')).toBeNull();
-		await expect(local.getByRole('separator', { name: 'Resize Release notes' })).toBeVisible();
-		await userEvent.click(local.getByText('Tasks'));
-		await fireEvent.keyDown(await local.findByRole('separator', { name: 'Resize Tasks' }), {
-			key: 'ArrowDown'
-		});
-		await waitFor(() =>
-			expect(
-				Object.values(JSON.parse(localStorage.getItem('geordi:work:Ada') ?? '{}')).some(
-					(item) => typeof (item as Record<string, unknown>)['taskHeight:Grace'] === 'number'
-				)
-			).toBe(true)
-		);
+		await userEvent.click(local.getByRole('button', { name: /^Tasks/ }));
 		await userEvent.click(local.getByRole('button', { name: 'Show terminal of Web server' }));
 		await expect(main.getAllByRole('tab', { name: /Web server/ })).toHaveLength(2);
 		await waitFor(() =>
@@ -1624,7 +1530,7 @@ function saveRoom(input: RoomInput) {
 		await reveal();
 		await userEvent.click(local.getByRole('button', { name: 'Stop Web server' }));
 		await expect(stopJob).toHaveBeenCalledWith({ workspaceId: 'Grace', job: 'web' });
-		await userEvent.click(card.getByRole('button', { name: 'Open terminal' }));
+		await userEvent.click(card.getByRole('button', { name: 'New terminal' }));
 		await expect(startTerminal).toHaveBeenCalledWith(
 			expect.objectContaining({ workspaceId: 'Linus' })
 		);
@@ -1646,171 +1552,6 @@ function saveRoom(input: RoomInput) {
 />
 
 <Story
-	name="Remember work card sections"
-	args={permissionsReview}
-	beforeEach={() => {
-		localStorage.setItem(
-			'geordi:work:Ada',
-			JSON.stringify({
-				// The card's own sections follow its checkout. Those of the pull request follow it.
-				permissions: { changes: true, height: 384 },
-				'#4042': { description: true },
-				'#4050': { checks: true }
-			})
-		);
-	}}
-	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
-		const card = within(canvas.getByRole('group', { name: permissions.title }));
-		const grip = await card.findByRole('separator', { name: 'Resize Changes' });
-		await waitFor(() => expect(grip).toHaveAttribute('aria-valuenow', '384'));
-		await expect(card.getByText(permissions.body)).toBeVisible();
-		await expect(canvas.getAllByRole('separator', { name: 'Resize Changes' })).toHaveLength(1);
-		await fireEvent.keyDown(grip, { key: 'ArrowUp' });
-		await userEvent.click(card.getByText('Changes'));
-		const saved = () => JSON.parse(localStorage.getItem('geordi:work:Ada')!);
-		await waitFor(() => expect(saved().permissions).toMatchObject({ changes: false, height: 352 }));
-		await expect(saved()['#4042']).toEqual({ description: true });
-		await expect(saved()['#4050']).toEqual({ checks: true });
-		await userEvent.click(card.getByText('Changes'));
-		await fireEvent.dblClick(await card.findByRole('separator', { name: 'Resize Changes' }));
-		await waitFor(() => expect(saved().permissions.height).toBeUndefined());
-	}}
-/>
-
-<Story
-	name="Work card sections"
-	args={permissionsReview}
-	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
-		const card = within(canvas.getByRole('group', { name: permissions.title }));
-		const description = card.getByText('Pull request #4042');
-		const checks = card.getByText('Checks');
-		const files = card.getByText('Changes');
-		await expect(card.queryByText(permissions.body)).toBeNull();
-		await expect(card.queryByText('Lint')).toBeNull();
-		await expect(card.queryByRole('region', { name: 'Changes' })).toBeNull();
-		const icons = files.closest('summary')!.querySelectorAll('img');
-		await expect(icons).toHaveLength(1);
-		await expect(icons[0].getAttribute('src')).toContain('path=apps%2Ffrontend%2Ffavicon.svg');
-		await userEvent.click(description);
-		await userEvent.click(checks);
-		await userEvent.click(files);
-		await expect(card.getByText(permissions.body)).toBeVisible();
-		await expect(card.getByText('Unit tests').closest('ul')!.children).toHaveLength(6);
-		await expect(card.getByText('Unit tests')).toBeVisible();
-		await expect(card.getByText('Mobile tests')).toBeVisible();
-		await expect(card.getByTitle('Modified: server/rooms/permissions.go')).toBeVisible();
-		await expect(card.getByText('Frontend')).toBeVisible();
-		for (const label of [description, checks, files]) {
-			const header = label.closest('summary')!;
-			const body = header.nextElementSibling!;
-			await expect(getComputedStyle(header.parentElement!).backgroundColor).toBe(
-				'rgba(0, 0, 0, 0)'
-			);
-			await expect(getComputedStyle(body).borderRadius).toBe('8px');
-			await expect(getComputedStyle(body).backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
-			await expect(body.getBoundingClientRect().left).toBe(header.getBoundingClientRect().left);
-			await expect(body.getBoundingClientRect().right).toBe(header.getBoundingClientRect().right);
-		}
-		await expect(card.getByText('Unit tests').getBoundingClientRect().left).toBe(
-			checks.getBoundingClientRect().left
-		);
-		// The comparison, sections and files line up with the heading: signs in one column, names in the next.
-		const changes = within(card.getByRole('region', { name: 'Changes' }));
-		const switcher = changes.getByRole('radiogroup', { name: 'Show the changes' });
-		const toolbar = switcher.parentElement!.parentElement!;
-		await expect(switcher.getBoundingClientRect().top).toBeGreaterThan(
-			toolbar.getBoundingClientRect().top
-		);
-		const middle = (node: Element) => {
-			const { left, width } = node.getBoundingClientRect();
-			return left + width / 2;
-		};
-		for (const row of [
-			changes.getByTitle(/^Compared with/),
-			changes.getByText('Frontend').parentElement!,
-			changes.getByTitle('Modified: server/rooms/permissions.go')
-		]) {
-			const [sign, name] = row.children;
-			await expect(middle(sign)).toBe(middle(files.previousElementSibling!));
-			await expect(name.getBoundingClientRect().left).toBe(files.getBoundingClientRect().left);
-		}
-		// Rows that reach both edges of the section have square corners.
-		for (const row of [
-			card.getByText('Unit tests').parentElement!,
-			changes.getByText('Frontend').closest('.item')!,
-			changes.getByTitle('Modified: server/rooms/permissions.go').parentElement!
-		]) {
-			await expect(getComputedStyle(row).borderRadius).toBe('0px');
-		}
-		const size = getComputedStyle(description).fontSize;
-		for (const text of [permissions.body, 'Unit tests', 'Frontend', 'permissions.go']) {
-			await expect(getComputedStyle(card.getByText(text)).fontSize).toBe(size);
-		}
-		await expect(canvas.queryByRole('tab', { name: /#4042/ })).toBeNull();
-		await userEvent.click(checks);
-		await waitFor(() => expect(card.queryByText('Unit tests')).toBeNull());
-		await expect(card.getByText(permissions.body)).toBeVisible();
-		await expect(card.getByRole('button', { name: 'Open combined diff' })).toBeVisible();
-		await userEvent.click(checks);
-		// Reverse direction without waiting for either transition to finish.
-		await userEvent.keyboard('{Enter}{Enter}');
-		await waitFor(() => expect(card.getByText('Unit tests')).toBeVisible());
-		await expect(checks.closest('details')).toHaveAttribute('open');
-	}}
-/>
-
-<Story
-	name="Long check list"
-	args={{
-		...review,
-		chat: {
-			...review.chat,
-			members: review.chat.members.map((member) => ({ ...member, worktreeId: 'Grace' })),
-			work: review.chat.work.filter((tree) => tree.pull === '4042'),
-			pulls: review.chat.pulls.filter((pull) => pull.number === '4042'),
-			pullDetails: {
-				'4042': {
-					...permissions,
-					checks: {
-						...permissions.checks,
-						total: 66,
-						counts: { ...permissions.checks.counts, passed: 62 },
-						items: [
-							...permissions.checks.items,
-							...Array.from({ length: 60 }, (_, i) => ({
-								id: 'suite-' + i,
-								name: 'Integration tests ' + (i + 1),
-								state: 'success' as const,
-								status: 'success'
-							}))
-						]
-					}
-				}
-			}
-		}
-	}}
-	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
-		const card = canvas.getByRole('group', { name: permissions.title });
-		const pane = card.closest('.scroller')!;
-		await userEvent.click(within(card).getByText('Checks'));
-		const checks = within(card).getByRole('list');
-		await expect(checks.scrollHeight).toBeGreaterThan(checks.clientHeight);
-		checks.scrollTop = checks.scrollHeight;
-		await expect(checks.scrollTop).toBeGreaterThan(0);
-		// The outer scroll range ends at the card, even with many offscreen status labels.
-		await expect(pane.scrollHeight).toBeLessThanOrEqual(
-			Math.max(pane.clientHeight, card.offsetHeight) + 1
-		);
-	}}
-/>
-
-<Story
 	name="Review during live updates"
 	asChild
 	beforeEach={() => {
@@ -1820,12 +1561,12 @@ function saveRoom(input: RoomInput) {
 		livePull.mockClear();
 	}}
 	play={async ({ canvas, canvasElement, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
-		const card = canvas.getByRole('group', { name: 'Optional private room names' });
-		await userEvent.click(within(card).getByText('Changes'));
-		const row = within(card).getByTitle('Modified: src/rooms.ts');
-		await userEvent.click(within(card).getByRole('button', { name: 'Open combined diff' }));
+		const outline = await showOutline(canvas);
+		await userEvent.click(outline.title(/Optional private room names/));
+		const pull = outline.row(/Optional private room names/);
+		await userEvent.click(pull.getByRole('button', { name: /^Changes/ }));
+		const row = await pull.findByTitle('Modified: src/rooms.ts');
+		await userEvent.click(pull.getByRole('button', { name: 'Open combined diff' }));
 		// Lazy viewers can mount out of order. Track the file whose context arrives late.
 		const viewer = () =>
 			canvasElement
@@ -1853,7 +1594,7 @@ function saveRoom(input: RoomInput) {
 			expect(diff.shadowRoot?.querySelector('code')?.textContent).toContain('RoomInput =')
 		);
 		const list = row.closest('.scroller')!;
-		if (!toggle) {
+		if (!narrow()) {
 			list.scrollTop = 90;
 			await expect(list.scrollTop).toBeGreaterThan(0);
 		}
@@ -1869,7 +1610,6 @@ function saveRoom(input: RoomInput) {
 			await new Promise(requestAnimationFrame);
 			await expect(row.isConnected).toBe(true);
 			await expect(list.scrollTop).toBe(scroll);
-			await expect(row.closest('details')!.open).toBe(true);
 			await expect(viewer() === diff).toBe(true);
 			await expect(diff.shadowRoot?.querySelector('code') === rendered).toBe(true);
 			await expect(review.scrollTop).toBe(position);
@@ -1903,10 +1643,10 @@ function saveRoom(input: RoomInput) {
 			)
 		};
 		await stillOpen();
-		await expect(within(card).queryByTitle('Added: tests/invites.test.ts')).toBeNull();
+		await expect(pull.queryByTitle('Added: tests/invites.test.ts')).toBeNull();
 		refreshing = false;
 		await stillOpen();
-		await expect(within(card).getByTitle('Added: tests/invites.test.ts')).toBeInTheDocument();
+		await expect(pull.getByTitle('Added: tests/invites.test.ts')).toBeInTheDocument();
 		// Git may stop answering for a checkout while its PR is merged: the PR still names it.
 		const attached = liveChat;
 		liveChat = {
@@ -1954,7 +1694,7 @@ function saveRoom(input: RoomInput) {
 </Story>
 
 <Story
-	name="Work card diffs"
+	name="Diffs from the Outline"
 	args={{
 		...rooms,
 		loadContext: (key) => ({
@@ -1976,29 +1716,23 @@ function saveRoom(input: RoomInput) {
 		const main = within(canvas.getByRole('region', { name: 'Team chat' }));
 		const root = () => canvasElement.querySelector('diffs-container')?.shadowRoot;
 		for (const [title, path] of [
-			['Optional private room names', 'src/rooms.ts'],
-			['Room permissions', 'src/permissions.ts']
-		]) {
+			[/Optional private room names/, 'src/rooms.ts'],
+			['Grace · rooms', 'src/permissions.ts']
+		] as const) {
+			const local = path === 'src/permissions.ts';
 			for (const combined of [false, true]) {
-				const toggle = canvas.queryByRole('button', { name: 'Work' });
-				if (toggle && !canvas.queryByRole('tabpanel', { name: 'Work' }))
-					await userEvent.click(toggle);
-				const card = within(canvas.getByRole('group', { name: title }));
-				if (
-					!card.queryByRole(title === 'Room permissions' ? 'link' : 'button', {
-						name: 'Open combined diff'
-					})
-				)
-					await userEvent.click(card.getByText('Changes'));
+				const outline = await showOutline(canvas);
+				if (!combined) await userEvent.click(outline.title(title));
+				const card = outline.row(title);
+				if (!combined) await userEvent.click(card.getByRole('button', { name: /^Changes/ }));
 				await userEvent.click(
 					combined
-						? card.getByRole(title === 'Room permissions' ? 'link' : 'button', {
-								name: 'Open combined diff'
-							})
-						: card.getByTitle('Modified: ' + path)
+						? card.getByRole(local ? 'link' : 'button', { name: 'Open combined diff' })
+						: await card.findByTitle('Modified: ' + path)
 				);
 				await expect(main.getAllByRole('tab')).toHaveLength(2);
-				if (!toggle) await expect(canvas.getByRole('tabpanel', { name: 'Work' })).toBeVisible();
+				if (!narrow())
+					await expect(canvas.getByRole('tabpanel', { name: 'Outline' })).toBeVisible();
 				if (waitingForContext) {
 					await startComment(canvasElement, userEvent, 14);
 					const comment = await canvas.findByRole('textbox', { name: 'Comment' });
@@ -2025,82 +1759,18 @@ function saveRoom(input: RoomInput) {
 				await waitFor(() =>
 					expect(root()?.querySelector('code')?.textContent).toContain('RoomInput =')
 				);
-				if (!combined && path === 'src/rooms.ts' && !toggle) {
+				if (!combined && path === 'src/rooms.ts' && !narrow()) {
 					await userEvent.click(main.getByRole('button', { name: 'Viewed' }));
 					await expect(main.getByRole('tab', { name: /rooms.test.ts/ })).toHaveAttribute(
 						'aria-selected',
 						'true'
 					);
-					await expect(canvas.getByRole('tabpanel', { name: 'Work' })).toBeVisible();
+					await expect(canvas.getByRole('tabpanel', { name: 'Outline' })).toBeVisible();
 					await userEvent.click(card.getByRole('checkbox', { name: 'Viewed: src/rooms.ts' }));
 				}
 				await userEvent.click(main.getByRole('tab', { name: 'Team Chat' }));
 			}
 		}
-	}}
-/>
-
-<Story
-	name="Large pull request"
-	args={{
-		...permissionsReview,
-		chat: {
-			...permissionsReview.chat,
-			pulls: permissionsReview.chat.pulls.map((p) =>
-				p.number === '4042' ? { ...p, stats: { files: 210, additions: 420, deletions: 210 } } : p
-			),
-			pullDetails: {
-				...permissionsReview.chat.pullDetails,
-				'4042': {
-					...permissions,
-					body: [
-						permissions.body,
-						'## How to review',
-						'Start with the checks in `server/rooms/permissions.go`. The test fixtures cover each combination of room, role and membership.',
-						'## Test cases',
-						Array.from({ length: 32 }, (_, i) => `- Room permissions for role ${i + 1}`).join('\n')
-					].join('\n\n')
-				}
-			}
-		},
-		loadPull: (args) =>
-			args.number === '4042'
-				? {
-						current: {
-							warning: null,
-							files: Array.from({ length: 210 }, (_, i) => ({
-								path: i ? `server/rooms/fixtures/role-${i}.json` : 'server/rooms/permissions.go',
-								version: '1',
-								status: 'modified',
-								added: 2,
-								removed: 1
-							}))
-						}
-					}
-				: permissionsReview.loadPull(args)
-	}}
-	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
-		const card = within(canvas.getByRole('group', { name: permissions.title }));
-		await userEvent.click(card.getByText('Changes'));
-		const files = card.getByRole('list');
-		const scroll = files.closest('.scroller')!;
-		await expect(scroll.scrollHeight).toBeGreaterThan(scroll.clientHeight);
-		const grip = card.getByRole('separator', { name: 'Resize Changes' });
-		const initial = scroll.clientHeight;
-		await fireEvent.keyDown(grip, { key: 'ArrowDown' });
-		await waitFor(() => expect(scroll.clientHeight).toBeGreaterThan(initial));
-		await fireEvent.dblClick(grip);
-		await waitFor(() => expect(scroll.clientHeight).toBe(initial));
-		files.lastElementChild!.scrollIntoView({ block: 'end' });
-		await waitFor(() => expect(files.children).toHaveLength(210));
-		await userEvent.click(card.getByText('Changes'));
-		await userEvent.click(card.getByText('Pull request #4042'));
-		const body = card.getByText('How to review').closest('.scroller')!;
-		await expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
-		await expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth);
-		await expect(canvas.queryByRole('tab', { name: /#4042/ })).toBeNull();
 	}}
 />
 
@@ -2120,10 +1790,44 @@ function saveRoom(input: RoomInput) {
 	play={async ({ canvas, userEvent }) => {
 		const main = within(canvas.getByRole('region', { name: 'Team chat' }));
 		await expect(main.getAllByRole('tab')).toHaveLength(2);
+		await showOutline(canvas);
+		await expect(canvas.getAllByRole('tab', { name: 'Outline', selected: true })).toHaveLength(1);
+		if (narrow()) await userEvent.click(canvas.getByRole('button', { name: 'permissions.ts' }));
 		await expect(main.queryByRole('separator')).toBeNull();
 		await expect(main.getByRole('tabpanel', { name: 'permissions.ts' })).toBeVisible();
 		await userEvent.click(main.getByRole('button', { name: 'Close' }));
 		await waitFor(() => expect(main.getByRole('tabpanel', { name: 'Team Chat' })).toBeVisible());
+	}}
+/>
+
+<!-- Work and the Outline were tabs of their own. The Outline takes the place of both. -->
+<Story
+	name="Layout saved with Work and Outline apart"
+	args={{ ...rooms, scratchpad: { text: scratchSource, save: saveNotes } }}
+	beforeEach={() => {
+		localStorage.setItem(
+			'geordi:team-layout:Ada',
+			JSON.stringify({
+				main: singleGroup(['chat']),
+				side: splitOf(
+					'column',
+					0.5,
+					{ ...singleGroup(['work', 'scratchpad']), active: 'scratchpad' },
+					{ ...singleGroup(['outline', 'changes']), active: 'outline' }
+				)
+			})
+		);
+	}}
+	play={async ({ canvas }) => {
+		const main = within(canvas.getByRole('region', { name: 'Team chat' }));
+		await expect(main.getAllByRole('tab')).toHaveLength(1);
+		await expect(main.getByRole('tabpanel', { name: 'Team Chat' })).toBeVisible();
+		// Outline was in front, and still is.
+		if (!narrow()) await expect(canvas.getByRole('tabpanel', { name: 'Outline' })).toBeVisible();
+		await showOutline(canvas);
+		await expect(canvas.getAllByRole('tab', { name: 'Outline', selected: true })).toHaveLength(1);
+		await expect(canvas.queryByRole('tab', { name: 'Work' })).toBeNull();
+		await expect(canvas.getByRole('region', { name: 'Worktrees' })).toBeVisible();
 	}}
 />
 
@@ -2240,11 +1944,11 @@ function saveRoom(input: RoomInput) {
 		};
 
 		await userEvent.type(editor(), 'Check permissions');
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
-		const card = within(canvas.getByRole('group', { name: 'Room permissions' }));
-		await userEvent.click(card.getByText('Changes'));
-		await userEvent.click(card.getByTitle('Modified: src/permissions.ts'));
+		const { title, row } = await showOutline(canvas);
+		await userEvent.click(title('Grace · rooms'));
+		const tree = row('Grace · rooms');
+		await userEvent.click(tree.getByRole('button', { name: /^Changes/ }));
+		await userEvent.click(await tree.findByTitle('Modified: src/permissions.ts'));
 		await drag(file, panel(file), 0.95, 0.5);
 		await expect(panel(file).getBoundingClientRect().left).toBeGreaterThan(
 			panel(chat).getBoundingClientRect().left
@@ -2272,7 +1976,7 @@ function saveRoom(input: RoomInput) {
 />
 
 <Story
-	name="Worktree card"
+	name="Look at a file of a worktree"
 	args={{
 		...rooms,
 		chat: {
@@ -2283,23 +1987,19 @@ function saveRoom(input: RoomInput) {
 		}
 	}}
 	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
-		const detail = within(canvas.getByRole('group', { name: 'Room permissions' }));
-		await userEvent.click(detail.getByText('Changes'));
-		await expect(detail.getByRole('heading', { name: /Room permissions/ })).toBeVisible();
-		await expect(detail.getByText('main')).toBeVisible();
-		await expect(detail.queryByRole('region', { name: 'Pull request' })).toBeNull();
-		await expect(detail.getByText('1 file')).toBeVisible();
-		await userEvent.click(detail.getByTitle('Modified: src/permissions.ts'));
+		const { title, row } = await showOutline(canvas);
+		await userEvent.click(title('Grace · rooms'));
+		const tree = row('Grace · rooms');
+		await userEvent.click(tree.getByRole('button', { name: /^Changes/ }));
+		await userEvent.click(await tree.findByTitle('Modified: src/permissions.ts'));
 		await waitFor(() =>
 			expect(canvas.getByRole('tabpanel', { name: /permissions.ts/ })).toBeVisible()
 		);
-		await expect(canvas.queryByRole('tab', { name: 'feat/room-permissions' })).toBeNull();
+		await expect(canvas.queryByRole('tab', { name: 'Grace · rooms' })).toBeNull();
 		await userEvent.click(canvas.getByRole('button', { name: 'Close' }));
 		await expect(canvas.getByRole('tabpanel', { name: 'Team Chat' })).toBeVisible();
-		if (toggle) await userEvent.click(toggle);
-		await expect(detail.getByTitle('Modified: src/permissions.ts')).toBeVisible();
+		await showOutline(canvas);
+		await expect(tree.getByTitle('Modified: src/permissions.ts')).toBeVisible();
 	}}
 />
 
@@ -2346,7 +2046,7 @@ function saveRoom(input: RoomInput) {
 		await waitFor(() => expect(tab()).toHaveAttribute('aria-selected', 'true'));
 		await waitFor(() => expect(canvas.getByText('Check the invite flow')).toBeVisible());
 
-		// It can join the chat in the main area, and dock below Work in the sidebar: side by
+		// It can join the chat in the main area, and dock below the Outline in the sidebar: side by
 		// side, on a wide screen.
 		await import('vitest/browser')
 			.then(({ page }) => page.viewport(1400, 900))
@@ -2375,25 +2075,25 @@ function saveRoom(input: RoomInput) {
 				'Check the invite flow'
 			)
 		);
-		// Moving Scratchpad leaves Outline selected beside Work.
-		await userEvent.click(canvas.getByRole('tab', { name: 'Work' }));
-		// Work stays where it is.
+		// The Outline stays where it is.
 		await drag(
-			canvas.getByRole('tab', { name: 'Work' }),
+			canvas.getByRole('tab', { name: 'Outline' }),
 			main.getByRole('tabpanel', { name: 'Scratchpad' }),
 			0.5
 		);
-		await expect(main.queryByRole('tab', { name: 'Work' })).toBeNull();
+		await expect(main.queryByRole('tab', { name: 'Outline' })).toBeNull();
 		await drag(
 			main.getByRole('tab', { name: 'Scratchpad' }),
-			canvas.getByRole('tabpanel', { name: 'Work' }),
+			canvas.getByRole('tabpanel', { name: 'Outline' }),
 			0.95
 		);
 		await waitFor(() => expect(main.queryByRole('tab', { name: 'Scratchpad' })).toBeNull());
 		await expect(
 			canvas.getByRole('tabpanel', { name: 'Scratchpad' }).getBoundingClientRect().top
-		).toBeGreaterThan(canvas.getByRole('tabpanel', { name: 'Work' }).getBoundingClientRect().top);
-		await expect(canvas.getByRole('tabpanel', { name: 'Work' })).toBeVisible();
+		).toBeGreaterThan(
+			canvas.getByRole('tabpanel', { name: 'Outline' }).getBoundingClientRect().top
+		);
+		await expect(canvas.getByRole('tabpanel', { name: 'Outline' })).toBeVisible();
 		localStorage.removeItem('geordi:team-layout:Ada');
 		await import('vitest/browser')
 			.then(({ page }) => page.viewport(414, 896))
@@ -2461,21 +2161,16 @@ function saveRoom(input: RoomInput) {
 	play={async ({ canvas }) => {
 		const editor = canvas.getByRole('combobox', { name: 'Message' });
 		await userEvent.type(editor, 'Keep this draft');
+		const row = () => canvas.getByRole('button', { name: /Scoped role assignments/ });
 		linkedSearch = '?work=4042';
 		await tick();
+		// A link to a pull request asks how it stands: it opens the checks.
+		await waitFor(() => expect(canvas.getByText('Checks').closest('button')).toHaveFocus());
+		await expect(row()).toHaveAttribute('aria-expanded', 'true');
 		await expect(canvas.queryByRole('tab', { name: /#4042/ })).toBeNull();
-		const description = await canvas.findByText('Roles now apply to a single room.');
-		const section = description.closest('details')!;
-		const pane = section.closest('.scroller')!;
-		await waitFor(() => {
-			const bottom = description.getBoundingClientRect().bottom;
-			expect(bottom).toBeLessThanOrEqual(section.getBoundingClientRect().bottom);
-			expect(bottom).toBeLessThanOrEqual(pane.getBoundingClientRect().bottom);
-		});
-		await expect(description).toBeVisible();
 		linkedSearch = '?work=all';
 		await tick();
-		await expect(canvas.getByRole('tab', { name: 'Work', selected: true })).toBeVisible();
+		await expect(canvas.getByRole('tab', { name: 'Outline', selected: true })).toBeVisible();
 		await expect(editor).toHaveTextContent('Keep this draft');
 		await userEvent.clear(editor);
 	}}
@@ -2487,6 +2182,7 @@ function saveRoom(input: RoomInput) {
 	name="Inline pull request links"
 	args={{
 		...review,
+		scratchpad: { text: null, save: saveNotes },
 		chat: {
 			...review.chat,
 			posts: [],
@@ -2513,7 +2209,16 @@ function saveRoom(input: RoomInput) {
 		await expect(log.getAllByRole('link', { name: /^#40/ })).toHaveLength(4);
 		await expect(log.queryByRole('button', { name: /^#40/ })).toBeNull();
 		await userEvent.click(first.querySelector('span')!);
-		await expect(canvas.getByText('Pull request #4050').closest('details')).toHaveAttribute('open');
+		const row = (name: RegExp) => canvas.findByRole('button', { name });
+		const opened = await row(/Optional private room names/);
+		await waitFor(() => expect(opened).toHaveFocus());
+		await expect(opened).toHaveAttribute('aria-expanded', 'true');
+		// Also when its section is folded and another tab is in front.
+		await userEvent.click(canvas.getByRole('button', { name: 'Pull Requests' }));
+		await userEvent.click(canvas.getByRole('button', { name: 'Open scratchpad' }));
+		await waitFor(() =>
+			expect(canvas.getByRole('tab', { name: 'Scratchpad', selected: true })).toBeVisible()
+		);
 		const back = canvas.queryByRole('button', { name: 'Team Chat' });
 		if (back) await userEvent.click(back);
 		const second = (
@@ -2522,7 +2227,9 @@ function saveRoom(input: RoomInput) {
 		await waitFor(() => expect(getComputedStyle(second).pointerEvents).not.toBe('none'));
 		await userEvent.click(second);
 		await expect(canvas.queryByRole('tab', { name: /#4042/ })).toBeNull();
-		await expect(canvas.getByText('Roles now apply to a single room.')).toBeVisible();
+		const other = await row(/Scoped role assignments/);
+		await waitFor(() => expect(other).toHaveFocus());
+		await expect(other).toHaveAttribute('aria-expanded', 'true');
 	}}
 />
 
@@ -2534,8 +2241,7 @@ function saveRoom(input: RoomInput) {
 			...rooms.chat,
 			members: rooms.chat.members.map((m) => ({
 				...m,
-				status: 'idle' as const,
-				activity: undefined
+				status: 'idle' as const
 			})),
 			posts: [],
 			handoffs: [
@@ -2668,7 +2374,9 @@ function saveRoom(input: RoomInput) {
 		await expect(log.queryByRole('button', { name: '#4042' })).toBeNull();
 		await userEvent.click(log.getByRole('link', { name: '#4042' }));
 		await expect(canvas.queryByRole('tab', { name: /#4042/ })).toBeNull();
-		await expect(canvas.getByText('Roles now apply to a single room.')).toBeVisible();
+		await waitFor(() =>
+			expect(canvas.getByRole('button', { name: /Scoped role assignments/ })).toHaveFocus()
+		);
 	}}
 />
 
@@ -2680,15 +2388,15 @@ function saveRoom(input: RoomInput) {
 		watchPullActions: (key) => pullControls(ungroupedChat, key)
 	}}
 	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
-		const card = within(canvas.getByRole('group', { name: withRelease.title }));
-		await expect(card.getByText('Ready to merge')).toBeVisible();
+		const name = new RegExp(withRelease.title);
+		const { title, row } = await showOutline(canvas);
+		await userEvent.click(title(name));
+		const card = row(name);
+		await expect(card.getByRole('button', { name: 'Merge PR' })).toBeVisible();
 		await expect(card.queryByText('Other checks')).toBeNull();
 		await expect(card.queryByText('Checks')).toBeNull();
-		const title = card.getByText('Commit checks');
-		await userEvent.click(title);
-		const list = within(title.closest('details')!);
+		await userEvent.click(card.getByText('Commit checks'));
+		const list = within(card.getByRole('list'));
 		await expect(list.getAllByRole('listitem')).toHaveLength(5);
 		await expect(list.getByRole('link', { name: /Sign desktop app/ })).toHaveAttribute(
 			'href',
@@ -2701,80 +2409,58 @@ function saveRoom(input: RoomInput) {
 	name="Other checks"
 	args={{ ...review, chat: releaseChat, watchPullActions: (key) => pullControls(releaseChat, key) }}
 	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
-		await expect(canvas.getByText('Ready to merge')).toBeVisible();
-		const card = within(canvas.getByRole('group', { name: withRelease.title }));
-		const pull = card.getByText('Pull request #4050');
-		const height = pull.closest('summary')!.getBoundingClientRect().height;
-		for (const section of ['Checks', 'Other checks', 'Changes']) {
-			const label = card.getByText(section);
-			await expect(label.closest('summary')!.getBoundingClientRect().height).toBe(height);
-			await expect(label.getBoundingClientRect().left).toBe(pull.getBoundingClientRect().left);
-		}
-		const checks = card.getByText('Checks').closest('details')!;
-		const other = card.getByText('Other checks').closest('details')!;
+		const name = new RegExp(withRelease.title);
+		const { title, row } = await showOutline(canvas);
+		await userEvent.click(title(name));
+		const pull = row(name);
+		const checks = pull.getByText('Checks').closest('button')!;
+		const other = pull.getByText('Other checks').closest('button')!;
 		await expect(checks).toHaveTextContent('2 passed');
 		await expect(checks).not.toHaveTextContent('failed');
 		await expect(other).toHaveTextContent('1 failed');
-		await userEvent.click(card.getByText('Other checks'));
-		await expect(within(other).getByRole('link', { name: /Sign desktop app/ })).toHaveAttribute(
+		await userEvent.click(other);
+		await expect(pull.getByRole('link', { name: /Sign desktop app/ })).toHaveAttribute(
 			'href',
 			'https://example.test/sign'
 		);
-		await expect(checks.open).toBe(false);
-		await userEvent.click(card.getByText('Checks'));
-		await expect(within(checks).getAllByRole('listitem')).toHaveLength(3);
-		await expect(within(checks).queryByText('Sign desktop app')).toBeNull();
-		await expect(within(other).getAllByRole('listitem')).toHaveLength(2);
+		await expect(pull.getAllByRole('listitem')).toHaveLength(2);
+		await expect(checks).toHaveAttribute('aria-expanded', 'false');
+		await userEvent.click(checks);
+		await expect(pull.getAllByRole('listitem')).toHaveLength(5);
 	}}
 />
 
 <Story
 	name="Pull request actions"
 	args={review}
-	play={async ({ canvas }) => {
-		const user = userEvent.setup();
+	play={async ({ canvas, userEvent }) => {
 		run.mockClear();
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await user.click(toggle);
-		const first = canvas.getByRole('group', { name: 'Scoped role assignments' });
-		const blocked = within(canvas.getByRole('group', { name: 'Scoped role assignments' }));
-		await expect(first).not.toHaveAttribute('aria-current');
-		await expect(blocked.getByText('Checks failing')).toBeVisible();
-		await expect(blocked.queryByText('Checks failed')).toBeNull();
-		await expect(canvas.getByText('Ready to merge')).toBeVisible();
-		await expect(canvas.queryByRole('region', { name: 'Pull request' })).toBeNull();
-		await user.click(blocked.getByRole('button', { name: 'Fix errors' }));
+		const { title, row } = await showOutline(canvas);
+		const blocked = row(/Scoped role assignments/);
+		await userEvent.click(blocked.getByRole('button', { name: 'Fix errors' }));
 		await expect(run).toHaveBeenCalledWith('Grace', expect.objectContaining({ id: 'fix-checks' }));
-		await user.click(blocked.getByRole('button', { name: 'Address review' }));
+		await userEvent.click(blocked.getByRole('button', { name: 'Address review' }));
 		await expect(run).toHaveBeenCalledWith(
 			'Grace',
 			expect.objectContaining({ id: 'address-review' })
 		);
-		await expect(first).not.toHaveAttribute('aria-current');
-		await user.click(blocked.getByText('Pull request #4042'));
-		await expect(blocked.getByText('Roles now apply to a single room.')).toBeVisible();
-		await expect(blocked.getAllByRole('group', { name: 'Next steps' })).toHaveLength(1);
-		await expect(canvas.getByRole('tab', { name: 'Work', selected: true })).toBeVisible();
-		await expect(canvas.getByRole('link', { name: 'Open #4050 in repository' })).toHaveAttribute(
+		await expect(title(/Scoped role assignments/)).toHaveAttribute('aria-expanded', 'false');
+		// Its description is loaded and shown on request, beside the way to its page.
+		await userEvent.click(title(/Scoped role assignments/));
+		await expect(blocked.queryByText('Roles now apply to a single room.')).toBeNull();
+		await expect(blocked.getByRole('link', { name: 'Open #4042 in repository' })).toHaveAttribute(
 			'href',
-			'/repos/chatto/pulls/4050'
+			'/repos/chatto/pulls/4042'
 		);
-		await expect(blocked.getByText('Checks failing')).toBeVisible();
-		const card = within(canvas.getByRole('group', { name: 'Optional private room names' }));
-		await expect(card.queryByRole('region', { name: 'Pull request' })).toBeNull();
-		await expect(card.getAllByText('Optional private room names')).toHaveLength(1);
-		await expect(card.getByText('Ready to merge')).toBeVisible();
-		await user.click(canvas.getByRole('button', { name: 'Merge PR' }));
+		await userEvent.click(blocked.getByRole('button', { name: 'Description' }));
+		await expect(blocked.getByText('Roles now apply to a single room.')).toBeVisible();
+		await userEvent.click(
+			row(/Optional private room names/).getByRole('button', { name: 'Merge PR' })
+		);
 		await expect(run).toHaveBeenCalledWith(
 			'Linus',
 			expect.objectContaining({ id: 'merge-pull', pullNumber: '4050' })
 		);
-		const work = within(canvas.getByRole('region', { name: 'Work' }));
-		await expect(canvas.queryByRole('complementary', { name: 'Team' })).toBeNull();
-		await expect(work.queryByRole('button', { name: 'Fold' })).toBeNull();
-		await expect(work.queryByRole('tab', { name: 'Changes' })).toBeNull();
 	}}
 />
 
@@ -2793,11 +2479,9 @@ function saveRoom(input: RoomInput) {
 		}
 	}}
 	play={async ({ canvas }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
-		await expect(canvas.getByText('8 passed', { selector: 'span' })).toBeVisible();
-		await expect(canvas.getByText('2 of 8 failed', { selector: 'span' })).toBeVisible();
-		await expect(canvas.queryByRole('group', { name: 'Next steps' })).toBeNull();
+		const { outline } = await showOutline(canvas);
+		await expect(outline.getByRole('button', { name: /Scoped role assignments/ })).toBeVisible();
+		await expect(outline.queryByRole('group', { name: 'Next steps' })).toBeNull();
 	}}
 />
 
@@ -2813,29 +2497,18 @@ function saveRoom(input: RoomInput) {
 	name="Cross repository work"
 	asChild
 	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
-		const card = canvas.getByRole('group', { name: 'Document private rooms' });
-		await expect(card).toHaveAttribute('data-live');
-		await expect(card.querySelector('img[src*="/repos/chatto-docs/icon"]')).not.toBeNull();
-		await expect(
-			within(card).getByRole('heading', { name: /Chatto Docs.*Document private rooms/ })
-		).toBeVisible();
-		const pull = canvas.getByRole('group', { name: 'Optional private room names' });
-		await expect(pull.querySelectorAll('img[src*="/repos/chatto/icon"]')).toHaveLength(1);
-		await expect(within(card).queryByText(/0 files/)).toBeNull();
-		await userEvent.click(within(card).getByRole('link', { name: 'View chatto-docs activity' }));
+		const { title, row } = await showOutline(canvas);
+		const name = 'Chatto Docs / docs/private-rooms';
+		await userEvent.click(title(name));
+		await expect(row(name).queryByText(/0 files/)).toBeNull();
+		await userEvent.click(row(name).getByRole('link', { name: 'chatto-docs' }));
 		const pane = within(await canvas.findByRole('dialog', { name: 'chatto-docs thread' }));
 		await expect(pane.getByText('I found the room settings guide.')).toBeVisible();
 		await userEvent.click(pane.getByRole('link', { name: '#4050' }));
 		await expect(canvas.queryByRole('dialog')).toBeNull();
 		await expect(canvas.queryByRole('tab', { name: /#4050/ })).toBeNull();
-		await expect(
-			canvas.getByText(
-				'Private rooms can now be created without a name. Public rooms still require one.'
-			)
-		).toBeVisible();
-		if (toggle) await userEvent.click(toggle);
+		await waitFor(() => expect(title(/Optional private room names/)).toHaveFocus());
+		if (narrow()) await userEvent.click(canvas.getByRole('button', { name: 'Team Chat' }));
 		await expect(
 			canvas.getByRole('button', { name: /Open thread for chatto-docs/ })
 		).toBeInTheDocument();
@@ -2852,7 +2525,6 @@ function saveRoom(input: RoomInput) {
 			members: [
 				{
 					...members[0],
-					activity: undefined,
 					title: 'Private room names',
 					branch: 'feat/private-room-names',
 					status: 'idle',
@@ -2864,10 +2536,7 @@ function saveRoom(input: RoomInput) {
 					repoId: 'chatto-docs',
 					title: 'Document private rooms',
 					branch: 'docs/private-rooms',
-					description: undefined,
-					activity: {
-						tool: { icon: 'icon-[lucide--file-text]', label: 'Read files', failed: false }
-					}
+					description: undefined
 				}
 			],
 			posts: [
@@ -2990,20 +2659,18 @@ function saveRoom(input: RoomInput) {
 			'href',
 			'https://github.com/acme/client/pull/4050'
 		);
-		await expect(await canvas.findByText('Update the client room picker.')).toBeVisible();
+		const { title, row } = await showOutline(canvas);
+		const name = /Show private rooms/;
 		await userEvent.click(client);
-		const card = canvas.getByRole('group', { name: /Show private rooms/ });
-		await expect(card.querySelector('img[src*="/repos/client/icon"]')).not.toBeNull();
-		await expect(within(card).getByText('Update the client room picker.')).toBeVisible();
-		await expect(
-			within(card).getByRole('link', { name: 'Open #4050 in repository' })
-		).toHaveAttribute('href', '/repos/client/pulls/4050');
-		const other = canvas.getByRole('group', { name: 'Optional private room names' });
-		await expect(
-			within(other).getByText('Pull request #4050').closest('details')
-		).not.toHaveAttribute('open');
-		await userEvent.click(within(card).getByText('Changes'));
-		await userEvent.click(within(card).getByRole('button', { name: 'Open combined diff' }));
+		await waitFor(() => expect(title(name)).toHaveFocus());
+		await expect(title(/Optional private room names/)).toHaveAttribute('aria-expanded', 'false');
+		await userEvent.click(row(name).getByRole('button', { name: 'Description' }));
+		await expect(row(name).getByText('Update the client room picker.')).toBeVisible();
+		await expect(row(name).getByRole('link', { name: 'Open #4050 in repository' })).toHaveAttribute(
+			'href',
+			'/repos/client/pulls/4050'
+		);
+		await userEvent.click(row(name).getByRole('button', { name: 'Open combined diff' }));
 		await expect(canvas.getByTitle('Remove from message')).toHaveTextContent('client#4050');
 		await expect(canvas.getByRole('button', { name: '@Linus' })).toBeVisible();
 	}}
@@ -3013,107 +2680,41 @@ function saveRoom(input: RoomInput) {
 	name="Before the first diff"
 	asChild
 	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
-		const work = within(canvas.getByRole('tabpanel', { name: 'Work' }));
-		const picker = () => work.getByRole('group', { name: 'Check the room picker' });
-		const card = () => within(picker());
-		await expect(picker().querySelector('img[src*="/repos/chatto/icon"]')).not.toBeNull();
-		await expect(picker()).toHaveClass('edge-live');
-		await expect(picker()).toHaveAttribute('data-live');
-		await expect(canvas.queryByRole('tab', { name: 'Team' })).toBeNull();
-		await expect(card().getByRole('heading', { name: /Check the room picker/ })).toBeVisible();
-		await expect(card().queryByText(/0 files/)).toBeNull();
-		await expect(card().getAllByRole('link')).toHaveLength(2);
-		const reviewer = card().getByRole('link', { name: 'View Reviewer activity' });
-		await expect(reviewer).toHaveAttribute('href', '/workspaces/Ada?agent=Grace');
-		await expect(avatarMoves(reviewer)).toBe(motionAllowed());
-		await expect(card().getByText('Run command')).toBeVisible();
-		const tip = card().getByText('Reviewer').closest('[role=tooltip]')!;
-		await expect(tip).not.toBeVisible();
-		await userEvent.hover(reviewer);
-		await waitFor(() => expect(tip).toBeVisible());
-		await userEvent.unhover(reviewer);
-		await waitFor(() => expect(tip).not.toBeVisible());
-		const coordinator = () => card().getByRole('link', { name: 'View Coordinator activity' });
-		coordinator().focus();
-		await userEvent.tab();
-		await expect(reviewer).toHaveFocus();
-		await waitFor(() => expect(tip).toBeVisible());
-		// Hovering over another avatar takes over only while the pointer is there.
-		await userEvent.hover(coordinator());
-		await waitFor(() => expect(tip).not.toBeVisible());
-		await userEvent.unhover(coordinator());
-		await waitFor(() => expect(tip).toBeVisible());
-		await userEvent.keyboard('{Escape}');
-		await waitFor(() => expect(tip).not.toBeVisible());
-		await userEvent.keyboard('{Enter}');
-		await waitFor(() =>
-			expect(canvas.getByRole('dialog', { name: 'Reviewer conversation' })).toBeVisible()
+		const { outline, title } = await showOutline(canvas);
+		// A worktree is there from the start, with who works in it, before anything changed.
+		await expect(title('rooms')).toHaveAccessibleDescription('Reviewer (working), Coordinator');
+		await userEvent.click(title('rooms'));
+		const trees = within(outline.getByRole('region', { name: 'Worktrees' }));
+		await expect(trees.getByRole('link', { name: 'Reviewer' })).toHaveAttribute(
+			'href',
+			'/workspaces/Ada?agent=Grace'
 		);
-		await userEvent.click(canvas.getByRole('button', { name: 'Close conversation' }));
-		await expect(reviewer).toHaveFocus();
-		await expect(card().queryByText('Changes')).toBeNull();
+		await expect(trees.queryByRole('button', { name: 'Changes' })).toBeNull();
 		await expect(canvas.queryByRole('button', { name: 'Open combined diff' })).toBeNull();
 		research.work = [
 			{ ...rooms.chat.work[0], id: 'Ada', title: 'Check the room picker', branch: 'rooms' }
 		];
 		await tick();
-		await userEvent.click(card().getByText('Changes'));
-		const detail = picker();
-		await expect(within(detail).getByTitle('Modified: src/permissions.ts')).toBeVisible();
-		await expect(picker()).toHaveAttribute('data-live');
-		await expect(card().getByText('Changes').closest('summary')).toHaveTextContent('3 files');
-		await expect(card().getAllByRole('link', { name: /activity/ })).toHaveLength(2);
-		await expect(card().getByRole('link', { name: 'Open combined diff' })).toHaveAttribute(
+		await expect(trees.getByRole('link', { name: 'Open combined diff' })).toHaveAttribute(
 			'href',
 			'/workspaces/Ada?changes=Ada'
 		);
-		await userEvent.click(within(detail).getByTitle('Modified: src/permissions.ts'));
-		if (toggle) await userEvent.click(toggle);
-		await userEvent.click(coordinator());
-		await expect(canvas.getByRole('tab', { name: 'Team Chat', selected: true })).toBeVisible();
-		await waitFor(() =>
-			expect(canvas.getByRole('tab', { name: /permissions.ts/, selected: false })).toBeVisible()
-		);
-		await expect(canvas.queryByRole('dialog')).toBeNull();
-		if (toggle) await userEvent.click(toggle);
-		await userEvent.click(coordinator());
-		await expect(canvas.queryByRole('dialog')).toBeNull();
-		await expect(canvas.getByRole('tab', { name: 'Team Chat', selected: true })).toBeVisible();
-		if (toggle) await userEvent.click(toggle);
+		await userEvent.click(trees.getByRole('button', { name: /^Changes/ }));
+		await expect(await trees.findByTitle('Modified: src/permissions.ts')).toBeVisible();
 		research.work[0].pull = '4050';
 		research.pulls = [{ ...rooms.chat.pulls[0], worktreeId: 'Ada', recipientId: 'Grace' }];
 		await tick();
-		await expect(work.queryByRole('group', { name: 'Check the room picker' })).toBeNull();
-		const pr = work.getByRole('group', { name: 'Optional private room names' });
-		await expect(pr).toHaveClass('edge-live');
-		await expect(pr).toHaveAttribute('data-live');
-		await expect(within(pr).getByRole('link', { name: 'View Reviewer activity' })).toHaveAttribute(
-			'href',
-			'/workspaces/Ada?agent=Grace'
-		);
-		const local = research.work[0];
+		const pull = { name: '#4050 Optional private room names' };
+		await expect(trees.getByRole('link', pull)).toBeVisible();
 		research.pulls[0].state = 'merged';
 		research.work = [];
 		await tick();
-		const merged = work.getByRole('group', { name: 'Optional private room names' });
-		await expect(merged).toHaveAttribute('data-live');
-		await expect(within(merged).getByText('rooms')).toBeVisible();
-		await expect(work.queryByRole('group', { name: 'Check the room picker' })).toBeNull();
-		research.work = [{ ...local, pull: null }];
-		await tick();
-		// The checkout keeps its card. The merged PR gets one of its own, without the checkout.
-		await expect(picker()).toBe(merged);
-		await expect(picker()).toHaveAttribute('data-live');
-		const done = work.getByRole('group', { name: 'Optional private room names' });
-		await expect(done).not.toHaveAttribute('data-live');
-		await expect(within(done).queryByText('rooms')).toBeNull();
-		research.work = [];
+		await expect(trees.getByRole('link', pull)).toBeVisible();
+		await expect(title('rooms')).toHaveAttribute('aria-expanded', 'true');
 		research.pulls = [];
 		await tick();
-		await expect(card().queryByText('Changes')).toBeNull();
-		await expect(card().getByRole('heading', { name: /Check the room picker/ })).toBeVisible();
+		await expect(trees.queryByRole('link', pull)).toBeNull();
+		await expect(trees.queryByRole('button', { name: 'Changes' })).toBeNull();
 	}}
 >
 	<TeamChat
@@ -3133,50 +2734,14 @@ function saveRoom(input: RoomInput) {
 </Story>
 
 <Story
-	name="Finished research"
-	args={{
-		...rooms,
-		chat: {
-			...rooms.chat,
-			pulls: [],
-			work: [],
-			members: [
-				{
-					...members[0],
-					status: 'idle',
-					lastTurn: 'completed',
-					activity: undefined,
-					agent: 'codex',
-					model: 'gpt-6.3-astra',
-					effort: 'xhigh'
-				}
-			]
-		}
-	}}
-	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
-		const link = canvas.getByRole('link', { name: 'View Ada activity' });
-		await expect(link).toBeVisible();
-		await userEvent.hover(link);
-		await waitFor(() => expect(canvas.getByRole('tooltip')).toBeVisible());
-		await expect(link).toHaveAccessibleDescription('Ada Codex · gpt-6.3-astra · Extra high');
-		await userEvent.unhover(link);
-		await expect(link.closest('[role=group]')).not.toHaveAttribute('data-live');
-		await expect(avatarMoves(link)).toBe(false);
-	}}
-/>
-
-<Story
 	name="Dismiss finished pull requests"
 	asChild
 	beforeEach={() => {
 		dismissed = [];
 	}}
 	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		const toggle = canvas.queryByRole('button', { name: 'Outline' });
 		if (toggle) await userEvent.click(toggle);
-		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
 		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
 		const trees = within(canvas.getByRole('region', { name: 'Worktrees' }));
 		await userEvent.click(trees.getByRole('button', { name: 'feat/room-permissions' }));
@@ -3207,8 +2772,8 @@ function saveRoom(input: RoomInput) {
 				pull: { summary: { ...ready, number, title: 'Add invitations', state: 'merged' } }
 			}
 		})}
-		archivePull={async (pull, mode) => {
-			if (mode === 'dismiss') dismissed.push(pull.number);
+		dismissPull={async (pull) => {
+			dismissed.push(pull.number);
 		}}
 		continuePull={fn(async () => {})}
 		archiveTree={fn(async () => {})}
@@ -3220,14 +2785,13 @@ function saveRoom(input: RoomInput) {
 		...rooms,
 		execution,
 		chat: finishedRooms,
-		archivePull: fn(async () => {}),
+		dismissPull: fn(async () => {}),
 		archiveTree: fn(async () => {}),
 		continuePull: fn(async () => {})
 	}}
 	play={async ({ args, canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		const toggle = canvas.queryByRole('button', { name: 'Outline' });
 		if (toggle) await userEvent.click(toggle);
-		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
 		const outline = within(canvas.getByRole('tabpanel', { name: 'Outline' }));
 		const trees = within(outline.getByRole('region', { name: 'Worktrees' }));
 		const pulls = within(outline.getByRole('region', { name: 'Pull Requests' }));
@@ -3235,7 +2799,7 @@ function saveRoom(input: RoomInput) {
 		await expect(dismiss).toHaveLength(3);
 		await expect(pulls.queryByRole('button', { name: /^(Continue|Archive)$/ })).toBeNull();
 		await userEvent.click(dismiss[0]);
-		await expect(args.archivePull).toHaveBeenCalledWith(args.chat.pulls[0], 'dismiss');
+		await expect(args.dismissPull).toHaveBeenCalledWith(args.chat.pulls[0]);
 		await expect(args.archiveTree).not.toHaveBeenCalled();
 		const next = trees.getAllByRole('button', { name: 'Continue' });
 		await expect(next).toHaveLength(2);
@@ -3260,27 +2824,20 @@ function saveRoom(input: RoomInput) {
 		...rooms,
 		execution,
 		chat: finishedRooms,
-		archivePull: fn(async () => {}),
+		dismissPull: fn(async () => {}),
 		continuePull: fn(async () => {
 			throw new Error('Local changes conflict with the new branch.');
 		})
 	}}
 	play={async ({ args, canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
-		const work = within(canvas.getByRole('tabpanel', { name: 'Work' }));
-		const card = (name: string) => within(work.getByRole('group', { name }));
+		const { row, outline } = await showOutline(canvas);
 		await expect(
-			card('Update release notes').queryByRole('button', { name: 'Continue' })
-		).toBeNull();
-		await expect(
-			await card('Optional private room names').findByRole('button', { name: 'Continue' })
+			await row('Linus · rooms').findByRole('button', { name: 'Continue' })
 		).toBeDisabled();
-		const closed = card('Scoped role assignments');
-		const [first, second] = await closed.findAllByRole('button', { name: /^(Continue|Archive)$/ });
-		await expect(first).toHaveAccessibleName('Continue');
-		await expect(second).toHaveAccessibleName('Archive');
-		await userEvent.click(first);
+		await expect(
+			row(/Update release notes/).queryByRole('button', { name: 'Continue' })
+		).toBeNull();
+		await userEvent.click(row('feat/room-permissions').getByRole('button', { name: 'Continue' }));
 		await expect(args.continuePull).toHaveBeenCalledWith({
 			worktreeId: 'Grace',
 			pullNumber: '4042',
@@ -3288,10 +2845,9 @@ function saveRoom(input: RoomInput) {
 			repoId: undefined
 		});
 		await expect(
-			await closed.findByText('Local changes conflict with the new branch.')
+			await outline.findByText('Local changes conflict with the new branch.')
 		).toBeVisible();
-		await userEvent.click(closed.getByRole('button', { name: 'Dismiss' }));
-		await expect(args.archivePull).not.toHaveBeenCalled();
+		await expect(args.dismissPull).not.toHaveBeenCalled();
 	}}
 />
 <Story
@@ -3306,30 +2862,27 @@ function saveRoom(input: RoomInput) {
 				...member,
 				worktreeId: 'Ada',
 				status: member.id === 'Ada' ? 'running' : 'idle',
-				lastTurn: 'completed',
-				activity: member.id === 'Ada' ? member.activity : undefined
+				lastTurn: 'completed'
 			})),
 			work: [],
 			pulls: [{ ...rooms.chat.pulls[0], state: 'merged', checks: undefined, worktreeId: 'Ada' }],
 			pullDetails: { '4050': { ...ready, state: 'merged' } }
 		},
-		archivePull: fn(() => Promise.resolve())
+		dismissPull: fn(() => Promise.resolve())
 	}}
 	play={async ({ args, canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
-		const card = canvas.getByRole('group', { name: 'Optional private room names' });
-		await expect(within(card).getAllByText('Merged')[0]).toBeVisible();
-		await expect(await within(card).findByRole('button', { name: 'Continue' })).toBeDisabled();
-		await userEvent.click(within(card).getByRole('button', { name: 'Archive' }));
-		await expect(args.archivePull).toHaveBeenCalledWith(
+		const { title, row } = await showOutline(canvas);
+		const tree = row('rooms');
+		await expect(await tree.findByRole('button', { name: 'Continue' })).toBeDisabled();
+		// The lead's own worktree stays: archiving it would end the team.
+		await expect(tree.queryByRole('button', { name: 'Archive' })).toBeNull();
+		await expect(title('rooms')).toHaveAccessibleDescription('Ada (working), Linus');
+		await userEvent.click(
+			row(/Optional private room names/).getByRole('button', { name: 'Dismiss' })
+		);
+		await expect(args.dismissPull).toHaveBeenCalledWith(
 			expect.objectContaining({ number: '4050' })
 		);
-		await expect(card).toHaveAttribute('data-live');
-		const ada = canvas.getByRole('link', { name: 'View Ada activity' });
-		await expect(card).toContainElement(ada);
-		await expect(avatarMoves(ada)).toBe(motionAllowed());
-		await expect(canvas.queryByRole('button', { name: /History/ })).toBeNull();
 	}}
 />
 
@@ -3345,8 +2898,7 @@ function saveRoom(input: RoomInput) {
 				status: 'idle',
 				lastTurn: i === 2 ? 'stopped' : 'failed',
 				...(i !== 2 && { failure: 'Claude stopped unexpectedly' }),
-				...(i === 0 && { interrupted: true as const }),
-				activity: undefined
+				...(i === 0 && { interrupted: true as const })
 			})),
 			work: [],
 			pulls: [],
@@ -3391,10 +2943,7 @@ function saveRoom(input: RoomInput) {
 		await expect(canvas.getByText(/^Ada .*was interrupted$/)).toBeVisible();
 		await userEvent.click(canvas.getByRole('button', { name: 'Resume' }));
 		await expect(args.retrySession).toHaveBeenLastCalledWith('Ada', RESUME.prompt);
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
-		const card = within(canvas.getByRole('group', { name: 'Room permissions' }));
-		await expect(card.getByText('Behind base branch')).toBeVisible();
+		const card = (await showOutline(canvas)).row('Grace · rooms');
 		await expect(card.getByRole('button', { name: 'Archive' })).toBeVisible();
 		await userEvent.click(card.getByRole('button', { name: 'Sync 3 incoming commits' }));
 		await expect(run).toHaveBeenLastCalledWith(
@@ -3418,8 +2967,7 @@ function saveRoom(input: RoomInput) {
 				failure: i === 2 ? 'Claude stopped unexpectedly' : 'Please re-authenticate',
 				...(i !== 2 && {
 					needsCodexLogin: { at: '2026-12-23T08:00:00.000Z', hardwareKey: i === 0 }
-				}),
-				activity: undefined
+				})
 			}))
 		},
 		retrySession: fn(async () => {}),
@@ -3465,7 +3013,7 @@ function saveRoom(input: RoomInput) {
 />
 
 <Story
-	name="Cards to put away"
+	name="Finished rows to put away"
 	args={{
 		...rooms,
 		chat: {
@@ -3473,7 +3021,7 @@ function saveRoom(input: RoomInput) {
 			// A lead, a teammate's worktree with nothing left in it, and finished PRs
 			// whose branches no worktree is on.
 			members: [
-				{ ...members[0], status: 'idle', lastTurn: 'completed', activity: undefined },
+				{ ...members[0], status: 'idle', lastTurn: 'completed' },
 				{ ...members[2], lastTurn: 'completed', branch: 'feat/room-permissions' }
 			],
 			work: [],
@@ -3483,32 +3031,24 @@ function saveRoom(input: RoomInput) {
 			],
 			pullDetails: {}
 		},
-		archivePull: fn(() => Promise.resolve()),
+		dismissPull: fn(() => Promise.resolve()),
 		archiveTree: fn(() => Promise.resolve())
 	}}
 	play={async ({ args, canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
+		const { row } = await showOutline(canvas);
 		// The lead's own checkout stays: archiving it would end the team.
-		const lead = within(canvas.getByRole('group', { name: 'Rooms' }));
-		await expect(lead.queryByRole('button', { name: 'Archive' })).toBeNull();
-		const idle = within(canvas.getByRole('group', { name: 'Room permissions' }));
-		await userEvent.click(idle.getByRole('button', { name: 'Archive' }));
+		await expect(row('rooms').queryByRole('button', { name: 'Archive' })).toBeNull();
+		await userEvent.click(row('feat/room-permissions').getByRole('button', { name: 'Archive' }));
 		await expect(args.archiveTree).toHaveBeenCalledWith('Grace');
-		const closed = within(canvas.getByRole('group', { name: 'Room archive' }));
-		await expect(closed.getAllByText('Closed')[0]).toBeVisible();
-		await userEvent.click(closed.getByRole('button', { name: 'Dismiss' }));
-		await expect(args.archivePull).toHaveBeenCalledWith(
-			expect.objectContaining({ number: '4081' })
-		);
-		// Nothing but the card is left of it, so its ribbon is quiet.
-		const merged = within(canvas.getByRole('group', { name: 'Private room docs' }));
-		await expect(merged.queryByRole('button', { name: 'Archive' })).toBeNull();
-		await expect(merged.getByRole('group', { name: 'Next steps' })).not.toHaveClass('tone-merged');
-		await userEvent.click(merged.getByRole('button', { name: 'Dismiss' }));
-		await expect(args.archivePull).toHaveBeenLastCalledWith(
-			expect.objectContaining({ number: '4113' })
-		);
+		for (const [title, number] of [
+			['Room archive', '4081'],
+			['Private room docs', '4113']
+		]) {
+			const pull = row(new RegExp(title));
+			await expect(pull.queryByRole('button', { name: 'Archive' })).toBeNull();
+			await userEvent.click(pull.getByRole('button', { name: 'Dismiss' }));
+			await expect(args.dismissPull).toHaveBeenLastCalledWith(expect.objectContaining({ number }));
+		}
 	}}
 />
 
@@ -3516,17 +3056,9 @@ function saveRoom(input: RoomInput) {
 	name="Rooms in progress"
 	play={async ({ canvas }) => {
 		run.mockClear();
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
-		const work = within(canvas.getByRole('tabpanel', { name: 'Work' }));
-		await expect(work.getByText('Merged')).toBeVisible();
-		await expect(work.getByText('Closed')).toBeVisible();
-		const card = within(canvas.getByRole('group', { name: 'Optional private room names' }));
-		await expect(
-			card.getByRole('heading', { name: /Optional private room names/ })
-		).not.toHaveAttribute('aria-current');
-		await expect(card.getAllByText('Checks running')).toHaveLength(1);
-		const actions = within(card.getByRole('group', { name: 'Actions' }));
+		const { row } = await showOutline(canvas);
+		const pull = row(/Optional private room names/);
+		const actions = within(pull.getByRole('group', { name: 'Actions' }));
 		const sync = actions.getByRole('button', { name: 'Sync 1 incoming commit' });
 		await expect(actions.getAllByRole('button')).toEqual([
 			sync,
@@ -3537,7 +3069,6 @@ function saveRoom(input: RoomInput) {
 			'Linus',
 			expect.objectContaining({ id: 'merge-upstream', incomingCommits: 1 })
 		);
-		await expect(card.queryByRole('region', { name: 'Pull request' })).toBeNull();
 	}}
 	args={{
 		...activeRooms,
@@ -3587,28 +3118,26 @@ function saveRoom(input: RoomInput) {
 		const main = within(canvas.getByRole('region', { name: 'Team chat' }));
 		const editor = main.getByRole('combobox', { name: 'Message' });
 		const chat = main.getByRole('tab', { name: 'Team Chat' });
-		const show = canvas.queryByRole('button', { name: 'Work' });
 		const target = '/workspaces/Ada?agent=permissions-review';
 		send.mockClear();
-		await expect(main.queryByRole('group', { name: 'Team members' })).toBeNull();
 		await user.type(editor, 'Check both changes');
-		if (show) await user.click(show);
-		const firstCard = canvas.getByRole('group', { name: 'Optional private room names' });
-		const secondCard = canvas.getByRole('group', { name: 'Scoped role assignments' });
-		const first = within(firstCard);
-		const second = within(secondCard);
-		const developer = first.getByRole('link', { name: 'View Developer activity' });
-		const otherDeveloper = second.getByRole('link', { name: 'View Developer activity' });
-		const reviewer = second.getByRole('link', { name: 'View Reviewer activity' });
-		for (const icon of [developer, otherDeveloper, reviewer]) {
-			await expect(icon).toBeVisible();
-			await expect(avatarMoves(icon)).toBe(motionAllowed());
-		}
+		const { title, row } = await showOutline(canvas);
+		const first = 'Developer · rooms';
+		const second = 'feat/room-permissions';
+		await expect(title(first)).toHaveAccessibleDescription(/Developer \(working\)/);
+		await expect(title(second)).toHaveAccessibleDescription(
+			/Developer \(working\), Reviewer \(working\)/
+		);
+		// Finishing in one checkout leaves the teammate at work in the other.
+		const session = activeTeam[1].sessions![0];
+		session.status = 'idle';
+		await tick();
+		await expect(title(first)).not.toHaveAccessibleDescription(/working/);
+		await expect(title(second)).toHaveAccessibleDescription(/Developer \(working\)/);
+		session.status = 'running';
+		await user.click(title(second));
+		const reviewer = row(second).getByRole('link', { name: 'Reviewer' });
 		await expect(reviewer).toHaveAttribute('href', target);
-		// The reviewer is active in the second checkout, even with the first PR open.
-		await user.click(first.getByText('Pull request #4050'));
-		await expect(firstCard).toHaveAttribute('data-live');
-		await expect(secondCard).toHaveAttribute('data-live');
 		await user.click(reviewer);
 		await waitFor(() =>
 			expect(canvas.getByRole('dialog', { name: 'Reviewer conversation' })).toBeVisible()
@@ -3619,24 +3148,7 @@ function saveRoom(input: RoomInput) {
 		);
 		await user.keyboard('{Escape}');
 		await expect(reviewer).toHaveFocus();
-		await expect(chat).toHaveAttribute('aria-selected', 'true');
-		// Finishing one checkout leaves both conversations available in Work.
-		const session = activeTeam[1].sessions![0];
-		session.status = 'idle';
-		await tick();
-		await expect(firstCard).not.toHaveAttribute('data-live');
-		await expect(secondCard).toHaveAttribute('data-live');
-		await expect(avatarMoves(developer)).toBe(false);
-		await expect(avatarMoves(otherDeveloper)).toBe(motionAllowed());
-		await user.click(otherDeveloper);
-		await expect(canvas.getByRole('link', { name: 'Expand conversation' })).toHaveAttribute(
-			'href',
-			'/workspaces/Ada?agent=permissions'
-		);
-		session.status = 'running';
-		await user.click(canvas.getByRole('button', { name: 'Close conversation' }));
-		await expect(first.getByText('Pull request #4050').closest('details')).toHaveAttribute('open');
-		if (show) await user.click(show);
+		if (narrow()) await user.click(canvas.getByRole('button', { name: 'Team Chat' }));
 		await expect(chat).toHaveAttribute('aria-selected', 'true');
 		await expect(editor).toHaveTextContent('Check both changes');
 		await user.click(editor);
@@ -3668,67 +3180,8 @@ function saveRoom(input: RoomInput) {
 	play={async ({ canvas }) => {
 		const composer = canvas.getByRole('combobox', { name: 'Message' });
 		await expect(composer.closest('[data-live]')).toBeInTheDocument();
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
-		const tile = canvas.getByRole('link', { name: 'View Reviewer activity' });
-		await expect(tile.closest('[role=group]')).toHaveAttribute('data-live');
-		await expect(canvas.getByRole('img', { name: 'Reviewer is working' })).toBeVisible();
-		await expect(canvas.getByText('Background')).toBeVisible();
-		await expect(avatarMoves(tile)).toBe(motionAllowed());
-		await expect(tile).toHaveAccessibleDescription('Reviewer Codex');
-	}}
-/>
-
-<Story
-	name="Rooms with a large team"
-	args={{
-		...activeRooms,
-		chat: {
-			...activeRooms.chat,
-			members: [
-				...activeRooms.chat.members,
-				...['Pip', 'Atlas', 'Mira', 'Ada', 'Linus', 'Grace'].map((name, i) => ({
-					...members[2],
-					id: name + '-team',
-					worktreeId: 'Ada',
-					lastTurn: 'completed' as const,
-					name,
-					model: ['Sonnet', 'gpt-6.3-astra', 'Opus'][i % 3],
-					effort: i === 1 ? 'high' : undefined,
-					agent: i % 3 === 1 ? ('codex' as const) : ('claude' as const),
-					asking: i === 2,
-					status: i === 1 || i === 2 ? ('running' as const) : ('idle' as const),
-					activity:
-						i === 1
-							? {
-									tool: { icon: 'icon-[lucide--terminal]', label: 'Run tests', failed: false }
-								}
-							: undefined
-				}))
-			]
-		}
-	}}
-	play={async ({ canvas }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
-		const work = within(canvas.getByRole('tabpanel', { name: 'Work' }));
-		const card = work.getByRole('group', { name: 'Review private room invitations' });
-		await expect(within(card).getAllByRole('link')).toHaveLength(7);
-		await expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
-		await expect(within(card).getByText('Mira · Question')).toBeVisible();
-		const ask = within(card).getByRole('link', { name: 'View Mira activity' });
-		await expect(ask).toHaveAccessibleDescription('Mira Claude Code · Opus');
-		const atlas = within(card).getByRole('link', { name: 'View Atlas activity' });
-		await expect(atlas).toHaveAccessibleDescription('Atlas Codex · gpt-6.3-astra · High');
-		await expect(avatarMoves(ask)).toBe(false);
-		const lead = within(card).getByRole('link', { name: 'View Coordinator activity' });
-		await userEvent.hover(lead);
-		const tip = within(card).getByText('Coordinator').closest('[role=tooltip]')!;
-		await waitFor(() => expect(tip).toBeVisible());
-		await expect(tip.getBoundingClientRect().left).toBeGreaterThanOrEqual(
-			card.getBoundingClientRect().left
-		);
-		await userEvent.unhover(lead);
+		const { title } = await showOutline(canvas);
+		await expect(title('Reviewer · rooms')).toHaveAccessibleDescription('Reviewer (working)');
 	}}
 />
 
@@ -3853,12 +3306,11 @@ function saveRoom(input: RoomInput) {
 		await expect(canvas.queryByRole('dialog')).toBeNull();
 		await expect(developer.closest('button')).toHaveFocus();
 		await expect(editor).toHaveTextContent('Keep this draft');
-		// The same assignment and draft are available from the correct checkout in Work.
-		const showWork = canvas.queryByRole('button', { name: 'Work' });
-		if (showWork) await user.click(showWork);
-		const second = within(canvas.getByRole('group', { name: 'Scoped role assignments' }));
-		const workDeveloper = second.getByRole('link', { name: 'View Developer activity' });
-		await user.click(workDeveloper);
+		// The same assignment and draft are available from the correct worktree in the Outline.
+		const { title, row } = await showOutline(canvas);
+		await user.click(title('feat/room-permissions'));
+		const link = row('feat/room-permissions').getByRole('link', { name: 'Developer' });
+		await user.click(link);
 		const reopened = within(await canvas.findByRole('dialog', { name: 'Developer thread' }));
 		await waitFor(() =>
 			expect(
@@ -3898,8 +3350,8 @@ function saveRoom(input: RoomInput) {
 		);
 		await expect(canvas.getByText('permissions · audit')).toBeVisible();
 		await user.click(canvas.getByRole('button', { name: 'Close conversation' }));
-		await expect(workDeveloper).toHaveFocus();
-		if (showWork) await user.click(canvas.getByRole('button', { name: 'Team Chat' }));
+		await expect(link).toHaveFocus();
+		if (narrow()) await user.click(canvas.getByRole('button', { name: 'Team Chat' }));
 		const continued = await openDeveloper();
 		await expect(continued.getByText('Guests cannot invite anyone.')).toBeVisible();
 		await expect(continued.getByText('Tool calls')).toBeVisible();
@@ -3998,8 +3450,7 @@ function saveRoom(input: RoomInput) {
 				m.id === 'Ada' && starting
 					? {
 							...m,
-							status: 'running',
-							activity: undefined
+							status: 'running'
 						}
 					: m
 			),
@@ -4658,7 +4109,8 @@ function saveRoom(input: RoomInput) {
 		await expect(editor).toHaveFocus();
 		await expect(offer()).toBeNull();
 		const control =
-			canvas.queryByRole('button', { name: 'Work' }) ?? canvas.getByRole('tab', { name: 'Work' });
+			canvas.queryByRole('button', { name: 'Outline' }) ??
+			canvas.getByRole('tab', { name: 'Outline' });
 		control.focus();
 		team[0].status = 'idle';
 		await tick();
@@ -4811,26 +4263,35 @@ function saveRoom(input: RoomInput) {
 				p.number === '4042' ? { ...p, recipientId: undefined } : p
 			),
 			extraWorktrees: [
-				{ path: '.context/wt-roles', branch: 'feat/room-permissions', pull: '4042' },
-				{ path: '.context/wt-rules', branch: 'docs/room-rules', repoId: 'chatto-docs' }
+				// Two checkouts can each have one at the same path.
+				{
+					owner: 'docs',
+					path: '.context/review',
+					branch: 'docs/room-rules',
+					repoId: 'chatto-docs'
+				},
+				{
+					owner: 'Ada',
+					path: '.context/review',
+					branch: 'feat/room-permissions',
+					pull: '4042'
+				}
 			]
 		}
 	}}
 	play={async ({ canvas }) => {
-		const user = userEvent.setup();
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await user.click(toggle);
-		await expect(canvas.getByText('.context/wt-rules')).toBeVisible();
-		const work = canvas.getByRole('tabpanel', { name: 'Work' });
-		// Two pull requests, and the two teammates' worktrees nobody works in.
-		await expect(work.querySelectorAll('img[src*="/repos/chatto/icon"]')).toHaveLength(4);
-		await expect(work.querySelectorAll('img[src*="/repos/chatto-docs/icon"]')).toHaveLength(1);
-		const card = within(canvas.getByRole('group', { name: 'Scoped role assignments' }));
-		await expect(card.getByText('.context/wt-roles')).toBeVisible();
-		await expect(card.queryByRole('button', { name: /Branch/ })).toBeNull();
-		await user.click(card.getByText('Changes'));
-		await expect(canvas.getByRole('region', { name: 'Changes' })).toBeVisible();
-		await expect(card.queryByRole('button', { name: 'Fix errors' })).toBeNull();
+		const { outline, title } = await showOutline(canvas);
+		const trees = within(outline.getByRole('region', { name: 'Worktrees' }));
+		await expect(trees.getAllByText('Unmanaged')).toHaveLength(2);
+		await expect(trees.getByText('chatto-docs / docs/room-rules')).toBeVisible();
+		// Its pull request leads to it, and has nobody here to act for it.
+		await userEvent.click(title(/Scoped role assignments/));
+		const pulls = within(outline.getByRole('region', { name: 'Pull Requests' }));
+		await expect(pulls.queryByRole('button', { name: 'Fix errors' })).toBeNull();
+		await userEvent.click(pulls.getByRole('link', { name: 'feat/room-permissions' }));
+		await waitFor(() =>
+			expect(document.activeElement).toHaveTextContent(/feat\/room-permissions.*Unmanaged/)
+		);
 	}}
 />
 
@@ -4839,21 +4300,17 @@ function saveRoom(input: RoomInput) {
 	asChild
 	play={async ({ canvas }) => {
 		const user = userEvent.setup();
-		const show = canvas.queryByRole('button', { name: 'Work' });
-		if (show) await user.click(show);
-		const inspect = (title: string, name: string) =>
-			within(canvas.getByRole('group', { name: title })).getByRole('link', {
-				name: 'View ' + name + ' activity'
-			});
+		const { title, row } = await showOutline(canvas);
+		const inspect = (tree: string, name: string) => row(tree).getByRole('link', { name });
 		const open = () => canvas.getByRole('link', { name: 'Expand conversation' });
-		const first = 'Optional private room names';
-		const second = 'Scoped role assignments';
+		const first = 'Developer · rooms';
+		const second = 'feat/room-permissions';
+		await user.click(title(first));
+		await user.click(title(second));
 		await expect(inspect(second, 'Developer')).toHaveAttribute(
 			'href',
 			'/workspaces/Ada?agent=permissions'
 		);
-		await expect(avatarMoves(inspect(first, 'Reviewer'))).toBe(false);
-		await expect(avatarMoves(inspect(second, 'Reviewer'))).toBe(motionAllowed());
 		await user.click(inspect(first, 'Developer'));
 		const total = canvas.getByTitle(/Team tokens · 1,284,000 tokens/);
 		expect(total).toBeVisible();
@@ -4875,7 +4332,7 @@ function saveRoom(input: RoomInput) {
 		await waitFor(() =>
 			expect(canvas.getByText('The room permissions tests are running.')).toBeVisible()
 		);
-		if (show) await user.click(show);
+		await showOutline(canvas);
 		expect(canvas.getByTitle(/Conversation tokens · 9,500 tokens/)).toBeVisible();
 		await user.click(inspect(second, 'Reviewer'));
 		expect(canvas.queryByTitle(/Conversation tokens/)).toBeNull();
@@ -4910,12 +4367,11 @@ function saveRoom(input: RoomInput) {
 		const main = within(canvas.getByRole('region', { name: 'Team chat' }));
 		await expect(main.getByRole('tab', { name: 'Team Chat', selected: true })).toBeVisible();
 		await expect(main.getByRole('tabpanel', { name: 'Team Chat' })).toBeVisible();
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		const member = (name: string) =>
-			canvas.getByRole('link', { name: 'View ' + name + ' activity' });
+		const member = (name: string) => canvas.getByRole('link', { name });
 		const editor = main.getByRole('combobox', { name: 'Message' });
 		await user.type(editor, 'Keep this draft');
-		if (toggle) await user.click(toggle);
+		const { title } = await showOutline(canvas);
+		for (const name of ['Ada', 'Linus']) await user.click(title(name + ' · rooms'));
 		await expect(main.getAllByRole('tab', { hidden: true })).toHaveLength(1);
 		await user.click(member('Linus'));
 		const panel = canvas.getByRole('dialog', { name: 'Linus conversation' });
@@ -4925,7 +4381,7 @@ function saveRoom(input: RoomInput) {
 			'href',
 			'/workspaces/Grace?agent=Linus'
 		);
-		if (toggle) await user.click(toggle);
+		await showOutline(canvas);
 		await expect(member('Linus')).toHaveAttribute('aria-current', 'true');
 		await user.click(member('Ada'));
 		await expect(canvas.getAllByRole('dialog')).toHaveLength(1);
@@ -4934,7 +4390,7 @@ function saveRoom(input: RoomInput) {
 		);
 		await user.keyboard('{Escape}');
 		await expect(member('Ada')).toHaveFocus();
-		if (toggle) await user.click(canvas.getByRole('button', { name: 'Team Chat' }));
+		if (narrow()) await user.click(canvas.getByRole('button', { name: 'Team Chat' }));
 		await expect(editor).toHaveTextContent('Keep this draft');
 		await user.click(editor);
 		await user.keyboard('{End} @Lin{Tab}{Enter}');
@@ -4973,7 +4429,70 @@ function saveRoom(input: RoomInput) {
 </Story>
 
 <Story
-	name="Work and drafts"
+	name="Files as a list or a tree"
+	args={rooms}
+	beforeEach={() => {
+		localStorage.removeItem('geordi:changes-view');
+		return () => localStorage.removeItem('geordi:changes-view');
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const pull = /Optional private room names/;
+		const tree = 'Grace · rooms';
+		const { title, row } = await showOutline(canvas);
+		for (const name of [pull, tree]) {
+			await userEvent.click(title(name));
+			await userEvent.click(row(name).getByRole('button', { name: /^Changes/ }));
+			await expect(row(name).queryByRole('button', { name: 'src' })).toBeNull();
+		}
+		const changes = async () => {
+			await showOutline(canvas);
+			await userEvent.click(canvas.getByRole('tab', { name: 'Changes' }));
+			return within(canvas.getByRole('tabpanel', { name: 'Changes' }));
+		};
+
+		// Chosen once, for every comparison here and in Outline.
+		await userEvent.click(row(pull).getByRole('button', { name: 'Open combined diff' }));
+		await userEvent.click((await changes()).getByRole('radio', { name: 'As a tree' }));
+		await expect(JSON.parse(localStorage.getItem('geordi:changes-view')!)).toBe('tree');
+		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		for (const name of [pull, tree])
+			await expect(row(name).getByRole('button', { name: 'src' })).toBeVisible();
+
+		// Right goes into an open section and folder, and Left back out, a level at a time.
+		const section = row(pull).getByRole('button', { name: /^Application/ });
+		const src = row(pull).getByRole('button', { name: 'src' });
+		section.focus();
+		await userEvent.keyboard('{ArrowRight}');
+		await expect(src).toHaveFocus();
+		await userEvent.keyboard('{ArrowRight}');
+		await expect(row(pull).getByTitle('Modified: src/rooms.ts')).toHaveFocus();
+		await userEvent.keyboard('{ArrowLeft}');
+		await expect(src).toHaveFocus();
+		await userEvent.keyboard('{ArrowLeft}');
+		await expect(src).toHaveAttribute('aria-expanded', 'false');
+		await userEvent.keyboard('{ArrowLeft}');
+		await expect(section).toHaveFocus();
+		await userEvent.keyboard('{ArrowRight}{ArrowRight}');
+		await expect(src).toHaveAttribute('aria-expanded', 'true');
+
+		// What is folded belongs to one comparison.
+		await userEvent.click(row(tree).getByRole('button', { name: 'src' }));
+		await expect(row(pull).getByRole('button', { name: 'src' })).toHaveAttribute(
+			'aria-expanded',
+			'true'
+		);
+		await userEvent.click(row(tree).getByRole('link', { name: 'Open combined diff' }));
+		const local = await changes();
+		await expect(local.getByRole('radio', { name: 'As a tree' })).toBeChecked();
+		await expect(local.getByRole('button', { name: 'src' })).toHaveAttribute(
+			'aria-expanded',
+			'false'
+		);
+	}}
+/>
+
+<Story
+	name="Outline and drafts"
 	args={{
 		...rooms,
 		watchPullActions: (key) => pullControls(drafts, key),
@@ -4981,39 +4500,25 @@ function saveRoom(input: RoomInput) {
 	}}
 	play={async ({ canvas }) => {
 		const user = userEvent.setup();
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await user.click(toggle);
-		const combined = within(canvas.getByRole('group', { name: 'Optional private room names' }));
-		const localChanges = within(canvas.getByRole('group', { name: 'Room permissions' }));
+		const { title, row } = await showOutline(canvas);
+		const pull = /Optional private room names/;
+		await user.click(title(pull));
+		await user.click(title('Grace · rooms'));
+		const combined = row(pull);
+		const localChanges = row('Grace · rooms');
 		const recipient = (name: string) => canvas.getByRole('button', { name: '@' + name });
-		await expect(combined.getByRole('link', { name: 'View Kim activity' })).toBeVisible();
-		await expect(combined.getAllByText('2 files')).toHaveLength(1);
-		const name = combined.getByText('rooms');
-		await expect(name.closest('div')).not.toHaveTextContent('+3');
-		await expect(name.closest('button, a')).toBeNull();
-		const tabs = canvas.getAllByRole('tab', { hidden: true });
-		await user.click(name);
-		await expect(canvas.getAllByRole('tab', { hidden: true })).toHaveLength(tabs.length);
-		const branch = within(canvas.getByRole('group', { name: 'Embeddings in Git-Worktrees' }));
-		await expect(branch.getByText('Changes').closest('summary')).toHaveTextContent(
-			'11 files +403 −38'
-		);
-		const ribbon = within(branch.getByRole('group', { name: 'Next steps' }));
-		const commits = ribbon.getByText('1 unpushed commit');
-		await expect(commits.closest('button, a')).toBeNull();
-		await expect(ribbon.getByRole('button', { name: 'Create PR' })).toBeVisible();
-		await expect(commits).not.toHaveTextContent(/files|\+403|−38/);
+		await expect(row('Ada · rooms').getByRole('button', { name: /Create PR/ })).toBeVisible();
 		// Looking at another agent's work cannot redirect a message already in progress.
-		if (!toggle) {
+		if (!narrow()) {
 			const editor = canvas.getByRole('combobox', { name: 'Message' });
 			const submit = canvas.getByRole('button', { name: 'Send' });
 			await user.type(editor, 'Plan the next step');
 			await expect(
 				localChanges.queryByRole('button', { name: /uncommitted files|unpushed commits/ })
 			).toBeNull();
-			await user.click(localChanges.getByText('Changes'));
+			await user.click(localChanges.getByRole('button', { name: /^Changes/ }));
 			await expect(localChanges.queryByText(/uncommitted files|unpushed commits/)).toBeNull();
-			await user.click(localChanges.getByTitle('Modified: src/permissions.ts'));
+			await user.click(await localChanges.findByTitle('Modified: src/permissions.ts'));
 			await expect(recipient('Ada')).toBeVisible();
 			await expect(canvas.queryByTitle('Remove from message')).toBeNull();
 			await user.click(submit);
@@ -5025,7 +4530,6 @@ function saveRoom(input: RoomInput) {
 			await expect(recipient('Grace')).toBeVisible();
 			await user.type(editor, 'Check permissions');
 			await user.click(canvas.getByRole('tab', { name: 'Team Chat' }));
-			await user.click(combined.getByText('Changes'));
 			await user.click(combined.getByRole('button', { name: 'Open combined diff' }));
 			await expect(recipient('Grace')).toBeVisible();
 			await expect(canvas.getByTitle('Remove from message')).toHaveTextContent('Grace');
@@ -5057,7 +4561,7 @@ function saveRoom(input: RoomInput) {
 	play={async ({ canvas, canvasElement }) => {
 		const user = userEvent.setup();
 		const recipient = (name: string) => canvas.getByRole('button', { name: '@' + name });
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		const toggle = canvas.queryByRole('button', { name: 'Outline' });
 		if (toggle) {
 			await expect(canvas.queryByRole('separator')).toBeNull();
 			await user.click(toggle);
@@ -5070,57 +4574,33 @@ function saveRoom(input: RoomInput) {
 			await user.keyboard(widen ? '{ArrowRight}' : '{ArrowLeft}');
 			const resized = pane.clientWidth;
 			await expect(resized).not.toBe(before);
-			const files = within(canvas.getByRole('group', { name: 'Room permissions' })).getByText(
-				'Changes'
-			);
+			const files = canvas.getByRole('button', { name: 'Grace · rooms' });
 			await user.click(files);
-			await expect(canvas.getByRole('region', { name: 'Changes' })).toBeVisible();
+			await expect(canvas.getByRole('link', { name: 'Grace' })).toBeVisible();
 			await expect(pane.clientWidth).toBe(resized);
 			divider.focus();
 			await user.keyboard(widen ? '{ArrowLeft}' : '{ArrowRight}');
 			await user.click(files);
 			await expect(pane.clientWidth).toBe(before);
 		}
-		await expect(canvas.getByTitle(/Update the room picker/)).toBeVisible();
-		await expect(canvas.getByText('rooms.ts')).toBeVisible();
-		await expect(canvas.getByRole('link', { name: 'View Linus activity' })).toHaveAttribute(
-			'href',
-			'/workspaces/Ada?agent=Linus'
-		);
 		revision = 1;
-		const localCard = within(canvas.getByRole('group', { name: 'Room permissions' }));
-		const local = localCard.getByRole('heading', { name: /Room permissions/ });
-		await expect(localCard.getByText('feat/room-permissions')).toBeVisible();
-		await expect(localCard.queryByRole('img', { name: 'Pull request' })).toBeNull();
-		const combined = within(canvas.getByRole('group', { name: 'Optional private room names' }));
-		await expect(combined.getByText('rooms')).toBeVisible();
-		await expect(combined.getByRole('link', { name: 'View Pip activity' })).toBeVisible();
-		await expect(combined.getByRole('link', { name: 'View Linus activity' })).toBeVisible();
-		await expect(avatarMoves(combined.getByRole('link', { name: 'View Linus activity' }))).toBe(
-			motionAllowed()
-		);
-		await expect(avatarMoves(combined.getByRole('link', { name: 'View Pip activity' }))).toBe(
-			false
-		);
-		const branch = combined.getByText('rooms').closest('div')!;
-		await expect(branch).toHaveTextContent('4 files');
-		await expect(branch).toHaveTextContent('+54 −18');
-		await user.click(within(branch).getByText('4 files'));
-		await expect(canvas.queryByRole('tab', { name: /Combined diff/ })).toBeNull();
-		const remoteCard = canvas.getByRole('group', { name: 'Scoped role assignments' });
-		await expect(remoteCard).not.toHaveAttribute('data-live');
-		const remote = within(remoteCard);
-		await expect(avatarMoves(remote.getByRole('link', { name: 'View Ada activity' }))).toBe(false);
-		await expect(remote.queryByRole('img', { name: 'Branch' })).toBeNull();
-		await expect(localCard.getByRole('link', { name: 'View Grace activity' })).toBeVisible();
-		await expect(local).not.toHaveTextContent('Grace');
-		await expect(localCard.getByText('Changes').closest('summary')).toHaveTextContent('3 files');
+		// The Outline is drawn anew when its tab comes back to the front.
+		const outline = () => canvas.getByRole('tabpanel', { name: 'Outline' });
+		const row = (name: string | RegExp) =>
+			within(
+				within(outline()).getByRole('button', { name }).closest<HTMLElement>('[data-checkout]')!
+			);
+		const localTree = () => row('Grace · rooms');
+		const combined = () => row(/Optional private room names/);
+		const remote = () => row(/Scoped role assignments/);
+		await user.click(combined().getByRole('button', { name: /Optional private room names/ }));
+		await user.click(remote().getByRole('button', { name: /Scoped role assignments/ }));
 		const backToChanges = async () => {
-			if (toggle) await user.click(canvas.getByRole('button', { name: /^(Work|Changes)$/ }));
+			if (toggle) await user.click(canvas.getByRole('button', { name: /^(Outline|Changes)$/ }));
 			await user.click(canvas.getByRole('tab', { name: 'Changes' }));
 		};
-		await user.click(localCard.getByText('Changes'));
-		await user.click(localCard.getByRole('link', { name: 'Open combined diff' }));
+		await user.click(localTree().getByRole('button', { name: 'Grace · rooms' }));
+		await user.click(localTree().getByRole('link', { name: 'Open combined diff' }));
 		await waitFor(() =>
 			expect(canvas.getByRole('tab', { name: /Combined diff/, selected: true })).toBeVisible()
 		);
@@ -5185,13 +4665,8 @@ function saveRoom(input: RoomInput) {
 			revision = 1;
 		}
 		await backToChanges();
-		await user.click(canvas.getByRole('tab', { name: 'Work' }));
-		await expect(
-			combined.queryByRole('button', { name: /uncommitted file|unpushed commits/ })
-		).toBeNull();
-		await user.click(combined.getByText('Changes'));
-		await expect(combined.queryByText(/uncommitted file|unpushed commits/)).toBeNull();
-		await user.click(combined.getByRole('button', { name: 'Open combined diff' }));
+		await user.click(canvas.getByRole('tab', { name: 'Outline' }));
+		await user.click(combined().getByRole('button', { name: 'Open combined diff' }));
 		await backToChanges();
 		const changeScope = async (name: string) => {
 			await user.click(canvas.getByRole('button', { name: /Changes to show/ }));
@@ -5250,13 +4725,11 @@ function saveRoom(input: RoomInput) {
 		await waitFor(() => expect(canvas.getByText('No file changes')).toBeVisible());
 		await expect(shadow()).toBeUndefined();
 		await backToChanges();
-		await user.click(canvas.getByRole('tab', { name: 'Work' }));
+		await user.click(canvas.getByRole('tab', { name: 'Outline' }));
 		pushed = false;
-		await expect(combined.getByText('Changes').closest('summary')).toHaveTextContent('2 files');
-		await expect(combined.getByText('Changes').closest('summary')).toHaveTextContent('+3 −1');
-		await expect(remote.getByText('Changes').closest('summary')).toHaveTextContent('6 files');
-		await expect(remote.getByText('Changes').closest('summary')).toHaveTextContent('+128 −34');
-		await user.click(combined.getByRole('button', { name: 'Open combined diff' }));
+		await expect(combined().getByRole('button', { name: /^Changes/ })).toHaveTextContent('+3 −1');
+		await expect(remote().getByRole('button', { name: /^Changes/ })).toHaveTextContent('+128 −34');
+		await user.click(combined().getByRole('button', { name: 'Open combined diff' }));
 		await backToChanges();
 		await changeScope('Unpushed');
 		await backToChanges();
@@ -5361,29 +4834,20 @@ function saveRoom(input: RoomInput) {
 			);
 		}
 		await backToChanges();
-		await user.click(canvas.getByRole('tab', { name: 'Work' }));
-		const selected = canvas.getByRole('group', { name: 'Optional private room names' });
-		await expect(selected).toHaveAttribute('aria-current', 'true');
-		await user.click(combined.getByText('Pull request #4050'));
-		await expect(combined.getByText(/Public rooms still require one/)).toBeVisible();
+		await user.click(canvas.getByRole('tab', { name: 'Outline' }));
+		await user.click(combined().getByRole('button', { name: 'Description' }));
+		await expect(combined().getByText(/Public rooms still require one/)).toBeVisible();
 		if (toggle) await user.click(toggle);
 		await user.click(canvas.getByRole('tab', { name: 'Team Chat' }));
 		if (!toggle) {
 			await expect(recipient('Ada')).toBeVisible();
-			await user.click(remote.getByText('Pull request #4042'));
-			await expect(remote.getByText('Roles now apply to a single room.')).toBeVisible();
+			await user.click(remote().getByRole('button', { name: 'Description' }));
+			await expect(remote().getByText('Roles now apply to a single room.')).toBeVisible();
 			await expect(recipient('Ada')).toBeVisible();
 		} else await user.click(toggle);
-		const merged = canvas.getByRole('group', { name: 'Update release notes' });
-		await expect(merged).toBeVisible();
-		await expect(merged.closest('[role=group]')).toHaveTextContent('Merged');
-		await expect(merged.closest('[role=group]')).toHaveTextContent('2 files');
-		await expect(within(merged).queryByRole('img', { name: 'Ada' })).toBeNull();
-		await user.click(within(merged).getByText('Pull request #4049'));
-		await expect(canvas.getByText('The pull request is unavailable.')).toBeVisible();
-		await user.click(within(merged).getByText('Changes'));
-		await expect(within(merged).getByRole('region', { name: 'Changes' })).toBeVisible();
-		await user.click(combined.getByText('Pull request #4050'));
+		const merged = row(/Update release notes/);
+		await user.click(merged.getByRole('button', { name: /Update release notes/ }));
+		await expect(merged.getByText('The pull request is unavailable.')).toBeVisible();
 		if (toggle) await user.click(toggle);
 		await user.click(within(canvas.getByRole('log')).getByRole('button', { name: 'Linus' }));
 		await user.keyboard('Review this{Enter}');
@@ -5399,7 +4863,9 @@ function saveRoom(input: RoomInput) {
 		await expect(log.getAllByRole('article')).toHaveLength(4);
 		await expect(log.getAllByRole('button', { name: 'Linus' })).toHaveLength(1);
 		await user.click(log.getByRole('link', { name: '#4050' }));
-		await expect(combined.getByText(/Public rooms still require one/)).toBeVisible();
+		await waitFor(() =>
+			expect(combined().getByRole('button', { name: /Optional private room names/ })).toHaveFocus()
+		);
 		if (toggle) await user.click(toggle);
 		await expect(canvas.getByRole('tab', { name: 'Team Chat', selected: true })).toBeVisible();
 	}}
@@ -5435,9 +4901,9 @@ function saveRoom(input: RoomInput) {
 	play={async ({ canvas, userEvent }) => {
 		send.mockClear();
 		expect(canvas.queryByTitle('Choose a recipient')).toBeNull();
-		const show = canvas.queryByRole('button', { name: 'Work' });
-		if (show) await userEvent.click(show);
-		await userEvent.click(canvas.getByRole('link', { name: 'View Linus activity' }));
+		const { title } = await showOutline(canvas);
+		await userEvent.click(title('rooms'));
+		await userEvent.click(canvas.getByRole('link', { name: 'Linus' }));
 		expect(await canvas.findByRole('dialog', { name: 'Linus conversation' })).toBeVisible();
 		await userEvent.keyboard('{Escape}');
 		expect(canvas.getByText('README.md')).toBeVisible();
@@ -5461,7 +4927,7 @@ function saveRoom(input: RoomInput) {
 			legacy: true,
 			posts: [],
 			members: [
-				{ ...members[0], status: 'idle', activity: undefined },
+				{ ...members[0], status: 'idle' },
 				{ ...members[1], worktreeId: 'Ada', status: 'idle', lastTurn: null }
 			],
 			pulls: [],
@@ -5476,45 +4942,13 @@ function saveRoom(input: RoomInput) {
 </Story>
 
 <Story
-	name="Work card transitions"
-	asChild
-	play={async ({ canvas, userEvent }) => {
-		const show = canvas.queryByRole('button', { name: 'Work' });
-		if (show) await userEvent.click(show);
-		const stable = canvas.getByRole('group', { name: 'Room permissions' });
-		const added = () => canvas.queryByRole('group', { name: 'Review invitations' });
-		extraCard = true;
-		await tick();
-		const card = added()!;
-		await expect(card).toBeInTheDocument();
-		await waitFor(() => expect(card).toBeVisible());
-		extraCard = false;
-		await tick();
-		if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
-			expect(card.closest('[inert]')).not.toBeNull();
-		await waitFor(() => expect(added()).toBeNull());
-		expect(canvas.getByRole('group', { name: 'Room permissions' })).toBe(stable);
-	}}
->
-	<TeamChat
-		{...rooms}
-		chat={{
-			...rooms.chat,
-			pulls: extraCard
-				? [{ number: '4085', title: 'Review invitations', state: 'open' }, ...rooms.chat.pulls]
-				: rooms.chat.pulls
-		}}
-	/>
-</Story>
-
-<Story
 	name="Archived workspace"
 	asChild
 	play={async ({ canvas, userEvent }) => {
 		restoreArchived.mockClear();
 		expect(canvas.getByTitle(/Team tokens · 32,000 tokens/)).toBeVisible();
 		expect(canvas.queryByRole('button', { name: 'Send' })).toBeNull();
-		expect(canvas.queryByText('Work')).toBeNull();
+		expect(canvas.queryByText('Outline')).toBeNull();
 		await userEvent.click(await canvas.findByRole('button', { name: /Open thread for Linus/ }));
 		const pane = within(await canvas.findByRole('dialog', { name: 'Linus thread' }));
 		await waitFor(() =>
@@ -5538,9 +4972,7 @@ function saveRoom(input: RoomInput) {
 			...rooms.chat,
 			work: [],
 			pulls: [],
-			members: members
-				.slice(0, 2)
-				.map((m) => ({ ...m, status: 'idle', archived: true, activity: undefined })),
+			members: members.slice(0, 2).map((m) => ({ ...m, status: 'idle', archived: true })),
 			posts: [
 				{
 					seq: 1,
@@ -5598,18 +5030,12 @@ function saveRoom(input: RoomInput) {
 		restoreTree.mockReset();
 	}}
 	play={async ({ canvas, userEvent }) => {
-		const show = canvas.queryByRole('button', { name: 'Work' });
-		if (show) await userEvent.click(show);
-		const card = within(canvas.getByRole('group', { name: 'Optional private room names' }));
+		const { row } = await showOutline(canvas);
+		const card = row('Linus · rooms');
 		const restore = () => card.getByRole('button', { name: 'Restore' });
-		expect(await card.findByText('Worktree missing')).toBeVisible();
-		expect(card.getByRole('link', { name: 'View Linus activity' })).toBeVisible();
+		expect(await card.findByRole('img', { name: 'Worktree missing' })).toBeVisible();
 		expect(card.queryByRole('button', { name: 'Open terminal' })).toBeNull();
-		expect(
-			within(canvas.getByRole('group', { name: 'Rooms' })).getByRole('button', {
-				name: 'Open terminal'
-			})
-		).toBeVisible();
+		expect(row('Ada · rooms').getByRole('button', { name: 'Open terminal' })).toBeVisible();
 		teammateBusy = true;
 		await tick();
 		expect(card.queryByRole('button', { name: 'Restore' })).toBeNull();
@@ -5621,7 +5047,7 @@ function saveRoom(input: RoomInput) {
 		await userEvent.click(restore());
 		expect(restoreTree).toHaveBeenCalledWith('Linus');
 		expect(await card.findByRole('button', { name: 'Open terminal' })).toBeVisible();
-		expect(card.queryByText('Worktree missing')).toBeNull();
+		expect(card.queryByRole('img', { name: 'Worktree missing' })).toBeNull();
 	}}
 >
 	<TeamChat
@@ -5632,8 +5058,7 @@ function saveRoom(input: RoomInput) {
 			...rooms.chat,
 			members: rooms.chat.members.map((m) => ({
 				...m,
-				status: m.id === 'Pip' && teammateBusy ? 'running' : 'idle',
-				activity: undefined
+				status: m.id === 'Pip' && teammateBusy ? 'running' : 'idle'
 			})),
 			pulls: [{ ...rooms.chat.pulls[0], worktreeId: 'Linus' }],
 			work: []
@@ -5647,7 +5072,7 @@ function saveRoom(input: RoomInput) {
 	play={async ({ canvas }) => {
 		expect(canvas.getByText('chatto · Linus')).toBeVisible();
 		expect(canvas.getByTitle(/Conversation tokens/)).toBeVisible();
-		expect(canvas.queryByRole('tab', { name: 'Work' })).toBeNull();
+		expect(canvas.queryByRole('tab', { name: 'Outline' })).toBeNull();
 	}}
 >
 	<ConversationPage
@@ -5670,9 +5095,8 @@ function saveRoom(input: RoomInput) {
 		chat: crewChat
 	}}
 	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		const toggle = canvas.queryByRole('button', { name: 'Outline' });
 		if (toggle) await userEvent.click(toggle);
-		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
 		const outline = canvas.getByRole('tabpanel', { name: 'Outline' });
 		const trees = within(within(outline).getByRole('region', { name: 'Worktrees' }));
 		const row = (name: string) => trees.getByRole('button', { name });
@@ -5755,9 +5179,8 @@ function saveRoom(input: RoomInput) {
 		}
 	}}
 	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		const toggle = canvas.queryByRole('button', { name: 'Outline' });
 		if (toggle) await userEvent.click(toggle);
-		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
 		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
 		const row = (n: string) => pulls.getByText('#' + n).closest('button')!;
 		const left = (n: string) => row(n).getBoundingClientRect().left;
@@ -5797,50 +5220,13 @@ function saveRoom(input: RoomInput) {
 		await expect(row('4051')).toBeVisible();
 	}}
 />
-<Story
-	name="Stacked pull requests"
-	args={{
-		...review,
-		chat: {
-			...review.chat,
-			pullDetails: {
-				'4050': { ...ready, branch: 'rooms' },
-				'4042': { ...failing, branch: 'feat/room-permissions', base: 'rooms' }
-			}
-		},
-		execution: {
-			...execution,
-			watch(id) {
-				const run = execution.watch(id).current!;
-				return {
-					current: {
-						...run,
-						pullTarget: id === 'Grace' ? 'rooms' : run.pullTarget,
-						release: null,
-						terminals: []
-					}
-				};
-			}
-		}
-	}}
-	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
-		const work = within(canvas.getByRole('tabpanel', { name: 'Work' }));
-		const link = await work.findByRole('button', { name: 'Go to pull request #4050' });
-		await expect(link).toHaveAttribute('title', 'rooms');
-		await userEvent.click(link);
-		await expect(work.getByRole('group', { name: ready.title })).toHaveFocus();
-	}}
-/>
 
 <Story
 	name="Navigate Outline"
 	args={review}
 	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		const toggle = canvas.queryByRole('button', { name: 'Outline' });
 		if (toggle) await userEvent.click(toggle);
-		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
 		const outline = within(canvas.getByRole('tabpanel', { name: 'Outline' }));
 		await expect(outline.queryByRole('searchbox')).toBeNull();
 		const team = () => outline.getByRole('button', { name: 'Team' });
@@ -5864,16 +5250,15 @@ function saveRoom(input: RoomInput) {
 	name="Navigate pull request sections"
 	args={{ ...rooms, chat: { ...releaseChat, pulls: [releaseChat.pulls[0]] } }}
 	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		const toggle = canvas.queryByRole('button', { name: 'Outline' });
 		if (toggle) await userEvent.click(toggle);
-		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
 		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
 		const row = (name: string) => pulls.getByText(name).closest('button')!;
 		const pr = row('Optional private room names');
 		pr.focus();
 		await userEvent.keyboard('{ArrowRight}{ArrowDown}');
 		await expect(pulls.getByRole('link', { name: 'Linus · rooms' })).toHaveFocus();
-		for (const name of ['Checks', 'Other checks', 'Changes']) {
+		for (const name of ['Description', 'Checks', 'Other checks', 'Changes']) {
 			await userEvent.keyboard('{ArrowDown}');
 			await expect(row(name)).toHaveFocus();
 			await expect(row(name)).toHaveAttribute('aria-expanded', 'false');
@@ -5904,9 +5289,8 @@ function saveRoom(input: RoomInput) {
 	name="Outline keyboard focus"
 	args={activeRooms}
 	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		const toggle = canvas.queryByRole('button', { name: 'Outline' });
 		if (toggle) await userEvent.click(toggle);
-		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
 		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
 		const title = pulls.getByRole('button', { name: /Optional private room names/ });
 		title.focus();
@@ -5928,9 +5312,8 @@ function saveRoom(input: RoomInput) {
 		watchPullActions: (key) => pullControls(runningChecks, key)
 	}}
 	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		const toggle = canvas.queryByRole('button', { name: 'Outline' });
 		if (toggle) await userEvent.click(toggle);
-		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
 		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
 		await expect(
 			await pulls.findByLabelText('Checks: 2 running, 5 passed, 1 skipped · merges automatically')
@@ -5978,21 +5361,20 @@ function saveRoom(input: RoomInput) {
 		})
 	}}
 	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		const toggle = canvas.queryByRole('button', { name: 'Outline' });
 		if (toggle) await userEvent.click(toggle);
-		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
 		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
 		const row = await pulls.findByRole('button', { name: /Add room invitations/ });
 		await expect(pulls.getAllByText('#4051')).toHaveLength(1);
-		// Checks, Other checks and Changes: listing it has loaded them.
-		await expect(row).toHaveTextContent(/ 3$/);
+		// Description, Checks, Other checks and Changes: listing it has loaded them.
+		await expect(row).toHaveTextContent(/ 4$/);
 		await userEvent.click(row);
 		await userEvent.click(pulls.getByText('Checks'));
 		await expect(pulls.getByText('Desktop (Linux)')).toBeVisible();
 		await userEvent.click(pulls.getByText('Changes'));
 		await expect(await pulls.findByTitle('Modified: src/rooms.ts')).toBeVisible();
 		await userEvent.click(row);
-		await expect(row).toHaveTextContent(/ 3$/);
+		await expect(row).toHaveTextContent(/ 4$/);
 	}}
 />
 <Story
@@ -6010,7 +5392,7 @@ function saveRoom(input: RoomInput) {
 				{ ...rooms.chat, pullDetails: { ...rooms.chat.pullDetails, '4050': withRelease } },
 				key
 			),
-		archivePull: fn(async () => {}),
+		dismissPull: fn(async () => {}),
 		chat: {
 			...rooms.chat,
 			members: rooms.chat.members.map((m) => {
@@ -6049,13 +5431,11 @@ function saveRoom(input: RoomInput) {
 		}
 	}}
 	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		const toggle = canvas.queryByRole('button', { name: 'Outline' });
 		if (toggle) await userEvent.click(toggle);
-		const workTab = canvas.getByRole('tab', { name: 'Work' });
-		const outlineTab = canvas.getByRole('tab', { name: 'Outline' });
-		for (const tab of [workTab, outlineTab])
-			await expect(tab.querySelector('[aria-hidden="true"]')).toBeVisible();
-		await userEvent.click(outlineTab);
+		// The Outline is there from the start, and stays.
+		await expect(canvas.getByRole('tab', { name: 'Outline', selected: true })).toBeVisible();
+		await expect(canvas.queryByRole('tab', { name: 'Work' })).toBeNull();
 		const outline = within(canvas.getByRole('tabpanel', { name: 'Outline' }));
 		for (const name of ['Todo', 'Team', 'Worktrees', 'Pull Requests']) {
 			const heading = outline.getByRole('button', { name });
@@ -6082,7 +5462,7 @@ function saveRoom(input: RoomInput) {
 		);
 		await expect(grace).toHaveTextContent(/^Grace 1$/);
 		await expect(trees.getByRole('button', { name: 'Linus · rooms' })).toHaveTextContent(
-			/^Linus · rooms 6$/
+			/^Linus · rooms 7$/
 		);
 		const localRow = trees
 			.getByRole('button', { name: 'feat/room-permissions' })
@@ -6124,7 +5504,7 @@ function saveRoom(input: RoomInput) {
 			await userEvent.click(tree);
 		// The folded count matches the rows it stood for.
 		const rooms = trees.getByRole('button', { name: 'Linus · rooms' }).closest('.item')!;
-		await expect(rooms.nextElementSibling!.children).toHaveLength(6);
+		await expect(rooms.nextElementSibling!.children).toHaveLength(7);
 		const pip = team.getByRole('button', { name: /^Pip/ });
 		await userEvent.click(pip);
 		const session = team.getByRole('link', { name: /room-permissions.*Working/ });
@@ -6236,7 +5616,7 @@ function saveRoom(input: RoomInput) {
 		await expect(tasks).toHaveAttribute('aria-expanded', 'false');
 		if (!toggle) {
 			await userEvent.click(
-				within(changes.parentElement!).getByRole('button', { name: 'Open combined diff' })
+				within(changes.parentElement!).getByRole('link', { name: 'Open combined diff' })
 			);
 			await expect(changes).toHaveAttribute('aria-expanded', 'false');
 			await expect(canvas.getByRole('tabpanel', { name: /Combined diff.*rooms/ })).toBeVisible();
@@ -6317,7 +5697,7 @@ function saveRoom(input: RoomInput) {
 		await expect(outline.getByText('The pull request is unavailable.')).toBeVisible();
 		await userEvent.click(merged);
 		await userEvent.click(pr);
-		for (const name of ['Checks', 'Other checks', 'Changes'])
+		for (const name of ['Description', 'Checks', 'Other checks', 'Changes'])
 			await expect(section(name)).toHaveAttribute('aria-expanded', 'false');
 	}}
 >
@@ -6333,9 +5713,8 @@ function saveRoom(input: RoomInput) {
 		outlineWorkspace = 'Ada';
 	}}
 	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		const toggle = canvas.queryByRole('button', { name: 'Outline' });
 		if (toggle) await userEvent.click(toggle);
-		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
 		const outline = within(canvas.getByRole('tabpanel', { name: 'Outline' }));
 		await userEvent.click(outline.getByRole('button', { name: 'Team' }));
 		await userEvent.click(outline.getByRole('button', { name: 'Linus · rooms' }));
@@ -6362,8 +5741,7 @@ function saveRoom(input: RoomInput) {
 		await expect(top).toBeGreaterThan(0);
 		outlineWorkspace = 'Grace';
 		await tick();
-		if (toggle) await userEvent.click(canvas.getByRole('button', { name: 'Work' }));
-		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		if (toggle) await userEvent.click(canvas.getByRole('button', { name: 'Outline' }));
 		const other = within(canvas.getByRole('tabpanel', { name: 'Outline' }));
 		await expect(other.getByRole('button', { name: 'Team' })).toHaveAttribute(
 			'aria-expanded',
@@ -6377,7 +5755,7 @@ function saveRoom(input: RoomInput) {
 		await userEvent.click(other.getByRole('button', { name: /Optional private room names/ }));
 		outlineWorkspace = 'Ada';
 		await tick();
-		if (toggle) await userEvent.click(canvas.getByRole('button', { name: 'Work' }));
+		if (toggle) await userEvent.click(canvas.getByRole('button', { name: 'Outline' }));
 		const restored = within(await canvas.findByRole('tabpanel', { name: 'Outline' }));
 		await expect(restored.getByRole('button', { name: 'Team' })).toHaveAttribute(
 			'aria-expanded',
@@ -6399,6 +5777,99 @@ function saveRoom(input: RoomInput) {
 </Story>
 
 <Story
+	name="Pull request links in a long Outline"
+	asChild
+	beforeEach={() => {
+		linkedSearch = '';
+		localStorage.setItem(
+			'geordi:team-layout:Ada',
+			JSON.stringify({
+				main: singleGroup(['chat']),
+				side: { ...singleGroup(['outline', 'scratchpad']), active: 'scratchpad' }
+			})
+		);
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const list = () =>
+			canvas.queryByRole('tabpanel', { name: 'Outline' })?.querySelector('.scroller');
+		const row = () => canvas.getByRole('button', { name: /Scoped role assignments/ });
+		// Long enough for the sidebar to slide in and for what restores a position to run.
+		const settle = () => new Promise((resolve) => setTimeout(resolve, 500));
+		async function arrived() {
+			await waitFor(() => expect(row()).toHaveFocus());
+			await settle();
+			const { top, bottom } = list()!.getBoundingClientRect();
+			const at = row().getBoundingClientRect();
+			await expect(list()!.scrollTop).toBeGreaterThan(0);
+			await expect(at.top).toBeGreaterThanOrEqual(top);
+			await expect(at.bottom).toBeLessThanOrEqual(bottom);
+			await expect(row()).toHaveAttribute('aria-expanded', 'true');
+		}
+		async function follow() {
+			if (narrow()) await userEvent.click(canvas.getByRole('button', { name: 'Team Chat' }));
+			await userEvent.click(canvas.getByRole('link', { name: '#4042' }));
+		}
+		// Behind another tab, the Outline is made anew.
+		await userEvent.click(await canvas.findByRole('link', { name: '#4042' }));
+		await arrived();
+		list()!.scrollTop = 0;
+		await settle();
+		// It has no checks: their row is not there, so the pull request itself is gone to.
+		await userEvent.click(canvas.getByRole('button', { name: 'Pull Requests' }));
+		await expect(canvas.queryByRole('button', { name: /Scoped role assignments/ })).toBeNull();
+		linkedSearch = '?work=4042';
+		await arrived();
+		list()!.scrollTop = 0;
+		await settle();
+		if (!narrow()) {
+			const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+			await fireEvent.keyDown(document.body, {
+				code: 'KeyB',
+				metaKey: mac,
+				ctrlKey: !mac,
+				altKey: true
+			});
+			await waitFor(() => expect(list()).toBeUndefined());
+		}
+		await follow();
+		await arrived();
+		// Another address is a new request, also when it leads to the same place.
+		linkedSearch = '?work=999';
+		await tick();
+		await userEvent.click(canvas.getByRole('tab', { name: 'Scratchpad' }));
+		linkedSearch = '?work=all';
+		await waitFor(() =>
+			expect(canvas.getByRole('tab', { name: 'Outline', selected: true })).toBeVisible()
+		);
+		// News while the address stays the same leaves the person where they are.
+		await userEvent.click(canvas.getByRole('tab', { name: 'Scratchpad' }));
+		linkedNews++;
+		await settle();
+		await expect(canvas.getByRole('tab', { name: 'Scratchpad', selected: true })).toBeVisible();
+	}}
+>
+	<TeamChat
+		{...rooms}
+		workSearch={linkedSearch}
+		scratchpad={{ text: scratchSource, save: saveNotes }}
+		chat={{
+			...rooms.chat,
+			posts: [{ ...rooms.chat.posts[0], text: 'Have a look at #4042.' }],
+			pullDetails: {},
+			pulls: [
+				...Array.from({ length: 40 }, (_, i) => ({
+					...rooms.chat.pulls[0],
+					number: String(3900 + i),
+					title: 'Earlier change ' + (i + linkedNews),
+					checks: undefined
+				})),
+				{ ...rooms.chat.pulls.find((p) => p.number === '4042')!, checks: undefined }
+			]
+		}}
+	/>
+</Story>
+
+<Story
 	name="Outline live refresh"
 	asChild
 	beforeEach={() => {
@@ -6409,9 +5880,8 @@ function saveRoom(input: RoomInput) {
 		};
 	}}
 	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		const toggle = canvas.queryByRole('button', { name: 'Outline' });
 		if (toggle) await userEvent.click(toggle);
-		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
 		const list = canvas.getByRole('region', { name: 'Pull Requests' });
 		await within(list).findByText('#4051');
 		const row = within(list).getByRole('button', { name: /Add room invitations/ });
@@ -6437,7 +5907,7 @@ function saveRoom(input: RoomInput) {
 	<TeamChat
 		{...rooms}
 		chat={liveChat}
-		archivePull={async () => {}}
+		dismissPull={async () => {}}
 		watchPullActions={(key) => pullControls(liveChat, key)}
 		loadThread={reportThread}
 	/>
@@ -6468,9 +5938,8 @@ function saveRoom(input: RoomInput) {
 		};
 	}}
 	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		const toggle = canvas.queryByRole('button', { name: 'Outline' });
 		if (toggle) await userEvent.click(toggle);
-		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
 		const list = within(canvas.getByRole('region', { name: 'Todo' }));
 		const button = (name: string) => list.getByRole('button', { name });
 		await userEvent.click(list.getByRole('checkbox', { name: 'Review access rules' }));
@@ -6518,12 +5987,12 @@ function saveRoom(input: RoomInput) {
 	asChild
 	beforeEach={() => {
 		liveChat = linkRooms(null);
+		return () => {
+			notesAvailable = true;
+		};
 	}}
 	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
-		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
-		const outline = within(canvas.getByRole('tabpanel', { name: 'Outline' }));
+		const { outline } = await showOutline(canvas);
 		const trees = within(outline.getByRole('region', { name: 'Worktrees' }));
 		const pulls = within(outline.getByRole('region', { name: 'Pull Requests' }));
 		const pr = pulls.getByRole('button', { name: /Optional private room names/ });
@@ -6548,6 +6017,28 @@ function saveRoom(input: RoomInput) {
 		await expect(notes(trees)).toHaveLength(1);
 		await expect(notes(pulls)).toHaveLength(1);
 		await expect(pulls.getByRole('textbox', { name: 'Change note text' })).toHaveValue(body);
+
+		// While its checkout is gone the notes are too, also for the command palette.
+		const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+		const page = within(document.body);
+		async function find(text: string) {
+			await fireEvent.keyDown(document.body, { code: 'KeyK', metaKey: mac, ctrlKey: !mac });
+			const box = await page.findByRole('combobox', { name: 'Go to or do in this workspace' });
+			await userEvent.type(box, text);
+		}
+		const command = () => page.queryByRole('option', { name: /^Release notes.*Linus/ });
+		notesAvailable = false;
+		await tick();
+		await expect(notes(pulls)).toHaveLength(0);
+		await find('release notes');
+		await expect(
+			page.getByRole('option', { name: /^Release notes.*room-permissions/ })
+		).toBeVisible();
+		await expect(command()).toBeNull();
+		await userEvent.keyboard('{Escape}');
+		notesAvailable = true;
+		await tick();
+		await expect(pulls.getByRole('textbox', { name: 'Change note text' })).toHaveValue(body);
 		editReleaseNote.mockRejectedValueOnce(new Error('The note changed.'));
 		await userEvent.click(pulls.getByRole('button', { name: 'Save' }));
 		await expect(await pulls.findByText('The note changed.')).toBeVisible();
@@ -6563,11 +6054,23 @@ function saveRoom(input: RoomInput) {
 		// Folded, the row counts the section too, and folding it folds the notes.
 		const rows = pr
 			.closest('.item')!
-			.nextElementSibling!.querySelectorAll(':scope > .outline-row').length;
+			.nextElementSibling!.querySelectorAll(
+				':scope > .outline-row, :scope > [data-checkout] > .outline-row'
+			).length;
 		await userEvent.click(pr);
 		await expect(pr).toHaveTextContent(new RegExp(` ${rows}$`));
 		await userEvent.click(pr);
 		await expect(notes(pulls)[0]).toHaveAttribute('aria-expanded', 'false');
+
+		// The command palette leads to where they are.
+		await find('release notes');
+		await userEvent.click(command()!);
+		await waitFor(() => expect(notes(pulls)[0]).toHaveFocus());
+		await expect(notes(pulls)[0]).toHaveAttribute('aria-expanded', 'true');
+		await expect(notes(pulls)[0].closest('[data-checkout]')).toHaveAttribute(
+			'data-checkout',
+			'Linus'
+		);
 
 		// A dismissed pull request has no frame, so its worktree shows the notes again.
 		liveChat = linkRooms('4050', true);
@@ -6611,9 +6114,7 @@ function saveRoom(input: RoomInput) {
 		}
 	}}
 	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
-		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		await showOutline(canvas);
 		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
 		await userEvent.click(pulls.getByRole('button', { name: /Optional private room names/ }));
 		await expect(pulls.getByRole('button', { name: /^Release notes.*rooms/ })).toBeVisible();
@@ -6624,7 +6125,19 @@ function saveRoom(input: RoomInput) {
 			await pulls.findByRole('button', { name: 'Edit quiet-room-owl.md' })
 		).toBeVisible();
 		await expect(pulls.queryByRole('button', { name: 'Edit linus-note.md' })).toBeNull();
-		if (toggle) return;
+		// Its shortcuts act on its worktree, without asking which of the two.
+		runTasks.mockClear();
+		const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+		await fireEvent.keyDown(document.activeElement!, {
+			code: 'KeyR',
+			metaKey: mac,
+			ctrlKey: !mac,
+			altKey: true
+		});
+		await expect(runTasks).toHaveBeenLastCalledWith(
+			expect.objectContaining({ workspaceId: 'Grace' })
+		);
+		if (narrow()) return;
 		// Its file opens in the worktree's own diff: it may not be pushed yet.
 		loadDiff.mockClear();
 		await userEvent.click(pulls.getByTitle('Open .sweet/quiet-room-owl.md'));
@@ -6665,14 +6178,12 @@ function saveRoom(input: RoomInput) {
 		}
 	}}
 	play={async ({ canvas, userEvent }) => {
-		const toggle = canvas.queryByRole('button', { name: 'Work' });
-		if (toggle) await userEvent.click(toggle);
-		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		await showOutline(canvas);
 		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
 		await userEvent.click(pulls.getByRole('button', { name: /Optional private room names/ }));
 		await userEvent.click(pulls.getByRole('button', { name: /^Release notes/ }));
 		const file = await pulls.findByTitle('Open .sweet/linus-note.md');
-		if (toggle) return;
+		if (narrow()) return;
 		// With nothing local to compare, its file opens in the pull request's diff.
 		await userEvent.click(file);
 		await expect(await canvas.findByRole('tabpanel', { name: /#4050/ })).toBeVisible();
