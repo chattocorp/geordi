@@ -132,7 +132,13 @@
 					></span>
 				{/if}
 			{/if}
-			<OutlinePull {pull} {base} {roster} {...review} />
+			<OutlinePull
+				{pull}
+				{base}
+				{roster}
+				loaded={historyRows.loaded.get(keyOf(pull))}
+				{...review}
+			/>
 			<!-- Stack children stay visible when the parent folds its review details. -->
 			{#if pullsByBase.has(keyOf(pull))}{@render stack(keyOf(pull))}{/if}
 		</div>

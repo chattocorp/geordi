@@ -48,15 +48,5 @@ export function rowFolds(
 	function fold(key: string, count: number) {
 		return { count, folded: !isOpen(key), toggle: () => setOpen(key, !isOpen(key)) };
 	}
-	function state(key: string) {
-		return {
-			get current() {
-				return isOpen(key);
-			},
-			set current(open: boolean) {
-				setOpen(key, open);
-			}
-		};
-	}
-	return { isOpen, setOpen, fold, state };
+	return { isOpen, setOpen, fold };
 }

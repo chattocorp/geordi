@@ -159,8 +159,9 @@ export class OutlineField {
 		this.#initial = this.#editor.state.doc;
 	}
 
-	/** The Markdown. What was not changed stays exactly as it was written. */
+	/** The Markdown, if there is any text. What was not changed stays exactly as it was written. */
 	get text() {
+		if (this.empty) return '';
 		const { doc } = this.#editor.state;
 		if (doc.eq(this.#initial)) return this.#source;
 		return (this.#title ? titles : descriptions).serialize(doc, { tightLists: true }).trim();

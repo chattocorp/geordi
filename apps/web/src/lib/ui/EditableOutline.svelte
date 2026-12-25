@@ -13,6 +13,7 @@
 	import {
 		emptyOutline,
 		outlineTree,
+		type DropZone,
 		type Position,
 		type OutlineEntry,
 		type OutlineChange,
@@ -38,7 +39,9 @@
 	// A command acknowledgement can arrive before the live workspace snapshot.
 	let saved = $state.raw<OutlineList>();
 	const items = $derived(saved && saved.version > list.version ? saved.items : list.items);
-	const { children, byId, after, indent, moveTarget } = $derived(outlineTree(items));
+	const { children, byId, after, indent, moveTarget, isWithin, dropTarget } = $derived(
+		outlineTree(items)
+	);
 	type Draft = Position & { item?: OutlineEntry; title: OutlineField; notes?: OutlineField };
 	let draft = $state.raw<Draft>();
 	let busy = $state(false);
@@ -124,6 +127,9 @@
 		flushSync();
 		(focusNotes ? draft.notes : draft.title)?.focus(caret);
 	}
+	function edit(item: OutlineEntry, options?: { focusNotes?: boolean; caret?: Caret }) {
+		start({ parentId: item.parentId }, item, options);
+	}
 	async function commit(change: OutlineChange) {
 		if (!save || busy) return false;
 		busy = true;
@@ -142,8 +148,8 @@
 		if (!draft || busy) return;
 		const { item } = draft;
 		const { parentId, beforeId } = insertion ?? draft;
-		const value = draft.title.empty ? '' : draft.title.text;
-		const description = !draft.notes || draft.notes.empty ? '' : draft.notes.text;
+		const value = draft.title.text;
+		const description = draft.notes?.text ?? '';
 		const renamed = value !== item?.text;
 		const described = description !== (item?.description ?? '');
 		if (!value && description) {
@@ -190,7 +196,7 @@
 
 	// Drop on a title to nest, or on its top or bottom edge to reorder.
 	let dragging = $state<string>();
-	let drop = $state<{ id: string; zone: 'before' | 'after' | 'inside' }>();
+	let drop = $state<{ id: string; zone: DropZone }>();
 	function endDrag() {
 		dragging = undefined;
 		drop = undefined;
@@ -198,12 +204,7 @@
 	function dragOver(event: DragEvent & { currentTarget: HTMLDivElement }, item: OutlineEntry) {
 		if (!dragging) return;
 		drop = undefined;
-		for (
-			let row: OutlineEntry | undefined = item;
-			row;
-			row = row.parentId ? byId.get(row.parentId) : undefined
-		)
-			if (row.id === dragging) return;
+		if (isWithin(item, dragging)) return;
 		event.preventDefault();
 		const { top, height } = event.currentTarget.getBoundingClientRect();
 		const at = (event.clientY - top) / height;
@@ -213,14 +214,9 @@
 		if (!dragging || drop?.id !== item.id) return;
 		event.preventDefault();
 		const from = byId.get(dragging);
-		const target =
-			drop.zone === 'inside'
-				? { parentId: item.id }
-				: drop.zone === 'after'
-					? after(item)
-					: { parentId: item.parentId, beforeId: item.id };
+		const target = dropTarget(dragging, item, drop.zone);
 		endDrag();
-		if (from && target.beforeId !== from.id) void move(from, target);
+		if (from) void move(from, target);
 	}
 	// Move the row being edited. Its editors keep their text, caret and history.
 	async function moveDraft(position: Position, field: OutlineField) {
@@ -246,11 +242,7 @@
 		const id = rows[index + step]?.dataset.entry;
 		if (!id || !(await finish())) return;
 		const item = byId.get(id);
-		if (!item) return;
-		start({ parentId: item.parentId }, item, {
-			focusNotes: step < 0 && !!item.description,
-			caret
-		});
+		if (item) edit(item, { focusNotes: step < 0 && !!item.description, caret });
 	}
 	function focusDescription(caret: Caret) {
 		if (!draft) return;
@@ -285,6 +277,7 @@
 	function editKeys(event: KeyboardEvent, field: OutlineField) {
 		if (!draft || busy || event.isComposing) return;
 		const { title, notes } = draft;
+		const blank = !draft.item && title.empty && (!notes || notes.empty);
 		const reorder = moveKey(event, true);
 		if (!reorder && event.key.startsWith('Arrow')) return arrow(event, field);
 		if (event.key === 'Escape') {
@@ -294,14 +287,7 @@
 			if (field === notes && !event.shiftKey && !event.metaKey && !event.ctrlKey) return;
 			event.preventDefault();
 			if (event.shiftKey && field === title) focusDescription('start');
-			else if (
-				!draft.item &&
-				title.empty &&
-				(!notes || notes.empty) &&
-				draft.parentId &&
-				!event.ctrlKey &&
-				!event.metaKey
-			)
+			else if (blank && draft.parentId && !event.ctrlKey && !event.metaKey)
 				start(indent(draft, true));
 			else void finish(!event.metaKey && !event.ctrlKey);
 		} else if (reorder || event.key === 'Tab') {
@@ -312,13 +298,7 @@
 			if (!position && !reorder) return;
 			event.preventDefault();
 			if (position) void moveDraft(position, field);
-		} else if (
-			event.key === 'Backspace' &&
-			field === title &&
-			title.empty &&
-			(!notes || notes.empty) &&
-			!draft.item
-		) {
+		} else if (event.key === 'Backspace' && field === title && blank) {
 			event.preventDefault();
 			cancel();
 		}
@@ -335,7 +315,7 @@
 		// A click on a second title can arrive while focusout is still saving the first.
 		if (blurSave && (!(await blurSave) || document.activeElement !== row)) return;
 		const current = byId.get(item.id);
-		if (current) start({ parentId: current.parentId }, current, { focusNotes, caret });
+		if (current) edit(current, { focusNotes, caret });
 	}
 	function check(item: OutlineEntry) {
 		void commit({ kind: 'check', id: item.id, checked: !item.checked });
@@ -364,16 +344,16 @@
 		else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) check(item);
 		else if (event.key === 'Enter') start(event.shiftKey ? { parentId: item.id } : after(item));
 		else if (event.key === 'Delete') void remove(item);
-		else if (event.key === 'F2') start({ parentId: item.parentId }, item);
+		else if (event.key === 'F2') edit(item);
 		else return;
 		event.preventDefault();
 	}
 	function menu(item: OutlineEntry): MenuItem[] {
 		return [
-			{ label: 'Edit', keys: ['F2'], onselect: () => start({ parentId: item.parentId }, item) },
+			{ label: 'Edit', keys: ['F2'], onselect: () => edit(item) },
 			{
 				label: item.description ? 'Edit description' : 'Add description',
-				onselect: () => start({ parentId: item.parentId }, item, { focusNotes: true })
+				onselect: () => edit(item, { focusNotes: true })
 			},
 			{ label: 'Add below', keys: ['enter'], onselect: () => start(after(item)) },
 			{
@@ -397,6 +377,14 @@
 	}
 </script>
 
+{#snippet checkbox(checked = false)}
+	<span
+		class={[
+			'size-4 shrink-0',
+			checked ? 'icon-[lucide--square-check] text-ok' : 'icon-[lucide--square] text-muted'
+		]}
+	></span>
+{/snippet}
 {#snippet editor()}
 	<div
 		data-outline-row
@@ -427,14 +415,7 @@
 			></span>
 		{/if}
 		<div class="flex h-8 items-center gap-1">
-			<span
-				class={[
-					'size-4 shrink-0',
-					draft?.item?.checked
-						? 'icon-[lucide--square-check] text-ok'
-						: 'icon-[lucide--square] text-muted'
-				]}
-			></span>
+			{@render checkbox(draft?.item?.checked)}
 			{#if draft}
 				<div class="mr-11 min-w-0 flex-1 pr-px" {@attach show(draft.title)}></div>
 			{:else}
@@ -526,14 +507,7 @@
 				onclick={() => check(item)}
 				class="relative grid size-6 shrink-0 place-items-center rounded-control hover:bg-hover"
 			>
-				<span
-					class={[
-						'size-4',
-						item.checked
-							? 'icon-[lucide--square-check] text-ok'
-							: 'icon-[lucide--square] text-muted'
-					]}
-				></span>
+				{@render checkbox(item.checked)}
 			</button>
 			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 			<div

@@ -101,6 +101,7 @@ export function applyOutline(list: OutlineList, change: OutlineEvent): OutlineLi
 }
 
 export type Position = { parentId?: string; beforeId?: string };
+export type DropZone = 'before' | 'after' | 'inside';
 
 export function outlineTree(items: OutlineEntry[]) {
 	const children = Map.groupBy(items, (item) => item.parentId);
@@ -134,5 +135,19 @@ export function outlineTree(items: OutlineEntry[]) {
 		const next = siblings[index + (id ? 1 : 0)];
 		return next ? after(next) : undefined;
 	}
-	return { children, byId, after, indent, moveTarget };
+	/** Whether a row is the one with this ID, or below it. */
+	function isWithin(item: OutlineEntry, id: string): boolean {
+		if (item.id === id) return true;
+		const parent = item.parentId && byId.get(item.parentId);
+		return !!parent && isWithin(parent, id);
+	}
+	/** Where dropping a row on another leads, if it may go there and would move at all. */
+	function dropTarget(id: string, onto: OutlineEntry, zone: DropZone): Position | undefined {
+		if (isWithin(onto, id)) return;
+		if (zone === 'inside') return { parentId: onto.id };
+		if (zone === 'before') return { parentId: onto.parentId, beforeId: onto.id };
+		const target = after(onto);
+		return target.beforeId === id ? undefined : target;
+	}
+	return { children, byId, after, indent, moveTarget, isWithin, dropTarget };
 }

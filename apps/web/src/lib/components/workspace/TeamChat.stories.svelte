@@ -5837,6 +5837,46 @@ function saveRoom(input: RoomInput) {
 	}}
 />
 <Story
+	name="Navigate pull request sections"
+	args={{ ...rooms, chat: { ...releaseChat, pulls: [releaseChat.pulls[0]] } }}
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
+		const row = (name: string) => pulls.getByText(name).closest('button')!;
+		const pr = row('Optional private room names');
+		pr.focus();
+		await userEvent.keyboard('{ArrowRight}{ArrowDown}');
+		await expect(pulls.getByRole('link', { name: 'Linus · rooms' })).toHaveFocus();
+		for (const name of ['Checks', 'Other checks', 'Changes']) {
+			await userEvent.keyboard('{ArrowDown}');
+			await expect(row(name)).toHaveFocus();
+			await expect(row(name)).toHaveAttribute('aria-expanded', 'false');
+		}
+		// Enter folds too. The files are one level below their section.
+		await userEvent.keyboard('{Enter}');
+		await expect(row('Changes')).toHaveAttribute('aria-expanded', 'true');
+		await pulls.findByTitle('Modified: src/rooms.ts');
+		await userEvent.keyboard('{ArrowRight}');
+		await expect(row('Application')).toHaveFocus();
+		await userEvent.keyboard('{ArrowDown}');
+		await expect(pulls.getByTitle('Modified: src/rooms.ts')).toHaveFocus();
+		await userEvent.keyboard('{ArrowLeft}');
+		await expect(row('Application')).toHaveFocus();
+		await userEvent.keyboard('{ArrowLeft}{ArrowLeft}');
+		await expect(row('Changes')).toHaveFocus();
+		await userEvent.keyboard('{ArrowLeft}');
+		await expect(row('Changes')).toHaveAttribute('aria-expanded', 'false');
+		await userEvent.keyboard('{ArrowUp}{ArrowRight}{ArrowRight}');
+		await expect(pulls.getByRole('link', { name: /Sign desktop app/ })).toHaveFocus();
+		await userEvent.keyboard('{ArrowLeft}');
+		await expect(row('Other checks')).toHaveFocus();
+		await userEvent.keyboard('{ArrowLeft}{ArrowLeft}');
+		await expect(pr).toHaveFocus();
+	}}
+/>
+<Story
 	name="Outline keyboard focus"
 	args={activeRooms}
 	play={async ({ canvas, userEvent }) => {
@@ -5881,9 +5921,10 @@ function saveRoom(input: RoomInput) {
 		for (let i = 0; i < 2; i++) {
 			await userEvent.click(circle);
 			await expect(pr).toHaveAttribute('aria-expanded', 'true');
-			const checks = pulls.getByText('Checks', { selector: 'summary span' }).closest('summary')!;
+			const checks = pulls.getByText('Checks').closest('button')!;
 			await waitFor(() => expect(checks).toHaveFocus());
-			await expect(checks.closest('details')).toHaveAttribute('open');
+			await expect(checks).toHaveAttribute('aria-expanded', 'true');
+			await expect(checks.closest('[data-outline-row]')).toHaveClass('item-active');
 		}
 	}}
 />
@@ -5919,11 +5960,15 @@ function saveRoom(input: RoomInput) {
 		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
 		const row = await pulls.findByRole('button', { name: /Add room invitations/ });
 		await expect(pulls.getAllByText('#4051')).toHaveLength(1);
+		// Checks, Other checks and Changes: listing it has loaded them.
+		await expect(row).toHaveTextContent(/ 3$/);
 		await userEvent.click(row);
 		await userEvent.click(pulls.getByText('Checks'));
 		await expect(pulls.getByText('Desktop (Linux)')).toBeVisible();
 		await userEvent.click(pulls.getByText('Changes'));
 		await expect(await pulls.findByTitle('Modified: src/rooms.ts')).toBeVisible();
+		await userEvent.click(row);
+		await expect(row).toHaveTextContent(/ 3$/);
 	}}
 />
 <Story
@@ -6206,11 +6251,11 @@ function saveRoom(input: RoomInput) {
 		await expect(tree).toHaveAttribute('aria-expanded', 'true');
 		await expect(pr).toHaveAttribute('aria-expanded', 'true');
 		const section = (name: string) =>
-			outline.getByText(name, { selector: 'summary span' }).closest('summary')!;
+			pulls.getByText(name, { selector: 'button span' }).closest('button')!;
 		const checks = section('Checks');
 		const summary = section('Changes');
-		await expect(checks.closest('details')).not.toHaveAttribute('open');
-		await expect(summary.closest('details')).not.toHaveAttribute('open');
+		await expect(checks).toHaveAttribute('aria-expanded', 'false');
+		await expect(summary).toHaveAttribute('aria-expanded', 'false');
 		await expect(summary).toHaveTextContent('+3 −1');
 		for (const value of [
 			within(checks).getByText('2 passed · 1 skipped'),
@@ -6230,7 +6275,9 @@ function saveRoom(input: RoomInput) {
 		const published = await outline.findByTitle('Modified: src/rooms.ts');
 		await expect(published).toBeVisible();
 		if (!toggle) {
-			await userEvent.click(within(summary).getByRole('button', { name: 'Open combined diff' }));
+			await userEvent.click(
+				within(summary.parentElement!).getByRole('button', { name: 'Open combined diff' })
+			);
 			await expect(canvas.getByRole('tabpanel', { name: /Combined diff.*#4050/ })).toBeVisible();
 			await expect(published).toBeVisible();
 			await userEvent.click(published);
@@ -6246,8 +6293,8 @@ function saveRoom(input: RoomInput) {
 		await expect(outline.getByText('The pull request is unavailable.')).toBeVisible();
 		await userEvent.click(merged);
 		await userEvent.click(pr);
-		await expect(section('Checks').closest('details')).not.toHaveAttribute('open');
-		await expect(section('Changes').closest('details')).not.toHaveAttribute('open');
+		for (const name of ['Checks', 'Other checks', 'Changes'])
+			await expect(section(name)).toHaveAttribute('aria-expanded', 'false');
 	}}
 >
 	{#snippet template(args)}
@@ -6270,7 +6317,9 @@ function saveRoom(input: RoomInput) {
 		await userEvent.click(outline.getByRole('button', { name: 'Linus · rooms' }));
 		await userEvent.click(outline.getByRole('button', { name: /Optional private room names/ }));
 		for (const name of ['Checks', 'Changes'])
-			await userEvent.click(outline.getByText(name, { selector: 'summary span' }));
+			await userEvent.click(
+				within(outline.getByRole('region', { name: 'Pull Requests' })).getByText(name)
+			);
 		const file = await outline.findByTitle(
 			'Modified: src/proto/chatto/admin/v1/message_types_0.proto'
 		);
