@@ -12,7 +12,8 @@
 	import WorkSection from './WorkSection.svelte';
 	import TeamPullSections from './TeamPullSections.svelte';
 	import TeamWorkChanges from './TeamWorkChanges.svelte';
-	import TeamReleaseNotes from './TeamReleaseNotes.svelte';
+	import TeamReleaseNotes, { releaseSummary } from './TeamReleaseNotes.svelte';
+	import { touchedRelease } from '#lib/release-notes.ts';
 	import type { TeamComparisons } from './team-comparisons.svelte.ts';
 	import RepoIcon from '../RepoIcon.svelte';
 	import WorkAgents from './WorkAgents.svelte';
@@ -386,18 +387,28 @@
 		{/if}
 		{#each entry.worktreeIds as id (id)}
 			{@const run = runs[id]}
-			{#if run}
+			{@const release = touchedRelease(run?.live.current?.release, run?.releaseEditor)}
+			{#if release && run}
 				{@const open = prefs.release(id)}
 				{@const height = prefs.releaseHeight(id)}
-				<TeamReleaseNotes
-					plan={run.live.current?.release}
-					editor={run.releaseEditor}
-					onsave={run.live.current?.available ? run.saveNote : undefined}
+				<WorkSection
+					title="Release notes"
+					resizable
 					bind:open={open.current}
 					bind:height={height.current}
-					onopen={(path) => openDiff(item, path)}
-					onallow={(command) => runs[id]?.allowRelease(command)}
-				/>
+				>
+					{#snippet icon()}<span class="icon-[lucide--package] size-4"></span>{/snippet}
+					{#snippet summary()}{@render releaseSummary(release)}{/snippet}
+					<div class="scroller px-3 py-2">
+						<TeamReleaseNotes
+							{release}
+							editor={run.releaseEditor}
+							onsave={run.live.current?.available ? run.saveNote : undefined}
+							onopen={(path) => openDiff(item, path)}
+							onallow={(command) => runs[id]?.allowRelease(command)}
+						/>
+					</div>
+				</WorkSection>
 			{/if}
 		{/each}
 		{#each entry.worktreeIds as id (id)}

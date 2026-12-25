@@ -14,6 +14,7 @@ import {
 } from '@agentclientprotocol/sdk/unstable';
 import type { HostEvent, Said } from '../host.ts';
 import { API_SERVER, truncate, type SessionOptions } from './adapter.ts';
+import { agentMessages } from './messages.ts';
 import { sessionQuestions } from './questions.ts';
 import { ToolInfos } from './tool-info.ts';
 
@@ -43,13 +44,9 @@ export function connectOpenCode(
 		emit({ kind: 'session.model', value: { requested, model, effort } });
 	}
 	let running = false;
-	let text = '';
+	const messages = agentMessages(emit);
 	const tools = new ToolInfos();
 	const questions = sessionQuestions('opencode', () => id, emit);
-	function flush() {
-		if (text) emit({ kind: 'text', text });
-		text = '';
-	}
 	const connection = client({ name: 'Geordi' })
 		.onRequest(methods.client.elicitation.create, questions.request)
 		.onRequest(methods.client.session.requestPermission, ({ params, signal }) => {
@@ -78,13 +75,13 @@ export function connectOpenCode(
 					if (initialized) reportModel(u.configOptions);
 					break;
 				case 'agent_message_chunk':
-					if (u.content.type === 'text') text += u.content.text;
+					if (u.content.type === 'text') messages.append(u.messageId, u.content.text);
 					break;
 				case 'session_info_update':
 					if (u.title?.trim()) emit({ kind: 'title', title: u.title });
 					break;
 				case 'plan':
-					flush();
+					messages.flush();
 					emit({
 						kind: 'plan',
 						id: 'plan',
@@ -106,7 +103,7 @@ export function connectOpenCode(
 					const fresh = !tools.has(u.toolCallId);
 					const info = tools.news(u, last);
 					if (fresh) {
-						flush();
+						messages.flush();
 						emit({ kind: 'tool', id: u.toolCallId, name: u.title || 'Tool', input: '', ...info });
 					} else if (Object.keys(info).length)
 						emit({ kind: 'tool.update', id: u.toolCallId, ...info });
@@ -220,7 +217,7 @@ export function connectOpenCode(
 						// The SDK resolves responses inline but dispatches preceding notifications
 						// through async handlers. Drain those handlers before closing this turn.
 						await setImmediate();
-						flush();
+						messages.end();
 					});
 				if (result.stopReason !== 'end_turn')
 					throw new Error(result.stopReason === 'cancelled' ? 'Stopped' : result.stopReason);

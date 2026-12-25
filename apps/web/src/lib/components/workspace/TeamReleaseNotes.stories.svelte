@@ -4,7 +4,10 @@
 	import type { ReleaseNote, ReleasePlan } from '@geordi/protocol';
 	import Outline from '@geordi/ui/Outline.svelte';
 	import { ReleaseEditor } from './release-editor.svelte.ts';
-	import TeamReleaseNotes from './TeamReleaseNotes.svelte';
+	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
+	import { touchedRelease } from '#lib/release-notes.ts';
+	import TeamReleaseNotes, { releaseSummary } from './TeamReleaseNotes.svelte';
+	import WorkSection from './WorkSection.svelte';
 
 	const { Story } = defineMeta({
 		title: 'Geordi/TeamReleaseNotes',
@@ -79,20 +82,32 @@
 {#snippet template(args: { plan?: ReleasePlan | null })}
 	<!-- by itself, so that another plan leaves the draft alone -->
 	{@const editor = new ReleaseEditor()}
+	{@const release = touchedRelease(args.plan, editor)}
 	{@const props = {
-		plan: args.plan,
 		editor,
-		open: true,
 		onopen: fn(),
 		onsave: fn(),
 		onallow: fn()
 	}}
 	<div class="flex flex-wrap items-start gap-4">
 		<div class="w-80 card p-2" role="group" aria-label="Work card">
-			<TeamReleaseNotes {...props} />
+			{#if release}
+				<WorkSection title="Release notes" resizable open>
+					{#snippet icon()}<span class="icon-[lucide--package] size-4"></span>{/snippet}
+					{#snippet summary()}{@render releaseSummary(release)}{/snippet}
+					<div class="scroller px-3 py-2"><TeamReleaseNotes {release} {...props} /></div>
+				</WorkSection>
+			{/if}
 		</div>
 		<div class="w-96 sheet-quiet p-2 text-sm" role="group" aria-label="Outline">
-			<Outline><TeamReleaseNotes {...props} /></Outline>
+			<Outline>
+				{#if release}
+					<OutlineNode rowKey="release" title="Release notes" count={0} class="h-full pr-2">
+						{#snippet summary()}{@render releaseSummary(release)}{/snippet}
+						<div class="px-2 py-2"><TeamReleaseNotes {release} {...props} /></div>
+					</OutlineNode>
+				{/if}
+			</Outline>
 		</div>
 	</div>
 {/snippet}

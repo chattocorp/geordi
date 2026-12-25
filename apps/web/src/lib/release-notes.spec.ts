@@ -1,6 +1,6 @@
 import type { ReleaseNote, ReleasePackage, ReleasePlan } from '@geordi/protocol';
 import { expect, it } from 'vitest';
-import { hasReleaseNotes, noteSummary, touchedNoteCount, touchedNotes } from './release-notes.ts';
+import { noteSummary, touchedNoteCount, touchedNotes, touchedRelease } from './release-notes.ts';
 
 const note = (path: string, change: ReleaseNote['change']): ReleaseNote => ({
 	path,
@@ -41,14 +41,19 @@ it('has something to show for touched notes, what stands in the way of them, and
 		ask: null,
 		...over
 	});
-	expect(hasReleaseNotes(null)).toBe(false);
-	expect(hasReleaseNotes(plan(), {})).toBe(false);
-	expect(hasReleaseNotes(plan({ packages: [pkg('api', note('new', edited))] }))).toBe(true);
-	expect(hasReleaseNotes(plan({ ask: 'sweet status --json' }))).toBe(true);
-	expect(hasReleaseNotes(plan({ problem: 'not installed' }))).toBe(true);
+	expect(touchedRelease(null)).toBeUndefined();
+	expect(touchedRelease(plan(), {})).toBeUndefined();
+	expect(touchedRelease(plan({ packages: [pkg('api', note('new', edited))] }))?.brief).toBe(
+		'1 edited note'
+	);
+	expect(touchedRelease(plan({ ask: 'sweet status --json' }))?.brief).toBe('Not allowed yet');
+	expect(touchedRelease(plan({ problem: 'not installed' }))).toMatchObject({
+		brief: "Couldn't be read",
+		alarming: true
+	});
 	const editor = { draft: { path: 'old' } };
-	expect(hasReleaseNotes(plan(), editor)).toBe(true);
-	expect(hasReleaseNotes(null, editor)).toBe(true);
+	expect(touchedRelease(plan(), editor)).toMatchObject({ brief: 'Unsaved note', packages: [] });
+	expect(touchedRelease(null, editor)?.brief).toBe('Unsaved note');
 });
 
 it('sums up what the workspace does to the notes', () => {

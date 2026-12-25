@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { inOutline } from '@geordi/ui/outline';
 	import type { ReleaseNote } from '@geordi/protocol';
 	import Button from '@geordi/ui/Button.svelte';
 	import { noteKind } from '#lib/release-notes.ts';
@@ -8,7 +7,6 @@
 	import ReleaseNoteDraft from './ReleaseNoteDraft.svelte';
 	import type { ReleaseEditor } from './release-editor.svelte.ts';
 
-	const outline = inOutline();
 	let {
 		note,
 		pkg,
@@ -36,7 +34,6 @@
 		disabled={!onopen}
 		onclick={() => onopen?.(note.path)}
 		title={onopen ? 'Open ' + note.path : note.path}
-		class:text-xs={!outline}
 		class="group flex min-w-0 flex-1 items-center gap-2 text-left"
 	>
 		<span class={['dot', note.breaking ? 'bg-danger' : 'bg-accent']}></span>

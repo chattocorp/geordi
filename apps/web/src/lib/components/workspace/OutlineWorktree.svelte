@@ -1,15 +1,15 @@
 <script lang="ts">
 	import OutlineItem from '@geordi/ui/OutlineItem.svelte';
-	import { hasReleaseNotes } from '#lib/release-notes.ts';
+	import { touchedRelease } from '#lib/release-notes.ts';
 	import RunTools from '@geordi/ui/RunTools.svelte';
 	import DiffStat from '@geordi/ui/DiffStat.svelte';
-	import TeamReleaseNotes from './TeamReleaseNotes.svelte';
+	import TeamReleaseNotes, { releaseSummary } from './TeamReleaseNotes.svelte';
 	import Button from '@geordi/ui/Button.svelte';
 	import OutlineChanges from './OutlineChanges.svelte';
 	import TaskList from './TaskList.svelte';
 	import TeamAvatar from './TeamAvatar.svelte';
 	import type TeamRun from './TeamRun.svelte';
-	import { activityQuery, isWorking, sessionId, type TeamRoster } from './team-work.ts';
+	import { activityQuery, isBusy, isWorking, sessionId, type TeamRoster } from './team-work.ts';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import { resolve } from '$app/paths';
 	import OutlinePullLink from './OutlinePullLink.svelte';
@@ -43,19 +43,36 @@
 		showTerminal: (tree: string, name: string) => void;
 		closeTerminal: (tree: string, name: string) => void;
 	} = $props();
-	const { setOpen, state } = useOutline().folds;
+	const { isOpen, setOpen } = useOutline().folds;
 	const { tree, local, linked, agents } = $derived(checkout);
 	const key = $derived('tree:' + tree);
 	const branch = $derived(checkoutLabel(tree));
+	// Folded, the row shows who worked here: those still at it first. A teammate nobody
+	// has given work yet has a session too, but no turn.
+	const crew = $derived(
+		isOpen(key)
+			? []
+			: agents
+					.filter((s) => isBusy(s) || s.lastTurn !== null)
+					.toSorted(
+						(a, b) =>
+							Number(isWorking(b)) - Number(isWorking(a)) || Number(isBusy(b)) - Number(isBusy(a))
+					)
+	);
+	const crewLabel = $derived(
+		crew
+			.map((s) => s.name + (isWorking(s) ? ' (working)' : isBusy(s) ? ' (needs input)' : ''))
+			.join(', ')
+	);
 	const run = $derived(runs[tree]);
 	const live = $derived(run?.live.current);
 	const terminals = $derived(terminalTabs.get(tree) ?? []);
 	const tasks = $derived(run?.runner.tasks ?? []);
-	const showTasks = $derived(!!live?.available && !!(tasks.length || run?.runner.config?.problem));
-	const showNotes = $derived(
-		!!live?.available && hasReleaseNotes(live.release, run?.releaseEditor)
+	const release = $derived(
+		live?.available ? touchedRelease(live.release, run?.releaseEditor) : undefined
 	);
-	const sections = $derived([linked, local?.files, live?.available, showTasks, showNotes]);
+	const showTasks = $derived(!!live?.available && !!(tasks.length || run?.runner.config?.problem));
+	const sections = $derived([linked, local?.files, live?.available, showTasks, release]);
 </script>
 
 {#snippet runTools({ runner }: TeamRun)}
@@ -73,8 +90,38 @@
 	count={agents.length + sections.filter(Boolean).length}
 	title={branch}
 	hint={branch}
+	description={crewLabel}
 	class="h-full font-mono text-xs text-ink"
 >
+	{#snippet summary()}
+		{#if crew.length}
+			<!-- A narrow pane keeps the branch readable: only the first agent shows there, unless it has finished. -->
+			<span
+				aria-hidden="true"
+				title={crewLabel}
+				data-crew
+				class={[
+					'mr-2 ml-auto flex shrink-0 items-center gap-1 pl-1',
+					!isBusy(crew[0]) && '@max-sm/outline:hidden'
+				]}
+			>
+				{#each crew.slice(0, 3) as session, i (sessionId(session))}
+					<span
+						class={[
+							'size-4 *:size-full',
+							!isBusy(session) && 'opacity-60',
+							i > 0 && '@max-sm/outline:hidden'
+						]}
+					>
+						<TeamAvatar name={session.name} compact working={isWorking(session)} />
+					</span>
+				{/each}
+				{#if crew.length > 3}
+					<span class="item-meta text-muted @max-sm/outline:hidden">+{crew.length - 3}</span>
+				{/if}
+			</span>
+		{/if}
+	{/snippet}
 	{#snippet actions()}
 		{#if local?.files}
 			<!-- Beside next steps in a narrow pane, the branch needs the room. Changes has the totals too. -->
@@ -182,17 +229,21 @@
 				<TaskList foldKey={storageKey + ':tasks:' + tree} runner={run.runner} />
 			</OutlineNode>
 		{/if}
-		{#if showNotes && run}
+		{#if release && run}
 			{@const target = local ?? linked}
-			{@const notesOpen = state('release:' + tree)}
-			<TeamReleaseNotes
-				bind:open={notesOpen.current}
-				plan={live.release}
-				editor={run.releaseEditor}
-				onsave={run.saveNote}
-				onallow={run.allowRelease}
-				onopen={target ? (path) => showDiff(target, path) : undefined}
-			/>
+			<!-- Its summary counts the notes. They are text, not rows. -->
+			<OutlineNode rowKey={'release:' + tree} title="Release notes" count={0} class="h-full pr-2">
+				{#snippet summary()}{@render releaseSummary(release)}{/snippet}
+				<div class="px-2 py-2">
+					<TeamReleaseNotes
+						{release}
+						editor={run.releaseEditor}
+						onsave={run.saveNote}
+						onallow={run.allowRelease}
+						onopen={target ? (path) => showDiff(target, path) : undefined}
+					/>
+				</div>
+			</OutlineNode>
 		{/if}
 	{:else if !local?.files}
 		<p class="px-2 py-1 text-muted">

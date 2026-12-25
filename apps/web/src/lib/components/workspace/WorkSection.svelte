@@ -1,15 +1,12 @@
 <script lang="ts">
-	import { useOutline } from '@geordi/ui/outline';
 	import type { Snippet } from 'svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import type { TransitionConfig } from 'svelte/transition';
 	import Disclosure from '@geordi/ui/Disclosure.svelte';
 
-	const outline = useOutline();
 	let {
 		title,
-		rowKey,
 		resizable = false,
 		height = $bindable(),
 		icon,
@@ -19,8 +16,6 @@
 		open = $bindable(false)
 	}: {
 		title: string;
-		/** Where the Outline can jump to it. */
-		rowKey?: string;
 		resizable?: boolean;
 		height?: number;
 		icon: Snippet;
@@ -64,16 +59,14 @@
 </script>
 
 <Disclosure
-	leading={!!outline}
-	summaryId={rowKey && outline?.nodeId(rowKey)}
 	bind:open
 	class="work-section group/section open:mb-1 motion-safe:transition-[margin-bottom] motion-safe:duration-120"
-	summaryClass={`item w-full pr-2 pl-1 whitespace-nowrap group-open/section:text-ink motion-safe:*:duration-120 ${outline ? 'outline-row' : 'py-1 text-xs'} ${rowKey && outline?.active(rowKey) ? 'item-active' : ''}`}
+	summaryClass="item w-full py-1 pr-2 pl-1 text-xs whitespace-nowrap group-open/section:text-ink motion-safe:*:duration-120"
 >
 	{#snippet heading()}
 		<span class="flex min-w-0 flex-1 items-center gap-2">
-			<span class={['flex shrink-0 items-center font-medium', outline ? 'gap-2' : 'gap-1']}>
-				<span class={['grid shrink-0 place-items-center', outline ? 'size-4' : 'size-6']}>
+			<span class="flex shrink-0 items-center gap-1 font-medium">
+				<span class="grid size-6 shrink-0 place-items-center">
 					{@render icon()}
 				</span>
 				<span>{title}</span>
@@ -81,9 +74,7 @@
 			{@render summary()}
 		</span>
 	{/snippet}
-	{#if open && outline}
-		<div class="outline-indent">{@render children()}</div>
-	{:else if open}
+	{#if open}
 		<div class="grid grid-cols-1 items-start fold-body" transition:expand onintroend={onexpanded}>
 			<div
 				bind:clientHeight={measured}

@@ -15,5 +15,7 @@
 		class="font-mono text-xs"
 		indent="pl-8 pr-2"
 	/>
-	{#if extra.linked}<div class="outline-indent"><OutlinePullLink pull={extra.linked} /></div>{/if}
+	{#if extra.linked}<div data-outline-children class="outline-indent">
+			<OutlinePullLink pull={extra.linked} />
+		</div>{/if}
 </OutlineFrame>
