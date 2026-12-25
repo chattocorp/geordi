@@ -48,7 +48,7 @@ import { keepAwake } from './awake.ts';
 import { canSandbox } from './sandbox.ts';
 import {
 	baseEnv,
-	changes,
+	changesWithBase,
 	downloadChunk,
 	extraCheckouts,
 	readSource,
@@ -774,15 +774,9 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 		}
 		case 'editReleaseNote':
 		case 'release': {
-			// which notes are this workspace's: the files it has added
 			const plan = await releasePlan(
 				worktree,
-				async () =>
-					new Set(
-						(await changes(worktree, comparisonOrigin(worktree, request)))
-							.filter((file) => file.status === 'added')
-							.map((file) => file.path)
-					),
+				() => changesWithBase(worktree, comparisonOrigin(worktree, request)),
 				(command) => approvals.has(request.repoPath, command)
 			);
 			if (request.kind === 'release') return plan;

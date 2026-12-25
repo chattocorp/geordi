@@ -1,5 +1,6 @@
 import type { ReleaseNote, ReleasePackage } from '@geordi/protocol';
 import { problemOf } from '#lib/problem.ts';
+import { touchedNotes } from '#lib/release-notes.ts';
 
 // Keep the draft with the checkout when its Work section closes or moves to a PR.
 export class ReleaseEditor {
@@ -12,7 +13,7 @@ export class ReleaseEditor {
 			!!draft &&
 			packages.some(
 				(pkg) =>
-					pkg.path === draft.pkg && pkg.notes.some((note) => note.added && note.path === draft.path)
+					pkg.path === draft.pkg && touchedNotes(pkg).some((note) => note.path === draft.path)
 			)
 		);
 	}

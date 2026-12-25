@@ -620,9 +620,17 @@ export type ReleaseNote = {
 	breaking: boolean;
 	/** What it says, as Markdown. */
 	body: string;
-	/** Whether this workspace adds it: it is not on the branch the workspace started from. */
-	added: boolean;
+	/** What this workspace does to it; `null` if it was pending without this work, just as it is. */
+	change: ReleaseNoteChange | null;
 };
+
+/**
+ * What a workspace does to a release note, compared with where its work started: adds it, or
+ * edits it, with what it said before. Where that can't be read, `edited` holds what the note
+ * says now: it is known to be edited, with no difference to show.
+ */
+export type ReleaseNoteChange =
+	{ kind: 'added' } | ({ kind: 'edited' } & Pick<ReleaseNote, 'type' | 'breaking' | 'body'>);
 
 /** A package whose release level rises when the PR merges. */
 export type ReleaseIncrease = {

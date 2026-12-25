@@ -13,8 +13,11 @@ import {
 } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
 import { getReleasePlan } from '@changesets/get-release-plan';
+import { parseChangesetFile } from '@changesets/parse';
 import { getPackages } from '@manypkg/get-packages';
-import type { ReleasePackage, ReleasePlan } from '@geordi/protocol';
+import { parse as parseYaml } from 'yaml';
+import type { ReleaseNote, ReleaseNoteChange, ReleasePackage, ReleasePlan } from '@geordi/protocol';
+import type { ChangesWithBase } from './changes.ts';
 import { gitEnv, verifyLinks, type Worktree } from './worktree.ts';
 
 /**
@@ -44,11 +47,23 @@ export type ReleaseAdapter = {
 	 * no checkout needed. Tools that can only read files on disk leave it out.
 	 */
 	readAt?(worktree: Worktree, rev: string, toolsAt?: string): Promise<Read>;
+	/**
+	 * What a note's file says about a package (by name), without asking the tool: for the
+	 * earlier version of a note. `null` if the note is not about that package. Throws if it is
+	 * no note.
+	 */
+	parse(source: string, packageName: string | null): NoteContent | null;
 };
-/** What a tool knows: everything about a package but which of its notes a workspace adds. */
-type Read = (Omit<ReleasePackage, 'notes'> & {
-	notes: Omit<ReleasePackage['notes'][number], 'added'>[];
-})[];
+/** What a tool knows: everything about a package but what a workspace does to its notes. */
+type Read = (Omit<ReleasePackage, 'notes'> & { notes: Omit<ReleaseNote, 'change'>[] })[];
+/** What a note says, wherever it is kept. */
+type NoteContent = Pick<ReleaseNote, 'type' | 'breaking' | 'body'>;
+
+/** A note's text, however its file ends its lines: two versions of it can be compared. */
+const noteText = (text: string) => text.trim().replaceAll('\r\n', '\n');
+
+/** The metadata at the top of a note, with the lines that enclose it. */
+const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 
 /** How long a tool gets to say what is pending. */
 const TIMEOUT_MS = 10_000;
@@ -124,7 +139,7 @@ export function fromSweet(output: string): Read {
 			path: String(change.path),
 			type: String(change.type),
 			breaking: change.breaking === true,
-			body: String(change.body ?? '').trim()
+			body: noteText(String(change.body ?? ''))
 		})),
 		problems: (pkg.problems ?? []).map((problem) =>
 			typeof problem === 'string' ? problem : JSON.stringify(problem)
@@ -132,7 +147,7 @@ export function fromSweet(output: string): Read {
 	}));
 }
 
-const sweet: ReleaseAdapter = {
+export const sweet: ReleaseAdapter = {
 	tool: 'sweet-release',
 	name: 'Sweet Release',
 	command: 'sweet status --json',
@@ -160,6 +175,13 @@ const sweet: ReleaseAdapter = {
 	readAt: async (worktree, rev, toolsAt) => {
 		const [command, ...args] = sweet.command.split(' ');
 		return fromSweet(await run(worktree, command, [...args, '--rev', rev], toolsAt));
+	},
+	// a note is about the package whose directory it is in
+	parse: (source) => {
+		const [header, metadata] = FRONTMATTER.exec(source) ?? [];
+		const { type, breaking } = (metadata && parseYaml(metadata)) || {};
+		if (!header || typeof type !== 'string') throw new Error('Not a Sweet Release note');
+		return { type, breaking: breaking === true, body: noteText(source.slice(header.length)) };
 	}
 };
 
@@ -197,12 +219,17 @@ const changesets: ReleaseAdapter = {
 									path: `.changeset/${note.id}.md`,
 									type,
 									breaking: type === 'major',
-									body: note.summary
+									body: noteText(note.summary)
 								};
 							})
 					: []
 			};
 		});
+	},
+	parse: (source, packageName) => {
+		const { releases, summary } = parseChangesetFile(source);
+		const type = releases.find((release) => release.name === packageName)?.type;
+		return type ? { type, breaking: type === 'major', body: noteText(summary) } : null;
 	}
 };
 
@@ -216,9 +243,34 @@ export async function releaseAdapter(worktree: Worktree, adapters = ADAPTERS, pa
 }
 
 /**
+ * What a workspace does to a note, given the note's earlier file (`null` if it could not be
+ * read). Only what the note says counts: not how its metadata is written, nor its file's name.
+ */
+function noteChange(
+	adapter: ReleaseAdapter,
+	note: NoteContent,
+	packageName: string | null,
+	source: string | null
+): ReleaseNoteChange | null {
+	const { type, breaking, body } = note;
+	// Edited, but there may be no telling from what.
+	const unknown: ReleaseNoteChange = { kind: 'edited', type, breaking, body };
+	if (source === null) return unknown;
+	let earlier: NoteContent | null;
+	try {
+		earlier = adapter.parse(source, packageName);
+	} catch {
+		return unknown;
+	}
+	if (!earlier) return { kind: 'added' }; // to this package: the note was about others only
+	if (earlier.type === type && earlier.breaking === breaking && earlier.body === body) return null;
+	return { kind: 'edited', ...earlier };
+}
+
+/**
  * What the worktree holds for the repository's next releases: every package with its
- * pending notes, and which of those this workspace adds (`added`: the files that are new
- * since it branched off). `null` if the repository uses no release tool we know.
+ * pending notes, and what this workspace does to each of those (`compare`: its changes since
+ * it branched off). `null` if the repository uses no release tool we know.
  *
  * A tool runs as the person, in a directory that is the agent's to write, because of
  * files the agent can write. So it only runs once a person has agreed to its command for
@@ -227,8 +279,8 @@ export async function releaseAdapter(worktree: Worktree, adapters = ADAPTERS, pa
  */
 export async function releasePlan(
 	worktree: Worktree,
-	/** The files this workspace has added. */
-	added: () => Set<string> | Promise<Set<string>>,
+	/** The files this workspace has changed, and what they held before. */
+	compare: () => ChangesWithBase | Promise<ChangesWithBase>,
 	/** Whether a person has agreed to this command being run in this repository. */
 	approved: (command: string) => boolean,
 	adapters = ADAPTERS
@@ -241,12 +293,26 @@ export async function releasePlan(
 	try {
 		verifyLinks(worktree); // whatever git the tool runs relies on them, as ours does
 		const packages = await adapter.read(worktree);
-		const mine = await added();
+		const { files, before } = await compare();
+		const pending = new Set(packages.flatMap((pkg) => pkg.notes.map((note) => note.path)));
+		const touched = new Map(
+			files.filter((file) => pending.has(file.path)).map((file) => [file.path, file])
+		);
+		// Only touched notes are looked up, one at a time: each lookup runs git.
+		const earlier = new Map<string, string | null>();
+		for (const [path, file] of touched)
+			if (file.status !== 'added') earlier.set(path, await before(file).catch(() => null));
+		const changeOf = (note: NoteContent & { path: string }, packageName: string | null) => {
+			const file = touched.get(note.path);
+			if (!file) return null;
+			if (file.status === 'added') return { kind: 'added' as const };
+			return noteChange(adapter, note, packageName, earlier.get(note.path) ?? null);
+		};
 		return {
 			...nothing,
 			packages: packages.map((pkg) => ({
 				...pkg,
-				notes: pkg.notes.map((note) => ({ ...note, added: mine.has(note.path) }))
+				notes: pkg.notes.map((note) => ({ ...note, change: changeOf(note, pkg.name) }))
 			}))
 		};
 	} catch (error) {
@@ -254,7 +320,7 @@ export async function releasePlan(
 	}
 }
 
-/** Edit only the body of a current, workspace-added release note. */
+/** Edit only the body of a pending release note that this workspace adds or edits. */
 export function editReleaseNote(
 	worktree: Worktree,
 	plan: ReleasePlan | null,
@@ -267,7 +333,7 @@ export function editReleaseNote(
 			(plan.tool === sweet.tool && parts.at(-2) === '.sweet') ||
 			(plan.tool === changesets.tool && parts.length === 2 && parts[0] === '.changeset')
 		) ||
-		!plan.packages.some((pkg) => pkg.notes.some((note) => note.added && note.path === path)) ||
+		!plan.packages.some((pkg) => pkg.notes.some((note) => note.change && note.path === path)) ||
 		isAbsolute(path) ||
 		parts.some(
 			(part) =>
@@ -296,12 +362,8 @@ export function editReleaseNote(
 		)
 			throw new Error('Cannot edit a linked or replaced note.');
 		const source = readFileSync(fd, 'utf8');
-		const header = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(source)?.[0];
-		if (
-			!header ||
-			source.slice(header.length).trim().replaceAll('\r\n', '\n') !==
-				original.replaceAll('\r\n', '\n')
-		)
+		const header = FRONTMATTER.exec(source)?.[0];
+		if (!header || noteText(source.slice(header.length)) !== noteText(original))
 			throw new Error('The note changed. Cancel and reopen it to edit the latest text.');
 		const newline = header.includes('\r\n') ? '\r\n' : '\n';
 		const content = Buffer.from(

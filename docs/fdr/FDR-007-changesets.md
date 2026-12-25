@@ -1,18 +1,18 @@
 # FDR-007: Changesets: what a workspace means for the next releases
 
 **Status:** Active
-**Last reviewed:** 2026-11-26
+**Last reviewed:** 2026-12-25
 
 ## Overview
 
-Many repositories keep notes on their changes with a release tool, which later turns them into version bumps and changelogs. In such a repository, a workspace shows the change notes it adds and what versions they lead to, so that one sees before merging what a piece of work means for the next release.
+Many repositories keep notes on their changes with a release tool, which later turns them into version bumps and changelogs. In such a repository, a workspace shows the change notes it adds or edits and what versions they lead to, so that one sees before merging what a piece of work means for the next release.
 
 ## Behavior
 
 - In a repository that uses a release tool Geordi knows, a workspace has a **Changeset** tab next to **Changes**, above its terminals. Like every window but the conversation, both can be dragged to any of the workspace's three areas. Changes is in front to begin with.
 - The sidebar does not show versions: a repository may release several packages, and a version on every row was more noise than news. The Changeset tab is where they are read.
-- The Changeset tab's badge counts the change notes the workspace adds.
-- The tab is about what the workspace adds, and nothing else: how many notes merging it adds, and for each package it adds notes to, its name, its version now and after the next release, how big that step is, and those notes with their kind and text. A breaking change is marked. Select the filename to open its diff. Use the pencil to edit the note’s Markdown in place. Save writes the text to the worktree and preserves the note metadata. Cancel discards the draft. If another edit changes the body, saving reports the conflict and keeps the draft.
+- The Changeset tab's badge counts the change notes the workspace adds or edits. A Changesets note that names several packages counts once.
+- The tab is about what the workspace does to the notes, and nothing else: how many it adds or edits, and for each package with such notes, its name, its version now and after the next release, how big that step is, and those notes with their kind and text. A breaking change is marked. Select the filename to open its diff. Use the pencil to edit the note’s Markdown in place. Save writes the text to the worktree and preserves the note metadata. Cancel discards the draft. If another edit changes the body, saving reports the conflict and keeps the draft.
 - Where notes were pending for such a package already, a line says how many: the next version counts them too.
 - It follows the files: a note the agent writes, or one that comes in from the main branch, shows at once.
 - The first time in a repository, the tab asks: it shows the command it would run to ask the tool, and runs it only once that was allowed. That holds for the repository from then on.
@@ -46,6 +46,21 @@ Many repositories keep notes on their changes with a release tool, which later t
 ### 4. Compare committed release plans at merge time
 
 The Changeset tab follows edits in the worktree. A merge uses only published changes, so its confirmation compares the target commit with the proposed merge result. A tool that can read a commit reads both trees straight from the repository's objects (`sweet status --json --rev`, Sweet Release 0.5.0 and later); one that only reads files on disk (Changesets) gets a private checkout of each, with no Git filters (LFS) applied. Geordi repeats the comparison when you confirm. This costs an extra read at merge time and keeps unpublished notes out of the decision.
+
+### 5. An edited note counts as this work, with what it said before
+
+**Decision:** Each note says what the workspace does to it: nothing, adds it, or edits it. An edited note carries its earlier type, breaking flag and text.
+**Why:** A pull request that only rewords a pending note changes what the next release says. Leaving it out made such work look as if it had no notes.
+
+- The earlier version comes from the commit the Changes list compares with (the merge base), by the name the file had there. A note that changed only on the main branch is not this work.
+- The adapter parses the earlier file. The release tool runs once, for the current plan. Only notes the workspace touched are looked up.
+- What the note says counts, not how its file is written. A note with the same type, breaking flag and text is untouched, whatever happened to its metadata's formatting, line endings, file mode or name.
+- A Changesets note has a type for each package. It is edited for a package whose type or text changed, and added for a package it did not name before.
+- If the earlier version can't be read, the note still shows as edited, with no difference to show. The plan does not fail.
+- Deleted notes are left out. A release pull request deletes all of them, and listing those would be noise.
+- Edited notes can be edited in place like added ones, with the same checks on the path and on links.
+
+**Tradeoff:** Work that only deletes a note shows nothing here. The Changes list does.
 
 ## Out of Scope
 

@@ -243,8 +243,25 @@ export function parseFileChanges(names: string[], fields: string[]): (FileChange
 }
 
 export async function changes(worktree: Worktree, origin: Origin): Promise<FileChange[]> {
+	return (await changesWithBase(worktree, origin)).files;
+}
+
+/** The changed files, and a way to read what one of them held in the commit they are compared with. */
+export type ChangesWithBase = {
+	files: FileChange[];
+	/** The file's earlier text, by the name it had then; `null` if it is no text. Rejects if it can't be read. */
+	before(file: FileChange): Promise<string | null>;
+};
+
+export async function changesWithBase(
+	worktree: Worktree,
+	origin: Origin
+): Promise<ChangesWithBase> {
 	const [{ fork }, others] = await Promise.all([comparison(worktree, origin), untracked(worktree)]);
-	return filesSince(worktree, fork, others);
+	return {
+		files: await filesSince(worktree, fork, others),
+		before: async (file) => asText(await readBlobIn(worktree, `${fork}:${file.from ?? file.path}`))
+	};
 }
 
 async function trackedChanges(worktree: Worktree, base: string, options: string[]) {

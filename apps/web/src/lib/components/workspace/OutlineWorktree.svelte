@@ -1,6 +1,6 @@
 <script lang="ts">
 	import OutlineItem from '@geordi/ui/OutlineItem.svelte';
-	import { addedNoteCount } from '#lib/release-notes.ts';
+	import { touchedNoteCount } from '#lib/release-notes.ts';
 	import RunTools from '@geordi/ui/RunTools.svelte';
 	import DiffStat from '@geordi/ui/DiffStat.svelte';
 	import TeamReleaseNotes from './TeamReleaseNotes.svelte';
@@ -52,7 +52,7 @@
 	const terminals = $derived(terminalTabs.get(tree) ?? []);
 	const tasks = $derived(run?.runner.tasks ?? []);
 	const release = $derived(live?.release);
-	const notes = $derived(release && addedNoteCount(release.packages));
+	const notes = $derived(release && touchedNoteCount(release.packages));
 	const showTasks = $derived(!!live?.available && !!(tasks.length || run?.runner.config?.problem));
 	const showNotes = $derived(!!live?.available && !!(notes || release?.problem || release?.ask));
 	const sections = $derived([linked, local?.files, live?.available, showTasks, showNotes]);

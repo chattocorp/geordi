@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { inOutline } from '@geordi/ui/outline';
 	const outline = inOutline();
-	import type { ReleasePackage, ReleasePlan } from '@geordi/protocol';
+	import type { ReleasePlan } from '@geordi/protocol';
 	import Button from '@geordi/ui/Button.svelte';
-	import { addedNoteCount } from '#lib/release-notes.ts';
+	import { touchedNoteCount, touchedNotes } from '#lib/release-notes.ts';
 	import ReleaseNote from './ReleaseNote.svelte';
 	import type { ReleaseEditor } from './release-editor.svelte.ts';
 	import WorkSection from './WorkSection.svelte';
@@ -29,26 +29,25 @@
 		onallow: (command: string) => void;
 	} = $props();
 
-	const mine = (pkg: ReleasePackage) => pkg.notes.filter((note) => note.added);
-	// Only what this work adds to the next releases, not what was pending without it.
-	const touched = $derived(plan.packages.filter((pkg) => mine(pkg).length > 0));
+	// Only what this work adds or edits, not what was pending without it.
+	const touched = $derived(plan.packages.filter((pkg) => touchedNotes(pkg).length > 0));
 	const editorVisible = $derived(editor.visibleIn(touched));
-	const added = $derived(addedNoteCount(touched));
-	const breaking = $derived(touched.some((pkg) => mine(pkg).some((note) => note.breaking)));
+	const count = $derived(touchedNoteCount(touched));
+	const breaking = $derived(touched.some((pkg) => touchedNotes(pkg).some((note) => note.breaking)));
 	const problems = $derived(
 		touched.flatMap((pkg) => pkg.problems.map((problem) => `${pkg.name ?? pkg.path}: ${problem}`))
 	);
 	const brief = $derived.by(() => {
 		if (plan.ask) return 'Not allowed yet';
 		if (plan.problem) return "Couldn't be read";
-		const notes = `${added} ${added === 1 ? 'note' : 'notes'}`;
+		const notes = `${count} ${count === 1 ? 'note' : 'notes'}`;
 		const [pkg] = touched;
 		const parts = [notes, touched.length > 1 ? `${touched.length} packages` : pkg?.nextVersion];
 		return [...parts, breaking && 'breaking'].filter(Boolean).join(' · ');
 	});
 </script>
 
-{#if plan.ask || plan.problem || added > 0}
+{#if plan.ask || plan.problem || count > 0}
 	<WorkSection title="Release notes" resizable bind:open bind:height>
 		{#snippet icon()}<span class="icon-[lucide--package] size-4"></span>{/snippet}
 		{#snippet summary()}
@@ -88,7 +87,7 @@
 							</span>
 						</header>
 						<ul class="space-y-2">
-							{#each mine(pkg) as note (note.path)}
+							{#each touchedNotes(pkg) as note (note.path)}
 								<li class="space-y-1">
 									<ReleaseNote {note} pkg={pkg.path} {editor} {editorVisible} {onopen} {onsave} />
 								</li>
