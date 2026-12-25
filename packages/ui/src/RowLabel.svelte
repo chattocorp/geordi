@@ -7,7 +7,7 @@
 	 * The label of a row in a list: a cell for its sign, then its title. A row with rows folded
 	 * under it (a repository in the sidebar, a group of tasks, a section of changes) folds them
 	 * from here. Hover over the sign to see its chevron. With no sign, the chevron is always
-	 * visible. When folded, the title shows how many rows it holds. The cell is as wide as
+	 * visible. When folded, the title shows how many rows it holds, if any. The cell is as wide as
 	 * the cells of the rows under it, so that their signs line up. A label that only folds
 	 * (no link of its own) is a group's heading: muted beside the rows under it, its count fainter.
 	 * A long title is cut short, or wraps (`wrap`): what is beside it then stays level with its
@@ -100,7 +100,7 @@
 	{/if}
 	{@render beforeTitle?.()}
 	<span class={['min-w-0', wrap ? 'break-words' : 'truncate']}>{title}</span>
-	{#if fold?.folded && fold.count !== undefined}
+	{#if fold?.folded && fold.count}
 		<RowCount count={fold.count} unread={fold.unread} />
 	{/if}
 	{@render children?.()}

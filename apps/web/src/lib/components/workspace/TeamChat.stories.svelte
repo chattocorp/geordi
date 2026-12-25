@@ -6002,6 +6002,8 @@ function saveRoom(input: RoomInput) {
 		);
 		await expect(outline.queryByRole('link', { name: /in repository/ })).toBeNull();
 		const terminals = outline.getAllByRole('button', { name: 'Terminals' });
+		await expect(terminals[0]).toHaveTextContent(/^Terminals$/);
+		await expect(terminals[2]).toHaveTextContent(/^Terminals\s*2$/);
 		await userEvent.click(terminals[0]);
 		await expect(outline.getByText('No open terminals')).toBeVisible();
 		await userEvent.click(terminals[0]);

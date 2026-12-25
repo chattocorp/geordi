@@ -137,7 +137,7 @@
 					variant="ghost"
 					size="sm"
 					label="New terminal"
-					icon="icon-[lucide--plus]"
+					icon="icon-[lucide--square-terminal]"
 					disabled={!live.terminalsReady || !!run?.live.error}
 					onclick={() => {
 						setOpen(terminalKey, true);
