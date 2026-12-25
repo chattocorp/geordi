@@ -1,5 +1,4 @@
 <script lang="ts">
-	import type { PullRequest } from '@geordi/protocol';
 	import DiffStat from '@geordi/ui/DiffStat.svelte';
 	import Loading from '@geordi/ui/Loading.svelte';
 	import Ring from '@geordi/ui/Ring.svelte';
@@ -28,7 +27,6 @@
 	let {
 		pull,
 		base,
-		loaded,
 		roster,
 		runs,
 		checkoutLabel,
@@ -41,8 +39,6 @@
 	}: OutlineReview & {
 		pull: Pull;
 		base?: string;
-		/** Its details, if listing it had to fetch them. */
-		loaded?: PullRequest;
 		roster: TeamRoster;
 		runs: Record<string, TeamRun | undefined>;
 	} = $props();
@@ -66,7 +62,7 @@
 	const details = $derived(
 		comparisons.details(pull, isOpen(row), shown('checks') || shown('otherChecks'))
 	);
-	const checks = $derived(checkSections(pull, details.pull ?? loaded));
+	const checks = $derived(checkSections(pull, details.pull));
 </script>
 
 <!-- Its tasks and terminals are those of its checkout, for the keyboard shortcuts. -->
@@ -106,7 +102,7 @@
 			<div class="px-2 py-2 text-sm wrap-anywhere">
 				{#if details.pull?.body?.trim()}
 					<Markdown text={details.pull.body} />
-				{:else if details.pull}
+				{:else if details.pull && (!pull.reported || details.pull.body !== undefined)}
 					<p class="text-muted">No description</p>
 				{:else if details.problem}
 					<Notice>{details.problem}</Notice>

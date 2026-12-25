@@ -9,7 +9,7 @@ import type { DiffScope } from './DiffWindow.svelte';
 
 export type Chat = NonNullable<WorkspaceLive['chat']>;
 type LinkedPull = { summary: PullRequest; head?: string | null; checks?: ThreadCheck[] };
-export type LoadThread = (args: { id: string; kind: 'pull'; number: string }) => {
+export type LoadThread = (args: { id: string; kind: 'pull'; number: string; head?: string }) => {
 	current?: { pull?: LinkedPull } | { problem: string };
 	error?: { message: string } | null;
 };
@@ -312,17 +312,12 @@ export function groupWork(chat: Chat, selected?: TeamItem, roster = teamRoster(c
 	});
 	const pull = selected && 'number' in selected ? selected : undefined;
 	const current = pull && chat.pulls.find((p) => keyOf(p) === keyOf(pull));
-	// Reviewing a reported PR does not make it the team's.
-	const reported =
-		pull &&
-		chat.reportedPulls?.some(
-			(r) => !r.unmatched && r.repoId === pull.repoId && r.number === pull.number
-		);
 	// A saved PR can outlive its checkout. Only a current branch match may claim one.
-	const saved = pull && !current && !reported ? [{ ...pull, worktreeId: undefined }] : [];
+	// Reviewing a reported PR does not make it the team's.
+	const saved = pull && !current && !pull.reported ? [{ ...pull, worktreeId: undefined }] : [];
 	const entries = [
 		...chat.work.filter((tree) => !tree.pull),
-		...chat.pulls.filter((p) => !p.archived),
+		...chat.pulls.filter((p) => !p.archived && !p.reported),
 		...saved
 	].map(group);
 	// Follow the selected checkout across pushes, branch changes and new PRs.

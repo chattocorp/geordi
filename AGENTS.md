@@ -212,7 +212,9 @@ it, perhaps you.
   worktree changed, upstream now and then (the stalest first), when polling shows that its
   pull request changed (`pullsChanged`), and at once when something may show there: a push,
   another branch, the end of a turn, a merge (`look`). A lookup
-  that fails keeps what was known and says so (`upstreamProblem`). In memory only;
+  that fails keeps what was known and says so (`upstreamProblem`). Pull requests known only from an
+  agent's report (`created_pulls`) are looked up there too (`reported`), once for all teams:
+  until one is known, `teamWork` leaves it out. In memory only;
   `standingOf` puts it into an icon and words.
 - **Repository home page (FDR-013).** `/repos/[id]`: the overview is the `repository` view,
   kept by `repository-home.ts` (every repository looked at in the background, the last

@@ -45,13 +45,13 @@ export type View<T> = {
 // Team summaries need the live count. Task details stay in the session's conversation.
 const backgroundCount = (id: string) => hub().background(id).length;
 
-/** Regular workspaces have one checkout and can act directly on its branch. */
-/** A listing may leave out a pull request's counts: the forge reads them itself and sends them along. */
+/** A listing may leave out a pull request's counts: the forge reads them itself and sends them along.
+ * Not for those only reported, which can be many. */
 function withStats(chat: ReturnType<typeof teamWork>, repoId: string): ReturnType<typeof teamWork> {
 	return {
 		...chat,
 		pulls: chat.pulls.map((pull) => {
-			if (complete(pull.stats)) return pull;
+			if (pull.reported || complete(pull.stats)) return pull;
 			const read = pullStats().get(pull.repoId ?? repoId, pull.number, pull.revision ?? '');
 			return read ? { ...pull, stats: withRead(pull.stats, read) } : pull;
 		})
@@ -69,6 +69,7 @@ function sessionModelsOf(members: { id: string; sessionId?: string; sessions?: o
 	return { ...(Object.keys(models).length && { sessionModels: models }) };
 }
 
+/** Regular workspaces have one checkout and can act directly on its branch. */
 function workspaceStanding(workspace: WorkspaceSummary, working: boolean) {
 	const { changes, upstream } = standings().get(workspace.worktreeId) ?? {
 		changes: null,
@@ -358,10 +359,7 @@ export const workspace = (id: string) => {
 					workspaces().brief(root)?.archivedAt === null && { activeChatId: root }),
 				...(chat && {
 					chat: {
-						...withStats(
-							teamWork(chat, (key) => standings().get(key)),
-							workspace.repoId
-						),
+						...withStats(teamWork(chat, standings()), workspace.repoId),
 						...sessionModelsOf(chat.members)
 					}
 				}),

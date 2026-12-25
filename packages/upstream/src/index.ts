@@ -3,9 +3,16 @@
  * (ADR-006). Only the forge uses it, never a daemon (ADR-018).
  */
 export { graphqlOf, groupPullChecks, toPullCheck } from './checks.ts';
-export { unknownForge } from './registry.ts';
+export { repositoryUrl, unknownForge } from './registry.ts';
 export { createRateLimits, isPauseError, pauseUntil } from './rate-limit.ts';
-export { branchPulls, branchStanding, onPullsChanged, pollPulls } from './branch-standing.ts';
+export {
+	branchPulls,
+	branchStanding,
+	numberedPull,
+	onPullsChanged,
+	pollPulls,
+	type NumberedPull
+} from './branch-standing.ts';
 export { knownPull, markReady, mergePull, setAutoMerge, settledPull } from './acting.ts';
 export { withoutCredentials } from './urls.ts';
 export {

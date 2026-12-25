@@ -1,7 +1,6 @@
 import { error } from '@sveltejs/kit';
 import { continueWorkspace, hub, standings, tryUpdateWorkspace, workspaces } from './app.ts';
-import { repositoryThread } from '@geordi/upstream';
-import { reportedPullUrl, teamWork } from './team-work.ts';
+import { teamWork } from './team-work.ts';
 import { views, type PullActions } from './views.ts';
 import type { ActionId } from './workspace-projection.ts';
 
@@ -97,7 +96,7 @@ export async function requestWorkspaceAction(
 		const chat = domain.workspaceChat(root ?? id);
 		const pull =
 			chat &&
-			teamWork(chat, (key) => standings().get(key)).pulls.find(
+			teamWork(chat, standings()).pulls.find(
 				(p) => p.number === ribbon.number && p.state === 'open' && p.worktreeId === tree
 			);
 		if (!pull?.recipientId) error(409, 'This pull request no longer has a unique worktree.');
@@ -149,7 +148,7 @@ export async function continueTeamWork({
 	const domain = workspaces();
 	const chat = domain.workspaceChat(workspaceId);
 	if (!chat || domain.summary(workspaceId).archivedAt) error(409, 'No active team chat');
-	const pull = teamWork(chat, (key) => standings().get(key)).pulls.find(
+	const pull = teamWork(chat, standings()).pulls.find(
 		(p) => p.number === pullNumber && p.repoId === repoId
 	);
 	if (!pull || pull.state === 'open' || pull.worktreeId !== worktreeId)
@@ -173,19 +172,10 @@ export async function dismissTeamPull(id: string, number: string, repoId?: strin
 	const root = domain.teamRoot(id) ?? (domain.isLegacyOwner(id) ? id : undefined);
 	const chat = root && domain.workspaceChat(root);
 	if (!root || !chat) error(409, 'No active team chat');
-	const work = teamWork(chat, (key) => standings().get(key));
-	const pull = work.pulls.find((p) => p.number === number && p.repoId === repoId);
-	let state: string | undefined = pull?.state;
-	// Only explicit reports matched to a team repository can be dismissed without
-	// a branch record. Verify the upstream state.
-	if (!pull) {
-		const report = work.reportedPulls?.find(
-			(r) => !r.unmatched && r.number === number && r.repoId === repoId
-		);
-		const origin = report && reportedPullUrl(report.url)?.origin;
-		if (origin) state = (await repositoryThread(origin, 'pull', number)).pull?.summary.state;
-	}
-	if (state !== 'merged' && state !== 'closed')
+	const pull = teamWork(chat, standings()).pulls.find(
+		(p) => p.number === number && p.repoId === repoId
+	);
+	if (pull?.state !== 'merged' && pull?.state !== 'closed')
 		error(409, 'Only a merged or closed pull request can be dismissed.');
 	domain.archiveWork(root, number, repoId);
 }

@@ -1,6 +1,6 @@
 import type { Changes, Upstream } from '@geordi/protocol';
-import { describe, expect, it, vi } from 'vitest';
-import { createStandings, type Local } from './standings.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createStandings, type Local, type ReportedPull, type Reports } from './standings.ts';
 
 /** Lets pending loads settle. */
 const settled = () => new Promise((resolve) => setTimeout(resolve));
@@ -696,5 +696,299 @@ describe('pullsChanged', () => {
 		expect(looks(state.asked)).toHaveLength(2);
 		await standings.tick();
 		expect(looks(state.asked)).toHaveLength(2);
+	});
+});
+
+describe('reported pull requests', () => {
+	const origin = 'https://github.com/a/b';
+	const pull = (number: string, state: 'open' | 'merged' | 'unknown', more = {}) =>
+		({ number, state, title: number, branch: 'feat/' + number, ...more }) as ReportedPull;
+
+	function setup(numbers: string[], worktrees: string[] = []) {
+		const state = {
+			now: 0,
+			address: origin as string | null | undefined | Error,
+			pulls: new Map<string, ReportedPull>(),
+			offline: false,
+			/** What a read of a pull request, or the address of the repository `slow`, waits for. */
+			held: undefined as Promise<void> | undefined,
+			slow: undefined as Promise<void> | undefined,
+			asked: [] as string[],
+			told: [] as string[],
+			worktrees,
+			upstream: null as Upstream | null,
+			teams: [
+				{ team: 't', repoIds: ['r'], pulls: numbers.map((number) => ({ origin, number })) }
+			] as Reports[]
+		};
+		const standings = createStandings({
+			worktrees: () => state.worktrees,
+			loadLocal: async () => ({ changes: changes(), unavailable: null, missing: false }),
+			loadUpstream: async () => state.upstream,
+			reports: () => state.teams,
+			loadAddress: async (repoId) => {
+				if (repoId === 'slow') await state.slow;
+				if (state.address instanceof Error) throw state.address;
+				return state.address;
+			},
+			loadPull: async (at, number) => {
+				state.asked.push(at === origin ? number : at + number);
+				const { offline } = state;
+				const found = state.pulls.get(number) ?? null;
+				await state.held;
+				if (offline) throw new Error('Forge unavailable');
+				return { pull: found, refreshAfterMs: 60_000 };
+			},
+			now: () => state.now
+		});
+		standings.subscribe((id) => state.told.push(id));
+		const tick = async (after = 0) => {
+			state.now += after;
+			await standings.tick();
+			return state.asked.splice(0);
+		};
+		return { standings, state, tick, read: (n: string) => standings.reported(origin, n) };
+	}
+
+	it('looks them up in the background, the latest first, and once for all teams', async () => {
+		const { state, tick, read } = setup(['1', '2']);
+		state.pulls.set('1', pull('1', 'merged')).set('2', pull('2', 'open'));
+		state.teams.push({ ...state.teams[0], team: 'other' });
+		expect(read('1')).toBeUndefined();
+		expect(await tick()).toEqual(['2', '1']);
+		expect(read('1')?.state).toBe('merged');
+		expect(read('2')?.state).toBe('open');
+		expect(new Set(state.told)).toEqual(new Set(['t', 'other']));
+		// Then now and then. Nobody is told of the same answer twice.
+		state.told = [];
+		expect(await tick(59_000)).toEqual([]);
+		expect(await tick(1000)).toEqual(['2', '1']);
+		expect(state.told).toEqual([]);
+	});
+
+	it('looks at one again when its branch is listed as changed, finished or not', async () => {
+		const { standings, state, tick, read } = setup(['1', '2']);
+		state.pulls.set('1', pull('1', 'merged')).set('2', pull('2', 'open'));
+		await tick();
+		state.pulls.set('1', pull('1', 'open'));
+		standings.pullsChanged('https://github.com/other/b', ['feat/2']);
+		standings.pullsChanged(origin, ['feat/1']);
+		expect(await tick(2000)).toEqual(['1']);
+		expect(read('1')?.state).toBe('open');
+	});
+
+	it('does not know a repository until someone can say, and asks for nothing elsewhere', async () => {
+		const { standings, state, tick, read } = setup(['1']);
+		state.pulls.set('1', pull('1', 'open'));
+		state.teams[0].pulls.push({ origin: 'https://github.com/other/b', number: '1' });
+		// No daemon yet, for however long.
+		state.address = undefined;
+		for (let i = 0; i < 5; i++) expect(await tick(60_000)).toEqual([]);
+		expect(standings.address('r')).toBeUndefined();
+		state.address = origin;
+		expect(await tick(2000)).toEqual(['1']);
+		expect(standings.address('r')).toBe(origin);
+		expect(read('1')?.state).toBe('open');
+		expect(standings.reported('https://github.com/other/b', '1')).toBeUndefined();
+		// What was known of it stands while it cannot be said.
+		state.address = new Error('git failed');
+		for (let i = 0; i < 3; i++) await tick(3_600_000);
+		expect(standings.address('r')).toBe(origin);
+	});
+
+	it('does not take a repository for one on no forge, however often asking fails', async () => {
+		const { standings, state, tick } = setup(['1']);
+		state.address = new Error('git failed');
+		for (let i = 0; i < 4; i++) await tick(3_600_000);
+		expect(standings.address('r')).toBeUndefined();
+		state.address = null;
+		await tick(3_600_000);
+		expect(standings.address('r')).toBeNull();
+	});
+
+	it('keeps what it knew when a lookup fails, and says so only of what it never knew', async () => {
+		const { state, tick, read } = setup(['1']);
+		state.offline = true;
+		await tick();
+		// Once may be a hiccup.
+		expect(read('1')).toBeUndefined();
+		expect(await tick(2000)).toEqual([]);
+		await tick(20_000);
+		expect(read('1')).toBeNull();
+		expect(state.told).toContain('t');
+		// Asked less and less often, and there once the forge is.
+		expect(await tick(20_000)).toEqual([]);
+		state.offline = false;
+		state.pulls.set('1', pull('1', 'open'));
+		expect(await tick(20_000)).toEqual(['1']);
+		expect(read('1')?.state).toBe('open');
+		state.offline = true;
+		for (let i = 0; i < 3; i++) await tick(3_600_000);
+		expect(read('1')?.state).toBe('open');
+	});
+
+	it('keeps the last known state while the forge gives none, and asks again', async () => {
+		const { state, tick, read } = setup(['1']);
+		state.pulls.set('1', pull('1', 'open'));
+		await tick();
+		state.pulls.set('1', pull('1', 'unknown'));
+		expect(await tick(60_000)).toEqual(['1']);
+		expect(read('1')?.state).toBe('open');
+		state.pulls.set('1', pull('1', 'merged'));
+		expect(await tick(20_000)).toEqual(['1']);
+		expect(read('1')?.state).toBe('merged');
+	});
+
+	it('says at once when the repository has no such pull request', async () => {
+		const { tick, read } = setup(['1']);
+		await tick();
+		expect(read('1')).toBeNull();
+	});
+
+	it('leaves those of a worktree to its standing, and keeps them once it is archived', async () => {
+		const { state, tick, read } = setup(['1'], ['w']);
+		state.upstream = upstream({ repoUrl: origin, pull: pull('1', 'open'), branch: 'feat/1' });
+		state.pulls.set('1', pull('1', 'open'));
+		await tick();
+		await tick(2000);
+		expect(await tick(3_600_000)).toEqual([]);
+		expect(read('1')).toMatchObject({ state: 'open', branch: 'feat/1' });
+		state.worktrees = [];
+		state.offline = true;
+		await tick(2000);
+		expect(read('1')).toMatchObject({ state: 'open' });
+	});
+
+	it.each([
+		['an older answer', false],
+		['a failure', true]
+	])('does not let %s replace what a worktree said meanwhile', async (_, offline) => {
+		const { state, tick, read } = setup(['1']);
+		const { promise, resolve } = Promise.withResolvers<void>();
+		state.held = promise;
+		state.offline = offline;
+		state.pulls.set('1', pull('1', 'open'));
+		state.upstream = upstream({ repoUrl: origin, pull: pull('1', 'merged'), branch: 'feat/1' });
+		const first = tick();
+		await settled();
+		expect(state.asked).toEqual(['1']);
+		// A worktree's standing is adopted, then forgotten, while the read is still under way.
+		state.worktrees = ['w'];
+		for (let i = 0; i < 2; i++) {
+			void tick(2000);
+			await settled();
+		}
+		expect(read('1')?.state).toBe('merged');
+		// Dropped with the first tick, no longer counted on with the second.
+		state.worktrees = [];
+		for (let i = 0; i < 2; i++) {
+			void tick(2000);
+			await settled();
+		}
+		resolve();
+		await first;
+		await settled();
+		expect(read('1')?.state).toBe('merged');
+		// Nor is it due again for that.
+		state.asked = [];
+		expect(await tick(20_000)).toEqual([]);
+	});
+
+	it('keeps what a later tick learnt when an earlier one ends after it', async () => {
+		const { state, tick, read } = setup(['1']);
+		state.pulls.set('1', pull('1', 'open')).set('2', pull('2', 'merged'));
+		await tick();
+		const { promise, resolve } = Promise.withResolvers<void>();
+		state.slow = promise;
+		const [team] = state.teams;
+		state.teams = [team, { team: 'other', repoIds: ['slow'], pulls: [] }];
+		const slow = tick(2000);
+		await settled();
+		state.teams = [{ ...team, pulls: [...team.pulls, { origin, number: '2' }] }, state.teams[1]];
+		expect(await tick(2000)).toEqual(['2']);
+		resolve();
+		await slow;
+		expect(read('2')?.state).toBe('merged');
+		expect(await tick(2000)).toEqual([]);
+	});
+});
+
+describe('reported pull requests, read from a forge', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.unstubAllEnvs();
+	});
+
+	it('keeps one that a worktree saw reopened, after the worktree is gone', async () => {
+		vi.resetModules();
+		vi.stubEnv('FORGES_GITHUB_ENABLED', 'true');
+		vi.stubEnv('FORGES_GITHUB_TOKEN', 'fixture');
+		const github = { state: 'CLOSED', updatedAt: '2026-11-18T08:00:00Z', listed: true };
+		const reads: string[] = [];
+		vi.stubGlobal('fetch', async (_: unknown, init?: RequestInit) => {
+			const { operationName, variables } = JSON.parse(String(init?.body));
+			const { listed, ...changing } = github;
+			const pull = { number: 1, headRefName: 'feat/1', headRefOid: 'abc', ...changing };
+			const ours = { headRepositoryOwner: { login: 'a' }, headRepository: { name: 'b' } };
+			if (operationName === 'RecentPulls') {
+				const nodes = listed ? [{ ...pull, ...ours }] : [];
+				const pullRequests = { pageInfo: { hasNextPage: !listed }, nodes };
+				return Response.json({ data: { r0: { pullRequests } } });
+			}
+			reads.push(github.state);
+			const full = { __typename: 'PullRequest', id: 'PR_1', title: 'One', baseRefName: 'main' };
+			const url = 'https://github.com/a/b/pull/1';
+			const alias = Object.keys(variables)
+				.find((name) => /^k\d+$/.test(name))!
+				.slice(1);
+			return Response.json({
+				data: { [`t${alias}`]: { issueOrPullRequest: { ...full, url, ...pull } } }
+			});
+		});
+		const { branchStanding, numberedPull } = await import('@geordi/upstream');
+
+		const origin = 'https://github.com/a/b';
+		let time = 0;
+		let worktrees: string[] = [];
+		const standings = createStandings({
+			worktrees: () => worktrees,
+			loadLocal: async () => ({ changes: changes(), unavailable: null, missing: false }),
+			loadUpstream: (id, fresh) =>
+				branchStanding(
+					id,
+					{
+						remote: origin,
+						local: 'feat/1',
+						branch: 'feat/1',
+						sha: 'abc',
+						tracked: true,
+						defaultBranch: 'main'
+					},
+					{ fresh },
+					time
+				),
+			reports: () => [{ team: 't', repoIds: ['r'], pulls: [{ origin, number: '1' }] }],
+			loadAddress: async () => origin,
+			loadPull: (at, number) => numberedPull(at, number, time),
+			now: () => time
+		});
+		const tick = async (after: number) => {
+			time += after;
+			await standings.tick();
+			await standings.tick();
+			return standings.reported(origin, '1')?.state;
+		};
+		expect(await tick(0)).toBe('closed');
+		worktrees = ['w'];
+		Object.assign(github, { state: 'OPEN', updatedAt: '2026-11-18T09:00:00Z' });
+		expect(await tick(60_000)).toBe('open');
+		// Others were updated since: the listing no longer goes back to it.
+		github.listed = false;
+		expect(await tick(60_000)).toBe('open');
+		worktrees = [];
+		for (let i = 0; i < 5; i++) expect(await tick(300_000)).toBe('open');
+		expect(reads[0]).toBe('CLOSED');
+		github.state = 'MERGED';
+		expect(await tick(300_000)).toBe('merged');
 	});
 });

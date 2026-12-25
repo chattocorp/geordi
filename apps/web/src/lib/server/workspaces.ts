@@ -1967,6 +1967,7 @@ export function createWorkspaces(
 			...(root.archivedPulls && { archivedPulls: root.archivedPulls.slice() }),
 			// Only teamWork needs these. The live view sends transcript edits separately.
 			replyCandidates: projection.replyCandidates(id),
+			homeRepoId: root.repoId,
 			...(threads.length && { threads }),
 			...(continuations.length && { continuations }),
 			...(handoffs.length && { handoffs: handoffs.sort((a, b) => a.seq - b.seq) }),
@@ -2039,6 +2040,18 @@ export function createWorkspaces(
 			chatView(id, backgroundCount, false),
 		workspaceChat: (id: string, backgroundCount: (sessionId: string) => number = () => 0) =>
 			chatView(id, backgroundCount, true),
+		/** The pull requests agents of each active team reported creating, the latest last. */
+		pullReports() {
+			const all = [...projection.get().values()];
+			return all.flatMap((root) => {
+				if (root.archivedAt || (root.team?.root !== root.id && !isLegacyOwner(root.id))) return [];
+				const urls = (root.posts ?? []).flatMap((p) => (p.author && p.createdPulls) || []);
+				if (!urls.length) return [];
+				const members = all.filter((w) => w.team?.root === root.id);
+				const repoIds = [...new Set([root, ...members].map((w) => w.repoId))];
+				return [{ team: root.id, repoIds, urls: [...new Set(urls)] }];
+			});
+		},
 		parentOf: (id: string) => projection.get().get(id)?.parentId,
 		forwardedQuestions: (id: string) =>
 			childrenOf(id)

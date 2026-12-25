@@ -1,5 +1,5 @@
 import { CI_REFRESH_MS, type Changes, type Upstream } from '@geordi/protocol';
-import { isPauseError } from '@geordi/upstream';
+import { isPauseError, type NumberedPull } from '@geordi/upstream';
 
 /** What a daemon says of a worktree's files and branch. */
 export type Local = {
@@ -40,6 +40,18 @@ export type WorktreeStanding = Local & {
 	checking: boolean;
 };
 
+/** A pull request known by its number alone, as last read. */
+export type ReportedPull = NonNullable<NumberedPull['pull']>;
+
+/** The pull requests a team's agents reported creating (FDR-029). */
+export type Reports = {
+	/** The workspace its standing is told under. */
+	team: string;
+	/** The repositories the team works in: a pull request anywhere else is not looked up. */
+	repoIds: string[];
+	pulls: { origin: string; number: string }[];
+};
+
 /** How long what is known upstream is good for, when the daemon names no time. */
 const FRESH_MS = 2 * 60_000;
 /**
@@ -59,6 +71,13 @@ const AT_ONCE = 3;
 const FIRST_AT_ONCE = 8;
 /** How many known worktrees are asked about upstream per `CI_REFRESH_MS`. */
 const PULL_BATCH = 20;
+
+/** How many reported pull requests are read at a time. A forge that can answers for many at once. */
+const REPORTS_AT_ONCE = 60;
+/** How often a repository's address is asked for again: its `origin` hardly ever moves. */
+const ADDRESS_MS = 5 * 60_000;
+/** The longest wait before asking again about what keeps failing. */
+const MAX_RETRY_MS = 10 * 60_000;
 
 /** A pull request's address, as forges write them: its repository's, and its number. */
 const PULL_URL =
@@ -95,6 +114,11 @@ function readBudget(limit: number, now: () => number) {
 		});
 	};
 }
+
+/** How long to wait after so many failures in a row. */
+const retryAfter = (failures: number) => Math.min(RETRY_MS * 2 ** (failures - 1), MAX_RETRY_MS);
+
+const reportKey = (origin: string, number: string) => `${origin.toLowerCase()}#${number}`;
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -159,6 +183,15 @@ export function createStandings(options: {
 		fresh: boolean,
 		branches: string[]
 	) => Promise<Upstream | null>;
+	/** The pull requests agents reported creating, the latest last. */
+	reports?: () => Reports[];
+	/**
+	 * Asks where a repository is on its forge: `null` if on none we know, `undefined` while
+	 * there is nobody to ask. Rejects if there is no telling.
+	 */
+	loadAddress?: (repoId: string) => Promise<string | null | undefined>;
+	/** Reads a pull request by its number. Rejects if the forge could not be asked. */
+	loadPull?: (origin: string, number: string) => Promise<NumberedPull>;
 	/** Whether an agent is at work in a worktree. */
 	busy?: (worktreeId: string) => boolean;
 	/** Whether someone has a worktree open: a daemon then reports every change of its files. */
@@ -171,6 +204,9 @@ export function createStandings(options: {
 }) {
 	const {
 		worktrees,
+		reports = () => [],
+		loadAddress = async () => undefined,
+		loadPull,
 		busy = () => false,
 		open = () => false,
 		warn = () => {},
@@ -211,6 +247,31 @@ export function createStandings(options: {
 	const named = new Map<string, Set<string>>();
 	/** Worktrees whose pull request changed since they were last looked at. */
 	const stale = new Set<string>();
+	/** Where each repository is on its forge. `url` is `undefined` until someone could say. */
+	const addresses = new Map<
+		string,
+		{ at: number; url?: string | null; failures: number; asking: boolean }
+	>();
+	/** Reported pull requests, by address: read once for every team and viewer. */
+	const reported = new Map<
+		string,
+		{
+			origin: string;
+			number: string;
+			teams: Set<string>;
+			at: number;
+			/** `undefined` until the forge answered; `null` if there is none to read. */
+			pull?: ReportedPull | null;
+			/** What a worktree's standing said, where one knows it: it is then not read here. */
+			source?: object;
+			/** Another one whenever a standing was taken over: a read begun before that is out of date. */
+			revision: number;
+			refreshAfterMs: number;
+			failures: number;
+			reading: boolean;
+			stale: boolean;
+		}
+	>();
 	/** The last check of each worktree before archiving it. */
 	const checks = new Map<string, Check>();
 	let watched = '';
@@ -415,6 +476,173 @@ export function createStandings(options: {
 		return due.slice(0, Math.max(0, AT_ONCE - reading.size)).map(startLocal);
 	}
 
+	/**
+	 * Learns where the teams' repositories are, and says whether that is news. What was known
+	 * stands if nobody can say.
+	 */
+	async function lookAddresses(teams: Reports[]) {
+		const time = now();
+		const due = [...new Set(teams.flatMap((team) => team.repoIds))].filter((repoId) => {
+			const known = addresses.get(repoId);
+			if (!known) return true;
+			const wait = known.failures ? retryAfter(known.failures) : ADDRESS_MS;
+			return !known.asking && time - known.at >= wait;
+		});
+		const news = await Promise.all(
+			due.map(async (repoId) => {
+				const known = addresses.get(repoId) ?? { at: time, failures: 0, asking: true };
+				const before = address(repoId);
+				addresses.set(repoId, known);
+				known.asking = true;
+				try {
+					const url = await loadAddress(repoId);
+					// nobody to ask yet: at once with the next tick
+					if (url === undefined) known.at = -Infinity;
+					else Object.assign(known, { url, at: now(), failures: 0 });
+				} catch {
+					Object.assign(known, { at: now(), failures: known.failures + 1 });
+				} finally {
+					known.asking = false;
+				}
+				if (address(repoId) === before) return false;
+				for (const { team, repoIds } of teams) if (repoIds.includes(repoId)) tell(team);
+				return true;
+			})
+		);
+		return news.includes(true);
+	}
+
+	/**
+	 * Where a repository is on its forge: `null` if on none we know, `undefined` while nobody
+	 * could say, however often that failed. It must not make the team's own look foreign.
+	 */
+	const address = (repoId: string) => addresses.get(repoId)?.url;
+
+	/** Every pull request a worktree's standing knows, by address. */
+	function standingPulls() {
+		const known = new Map<string, { source: object; pull: ReportedPull }>();
+		for (const { upstream } of remotes.values()) {
+			if (!upstream?.repoUrl) continue;
+			for (const pull of upstream.others ?? [])
+				if (pull.state !== 'unknown')
+					known.set(reportKey(upstream.repoUrl, pull.number), { source: pull, pull });
+		}
+		// Last: a worktree on the branch knows more than another one's history.
+		for (const { upstream } of remotes.values()) {
+			const pull = upstream?.pull;
+			if (upstream?.repoUrl && pull && pull.state !== 'unknown')
+				known.set(reportKey(upstream.repoUrl, pull.number), {
+					source: pull,
+					pull: { ...pull, branch: upstream.branch }
+				});
+		}
+		return known;
+	}
+
+	/** Notes which reported pull requests are wanted, and what worktrees know of them. */
+	function noteReports(teams: Reports[]) {
+		const wanted = new Map<string, Set<string>>();
+		const known = standingPulls();
+		for (const { team, repoIds, pulls } of teams) {
+			const origins = new Set(repoIds.map((repoId) => address(repoId)?.toLowerCase()));
+			for (const { origin, number } of pulls) {
+				if (!origins.has(origin.toLowerCase())) continue;
+				const key = reportKey(origin, number);
+				const asking = wanted.get(key) ?? new Set();
+				wanted.set(key, asking.add(team));
+				if (!reported.has(key))
+					reported.set(key, {
+						origin,
+						number,
+						teams: asking,
+						at: -Infinity,
+						revision: 0,
+						refreshAfterMs: FRESH_MS,
+						failures: 0,
+						reading: false,
+						stale: false
+					});
+			}
+		}
+		for (const [key, entry] of reported) {
+			const teams = wanted.get(key);
+			if (!teams) {
+				reported.delete(key);
+				continue;
+			}
+			entry.teams = teams;
+			const standing = known.get(key);
+			// Kept for when the worktree is archived: it must not have to be read again to stay.
+			if (standing && entry.source !== standing.source) {
+				Object.assign(entry, { pull: standing.pull, at: now(), failures: 0, stale: false });
+				entry.revision++;
+				for (const team of teams) tell(team);
+			}
+			entry.source = standing?.source;
+		}
+	}
+
+	/** Reads a reported pull request. What was known stands if the forge cannot be asked. */
+	async function readReport(entry: NonNullable<ReturnType<typeof reported.get>>) {
+		if (!loadPull) return;
+		const before = reportedPull(entry.origin, entry.number);
+		const { revision } = entry;
+		entry.reading = true;
+		entry.stale = false;
+		const answer = await loadPull(entry.origin, entry.number).catch((error) => ({ error }));
+		entry.reading = false;
+		// a worktree's standing said so meanwhile, and counts, even if that is gone again
+		if (entry.revision !== revision) return;
+		entry.at = now();
+		if ('error' in answer) {
+			entry.failures++;
+			if (entry.failures === 1) warn(reportKey(entry.origin, entry.number), reason(answer.error));
+		} else {
+			const { refreshAfterMs } = answer;
+			// a state nobody can make sense of says no more than no answer
+			const pull = answer.pull?.state === 'unknown' ? null : answer.pull;
+			const same = !!pull && JSON.stringify(pull) === JSON.stringify(entry.pull);
+			// One that was there and cannot be read now has not become another.
+			if (!same && (pull || !entry.pull)) entry.pull = pull;
+			Object.assign(entry, { refreshAfterMs, failures: pull ? 0 : entry.failures + 1 });
+		}
+		if (reportedPull(entry.origin, entry.number) !== before)
+			for (const team of entry.teams) tell(team);
+	}
+
+	/**
+	 * Looks at the reported pull requests no worktree is known to be on: those nothing is
+	 * known of first, the latest before older ones, then what is due. Asking about a finished
+	 * one costs no read of its own unless the repository's listing shows a change.
+	 */
+	async function lookReports() {
+		const teams = reports();
+		if (!teams.length && !reported.size) return;
+		noteReports(teams);
+		// asked for anew: a later tick may have noted more while this one waited
+		if (await lookAddresses(teams)) noteReports(reports());
+		const time = now();
+		const due = [...reported.values()].reverse().filter((entry) => {
+			if (entry.source || entry.reading) return false;
+			if (entry.stale) return true;
+			if (entry.failures) return time - entry.at >= retryAfter(entry.failures);
+			return !entry.pull || time - entry.at >= entry.refreshAfterMs;
+		});
+		const running = [...reported.values()].filter((entry) => entry.reading).length;
+		await Promise.all(
+			due
+				.sort((a, b) => Number(!!a.pull) - Number(!!b.pull))
+				.slice(0, Math.max(0, REPORTS_AT_ONCE - running))
+				.map(readReport)
+		);
+	}
+
+	function reportedPull(origin: string, number: string): ReportedPull | null | undefined {
+		const entry = reported.get(reportKey(origin, number));
+		// once may be a hiccup; twice is worth saying
+		return entry?.pull === undefined && (entry?.failures ?? 0) > 1 ? null : entry?.pull;
+	}
+
 	/** Looks at a worktree now, locally and upstream: see `look`. */
 	async function look(
 		worktreeId: string,
@@ -448,6 +676,14 @@ export function createStandings(options: {
 			const upstream = upstreamOf(worktreeId);
 			return { changes: local.changes, upstream, ...(!upstream && before && { earlier: before }) };
 		},
+
+		address,
+
+		/**
+		 * A pull request an agent reported creating: `undefined` until it has been looked up,
+		 * `null` if that failed. Only one in a repository of the agent's team is (`Reports`).
+		 */
+		reported: reportedPull,
 
 		/**
 		 * How a worktree stands, sure enough to remove it. Reads local Git first, so that a
@@ -548,6 +784,14 @@ export function createStandings(options: {
 				if (looks.has(id)) stale.add(id);
 				else void lookUpstream(id);
 			}
+			// looked at with the next tick
+			for (const entry of reported.values())
+				if (
+					entry.origin.toLowerCase() === repoUrl.toLowerCase() &&
+					entry.pull?.branch &&
+					changed.has(entry.pull.branch)
+				)
+					entry.stale = true;
 		},
 
 		/**
@@ -577,6 +821,8 @@ export function createStandings(options: {
 		 * `reconnected`: a daemon is there (again) to ask.
 		 */
 		async tick(reconnected = false) {
+			// before the standing of an archived worktree is forgotten: its pull request may stay
+			const reportsRead = lookReports();
 			const inUse = worktrees();
 			const used = new Set(inUse);
 			for (const known of [locals, remotes, announced, earlier, named])
@@ -624,6 +870,7 @@ export function createStandings(options: {
 				if (remote.at + interval <= time) due.push({ id, due: remote.at + interval });
 			}
 			await Promise.all([
+				reportsRead,
 				...localDue,
 				...first.slice(0, Math.max(0, FIRST_AT_ONCE - looks.size)).map((id) => lookUpstream(id)),
 				...poll(

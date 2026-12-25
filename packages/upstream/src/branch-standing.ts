@@ -8,9 +8,15 @@ import {
 import type { ForgeProvider, Thread } from 'forges';
 import { graphqlOf, groupPullChecks, toPullCheck } from './checks.ts';
 import { findNumber, findPull, isFor, pullRef, readThread } from './find-pull.ts';
-import { rollupCounts } from './pull-batch.ts';
+import { concernsOne, rollupCounts } from './pull-batch.ts';
 import { mergeUnknown, summarise, withKnownMergeability } from './pulls.ts';
-import { createRecentPulls, pickFor, type Repo } from './recent-pulls.ts';
+import {
+	createRecentPulls,
+	ownBranch,
+	pickFor,
+	type ListedPull,
+	type Repo
+} from './recent-pulls.ts';
 import { forges, limits } from './registry.ts';
 
 /**
@@ -87,6 +93,15 @@ async function poll(now: number) {
 function listingOf(provider: ForgeProvider, repo: Repo, fresh: boolean, now: number) {
 	const maxAge = graphqlOf(provider) ? 2 * CI_REFRESH_MS : CI_REFRESH_MS;
 	return recentPulls(provider, repo, fresh && provider.authKind !== 'anonymous' ? 0 : maxAge, now);
+}
+
+/** How soon to look again: soon while something is under way that no listing tells of. */
+function nextLook(provider: ForgeProvider, pull: PullRequest | null, unsettled = false): number {
+	if (provider.authKind === 'anonymous') return FRESH_ANONYMOUS_MS;
+	const polled = !!graphqlOf(provider);
+	if (pull?.state === 'open')
+		return polled && !unsettled && !isPending(pull) ? OPEN_READ_MS : CI_REFRESH_MS;
+	return polled ? POLLED_MS : pull ? SETTLED_MS : NO_PULL_MS;
 }
 
 const isPending = (pull: PullRequest) =>
@@ -271,6 +286,7 @@ async function lookUp(
 			pull = !known ? null : due ? await readKnown(known.number) : undefined;
 		} else pull = await findPull(provider, repo, branch);
 
+		if (pull) noteNumbered(repo, pull, listed?.stamp, now);
 		const reread = pull !== undefined;
 		const unknown = !!pull && mergeUnknown(pull);
 		const unsettledNow = reread ? (unknown ? unsettled + 1 : 0) : unsettled;
@@ -281,7 +297,11 @@ async function lookUp(
 		const summary = !reread ? known : read && unknown ? withKnownMergeability(read, known) : read;
 		const value: Upstream = {
 			...base,
-			refreshAfterMs: nextLook(summary, unsettledNow > 0 && unsettledNow <= UNSETTLED_READS),
+			refreshAfterMs: nextLook(
+				provider,
+				summary,
+				unsettledNow > 0 && unsettledNow <= UNSETTLED_READS
+			),
 			pull: summary,
 			createUrl:
 				!summary && pushed && defaultBranch
@@ -304,14 +324,6 @@ async function lookUp(
 		return value;
 	}
 
-	/** How soon to look again: soon while something is under way that no listing tells of. */
-	function nextLook(pull: PullRequest | null, unsettled: boolean): number {
-		if (anonymous) return FRESH_ANONYMOUS_MS;
-		if (pull?.state === 'open')
-			return polled && !unsettled && !isPending(pull) ? OPEN_READ_MS : CI_REFRESH_MS;
-		return polled ? POLLED_MS : pull ? SETTLED_MS : NO_PULL_MS;
-	}
-
 	/** The pull request we know of, read again; or, closed or retargeted, its successor. */
 	async function readKnown(number: string): Promise<Thread | null> {
 		const pull = await readThread(provider, pullRef(repo, number));
@@ -322,6 +334,13 @@ async function lookUp(
 }
 
 type Other = { at: number; stamp?: string; pull: PullRequest | null };
+
+/** Whether to read a known pull request again: the listing has another stamp for it, or it is open and may have changed unlisted. */
+const isDue = (known: Other, listed: ListedPull | undefined, fresh: boolean, now: number) =>
+	(!!listed && listed.stamp !== known.stamp) ||
+	(known.pull?.state === 'open' &&
+		(fresh || isPending(known.pull) || now - known.at >= OPEN_READ_MS));
+
 /** What is known of other branches' pull requests, by repository: their numbers, and each as last read. */
 const others = new Map<
 	string,
@@ -360,16 +379,12 @@ export async function branchPulls(
 		if (!number) return null;
 
 		const known = pulls.get(number);
-		const due =
-			!known ||
-			(listed && listed.stamp !== known.stamp) ||
-			(known.pull?.state === 'open' &&
-				(fresh || isPending(known.pull) || now - known.at >= OPEN_READ_MS));
-		if (!due) return known.pull;
+		if (known && !isDue(known, listed, fresh, now)) return known.pull;
 		const thread =
 			listed?.thread ??
 			(graphqlOf(provider) ? await readThread(provider, pullRef(repo, number)) : null);
 		if (!thread) return known?.pull ?? null;
+		noteNumbered(repo, thread, listed?.stamp, now);
 		const pull = summarise(thread, { counts: rollupCounts(thread) });
 		pulls.set(number, { at: now, stamp: listed?.stamp, pull });
 		return pull;
@@ -385,4 +400,78 @@ export async function branchPulls(
 		);
 		return found.flat();
 	});
+}
+
+/** A pull request looked up by its number; `null` if there is none to read. */
+export type NumberedPull = {
+	/** With the branch it is from, unless that is a fork's. */
+	pull: (PullRequest & { branch?: string }) | null;
+	/** How soon to ask again: one that has not changed costs no request of its own. */
+	refreshAfterMs: number;
+};
+
+/**
+ * Pull requests as last read, by repository and number, whoever read them: a worktree may
+ * have seen one reopened that has left the listing by the time it is asked about by number.
+ */
+const numbered = new Map<
+	string,
+	{ at: number; stamp?: string; pull: NonNullable<NumberedPull['pull']> }
+>();
+const numberedKey = (repo: Repo, number: string) =>
+	JSON.stringify([repo.instance, repo.owner, repo.name, number]).toLowerCase();
+
+/** Notes a pull request as read by a lookup that began at `at`, unless a later one has. */
+function noteNumbered(repo: Repo, thread: Thread, stamp: string | undefined, at: number) {
+	if (thread.state === 'unknown') return null;
+	const key = numberedKey(repo, thread.ref.number);
+	const latest = numbered.get(key);
+	if (latest && latest.at > at) return latest.pull;
+	const branch = ownBranch(thread, repo);
+	const pull = {
+		...summarise(thread, { counts: rollupCounts(thread) }),
+		...(branch && { branch })
+	};
+	numbered.set(key, { at, stamp, pull });
+	return pull;
+}
+
+/**
+ * A repository's pull request by its number, for one that no worktree is known to be on
+ * (FDR-029). A finished one is read again only when the repository's listing, shared by all
+ * who ask, has another stamp for it. Asking also keeps the repository polled, so that
+ * `onPullsChanged` tells of changes. Reads that arrive together share a request where the
+ * forge can answer for several. Rejects if the forge could not be asked.
+ */
+export async function numberedPull(
+	remote: string,
+	number: string,
+	now = Date.now()
+): Promise<NumberedPull> {
+	const found = (await forges()).parseUrl(remote);
+	if (!found) return { pull: null, refreshAfterMs: POLLED_MS };
+	const { provider, repo } = found;
+	inUse.set(remote, now);
+
+	async function read(): Promise<NumberedPull['pull']> {
+		const listing = provider.can('threads.list')
+			? await listingOf(provider, repo, false, now)
+			: null;
+		const listed = listing?.pulls.find((pull) => pull.number === number);
+		const known = numbered.get(numberedKey(repo, number));
+		if (known && !isDue(known, listed, false, now)) return known.pull;
+		// Without credentials there are few requests: the listing says enough of a finished one.
+		const enough = provider.authKind === 'anonymous' && listed && listed.state !== 'open';
+		const thread = (enough && listed.thread) || (await readThread(provider, pullRef(repo, number)));
+		if (thread.ref.kind !== 'pull_request') return null;
+		return noteNumbered(repo, thread, listed?.stamp, now);
+	}
+
+	const pull = await limits.read(new URL(provider.baseUrl).host, () =>
+		read().catch((error) => {
+			if (concernsOne(error)) return null;
+			throw error;
+		})
+	);
+	return { pull, refreshAfterMs: nextLook(provider, pull) };
 }
