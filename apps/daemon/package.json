@@ -14,6 +14,7 @@
 		"@agentclientprotocol/codex-acp": "2.8.0",
 		"@agentclientprotocol/sdk": "2.8.0",
 		"@changesets/get-release-plan": "^5.0.2",
+		"@changesets/parse": "^1.0.0",
 		"@geordi/protocol": "workspace:*",
 		"@lydell/node-pty": "1.2.0-beta.18",
 		"@manypkg/get-packages": "^3.1.0",

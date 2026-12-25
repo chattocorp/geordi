@@ -117,6 +117,9 @@ importers:
       '@changesets/get-release-plan':
         specifier: ^5.0.2
         version: 5.0.2
+      '@changesets/parse':
+        specifier: ^1.0.0
+        version: 1.0.0
       '@geordi/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
@@ -274,6 +277,9 @@ importers:
       '@xterm/xterm':
         specifier: ^6.0.0
         version: 6.0.0
+      diff:
+        specifier: ^9.0.0
+        version: 9.0.0
       markdown-it:
         specifier: 'catalog:'
         version: 15.0.3

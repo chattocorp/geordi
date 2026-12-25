@@ -201,7 +201,7 @@ it, perhaps you.
   worktree gets the base it is measured against, `GEORDI_BASE_REF` and `GEORDI_BASE_SHA`
   (`baseEnv` in the daemon's `changes.ts`).
 - **Changesets (FDR-007).** In a repository that uses a release tool, a workspace shows the
-  change notes it adds and the versions they lead to. One adapter per tool in the daemon
+  change notes it adds or edits and the versions they lead to. One adapter per tool in the daemon
   (`releases.ts`; Sweet Release and Changesets) says whether a repository uses it and asks the tool
   what is pending; everything else deals in packages, versions and notes (`ReleasePlan`).
   A tool is run with `gitEnv`, like our own git: never trusting the worktree's Git metadata.

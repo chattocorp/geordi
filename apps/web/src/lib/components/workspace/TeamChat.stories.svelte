@@ -783,14 +783,14 @@ function saveRoom(input: RoomInput) {
 						type: 'feature',
 						breaking: false,
 						body: 'Room owners can decide who may post in a room.',
-						added: true
+						change: { kind: 'added' }
 					},
 					{
 						path: '.sweet/old-blue-fern.md',
 						type: 'fix',
 						breaking: false,
 						body: 'Invites no longer expire early.',
-						added: false
+						change: null
 					}
 				]
 			}

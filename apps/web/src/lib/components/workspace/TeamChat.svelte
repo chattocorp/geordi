@@ -6,7 +6,7 @@
 	import { runShortcut, type Command } from '#lib/commands.ts';
 	import { teamCheckoutCommands, scopedCommands } from './team-commands.ts';
 	import { subagents } from '#lib/transcript.ts';
-	import { addedRelease } from '#lib/release-notes.ts';
+	import { touchedRelease } from '#lib/release-notes.ts';
 	import { resolve } from '$app/paths';
 	import { fileLinks, setTeamFiles, type Navigation } from './file-links.svelte.ts';
 	import { setChangedFiles, type ChangedFiles } from '#lib/changedFiles.ts';
@@ -1024,7 +1024,7 @@
 				continue;
 			}
 			const add = (cmd: Command) => list.push(cmd);
-			if (addedRelease(live?.release))
+			if (touchedRelease(live?.release, run?.releaseEditor))
 				add({
 					group: 'Windows',
 					id: 'notes',

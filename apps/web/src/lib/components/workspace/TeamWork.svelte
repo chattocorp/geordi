@@ -13,7 +13,7 @@
 	import TeamPullSections from './TeamPullSections.svelte';
 	import TeamWorkChanges from './TeamWorkChanges.svelte';
 	import TeamReleaseNotes, { releaseSummary } from './TeamReleaseNotes.svelte';
-	import { addedRelease } from '#lib/release-notes.ts';
+	import { touchedRelease } from '#lib/release-notes.ts';
 	import type { TeamComparisons } from './team-comparisons.svelte.ts';
 	import RepoIcon from '../RepoIcon.svelte';
 	import WorkAgents from './WorkAgents.svelte';
@@ -387,7 +387,7 @@
 		{/if}
 		{#each entry.worktreeIds as id (id)}
 			{@const run = runs[id]}
-			{@const release = addedRelease(run?.live.current?.release)}
+			{@const release = touchedRelease(run?.live.current?.release, run?.releaseEditor)}
 			{#if release && run}
 				{@const open = prefs.release(id)}
 				{@const height = prefs.releaseHeight(id)}
