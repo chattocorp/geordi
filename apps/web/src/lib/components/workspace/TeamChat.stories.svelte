@@ -3389,9 +3389,9 @@ function saveRoom(input: RoomInput) {
 	}}
 	play={async ({ canvas }) => {
 		const composer = canvas.getByRole('combobox', { name: 'Message' });
-		await expect(composer.closest('[data-live]')).toBeInTheDocument();
+		await expect(composer.closest('[data-live]')).toBeNull();
 		const { title } = await showOutline(canvas);
-		await expect(title('Reviewer · rooms')).toHaveAccessibleDescription('Reviewer (working)');
+		await expect(title('Reviewer · rooms')).toHaveAccessibleDescription('Reviewer');
 	}}
 />
 

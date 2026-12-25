@@ -4,6 +4,7 @@ import {
 	workDestination,
 	referenceFor,
 	isBusy,
+	isActive,
 	isWorking,
 	pullOverview,
 	resolveReference,
@@ -48,14 +49,19 @@ const chat: Chat = {
 	work: [tree, { ...tree, id: 'two', name: 'Linus', unpushed: 1 }]
 };
 
-it('counts live turns and background tasks, but pauses animation during questions', () => {
+it('counts turns and subagents as work, but not commands in the background or questions', () => {
 	const idle = chat.members[0];
 	const running = { ...idle, status: 'running' as const };
 	const asking = { ...running, asking: true };
 	expect(isBusy(running)).toBe(true);
 	expect(isBusy(asking)).toBe(true);
 	expect(isWorking(asking)).toBe(false);
-	expect(isBusy({ ...idle, backgroundCount: 1 })).toBe(true);
+	const command = { ...idle, backgroundCount: 1 };
+	expect(isBusy(command)).toBe(true);
+	expect(isActive(command)).toBe(false);
+	expect(isWorking(command)).toBe(false);
+	expect(isWorking({ ...command, subagentCount: 1 })).toBe(true);
+	expect(isWorking({ ...command, subagentCount: 1, archived: true })).toBe(false);
 	expect(isBusy({ ...running, archived: true })).toBe(false);
 	expect(isBusy({ ...idle, backgroundCount: 1, archived: true })).toBe(false);
 	for (const lastTurn of [null, 'completed', 'stopped', 'failed'] as const) {

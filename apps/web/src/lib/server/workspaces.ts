@@ -1901,7 +1901,8 @@ export function createWorkspaces(
 	function chatView(
 		id: string,
 		backgroundCount: (sessionId: string) => number,
-		forPerson: boolean
+		forPerson: boolean,
+		subagentCount: (sessionId: string) => number = () => 0
 	) {
 		const root = find(id);
 		const legacy = forPerson && isLegacyOwner(id);
@@ -1925,7 +1926,7 @@ export function createWorkspaces(
 			}
 			return team;
 		}
-		const snapshot = (w: Workspace, tasks: number) => ({
+		const snapshot = (w: Workspace, tasks: number, subagents: number) => ({
 			id: memberId(w),
 			...(w.repoId !== root.repoId && { repoId: w.repoId }),
 			...(w.team?.memberId && { sessionId: w.id }),
@@ -1943,6 +1944,7 @@ export function createWorkspaces(
 			title: w.title,
 			status: w.status,
 			...(tasks && { backgroundCount: tasks }),
+			...(subagents && { subagentCount: subagents }),
 			asking: w.asking,
 			archived: !!w.archivedAt,
 			lastTurn: w.lastTurn,
@@ -1982,10 +1984,13 @@ export function createWorkspaces(
 			...(questions.length && { questions: questions.sort((a, b) => a.seq - b.seq) }),
 			members: [...Map.groupBy(team, memberId).values()].map((group) => {
 				// Background work can outlive a turn. The session still accepts a new message.
-				const sessions = group.map((w) => snapshot(w, w.archivedAt ? 0 : backgroundCount(w.id)));
+				const sessions = group.map((w) =>
+					w.archivedAt ? snapshot(w, 0, 0) : snapshot(w, backgroundCount(w.id), subagentCount(w.id))
+				);
 				const current =
 					sessions.find((s) => !s.archived && s.status === 'running' && !s.asking) ??
 					sessions.find((s) => !s.archived && s.asking) ??
+					sessions.find((s) => s.subagentCount) ??
 					sessions.find((s) => s.backgroundCount) ??
 					sessions.find((s) => !s.archived) ??
 					sessions[0];
@@ -2046,8 +2051,11 @@ export function createWorkspaces(
 		isLegacyOwner,
 		teamChat: (id: string, backgroundCount: (sessionId: string) => number = () => 0) =>
 			chatView(id, backgroundCount, false),
-		workspaceChat: (id: string, backgroundCount: (sessionId: string) => number = () => 0) =>
-			chatView(id, backgroundCount, true),
+		workspaceChat: (
+			id: string,
+			backgroundCount: (sessionId: string) => number = () => 0,
+			subagentCount?: (sessionId: string) => number
+		) => chatView(id, backgroundCount, true, subagentCount),
 		/** The pull requests agents of each active team reported creating, the latest last. */
 		pullReports() {
 			const all = [...projection.get().values()];

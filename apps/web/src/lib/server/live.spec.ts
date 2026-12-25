@@ -54,7 +54,7 @@ const watchState = vi.fn<() => { missing?: boolean; config?: object } | null>(()
 let standing: WorktreeStanding | null = null;
 const statsListeners = new Set<() => void>();
 const sessionListeners = new Set<(id: string) => void>();
-const background = new Map<string, { id: string; label: string }[]>();
+const background = new Map<string, { type: string; id: string; label: string }[]>();
 const sessionModels = new Map<string, SessionModel>();
 
 /** Lets what is on its way arrive. */
@@ -329,7 +329,7 @@ describe('live', () => {
 		store.close();
 	});
 
-	it('keeps the team active between turns while a reviewer has a background task', () => {
+	it('shows a team at work between turns for a subagent, not for a background command', () => {
 		const store = new EventStore<GeordiEvent>(':memory:');
 		const domain = createWorkspaces(store, createRepos(store), () => true);
 		vi.mocked(app.workspaces).mockReturnValue(domain);
@@ -360,11 +360,18 @@ describe('live', () => {
 		try {
 			for (const session of ['reviewer', 'second']) {
 				domain.record(session, { kind: 'turn.started' });
-				background.set(session, [{ id: 'terminal', label: 'private command' }]);
+				background.set(session, [{ type: 'subagent', id: 'child', label: 'private task' }]);
 				domain.record(session, { kind: 'turn.completed' });
 				expect(row()).toMatchObject({ working: true, outcome: null, actions: [] });
+				expect(reviewer()).toMatchObject({ status: 'idle', subagentCount: 1 });
+
+				background.set(session, [{ type: 'terminal', id: 'terminal', label: 'private command' }]);
+				for (const notify of sessionListeners) notify(session);
+				// Nobody is at work, but the result will wake the agent: not told as finished yet.
+				expect(row()).toMatchObject({ working: false, outcome: null });
 				const active = reviewer();
 				expect(active).toMatchObject({ status: 'idle', backgroundCount: 1 });
+				expect(active.subagentCount).toBeUndefined();
 				expect(active.sessionId ?? active.id).toBe(session);
 				expect(JSON.stringify(active)).not.toContain('private command');
 
