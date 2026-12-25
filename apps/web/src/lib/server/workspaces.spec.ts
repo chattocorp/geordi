@@ -187,6 +187,56 @@ describe('workspaces', () => {
 		]);
 	});
 
+	it('keeps a message whole when tools start while it is written, also after a restart', () => {
+		const { store, repos, dispatch, workspaces, create, sent } = setup();
+		const id = create('Check it');
+		acknowledgePrompt(workspaces, sent.at(-1));
+		const tool = (id: string) => ({ kind: 'tool' as const, id, name: 'shell', input: '' });
+		workspaces.record(id, { kind: 'text', id: 'm1', text: 'Ich prü' });
+		const { at } = workspaces.get(id).transcript.at(-1)!;
+		workspaces.record(id, tool('a'));
+		const follower = workspaces.followTranscript(id);
+		follower.read();
+		workspaces.record(id, { kind: 'text', id: 'm1', text: 'Ich prüfe jetzt' });
+		expect(follower.read()).toEqual({
+			edits: [[1, 1, { kind: 'text', id: 'm1', text: 'Ich prüfe jetzt', at }]]
+		});
+		follower.close();
+
+		// the forge restarts in the middle of the message
+		const restarted = createWorkspaces(store, repos, dispatch);
+		restarted.steer(id, 'Hurry');
+		restarted.record(id, { kind: 'text', id: 'm1', text: 'Ich prüfe jetzt alles.' });
+		restarted.record(id, { kind: 'text', id: 'm2', text: 'Done.' });
+		restarted.record(id, { kind: 'turn.completed' });
+
+		const whole = [
+			{ kind: 'user', text: 'Check it' },
+			{ kind: 'text', text: 'Ich prüfe jetzt alles.', at },
+			{ kind: 'tool', id: 'a' },
+			{ kind: 'user', text: 'Hurry' },
+			{ kind: 'text', text: 'Done.' },
+			{ kind: 'turn' }
+		];
+		expect(restarted.get(id).transcript).toMatchObject(whole);
+		expect(createWorkspaces(store, repos, dispatch).get(id).transcript).toMatchObject(whole);
+	});
+
+	it('adds text without an id, or with one from an earlier turn, as a message of its own', () => {
+		const { workspaces, create, sent } = setup();
+		const id = create('Check it');
+		acknowledgePrompt(workspaces, sent.at(-1));
+		workspaces.record(id, { kind: 'text', text: 'Old' });
+		workspaces.record(id, { kind: 'text', text: ' event' });
+		workspaces.record(id, { kind: 'text', id: 'm1', text: 'First' });
+		workspaces.record(id, { kind: 'turn.completed' });
+		workspaces.record(id, { kind: 'turn.started' });
+		workspaces.record(id, { kind: 'text', id: 'm1', text: 'Second' });
+		expect(
+			workspaces.get(id).transcript.flatMap((item) => (item.kind === 'text' ? [item.text] : []))
+		).toEqual(['Old', ' event', 'First', 'Second']);
+	});
+
 	it('publishes nested reviewer edits without changing earlier snapshots', () => {
 		const { workspaces, create } = setup();
 		const id = create('Review');
@@ -4560,6 +4610,23 @@ it('keeps a delegated checkout, its PR and its owner in the originating team acr
 		reference: { pull: '42', repoId: other, worktreeId: child }
 	});
 	expect(sent.at(-1)).toMatchObject({ workspaceId: child, prompt: 'Fix CI' });
+});
+
+it('finds only the whole link of a message that was cut off in the middle of it', () => {
+	const { workspaces: w, createTeam } = setup();
+	const [root] = createTeam('Start');
+	const said = (text: string) => w.record(root, { kind: 'text', id: 'm1', text });
+	said('See https://github.com/acme/demo/pull/4');
+	said('See https://github.com/acme/demo/pull/42');
+	expect(w.teamChat(root)!.replyCandidates).toEqual(['See https://github.com/acme/demo/pull/42']);
+	said('See the pull request.');
+	expect(w.teamChat(root)!.replyCandidates).toEqual([]);
+	// another message that says the same keeps its link
+	const link = 'See https://github.com/acme/demo/pull/4';
+	w.record(root, { kind: 'text', id: 'm2', text: link });
+	said(link);
+	said(link + '2');
+	expect(w.teamChat(root)!.replyCandidates).toEqual([link, link + '2']);
 });
 
 it('keeps linked pull requests from other checkouts alongside live team work', () => {

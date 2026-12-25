@@ -75,7 +75,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line=
      const chunk=(text)=>update({sessionUpdate:'agent_message_chunk',messageId:'status',content:{type:'text',text}});
      const tool=(toolCallId)=>update({sessionUpdate:'tool_call_update',toolCallId,name:'shell',status:'in_progress'});
      chunk(req.method);chunk(' '+said);
-     tool('first');text('Later');tool('second');
+     tool('first');text('Later','later');tool('second');
     }
     text('Final');done();
    },20);
@@ -171,11 +171,20 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line=
   if(said==='interleaved reply'){
    const tool={sessionUpdate:'tool_call_update',toolCallId:'build',name:'shell'};
    const chunk=(text)=>update({sessionUpdate:'agent_message_chunk',messageId:'final',content:{type:'text',text}});
-   text('Starting the build.');
+   text('Starting the build.','start');
    update({...tool,status:'in_progress'});
    chunk('A Svelte');
    update({...tool,status:'completed'});
    chunk('Kit website.');
+   return done();
+  }
+  if(said==='same message ID'){update({sessionUpdate:'agent_message_chunk',messageId:'long',content:{type:'text',text:'New turn.'}});return done();}
+  if(said==='tools while writing'){
+   const chunk=(text,messageId='long')=>update({sessionUpdate:'agent_message_chunk',messageId,content:{type:'text',text}});
+   const tool=(toolCallId)=>update({sessionUpdate:'tool_call_update',toolCallId,name:'shell',status:'in_progress'});
+   chunk('Ich prü');tool('a');tool('b');chunk('fe FF-330 jetzt');tool('c');chunk(' gegen');
+   chunk('Another','other');text('Ich prüfe FF-330 jetzt gegen den Stand.','long');tool('d');
+   text('Ich prüfe FF-330 jetzt gegen den Stand.','long');chunk(' message.','other');
    return done();
   }
   if(said==='terminal'){
@@ -243,6 +252,15 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 		return send({id:req.id,result:{configOptions:config()}});
 	case 'session/prompt':
 		prompt = req.id;
+		if (req.params.prompt[0].text === 'tools while writing') {
+			const update = u => send({method:'session/update',params:{sessionId,update:u}});
+			const chunk = (text, messageId) => update({sessionUpdate:'agent_message_chunk',messageId,content:{type:'text',text}});
+			const tool = toolCallId => update({sessionUpdate:'tool_call',toolCallId,title:'read',status:'pending'});
+			chunk('ab', 'm1'); tool('a'); chunk('cd', 'm1'); tool('b'); chunk('Done.', 'm2');
+			tool('c'); chunk('no'); tool('d'); chunk(' ID');
+			tool('e'); chunk('A'); chunk('B', 'm3'); chunk('C'); chunk('C'); chunk('B', 'm3');
+			return send({id:prompt,result:{stopReason:'end_turn'}});
+		}
 		if (req.params.prompt[0].text === 'Change model') {
 			const update = (sessionId, configOptions) => send({method:'session/update',params:{sessionId,update:{sessionUpdate:'config_option_update',configOptions}}});
 			model = 'provider/other-model';
@@ -360,10 +378,10 @@ describe('a session', () => {
 			await ended(1);
 			const method = agent === 'codex' ? '_session/steering' : 'session/prompt';
 			expect(events.filter((e) => e.kind === 'text')).toEqual([
-				{ kind: 'text', text: 'Already writing' },
-				{ kind: 'text', text: method + ' Status?' },
-				{ kind: 'text', text: 'Later' },
-				{ kind: 'text', text: 'Final' }
+				{ kind: 'text', id: 'previous', text: 'Already writing' },
+				{ kind: 'text', id: 'status', text: method + ' Status?' },
+				{ kind: 'text', id: 'later', text: 'Later' },
+				{ kind: 'text', id: 'answer', text: 'Final' }
 			]);
 		}
 	);
@@ -378,8 +396,8 @@ describe('a session', () => {
 			session.say({ prompt, deliveryId: 'second' });
 			await ended(prompt === 'new turn' ? 2 : 1);
 			expect(events.filter((e) => e.kind === 'text')).toEqual([
-				{ kind: 'text', text: 'Already writing' },
-				{ kind: 'text', text: prompt === 'new turn' ? prompt : 'Final' }
+				{ kind: 'text', id: 'previous', text: 'Already writing' },
+				{ kind: 'text', id: 'answer', text: prompt === 'new turn' ? prompt : 'Final' }
 			]);
 		}
 	);
@@ -472,6 +490,33 @@ describe('a session', () => {
 		}
 	);
 
+	it('says a whole OpenCode message again when tools start while it is written', async () => {
+		const launch = meta({ OPENCODE_PATH: process.execPath });
+		launch.agent = 'opencode';
+		const { events, ended } = begin('tools while writing', { launch });
+		await ended(1);
+		const tool = (id: string) => expect.objectContaining({ kind: 'tool', id });
+		expect(events.slice(events.findIndex((e) => e.kind === 'text'))).toEqual([
+			{ kind: 'text', id: 'm1', text: 'ab' },
+			tool('a'),
+			{ kind: 'text', id: 'm1', text: 'abcd' },
+			tool('b'),
+			{ kind: 'text', id: 'm2', text: 'Done.' },
+			tool('c'),
+			// without an ID, each piece stands for itself
+			{ kind: 'text', text: 'no' },
+			tool('d'),
+			{ kind: 'text', text: ' ID' },
+			tool('e'),
+			// and stays in its place between messages that have one
+			{ kind: 'text', text: 'A' },
+			{ kind: 'text', id: 'm3', text: 'B' },
+			{ kind: 'text', text: 'CC' },
+			{ kind: 'text', id: 'm3', text: 'BB' },
+			{ kind: 'turn.completed' }
+		]);
+	});
+
 	it('reports the OpenCode defaults without selecting a model or effort', async () => {
 		const launch = meta({ OPENCODE_PATH: process.execPath });
 		launch.agent = 'opencode';
@@ -510,7 +555,7 @@ describe('a session', () => {
 	it('declines a tool permission request without asking the person', async () => {
 		const { events, ended } = begin('permission');
 		await ended(1);
-		expect(events).toContainEqual({ kind: 'text', text: 'deny' });
+		expect(events).toContainEqual({ kind: 'text', id: 'answer', text: 'deny' });
 		expect(events.some((event) => event.kind === 'question')).toBe(false);
 	});
 
@@ -528,7 +573,7 @@ describe('a session', () => {
 		launch.options.settings = { permissionMode };
 		const { events, ended } = begin('which mode', { launch });
 		await ended(1);
-		expect(events).toContainEqual({ kind: 'text', text: mode });
+		expect(events).toContainEqual({ kind: 'text', id: 'answer', text: mode });
 	});
 
 	it.each(['claude', 'codex', 'opencode'] as const)(
@@ -569,7 +614,7 @@ describe('a session', () => {
 		expect(events).toEqual([
 			{ kind: 'turn.started' },
 			{ kind: 'resume', id: 'cli-1' },
-			{ kind: 'text', text: 'Heard: hello' },
+			{ kind: 'text', id: 'answer', text: 'Heard: hello' },
 			{ kind: 'turn.completed' }
 		]);
 		expect(session.working()).toBe(false);
@@ -584,7 +629,7 @@ describe('a session', () => {
 		expect(events.slice(4)).toEqual([
 			{ kind: 'message.received', id: 'second' },
 			{ kind: 'turn.started' },
-			{ kind: 'text', text: 'Heard: again' },
+			{ kind: 'text', id: 'answer', text: 'Heard: again' },
 			{ kind: 'turn.completed' }
 		]);
 	});
@@ -593,7 +638,7 @@ describe('a session', () => {
 		const { events, ended } = begin('compact');
 		await ended(1);
 		expect(events.slice(2)).toEqual([
-			{ kind: 'text', text: 'Before.' },
+			{ kind: 'text', id: 'answer', text: 'Before.' },
 			{ kind: 'compaction', id: 'c1', status: 'running' },
 			// Claude says the end, then again with the counts
 			{ kind: 'compaction', id: 'c1', status: 'completed' },
@@ -613,7 +658,7 @@ describe('a session', () => {
 		const { events, ended } = begin('plans');
 		await ended(1);
 		expect(events.slice(2)).toEqual([
-			{ kind: 'text', text: 'First the plan.' },
+			{ kind: 'text', id: 'answer', text: 'First the plan.' },
 			{
 				kind: 'plan',
 				id: 'codex-structured-plan',
@@ -678,7 +723,7 @@ describe('a session', () => {
 		expect(question.questions[0]).toMatchObject({ header: 'Drink', question: 'Tea or coffee?' });
 		session.answer(question.id, ['Coffee']);
 		await ended(1);
-		expect(events.at(-2)).toEqual({ kind: 'text', text: 'You said Coffee' });
+		expect(events.at(-2)).toEqual({ kind: 'text', id: 'answer', text: 'You said Coffee' });
 	});
 
 	it.each([
@@ -699,7 +744,7 @@ describe('a session', () => {
 		]);
 		session.answer(question.id, [answer]);
 		await ended(1);
-		expect(events.at(-2)).toEqual({ kind: 'text', text: JSON.stringify(expected) });
+		expect(events.at(-2)).toEqual({ kind: 'text', id: 'answer', text: JSON.stringify(expected) });
 	});
 
 	it('closes a withdrawn Codex async request while its turn keeps running', async () => {
@@ -722,11 +767,36 @@ describe('a session', () => {
 		const { events, ended } = begin('interleaved reply');
 		await ended(1);
 		expect(events.slice(2)).toEqual([
-			{ kind: 'text', text: 'Starting the build.' },
+			{ kind: 'text', id: 'start', text: 'Starting the build.' },
 			expect.objectContaining({ kind: 'tool', id: 'build' }),
 			expect.objectContaining({ kind: 'tool.result', id: 'build' }),
-			{ kind: 'text', text: 'A SvelteKit website.' },
+			{ kind: 'text', id: 'final', text: 'A SvelteKit website.' },
 			{ kind: 'turn.completed' }
+		]);
+	});
+
+	it('says the whole message again when tools start while the agent writes it', async () => {
+		const { session, events, ended } = begin('tools while writing');
+		await ended(1);
+		const tool = (id: string) => expect.objectContaining({ kind: 'tool', id });
+		expect(events.slice(2)).toEqual([
+			{ kind: 'text', id: 'long', text: 'Ich prü' },
+			tool('a'),
+			tool('b'),
+			{ kind: 'text', id: 'long', text: 'Ich prüfe FF-330 jetzt' },
+			tool('c'),
+			{ kind: 'text', id: 'long', text: 'Ich prüfe FF-330 jetzt gegen den Stand.' },
+			{ kind: 'text', id: 'other', text: 'Another' },
+			tool('d'),
+			{ kind: 'text', id: 'other', text: 'Another message.' },
+			{ kind: 'turn.completed' }
+		]);
+		// nothing of a message is carried into the next turn
+		const before = events.length;
+		session.say({ prompt: 'same message ID', deliveryId: 'next' });
+		await ended(2);
+		expect(events.slice(before).filter((e) => e.kind === 'text')).toEqual([
+			{ kind: 'text', id: 'long', text: 'New turn.' }
 		]);
 	});
 
@@ -767,7 +837,7 @@ describe('a session', () => {
 		session.say({ prompt: 'not that' });
 		await ended(1);
 		expect(events.slice(2)).toEqual([
-			{ kind: 'text', text: 'Steered: not that' },
+			{ kind: 'text', id: 'answer', text: 'Steered: not that' },
 			{ kind: 'turn.completed' }
 		]);
 	});
@@ -783,7 +853,7 @@ describe('a session', () => {
 		session.say({ prompt: 'this instead' });
 		await ended(2);
 		expect(events.slice(-2)).toEqual([
-			{ kind: 'text', text: 'Heard: this instead' },
+			{ kind: 'text', id: 'answer', text: 'Heard: this instead' },
 			{ kind: 'turn.completed' }
 		]);
 	});
@@ -835,7 +905,7 @@ describe('a session', () => {
 		expect(session.live().background).toEqual([]);
 		expect(events.filter((event) => event.kind !== 'background').slice(4)).toEqual([
 			{ kind: 'turn.started' },
-			{ kind: 'text', text: 'it finished' },
+			{ kind: 'text', id: 'answer', text: 'it finished' },
 			{ kind: 'turn.completed' }
 		]);
 		// with nothing running any more, and nothing to do, its CLI is ended
@@ -864,7 +934,7 @@ describe('a session', () => {
 		session.answer(question.id, ['Coffee']);
 		await ended(1);
 		expect(session.asking()).toBe(false);
-		expect(events.at(-2)).toEqual({ kind: 'text', text: 'You said Coffee' });
+		expect(events.at(-2)).toEqual({ kind: 'text', id: 'answer', text: 'You said Coffee' });
 	});
 
 	it.each([
@@ -883,7 +953,7 @@ describe('a session', () => {
 		});
 		session.answer(question.id, [answer]);
 		await ended(1);
-		expect(events.at(-2)).toEqual({ kind: 'text', text: JSON.stringify(expected) });
+		expect(events.at(-2)).toEqual({ kind: 'text', id: 'answer', text: JSON.stringify(expected) });
 	});
 
 	it('keeps what is said too late for a CLI that is being ended, for the next one', async () => {
@@ -1232,7 +1302,7 @@ describe('a daemon restart', () => {
 		await until(() => events.some((event) => event.kind === 'turn.completed'));
 		// nothing is said twice
 		expect(events).toEqual([
-			{ kind: 'text', text: 'Steered: still there?' },
+			{ kind: 'text', id: 'answer', text: 'Steered: still there?' },
 			{ kind: 'turn.completed' }
 		]);
 	});
@@ -1299,7 +1369,7 @@ describe('a daemon restart', () => {
 		await until(() => events.some((event) => event.kind === 'turn.completed'));
 		expect(events).toEqual([
 			{ kind: 'answer.received', id: question.id },
-			{ kind: 'text', text: 'You said Coffee' },
+			{ kind: 'text', id: 'answer', text: 'You said Coffee' },
 			{ kind: 'turn.completed' }
 		]);
 	});
@@ -1438,7 +1508,7 @@ if (process.versions.electron) {
 			{ kind: 'message.received', id: 'first' },
 			{ kind: 'turn.started' },
 			{ kind: 'resume', id: 'cli-1' },
-			{ kind: 'text', text: 'Steered: still there?' },
+			{ kind: 'text', id: 'answer', text: 'Steered: still there?' },
 			{ kind: 'turn.completed' }
 		]);
 	});

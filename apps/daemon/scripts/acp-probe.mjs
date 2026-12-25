@@ -50,11 +50,15 @@ function receive(event, cursor) {
 	console.log(event.kind);
 }
 const ofKind = (kind) => events.filter((event) => event.kind === kind);
+/** A message said again with the same ID replaces what was said of it before. */
 const reply = (records) =>
-	records
-		.filter((event) => event.kind === 'text')
-		.map((event) => event.text)
-		.join('\n');
+	[
+		...new Map(
+			records
+				.filter((event) => event.kind === 'text')
+				.map((event) => [event.id ?? event, event.text])
+		).values()
+	].join('\n');
 const finished = () => existsSync(join(cwd, 'finished'));
 const deadline = Date.now() + 120_000;
 async function until(description, condition) {

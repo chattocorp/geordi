@@ -1045,7 +1045,11 @@ export type AgentEvent =
 	| { kind: 'worktree'; path: string; branch: string }
 	/** The agent CLI's own session ID, needed to resume the conversation in the next turn. */
 	| { kind: 'resume'; id: string }
-	| { kind: 'text'; text: string }
+	/**
+	 * A message of the agent's, as far as it has said it. Said again with the same `id` (in
+	 * the same turn), it is the whole message so far. Older events have no `id`.
+	 */
+	| { kind: 'text'; id?: string; text: string }
 	/** A complete snapshot, or null when the wrapper withdraws this plan. */
 	| { kind: 'plan'; id: string; plan: AgentPlan | null }
 	/**
