@@ -8,6 +8,8 @@
 	import { keyOf, pullColor, type Pull, type TeamRoster } from './team-work.ts';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import OutlineLink from '@geordi/ui/OutlineLink.svelte';
+	import OutlineRelease, { releaseKey, releaseOf } from './OutlineRelease.svelte';
+	import type TeamRun from './TeamRun.svelte';
 	import PullStatus from './PullStatus.svelte';
 	import OutlineDiffButton from './OutlineDiffButton.svelte';
 	import { useOutline } from '@geordi/ui/outline';
@@ -18,6 +20,7 @@
 		base,
 		loaded,
 		roster,
+		runs,
 		checkoutLabel,
 		comparisons,
 		activePath,
@@ -29,10 +32,18 @@
 		/** Its details, if listing it had to fetch them. */
 		loaded?: PullRequest;
 		roster: TeamRoster;
+		runs: Record<string, TeamRun | undefined>;
 	} = $props();
 	const outline = useOutline();
 	const checkouts = $derived(roster.checkoutsFor.get(keyOf(pull)) ?? []);
 	const extras = $derived(roster.extrasFor.get(keyOf(pull)) ?? []);
+	const releases = $derived(
+		checkouts.flatMap(({ tree }) => {
+			const run = runs[tree];
+			const release = releaseOf(run);
+			return run && release ? [{ tree, run, release }] : [];
+		})
+	);
 	const { isOpen, setOpen } = outline.folds;
 	const key = $derived('pull:' + keyOf(pull));
 	const keys = $derived({
@@ -50,11 +61,12 @@
 <OutlineNode
 	color={pullColor(pull)}
 	rowKey={key}
-	count={checkouts.length + extras.length + checks.length + 1}
+	count={checkouts.length + extras.length + checks.length + 1 + releases.length}
 	title={pull.title}
 	hint={base ? `${pull.title} · Based on ${base}` : pull.title}
 	oncollapse={() => {
-		for (const section of Object.values(keys)) setOpen(section, false);
+		for (const section of [...Object.values(keys), ...checkouts.map((c) => releaseKey(c.tree))])
+			setOpen(section, false);
 	}}
 >
 	{#snippet beforeTitle()}
@@ -128,4 +140,13 @@
 			activePath={activePath?.key === keyOf(pull) ? activePath.path : undefined}
 		/>
 	</OutlineNode>
+	{#each releases as { tree, run, release } (tree)}
+		<OutlineRelease
+			{tree}
+			{run}
+			{release}
+			branch={checkouts.length > 1 ? checkoutLabel(tree) : undefined}
+			onopen={(path) => showDiff(pull, path)}
+		/>
+	{/each}
 </OutlineNode>
