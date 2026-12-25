@@ -777,6 +777,7 @@ function saveRoom(input: RoomInput) {
 		}
 	};
 	// Every checkout has a note, each in its own file.
+	let notesAvailable = $state(true);
 	const notedExecution: TeamExecution = {
 		...execution,
 		watch(id) {
@@ -791,7 +792,13 @@ function saveRoom(input: RoomInput) {
 				change: { kind: 'added' as const }
 			};
 			return {
-				current: { ...run, release: { ...gracesRelease, packages: [{ ...pkg, notes: [note] }] } }
+				current: {
+					...run,
+					get available() {
+						return notesAvailable;
+					},
+					release: { ...gracesRelease, packages: [{ ...pkg, notes: [note] }] }
+				}
 			};
 		}
 	};
@@ -5917,6 +5924,9 @@ function saveRoom(input: RoomInput) {
 	asChild
 	beforeEach={() => {
 		liveChat = linkRooms(null);
+		return () => {
+			notesAvailable = true;
+		};
 	}}
 	play={async ({ canvas, userEvent }) => {
 		const { outline } = await showOutline(canvas);
@@ -5944,6 +5954,28 @@ function saveRoom(input: RoomInput) {
 		await expect(notes(trees)).toHaveLength(1);
 		await expect(notes(pulls)).toHaveLength(1);
 		await expect(pulls.getByRole('textbox', { name: 'Change note text' })).toHaveValue(body);
+
+		// While its checkout is gone the notes are too, also for the command palette.
+		const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+		const page = within(document.body);
+		async function find(text: string) {
+			await fireEvent.keyDown(document.body, { code: 'KeyK', metaKey: mac, ctrlKey: !mac });
+			const box = await page.findByRole('combobox', { name: 'Go to or do in this workspace' });
+			await userEvent.type(box, text);
+		}
+		const command = () => page.queryByRole('option', { name: /^Release notes.*Linus/ });
+		notesAvailable = false;
+		await tick();
+		await expect(notes(pulls)).toHaveLength(0);
+		await find('release notes');
+		await expect(
+			page.getByRole('option', { name: /^Release notes.*room-permissions/ })
+		).toBeVisible();
+		await expect(command()).toBeNull();
+		await userEvent.keyboard('{Escape}');
+		notesAvailable = true;
+		await tick();
+		await expect(pulls.getByRole('textbox', { name: 'Change note text' })).toHaveValue(body);
 		editReleaseNote.mockRejectedValueOnce(new Error('The note changed.'));
 		await userEvent.click(pulls.getByRole('button', { name: 'Save' }));
 		await expect(await pulls.findByText('The note changed.')).toBeVisible();
@@ -5959,23 +5991,23 @@ function saveRoom(input: RoomInput) {
 		// Folded, the row counts the section too, and folding it folds the notes.
 		const rows = pr
 			.closest('.item')!
-			.nextElementSibling!.querySelectorAll(':scope > .outline-row').length;
+			.nextElementSibling!.querySelectorAll(
+				':scope > .outline-row, :scope > [data-checkout] > .outline-row'
+			).length;
 		await userEvent.click(pr);
 		await expect(pr).toHaveTextContent(new RegExp(` ${rows}$`));
 		await userEvent.click(pr);
 		await expect(notes(pulls)[0]).toHaveAttribute('aria-expanded', 'false');
 
 		// The command palette leads to where they are.
-		const mac = /Mac|iPhone|iPad/.test(navigator.platform);
-		await fireEvent.keyDown(document.body, { code: 'KeyK', metaKey: mac, ctrlKey: !mac });
-		const page = within(document.body);
-		await userEvent.type(
-			await page.findByRole('combobox', { name: 'Go to or do in this workspace' }),
-			'release notes'
-		);
-		await userEvent.click(page.getByRole('option', { name: /^Release notes.*Linus/ }));
+		await find('release notes');
+		await userEvent.click(command()!);
 		await waitFor(() => expect(notes(pulls)[0]).toHaveFocus());
 		await expect(notes(pulls)[0]).toHaveAttribute('aria-expanded', 'true');
+		await expect(notes(pulls)[0].closest('[data-checkout]')).toHaveAttribute(
+			'data-checkout',
+			'Linus'
+		);
 
 		// A dismissed pull request has no frame, so its worktree shows the notes again.
 		liveChat = linkRooms('4050', true);
@@ -6030,6 +6062,18 @@ function saveRoom(input: RoomInput) {
 			await pulls.findByRole('button', { name: 'Edit quiet-room-owl.md' })
 		).toBeVisible();
 		await expect(pulls.queryByRole('button', { name: 'Edit linus-note.md' })).toBeNull();
+		// Its shortcuts act on its worktree, without asking which of the two.
+		runTasks.mockClear();
+		const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+		await fireEvent.keyDown(document.activeElement!, {
+			code: 'KeyR',
+			metaKey: mac,
+			ctrlKey: !mac,
+			altKey: true
+		});
+		await expect(runTasks).toHaveBeenLastCalledWith(
+			expect.objectContaining({ workspaceId: 'Grace' })
+		);
 		if (narrow()) return;
 		// Its file opens in the worktree's own diff: it may not be pushed yet.
 		loadDiff.mockClear();
