@@ -369,13 +369,13 @@ const tools = {
 	},
 	list_todos: {
 		description:
-			'Read the shared Todo outline of this workspace. Items have stable IDs, single-line text, optional multiline description, checked state and optional parentId. Array order within each parent is sibling order.',
+			'Read the shared Todo outline of this workspace. Items have stable IDs, single-line text, optional multiline description (both Markdown), checked state and optional parentId. Array order within each parent is sibling order.',
 		input: v.strictObject({}),
 		run: (agents: Agents, caller: string) => agents.listTodos(caller)
 	},
 	add_todo: {
 		description:
-			'Add a todo with a single-line title in text and an optional multiline description. Set parentId to nest it. Omit parentId for the root. Set beforeId to insert before a sibling, otherwise append.',
+			'Add a todo with a single-line title in text and an optional multiline description. Both are Markdown: bold, italic, strikethrough, code and web links, and in the description also lists and fenced code. Set parentId to nest it. Omit parentId for the root. Set beforeId to insert before a sibling, otherwise append.',
 		input: todoInputs.add,
 		run: (agents: Agents, caller: string, input: v.InferOutput<typeof todoInputs.add>) =>
 			agents.changeTodo(caller, { kind: 'add', ...input })
