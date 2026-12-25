@@ -515,8 +515,8 @@ export function createWorkspaces(
 			workspaceId: workspace.id,
 			...target,
 			agent: workspace.agent,
-			// A turn keeps what it began with, also when its message has to be sent again.
-			settings: workspace.runningSettings ?? workspace.settings,
+			// A turn keeps what it began with, also when its first message has to be sent again.
+			settings: message.settings ?? workspace.settings,
 			apiToken: tokenFor(workspace),
 			resumeId: workspace.resumeId,
 			...(workspace.agent === 'claude' && preferences.get().identifyClaude && { identify: true }),

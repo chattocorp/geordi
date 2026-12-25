@@ -669,30 +669,35 @@ describe('workspaces', () => {
 	] as const)(
 		'sends a first message again with what its turn began with (%s, then %s)',
 		(before, after) => {
-			const { workspaces: first, sent, repo, store, repos, dispatch } = setup();
-			const id = first.create({
+			const { workspaces: original, sent, repo, store, repos, dispatch } = setup();
+			const id = original.create({
 				repoId: repo.id,
 				teamChat: true,
 				agent: 'claude',
 				settings: { permissionMode: before },
 				prompt: 'Go'
 			});
-			first.configure(id, { permissionMode: after });
+			original.configure(id, { permissionMode: after });
 			// The daemon never said that it got the message, and knows of no turn.
 			const w = createWorkspaces(store, repos, dispatch);
 			const running = () => w.workspaceChat(id)!.members[0].runningSettings;
 			sent.length = 0;
 			w.reconcile([]);
 			expect(sent).toMatchObject([{ prompt: 'Go', settings: { permissionMode: before } }]);
-			acknowledgePrompt(w, sent[0]);
+			const received = (cursor: string) => {
+				const message = sent.at(-1);
+				if (message?.type !== 'agent.message') throw new Error('Missing message');
+				w.record(id, { kind: 'message.received', id: message.deliveryId! }, cursor);
+			};
+			received('first/10');
 			expect(running()).toEqual({ permissionMode: before });
 
 			// What waited is a turn of its own, and so is taking up one that was cut off.
 			w.send(id, 'Next');
 			w.record(id, { kind: 'turn.completed' });
 			expect(sent.at(-1)).toMatchObject({ prompt: 'Next', settings: { permissionMode: after } });
+			received('next/10');
 			expect(running()).toBeUndefined();
-			acknowledgePrompt(w, sent.at(-1));
 			w.configure(id, { permissionMode: before });
 			w.record(id, { kind: 'turn.failed', error: 'Lost', interrupted: true });
 			w.send(id, RESUME.prompt, 'person', [], RESUME.id);
@@ -701,8 +706,97 @@ describe('workspaces', () => {
 		}
 	);
 
+	it.each([
+		['a new CLI', 'new/10', undefined],
+		['the old CLI', 'old/90', { permissionMode: 'full-access' }]
+	] as const)(
+		'steers with the settings chosen since, and follows a late one into %s',
+		(_, cursor, still) => {
+			const { workspaces: w, sent, repo } = setup();
+			const id = w.create({
+				repoId: repo.id,
+				teamChat: true,
+				agent: 'claude',
+				settings: { permissionMode: 'full-access' },
+				prompt: 'Go'
+			});
+			const received = (index: number, at: string) => {
+				const message = sent[index];
+				if (message?.type !== 'agent.message') throw new Error('Missing message');
+				w.record(id, { kind: 'message.received', id: message.deliveryId! }, at);
+			};
+			const running = () => w.workspaceChat(id)!.members[0].runningSettings;
+			received(0, 'old/10');
+			w.configure(id, { permissionMode: 'auto' });
+			w.send(id, 'Afterwards');
+			w.steer(id, 'Hurry');
+			expect(sent.at(-1)).toMatchObject({
+				prompt: 'Hurry',
+				settings: { permissionMode: 'auto' }
+			});
+			expect(running()).toEqual({ permissionMode: 'full-access' });
+
+			// The turn ends before the agent has the steering message: which CLI gets it is open.
+			w.record(id, { kind: 'turn.completed' }, 'old/80');
+			expect(sent.at(-1)).toMatchObject({
+				prompt: 'Afterwards',
+				settings: { permissionMode: 'auto' }
+			});
+			expect(running()).toEqual({ permissionMode: 'full-access' });
+			received(1, cursor);
+			received(2, cursor + '0');
+			expect(running()).toEqual(still);
+			w.record(id, { kind: 'turn.completed' }, cursor + '00');
+			w.send(id, 'Next');
+			expect(running()).toBeUndefined();
+		}
+	);
+
+	it.each([
+		['a new CLI', 'new', undefined],
+		['the old CLI', 'old', { permissionMode: 'full-access' }]
+	] as const)('follows a message that waited for the turn’s end into %s', (_, cli, still) => {
+		const { workspaces, sent, repo, store, repos, dispatch } = setup();
+		let w = workspaces;
+		const id = w.create({
+			repoId: repo.id,
+			teamChat: true,
+			agent: 'claude',
+			settings: { permissionMode: 'full-access' },
+			prompt: 'Go'
+		});
+		const received = (cursor: string) => {
+			const message = sent.at(-1);
+			if (message?.type !== 'agent.message') throw new Error('Missing message');
+			w.record(id, { kind: 'message.received', id: message.deliveryId! }, cursor);
+		};
+		const running = () => {
+			// Every state survives a restart of the forge.
+			w = createWorkspaces(store, repos, dispatch);
+			return w.workspaceChat(id)!.members[0].runningSettings;
+		};
+		received('old/10');
+		w.configure(id, { permissionMode: 'auto' });
+		w.send(id, 'Afterwards');
+		w.record(id, { kind: 'turn.completed' }, 'old/80');
+		expect(sent.at(-1)).toMatchObject({
+			prompt: 'Afterwards',
+			settings: { permissionMode: 'auto' }
+		});
+		expect(running()).toEqual({ permissionMode: 'full-access' });
+		received(cli + '/90');
+		expect(running()).toEqual(still);
+
+		w.record(id, { kind: 'turn.completed' }, cli + '/95');
+		w.send(id, 'Next');
+		expect(sent.at(-1)).toMatchObject({ settings: { permissionMode: 'auto' } });
+		expect(running()).toBeUndefined();
+		received('next/10');
+		expect(running()).toBeUndefined();
+	});
+
 	it('keeps what an idle agent’s background work runs with until the next message', () => {
-		const { workspaces: w, repo } = setup();
+		const { workspaces: w, sent, repo } = setup();
 		const id = w.create({
 			repoId: repo.id,
 			teamChat: true,
@@ -711,6 +805,7 @@ describe('workspaces', () => {
 			prompt: 'Go'
 		});
 		const running = (tasks = 0) => w.workspaceChat(id, () => tasks)!.members[0].runningSettings;
+		acknowledgePrompt(w, sent.at(-1));
 		w.record(id, { kind: 'turn.completed' });
 		w.configure(id, { permissionMode: 'sandboxed' });
 		expect(running()).toBeUndefined();

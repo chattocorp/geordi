@@ -468,6 +468,8 @@ export type PendingMessage = {
 	deliveryId: string;
 	text: string;
 	images: string[];
+	/** What the turn it begins runs with. A message that steers a turn has none. */
+	settings?: AgentSettings;
 };
 
 /**
@@ -556,6 +558,8 @@ export type Workspace = {
 	/**
 	 * What its CLI was started with, where `settings` has changed since. It holds while a turn
 	 * or something in the background runs: a message to an idle agent starts the CLI anew.
+	 * A message that steers a turn or waited for its end can reach either CLI: the first output
+	 * of a new one settles that.
 	 */
 	runningSettings?: AgentSettings;
 	/** The repository's agent it was started as (FDR-026). */
@@ -1146,6 +1150,15 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			// Codex may never have heard what it was told when it had no login to open a session with.
 			const resumes =
 				event.data.action === 'retry' && !!(workspace.interrupted || workspace.needsCodexLogin);
+			// Only a message to an idle agent is sure to start the CLI anew. One that steers a turn,
+			// or waited for its end, can still reach the old CLI: the first output of a new one
+			// settles that. A turn that an agent starts unasked runs in the old one too.
+			if (
+				workspace.status !== 'running' &&
+				!event.data.queued &&
+				!workspace.pendingMessages?.length
+			)
+				delete workspace.runningSettings;
 			if (event.data.deliveryId)
 				(workspace.pendingMessages ??= []).push({
 					deliveryId: event.data.deliveryId,
@@ -1156,6 +1169,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 						? continuedBriefing(workspace.branchToAnnounce) + '\n\n' + event.data.text
 						: event.data.text,
 					images: event.data.images ?? [],
+					...(workspace.status !== 'running' && { settings: workspace.settings }),
 					...(resumes && resumption(workspace, event.data.text))
 				});
 			// said by whoever queued it, or steered with it, or says it now
@@ -1189,9 +1203,6 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				sender = steering.get(workspace.id) ?? null;
 				steering.delete(workspace.id);
 			}
-			// A message to a working agent steers the CLI as it is. A turn that an agent starts
-			// unasked runs in it too, so only a message can bring in new settings.
-			if (workspace.status !== 'running') delete workspace.runningSettings;
 			beginTurn(workspace, at, seq, restoring);
 			workspace.branchToAnnounce = null; // it went out with this message
 			// an agent's word is marked as such; a person's is the rule
@@ -1265,7 +1276,17 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			return;
 		}
 
-		if (event.data.cursor) workspace.outputCursor = event.data.cursor;
+		if (event.data.cursor) {
+			// Each CLI has an ID of its own, which its cursors start with.
+			const cliOf = (cursor?: string) => cursor?.split('/')[0];
+			if (cliOf(event.data.cursor) !== cliOf(workspace.outputCursor)) {
+				// The oldest message it has not confirmed is the one it was started for.
+				const started = workspace.pendingMessages?.[0]?.settings ?? workspace.settings;
+				if (sameAgentSettings(started, workspace.settings)) delete workspace.runningSettings;
+				else workspace.runningSettings = started;
+			}
+			workspace.outputCursor = event.data.cursor;
+		}
 		const output = plainFailure(event.data.event);
 		switch (output.kind) {
 			case 'subagent':
