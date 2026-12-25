@@ -52,7 +52,7 @@ export function teamComparisons(
 				(!known.checks?.items?.length &&
 					!known.commitChecks?.length &&
 					(checks || (!item.worktreeId && known.state === 'open'))))
-				? loadThread({ id: item.repoId ?? repoId, number, kind: 'pull' })
+				? loadThread({ id: item.repoId ?? repoId, number, kind: 'pull', head: known?.headSha })
 				: undefined;
 		const result = thread?.current;
 		const linked = result && 'pull' in result ? result.pull : undefined;
@@ -68,6 +68,8 @@ export function teamComparisons(
 		return {
 			pull,
 			problem,
+			// SvelteKit forgets a query once nothing holds on to it: this does while it is shown.
+			thread,
 			head: known?.branch ?? linked?.head ?? undefined,
 			loading: !!thread && !result && !problem
 		};

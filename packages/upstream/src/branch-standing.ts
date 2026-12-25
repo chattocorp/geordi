@@ -10,7 +10,13 @@ import { graphqlOf, groupPullChecks, toPullCheck } from './checks.ts';
 import { findNumber, findPull, isFor, pullRef, readThread } from './find-pull.ts';
 import { concernsOne, rollupCounts } from './pull-batch.ts';
 import { mergeUnknown, summarise, withKnownMergeability } from './pulls.ts';
-import { createRecentPulls, ownBranch, pickFor, type Repo } from './recent-pulls.ts';
+import {
+	createRecentPulls,
+	ownBranch,
+	pickFor,
+	type ListedPull,
+	type Repo
+} from './recent-pulls.ts';
 import { forges, limits } from './registry.ts';
 
 /**
@@ -327,6 +333,13 @@ async function lookUp(
 }
 
 type Other = { at: number; stamp?: string; pull: PullRequest | null };
+
+/** Whether to read a known pull request again: the listing has another stamp for it, or it is open and may have changed unlisted. */
+const isDue = (known: Other, listed: ListedPull | undefined, fresh: boolean, now: number) =>
+	(!!listed && listed.stamp !== known.stamp) ||
+	(known.pull?.state === 'open' &&
+		(fresh || isPending(known.pull) || now - known.at >= OPEN_READ_MS));
+
 /** What is known of other branches' pull requests, by repository: their numbers, and each as last read. */
 const others = new Map<
 	string,
@@ -365,12 +378,7 @@ export async function branchPulls(
 		if (!number) return null;
 
 		const known = pulls.get(number);
-		const due =
-			!known ||
-			(listed && listed.stamp !== known.stamp) ||
-			(known.pull?.state === 'open' &&
-				(fresh || isPending(known.pull) || now - known.at >= OPEN_READ_MS));
-		if (!due) return known.pull;
+		if (known && !isDue(known, listed, fresh, now)) return known.pull;
 		const thread =
 			listed?.thread ??
 			(graphqlOf(provider) ? await readThread(provider, pullRef(repo, number)) : null);
@@ -396,15 +404,22 @@ export async function branchPulls(
 export type NumberedPull = {
 	/** With the branch it is from, unless that is a fork's. */
 	pull: (PullRequest & { branch?: string }) | null;
-	/** How soon to look again at an open one. */
+	/** How soon to ask again: one that has not changed costs no request of its own. */
 	refreshAfterMs: number;
 };
 
+/** Pull requests asked about by number, as last read, by repository and number. */
+const numbered = new Map<
+	string,
+	{ at: number; stamp?: string; pull: NonNullable<NumberedPull['pull']> }
+>();
+
 /**
  * A repository's pull request by its number, for one that no worktree is known to be on
- * (FDR-029). Lookups that arrive together share a request where the forge can read several
- * at once. Rejects if the forge could not be asked. From then on the repository is polled,
- * so that `onPullsChanged` tells when it changes.
+ * (FDR-029). A finished one is read again only when the repository's listing, shared by all
+ * who ask, has another stamp for it. Asking also keeps the repository polled, so that
+ * `onPullsChanged` tells of changes. Reads that arrive together share a request where the
+ * forge can answer for several. Rejects if the forge could not be asked.
  */
 export async function numberedPull(
 	remote: string,
@@ -414,30 +429,34 @@ export async function numberedPull(
 	const found = (await forges()).parseUrl(remote);
 	if (!found) return { pull: null, refreshAfterMs: POLLED_MS };
 	const { provider, repo } = found;
+	const key = JSON.stringify([repo.instance, repo.owner, repo.name, number]).toLowerCase();
 	inUse.set(remote, now);
 
-	async function read(): Promise<Thread | null> {
+	async function read(): Promise<NumberedPull['pull']> {
+		const listing = provider.can('threads.list')
+			? await listingOf(provider, repo, false, now)
+			: null;
+		const listed = listing?.pulls.find((pull) => pull.number === number);
+		const known = numbered.get(key);
+		if (known && !isDue(known, listed, false, now)) return known.pull;
 		// Without credentials there are few requests: the listing says enough of a finished one.
-		if (provider.authKind === 'anonymous' && provider.can('threads.list')) {
-			const { pulls } = await listingOf(provider, repo, false, now);
-			const thread = pulls.find((pull) => pull.number === number)?.thread;
-			if (thread && thread.state !== 'open') return thread;
-		}
-		try {
-			return await readThread(provider, pullRef(repo, number));
-		} catch (error) {
-			if (concernsOne(error)) return null;
-			throw error;
-		}
+		const enough = provider.authKind === 'anonymous' && listed && listed.state !== 'open';
+		const thread = (enough && listed.thread) || (await readThread(provider, pullRef(repo, number)));
+		if (thread.ref.kind !== 'pull_request' || thread.state === 'unknown') return null;
+		const branch = ownBranch(thread, repo);
+		const pull = {
+			...summarise(thread, { counts: rollupCounts(thread) }),
+			...(branch && { branch })
+		};
+		numbered.set(key, { at: now, stamp: listed?.stamp, pull });
+		return pull;
 	}
 
-	const thread = await limits.read(new URL(provider.baseUrl).host, read);
-	if (thread?.ref.kind !== 'pull_request')
-		return { pull: null, refreshAfterMs: nextLook(provider, null) };
-	const pull = summarise(thread, { counts: rollupCounts(thread) });
-	const branch = ownBranch(thread, repo);
-	return {
-		pull: { ...pull, ...(branch && { branch }) },
-		refreshAfterMs: nextLook(provider, pull)
-	};
+	const pull = await limits.read(new URL(provider.baseUrl).host, () =>
+		read().catch((error) => {
+			if (concernsOne(error)) return null;
+			throw error;
+		})
+	);
+	return { pull, refreshAfterMs: nextLook(provider, pull) };
 }

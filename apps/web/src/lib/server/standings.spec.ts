@@ -701,7 +701,7 @@ describe('pullsChanged', () => {
 
 describe('reported pull requests', () => {
 	const origin = 'https://github.com/a/b';
-	const pull = (number: string, state: 'open' | 'merged', more = {}) =>
+	const pull = (number: string, state: 'open' | 'merged' | 'unknown', more = {}) =>
 		({ number, state, title: number, branch: 'feat/' + number, ...more }) as ReportedPull;
 
 	function setup(numbers: string[], worktrees: string[] = []) {
@@ -710,6 +710,9 @@ describe('reported pull requests', () => {
 			address: origin as string | null | undefined | Error,
 			pulls: new Map<string, ReportedPull>(),
 			offline: false,
+			/** What a read of a pull request, or the address of the repository `slow`, waits for. */
+			held: undefined as Promise<void> | undefined,
+			slow: undefined as Promise<void> | undefined,
 			asked: [] as string[],
 			told: [] as string[],
 			worktrees,
@@ -723,14 +726,18 @@ describe('reported pull requests', () => {
 			loadLocal: async () => ({ changes: changes(), unavailable: null, missing: false }),
 			loadUpstream: async () => state.upstream,
 			reports: () => state.teams,
-			loadAddress: async () => {
+			loadAddress: async (repoId) => {
+				if (repoId === 'slow') await state.slow;
 				if (state.address instanceof Error) throw state.address;
 				return state.address;
 			},
 			loadPull: async (at, number) => {
 				state.asked.push(at === origin ? number : at + number);
-				if (state.offline) throw new Error('Forge unavailable');
-				return { pull: state.pulls.get(number) ?? null, refreshAfterMs: 60_000 };
+				const { offline } = state;
+				const found = state.pulls.get(number) ?? null;
+				await state.held;
+				if (offline) throw new Error('Forge unavailable');
+				return { pull: found, refreshAfterMs: 60_000 };
 			},
 			now: () => state.now
 		});
@@ -752,11 +759,10 @@ describe('reported pull requests', () => {
 		expect(read('1')?.state).toBe('merged');
 		expect(read('2')?.state).toBe('open');
 		expect(new Set(state.told)).toEqual(new Set(['t', 'other']));
-		// The open one now and then. Nobody is told of the same answer twice.
+		// Then now and then. Nobody is told of the same answer twice.
 		state.told = [];
 		expect(await tick(59_000)).toEqual([]);
-		expect(await tick(1000)).toEqual(['2']);
-		expect(await tick(3_600_000)).toEqual(['2']);
+		expect(await tick(1000)).toEqual(['2', '1']);
 		expect(state.told).toEqual([]);
 	});
 
@@ -790,12 +796,13 @@ describe('reported pull requests', () => {
 		expect(standings.address('r')).toBe(origin);
 	});
 
-	it('gives up on an address only after failing twice', async () => {
+	it('does not take a repository for one on no forge, however often asking fails', async () => {
 		const { standings, state, tick } = setup(['1']);
 		state.address = new Error('git failed');
-		await tick();
+		for (let i = 0; i < 4; i++) await tick(3_600_000);
 		expect(standings.address('r')).toBeUndefined();
-		await tick(20_000);
+		state.address = null;
+		await tick(3_600_000);
 		expect(standings.address('r')).toBeNull();
 	});
 
@@ -820,6 +827,18 @@ describe('reported pull requests', () => {
 		expect(read('1')?.state).toBe('open');
 	});
 
+	it('keeps the last known state while the forge gives none, and asks again', async () => {
+		const { state, tick, read } = setup(['1']);
+		state.pulls.set('1', pull('1', 'open'));
+		await tick();
+		state.pulls.set('1', pull('1', 'unknown'));
+		expect(await tick(60_000)).toEqual(['1']);
+		expect(read('1')?.state).toBe('open');
+		state.pulls.set('1', pull('1', 'merged'));
+		expect(await tick(20_000)).toEqual(['1']);
+		expect(read('1')?.state).toBe('merged');
+	});
+
 	it('says at once when the repository has no such pull request', async () => {
 		const { tick, read } = setup(['1']);
 		await tick();
@@ -838,5 +857,58 @@ describe('reported pull requests', () => {
 		state.offline = true;
 		await tick(2000);
 		expect(read('1')).toMatchObject({ state: 'open' });
+	});
+
+	it.each([
+		['an older answer', false],
+		['a failure', true]
+	])('does not let %s replace what a worktree said meanwhile', async (_, offline) => {
+		const { state, tick, read } = setup(['1']);
+		const { promise, resolve } = Promise.withResolvers<void>();
+		state.held = promise;
+		state.offline = offline;
+		state.pulls.set('1', pull('1', 'open'));
+		state.upstream = upstream({ repoUrl: origin, pull: pull('1', 'merged'), branch: 'feat/1' });
+		const first = tick();
+		await settled();
+		expect(state.asked).toEqual(['1']);
+		// A worktree's standing is adopted, then forgotten, while the read is still under way.
+		state.worktrees = ['w'];
+		for (let i = 0; i < 2; i++) {
+			void tick(2000);
+			await settled();
+		}
+		expect(read('1')?.state).toBe('merged');
+		// Dropped with the first tick, no longer counted on with the second.
+		state.worktrees = [];
+		for (let i = 0; i < 2; i++) {
+			void tick(2000);
+			await settled();
+		}
+		resolve();
+		await first;
+		await settled();
+		expect(read('1')?.state).toBe('merged');
+		// Nor is it due again for that.
+		state.asked = [];
+		expect(await tick(20_000)).toEqual([]);
+	});
+
+	it('keeps what a later tick learnt when an earlier one ends after it', async () => {
+		const { state, tick, read } = setup(['1']);
+		state.pulls.set('1', pull('1', 'open')).set('2', pull('2', 'merged'));
+		await tick();
+		const { promise, resolve } = Promise.withResolvers<void>();
+		state.slow = promise;
+		const [team] = state.teams;
+		state.teams = [team, { team: 'other', repoIds: ['slow'], pulls: [] }];
+		const slow = tick(2000);
+		await settled();
+		state.teams = [{ ...team, pulls: [...team.pulls, { origin, number: '2' }] }, state.teams[1]];
+		expect(await tick(2000)).toEqual(['2']);
+		resolve();
+		await slow;
+		expect(read('2')?.state).toBe('merged');
+		expect(await tick(2000)).toEqual([]);
 	});
 });

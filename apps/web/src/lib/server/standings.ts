@@ -264,6 +264,8 @@ export function createStandings(options: {
 			pull?: ReportedPull | null;
 			/** What a worktree's standing said, where one knows it: it is then not read here. */
 			source?: object;
+			/** Another one whenever a standing was taken over: a read begun before that is out of date. */
+			revision: number;
 			refreshAfterMs: number;
 			failures: number;
 			reading: boolean;
@@ -510,11 +512,11 @@ export function createStandings(options: {
 		return news.includes(true);
 	}
 
-	/** Where a repository is on its forge: `null` if nowhere we can read, `undefined` if not known yet. */
-	function address(repoId: string): string | null | undefined {
-		const known = addresses.get(repoId);
-		return known?.url === undefined && (known?.failures ?? 0) > 1 ? null : known?.url;
-	}
+	/**
+	 * Where a repository is on its forge: `null` if on none we know, `undefined` while nobody
+	 * could say, however often that failed. It must not make the team's own look foreign.
+	 */
+	const address = (repoId: string) => addresses.get(repoId)?.url;
 
 	/** Every pull request a worktree's standing knows, by address. */
 	function standingPulls() {
@@ -554,6 +556,7 @@ export function createStandings(options: {
 						number,
 						teams: asking,
 						at: -Infinity,
+						revision: 0,
 						refreshAfterMs: FRESH_MS,
 						failures: 0,
 						reading: false,
@@ -572,6 +575,7 @@ export function createStandings(options: {
 			// Kept for when the worktree is archived: it must not have to be read again to stay.
 			if (standing && entry.source !== standing.source) {
 				Object.assign(entry, { pull: standing.pull, at: now(), failures: 0, stale: false });
+				entry.revision++;
 				for (const team of teams) tell(team);
 			}
 			entry.source = standing?.source;
@@ -582,23 +586,25 @@ export function createStandings(options: {
 	async function readReport(entry: NonNullable<ReturnType<typeof reported.get>>) {
 		if (!loadPull) return;
 		const before = reportedPull(entry.origin, entry.number);
-		const { source } = entry;
+		const { revision } = entry;
 		entry.reading = true;
 		entry.stale = false;
-		try {
-			const { pull, refreshAfterMs } = await loadPull(entry.origin, entry.number);
-			// a worktree's standing said so meanwhile: it is newer
-			if (entry.source !== source) return;
+		const answer = await loadPull(entry.origin, entry.number).catch((error) => ({ error }));
+		entry.reading = false;
+		// a worktree's standing said so meanwhile, and counts, even if that is gone again
+		if (entry.revision !== revision) return;
+		entry.at = now();
+		if ('error' in answer) {
+			entry.failures++;
+			if (entry.failures === 1) warn(reportKey(entry.origin, entry.number), reason(answer.error));
+		} else {
+			const { refreshAfterMs } = answer;
+			// a state nobody can make sense of says no more than no answer
+			const pull = answer.pull?.state === 'unknown' ? null : answer.pull;
 			const same = !!pull && JSON.stringify(pull) === JSON.stringify(entry.pull);
 			// One that was there and cannot be read now has not become another.
 			if (!same && (pull || !entry.pull)) entry.pull = pull;
 			Object.assign(entry, { refreshAfterMs, failures: pull ? 0 : entry.failures + 1 });
-		} catch (error) {
-			entry.failures++;
-			if (entry.failures === 1) warn(reportKey(entry.origin, entry.number), reason(error));
-		} finally {
-			entry.at = now();
-			entry.reading = false;
 		}
 		if (reportedPull(entry.origin, entry.number) !== before)
 			for (const team of entry.teams) tell(team);
@@ -606,22 +612,21 @@ export function createStandings(options: {
 
 	/**
 	 * Looks at the reported pull requests no worktree is known to be on: those nothing is
-	 * known of first, the latest before older ones, then what is due. A finished one is not
-	 * asked about again unless the repository's listing says that it changed.
+	 * known of first, the latest before older ones, then what is due. Asking about a finished
+	 * one costs no read of its own unless the repository's listing shows a change.
 	 */
 	async function lookReports() {
 		const teams = reports();
 		if (!teams.length && !reported.size) return;
 		noteReports(teams);
-		if (await lookAddresses(teams)) noteReports(teams);
+		// asked for anew: a later tick may have noted more while this one waited
+		if (await lookAddresses(teams)) noteReports(reports());
 		const time = now();
 		const due = [...reported.values()].reverse().filter((entry) => {
 			if (entry.source || entry.reading) return false;
 			if (entry.stale) return true;
 			if (entry.failures) return time - entry.at >= retryAfter(entry.failures);
-			return (
-				!entry.pull || (entry.pull.state === 'open' && time - entry.at >= entry.refreshAfterMs)
-			);
+			return !entry.pull || time - entry.at >= entry.refreshAfterMs;
 		});
 		const running = [...reported.values()].filter((entry) => entry.reading).length;
 		await Promise.all(

@@ -70,14 +70,18 @@ const threads = createReadAhead<RepositoryThread>();
 
 /**
  * An issue or pull request with its conversation, read from the forge `remote` is on. One
- * read not long ago is answered at once, and read again for the next time.
+ * read not long ago is answered at once, and read again for the next time. Not for another
+ * `head`, the commit the caller knows a pull request to be at.
  */
 export function repositoryThread(
 	remote: string,
 	kind: 'pull' | 'issue',
-	number: string
+	number: string,
+	head?: string
 ): Promise<RepositoryThread> {
-	return threads(JSON.stringify([remote, kind, number]), () => readThread(remote, kind, number));
+	return threads(JSON.stringify([remote, kind, number, head]), () =>
+		readThread(remote, kind, number)
+	);
 }
 
 /** A pull request in full: with its reviews and checks where the forge reads them in a batch. */

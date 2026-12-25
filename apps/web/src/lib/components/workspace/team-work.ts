@@ -9,7 +9,7 @@ import type { DiffScope } from './DiffWindow.svelte';
 
 export type Chat = NonNullable<WorkspaceLive['chat']>;
 type LinkedPull = { summary: PullRequest; head?: string | null; checks?: ThreadCheck[] };
-export type LoadThread = (args: { id: string; kind: 'pull'; number: string }) => {
+export type LoadThread = (args: { id: string; kind: 'pull'; number: string; head?: string }) => {
 	current?: { pull?: LinkedPull } | { problem: string };
 	error?: { message: string } | null;
 };

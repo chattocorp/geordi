@@ -44,14 +44,16 @@ export const getRepositoryThread = query(
 	v.object({
 		id: v.string(),
 		kind: v.picklist(['pull', 'issue']),
-		number: v.pipe(v.string(), v.regex(/^\d{1,10}$/))
+		number: v.pipe(v.string(), v.regex(/^\d{1,10}$/)),
+		/** The commit a pull request is known to be at: read anew for another one. */
+		head: v.optional(v.pipe(v.string(), v.maxLength(64)))
 	}),
-	async ({ id, kind, number }) => {
+	async ({ id, kind, number, head }) => {
 		try {
 			const { url, problem } = await originOf(id);
 			if (problem) return { problem };
 			if (!url) return { problem: 'This repository has no origin remote.' };
-			return await repositoryThread(url, kind, number);
+			return await repositoryThread(url, kind, number, head);
 		} catch (cause) {
 			return { problem: problemOf(cause, 'Could not read this upstream.') };
 		}

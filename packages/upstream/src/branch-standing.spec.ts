@@ -457,7 +457,7 @@ describe('numberedPull', () => {
 			{ number: 3, state: 'open', updatedAt: day(7), checks: 'PENDING' }
 		);
 		const found = await Promise.all(['1', '2', '3'].map((n) => numberedPull(remote, n, 1000)));
-		expect(asked()).toEqual(['read 1 2 3']);
+		expect(asked()).toEqual(['recent widgets', 'read 1 2 3']);
 		expect(found.map(({ pull }) => [pull?.number, pull?.state, pull?.branch])).toEqual([
 			['1', 'open', 'feat/two'],
 			['2', 'merged', branch],
@@ -469,6 +469,43 @@ describe('numberedPull', () => {
 		await pollPulls(21_000);
 		expect(asked()).toEqual(['recent widgets', 'recent widgets']);
 		expect(changes).toEqual([['https://github.com/acme/widgets', ['feat/two']]]);
+	});
+
+	it('notices a finished one reopened, however long ago it was read', async () => {
+		const { numberedPull, pollPulls, github, asked, changes } = await setup();
+		const pull: Pull = { number: 1, state: 'closed', updatedAt: day(8) };
+		github.pulls.push(pull);
+		const look = async (at: number) => (await numberedPull(remote, '1', at)).pull?.state;
+		const { refreshAfterMs } = await numberedPull(remote, '1', 0);
+		asked();
+		// Asked about as often as it says, the repository stays polled, and nothing is read.
+		let at = 0;
+		for (let i = 0; i < 10; i++) {
+			expect(await look((at += refreshAfterMs))).toBe('closed');
+			await pollPulls(at + 10_000);
+		}
+		expect(new Set(asked())).toEqual(new Set(['recent widgets']));
+		Object.assign(pull, { state: 'open', updatedAt: day(9) });
+		await pollPulls(at + 20_000);
+		expect(changes).toEqual([['https://github.com/acme/widgets', [branch]]]);
+		expect(await look(at + 21_000)).toBe('open');
+		expect(asked()).toEqual(['recent widgets', 'read 1']);
+	});
+
+	it('notices one reopened before any listing had it', async () => {
+		const { numberedPull, github, asked, changes } = await setup();
+		const pull: Pull = { number: 1, state: 'closed', updatedAt: day(8) };
+		github.pulls.push(pull);
+		// Older than the listing goes back.
+		github.paged = true;
+		expect((await numberedPull(remote, '1', 0)).pull?.state).toBe('closed');
+		github.paged = false;
+		Object.assign(pull, { state: 'open', updatedAt: day(9), owner: 'fork' });
+		asked();
+		expect((await numberedPull(remote, '1', 300_000)).pull?.state).toBe('open');
+		expect(asked()).toEqual(['recent widgets', 'read 1']);
+		// A fork's: no branch of ours is said to have changed.
+		expect(changes).toEqual([]);
 	});
 
 	it('tells one that is not there from a forge that cannot be asked', async () => {
@@ -485,5 +522,9 @@ describe('numberedPull', () => {
 		github.pulls.push({ number: 2, state: 'closed', updatedAt: day(8) });
 		expect((await numberedPull(remote, '2', 1000)).pull).toMatchObject({ number: '2' });
 		expect(asked()).toEqual(['list']);
+		// Where nothing is polled, asking again is what finds a change.
+		Object.assign(github.pulls[0], { state: 'open', updatedAt: day(9) });
+		expect((await numberedPull(remote, '2', 300_000)).pull?.state).toBe('open');
+		expect(asked()).toEqual(['list', 'read 2']);
 	});
 });
