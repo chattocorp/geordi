@@ -52,6 +52,40 @@ it('leaves what was not chosen to the provider, unless the session says what it 
 	expect(memberSetup({ ...open, model: 'other' }, harnesses, reported).brief).toBe('other');
 });
 
+it('says what runs, and what of it changes with the next turn', () => {
+	const settings = { model: 'opus', effort: 'high', permissionMode: 'full-access' } as const;
+	const working = (next: Partial<Member>) =>
+		memberSetup(session({ ...settings, ...next, runningSettings: settings }), harnesses);
+	expect(working({ permissionMode: 'sandboxed' })).toMatchObject({
+		brief: 'Opus · High',
+		permissions: 'Full Permissions',
+		change: 'From the next turn: Full Permissions (Sandboxed)',
+		full: 'Claude Code · Opus · High effort · Full Permissions. From the next turn: Full Permissions (Sandboxed)'
+	});
+	expect(working({ model: 'haiku', effort: undefined }).change).toBe('From the next turn: Haiku');
+	expect(memberSetup(session(settings), harnesses).change).toBe('');
+
+	// Only what was chosen changes, also where the session reported its defaults.
+	const reported = { requested: {}, model: 'some/big', effort: 'high' };
+	for (const [effort, name] of [
+		['low', 'Low'],
+		['high', 'High']
+	])
+		expect(
+			memberSetup(session({ agent: 'opencode', effort, runningSettings: {} }), harnesses, reported)
+		).toMatchObject({ brief: 'Big · High', change: `From the next turn: ${name} effort` });
+});
+
+it('tells models of one name apart by their IDs', () => {
+	const two = ['a/big', 'b/big'].map((id) => ({ id, name: 'Big', efforts: [] }));
+	const offers = [{ ...harnesses[1], models: two }];
+	const [a, b] = two.map(({ id }) =>
+		memberSetup(session({ agent: 'opencode', model: id }), offers)
+	);
+	expect(a.brief).toBe('a/big');
+	expect(setupDifference(b, a)).toBe('b/big');
+});
+
 it('says only what differs between two sessions', () => {
 	const of = (settings: Partial<Member>) => memberSetup(session(settings), harnesses);
 	const current = of({ model: 'opus', effort: 'high' });

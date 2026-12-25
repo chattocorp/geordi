@@ -629,6 +629,100 @@ describe('workspaces', () => {
 		expect(workspaces.get(id).settings).toEqual({ model: 'opus' });
 	});
 
+	it('says what a turn runs with when the settings change meanwhile', () => {
+		const { workspaces, repo, store, repos, dispatch } = setup();
+		let w = workspaces;
+		const started = { model: 'opus', permissionMode: 'full-access' } as const;
+		const id = w.create({
+			repoId: repo.id,
+			teamChat: true,
+			agent: 'claude',
+			settings: started,
+			prompt: 'Go'
+		});
+		const member = () => {
+			const before = w.workspaceChat(id)!.members[0];
+			// Every state survives a restart of the forge.
+			w = createWorkspaces(store, repos, dispatch);
+			expect(w.workspaceChat(id)!.members[0]).toEqual(before);
+			return before;
+		};
+		expect(member()).not.toHaveProperty('runningSettings');
+
+		w.configure(id, { ...started, permissionMode: 'sandboxed' });
+		expect(member()).toMatchObject({ permissionMode: 'sandboxed', runningSettings: started });
+		w.configure(id, { model: 'haiku', permissionMode: 'sandboxed' });
+		w.steer(id, 'And this');
+		w.record(id, { kind: 'turn.started' });
+		expect(member()).toMatchObject({ model: 'haiku', runningSettings: started });
+		w.configure(id, started);
+		expect(member()).not.toHaveProperty('runningSettings');
+
+		w.configure(id, { ...started, permissionMode: 'sandboxed' });
+		w.record(id, { kind: 'turn.completed' });
+		expect(member()).not.toHaveProperty('runningSettings');
+	});
+
+	it.each([
+		['sandboxed', 'full-access'],
+		['full-access', 'sandboxed']
+	] as const)(
+		'sends a first message again with what its turn began with (%s, then %s)',
+		(before, after) => {
+			const { workspaces: first, sent, repo, store, repos, dispatch } = setup();
+			const id = first.create({
+				repoId: repo.id,
+				teamChat: true,
+				agent: 'claude',
+				settings: { permissionMode: before },
+				prompt: 'Go'
+			});
+			first.configure(id, { permissionMode: after });
+			// The daemon never said that it got the message, and knows of no turn.
+			const w = createWorkspaces(store, repos, dispatch);
+			const running = () => w.workspaceChat(id)!.members[0].runningSettings;
+			sent.length = 0;
+			w.reconcile([]);
+			expect(sent).toMatchObject([{ prompt: 'Go', settings: { permissionMode: before } }]);
+			acknowledgePrompt(w, sent[0]);
+			expect(running()).toEqual({ permissionMode: before });
+
+			// What waited is a turn of its own, and so is taking up one that was cut off.
+			w.send(id, 'Next');
+			w.record(id, { kind: 'turn.completed' });
+			expect(sent.at(-1)).toMatchObject({ prompt: 'Next', settings: { permissionMode: after } });
+			expect(running()).toBeUndefined();
+			acknowledgePrompt(w, sent.at(-1));
+			w.configure(id, { permissionMode: before });
+			w.record(id, { kind: 'turn.failed', error: 'Lost', interrupted: true });
+			w.send(id, RESUME.prompt, 'person', [], RESUME.id);
+			expect(sent.at(-1)).toMatchObject({ settings: { permissionMode: before } });
+			expect(running()).toBeUndefined();
+		}
+	);
+
+	it('keeps what an idle agent’s background work runs with until the next message', () => {
+		const { workspaces: w, repo } = setup();
+		const id = w.create({
+			repoId: repo.id,
+			teamChat: true,
+			agent: 'claude',
+			settings: { permissionMode: 'full-access' },
+			prompt: 'Go'
+		});
+		const running = (tasks = 0) => w.workspaceChat(id, () => tasks)!.members[0].runningSettings;
+		w.record(id, { kind: 'turn.completed' });
+		w.configure(id, { permissionMode: 'sandboxed' });
+		expect(running()).toBeUndefined();
+		expect(running(1)).toEqual({ permissionMode: 'full-access' });
+		w.record(id, { kind: 'turn.started' });
+		expect(running()).toEqual({ permissionMode: 'full-access' });
+		w.record(id, { kind: 'turn.completed' });
+		// The daemon starts the CLI anew for this one.
+		w.send(id, 'Go on');
+		expect(running()).toBeUndefined();
+	});
+
 	it('keeps Auto Mode when only the model changes and sends a mode-only change on the next turn', () => {
 		const { workspaces, sent, create } = setup();
 		const id = create('Start');

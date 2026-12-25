@@ -15,6 +15,7 @@ Agents look around a computer freely: they list folders, probe for tools, and ru
   - **Full Permissions:** the agent may do anything at all. Choose it for work that needs a drive or Downloads, such as testing on a phone attached by USB.
 - Full Permissions (Sandboxed) is offered only where the agent's computer can sandbox it: on macOS, and on Linux with bubblewrap installed and allowed to run. Elsewhere, Windows among them, the picker leaves it out and Full Permissions is the default.
 - A workspace that chose Full Access before keeps it, as **Full Permissions**. One that never chose gets the default of the computer it runs on.
+- A mode chosen while the agent works holds from its next turn. The running turn keeps the one it began with, also when Geordi has to send its message again. Outline shows both until then (FDR-029).
 - A workspace set to the sandboxed mode never runs without the sandbox. On a computer that can't provide one, the picker still shows the mode, marked as unavailable there, and its turns fail and say so. Geordi doesn't quietly switch it to Full Permissions.
 - In **Full Permissions (Sandboxed)** on macOS, an agent and everything it runs can't read or write external drives, mounted volumes, your Desktop, Documents and Downloads, iCloud Drive, or the libraries of Photos, Mail, Messages, Contacts and Calendar.
 - An attempt fails with a normal "Operation not permitted". The agent sees the error and carries on. No macOS prompt appears.

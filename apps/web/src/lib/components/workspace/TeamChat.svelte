@@ -299,11 +299,8 @@
 	const roster = $derived(teamRoster(chat));
 	// A classic workspace has nobody to invite.
 	const invitable = $derived(chat.legacy ? [] : harnesses);
-	function setupOf(member: Member) {
-		const key = sessionId(member);
-		const session = workspace?.id === key ? workspace : workspace?.aides.find((a) => a.id === key);
-		return memberSetup(member, harnesses, session?.sessionModel);
-	}
+	const setupOf = (member: Member) =>
+		memberSetup(member, harnesses, chat.sessionModels?.[sessionId(member)]);
 	const { members, sessions } = $derived(roster);
 	const inspected = $derived(inspectedId ? sessions.get(inspectedId) : undefined);
 	const owners = $derived(roster.owners);

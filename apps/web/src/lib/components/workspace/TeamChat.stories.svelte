@@ -996,7 +996,15 @@ function saveRoom(input: RoomInput) {
 				const member = { ...seat, preset: name, name: label, description, agent, model, effort };
 				if (!i) return { ...member, id: 'Ada' };
 				if (name === 'reviewer') return { ...member, id: label, asking: true };
-				if (name === 'designer') return { ...member, id: label, status: 'running' as const };
+				// Its effort and permissions were changed during this turn.
+				if (name === 'designer')
+					return {
+						...member,
+						id: label,
+						status: 'running' as const,
+						effort: 'low',
+						runningSettings: { model, effort, permissionMode: 'full-access' as const }
+					};
 				const current = { ...member, id: label };
 				return {
 					...current,
@@ -5304,6 +5312,7 @@ function saveRoom(input: RoomInput) {
 		pane.style.width = '600px';
 		await waitFor(() => expect(shows('Reviewer')).toBe(true));
 		await expect(setup('Coordinator')).toHaveTextContent(/Opus · High$/);
+		await expect(setup('Designer')).toHaveTextContent(/Opus · High$/);
 		await expect(setup('Reviewer')).toHaveTextContent(/GPT-6.3 Astra · Extra high$/);
 		await expect(row('Reviewer')).toHaveAccessibleDescription(
 			'Codex · GPT-6.3 Astra · Extra high effort · Full Permissions (Sandboxed)'
@@ -5333,6 +5342,17 @@ function saveRoom(input: RoomInput) {
 			await expect(under(name).queryByRole('button', { name: 'Instructions' })).toBeNull();
 		// Only the lead is told the workflow.
 		await expect(team.getAllByRole('button', { name: 'Workflow' })).toHaveLength(1);
+
+		// What was changed during a turn is not what that turn runs with.
+		await expect(under('Designer').getByText('Claude Code · Opus · High effort')).toBeVisible();
+		await expect(under('Designer').getByText('Full Permissions')).toBeVisible();
+		await expect(
+			under('Designer').getByText('From the next turn: Low effort · Full Permissions (Sandboxed)')
+		).toBeVisible();
+		await expect(row('Designer')).toHaveAccessibleDescription(
+			'Claude Code · Opus · High effort · Full Permissions. From the next turn: Low effort · Full Permissions (Sandboxed)'
+		);
+		await expect(under('Developer').queryByText(/From the next turn/)).toBeNull();
 
 		// Another session says only what it does not have in common with this one.
 		const worktrees = under('Developer').getAllByRole('link');

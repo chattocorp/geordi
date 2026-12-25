@@ -117,6 +117,7 @@
 				<!-- A line ends with a dot, and never starts with one. -->
 				<p>{setup.runsOn.replaceAll(' ·', '\u00a0·')}</p>
 				{#if setup.permissions}<p>{setup.permissions}</p>{/if}
+				{#if setup.change}<p>{setup.change.replaceAll(' ·', '\u00a0·')}</p>{/if}
 			</div>
 		</div>
 		{#each told as { section, title, text } (section)}

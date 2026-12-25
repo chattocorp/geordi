@@ -21,6 +21,7 @@ import {
 } from './app.ts';
 import { complete, withRead } from './pull-stats.ts';
 import { listRequest } from './repository-lists.ts';
+import type { SessionModel } from '@geordi/protocol';
 import type { GeordiEvent } from './events/index.ts';
 import {
 	UNTITLED,
@@ -55,6 +56,17 @@ function withStats(chat: ReturnType<typeof teamWork>, repoId: string): ReturnTyp
 			return read ? { ...pull, stats: withRead(pull.stats, read) } : pull;
 		})
 	};
+}
+
+/** What the sessions of a team said they run on, by their IDs, whichever checkout they use. */
+function sessionModelsOf(members: { id: string; sessionId?: string; sessions?: object[] }[]) {
+	const models: Partial<Record<string, SessionModel>> = {};
+	for (const member of members)
+		for (const { id, sessionId = id } of (member.sessions ?? [member]) as typeof members) {
+			const model = hub().sessionModel(sessionId);
+			if (model) models[sessionId] = model;
+		}
+	return { ...(Object.keys(models).length && { sessionModels: models }) };
 }
 
 function workspaceStanding(workspace: WorkspaceSummary, working: boolean) {
@@ -345,10 +357,13 @@ export const workspace = (id: string) => {
 					root !== id &&
 					workspaces().brief(root)?.archivedAt === null && { activeChatId: root }),
 				...(chat && {
-					chat: withStats(
-						teamWork(chat, (key) => standings().get(key)),
-						workspace.repoId
-					)
+					chat: {
+						...withStats(
+							teamWork(chat, (key) => standings().get(key)),
+							workspace.repoId
+						),
+						...sessionModelsOf(chat.members)
+					}
 				}),
 				supervisor: supervisorOf(workspace),
 				workspaceTokenUsage: workspaces().workspaceTokenUsage(id),

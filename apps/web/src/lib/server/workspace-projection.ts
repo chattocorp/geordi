@@ -10,7 +10,7 @@ import { addUsage } from '#lib/tokens.ts';
 import { promptTitle } from '#lib/prompt-title.ts';
 import { isExternal } from './agent-access.ts';
 import { worktreeHints } from './worktree-hints.ts';
-import { codexLoginNeeded } from '@geordi/protocol';
+import { codexLoginNeeded, sameAgentSettings } from '@geordi/protocol';
 import type {
 	PresetRef,
 	Agent,
@@ -553,6 +553,11 @@ export type Workspace = {
 	agent: Agent;
 	/** The agent settings for its next turn. */
 	settings: AgentSettings;
+	/**
+	 * What its CLI was started with, where `settings` has changed since. It holds while a turn
+	 * or something in the background runs: a message to an idle agent starts the CLI anew.
+	 */
+	runningSettings?: AgentSettings;
 	/** The repository's agent it was started as (FDR-026). */
 	preset?: PresetRef;
 	status: Status;
@@ -958,6 +963,11 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				workspace.usage = null;
 				workspace.suggestion = null;
 				delete workspace.needsCodexLogin;
+				delete workspace.runningSettings;
+			} else {
+				const running = workspace.runningSettings ?? workspace.settings;
+				if (sameAgentSettings(running, event.data.settings)) delete workspace.runningSettings;
+				else workspace.runningSettings = running;
 			}
 			workspace.settings = event.data.settings;
 			return;
@@ -1179,6 +1189,9 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				sender = steering.get(workspace.id) ?? null;
 				steering.delete(workspace.id);
 			}
+			// A message to a working agent steers the CLI as it is. A turn that an agent starts
+			// unasked runs in it too, so only a message can bring in new settings.
+			if (workspace.status !== 'running') delete workspace.runningSettings;
 			beginTurn(workspace, at, seq, restoring);
 			workspace.branchToAnnounce = null; // it went out with this message
 			// an agent's word is marked as such; a person's is the rule

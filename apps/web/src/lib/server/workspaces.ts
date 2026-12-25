@@ -515,7 +515,8 @@ export function createWorkspaces(
 			workspaceId: workspace.id,
 			...target,
 			agent: workspace.agent,
-			settings: workspace.settings,
+			// A turn keeps what it began with, also when its message has to be sent again.
+			settings: workspace.runningSettings ?? workspace.settings,
 			apiToken: tokenFor(workspace),
 			resumeId: workspace.resumeId,
 			...(workspace.agent === 'claude' && preferences.get().identifyClaude && { identify: true }),
@@ -1927,6 +1928,8 @@ export function createWorkspaces(
 			...(w.settings.model && { model: w.settings.model }),
 			...(w.settings.effort && { effort: w.settings.effort }),
 			...(w.settings.permissionMode && { permissionMode: w.settings.permissionMode }),
+			...(w.runningSettings &&
+				(w.status === 'running' || tasks) && { runningSettings: w.runningSettings }),
 			...(w.preset && { preset: w.preset.name }),
 			agent: w.agent,
 			title: w.title,
