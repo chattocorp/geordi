@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { expect, fn, within } from 'storybook/test';
+	import { expect, fn, waitFor, within } from 'storybook/test';
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import type { ReleaseNote, ReleasePlan } from '@geordi/protocol';
 	import Outline from '@geordi/ui/Outline.svelte';
@@ -70,13 +70,18 @@
 			body: 'Fixed a timezone bug that made invites expire early.'
 		}
 	};
+
+	// An agent changes the files while the person writes
+	let current = $state.raw<ReleasePlan | null>(plan());
 </script>
 
 <!-- as in a Work card, and as in the Outline -->
-{#snippet template(args: { plan?: ReleasePlan })}
+{#snippet template(args: { plan?: ReleasePlan | null })}
+	<!-- by itself, so that another plan leaves the draft alone -->
+	{@const editor = new ReleaseEditor()}
 	{@const props = {
-		plan: args.plan ?? plan(added),
-		editor: new ReleaseEditor(),
+		plan: args.plan,
+		editor,
 		open: true,
 		onopen: fn(),
 		onsave: fn(),
@@ -130,3 +135,65 @@
 <Story name="Rewritten" args={{ plan: plan(rewritten) }} />
 
 <Story name="Edited and added" args={{ plan: plan(reworded, added) }} />
+
+<Story
+	name="Note reverted while editing"
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		current = plan(reworded);
+		const card = within(canvas.getByRole('group', { name: 'Work card' }));
+		const input = () => card.findByRole('textbox', { name: 'Change note text' });
+		const edit = () => card.findByRole('button', { name: 'Edit old-blue-fern.md' });
+		await userEvent.click(await edit());
+		await userEvent.clear(await input());
+		await userEvent.type(await input(), 'My own words.');
+
+		current = plan({ ...reworded, change: null });
+		await expect(await card.findByRole('alert')).toHaveTextContent('no longer part of this work');
+		await expect(await input()).toHaveValue('My own words.');
+		await expect(await input()).toBeEnabled();
+		await expect(card.getByRole('button', { name: 'Save' })).toBeDisabled();
+
+		await expect(card.getByText('Unsaved note')).toBeVisible();
+		await expect(await input()).toHaveFocus();
+
+		// The plan can't be read, or not even asked for
+		current = { ...plan(), problem: 'sweet is not installed on this machine' };
+		await waitFor(() =>
+			expect(card.getByRole('alert')).toHaveTextContent('until the release plan can be read')
+		);
+		await expect(await input()).toHaveValue('My own words.');
+		current = null;
+		await waitFor(() => expect(card.queryByText(/couldn't be asked/)).toBeNull());
+		await expect(await input()).toHaveValue('My own words.');
+		await expect(card.getByRole('button', { name: 'Save' })).toBeDisabled();
+
+		// Another note's pencil would replace the draft
+		current = plan({ ...reworded, change: null }, added);
+		await card.findByText('quiet-room-owl.md');
+		await expect(card.queryByRole('button', { name: 'Edit quiet-room-owl.md' })).toBeNull();
+		await expect(await input()).toHaveValue('My own words.');
+
+		current = plan(reworded);
+		await waitFor(() => expect(card.queryByRole('alert')).toBeNull());
+		await expect(await input()).toHaveValue('My own words.');
+		await expect(card.getByRole('button', { name: 'Save' })).toBeEnabled();
+
+		current = plan();
+		await expect(await card.findByRole('alert')).toBeVisible();
+		await userEvent.click(card.getByRole('button', { name: 'Cancel' }));
+		await waitFor(() => expect(card.queryByText('Release notes')).toBeNull());
+
+		current = plan(reworded);
+		await userEvent.click(await edit());
+		await userEvent.type(await input(), ' And more.');
+		current = plan({ ...reworded, change: null });
+		await card.findByRole('alert');
+	}}
+>
+	{@render template({
+		get plan() {
+			return current;
+		}
+	})}
+</Story>

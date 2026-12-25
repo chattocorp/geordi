@@ -1,6 +1,6 @@
-import type { ReleaseNote, ReleasePackage } from '@geordi/protocol';
+import type { ReleaseNote, ReleasePackage, ReleasePlan } from '@geordi/protocol';
 import { expect, it } from 'vitest';
-import { noteSummary, touchedNoteCount, touchedNotes } from './release-notes.ts';
+import { hasReleaseNotes, noteSummary, touchedNoteCount, touchedNotes } from './release-notes.ts';
 
 const note = (path: string, change: ReleaseNote['change']): ReleaseNote => ({
 	path,
@@ -30,6 +30,25 @@ it('takes the notes this workspace adds or edits', () => {
 it('counts a note that names several packages once', () => {
 	const packages = [pkg('api', note('shared', edited)), pkg('client', note('shared', edited))];
 	expect(touchedNoteCount(packages)).toBe(1);
+});
+
+it('has something to show for touched notes, what stands in the way of them, and a draft', () => {
+	const plan = (over: Partial<ReleasePlan> = {}): ReleasePlan => ({
+		tool: 'sweet-release',
+		name: 'Sweet Release',
+		packages: [pkg('api', note('old', null))],
+		problem: null,
+		ask: null,
+		...over
+	});
+	expect(hasReleaseNotes(null)).toBe(false);
+	expect(hasReleaseNotes(plan(), {})).toBe(false);
+	expect(hasReleaseNotes(plan({ packages: [pkg('api', note('new', edited))] }))).toBe(true);
+	expect(hasReleaseNotes(plan({ ask: 'sweet status --json' }))).toBe(true);
+	expect(hasReleaseNotes(plan({ problem: 'not installed' }))).toBe(true);
+	const editor = { draft: { path: 'old' } };
+	expect(hasReleaseNotes(plan(), editor)).toBe(true);
+	expect(hasReleaseNotes(null, editor)).toBe(true);
 });
 
 it('sums up what the workspace does to the notes', () => {

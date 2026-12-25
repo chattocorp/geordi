@@ -386,12 +386,11 @@
 		{/if}
 		{#each entry.worktreeIds as id (id)}
 			{@const run = runs[id]}
-			{@const release = run?.live.current?.release}
-			{#if release && run}
+			{#if run}
 				{@const open = prefs.release(id)}
 				{@const height = prefs.releaseHeight(id)}
 				<TeamReleaseNotes
-					plan={release}
+					plan={run.live.current?.release}
 					editor={run.releaseEditor}
 					onsave={run.live.current?.available ? run.saveNote : undefined}
 					bind:open={open.current}

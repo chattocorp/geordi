@@ -1,6 +1,6 @@
 <script lang="ts">
 	import OutlineItem from '@geordi/ui/OutlineItem.svelte';
-	import { touchedNoteCount } from '#lib/release-notes.ts';
+	import { hasReleaseNotes } from '#lib/release-notes.ts';
 	import RunTools from '@geordi/ui/RunTools.svelte';
 	import DiffStat from '@geordi/ui/DiffStat.svelte';
 	import TeamReleaseNotes from './TeamReleaseNotes.svelte';
@@ -51,10 +51,10 @@
 	const live = $derived(run?.live.current);
 	const terminals = $derived(terminalTabs.get(tree) ?? []);
 	const tasks = $derived(run?.runner.tasks ?? []);
-	const release = $derived(live?.release);
-	const notes = $derived(release && touchedNoteCount(release.packages));
 	const showTasks = $derived(!!live?.available && !!(tasks.length || run?.runner.config?.problem));
-	const showNotes = $derived(!!live?.available && !!(notes || release?.problem || release?.ask));
+	const showNotes = $derived(
+		!!live?.available && hasReleaseNotes(live.release, run?.releaseEditor)
+	);
 	const sections = $derived([linked, local?.files, live?.available, showTasks, showNotes]);
 </script>
 
@@ -182,12 +182,12 @@
 				<TaskList foldKey={storageKey + ':tasks:' + tree} runner={run.runner} />
 			</OutlineNode>
 		{/if}
-		{#if showNotes && release && run}
+		{#if showNotes && run}
 			{@const target = local ?? linked}
 			{@const notesOpen = state('release:' + tree)}
 			<TeamReleaseNotes
 				bind:open={notesOpen.current}
-				plan={release}
+				plan={live.release}
 				editor={run.releaseEditor}
 				onsave={run.saveNote}
 				onallow={run.allowRelease}

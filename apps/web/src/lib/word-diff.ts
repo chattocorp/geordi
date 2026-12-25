@@ -6,13 +6,27 @@ export type WordDiff = { rewritten: boolean; parts: Part[] };
 
 const words = (text: string) => text.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
 
+/** Beyond this many changed words it is a rewrite anyway, and comparing takes too long to wait for. */
+const LIMIT = 500;
+
+function rewrite(before: string, after: string): WordDiff {
+	return {
+		rewritten: true,
+		parts: [
+			{ kind: 'removed' as const, text: before },
+			{ kind: 'added' as const, text: after }
+		].filter((part) => part.text)
+	};
+}
+
 /**
  * What changed between two texts, word by word, to be read as one text. A single word left
  * between two changes joins them: three words replaced read better than two with one between.
  * `null` if they differ in nothing but whitespace.
  */
 export function wordDiff(before: string, after: string): WordDiff | null {
-	const changes = diffWords(before, after);
+	const changes = diffWords(before, after, { maxEditLength: LIMIT });
+	if (!changes) return rewrite(before, after);
 	if (!changes.some((change) => change.added || change.removed)) return null;
 
 	const parts: Part[] = [];
@@ -39,12 +53,7 @@ export function wordDiff(before: string, after: string): WordDiff | null {
 	flush();
 
 	const kept = parts.reduce((sum, part) => sum + (part.kind === 'same' ? words(part.text) : 0), 0);
-	if (kept >= Math.max(words(before), words(after)) / 3) return { rewritten: false, parts };
-	return {
-		rewritten: true,
-		parts: [
-			{ kind: 'removed' as const, text: before },
-			{ kind: 'added' as const, text: after }
-		].filter((part) => part.text)
-	};
+	return kept < Math.max(words(before), words(after)) / 3
+		? rewrite(before, after)
+		: { rewritten: false, parts };
 }

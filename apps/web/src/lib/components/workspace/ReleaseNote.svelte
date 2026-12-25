@@ -5,6 +5,7 @@
 	import { noteKind } from '#lib/release-notes.ts';
 	import { wordDiff } from '#lib/word-diff.ts';
 	import Markdown from '../Markdown.svelte';
+	import ReleaseNoteDraft from './ReleaseNoteDraft.svelte';
 	import type { ReleaseEditor } from './release-editor.svelte.ts';
 
 	const outline = inOutline();
@@ -12,14 +13,12 @@
 		note,
 		pkg,
 		editor,
-		editorVisible,
 		onopen,
 		onsave
 	}: {
 		note: ReleaseNote;
 		pkg: string;
 		editor: ReleaseEditor;
-		editorVisible: boolean;
 		onopen?(path: string): void;
 		onsave?: (path: string, original: string, body: string) => Promise<unknown>;
 	} = $props();
@@ -64,7 +63,7 @@
 				class="icon-[lucide--chevron-right] size-3 shrink-0 text-muted group-hover:text-ink"
 			></span>{/if}
 	</button>
-	{#if onsave && !editorVisible}
+	{#if onsave && !draft}
 		<Button
 			label="Edit {note.path.split('/').at(-1)}"
 			size="sm"
@@ -75,35 +74,7 @@
 	{/if}
 </div>
 {#if draft?.pkg === pkg && draft.path === note.path}
-	<textarea
-		class="w-full input"
-		aria-label="Change note text"
-		rows="5"
-		bind:value={draft.body}
-		disabled={editor.saving}
-		{@attach (element) => {
-			element.focus();
-		}}></textarea>
-	{#if draft.problem}<p role="alert" class="text-xs text-danger">{draft.problem}</p>{/if}
-	<div class="mt-2 flex justify-end gap-2">
-		<Button
-			size="sm"
-			variant="ghost"
-			disabled={editor.saving}
-			onclick={() => (editor.draft = undefined)}
-		>
-			Cancel
-		</Button>
-		<Button
-			size="sm"
-			variant="primary"
-			busy={editor.saving}
-			disabled={!onsave || !draft.body.trim() || draft.body === draft.original}
-			onclick={() => onsave && editor.save(onsave)}
-		>
-			Save
-		</Button>
-	</div>
+	<ReleaseNoteDraft {draft} {editor} {onsave} />
 {:else if diff?.rewritten}
 	<div class="space-y-2">
 		{#each diff.parts as { kind, text } (kind)}

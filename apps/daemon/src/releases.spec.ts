@@ -127,6 +127,7 @@ describe('releasePlan', () => {
 		command: 'notes status',
 		detects: () => true,
 		read: async () => [pkg],
+		holds: () => true,
 		parse: () => null,
 		...over
 	});
@@ -216,6 +217,7 @@ it('saves a note body with its original metadata and refuses a stale draft', asy
 				name: 'Sweet Release',
 				command: 'sweet status --json',
 				detects: () => true,
+				holds: sweet.holds,
 				parse: sweet.parse,
 				read: async () =>
 					fromSweet(
@@ -295,7 +297,8 @@ describe('what a workspace does to a note', () => {
 	const sweetPlan = (
 		tree: Worktree,
 		notes: { path: string; type?: string; breaking?: boolean; body: string }[],
-		compared = compare(tree)
+		compared = compare(tree),
+		packagePath = '.'
 	) =>
 		releasePlan(tree, compared, yes, [
 			{
@@ -304,7 +307,7 @@ describe('what a workspace does to a note', () => {
 					fromSweet(
 						JSON.stringify([
 							{
-								path: '.',
+								path: packagePath,
 								version: '1.0.0',
 								bump: 'patch',
 								changes: notes.map((note) => ({ type: 'fix', ...note }))
@@ -361,6 +364,37 @@ describe('what a workspace does to a note', () => {
 		expect(await changeOf(tree, [{ ...note, body: `${long}New end` }])).toEqual([
 			{ ...earlier, body: `${long}Old end` }
 		]);
+	});
+
+	it('adds a note that moved in from another package or from outside the notes', async () => {
+		const text = (end: string) => `---\ntype: fix\n---\n\n${long}${end}\n`;
+		const to = 'packages/b/.sweet/moved.md';
+		for (const from of ['packages/a/.sweet/a.md', '.sweet/a.md', 'docs/a.md']) {
+			const tree = await worktree({
+				[from]: text('Old end'),
+				'packages/b/.sweet.yml': 'version: 1.0.0\n'
+			});
+			mkdirSync(join(tree.path, 'packages/b/.sweet'));
+			git(tree, 'mv', from, to);
+			for (const end of ['Old end', 'New end']) {
+				write(tree.path, { [to]: text(end) });
+				git(tree, 'add', '.');
+				expect((await compare(tree)()).files).toMatchObject([{ status: 'renamed', from }]);
+				const note = { path: to, body: long + end };
+				expect(await changeOf(tree, [note], compare(tree), 'packages/b')).toEqual([
+					{ kind: 'added' }
+				]);
+			}
+		}
+	});
+
+	it('leaves out a note renamed within its nested package', async () => {
+		const from = 'packages/b/.sweet/a.md';
+		const to = 'packages/b/.sweet/renamed.md';
+		const tree = await worktree({ ...base, [from]: '---\ntype: fix\n---\n\nOld text\n' });
+		git(tree, 'mv', from, to);
+		const notes = [{ path: to, body: 'Old text' }];
+		expect(await changeOf(tree, notes, compare(tree), 'packages/b')).toEqual([null]);
 	});
 
 	it('compares with where the work started, not with where its base is now', async () => {
@@ -513,6 +547,25 @@ describe('what a workspace does to a note', () => {
 				api: [{ ...was('minor'), body: 'New text' }],
 				client: []
 			});
+		});
+
+		it('adds a note that moved in from outside, not one renamed in place', async () => {
+			const text = (end: string) => `---\n"api": minor\n---\n\n${long}${end}\n`;
+			const { [shared]: _, ...others } = files;
+			for (const [from, change] of [
+				['docs/shared.md', { kind: 'added' }],
+				['.changeset/earlier.md', null]
+			] as const) {
+				const tree = await worktree({ ...others, [from]: text('Old end') });
+				git(tree, 'mv', from, shared);
+				expect((await compare(tree)()).files).toMatchObject([{ status: 'renamed', from }]);
+				expect(await plan(tree)).toEqual({ api: [change], client: [] });
+				write(tree.path, { [shared]: text('New end') });
+				expect(await plan(tree)).toEqual({
+					api: [change ?? { ...was('minor'), body: `${long}Old end` }],
+					client: []
+				});
+			}
 		});
 
 		it('saves an edit to an edited note', async () => {

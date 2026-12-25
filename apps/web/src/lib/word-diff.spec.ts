@@ -42,3 +42,19 @@ it('finds nothing in text that is the same or only wrapped differently', () => {
 	expect(wordDiff('One two three', 'One two three')).toBeNull();
 	expect(wordDiff('One two three', 'One two\nthree')).toBeNull();
 });
+
+it('gives up on long rewrites instead of comparing them to the end', () => {
+	const text = (word: string) => Array.from({ length: 4000 }, (_, i) => word + i).join(' ');
+	// Most words stay, so only the limit makes this a rewrite
+	const kept = text('kept');
+	const before = `${kept} ${text('old')}`.split(' ');
+	const after = `${kept} ${text('new')}`.split(' ');
+	const [from, to] = [before.slice(0, 4600).join(' '), after.slice(0, 4600).join(' ')];
+	expect(wordDiff(from, to)).toEqual({
+		rewritten: true,
+		parts: [
+			{ kind: 'removed', text: from },
+			{ kind: 'added', text: to }
+		]
+	});
+});

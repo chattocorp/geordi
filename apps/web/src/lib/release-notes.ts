@@ -1,4 +1,4 @@
-import type { ReleaseNote, ReleasePackage } from '@geordi/protocol';
+import type { ReleaseNote, ReleasePackage, ReleasePlan } from '@geordi/protocol';
 
 /** The notes this workspace adds or edits, not what was pending without it. */
 export function touchedNotes(pkg: ReleasePackage): ReleaseNote[] {
@@ -8,6 +8,20 @@ export function touchedNotes(pkg: ReleasePackage): ReleaseNote[] {
 /** A single Changesets note can name several packages. */
 export function touchedNoteCount(packages: ReleasePackage[]) {
 	return new Set(packages.flatMap((pkg) => touchedNotes(pkg).map((note) => note.path))).size;
+}
+
+/**
+ * Whether there is something to show under Release notes. An unsaved draft always is: its note
+ * can leave the plan, or the plan fail, while someone writes.
+ */
+export function hasReleaseNotes(
+	plan: ReleasePlan | null | undefined,
+	editor?: { draft?: unknown }
+) {
+	return !!(
+		editor?.draft ||
+		(plan && (plan.ask || plan.problem || touchedNoteCount(plan.packages)))
+	);
 }
 
 /** A note's kind in words, with whether it is breaking. */

@@ -56,7 +56,8 @@ The Changeset tab follows edits in the worktree. A merge uses only published cha
 
 - The earlier version comes from the commit the Changes list compares with (the merge base), by the name the file had there. A note that changed only on the main branch is not this work.
 - The adapter parses the earlier file. The release tool runs once, for the current plan. Only notes the workspace touched are looked up.
-- What the note says counts, not how its file is written. A note with the same type, breaking flag and text is untouched, whatever happened to its metadata's formatting, line endings, file mode or name.
+- What the note says counts, not how its file is written. A note with the same type, breaking flag and text is untouched, whatever happened to its metadata's formatting, line endings, file mode or its name within the package's notes.
+- A file moved in from elsewhere is an added note, whatever it says: from another package's notes (Sweet Release keeps them in each package's directory), or from outside the tool's notes.
 - A Changesets note has a type for each package. It is edited for a package whose type or text changed, and added for a package it did not name before.
 - If the earlier version can't be read, the note still shows as edited, with no difference to show. The plan does not fail.
 - Deleted notes are left out. A release pull request deletes all of them, and listing those would be noise.

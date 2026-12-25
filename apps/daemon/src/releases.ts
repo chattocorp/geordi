@@ -11,7 +11,7 @@ import {
 	realpathSync,
 	writeSync
 } from 'node:fs';
-import { isAbsolute, join, relative } from 'node:path';
+import { dirname, isAbsolute, join, relative } from 'node:path';
 import { getReleasePlan } from '@changesets/get-release-plan';
 import { parseChangesetFile } from '@changesets/parse';
 import { getPackages } from '@manypkg/get-packages';
@@ -47,6 +47,8 @@ export type ReleaseAdapter = {
 	 * no checkout needed. Tools that can only read files on disk leave it out.
 	 */
 	readAt?(worktree: Worktree, rev: string, toolsAt?: string): Promise<Read>;
+	/** Whether a file at `path` is where the tool looks for the notes of the package in `packagePath`. */
+	holds(path: string, packagePath: string): boolean;
 	/**
 	 * What a note's file says about a package (by name), without asking the tool: for the
 	 * earlier version of a note. `null` if the note is not about that package. Throws if it is
@@ -177,6 +179,8 @@ export const sweet: ReleaseAdapter = {
 		return fromSweet(await run(worktree, command, [...args, '--rev', rev], toolsAt));
 	},
 	// a note is about the package whose directory it is in
+	holds: (path, packagePath) =>
+		path.endsWith('.md') && dirname(path) === join(packagePath, '.sweet'),
 	parse: (source) => {
 		const [header, metadata] = FRONTMATTER.exec(source) ?? [];
 		const { type, breaking } = (metadata && parseYaml(metadata)) || {};
@@ -226,6 +230,8 @@ const changesets: ReleaseAdapter = {
 			};
 		});
 	},
+	// the notes of all packages are in one place, and name the packages they are about
+	holds: (path) => path.endsWith('.md') && path.startsWith('.changeset/'),
 	parse: (source, packageName) => {
 		const { releases, summary } = parseChangesetFile(source);
 		const type = releases.find((release) => release.name === packageName)?.type;
@@ -302,17 +308,19 @@ export async function releasePlan(
 		const earlier = new Map<string, string | null>();
 		for (const [path, file] of touched)
 			if (file.status !== 'added') earlier.set(path, await before(file).catch(() => null));
-		const changeOf = (note: NoteContent & { path: string }, packageName: string | null) => {
+		const changeOf = (note: NoteContent & { path: string }, pkg: Read[number]) => {
 			const file = touched.get(note.path);
 			if (!file) return null;
-			if (file.status === 'added') return { kind: 'added' as const };
-			return noteChange(adapter, note, packageName, earlier.get(note.path) ?? null);
+			// A file moved here from elsewhere, such as another package's notes, is new to this package.
+			if (file.status === 'added' || !adapter.holds(file.from ?? file.path, pkg.path))
+				return { kind: 'added' as const };
+			return noteChange(adapter, note, pkg.name, earlier.get(note.path) ?? null);
 		};
 		return {
 			...nothing,
 			packages: packages.map((pkg) => ({
 				...pkg,
-				notes: pkg.notes.map((note) => ({ ...note, change: changeOf(note, pkg.name) }))
+				notes: pkg.notes.map((note) => ({ ...note, change: changeOf(note, pkg) }))
 			}))
 		};
 	} catch (error) {
