@@ -3,7 +3,7 @@ import { attendant } from './attend.ts';
 import type { Said, Session } from './session.ts';
 import { turnStarts } from './turn-starts.ts';
 import { inWorktree } from './worktree-queue.ts';
-import { ensureWorktree, hasWorktree } from './worktree.ts';
+import { ensureWorktree, hasWorktree, verifyLinks } from './worktree.ts';
 
 vi.mock('./worktree.ts', () => ({
 	CONTEXT_DIR: '.context',
@@ -21,7 +21,7 @@ function setup() {
 	let finished = false;
 	const old = {
 		agent: 'claude',
-		options: { cwd: process.cwd(), settings: { permissionMode: 'full-access' } },
+		options: { cwd: process.cwd(), worktree: tree, settings: { permissionMode: 'full-access' } },
 		done: over.promise,
 		over: () => finished,
 		ending: () => true,
@@ -157,3 +157,22 @@ it.each([
 		expect(beginning.size).toBe(0);
 	}
 );
+
+it.each([
+	['starts a session where the links of the worktree are sound', false],
+	['fails the turn where they were changed', true]
+])('what a dead session did not read %s', async (_, changed) => {
+	const { begin, emit, finish } = setup();
+	const problem = 'The Git metadata was modified';
+	vi.mocked(verifyLinks)
+		.mockClear()
+		.mockImplementationOnce(() => {
+			if (changed) throw new Error(problem);
+		});
+	finish();
+	await vi.waitFor(() => expect(begin.mock.calls.length + emit.mock.calls.length).toBe(1));
+
+	expect(begin).toHaveBeenCalledTimes(changed ? 0 : 1);
+	expect(emit.mock.calls).toEqual(changed ? [[{ kind: 'turn.failed', error: problem }]] : []);
+	expect(verifyLinks).toHaveBeenCalledExactlyOnceWith(tree);
+});
