@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import type { TeamComparisons } from './team-comparisons.svelte.ts';
 	import { persisted, rowFolds } from '@geordi/ui/persisted';
-	import { extraRow, isSection, type RowPath } from './outline-rows.ts';
+	import { doneRow, extraRow, isSection, type RowPath } from './outline-rows.ts';
 	import type { ExtraTree, Pull, TeamItem } from './team-work.ts';
 	import type { Snippet } from 'svelte';
 	import type TeamActions from './TeamActions.svelte';
@@ -98,11 +98,15 @@
 			: [];
 	}
 	const { members, checkouts, extras } = $derived(roster);
-	const pullCount = $derived(
-		folds.isOpen('Pull Requests')
-			? pulls.length + historyRows.resolved.length + historyRows.pending.length
-			: pulls.length + reports.filter((r) => !r.archived).length
-	);
+	const pullCount = $derived.by(() => {
+		const open = pulls.filter((p) => p.state === 'open').length;
+		// Folded, nothing is fetched: whether a reported one is finished is not known yet.
+		if (!folds.isOpen('Pull Requests'))
+			return open + reports.filter((r) => !r.archived).length + Number(open < pulls.length);
+		const { resolved, finished, pending } = historyRows;
+		const reportedOpen = resolved.filter((p) => p.state === 'open').length;
+		return open + reportedOpen + pending.length + Number(finished.length > 0);
+	});
 </script>
 
 {#snippet group(title: string, count: number, children: Snippet)}
@@ -136,8 +140,7 @@
 		<OutlineExtra {extra} label={review.extraLabel(extra)} />
 	{/each}
 {/snippet}
-{#snippet stack(base?: string)}
-	{@const siblings = base ? (pullsByBase.get(base) ?? []) : historyRows.roots}
+{#snippet stack(siblings: Pull[], base?: string)}
 	{#each siblings as pull, index (keyOf(pull))}
 		<div
 			data-outline-children={base || undefined}
@@ -165,12 +168,12 @@
 				{...review}
 			/>
 			<!-- Stack children stay visible when the parent folds its review details. -->
-			{#if pullsByBase.has(keyOf(pull))}{@render stack(keyOf(pull))}{/if}
+			{@render stack(pullsByBase.get(keyOf(pull)) ?? [], keyOf(pull))}
 		</div>
 	{/each}
 {/snippet}
 {#snippet history()}
-	{@render stack()}
+	{@render stack(historyRows.roots)}
 	{#each historyRows.pending as report (report.url)}
 		<OutlineFrame color={neutralFrame}>
 			<OutlineItem
@@ -187,6 +190,14 @@
 			</OutlineItem>
 		</OutlineFrame>
 	{/each}
+	{#if historyRows.finished.length}
+		<!-- As far from the frame above as frames are from each other. -->
+		<div class="mt-1">
+			<OutlineNode title="Done" rowKey={doneRow.at(-1)!} count={historyRows.finished.length}>
+				{@render stack(historyRows.finished)}
+			</OutlineNode>
+		</div>
+	{/if}
 {/snippet}
 <Outline
 	bind:this={outline}

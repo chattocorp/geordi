@@ -5,4 +5,4 @@
 	let { pull }: { pull: Pull } = $props();
 </script>
 
-<OutlineLink path={pullRow(keyOf(pull))} label={keyOf(pull) + ' ' + pull.title} />
+<OutlineLink path={pullRow(pull)} label={keyOf(pull) + ' ' + pull.title} />

@@ -742,8 +742,8 @@
 	function showPull(target?: Pull, section?: 'checks') {
 		if (!target) return showOutline();
 		const key = keyOf(target);
-		if (roster.history.some((pull) => keyOf(pull) === key))
-			return showOutline(section ? pullSection(key, section) : pullRow(key));
+		const pull = roster.history.find((pull) => keyOf(pull) === key);
+		if (pull) return showOutline(section ? pullSection(pull, section) : pullRow(pull));
 		// A dismissed pull request has no row. The checkout on its branch may.
 		const tree = target.worktreeId;
 		return showOutline(tree && runs[tree] ? treeRow(tree) : undefined);
@@ -1040,7 +1040,7 @@
 					icon: 'icon-[lucide--package]',
 					run: () => {
 						const linked = roster.checkouts.find((c) => c.tree === tree)?.linked;
-						return showOutline(releaseRow(tree, linked && keyOf(linked)));
+						return showOutline(releaseRow(tree, linked));
 					}
 				});
 			if (live?.available && run?.runner.listed)
@@ -1216,8 +1216,8 @@
 				return {
 					key,
 					tree: trees.length === 1 ? trees[0].tree : undefined,
-					path: pullRow(key),
-					changes: pull.stats?.files !== 0 ? pullSection(key, 'changes') : undefined,
+					path: pullRow(pull),
+					changes: pull.stats?.files !== 0 ? pullSection(pull, 'changes') : undefined,
 					pull
 				};
 			})

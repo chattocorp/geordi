@@ -58,9 +58,9 @@
 	);
 	const { isOpen, setOpen } = outline.folds;
 	const key = $derived(keyOf(pull));
-	const row = $derived(pullRow(key).at(-1)!);
+	const row = $derived(pullRow(pull).at(-1)!);
 	type Section = Parameters<typeof pullSection>[1];
-	const section = (name: Section) => pullSection(key, name).at(-1)!;
+	const section = (name: Section) => pullSection(pull, name).at(-1)!;
 	const shown = (name: Section) => isOpen(section(name));
 	// Only an open row fetches what is not known yet.
 	const details = $derived(
@@ -78,8 +78,8 @@
 		title={pull.title}
 		hint={base ? `${pull.title} · Based on ${base}` : pull.title}
 		oncollapse={() => {
-			const releaseRows = checkouts.map(({ tree }) => releaseRow(tree, key).at(-1)!);
-			for (const other of [...pullSectionKeys(key), ...releaseRows]) setOpen(other, false);
+			const releaseRows = checkouts.map(({ tree }) => releaseRow(tree, pull).at(-1)!);
+			for (const other of [...pullSectionKeys(pull), ...releaseRows]) setOpen(other, false);
 		}}
 	>
 		{#snippet beforeTitle()}
@@ -92,7 +92,7 @@
 		{/snippet}
 		{#snippet summary()}{#if base}<span class="sr-only">Based on {base}</span>{/if}{/snippet}
 		{#snippet actions()}
-			{@render ribbonFor?.(key)?.(() => outline.jump(pullSection(key, 'checks')))}
+			{@render ribbonFor?.(key)?.(() => outline.jump(pullSection(pull, 'checks')))}
 		{/snippet}
 
 		{#each checkouts as { tree } (tree)}
