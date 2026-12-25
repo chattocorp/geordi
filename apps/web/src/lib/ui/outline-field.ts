@@ -1,4 +1,4 @@
-import { Editor, Extension, Node } from '@tiptap/core';
+import { Editor, Extension, isNodeEmpty, Node } from '@tiptap/core';
 import { Placeholder } from '@tiptap/extensions';
 import type { Node as Doc } from '@tiptap/pm/model';
 import { Plugin, Selection } from '@tiptap/pm/state';
@@ -122,6 +122,18 @@ export class OutlineField {
 					name: 'busy',
 					addProseMirrorPlugins: () => [
 						new Plugin({ filterTransaction: (tr) => !tr.docChanged || !busy() })
+					]
+				}),
+				// Selecting all of an empty field would show its line break as a bar at the caret.
+				Extension.create({
+					name: 'emptySelection',
+					addProseMirrorPlugins: () => [
+						new Plugin({
+							appendTransaction: (_trs, _old, { doc, selection, tr }) =>
+								isNodeEmpty(doc) && !selection.empty
+									? tr.setSelection(Selection.atStart(doc))
+									: null
+						})
 					]
 				})
 			],
