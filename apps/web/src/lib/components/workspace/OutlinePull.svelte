@@ -129,8 +129,8 @@
 		{:else}
 			{#if details.loading}
 				<Loading label="Loading checks…" />
-			{:else}
-				<p class="px-2 py-1 text-muted">{details.problem ?? 'No checks reported'}</p>
+			{:else if details.problem}
+				<p class="px-2 py-1 text-muted">{details.problem}</p>
 			{/if}
 		{/each}
 		<OutlineNode rowKey={section('changes')} title="Changes" count={pull.stats?.files ?? 0}>
