@@ -5330,6 +5330,7 @@ function saveRoom(input: RoomInput) {
 		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
 		const row = (name: string) => pulls.getByText(name).closest('button')!;
 		const pr = row('Optional private room names');
+		await expect(pulls.queryByRole('button', { name: 'Done' })).toBeNull();
 		pr.focus();
 		await userEvent.keyboard('{ArrowRight}{ArrowDown}');
 		await expect(pulls.getByRole('link', { name: 'Linus · rooms' })).toHaveFocus();
@@ -5439,6 +5440,10 @@ function saveRoom(input: RoomInput) {
 		const toggle = canvas.queryByRole('button', { name: 'Outline' });
 		if (toggle) await userEvent.click(toggle);
 		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
+		// Its own merged one and the reported one.
+		const done = pulls.getByRole('button', { name: 'Done' });
+		await waitFor(() => expect(done).toHaveTextContent(/^Done 2$/));
+		await expect(pulls.queryByText('#4051')).toBeNull();
 		await unfoldDone(pulls);
 		const row = await pulls.findByRole('button', { name: /Add room invitations/ });
 		await expect(pulls.getAllByText('#4051')).toHaveLength(1);
