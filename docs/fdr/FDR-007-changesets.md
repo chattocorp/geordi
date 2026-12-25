@@ -13,6 +13,8 @@ Many repositories keep notes on their changes with a release tool, which later t
 - The sidebar does not show versions: a repository may release several packages, and a version on every row was more noise than news. The Changeset tab is where they are read.
 - The Changeset tab's badge counts the change notes the workspace adds or edits. A Changesets note that names several packages counts once.
 - The tab is about what the workspace does to the notes, and nothing else: how many it adds or edits, and for each package with such notes, its name, its version now and after the next release, how big that step is, and those notes with their kind and text. A breaking change is marked. Select the filename to open its diff. Use the pencil to edit the note’s Markdown in place. Save writes the text to the worktree and preserves the note metadata. Cancel discards the draft. If another edit changes the body, saving reports the conflict and keeps the draft.
+- An edited note shows its text once, with the words that were removed and added marked in place. If little of the earlier text is left, it shows the earlier text whole, then the new one. A note whose type or breaking flag changed shows both, the earlier one first; any other edited note says “edited”.
+- The section's summary says how many notes are new and how many are edited. It names the next version only if a note is new, or its type or breaking flag changed: rewording a note causes no release. It says “breaking” only if this work makes a note breaking.
 - Where notes were pending for such a package already, a line says how many: the next version counts them too.
 - It follows the files: a note the agent writes, or one that comes in from the main branch, shows at once.
 - The first time in a repository, the tab asks: it shows the command it would run to ask the tool, and runs it only once that was allowed. That holds for the repository from then on.
@@ -59,6 +61,9 @@ The Changeset tab follows edits in the worktree. A merge uses only published cha
 - If the earlier version can't be read, the note still shows as edited, with no difference to show. The plan does not fail.
 - Deleted notes are left out. A release pull request deletes all of them, and listing those would be noise.
 - Edited notes can be edited in place like added ones, with the same checks on the path and on links.
+
+- The marks are drawn in the note's Markdown source, since formatted text can't show half of a mark removed. A text shown whole is formatted.
+- One unchanged word between two changes is marked with them. Alternating single words are hard to read.
 
 **Tradeoff:** Work that only deletes a note shows nothing here. The Changes list does.
 

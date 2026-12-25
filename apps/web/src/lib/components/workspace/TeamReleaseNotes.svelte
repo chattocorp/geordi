@@ -3,7 +3,7 @@
 	const outline = inOutline();
 	import type { ReleasePlan } from '@geordi/protocol';
 	import Button from '@geordi/ui/Button.svelte';
-	import { touchedNoteCount, touchedNotes } from '#lib/release-notes.ts';
+	import { noteSummary, touchedNotes } from '#lib/release-notes.ts';
 	import ReleaseNote from './ReleaseNote.svelte';
 	import type { ReleaseEditor } from './release-editor.svelte.ts';
 	import WorkSection from './WorkSection.svelte';
@@ -32,29 +32,25 @@
 	// Only what this work adds or edits, not what was pending without it.
 	const touched = $derived(plan.packages.filter((pkg) => touchedNotes(pkg).length > 0));
 	const editorVisible = $derived(editor.visibleIn(touched));
-	const count = $derived(touchedNoteCount(touched));
-	const breaking = $derived(touched.some((pkg) => touchedNotes(pkg).some((note) => note.breaking)));
+	const summed = $derived(noteSummary(touched));
 	const problems = $derived(
 		touched.flatMap((pkg) => pkg.problems.map((problem) => `${pkg.name ?? pkg.path}: ${problem}`))
 	);
 	const brief = $derived.by(() => {
 		if (plan.ask) return 'Not allowed yet';
 		if (plan.problem) return "Couldn't be read";
-		const notes = `${count} ${count === 1 ? 'note' : 'notes'}`;
-		const [pkg] = touched;
-		const parts = [notes, touched.length > 1 ? `${touched.length} packages` : pkg?.nextVersion];
-		return [...parts, breaking && 'breaking'].filter(Boolean).join(' · ');
+		return summed.text;
 	});
 </script>
 
-{#if plan.ask || plan.problem || count > 0}
+{#if plan.ask || plan.problem || touched.length > 0}
 	<WorkSection title="Release notes" resizable bind:open bind:height>
 		{#snippet icon()}<span class="icon-[lucide--package] size-4"></span>{/snippet}
 		{#snippet summary()}
 			<span
 				class="ml-auto truncate item-meta"
-				class:text-danger={breaking || !!plan.problem || problems.length > 0}
-				title={plan.problem ?? undefined}
+				class:text-danger={summed.breaking || !!plan.problem || problems.length > 0}
+				title={plan.problem ?? brief}
 			>
 				{brief}
 			</span>

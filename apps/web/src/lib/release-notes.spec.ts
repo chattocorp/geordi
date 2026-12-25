@@ -1,6 +1,6 @@
 import type { ReleaseNote, ReleasePackage } from '@geordi/protocol';
 import { expect, it } from 'vitest';
-import { touchedNoteCount, touchedNotes } from './release-notes.ts';
+import { noteSummary, touchedNoteCount, touchedNotes } from './release-notes.ts';
 
 const note = (path: string, change: ReleaseNote['change']): ReleaseNote => ({
 	path,
@@ -30,4 +30,33 @@ it('takes the notes this workspace adds or edits', () => {
 it('counts a note that names several packages once', () => {
 	const packages = [pkg('api', note('shared', edited)), pkg('client', note('shared', edited))];
 	expect(touchedNoteCount(packages)).toBe(1);
+});
+
+it('sums up what the workspace does to the notes', () => {
+	const summary = (...notes: ReleaseNote[]) => noteSummary([pkg('api', ...notes)]);
+	const added = note('new', { kind: 'added' });
+	const reworded = note('reworded', edited);
+	expect(summary(added, note('old', null)).text).toBe('1 note · 1.0.1');
+	expect(summary(added, reworded).text).toBe('1 new, 1 edited · 1.0.1');
+	// Rewording causes no version, another type or breaking flag may
+	expect(summary(reworded).text).toBe('1 edited note');
+	expect(summary({ ...reworded, type: 'feature' }).text).toBe('1 edited note · 1.0.1');
+	expect(summary({ ...reworded, breaking: true })).toEqual({
+		text: '1 edited note · 1.0.1 · breaking',
+		breaking: true
+	});
+	const wasBreaking = note('reworded', { ...edited, breaking: true });
+	expect(summary(wasBreaking).text).toBe('1 edited note · 1.0.1');
+	expect(summary({ ...wasBreaking, breaking: true })).toEqual({
+		text: '1 edited note',
+		breaking: false
+	});
+});
+
+it('counts a note edited for one package and new to another as edited', () => {
+	const packages = [
+		pkg('api', note('shared', edited)),
+		pkg('client', note('shared', { kind: 'added' }))
+	];
+	expect(noteSummary(packages).text).toBe('1 edited note · 2 packages');
 });

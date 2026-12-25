@@ -277,6 +277,9 @@ importers:
       '@xterm/xterm':
         specifier: ^6.0.0
         version: 6.0.0
+      diff:
+        specifier: ^9.0.0
+        version: 9.0.0
       markdown-it:
         specifier: 'catalog:'
         version: 15.0.3
