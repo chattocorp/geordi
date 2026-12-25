@@ -541,6 +541,8 @@ const worktreeRun = (id: string) =>
 					? {
 							tasks: config.tasks,
 							...(config.sections?.length ? { sections: config.sections } : {}),
+							...(config.presets?.length ? { presets: config.presets } : {}),
+							...(config.workflow === undefined ? {} : { workflow: config.workflow }),
 							file: config.file,
 							problem: config.problem,
 							setup: config.setup,

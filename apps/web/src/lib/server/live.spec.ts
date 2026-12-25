@@ -417,6 +417,13 @@ describe('live', () => {
 		});
 		watchState.mockReturnValueOnce({ missing: true });
 		expect(view.read()).toMatchObject({ available: false, missing: true, branch: 'rooms' });
+		// what Outline shows of a teammate's role
+		const told = {
+			presets: [{ name: 'lead', label: 'Lead', description: 'Leads', agent: 'codex' }],
+			workflow: 'Review everything.'
+		};
+		watchState.mockReturnValueOnce({ config: { tasks: [], ...told } });
+		expect(view.read().config).toMatchObject(told);
 		domain.setBase('aide', 'release');
 		expect(view.read().base).toBe('release');
 		expect(views.worktreeRun('aide').read().available).toBe(false);

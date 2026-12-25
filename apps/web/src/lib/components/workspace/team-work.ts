@@ -122,7 +122,7 @@ export function pullLabel(number: string, repoId?: string) {
 }
 
 // A teammate has one name, but can have a different session in each checkout.
-export function teamRoster({ members: team, work, pulls, extraWorktrees }: Chat) {
+export function teamRoster({ legacy, members: team, work, pulls, extraWorktrees }: Chat) {
 	const members = new Map(team.map((m) => [m.id, m]));
 	const all = team.flatMap(sessionsOf);
 	const sessions = new Map(all.map((s) => [sessionId(s), s]));
@@ -179,6 +179,8 @@ export function teamRoster({ members: team, work, pulls, extraWorktrees }: Chat)
 		);
 	}
 	return {
+		/** A classic workspace: its agents share a checkout, and nobody leads them. */
+		legacy: !!legacy,
 		members,
 		owners,
 		history,

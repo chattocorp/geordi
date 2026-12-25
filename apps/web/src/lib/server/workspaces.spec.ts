@@ -4955,8 +4955,16 @@ it('seats repository roles before the first turn and starts only the selected le
 	// only the lead is told how the team works
 	expect('lead' in sent[1]).toBe(false);
 	const chat = w.teamChat(id)!;
-	expect(chat.members[0]).toMatchObject({ model: 'gpt-5', effort: 'high' });
+	expect(chat.members[0]).toMatchObject({
+		preset: 'web',
+		model: 'gpt-5',
+		effort: 'high',
+		permissionMode: 'sandboxed'
+	});
+	expect(chat.members[1]).toMatchObject({ preset: 'review', permissionMode: 'sandboxed' });
 	expect(chat.members[1].effort).toBeUndefined();
+	// Browsers read them from the repository's file.
+	expect(JSON.stringify(chat)).not.toContain('Only review');
 	expect(chat.posts.map((p) => p.text)).toEqual(['Check site', 'Check links']);
 	w.record(pip, { kind: 'turn.completed' });
 	expect(w.agents.readChat(id).messages).toEqual([chat.posts[0]]);

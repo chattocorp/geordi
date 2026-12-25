@@ -33,7 +33,7 @@
 	import OutlineItem from '@geordi/ui/OutlineItem.svelte';
 	import type { WorkLinks } from '#lib/workspace-links.ts';
 	import type TeamRun from './TeamRun.svelte';
-	import { untrack } from 'svelte';
+	import { untrack, type ComponentProps } from 'svelte';
 	import { keyOf, type LoadThread, type Work, type TeamRoster } from './team-work.ts';
 	import Outline from '@geordi/ui/Outline.svelte';
 	import { neutralFrame } from '@geordi/ui/outline';
@@ -48,6 +48,7 @@
 		id,
 		folds,
 		removeMember,
+		setupOf,
 		todos,
 		saveTodo,
 		roster,
@@ -65,6 +66,7 @@
 		id: string;
 		folds: ReturnType<typeof outlineFolds>;
 		removeMember?: (member: string) => void;
+		setupOf: ComponentProps<typeof OutlineTeam>['setupOf'];
 		todos?: TodoList;
 		saveTodo?: SaveTodo;
 		roster: TeamRoster;
@@ -114,7 +116,7 @@
 	</section>
 {/snippet}
 {#snippet team()}
-	<OutlineTeam {roster} {id} {inspect} {inspected} {removeMember} />
+	<OutlineTeam {roster} {id} {runs} {setupOf} {inspect} {inspected} {removeMember} />
 {/snippet}
 {#snippet trees()}
 	{#each checkouts as checkout (checkout.tree)}

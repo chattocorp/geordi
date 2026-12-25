@@ -1926,6 +1926,8 @@ export function createWorkspaces(
 			...(w.team?.description && { description: w.team.description }),
 			...(w.settings.model && { model: w.settings.model }),
 			...(w.settings.effort && { effort: w.settings.effort }),
+			...(w.settings.permissionMode && { permissionMode: w.settings.permissionMode }),
+			...(w.preset && { preset: w.preset.name }),
 			agent: w.agent,
 			title: w.title,
 			status: w.status,

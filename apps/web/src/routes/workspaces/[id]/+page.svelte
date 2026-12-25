@@ -290,7 +290,7 @@
 						}}
 						onstoptask={(stopId) => stopTask({ workspaceId: workspace.id, stopId })}
 						{chat}
-						harnesses={chat.legacy ? [] : (navigation.current?.harnesses ?? [])}
+						harnesses={navigation.current?.harnesses ?? []}
 						removeMember={chat.legacy
 							? undefined
 							: (member) => removeTeamMember({ id: workspace.id, member })}

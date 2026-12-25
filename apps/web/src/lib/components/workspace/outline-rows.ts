@@ -14,6 +14,11 @@ export const extraRow = ({ owner, path }: { owner: string; path: string }): RowP
 	'Worktrees',
 	'extra:' + owner + ':' + path
 ];
+export const memberRow = (member: string): RowPath => ['Team', 'member:' + member];
+export const memberSection = (member: string, section: 'instructions' | 'workflow'): RowPath => [
+	...memberRow(member),
+	section + ':member:' + member
+];
 /** `key`: from `keyOf`. */
 export const pullRow = (key: string): RowPath => ['Pull Requests', 'pull:' + key];
 export const treeSection = (tree: string, section: TreeSection): RowPath => [
