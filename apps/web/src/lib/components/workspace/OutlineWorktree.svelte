@@ -1,9 +1,8 @@
 <script lang="ts">
 	import OutlineItem from '@geordi/ui/OutlineItem.svelte';
-	import { touchedRelease } from '#lib/release-notes.ts';
 	import RunTools from '@geordi/ui/RunTools.svelte';
 	import DiffStat from '@geordi/ui/DiffStat.svelte';
-	import TeamReleaseNotes, { releaseSummary } from './TeamReleaseNotes.svelte';
+	import OutlineRelease, { releaseOf } from './OutlineRelease.svelte';
 	import Button from '@geordi/ui/Button.svelte';
 	import OutlineChanges from './OutlineChanges.svelte';
 	import TaskList from './TaskList.svelte';
@@ -68,9 +67,8 @@
 	const live = $derived(run?.live.current);
 	const terminals = $derived(terminalTabs.get(tree) ?? []);
 	const tasks = $derived(run?.runner.tasks ?? []);
-	const release = $derived(
-		live?.available ? touchedRelease(live.release, run?.releaseEditor) : undefined
-	);
+	// A linked pull request shows them in its own frame.
+	const release = $derived(linked ? undefined : releaseOf(run));
 	const showTasks = $derived(!!live?.available && !!(tasks.length || run?.runner.config?.problem));
 	const sections = $derived([linked, local?.files, live?.available, showTasks, release]);
 </script>
@@ -230,20 +228,7 @@
 			</OutlineNode>
 		{/if}
 		{#if release && run}
-			{@const target = local ?? linked}
-			<!-- Its summary counts the notes. They are text, not rows. -->
-			<OutlineNode rowKey={'release:' + tree} title="Release notes" count={0} class="h-full pr-2">
-				{#snippet summary()}{@render releaseSummary(release)}{/snippet}
-				<div class="px-2 py-2">
-					<TeamReleaseNotes
-						{release}
-						editor={run.releaseEditor}
-						onsave={run.saveNote}
-						onallow={run.allowRelease}
-						onopen={target ? (path) => showDiff(target, path) : undefined}
-					/>
-				</div>
-			</OutlineNode>
+			<OutlineRelease {tree} {run} {release} onopen={local && ((path) => showDiff(local, path))} />
 		{/if}
 	{:else if !local?.files}
 		<p class="px-2 py-1 text-muted">
