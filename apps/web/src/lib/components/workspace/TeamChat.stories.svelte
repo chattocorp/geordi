@@ -5918,9 +5918,9 @@ function saveRoom(input: RoomInput) {
 		await expect(left(starter) + parseFloat(getComputedStyle(starter).paddingLeft)).toBe(
 			left(team.getByText('Grace'))
 		);
-		await expect(grace).toHaveTextContent(/^Grace$/);
+		await expect(grace).toHaveTextContent(/^Grace 1$/);
 		await expect(trees.getByRole('button', { name: 'Linus · rooms' })).toHaveTextContent(
-			/^Linus · rooms$/
+			/^Linus · rooms 6$/
 		);
 		const localRow = trees
 			.getByRole('button', { name: 'feat/room-permissions' })
@@ -5960,6 +5960,9 @@ function saveRoom(input: RoomInput) {
 		await expect(pulls.queryByText('Changes')).toBeNull();
 		for (const tree of trees.getAllByRole('button', { expanded: false }))
 			await userEvent.click(tree);
+		// The folded count matches the rows it stood for.
+		const rooms = trees.getByRole('button', { name: 'Linus · rooms' }).closest('.item')!;
+		await expect(rooms.nextElementSibling!.children).toHaveLength(6);
 		const pip = team.getByRole('button', { name: /^Pip/ });
 		await userEvent.click(pip);
 		const session = team.getByRole('link', { name: /room-permissions.*Working/ });

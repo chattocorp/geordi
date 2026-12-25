@@ -53,8 +53,9 @@
 	const tasks = $derived(run?.runner.tasks ?? []);
 	const release = $derived(live?.release);
 	const notes = $derived(release && addedNoteCount(release.packages));
-	const showTasks = $derived(!!(tasks.length || run?.runner.config?.problem));
-	const showNotes = $derived(!!(notes || release?.problem || release?.ask));
+	const showTasks = $derived(!!live?.available && !!(tasks.length || run?.runner.config?.problem));
+	const showNotes = $derived(!!live?.available && !!(notes || release?.problem || release?.ask));
+	const sections = $derived([linked, local?.files, live?.available, showTasks, showNotes]);
 </script>
 
 {#snippet runTools({ runner }: TeamRun)}
@@ -69,6 +70,7 @@
 <OutlineNode
 	color={neutralFrame}
 	rowKey={key}
+	count={agents.length + sections.filter(Boolean).length}
 	title={branch}
 	hint={branch}
 	class="h-full font-mono text-xs text-ink"

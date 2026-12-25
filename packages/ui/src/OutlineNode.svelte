@@ -18,7 +18,8 @@
 		...label
 	}: Omit<ComponentProps<typeof RowLabel>, 'fold' | 'id' | 'children'> & {
 		rowKey: string;
-		count?: number;
+		/** How many rows are directly under it, which it shows when folded. */
+		count: number;
 		unread?: boolean;
 		actions?: Snippet;
 		summary?: Snippet;

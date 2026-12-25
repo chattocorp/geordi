@@ -26,6 +26,8 @@
 		roster: TeamRoster;
 	} = $props();
 	const outline = useOutline();
+	const checkouts = $derived(roster.checkoutsFor.get(keyOf(pull)) ?? []);
+	const extras = $derived(roster.extrasFor.get(keyOf(pull)) ?? []);
 	const { state } = outline.folds;
 	const key = $derived('pull:' + keyOf(pull));
 	const checksKey = $derived('checks:' + key);
@@ -37,6 +39,7 @@
 <OutlineNode
 	color={pullColor(pull)}
 	rowKey={key}
+	count={checkouts.length + extras.length + 2}
 	title={pull.title}
 	hint={base ? `${pull.title} · Based on ${base}` : pull.title}
 	oncollapse={() => {
@@ -60,7 +63,7 @@
 		)}
 	{/snippet}
 
-	{#each roster.checkoutsFor.get(keyOf(pull)) ?? [] as { tree } (tree)}
+	{#each checkouts as { tree } (tree)}
 		<OutlineLink
 			target={'tree:' + tree}
 			reveal={['Worktrees', 'tree:' + tree]}
@@ -68,7 +71,7 @@
 			class="font-mono text-xs"
 		/>
 	{/each}
-	{#each roster.extrasFor.get(keyOf(pull)) ?? [] as extra (extra.path)}
+	{#each extras as extra (extra.path)}
 		<OutlineLink
 			target={'extra:' + extra.path}
 			reveal={['Worktrees']}

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import PictureIcon from './PictureIcon.svelte';
+	import RowCount from './RowCount.svelte';
 
 	/**
 	 * The label of a row in a list: a cell for its sign, then its title. A row with rows folded
@@ -100,15 +101,7 @@
 	{@render beforeTitle?.()}
 	<span class={['min-w-0', wrap ? 'break-words' : 'truncate']}>{title}</span>
 	{#if fold?.folded && fold.count !== undefined}
-		<span
-			aria-hidden="true"
-			class={[
-				'shrink-0 pl-1 tabular-nums',
-				fold.unread ? 'font-semibold text-ink' : 'font-normal text-faint'
-			]}
-		>
-			{fold.count}
-		</span>
+		<RowCount count={fold.count} unread={fold.unread} />
 	{/if}
 	{@render children?.()}
 {/snippet}

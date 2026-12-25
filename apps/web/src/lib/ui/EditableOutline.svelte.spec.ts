@@ -142,6 +142,22 @@ test('keeps formatted text where it is and puts the caret where you click', asyn
 	expect(list.version).toBe(0);
 });
 
+test('counts the items under a folded row', async () => {
+	open();
+	const count = () => document.querySelector('[data-entry="a"] [data-row-count]');
+	expect(count()).toBeNull();
+	await userEvent.click(row('Collapse Research'));
+	await expect.poll(() => count()?.textContent?.trim()).toBe('1');
+	// It is not part of the title: a click there edits at the title's end.
+	await userEvent.click(count()!);
+	await expect.element(edited()).toHaveFocus();
+	await expect.element(edited()).toHaveTextContent(/^Research$/);
+	expect(caret()).toBe('Research'.length);
+	await keys('{Escape}');
+	await userEvent.click(row('Plan'));
+	await expect.element(row('Plan')).toHaveTextContent(/^Plan 2$/);
+});
+
 test('opens links instead of editing', async () => {
 	list = applyOutline(initial, {
 		kind: 'edit',
