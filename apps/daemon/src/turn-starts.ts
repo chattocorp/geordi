@@ -86,6 +86,7 @@ export function turnStarts({
 			heard,
 			stop: () => {
 				canceled = true;
+				sessions.get(workspaceId)?.stop(); // nor is what the one before did not read to come back
 				stopped.reject(new Error('Stopped'));
 			}
 		});
@@ -97,14 +98,16 @@ export function turnStarts({
 				let session = sessions.get(workspaceId);
 				// A CLI runs as it was started. Told to run otherwise (with another model, say), it
 				// is started anew, unless it is in the middle of something: then that waits. So is one
-				// whose login was refused, but not at the cost of what it has running in the background.
+				// that has ended, though the forge may still be hearing the last of it, and one whose
+				// login was refused, but not at the cost of what it has running in the background.
 				if (
 					session &&
 					!session.over() &&
-					!session.busy() &&
-					(session.agent !== agent ||
-						!sameAgentSettings(session.options.settings, settings) ||
-						(session.outdated() && !session.live().background?.length))
+					(session.ending() ||
+						(!session.busy() &&
+							(session.agent !== agent ||
+								!sameAgentSettings(session.options.settings, settings) ||
+								(session.outdated() && !session.live().background?.length))))
 				) {
 					session.close();
 					await Promise.race([
@@ -151,7 +154,7 @@ export function turnStarts({
 			if (setup) {
 				const note = await Promise.race([stopped.promise, setup]);
 				if (setups.get(worktreeId) === setup) setups.delete(worktreeId);
-				if (note) heard[0] = { ...said, prompt: `${note}\n\n${said.prompt}` };
+				if (note) heard[0] = { ...heard[0], prompt: `${note}\n\n${heard[0].prompt}` };
 			}
 
 			const launch = inWorktree(cwd, async () => {

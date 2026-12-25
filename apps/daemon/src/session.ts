@@ -20,6 +20,7 @@ import {
 	readFileSync,
 	renameSync,
 	rmSync,
+	statSync,
 	writeFileSync
 } from 'node:fs';
 import { join } from 'node:path';
@@ -44,6 +45,7 @@ import { isLive, liveOf } from './live.ts';
  * - `host.json`: the host's process, to signal (and when it started, to know it again)
  * - `offset`: how much of `out.jsonl` has been passed on
  * - `expecting`: present while a message was sent that no turn has been reported for yet
+ * - `abandoned`: how much of `in.jsonl` was given up with a host that would not read it
  * - `stopping`: present while the turn under way was asked to stop
  */
 
@@ -78,6 +80,11 @@ export type Session = Meta & {
 	 * reconnects: then `working` still tells of the turn that is over.
 	 */
 	busy(): boolean;
+	/**
+	 * Whether its host has ended or was given up, though the forge may not have heard the last
+	 * of it: whatever is said now is for a new session.
+	 */
+	ending(): boolean;
 	/** Whether it was told this message already: the forge resends what it has no receipt for. */
 	heard(deliveryId: string): boolean;
 	/** Whether its turn waits for the person to answer a question. */
@@ -101,6 +108,8 @@ export type Session = Meta & {
 const POLL_MS = 100;
 /** How long processes told to end get before they are killed. */
 const KILL_AFTER_MS = 10_000;
+/** How long a host gets to read what it was told between turns, before it is given up. */
+const receiptMs = () => Number(process.env.GEORDI_SESSION_RECEIPT_MS) || 60_000;
 
 /** The host's program: next to this file, or (bundled, in the app) next to the daemon's. */
 const HOST = fileURLToPath(
@@ -297,7 +306,7 @@ function follow(
 	 * what was said before it and not read yet.
 	 */
 	function unheard({ consumed }: Exit): Said[] {
-		const commands = [...linesFrom(file('in.jsonl'), consumed)].map(
+		const commands = [...linesFrom(file('in.jsonl'), Math.max(consumed, abandoned))].map(
 			({ line }) => JSON.parse(line) as Command
 		);
 		const stop = commands.findLastIndex(({ type }) => type === 'interrupt');
@@ -318,16 +327,24 @@ function follow(
 	/**
 	 * Gives up a host that runs but does not read what it was told between turns. It is killed,
 	 * so that it can't act on that later, when the person was told that it failed. Counted in
-	 * looks, not by the clock: a computer that slept is no reason.
+	 * looks, not by the clock: a computer that slept is no reason. The failure is for what it was
+	 * told until then, which is written down for a daemon that takes over.
 	 */
-	const allowed = (Number(process.env.GEORDI_SESSION_RECEIPT_MS) || 60_000) / POLL_MS;
 	let looks = 0;
-	let givenUp = false;
+	let abandoned = existsSync(file('abandoned'))
+		? Number(readFileSync(file('abandoned'), 'utf8'))
+		: 0;
 	function overdue() {
 		looks = now.unread.size > 0 && !now.open ? looks + 1 : 0;
-		if (looks < allowed || givenUp) return;
-		givenUp = true;
-		signal('SIGKILL');
+		if (abandoned ? looks % 10 : looks * POLL_MS < receiptMs()) return;
+		if (!abandoned) {
+			const { size } = statSync(file('in.jsonl'));
+			writeFileSync(file('abandoned.tmp'), String(size));
+			renameSync(file('abandoned.tmp'), file('abandoned'));
+			abandoned = size;
+			looks = 0;
+		}
+		signal('SIGKILL'); // again each second, for as long as it is there: it can fail
 	}
 
 	function poll(look = false) {
@@ -338,10 +355,10 @@ function follow(
 			if (!read()) return; // whatever it wrote last
 			if (!existsSync(file('exit'))) noteVanished();
 			const exit = JSON.parse(readFileSync(file('exit'), 'utf8')) as Exit;
-			const left = givenUp ? [] : unheard(exit);
+			const left = unheard(exit);
 			// A host ends every turn it began. One that went without a word did not. Nor is there
 			// a turn to come for what it was told, unless the next session hears it.
-			if (now.open || givenUp || (working() && left.length === 0)) {
+			if (now.open || abandoned || (working() && left.length === 0)) {
 				const said = ['err.log', 'host.log']
 					.filter((name) => existsSync(file(name)))
 					.map((name) => readFileSync(file(name), 'utf8').trim())
@@ -395,6 +412,7 @@ function follow(
 		live: () => live,
 		working,
 		busy,
+		ending: () => abandoned > 0 || existsSync(file('exit')) || !running(),
 		heard: (deliveryId) => received.has(deliveryId),
 		asking: () => questions.size > 0,
 		over: () => finished,

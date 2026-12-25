@@ -12,7 +12,7 @@ import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterAll, describe, expect, it, onTestFinished } from 'vitest';
+import { afterAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { HostEvent, Meta } from './host.ts';
 import { signalTree } from './session-process.ts';
 import { resumeSessions, startSession, type Session } from './session.ts';
@@ -1415,6 +1415,34 @@ describe('a daemon restart', () => {
 		session.say({ prompt: 'next', deliveryId: 'next' });
 		expect(session.busy()).toBe(true);
 	});
+
+	it.skipIf(process.platform === 'win32')(
+		'tries again to end a host that reads nothing, and takes nothing more meanwhile',
+		async () => {
+			const { session, events, ended, dir } = begin('hello', { deliveryId: 'first' });
+			await ended(1);
+			const { pid } = JSON.parse(readFileSync(join(dir, 'host.json'), 'utf8'));
+			process.kill(pid, 'SIGSTOP');
+			vi.stubEnv('GEORDI_SESSION_RECEIPT_MS', '300'); // not sooner: a host takes a while to start
+			onTestFinished(() => void vi.unstubAllEnvs());
+			expect(session.ending()).toBe(false);
+			const real = process.kill.bind(process);
+			let tries = 0;
+			const kill = vi.spyOn(process, 'kill').mockImplementation((target, signal) => {
+				if (target === -pid && ++tries === 1) throw new Error('Not now');
+				return real(target, signal);
+			});
+			onTestFinished(() => kill.mockRestore());
+			session.say({ prompt: 'late', deliveryId: 'late' });
+			await until(() => tries === 1);
+			expect(session.ending()).toBe(true);
+			session.say({ prompt: 'next', deliveryId: 'next' });
+			// what was given up failed; what was said since is still to be heard
+			expect(await session.done).toEqual([{ prompt: 'next', deliveryId: 'next' }]);
+			expect(tries).toBe(2);
+			expect(events.at(-1)).toMatchObject({ kind: 'turn.failed' });
+		}
+	);
 
 	it('says that it stopped what came too late for a turn, if its host is gone', async () => {
 		const sessions = root();

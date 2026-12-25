@@ -12,7 +12,7 @@ import {
 } from '@geordi/protocol';
 import { prove } from '@geordi/protocol/auth';
 import { WebSocket } from 'ws';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { eventDelivery } from '../../../../daemon/src/event-delivery.ts';
 import { resumeSessions, startSession, type Session } from '../../../../daemon/src/session.ts';
 import { turnStarts } from '../../../../daemon/src/turn-starts.ts';
@@ -89,9 +89,10 @@ async function setup() {
 	let socket: WebSocket | undefined;
 	/** Set, the forge is not told of a turn's end; or it is, but its answers are lost. */
 	let end: 'withheld' | 'unanswered' | undefined;
+	let kind: 'turn.completed' | 'turn.failed' = 'turn.completed';
 	const send = (message: DaemonMessage) => {
 		if (socket?.readyState !== WebSocket.OPEN) return;
-		const ends = message.type === 'workspace.event' && message.event.kind === 'turn.completed';
+		const ends = message.type === 'workspace.event' && message.event.kind === kind;
 		if (ends && end === 'withheld') return;
 		socket.send(JSON.stringify(message));
 		if (ends && end === 'unanswered') socket.removeAllListeners('message');
@@ -102,12 +103,28 @@ async function setup() {
 	mkdirSync(sessionsDir, { mode: 0o700 });
 	const connected = () => socket?.readyState === WebSocket.OPEN;
 	const sessions = new Map<string, Session>();
+	const begin: Parameters<typeof turnStarts>[0]['begin'] = (id, meta, [first, ...rest]) => {
+		const env = { CLAUDE_CODE_EXECUTABLE: process.execPath, HEARD: heard, RELEASE: release };
+		const { agent, apiToken, options } = meta;
+		const launch = { agent, apiToken, options: { ...options, api: null, env } };
+		const dir = join(sessionsDir, id);
+		const session = startSession(launch, first, emitFor(id), dir, connected, wrapper);
+		rest.forEach(session.say);
+		attend(id, session);
+	};
 	const attend = (id: string, session: Session) => {
 		sessions.set(id, session);
-		void session.done.then(() => sessions.get(id) === session && sessions.delete(id));
+		// what the daemon does with what a session was told too late (`attend` in its main.ts)
+		void session.done.then((unheard) => {
+			if (sessions.get(id) === session) sessions.delete(id);
+			if (!unheard.length || !connected()) return;
+			const starting = beginning.get(id);
+			if (starting) starting.heard.unshift(...unheard);
+			else begin(id, session, unheard);
+		});
 	};
 	let life = 0;
-	let { startMessage } = daemon();
+	let { beginning, startMessage } = daemon();
 	/** What of a daemon goes away with it. */
 	function daemon() {
 		const born = life;
@@ -119,14 +136,8 @@ async function setup() {
 			prepared: vi.fn(),
 			configFor: async () => ({ config: {}, env: {} }),
 			emitFor,
-			begin(id, { options, ...meta }, [first, ...rest]) {
-				if (born !== life) return; // that daemon is gone
-				const env = { CLAUDE_CODE_EXECUTABLE: process.execPath, HEARD: heard, RELEASE: release };
-				const dir = join(sessionsDir, id);
-				const launch = { ...meta, options: { ...options, api: null, env } };
-				const session = startSession(launch, first, emitFor(id), dir, connected, wrapper);
-				rest.forEach(session.say);
-				attend(id, session);
+			begin: (...args) => {
+				if (born === life) begin(...args); // else that daemon is gone
 			}
 		});
 	}
@@ -188,17 +199,19 @@ async function setup() {
 		reconnect,
 		repoId: repos.register(repoPath).id,
 		heard: () => (existsSync(heard) ? readFileSync(heard, 'utf8').trim().split('\n') : []),
-		endOfTurn: (what: typeof end) => (end = what),
+		endOfTurn: (what: typeof end, ending: typeof kind = 'turn.completed') =>
+			([end, kind] = [what, ending]),
 		release: () => writeFileSync(release, ''),
 		/** Keeps the host from reading what it is told, as between two looks at its input. */
 		freeze: (id: string) => process.kill(host(id), 'SIGSTOP'),
+		die: (id: string) => process.kill(-host(id), 'SIGKILL'),
 		thaw: (id: string) => process.kill(host(id), 'SIGCONT'),
 		/** Another daemon takes over, with nothing but the sessions' files. */
 		async restartDaemon() {
 			life++;
 			for (const session of sessions.values()) session.detach();
 			await vi.waitFor(() => expect(sessions.size).toBe(0));
-			({ startMessage } = daemon());
+			({ beginning, startMessage } = daemon());
 			for (const [id, session] of resumeSessions(sessionsDir, emitFor, connected))
 				attend(id, session);
 			await reconnect();
@@ -268,6 +281,10 @@ describe.skipIf(process.platform === 'win32')('while the host does not read', ()
 		team.freeze(id);
 	}
 
+	/** Only for a host that is frozen: one that starts takes a while to read, too. */
+	const givesUpSoon = () => vi.stubEnv('GEORDI_SESSION_RECEIPT_MS', '500');
+	afterEach(() => void vi.unstubAllEnvs());
+
 	it.each(['goes on', 'reconnects', 'restarts the daemon'])(
 		'gives a steering message that came too late its turn before what is queued: %s',
 		(then) =>
@@ -318,20 +335,50 @@ describe.skipIf(process.platform === 'win32')('while the host does not read', ()
 	);
 
 	it('fails visibly, with the queue intact, if the host never reads a steering message', async () => {
-		vi.stubEnv('GEORDI_SESSION_RECEIPT_MS', '500');
-		try {
+		await working('full-access', async (team, id) => {
+			const { workspaces } = team;
+			await ended(team, id);
+			givesUpSoon();
+			workspaces.steer(id, 'Steered');
+			workspaces.send(id, 'Queued');
+			team.endOfTurn(undefined);
+			await vi.waitFor(() => expect(workspaces.get(id).lastTurn).toBe('failed'), WAIT);
+			vi.unstubAllEnvs();
+			expect(workspaces.get(id)).toMatchObject({ status: 'idle', queue: ['Queued'] });
+			expect(team.heard()).toEqual(['First in bypassPermissions']);
+		});
+	});
+
+	it.each([
+		['never read a steering message', 'reconnects'],
+		['never read a steering message', 'restarts the daemon'],
+		['died', 'reconnects'],
+		['died', 'restarts the daemon']
+	])(
+		'starts anew with what is said after its host %s, if the forge’s answer to that was lost: %s',
+		async (how, then) => {
 			await working('full-access', async (team, id) => {
 				const { workspaces } = team;
-				await ended(team, id);
-				workspaces.steer(id, 'Steered');
-				workspaces.send(id, 'Queued');
-				team.endOfTurn(undefined);
+				if (how === 'died') {
+					team.endOfTurn('unanswered', 'turn.failed');
+					team.die(id);
+				} else {
+					await ended(team, id);
+					givesUpSoon();
+					workspaces.steer(id, 'Steered');
+					await vi.waitFor(() => expect(team.journal(id, 'in')).toContain('Steered'), WAIT);
+					team.endOfTurn('unanswered', 'turn.failed');
+				}
 				await vi.waitFor(() => expect(workspaces.get(id).lastTurn).toBe('failed'), WAIT);
-				expect(workspaces.get(id)).toMatchObject({ status: 'idle', queue: ['Queued'] });
-				expect(team.heard()).toEqual(['First in bypassPermissions']);
+				vi.unstubAllEnvs();
+				workspaces.configure(id, { permissionMode: 'auto' });
+				workspaces.send(id, 'Again');
+				await (then === 'reconnects' ? team.reconnect() : team.restartDaemon());
+				await vi.waitFor(() => expect(team.heard()).toHaveLength(2), WAIT);
+				await vi.waitFor(() => expect(workspaces.get(id).status).toBe('idle'), WAIT);
+				expect(workspaces.get(id).lastTurn).toBe('completed');
+				expect(team.heard()).toEqual(['First in bypassPermissions', 'Again in auto']);
 			});
-		} finally {
-			vi.unstubAllEnvs();
 		}
-	});
+	);
 });

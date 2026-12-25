@@ -23,6 +23,7 @@ it.each(['close', 'fetch', 'worktree', 'setup', 'config'])(
 		const sessions = new Map<string, Session>();
 		const setups = new Map<string, Promise<string | null>>();
 		const begin = vi.fn();
+		const stopped = vi.fn();
 		const emit = vi.fn();
 		const { beginning, startMessage } = turnStarts({
 			worktreesDir: '/trees',
@@ -56,7 +57,9 @@ it.each(['close', 'fetch', 'worktree', 'setup', 'config'])(
 				options: { settings: { model: 'old' } },
 				over: () => false,
 				busy: () => false,
+				ending: () => false,
 				close: entered.resolve,
+				stop: stopped,
 				done: gate.promise
 			} as unknown as Session);
 		if (stage === 'setup') {
@@ -96,6 +99,7 @@ it.each(['close', 'fetch', 'worktree', 'setup', 'config'])(
 		const first = startMessage(message);
 		await entered.promise;
 		stop();
+		expect(stopped.mock.calls.length > 0).toBe(stage === 'close');
 		sessions.clear();
 		await first;
 		gate.resolve(null);
@@ -297,6 +301,7 @@ it.each([
 		options: { settings: { permissionMode: permissionModeOf({}, canSandbox()) } },
 		over: () => false,
 		busy: () => false,
+		ending: () => false,
 		outdated: () => true,
 		live: () => ({ background }),
 		say,
@@ -354,6 +359,7 @@ it('ignores a message its session was told already, whatever is chosen since', a
 		options: { settings: { permissionMode: 'full-access' } },
 		over: () => false,
 		busy: () => false,
+		ending: () => false,
 		heard: (id: string) => id === 'steered',
 		say: vi.fn(),
 		close: vi.fn()
