@@ -94,6 +94,7 @@
 		treeSection,
 		type RowPath
 	} from './outline-rows.ts';
+	import { memberSetup } from './agent-setup.ts';
 	import TeamActions from './TeamActions.svelte';
 	import { conversationCopy, tabCopy } from './conversation-copy.svelte.ts';
 	import { copyTeam } from './team-conversation.ts';
@@ -296,6 +297,10 @@
 		selection && 'session' in selection ? selection.session : assignment?.session
 	);
 	const roster = $derived(teamRoster(chat));
+	// A classic workspace has nobody to invite.
+	const invitable = $derived(chat.legacy ? [] : harnesses);
+	const setupOf = (member: Member) =>
+		memberSetup(member, harnesses, chat.sessionModels?.[sessionId(member)]);
 	const { members, sessions } = $derived(roster);
 	const inspected = $derived(inspectedId ? sessions.get(inspectedId) : undefined);
 	const owners = $derived(roster.owners);
@@ -1175,7 +1180,7 @@
 				icon: 'icon-[lucide--plus]',
 				run: () => selectTab('draft')
 			});
-		else if (harnesses?.length && !draft.data.invite && !pending)
+		else if (invitable?.length && !draft.data.invite && !pending)
 			conversations.push({
 				group: 'Conversations',
 				id: 'invite',
@@ -1485,6 +1490,7 @@
 			{repositoryLink}
 			{extraLabel}
 			removeMember={removeMember && remove}
+			{setupOf}
 			{comparisons}
 			activePath={diffVisible && item ? { key: keyOf(item), path: diff?.path } : undefined}
 			{id}
@@ -1650,7 +1656,7 @@
 										{draft}
 										{roster}
 										{controls}
-										{harnesses}
+										harnesses={invitable}
 										{presets}
 										{leadSuggestion}
 										stop={threadActions?.stop}

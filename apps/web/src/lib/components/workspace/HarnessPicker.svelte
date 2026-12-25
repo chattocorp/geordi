@@ -1,5 +1,6 @@
 <script lang="ts" module>
 	import { availablePresets } from '#lib/available-presets.ts';
+	import { effortName, permissionIcons, permissionName, presetSetup } from './agent-setup.ts';
 	import {
 		MODEL_SETTING,
 		defaultPermissionMode,
@@ -21,10 +22,6 @@
 		/** One of the repository's agents (FDR-026), by name: its agent, model and effort, not `settings`'. */
 		preset?: string;
 	};
-
-	const EFFORT_NAMES: Record<string, string> = { xhigh: 'Extra high' };
-	const effortName = (effort: string) =>
-		EFFORT_NAMES[effort] ?? effort.charAt(0).toUpperCase() + effort.slice(1);
 
 	/**
 	 * What a choice comes to, given what is on offer now. What was chosen before may be gone
@@ -102,12 +99,6 @@
 			preset
 		};
 	}
-
-	/** What a repository's agent runs on, in a few words: `Opus · High`. */
-	export const presetSetup = (preset: Pick<Preset, 'model' | 'effort'>, model?: { name: string }) =>
-		[model?.name ?? preset.model, preset.effort && effortName(preset.effort)]
-			.filter(Boolean)
-			.join(' · ');
 </script>
 
 <script lang="ts">
@@ -372,16 +363,11 @@
 
 <Select
 	label="Permission mode"
-	options={(
-		[
-			{
-				value: 'auto',
-				label: harness.agent === 'opencode' ? 'Configured permissions' : 'Auto Mode'
-			},
-			{ value: 'sandboxed', label: 'Full Permissions (Sandboxed)' },
-			{ value: 'full-access', label: 'Full Permissions' }
-		] satisfies SelectOption<PermissionMode>[]
-	)
+	options={(['auto', 'sandboxed', 'full-access'] satisfies PermissionMode[])
+		.map((value): SelectOption<PermissionMode> => ({
+			value,
+			label: permissionName(value, harness.agent)
+		}))
 		.filter((option) => permissionModes.includes(option.value) || option.value === permissionMode)
 		.map((option) =>
 			permissionModes.includes(option.value)
@@ -394,16 +380,6 @@
 	}
 >
 	{#snippet icon(option)}
-		<span
-			aria-hidden="true"
-			class={[
-				'size-4 shrink-0',
-				{
-					auto: 'icon-[lucide--radar]',
-					sandboxed: 'icon-[lucide--shield-check]',
-					'full-access': 'icon-[lucide--key-round]'
-				}[option.value]
-			]}
-		></span>
+		<span aria-hidden="true" class={['size-4 shrink-0', permissionIcons[option.value]]}></span>
 	{/snippet}
 </Select>

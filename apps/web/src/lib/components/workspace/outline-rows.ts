@@ -9,13 +9,20 @@ export type RowPath = string[];
 type TreeSection = 'changes' | 'terminals' | 'tasks';
 const pullSections = ['description', 'checks', 'otherChecks', 'changes'] as const;
 
-export const isSection = (key: string) =>
-	['Todo', 'Team', 'Worktrees', 'Pull Requests'].includes(key);
+/** Not `Team`: a browser that folded it while it started open has that saved. */
+export const teamRow: RowPath = ['section:team'];
+/** The team rarely changes. Its section starts folded, the work open. */
+export const startsOpen = (key: string) => ['Todo', 'Worktrees', 'Pull Requests'].includes(key);
 export const treeRow = (tree: string): RowPath => ['Worktrees', 'tree:' + tree];
 export const extraRow = ({ owner, path }: { owner: string; path: string }): RowPath => [
 	'Worktrees',
 	'extra:' + owner + ':' + path
 ];
+export const memberRow = (member: string): RowPath => [...teamRow, 'member:' + member];
+export const memberSection = (
+	member: string,
+	section: 'role' | 'instructions' | 'workflow'
+): RowPath => [...memberRow(member), section + ':member:' + member];
 /** The row that holds the finished pull requests. */
 export const doneRow: RowPath = ['Pull Requests', 'pulls:done'];
 export const pullRow = (pull: Pull): RowPath => [

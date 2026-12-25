@@ -5,7 +5,7 @@
 	import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test';
 	import HarnessPicker from './HarnessPicker.svelte';
 	import ContextMeter from './ContextMeter.svelte';
-	import { PERMISSION_MODES, type CodexLogin } from '@geordi/protocol';
+	import { PERMISSION_MODES, type CodexLogin, type Harness, type Preset } from '@geordi/protocol';
 	import { addComment, draftComments, dropComments } from '#lib/review-draft.svelte.ts';
 	import ContextMenu from '#lib/ui/ContextMenu.svelte';
 	import ConversationPage from './ConversationPage.svelte';
@@ -905,6 +905,139 @@ function saveRoom(input: RoomInput) {
 				}
 			};
 		}
+	};
+	const outlineRoles: Preset[] = [
+		{
+			name: 'coordinator',
+			label: 'Coordinator',
+			description: 'Leads Team Chat; plans the work, delegates it and reports back.',
+			agent: 'claude',
+			model: 'opus',
+			effort: 'high',
+			instructions:
+				'You lead this team. Give each teammate a brief it can work from alone:\n\n- the goal\n- the decisions already made\n- what counts as done'
+		},
+		{
+			name: 'developer',
+			label: 'Developer',
+			description: 'Builds features and fixes bugs, with tests. Use for work that is mostly logic.',
+			agent: 'claude',
+			model: 'opus',
+			effort: 'high',
+			instructions: 'Find the cause in the logs or a failing test **before** you change code.'
+		},
+		{
+			name: 'designer',
+			label: 'Designer',
+			description: 'Designs and builds the interface, with stories and screenshots.',
+			agent: 'claude',
+			model: 'opus',
+			effort: 'high',
+			instructions: 'Copy the nearest existing control before inventing one.'
+		},
+		{
+			name: 'reviewer',
+			label: 'Reviewer',
+			description: 'Reviews a branch for bugs and needless complexity; changes no code.',
+			agent: 'codex',
+			model: 'gpt-6.3-astra',
+			effort: 'xhigh',
+			instructions: 'Look for bugs first. Give the file and line, and what goes wrong when.'
+		}
+	];
+	let rolesListed = $state(true);
+	const teamExecution: TeamExecution = {
+		...execution,
+		watch(id) {
+			const run = execution.watch(id).current!;
+			return {
+				get current() {
+					return {
+						...run,
+						config: {
+							...run.config!,
+							presets: rolesListed ? outlineRoles : outlineRoles.slice(0, 3),
+							workflow:
+								'1. The coordinator settles the approach.\n2. The developer builds it.\n3. The reviewer looks at every change.'
+						}
+					};
+				}
+			};
+		}
+	};
+	const teamHarnesses: Harness[] = [
+		{
+			agent: 'claude',
+			models: [
+				{ id: 'opus', name: 'Opus', efforts: ['low', 'high'] },
+				{ id: 'haiku', name: 'Haiku', efforts: [] }
+			],
+			efforts: ['low', 'high'],
+			permissionModes: [...PERMISSION_MODES]
+		},
+		{
+			agent: 'codex',
+			models: [{ id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', efforts: ['high', 'xhigh'] }],
+			efforts: ['high', 'xhigh'],
+			permissionModes: [...PERMISSION_MODES]
+		},
+		{ agent: 'opencode', models: [], efforts: [], permissionModes: ['auto', 'full-access'] }
+	];
+	const seat = {
+		...members[2],
+		lastTurn: 'completed' as const,
+		worktreeId: 'Ada',
+		permissionMode: 'sandboxed' as const
+	};
+	const teamDetails: ComponentProps<typeof TeamChat>['chat'] = {
+		...rooms.chat,
+		members: [
+			...outlineRoles.map(({ name, label, description, agent, model, effort }, i) => {
+				const member = { ...seat, preset: name, name: label, description, agent, model, effort };
+				if (!i) return { ...member, id: 'Ada' };
+				if (name === 'reviewer') return { ...member, id: label, asking: true };
+				// Its effort and permissions were changed during this turn.
+				if (name === 'designer')
+					return {
+						...member,
+						id: label,
+						status: 'running' as const,
+						effort: 'low',
+						runningSettings: { model, effort, permissionMode: 'full-access' as const }
+					};
+				const current = { ...member, id: label };
+				return {
+					...current,
+					sessions: [
+						current,
+						{
+							...current,
+							sessionId: 'quick',
+							worktreeId: 'Grace',
+							branch: 'feat/room-permissions',
+							model: 'haiku',
+							effort: undefined
+						},
+						{
+							...current,
+							sessionId: 'open',
+							worktreeId: 'Linus',
+							branch: 'fix/names',
+							permissionMode: 'full-access' as const
+						}
+					]
+				};
+			}),
+			{ ...seat, id: 'Pip', name: 'Pip', description: undefined, permissionMode: undefined },
+			{
+				...seat,
+				id: 'Scout',
+				name: 'Scout',
+				description: 'Looks things up',
+				agent: 'opencode' as const,
+				permissionMode: undefined
+			}
+		]
 	};
 	const narrow = () => !matchMedia('(min-width: 64rem)').matches;
 	/** Brings the Outline forward, which a narrow window keeps behind a button. */
@@ -5231,6 +5364,185 @@ function saveRoom(input: RoomInput) {
 	}}
 />
 <Story
+	name="Outline team details"
+	beforeEach={() => {
+		rolesListed = true;
+	}}
+	args={{ ...rooms, execution: teamExecution, harnesses: teamHarnesses, chat: teamDetails }}
+	play={async ({ canvas, userEvent }) => {
+		const { outline } = await showOutline(canvas);
+		const pane = canvas.getByRole('tabpanel', { name: 'Outline' });
+		const team = within(outline.getByRole('region', { name: 'Team' }));
+		await userEvent.click(team.getByRole('button', { name: 'Team' }));
+		const row = (name: string) => team.getByRole('button', { name: new RegExp('^' + name) });
+		const under = (name: string) =>
+			within(row(name).closest('.item')!.nextElementSibling as HTMLElement);
+		const setup = (name: string) => row(name).querySelector<HTMLElement>('[data-setup]')!;
+
+		// What has no room wraps out of sight, so its place says whether it shows.
+		const shows = (name: string) => {
+			const [mark, text] = setup(name).children;
+			return text.getBoundingClientRect().top === mark.getBoundingClientRect().top;
+		};
+		pane.style.width = '600px';
+		await waitFor(() => expect(shows('Reviewer')).toBe(true));
+		await expect(setup('Coordinator')).toHaveTextContent(/Opus · High$/);
+		await expect(setup('Designer')).toHaveTextContent(/Opus · High$/);
+		await expect(setup('Reviewer')).toHaveTextContent(/GPT-6.3 Astra · Extra high$/);
+		await expect(row('Reviewer')).toHaveAccessibleDescription(
+			'Provider: Codex · Model: GPT-6.3 Astra · Effort: Extra high · Permissions: Full Permissions (Sandboxed)'
+		);
+		const folded = new Map(
+			['Coordinator', 'Developer', 'Designer', 'Reviewer', 'Pip', 'Scout'].map((name) => [
+				name,
+				Number(row(name).querySelector('[data-row-count]')!.textContent)
+			])
+		);
+
+		// A narrow pane keeps the name, the mark and what needs you.
+		pane.style.width = '320px';
+		await waitFor(() => expect(shows('Reviewer')).toBe(false));
+		await expect(within(setup('Reviewer')).getByTitle('Codex')).toBeVisible();
+		await expect(within(row('Reviewer')).getByText('Needs input')).toBeVisible();
+		const name = within(row('Reviewer')).getByText('Reviewer');
+		await expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
+		pane.style.width = '420px';
+
+		for (const [name, count] of folded) {
+			await userEvent.click(row(name));
+			// The folded count is of the rows underneath, and nothing but rows is there.
+			const rows = row(name).closest('.item')!.nextElementSibling!;
+			await expect(rows.querySelectorAll(':scope > .outline-row')).toHaveLength(count);
+			await expect(rows.children).toHaveLength(count);
+		}
+		const fact = (name: string, label: string) =>
+			under(name).getByText(label).closest<HTMLElement>('.outline-row')!;
+		await expect(fact('Coordinator', 'Provider')).toHaveTextContent(/Claude Code$/);
+		await expect(fact('Coordinator', 'Model')).toHaveTextContent(/Opus$/);
+		await expect(fact('Coordinator', 'Effort')).toHaveTextContent(/High$/);
+		await expect(fact('Coordinator', 'Permissions')).toHaveTextContent(/Full \(Sandboxed\)$/);
+		// What was not chosen is the provider's to decide, and what does not exist has no row.
+		await expect(fact('Pip', 'Model')).toHaveTextContent(/Default$/);
+		await expect(fact('Pip', 'Effort')).toHaveTextContent(/Default$/);
+		await expect(under('Pip').queryByRole('button', { name: 'Role' })).toBeNull();
+		for (const name of ['Pip', 'Scout'])
+			await expect(under(name).queryByRole('button', { name: 'Instructions' })).toBeNull();
+		// Only the lead is told the workflow.
+		await expect(team.getAllByRole('button', { name: 'Workflow' })).toHaveLength(1);
+
+		// What was changed during a turn is not what that turn runs with. A narrow pane still
+		// says both.
+		pane.style.width = '320px';
+		await expect(fact('Designer', 'Model')).toHaveTextContent(/Opus$/);
+		await expect(fact('Designer', 'Effort')).toHaveTextContent(/High , from the next turn: Low$/);
+		const sandboxed = under('Coordinator').getByText('Full (Sandboxed)');
+		await expect(sandboxed.scrollWidth).toBeLessThanOrEqual(sandboxed.clientWidth);
+		const permissions = fact('Designer', 'Permissions');
+		const running = within(permissions).getByText('Full');
+		await expect(running.scrollWidth).toBeLessThanOrEqual(running.clientWidth);
+		const upcoming = within(permissions).getByText('Sandbox');
+		await expect(upcoming.scrollWidth).toBeLessThanOrEqual(upcoming.clientWidth);
+		await expect(
+			within(permissions).getByTitle(
+				'Permissions: Full Permissions, from the next turn: Full Permissions (Sandboxed)'
+			)
+		).toBeVisible();
+		await expect(row('Designer')).toHaveAccessibleDescription(
+			/Effort: High, from the next turn: Low · Permissions: Full Permissions, from the next turn/
+		);
+		await expect(under('Developer').queryByText(/from the next turn/)).toBeNull();
+		pane.style.width = '420px';
+
+		// Another session says only what it does not have in common with this one.
+		const worktrees = under('Developer').getAllByRole('link');
+		await expect(worktrees).toHaveLength(3);
+		await expect(worktrees[0]).toHaveTextContent(/^rooms$/);
+		await expect(worktrees[1]).toHaveTextContent(/Haiku$/);
+		await expect(worktrees[2]).toHaveTextContent(/Full Permissions$/);
+
+		// Text on demand; the arrow keys pass over it, and go through every row.
+		row('Coordinator').focus();
+		await userEvent.keyboard('{ArrowRight}');
+		const role = under('Coordinator').getByRole('button', { name: 'Role' });
+		await expect(role).toHaveFocus();
+		await userEvent.keyboard('{ArrowRight}');
+		await expect(under('Coordinator').getByText(/plans the work, delegates it/)).toBeVisible();
+		await userEvent.keyboard('{ArrowDown}');
+		const instructions = under('Coordinator').getByRole('button', { name: 'Instructions' });
+		await expect(instructions).toHaveFocus();
+		await expect(team.queryByText(/You lead this team/)).toBeNull();
+		await userEvent.keyboard('{ArrowRight}');
+		await expect(team.getByText(/You lead this team/)).toBeVisible();
+		await expect(under('Coordinator').getAllByRole('listitem')).toHaveLength(3);
+		await userEvent.keyboard('{ArrowDown}');
+		await expect(under('Coordinator').getByRole('button', { name: 'Workflow' })).toHaveFocus();
+		for (const label of ['Provider', 'Model', 'Effort', 'Permissions']) {
+			await userEvent.keyboard('{ArrowDown}');
+			await expect(fact('Coordinator', label)).toContainElement(
+				document.activeElement as HTMLElement
+			);
+		}
+		await userEvent.keyboard('{ArrowLeft}');
+		await expect(row('Coordinator')).toHaveFocus();
+
+		// A role that has left the file has nothing to show.
+		rolesListed = false;
+		await waitFor(() =>
+			expect(under('Reviewer').queryByRole('button', { name: 'Instructions' })).toBeNull()
+		);
+		await expect(under('Reviewer').getByRole('button', { name: 'Role' })).toBeVisible();
+		rolesListed = true;
+		pane.style.width = '';
+	}}
+/>
+<!-- Every change of permissions, by provider. In a narrow pane both modes still fit. -->
+<Story
+	name="Outline waiting permissions"
+	args={{
+		...rooms,
+		execution: teamExecution,
+		harnesses: teamHarnesses,
+		chat: {
+			...rooms.chat,
+			members: [
+				{ ...seat, id: 'Ada', agent: 'claude' as const },
+				...(['claude', 'opencode'] as const).flatMap((agent) =>
+					PERMISSION_MODES.flatMap((from) =>
+						PERMISSION_MODES.filter((to) => to !== from).map((to) => {
+							const id = [agent, from, to].join(' ');
+							const runningSettings = { permissionMode: from };
+							return {
+								...seat,
+								id,
+								name: id,
+								agent,
+								status: 'running' as const,
+								permissionMode: to,
+								runningSettings
+							};
+						})
+					)
+				)
+			]
+		}
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const { outline } = await showOutline(canvas);
+		const pane = canvas.getByRole('tabpanel', { name: 'Outline' });
+		pane.style.width = '320px';
+		const team = within(outline.getByRole('region', { name: 'Team' }));
+		await userEvent.click(team.getByRole('button', { name: 'Team' }));
+		for (const row of team.getAllByRole('button', { name: /^(claude|opencode) / }))
+			await userEvent.click(row);
+		const changes = team.getAllByTitle(/^Permissions: .*from the next turn/);
+		await expect(changes).toHaveLength(12);
+		for (const change of changes)
+			for (const part of change.querySelectorAll('.truncate'))
+				await expect(part.scrollWidth).toBeLessThanOrEqual(part.clientWidth);
+		pane.style.width = '';
+	}}
+/>
+<Story
 	name="Outline PR stacks"
 	args={{
 		...review,
@@ -5298,6 +5610,10 @@ function saveRoom(input: RoomInput) {
 
 <Story
 	name="Navigate Outline"
+	beforeEach={() => {
+		// Folded when Team still started open.
+		localStorage.setItem('geordi:outline:Ada:v1:folds', JSON.stringify(['Team', 'Worktrees']));
+	}}
 	args={review}
 	play={async ({ canvas, userEvent }) => {
 		const toggle = canvas.queryByRole('button', { name: 'Outline' });
@@ -5306,7 +5622,12 @@ function saveRoom(input: RoomInput) {
 		await expect(outline.queryByRole('searchbox')).toBeNull();
 		const team = () => outline.getByRole('button', { name: 'Team' });
 		const pr = () => outline.getByRole('button', { name: /Optional private room names/ });
-		await userEvent.click(team());
+		// Whoever folded Team finds it folded, and so are the others they folded.
+		await expect(team()).toHaveAttribute('aria-expanded', 'false');
+		await expect(outline.getByRole('button', { name: 'Worktrees' })).toHaveAttribute(
+			'aria-expanded',
+			'false'
+		);
 		pr().focus();
 		await userEvent.keyboard('{ArrowRight}');
 		await expect(pr()).toHaveAttribute('aria-expanded', 'true');
@@ -5520,10 +5841,12 @@ function saveRoom(input: RoomInput) {
 		const outline = within(canvas.getByRole('tabpanel', { name: 'Outline' }));
 		for (const name of ['Todo', 'Team', 'Worktrees', 'Pull Requests']) {
 			const heading = outline.getByRole('button', { name });
-			await expect(heading).toHaveAttribute('aria-expanded', 'true');
+			// The team rarely changes, so only the work starts open.
+			const open = name !== 'Team';
+			await expect(heading).toHaveAttribute('aria-expanded', String(open));
 			await userEvent.click(heading);
-			await expect(heading).toHaveAttribute('aria-expanded', 'false');
-			await userEvent.click(heading);
+			await expect(heading).toHaveAttribute('aria-expanded', String(!open));
+			if (open) await userEvent.click(heading);
 		}
 		const team = within(outline.getByRole('region', { name: 'Team' }));
 		const trees = within(outline.getByRole('region', { name: 'Worktrees' }));
@@ -5541,7 +5864,8 @@ function saveRoom(input: RoomInput) {
 		await expect(left(starter) + parseFloat(getComputedStyle(starter).paddingLeft)).toBe(
 			left(team.getByText('Grace'))
 		);
-		await expect(grace).toHaveTextContent(/^Grace 1$/);
+		// Role, provider, model, effort and one worktree.
+		await expect(grace).toHaveTextContent(/^Grace 5\s/);
 		await expect(trees.getByRole('button', { name: 'Linus · rooms' })).toHaveTextContent(
 			/^Linus · rooms 7$/
 		);
@@ -5827,7 +6151,7 @@ function saveRoom(input: RoomInput) {
 		const other = within(canvas.getByRole('tabpanel', { name: 'Outline' }));
 		await expect(other.getByRole('button', { name: 'Team' })).toHaveAttribute(
 			'aria-expanded',
-			'true'
+			'false'
 		);
 		await expect(
 			other.getByRole('button', { name: /Optional private room names/ })
@@ -5841,7 +6165,7 @@ function saveRoom(input: RoomInput) {
 		const restored = within(await canvas.findByRole('tabpanel', { name: 'Outline' }));
 		await expect(restored.getByRole('button', { name: 'Team' })).toHaveAttribute(
 			'aria-expanded',
-			'false'
+			'true'
 		);
 		await expect(
 			restored.getByRole('button', { name: /Optional private room names/ }).closest('.item')

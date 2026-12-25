@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import type { TeamComparisons } from './team-comparisons.svelte.ts';
 	import { persisted, rowFolds } from '@geordi/ui/persisted';
-	import { doneRow, extraRow, isSection, type RowPath } from './outline-rows.ts';
+	import { doneRow, extraRow, startsOpen, teamRow, type RowPath } from './outline-rows.ts';
 	import type { ExtraTree, Pull, TeamItem } from './team-work.ts';
 	import type { Snippet } from 'svelte';
 	import type TeamActions from './TeamActions.svelte';
@@ -23,7 +23,7 @@
 	export const outlineFolds = (id: string) =>
 		rowFolds(
 			persisted<string[]>(storageKeyOf(id) + ':folds', []),
-			(key) => key.startsWith('todo:') || isSection(key)
+			(key) => key.startsWith('todo:') || startsOpen(key)
 		);
 </script>
 
@@ -33,7 +33,7 @@
 	import OutlineItem from '@geordi/ui/OutlineItem.svelte';
 	import type { WorkLinks } from '#lib/workspace-links.ts';
 	import type TeamRun from './TeamRun.svelte';
-	import { untrack } from 'svelte';
+	import { untrack, type ComponentProps } from 'svelte';
 	import { keyOf, type LoadThread, type Work, type TeamRoster } from './team-work.ts';
 	import Outline from '@geordi/ui/Outline.svelte';
 	import { neutralFrame } from '@geordi/ui/outline';
@@ -48,6 +48,7 @@
 		id,
 		folds,
 		removeMember,
+		setupOf,
 		todos,
 		saveTodo,
 		roster,
@@ -65,6 +66,7 @@
 		id: string;
 		folds: ReturnType<typeof outlineFolds>;
 		removeMember?: (member: string) => void;
+		setupOf: ComponentProps<typeof OutlineTeam>['setupOf'];
 		todos?: TodoList;
 		saveTodo?: SaveTodo;
 		roster: TeamRoster;
@@ -109,16 +111,16 @@
 	});
 </script>
 
-{#snippet group(title: string, count: number, children: Snippet)}
+{#snippet group(title: string, count: number, children: Snippet, rowKey = title)}
 	<section aria-label={title}>
-		<OutlineNode {title} rowKey={title} {count} class="h-full font-semibold text-ink">
+		<OutlineNode {title} {rowKey} {count} class="h-full font-semibold text-ink">
 			{@render children()}
 			{#if !count}<p class="px-2 py-1 text-muted">None yet</p>{/if}
 		</OutlineNode>
 	</section>
 {/snippet}
 {#snippet team()}
-	<OutlineTeam {roster} {id} {inspect} {inspected} {removeMember} />
+	<OutlineTeam {roster} {id} {runs} {setupOf} {inspect} {inspected} {removeMember} />
 {/snippet}
 {#snippet trees()}
 	{#each checkouts as checkout (checkout.tree)}
@@ -212,7 +214,7 @@
 		list={todos}
 		save={saveTodo}
 	/>
-	{@render group('Team', members.size, team)}
+	{@render group('Team', members.size, team, teamRow.at(-1))}
 	{@render group('Worktrees', checkouts.length + extras.length, trees)}
 	{#if pullCount}{@render group('Pull Requests', pullCount, history)}{/if}
 </Outline>

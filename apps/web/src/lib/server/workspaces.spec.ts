@@ -629,6 +629,195 @@ describe('workspaces', () => {
 		expect(workspaces.get(id).settings).toEqual({ model: 'opus' });
 	});
 
+	it('says what a turn runs with when the settings change meanwhile', () => {
+		const { workspaces, repo, store, repos, dispatch } = setup();
+		let w = workspaces;
+		const started = { model: 'opus', permissionMode: 'full-access' } as const;
+		const id = w.create({
+			repoId: repo.id,
+			teamChat: true,
+			agent: 'claude',
+			settings: started,
+			prompt: 'Go'
+		});
+		const member = () => {
+			const before = w.workspaceChat(id)!.members[0];
+			// Every state survives a restart of the forge.
+			w = createWorkspaces(store, repos, dispatch);
+			expect(w.workspaceChat(id)!.members[0]).toEqual(before);
+			return before;
+		};
+		expect(member()).not.toHaveProperty('runningSettings');
+
+		w.configure(id, { ...started, permissionMode: 'sandboxed' });
+		expect(member()).toMatchObject({ permissionMode: 'sandboxed', runningSettings: started });
+		w.configure(id, { model: 'haiku', permissionMode: 'sandboxed' });
+		w.steer(id, 'And this');
+		w.record(id, { kind: 'turn.started' });
+		expect(member()).toMatchObject({ model: 'haiku', runningSettings: started });
+		w.configure(id, started);
+		expect(member()).not.toHaveProperty('runningSettings');
+
+		w.configure(id, { ...started, permissionMode: 'sandboxed' });
+		w.record(id, { kind: 'turn.completed' });
+		expect(member()).not.toHaveProperty('runningSettings');
+	});
+
+	it.each([
+		['sandboxed', 'full-access'],
+		['full-access', 'sandboxed']
+	] as const)(
+		'sends a first message again with what its turn began with (%s, then %s)',
+		(before, after) => {
+			const { workspaces: original, sent, repo, store, repos, dispatch } = setup();
+			const id = original.create({
+				repoId: repo.id,
+				teamChat: true,
+				agent: 'claude',
+				settings: { permissionMode: before },
+				prompt: 'Go'
+			});
+			original.configure(id, { permissionMode: after });
+			// The daemon never said that it got the message, and knows of no turn.
+			const w = createWorkspaces(store, repos, dispatch);
+			const running = () => w.workspaceChat(id)!.members[0].runningSettings;
+			sent.length = 0;
+			w.reconcile([]);
+			expect(sent).toMatchObject([{ prompt: 'Go', settings: { permissionMode: before } }]);
+			const received = (cursor: string) => {
+				const message = sent.at(-1);
+				if (message?.type !== 'agent.message') throw new Error('Missing message');
+				w.record(id, { kind: 'message.received', id: message.deliveryId! }, cursor);
+			};
+			received('first/10');
+			expect(running()).toEqual({ permissionMode: before });
+
+			// What waited is a turn of its own, and so is taking up one that was cut off.
+			w.send(id, 'Next');
+			w.record(id, { kind: 'turn.completed' });
+			expect(sent.at(-1)).toMatchObject({ prompt: 'Next', settings: { permissionMode: after } });
+			received('next/10');
+			expect(running()).toBeUndefined();
+			w.configure(id, { permissionMode: before });
+			w.record(id, { kind: 'turn.failed', error: 'Lost', interrupted: true });
+			w.send(id, RESUME.prompt, 'person', [], RESUME.id);
+			expect(sent.at(-1)).toMatchObject({ settings: { permissionMode: before } });
+			expect(running()).toBeUndefined();
+		}
+	);
+
+	it.each([
+		['a new CLI', 'new/10', undefined],
+		['the old CLI', 'old/90', { permissionMode: 'full-access' }]
+	] as const)(
+		'steers with the settings chosen since, and follows a late one into %s',
+		(_, cursor, still) => {
+			const { workspaces: w, sent, repo } = setup();
+			const id = w.create({
+				repoId: repo.id,
+				teamChat: true,
+				agent: 'claude',
+				settings: { permissionMode: 'full-access' },
+				prompt: 'Go'
+			});
+			const received = (index: number, at: string) => {
+				const message = sent[index];
+				if (message?.type !== 'agent.message') throw new Error('Missing message');
+				w.record(id, { kind: 'message.received', id: message.deliveryId! }, at);
+			};
+			const running = () => w.workspaceChat(id)!.members[0].runningSettings;
+			received(0, 'old/10');
+			w.configure(id, { permissionMode: 'auto' });
+			w.send(id, 'Afterwards');
+			w.steer(id, 'Hurry');
+			expect(sent.at(-1)).toMatchObject({
+				prompt: 'Hurry',
+				settings: { permissionMode: 'auto' }
+			});
+			expect(running()).toEqual({ permissionMode: 'full-access' });
+
+			// The turn ends before the agent has the steering message: which CLI gets it is open.
+			w.record(id, { kind: 'turn.completed' }, 'old/80');
+			expect(sent.at(-1)).toMatchObject({
+				prompt: 'Afterwards',
+				settings: { permissionMode: 'auto' }
+			});
+			expect(running()).toEqual({ permissionMode: 'full-access' });
+			received(1, cursor);
+			received(2, cursor + '0');
+			expect(running()).toEqual(still);
+			w.record(id, { kind: 'turn.completed' }, cursor + '00');
+			w.send(id, 'Next');
+			expect(running()).toBeUndefined();
+		}
+	);
+
+	it.each([
+		['a new CLI', 'new', undefined],
+		['the old CLI', 'old', { permissionMode: 'full-access' }]
+	] as const)('follows a message that waited for the turn’s end into %s', (_, cli, still) => {
+		const { workspaces, sent, repo, store, repos, dispatch } = setup();
+		let w = workspaces;
+		const id = w.create({
+			repoId: repo.id,
+			teamChat: true,
+			agent: 'claude',
+			settings: { permissionMode: 'full-access' },
+			prompt: 'Go'
+		});
+		const received = (cursor: string) => {
+			const message = sent.at(-1);
+			if (message?.type !== 'agent.message') throw new Error('Missing message');
+			w.record(id, { kind: 'message.received', id: message.deliveryId! }, cursor);
+		};
+		const running = () => {
+			// Every state survives a restart of the forge.
+			w = createWorkspaces(store, repos, dispatch);
+			return w.workspaceChat(id)!.members[0].runningSettings;
+		};
+		received('old/10');
+		w.configure(id, { permissionMode: 'auto' });
+		w.send(id, 'Afterwards');
+		w.record(id, { kind: 'turn.completed' }, 'old/80');
+		expect(sent.at(-1)).toMatchObject({
+			prompt: 'Afterwards',
+			settings: { permissionMode: 'auto' }
+		});
+		expect(running()).toEqual({ permissionMode: 'full-access' });
+		received(cli + '/90');
+		expect(running()).toEqual(still);
+
+		w.record(id, { kind: 'turn.completed' }, cli + '/95');
+		w.send(id, 'Next');
+		expect(sent.at(-1)).toMatchObject({ settings: { permissionMode: 'auto' } });
+		expect(running()).toBeUndefined();
+		received('next/10');
+		expect(running()).toBeUndefined();
+	});
+
+	it('keeps what an idle agent’s background work runs with until the next message', () => {
+		const { workspaces: w, sent, repo } = setup();
+		const id = w.create({
+			repoId: repo.id,
+			teamChat: true,
+			agent: 'claude',
+			settings: { permissionMode: 'full-access' },
+			prompt: 'Go'
+		});
+		const running = (tasks = 0) => w.workspaceChat(id, () => tasks)!.members[0].runningSettings;
+		acknowledgePrompt(w, sent.at(-1));
+		w.record(id, { kind: 'turn.completed' });
+		w.configure(id, { permissionMode: 'sandboxed' });
+		expect(running()).toBeUndefined();
+		expect(running(1)).toEqual({ permissionMode: 'full-access' });
+		w.record(id, { kind: 'turn.started' });
+		expect(running()).toEqual({ permissionMode: 'full-access' });
+		w.record(id, { kind: 'turn.completed' });
+		// The daemon starts the CLI anew for this one.
+		w.send(id, 'Go on');
+		expect(running()).toBeUndefined();
+	});
+
 	it('keeps Auto Mode when only the model changes and sends a mode-only change on the next turn', () => {
 		const { workspaces, sent, create } = setup();
 		const id = create('Start');
@@ -4955,8 +5144,16 @@ it('seats repository roles before the first turn and starts only the selected le
 	// only the lead is told how the team works
 	expect('lead' in sent[1]).toBe(false);
 	const chat = w.teamChat(id)!;
-	expect(chat.members[0]).toMatchObject({ model: 'gpt-5', effort: 'high' });
+	expect(chat.members[0]).toMatchObject({
+		preset: 'web',
+		model: 'gpt-5',
+		effort: 'high',
+		permissionMode: 'sandboxed'
+	});
+	expect(chat.members[1]).toMatchObject({ preset: 'review', permissionMode: 'sandboxed' });
 	expect(chat.members[1].effort).toBeUndefined();
+	// Browsers read them from the repository's file.
+	expect(JSON.stringify(chat)).not.toContain('Only review');
 	expect(chat.posts.map((p) => p.text)).toEqual(['Check site', 'Check links']);
 	w.record(pip, { kind: 'turn.completed' });
 	expect(w.agents.readChat(id).messages).toEqual([chat.posts[0]]);

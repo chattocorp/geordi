@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import { createLive } from './live.ts';
 import { views, workspace, type WorkspaceLive, type WorkspaceUpdate, type View } from './views.ts';
+import type { SessionModel } from '@geordi/protocol';
 import type { WorktreeStanding } from './standings.ts';
 import * as app from './app.ts';
 import { EventStore, type GeordiEvent } from './events/index.ts';
@@ -28,7 +29,7 @@ vi.mock('./app.ts', () => ({
 		operations: () => [],
 		subscribe: () => () => {},
 		followOperations: () => () => {},
-		sessionModel: () => undefined,
+		sessionModel: (id: string) => sessionModels.get(id),
 		followSession: (notify: (id: string) => void) => {
 			sessionListeners.add(notify);
 			return () => sessionListeners.delete(notify);
@@ -43,11 +44,12 @@ vi.mock('./app.ts', () => ({
 		finished: () => ({})
 	})
 }));
-const watchState = vi.fn<() => { missing: boolean } | null>(() => null);
+const watchState = vi.fn<() => { missing?: boolean; config?: object } | null>(() => null);
 let standing: WorktreeStanding | null = null;
 const statsListeners = new Set<() => void>();
 const sessionListeners = new Set<(id: string) => void>();
 const background = new Map<string, { id: string; label: string }[]>();
+const sessionModels = new Map<string, SessionModel>();
 
 /** Lets what is on its way arrive. */
 const settled = () => new Promise((resolve) => setTimeout(resolve, 30));
@@ -417,11 +419,43 @@ describe('live', () => {
 		});
 		watchState.mockReturnValueOnce({ missing: true });
 		expect(view.read()).toMatchObject({ available: false, missing: true, branch: 'rooms' });
+		// what Outline shows of a teammate's role
+		const told = {
+			presets: [{ name: 'lead', label: 'Lead', description: 'Leads', agent: 'codex' }],
+			workflow: 'Review everything.'
+		};
+		watchState.mockReturnValueOnce({ config: { tasks: [], ...told } });
+		expect(view.read().config).toMatchObject(told);
 		domain.setBase('aide', 'release');
 		expect(view.read().base).toBe('release');
 		expect(views.worktreeRun('aide').read().available).toBe(false);
 		domain.record('owner', { kind: 'worktree', path: '/wt', branch: 'next' });
 		expect(view.read().branch).toBe('next');
+		store.close();
+	});
+
+	it('says what the sessions of a team run on, in whichever checkout', () => {
+		const store = new EventStore<GeordiEvent>(':memory:');
+		const domain = createWorkspaces(store, createRepos(store), () => true);
+		vi.mocked(app.workspaces).mockReturnValue(domain);
+		for (const id of ['lead', 'own'])
+			store.append({
+				type: 'workspace.created',
+				stream: `workspace:${id}`,
+				data: {
+					id,
+					repoId: 'r',
+					title: id,
+					agent: 'opencode',
+					team: { root: 'lead', name: id }
+				}
+			});
+		const reported = { requested: {}, model: 'some/big', effort: 'high' };
+		sessionModels.set('own', reported);
+		const read = () => views.workspace('lead').read();
+		expect(read().chat?.sessionModels).toEqual({ own: reported });
+		expect(read().aides).toEqual([]);
+		sessionModels.clear();
 		store.close();
 	});
 
