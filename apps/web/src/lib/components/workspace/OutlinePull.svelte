@@ -38,10 +38,10 @@
 	const checkouts = $derived(roster.checkoutsFor.get(keyOf(pull)) ?? []);
 	const extras = $derived(roster.extrasFor.get(keyOf(pull)) ?? []);
 	const releases = $derived(
-		checkouts.flatMap(({ tree }) => {
+		checkouts.flatMap(({ tree, local }) => {
 			const run = runs[tree];
 			const release = releaseOf(run);
-			return run && release ? [{ tree, run, release }] : [];
+			return run && release ? [{ tree, local, run, release }] : [];
 		})
 	);
 	const { isOpen, setOpen } = outline.folds;
@@ -140,13 +140,14 @@
 			activePath={activePath?.key === keyOf(pull) ? activePath.path : undefined}
 		/>
 	</OutlineNode>
-	{#each releases as { tree, run, release } (tree)}
+	{#each releases as { tree, local, run, release } (tree)}
+		<!-- The notes are the checkout's: one not pushed yet is only in its own diff. -->
 		<OutlineRelease
 			{tree}
 			{run}
 			{release}
 			branch={checkouts.length > 1 ? checkoutLabel(tree) : undefined}
-			onopen={(path) => showDiff(pull, path)}
+			onopen={(path) => showDiff(local ?? pull, path)}
 		/>
 	{/each}
 </OutlineNode>

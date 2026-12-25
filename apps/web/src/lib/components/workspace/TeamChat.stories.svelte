@@ -6588,6 +6588,23 @@ function saveRoom(input: RoomInput) {
 	args={{
 		...rooms,
 		execution: notedExecution,
+		watchChanges: (key) => {
+			const watched = rooms.watchChanges(key);
+			return {
+				get current() {
+					const view = watched.current;
+					if (view?.id !== 'Grace') return view;
+					const note = {
+						path: '.sweet/quiet-room-owl.md',
+						status: 'added' as const,
+						added: 5,
+						removed: 0,
+						version: '1'
+					};
+					return { ...view, files: [...(view.files ?? []), note] };
+				}
+			};
+		},
 		chat: {
 			...rooms.chat,
 			work: rooms.chat.work.map((w) => ({ ...w, pull: '4050' }))
@@ -6607,5 +6624,58 @@ function saveRoom(input: RoomInput) {
 			await pulls.findByRole('button', { name: 'Edit quiet-room-owl.md' })
 		).toBeVisible();
 		await expect(pulls.queryByRole('button', { name: 'Edit linus-note.md' })).toBeNull();
+		if (toggle) return;
+		// Its file opens in the worktree's own diff: it may not be pushed yet.
+		loadDiff.mockClear();
+		await userEvent.click(pulls.getByTitle('Open .sweet/quiet-room-owl.md'));
+		await waitFor(() =>
+			expect(loadDiff).toHaveBeenCalledWith({
+				workspaceId: 'Grace',
+				path: '.sweet/quiet-room-owl.md'
+			})
+		);
+		await expect(canvas.queryByText(/no longer part of/)).toBeNull();
+	}}
+/>
+
+<Story
+	name="Outline release notes of a clean worktree"
+	args={{
+		...rooms,
+		execution: notedExecution,
+		loadPull: () => ({
+			current: {
+				warning: null,
+				files: [
+					{
+						path: '.sweet/linus-note.md',
+						status: 'added',
+						added: 1,
+						removed: 0,
+						version: 'note-1',
+						patch: '@@ -0,0 +1 @@\n+You can create private rooms without a name.'
+					}
+				]
+			}
+		}),
+		chat: {
+			...rooms.chat,
+			work: rooms.chat.work.filter((w) => w.id !== 'Linus'),
+			pulls: rooms.chat.pulls.map((p) => (p.number === '4050' ? { ...p, worktreeId: 'Linus' } : p))
+		}
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
+		await userEvent.click(pulls.getByRole('button', { name: /Optional private room names/ }));
+		await userEvent.click(pulls.getByRole('button', { name: /^Release notes/ }));
+		const file = await pulls.findByTitle('Open .sweet/linus-note.md');
+		if (toggle) return;
+		// With nothing local to compare, its file opens in the pull request's diff.
+		await userEvent.click(file);
+		await expect(await canvas.findByRole('tabpanel', { name: /#4050/ })).toBeVisible();
+		await expect(canvas.queryByText(/no longer part of/)).toBeNull();
 	}}
 />
