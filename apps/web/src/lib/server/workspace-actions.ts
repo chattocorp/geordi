@@ -1,12 +1,5 @@
 import { error } from '@sveltejs/kit';
-import {
-	continueWorkspace,
-	hub,
-	archiveWorkspace,
-	standings,
-	tryUpdateWorkspace,
-	workspaces
-} from './app.ts';
+import { continueWorkspace, hub, standings, tryUpdateWorkspace, workspaces } from './app.ts';
 import { repositoryThread } from '@geordi/upstream';
 import { reportedPullUrl, teamWork } from './team-work.ts';
 import { views, type PullActions } from './views.ts';
@@ -167,49 +160,32 @@ export async function continueTeamWork({
 		state?.changes?.branch !== branch ||
 		domain.summary(worktreeId).worktree?.branch !== branch
 	)
-		error(409, 'The checkout changed. Try again from Work.');
+		error(409, 'The checkout changed. Try again.');
 	await continueWorkspace(worktreeId, null, { branch, pullNumber });
 }
 
 /**
- * Puts a finished pull request's Work card away (FDR-029). Dismiss always leaves the checkout in place.
- * Archive also removes a merged branch's own clean worktree and archives its sessions.
- * A closed pull request leaves its worktree, which may hold the work that was given up.
- * The team's own checkout stays: removing it would end the team.
- * `shown` is the worktree the card had, if any: dismissing a card that had none must
- * never take a worktree that has since moved to its branch.
+ * Puts a finished pull request away (FDR-029). Its worktree stays, with its sessions:
+ * archiving that is asked for on the worktree.
  */
-export async function archiveTeamWork(
-	id: string,
-	number: string,
-	shown: string | null,
-	repoId?: string,
-	mode: 'archive' | 'dismiss' = 'archive'
-) {
+export async function dismissTeamPull(id: string, number: string, repoId?: string) {
 	const domain = workspaces();
 	const root = domain.teamRoot(id) ?? (domain.isLegacyOwner(id) ? id : undefined);
 	const chat = root && domain.workspaceChat(root);
 	if (!root || !chat) error(409, 'No active team chat');
 	const work = teamWork(chat, (key) => standings().get(key));
 	const pull = work.pulls.find((p) => p.number === number && p.repoId === repoId);
+	let state: string | undefined = pull?.state;
 	// Only explicit reports matched to a team repository can be dismissed without
-	// a branch record. Verify the upstream state and never touch a checkout here.
-	if (!pull && mode === 'dismiss' && shown === null) {
+	// a branch record. Verify the upstream state.
+	if (!pull) {
 		const report = work.reportedPulls?.find(
 			(r) => !r.unmatched && r.number === number && r.repoId === repoId
 		);
 		const origin = report && reportedPullUrl(report.url)?.origin;
-		if (origin) {
-			const { pull: remote } = await repositoryThread(origin, 'pull', number);
-			if (remote?.summary.state === 'merged' || remote?.summary.state === 'closed')
-				return domain.archiveWork(root, number, repoId);
-		}
+		if (origin) state = (await repositoryThread(origin, 'pull', number)).pull?.summary.state;
 	}
-	if (!pull || pull.state === 'open')
-		error(409, 'Only a merged or closed pull request can be archived.');
-	if ((pull.worktreeId ?? null) !== shown) error(409, 'The checkout changed. Try again from Work.');
-	const tree = mode === 'archive' && pull.state === 'merged' && pull.worktreeId;
-	if (tree && tree !== domain.summary(root).worktreeId && !work.work.some((t) => t.id === tree))
-		await archiveWorkspace(tree, false);
+	if (state !== 'merged' && state !== 'closed')
+		error(409, 'Only a merged or closed pull request can be dismissed.');
 	domain.archiveWork(root, number, repoId);
 }

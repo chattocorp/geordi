@@ -27,7 +27,7 @@ type Row = {
 	actions: WorkspaceAction[];
 };
 
-/** One row per team. Keep checkout-specific actions on the Work cards. */
+/** One row per team. Keep checkout-specific actions on the Outline's rows. */
 export function teamStanding(
 	trees: ((WorktreeStanding & { repoId?: string }) | null)[],
 	locked: boolean,

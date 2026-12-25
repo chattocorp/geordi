@@ -32,34 +32,6 @@
 	</div>
 </Story>
 
-<Story
-	name="Existing focus target"
-	asChild
-	play={async ({ canvas }) => {
-		const trigger = canvas.getByRole('link', { name: 'Latest activity' });
-		const tip = canvas.getByRole('tooltip');
-		await expect(trigger).toHaveAccessibleDescription('Checking the tests');
-		await expect(tip.getBoundingClientRect().bottom).toBeLessThan(
-			trigger.getBoundingClientRect().top
-		);
-		const panel = trigger.parentElement!.getBoundingClientRect();
-		await expect(tip.getBoundingClientRect().left).toBeGreaterThanOrEqual(panel.left);
-		await expect(tip.getBoundingClientRect().right).toBeLessThanOrEqual(panel.right);
-		await expect(tip).toHaveStyle({ pointerEvents: 'none' });
-	}}
->
-	<div class="pt-24">
-		<div class="w-40 sheet overflow-hidden p-2" style:anchor-name="--panel">
-			<a href="#activity" style:anchor-name="--activity" aria-describedby="activity" class="item">
-				Latest activity
-			</a>
-			<Tooltip control={{ id: 'activity', open: true, within: 'panel', class: 'my-1.5' }}>
-				{#snippet tip()}Checking the tests{/snippet}
-			</Tooltip>
-		</div>
-	</div>
-</Story>
-
 <!-- in a sheet that clips what overflows it, by its right edge: the tip is neither cut off nor off-screen -->
 <Story
 	name="By the edge of a clipping sheet"

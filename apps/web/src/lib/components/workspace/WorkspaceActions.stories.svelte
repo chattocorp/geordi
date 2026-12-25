@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import type { ComponentProps } from 'svelte';
-	import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+	import { expect, fn, userEvent, within } from 'storybook/test';
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import type { PullRequest, Upstream } from '@geordi/protocol';
 	import { ARCHIVE, CARRY_ON, CLOSED, MERGED, actionsFor, standingOf } from '@geordi/ui/actions';
@@ -42,15 +42,13 @@
 	state: Parameters<typeof actionsFor>[0],
 	activity: Pick<
 		ComponentProps<typeof WorkspaceActions>,
-		'pending' | 'askingIn' | 'compact' | 'unreachable' | 'fill'
+		'pending' | 'askingIn' | 'compact' | 'unreachable'
 	> = {}
 )}
 	{@const pull = state.upstream?.pull}
 	<WorkspaceActions
 		standing={standingOf(state)}
-		pull={!activity.fill && pull
-			? { number: pull.number, url: 'https://example.com/pull/42' }
-			: null}
+		pull={pull ? { number: pull.number, url: 'https://example.com/pull/42' } : null}
 		actions={actionsFor(state)}
 		{...activity}
 		{onopenpull}
@@ -137,13 +135,10 @@
 	}}
 >
 	<div class="w-136">
-		{@render bar(
-			{
-				changes: { ...pushed, incoming: { branch: 'origin/main', commits: 1 } },
-				upstream: upstream({ draft: true })
-			},
-			{ fill: true }
-		)}
+		{@render bar({
+			changes: { ...pushed, incoming: { branch: 'origin/main', commits: 1 } },
+			upstream: upstream({ draft: true })
+		})}
 	</div>
 </Story>
 
@@ -381,93 +376,6 @@
 </Story>
 
 <Story
-	name="Work card width"
-	asChild
-	play={async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const card = canvas.getByRole('group', { name: 'Next steps' });
-		const status = canvas.getByText('Behind base branch');
-		const sync = canvas.getByRole('button', { name: 'Sync 3 incoming commits' });
-		const archive = canvas.getByRole('button', { name: 'Archive' });
-		const wrapper = card.parentElement!;
-		try {
-			for (const [width, showStatus, showLabels] of [
-				[480, true, true],
-				[320, false, true],
-				[180, false, false],
-				[480, true, true]
-			] as const) {
-				wrapper.style.width = width + 'px';
-				await waitFor(() => {
-					expect(status.offsetWidth > 1).toBe(showStatus);
-					expect(within(sync).getByText('Sync').offsetWidth > 1).toBe(showLabels);
-					expect(within(archive).getByText('Archive').offsetWidth > 1).toBe(showLabels);
-					expect(card.scrollWidth).toBe(card.clientWidth);
-					expect(card.clientHeight).toBeLessThan(sync.offsetHeight * 2);
-				});
-				// Let the browser finish delivering this resize before the next one.
-				await new Promise(requestAnimationFrame);
-			}
-		} finally {
-			wrapper.style.removeProperty('width');
-		}
-	}}
->
-	{@const state = {
-		changes: {
-			files: [],
-			uncommitted: 0,
-			unpushed: 0,
-			incoming: { branch: 'origin/main', commits: 3 }
-		},
-		upstream: null
-	}}
-	<WorkspaceActions fill standing={standingOf(state)} actions={actionsFor(state)} {onaction} />
-</Story>
-
-<!-- Buttons start at the same place in stacked cards, except beside a longer status. -->
-<Story
-	name="Stacked work cards"
-	asChild
-	play={async ({ canvas }) => {
-		const starts = canvas
-			.getAllByRole('group', { name: 'Actions' })
-			.map((actions) => actions.getBoundingClientRect().left);
-		const longer = starts.pop()!;
-		for (const start of starts) await expect(start).toBeCloseTo(starts[0]);
-		await expect(longer).toBeGreaterThan(starts[0]);
-	}}
->
-	<div class="flex w-136 flex-col gap-3">
-		{@render bar({ changes: pushed, upstream: upstream({}) }, { fill: true })}
-		{@render bar({ changes: pushed, upstream: upstream({ state: 'merged' }) }, { fill: true })}
-		{@render bar({ changes: pushed, upstream: upstream({ state: 'closed' }) }, { fill: true })}
-		{@render bar({ changes: pushed, upstream: upstream({ draft: true }) }, { fill: true })}
-		{@render bar({ changes: pushed, upstream: upstream({ conflicts: true }) }, { fill: true })}
-		{@render bar({ changes: pushed, upstream: upstream({ checks: failing }) }, { fill: true })}
-		{@render bar(
-			{
-				changes: pushed,
-				upstream: upstream({
-					checks: { state: 'pending', total: 3, failed: 0, url: null },
-					autoMerge: { enabled: false, canEnable: true, canDisable: false }
-				})
-			},
-			{ fill: true }
-		)}
-		{@render bar(
-			{
-				changes: pushed,
-				upstream: upstream({
-					checks: { state: 'pending', total: 3, failed: 0, url: null, optionalChecksRunning: true }
-				})
-			},
-			{ fill: true }
-		)}
-	</div>
-</Story>
-
-<Story
 	name="Sync before Archive"
 	asChild
 	play={async ({ canvasElement }) => {
@@ -611,29 +519,23 @@
 	}}
 >
 	<div class="flex w-56 flex-col gap-3 bg-bg">
-		{@render bar(
-			{
-				changes: { ...pushed, incoming: { branch: 'origin/main', commits: 2 } },
-				upstream: upstream({
-					checks: { state: 'pending', total: 3, failed: 0, url: null },
-					autoMerge: { enabled: false, canEnable: true, canDisable: false }
-				})
-			},
-			{ fill: true }
-		)}
-		{@render bar(
-			{
-				changes: { ...pushed, incoming: { branch: 'origin/main', commits: 1 } },
-				upstream: upstream({})
-			},
-			{ fill: true }
-		)}
-		{@render bar({ changes: pushed, upstream: upstream({ draft: true }) }, { fill: true })}
+		{@render bar({
+			changes: { ...pushed, incoming: { branch: 'origin/main', commits: 2 } },
+			upstream: upstream({
+				checks: { state: 'pending', total: 3, failed: 0, url: null },
+				autoMerge: { enabled: false, canEnable: true, canDisable: false }
+			})
+		})}
+		{@render bar({
+			changes: { ...pushed, incoming: { branch: 'origin/main', commits: 1 } },
+			upstream: upstream({})
+		})}
+		{@render bar({ changes: pushed, upstream: upstream({ draft: true }) })}
 		{@render bar(
 			{ changes: dirty, upstream: upstream({ checks: failing, review: 'changes_requested' }) },
-			{ fill: true, pending: ['address-review'] }
+			{ pending: ['address-review'] }
 		)}
-		{@render bar({ changes: dirty, upstream: upstream({ conflicts: true }) }, { fill: true })}
+		{@render bar({ changes: dirty, upstream: upstream({ conflicts: true }) })}
 	</div>
 </Story>
 
@@ -754,20 +656,11 @@
 	asChild
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const [outline, work] = canvas.getAllByRole('region');
-		const buttons = (region: HTMLElement) =>
-			within(region)
-				.getAllByRole('group', { name: 'Actions' })
-				.flatMap((group) => within(group).getAllByRole('button'));
-		const reference = buttons(work);
-		await expect(buttons(outline)).toHaveLength(reference.length);
-		for (const [i, button] of buttons(outline).entries()) {
-			const original = getComputedStyle(reference[i]);
-			await expect(button).toHaveStyle({
-				color: original.color,
-				backgroundColor: original.backgroundColor
-			});
-		}
+		const button = (name: string) => canvas.getAllByRole('button', { name: new RegExp(name) })[0];
+		// What is next stands out from what may wait.
+		await expect(getComputedStyle(button('Archive')).backgroundColor).not.toBe(
+			getComputedStyle(button('Continue')).backgroundColor
+		);
 	}}
 >
 	{@const blocked = { changes: pushed, upstream: upstream({ conflicts: true, checks: failing }) }}
@@ -801,26 +694,15 @@
 			actions: [{ ...CARRY_ON, aside: true }, ARCHIVE]
 		}
 	]}
-	{#each [true, false] as inline (inline)}
-		<section aria-label={inline ? 'Outline' : 'Work'} class="mb-2 w-144 sheet-quiet p-2">
-			<Outline class="space-y-1">
-				{#each rows as row (row.title)}
-					{#snippet controls()}
-						<WorkspaceActions
-							{inline}
-							fill
-							standing={row.standing}
-							actions={row.actions}
-							{onaction}
-						/>
+	<section aria-label="Outline" class="w-144 sheet-quiet p-2">
+		<Outline class="space-y-1">
+			{#each rows as row (row.title)}
+				<OutlineNode rowKey={row.title} count={0} title={row.title}>
+					{#snippet actions()}
+						<WorkspaceActions inline standing={row.standing} actions={row.actions} {onaction} />
 					{/snippet}
-					{#if inline}
-						<OutlineNode rowKey={row.title} count={0} title={row.title} actions={controls} />
-					{:else}
-						{@render controls()}
-					{/if}
-				{/each}
-			</Outline>
-		</section>
-	{/each}
+				</OutlineNode>
+			{/each}
+		</Outline>
+	</section>
 </Story>

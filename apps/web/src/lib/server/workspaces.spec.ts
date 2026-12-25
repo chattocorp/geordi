@@ -1,6 +1,6 @@
 import { createArchiver } from './archive.ts';
 import { teamConversation } from '../components/workspace/team-conversation.ts';
-import { groupWork } from '../components/workspace/team-work.ts';
+import { groupWork, teamRoster } from '../components/workspace/team-work.ts';
 import { teamWork } from './team-work.ts';
 import type { Standing } from './standings.ts';
 import { createImages } from './images.ts';
@@ -1769,7 +1769,7 @@ describe('archiving', () => {
 			['8', false],
 			['7', true]
 		]);
-		expect(groupWork(work).cards.map((card) => card.key)).toEqual(['#8']);
+		expect(groupWork(work).entries.map((entry) => entry.key)).toEqual(['#8']);
 		// A closed pull request can be put away too. Reopened, it is back.
 		const given = (state: 'open' | 'closed') =>
 			teamWork(chat, () => ({ changes: null, upstream: { pull: pull('7', state) } }) as never)
@@ -4510,7 +4510,9 @@ it('moves activity off a merged pull as soon as the checkout changes branch', ()
 		files: [{ path: 'rooms.ts', status: 'modified', added: 1, removed: 0 }]
 	});
 	expect(merged.work).toEqual([]);
-	expect(groupWork(merged).cards).toMatchObject([{ key: '#42', worktreeIds: [root] }]);
+	const linked = (chat: Parameters<typeof teamRoster>[0]) =>
+		teamRoster(chat).checkouts.map((c) => c.linked?.number);
+	expect(linked(merged)).toEqual(['42']);
 	expect(read({ ...clean, uncommitted: 1 }).work).toMatchObject([{ id: root, pull: null }]);
 	expect(read({ ...clean, unpushed: 1 }).work).toMatchObject([{ id: root, pull: null }]);
 
@@ -4530,13 +4532,11 @@ it('moves activity off a merged pull as soon as the checkout changes branch', ()
 		}
 	}));
 	for (const chat of [read(switched), refreshed]) {
-		expect(groupWork(chat).cards).toMatchObject([
-			{ key: root, item: { branch: 'api' } },
-			{ key: '#42', worktreeIds: [] }
-		]);
+		expect(linked(chat)).toEqual([undefined]);
+		expect(teamRoster(chat).history).toMatchObject([{ number: '42' }]);
 	}
 	w.onBranch(root, 'local-rooms');
-	expect(groupWork(read(clean)).cards).toMatchObject([{ key: '#42', worktreeIds: [root] }]);
+	expect(linked(read(clean))).toEqual(['42']);
 });
 
 it('keeps a delegated checkout, its PR and its owner in the originating team across replay', () => {
@@ -4673,7 +4673,7 @@ it('keeps linked pull requests from other checkouts alongside live team work', (
 		kind: 'agent',
 		parts: [{ kind: 'text', text: expect.stringContaining('Ready to review in #42.') }]
 	});
-	// #43 is only mentioned: it fills no Work card.
+	// #43 is only mentioned: it gets no row.
 	expect(view.pulls.map((p) => p.linkedUrl)).toEqual(['https://github.com/acme/demo/pull/42']);
 	expect(view.pulls).toMatchObject([
 		{

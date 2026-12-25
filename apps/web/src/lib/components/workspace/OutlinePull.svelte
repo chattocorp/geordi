@@ -4,7 +4,10 @@
 	import Loading from '@geordi/ui/Loading.svelte';
 	import Ring from '@geordi/ui/Ring.svelte';
 	import TeamChecks, { checkSections, checksSummary } from './TeamChecks.svelte';
+	import Notice from '#lib/ui/Notice.svelte';
+	import Markdown from '../Markdown.svelte';
 	import OutlineChanges from './OutlineChanges.svelte';
+	import { extraRow, pullRow, pullSection, pullSectionKeys, treeRow } from './outline-rows.ts';
 	import { keyOf, pullColor, type Pull, type TeamRoster } from './team-work.ts';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import OutlineLink from '@geordi/ui/OutlineLink.svelte';
@@ -19,10 +22,12 @@
 		loaded,
 		roster,
 		checkoutLabel,
+		extraLabel,
 		comparisons,
 		activePath,
 		showDiff,
-		ribbonFor
+		ribbonFor,
+		repositoryLink
 	}: OutlineReview & {
 		pull: Pull;
 		base?: string;
@@ -34,98 +39,106 @@
 	const checkouts = $derived(roster.checkoutsFor.get(keyOf(pull)) ?? []);
 	const extras = $derived(roster.extrasFor.get(keyOf(pull)) ?? []);
 	const { isOpen, setOpen } = outline.folds;
-	const key = $derived('pull:' + keyOf(pull));
-	const keys = $derived({
-		checks: 'checks:' + key,
-		otherChecks: 'other:' + key,
-		changes: 'changes:' + key
-	});
+	const key = $derived(keyOf(pull));
+	const row = $derived(pullRow(key).at(-1)!);
+	type Section = Parameters<typeof pullSection>[1];
+	const section = (name: Section) => pullSection(key, name).at(-1)!;
+	const shown = (name: Section) => isOpen(section(name));
 	// Only an open row fetches what is not known yet.
 	const details = $derived(
-		comparisons.details(pull, isOpen(key), isOpen(keys.checks) || isOpen(keys.otherChecks))
+		comparisons.details(pull, isOpen(row), shown('checks') || shown('otherChecks'))
 	);
 	const checks = $derived(checkSections(pull, details.pull ?? loaded));
 </script>
 
-<OutlineNode
-	color={pullColor(pull)}
-	rowKey={key}
-	count={checkouts.length + extras.length + checks.length + 1}
-	title={pull.title}
-	hint={base ? `${pull.title} · Based on ${base}` : pull.title}
-	oncollapse={() => {
-		for (const section of Object.values(keys)) setOpen(section, false);
-	}}
->
-	{#snippet beforeTitle()}
-		<span class="-ml-1">
-			<PullStatus item={pull} label={pull.draft ? 'Draft' : pull.state} />
-		</span>
-		<span class="shrink-0 text-muted">
-			{keyOf(pull)}
-		</span>
-	{/snippet}
-	{#snippet summary()}{#if base}<span class="sr-only">Based on {base}</span>{/if}{/snippet}
-	{#snippet actions()}
-		{@render ribbonFor?.(keyOf(pull))?.(true, () =>
-			outline.jump(keys.checks, ['Pull Requests', key, keys.checks])
-		)}
-	{/snippet}
-
-	{#each checkouts as { tree } (tree)}
-		<OutlineLink
-			target={'tree:' + tree}
-			reveal={['Worktrees', 'tree:' + tree]}
-			label={checkoutLabel(tree)}
-			class="font-mono text-xs"
-		/>
-	{/each}
-	{#each extras as extra (extra.path)}
-		<OutlineLink
-			target={'extra:' + extra.path}
-			reveal={['Worktrees']}
-			label={extra.branch ?? extra.path}
-			class="font-mono text-xs"
-		/>
-	{/each}
-	{#each checks as section (section.id)}
-		<!-- Its summary counts the checks. -->
-		<OutlineNode rowKey={keys[section.id]} title={section.title} count={0} class="h-full pr-2">
-			{#snippet beforeTitle()}
-				<span class="mr-1 flex">
-					<Ring parts={section.results.parts} label={section.results.text} />
-				</span>
-			{/snippet}
-			{#snippet summary()}{@render checksSummary(section)}{/snippet}
-			<TeamChecks {section} {details} />
-		</OutlineNode>
-	{:else}
-		{#if details.loading}
-			<Loading label="Loading checks…" />
-		{:else}
-			<p class="px-2 py-1 text-muted">{details.problem ?? 'No checks reported'}</p>
-		{/if}
-	{/each}
-	<OutlineNode rowKey={keys.changes} title="Changes" count={pull.stats?.files ?? 0}>
-		{#snippet summary()}
-			{#if pull.stats}
-				<span class="ml-auto">
-					<DiffStat
-						class="font-mono item-meta"
-						added={pull.stats.additions ?? 0}
-						removed={pull.stats.deletions ?? 0}
-					/>
-				</span>
-			{/if}
+<!-- Its tasks and terminals are those of its checkout, for the keyboard shortcuts. -->
+<div data-checkout={checkouts.length === 1 ? checkouts[0].tree : ''}>
+	<OutlineNode
+		color={pullColor(pull)}
+		rowKey={row}
+		count={checkouts.length + extras.length + checks.length + 2}
+		title={pull.title}
+		hint={base ? `${pull.title} · Based on ${base}` : pull.title}
+		oncollapse={() => {
+			for (const other of pullSectionKeys(key)) setOpen(other, false);
+		}}
+	>
+		{#snippet beforeTitle()}
+			<span class="-ml-1">
+				<PullStatus item={pull} label={pull.draft ? 'Draft' : pull.state} />
+			</span>
+			<span class="shrink-0 text-muted">
+				{key}
+			</span>
 		{/snippet}
+		{#snippet summary()}{#if base}<span class="sr-only">Based on {base}</span>{/if}{/snippet}
 		{#snippet actions()}
-			<OutlineDiffButton open={() => showDiff(pull)} />
+			{@render ribbonFor?.(key)?.(() => outline.jump(pullSection(key, 'checks')))}
 		{/snippet}
-		<OutlineChanges
-			{comparisons}
-			item={pull}
-			open={(path) => showDiff(pull, path)}
-			activePath={activePath?.key === keyOf(pull) ? activePath.path : undefined}
-		/>
+
+		{#each checkouts as { tree } (tree)}
+			<OutlineLink path={treeRow(tree)} label={checkoutLabel(tree)} class="font-mono text-xs" />
+		{/each}
+		{#each extras as extra (extra.path)}
+			<OutlineLink
+				path={extraRow(extra.path)}
+				label={extraLabel(extra)}
+				class="font-mono text-xs"
+			/>
+		{/each}
+		<OutlineNode rowKey={section('description')} title="Description" count={0}>
+			{#snippet actions()}{@render repositoryLink(pull)}{/snippet}
+			<div class="px-2 py-2 text-sm wrap-anywhere">
+				{#if details.pull?.body?.trim()}
+					<Markdown text={details.pull.body} />
+				{:else if details.pull}
+					<p class="text-muted">No description</p>
+				{:else if details.problem}
+					<Notice>{details.problem}</Notice>
+				{:else}
+					<Loading label="Loading the pull request…" />
+				{/if}
+			</div>
+		</OutlineNode>
+		{#each checks as list (list.id)}
+			<!-- Its summary counts the checks. -->
+			<OutlineNode rowKey={section(list.id)} title={list.title} count={0} class="h-full pr-2">
+				{#snippet beforeTitle()}
+					<span class="mr-1 flex">
+						<Ring parts={list.results.parts} label={list.results.text} />
+					</span>
+				{/snippet}
+				{#snippet summary()}{@render checksSummary(list)}{/snippet}
+				<TeamChecks section={list} {details} />
+			</OutlineNode>
+		{:else}
+			{#if details.loading}
+				<Loading label="Loading checks…" />
+			{:else}
+				<p class="px-2 py-1 text-muted">{details.problem ?? 'No checks reported'}</p>
+			{/if}
+		{/each}
+		<OutlineNode rowKey={section('changes')} title="Changes" count={pull.stats?.files ?? 0}>
+			{#snippet summary()}
+				{#if pull.stats}
+					<span class="ml-auto">
+						<DiffStat
+							class="font-mono item-meta"
+							added={pull.stats.additions ?? 0}
+							removed={pull.stats.deletions ?? 0}
+						/>
+					</span>
+				{/if}
+			{/snippet}
+			{#snippet actions()}
+				<OutlineDiffButton open={() => showDiff(pull)} />
+			{/snippet}
+			<OutlineChanges
+				{comparisons}
+				item={pull}
+				open={(path) => showDiff(pull, path)}
+				activePath={activePath?.key === key ? activePath.path : undefined}
+			/>
+		</OutlineNode>
 	</OutlineNode>
-</OutlineNode>
+</div>

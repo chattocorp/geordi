@@ -49,7 +49,7 @@ export async function settledPull(
 	if (pull?.state !== 'merged' && pull?.state !== 'closed')
 		throw new Error('Continue requires a merged or closed pull request on the current branch');
 	if (expected && pull.ref.number !== expected)
-		throw new Error('The pull request on this branch changed. Check Work again.');
+		throw new Error('The pull request on this branch changed. Check Outline again.');
 	return knownPull(summarise(pull));
 }
 

@@ -22,7 +22,7 @@
 		shortcut
 	}: {
 		listBranches: (id: string) => Promise<DaemonResults['branches']>;
-		/** A Work card already knows the effective target. Fetch choices only on opening. */
+		/** The effective target, where it is already known. Fetch choices only on opening. */
 		target?: string;
 		repoId: string;
 		/** A branch's name, or `''` for the one work starts from. */

@@ -33,7 +33,7 @@ import {
 import { MAX_COMMENTS, reviewComment, reviewMessage } from '#lib/review.ts';
 import {
 	continueTeamWork,
-	archiveTeamWork,
+	dismissTeamPull,
 	restoreMissingWorktree,
 	requestWorkspaceAction
 } from '#lib/server/workspace-actions.ts';
@@ -420,18 +420,14 @@ export const changeTodo = command(
 	({ workspaceId, change }) => workspaces().changeTodo(workspaceId, change)
 );
 
-/** Puts a finished pull request's Work card away; after a merge, with its own worktree (FDR-029). */
-export const archiveWork = command(
+/** Puts a finished pull request away. Its worktree stays (FDR-029). */
+export const dismissPull = command(
 	v.object({
 		workspaceId: v.string(),
 		pullNumber: v.pipe(v.string(), v.regex(/^[1-9]\d*$/)),
-		/** The worktree its card showed; `null` for none. */
-		worktreeId: v.nullable(v.string()),
-		repoId: v.optional(v.string()),
-		mode: v.picklist(['archive', 'dismiss'])
+		repoId: v.optional(v.string())
 	}),
-	({ workspaceId, pullNumber, worktreeId, repoId, mode }) =>
-		archiveTeamWork(workspaceId, pullNumber, worktreeId, repoId, mode)
+	({ workspaceId, pullNumber, repoId }) => dismissTeamPull(workspaceId, pullNumber, repoId)
 );
 
 /**

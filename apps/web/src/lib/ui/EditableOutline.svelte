@@ -474,7 +474,7 @@
 				id={nodeId(rowKey)}
 				aria-label={name}
 				aria-describedby={item.description ? nodeId(rowKey + '-description') : undefined}
-				class="absolute inset-0 cursor-text rounded-item"
+				class="absolute inset-0 cursor-text rounded-control"
 				onkeydown={(event) => rowKeys(event, item)}
 				onclick={(event) => editAt(event, item)}
 			></button>

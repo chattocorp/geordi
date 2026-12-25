@@ -8,6 +8,7 @@ import {
 	move,
 	open,
 	prune,
+	replace,
 	resize,
 	singleGroup,
 	type Layout
@@ -32,6 +33,17 @@ describe('layout', () => {
 		expect(shape(add(start, 'd'))).toBe('a* b c d');
 		expect(add(start, 'b')).toBe(start);
 		expect(shape(add(singleGroup([]), 'a'))).toBe('a*');
+	});
+
+	it('puts a tab where another was', () => {
+		expect(shape(replace(start, 'a', 'd'))).toBe('d* b c');
+		expect(shape(replace(start, 'b', 'd'))).toBe('a* d c');
+		// It is there only once, and in front if either was.
+		expect(shape(replace(start, 'b', 'a'))).toBe('a* c');
+		expect(shape(replace(start, 'a', 'c'))).toBe('c* b');
+		const split = move(start, 'b', first.id, 'right');
+		expect(shape(replace(split, 'c', 'b'))).toBe('a* b');
+		expect(replace(start, 'missing', 'a')).toBe(start);
 	});
 
 	it('closes tabs, activating a neighbour', () => {

@@ -250,7 +250,7 @@ async function settledOn(ref: WorktreeRef, expected?: { branch: string; pullNumb
 	if (!branch || (expected && branch.local !== expected.branch))
 		throw new Error(
 			expected
-				? 'This checkout has changed branches. Check Work again.'
+				? 'This checkout has changed branches. Check Outline again.'
 				: 'Continue requires a merged or closed pull request on the current branch'
 		);
 	return { branch: branch.local, pull: await settledPull(branch, expected?.pullNumber) };

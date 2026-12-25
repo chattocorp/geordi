@@ -66,7 +66,7 @@ export function activityQuery(member: Member) {
 	return `?agent=${encodeURIComponent(id)}` as const;
 }
 
-/** Resolve only work that belongs to this chat. A missing target opens Work.
+/** Resolve only work that belongs to this chat. A missing target opens the Outline.
  * A clean checkout still has a conversation but no entry in chat.work. */
 export function workDestination(
 	chat: Chat,
@@ -138,7 +138,7 @@ export function teamRoster({ members: team, work, pulls, extraWorktrees }: Chat)
 	const attached = (tree: Tree | ExtraTree) => byPull.get(pullKey(tree) ?? '');
 
 	// An explicit local comparison wins. Otherwise prefer the current open PR
-	// over a finished one, even when its Work card has been dismissed.
+	// over a finished one, even when it has been dismissed.
 	const linkedByTree = new Map<string, Pull>();
 	for (const pull of ordered) {
 		if (pull.worktreeId && !linkedByTree.has(pull.worktreeId))
@@ -161,7 +161,7 @@ export function teamRoster({ members: team, work, pulls, extraWorktrees }: Chat)
 		const tree = pull.worktreeId;
 		return tree && linkedByTree.get(tree) === pull ? tree : undefined;
 	}
-	// A dismissed card can still supply Continue and Archive on its checkout.
+	// A dismissed PR can still supply Continue and Archive on its checkout.
 	const finished = ordered.filter((p) => p.state !== 'open' && (!p.archived || treeFor(p)));
 	const extras = (extraWorktrees ?? []).map((extra) => ({ ...extra, linked: attached(extra) }));
 	const treesFor = Map.groupBy(work, pullKey);
@@ -181,10 +181,10 @@ export function teamRoster({ members: team, work, pulls, extraWorktrees }: Chat)
 	return {
 		members,
 		owners,
-		liveSessions,
 		history,
 		finished,
 		linkedByTree,
+		byTree,
 		treeFor,
 		checkoutsFor,
 		checkouts,
@@ -277,214 +277,69 @@ export function ownerOf(chat: Chat, item: TeamItem) {
 	return chat.members.find((m) => !m.archived && m.id === owner);
 }
 
-// A member has a distinct conversation in each checkout. Never use the
-// member's current (possibly unrelated) session to show activity on a PR.
-function group(chat: Chat, roster: TeamRoster, item: TeamItem, byTree: Map<string, Member[]>) {
-	const trees = 'id' in item ? [item] : (roster.treesFor.get(keyOf(item)) ?? []);
-	const owner = ownerOf(chat, item);
-	const ids = trees.map((tree) => tree.id);
-	// A clean checkout can still be on a merged PR's branch. Once it has
-	// local work of its own, only that comparison shows the agent's activity.
-	const checkout = 'number' in item && roster.treeFor(item);
-	if (checkout && !roster.localById.has(checkout)) ids.push(checkout);
-	const agents = ids.flatMap((id) => byTree.get(id) ?? []);
-	if (owner) {
-		const index = agents.findIndex((s) => s.id === owner.id);
-		if (index > 0) agents.unshift(...agents.splice(index, 1));
-		if (index === -1) {
-			const sessions = sessionsOf(owner).filter((s) => !s.archived);
-			const session = ids.length
-				? sessions.find((s) => ids.includes(s.worktreeId))
-				: sessions.length === 1
-					? sessions[0]
-					: undefined;
-			if (session) agents.unshift(session);
-		}
-	}
-	const linked =
-		'number' in item && chat.extraWorktrees ? (roster.extrasFor.get(keyOf(item)) ?? []) : undefined;
-	// A past author on a PR without a checkout may be busy elsewhere.
-	const active = ids.length ? agents.filter(isBusy) : [];
-	const key = keyOf(item);
-	return { item, trees, agents, active, key, card: key, linked, worktreeIds: ids };
-}
-export type WorkGroup = ReturnType<typeof group>;
-
-export type StackBase = { card: string; number: string; branch: string };
-
-type Stack = {
-	base?: StackBase;
-	lanes: number;
-	fork: boolean;
-	children: boolean;
-};
-
-/** Keep a chain in one lane. At a fork, reserve the parent's lane for the last child. */
-function stackCards(cards: WorkGroup[], details: Chat['pullDetails']) {
-	const pulls = cards.flatMap((entry) => {
-		const { item } = entry;
-		if (!('number' in item) || item.state !== 'open') return [];
-		const remote = details[teamPullKey(item.number, item.repoId)];
-		return remote ? [{ entry, item, branch: remote.branch, base: remote.base }] : [];
+/** Open pull requests by the one whose branch they are based on, the rest under `undefined`.
+ * Where a base could be one of several, or they form a cycle, they stay flat. */
+function stackPulls(pulls: Pull[], details: Chat['pullDetails']) {
+	const open = pulls.flatMap((pull) => {
+		const remote = pull.state === 'open' && details[teamPullKey(pull.number, pull.repoId)];
+		return remote ? [{ key: keyOf(pull), pull, branch: remote.branch, base: remote.base }] : [];
 	});
-	const parents = new Map<WorkGroup, StackBase>();
-	for (const { entry, item, base } of pulls) {
-		if (!base) continue;
-		const matches = pulls.filter((p) => p.item.repoId === item.repoId && p.branch === base);
-		if (matches.length === 1) {
-			const parent = matches[0];
-			parents.set(entry, { card: parent.entry.card, number: parent.item.number, branch: base });
+	const bases = new Map<string, string>();
+	for (const { key, pull, base } of open) {
+		const found = open.filter((p) => base && p.pull.repoId === pull.repoId && p.branch === base);
+		if (found.length === 1) bases.set(key, found[0].key);
+	}
+	function ends(key: string) {
+		const seen = new Set<string>();
+		for (let at: string | undefined = key; at; at = bases.get(at)) {
+			if (seen.has(at)) return false;
+			seen.add(at);
 		}
+		return true;
 	}
-	const children = Map.groupBy(cards, (entry) => parents.get(entry)?.card);
-	const stacks = new Map<string, Stack>();
-	const ordered: WorkGroup[] = [];
-	function visit(entry: WorkGroup, lanes: number, fork: boolean) {
-		ordered.push(entry);
-		const next = children.get(entry.card) ?? [];
-		const base = parents.get(entry);
-		if (base || next.length) stacks.set(entry.card, { base, lanes, fork, children: !!next.length });
-		next.forEach((child, i) => {
-			const split = i < next.length - 1;
-			visit(child, lanes + Number(split), split);
-		});
-	}
-	// Cycles have no root. Leave those cards together without links.
-	for (const root of children.get(undefined) ?? []) visit(root, 0, false);
-	for (const entry of parents.keys()) if (!stacks.has(entry.card)) ordered.push(entry);
-	return { stacks, ordered };
+	return Map.groupBy(pulls, (p) => (ends(keyOf(p)) ? bases.get(keyOf(p)) : undefined));
 }
 
-/** One grouping for Work and the comparison picker. */
+/** What the team's changes can be compared by: each pull request with the checkouts on its
+ * branch, and each checkout with changes that has none. */
 export function groupWork(chat: Chat, selected?: TeamItem, roster = teamRoster(chat)) {
-	// A saved PR can outlive its checkout. Only a current branch match owns activity.
+	const group = (item: TeamItem) => ({
+		item,
+		key: keyOf(item),
+		trees: 'id' in item ? [item] : (roster.treesFor.get(keyOf(item)) ?? [])
+	});
 	const pull = selected && 'number' in selected ? selected : undefined;
 	const current = pull && chat.pulls.find((p) => keyOf(p) === keyOf(pull));
-	const shown = chat.pulls.filter((p) => !p.archived);
-	// Opening a reported PR's diff should not create a temporary Work card.
+	// Reviewing a reported PR does not make it the team's.
 	const reported =
 		pull &&
 		chat.reportedPulls?.some(
 			(r) => !r.unmatched && r.repoId === pull.repoId && r.number === pull.number
 		);
-	const pulls =
-		pull && !current && !reported ? [...shown, { ...pull, worktreeId: undefined }] : shown;
-	const byTree = Map.groupBy(
-		roster.liveSessions.filter(
-			(s) => chat.legacy || isBusy(s) || s.lastTurn !== null || sessionId(s) === s.worktreeId
-		),
-		(s) => s.worktreeId
-	);
-	const entries = [...chat.work.filter((tree) => !tree.pull), ...pulls].map((item) =>
-		group(chat, roster, item, byTree)
-	);
-	const covered = new Set(entries.flatMap((entry) => entry.worktreeIds));
-	// A new worktree can have an assignment before the agent sets a title.
-	const assignments = new Map<string, string>();
-	for (const post of chat.posts) {
-		if (!post.author || !post.recipientSessions) continue;
-		for (const id of post.recipientSessions) {
-			if (!covered.has(id) && !assignments.has(id)) assignments.set(id, handoffPreview(post));
-		}
-	}
-	// Every worktree of the team has a card, also before its first edit and when
-	// nothing is left in it. These stay out of the comparison picker.
-	const activity = [];
-	for (const [key, sessions] of byTree) {
-		if (covered.has(key)) continue;
-		const owner = sessions.find((s) => sessionId(s) === key);
-		const worked = sessions.filter((s) => isBusy(s) || s.lastTurn !== null);
-		const agents = chat.legacy ? sessions : worked.length || !owner ? worked : [owner];
-		if (!agents.length) continue;
-		const lead = owner ?? agents[0];
-		const title = (lead.sessionId && assignments.get(key)) || lead.title;
-		activity.push({
-			key,
-			card: key,
-			item: checkout(lead, title),
-			agents,
-			active: agents.filter(isBusy),
-			trees: [],
-			worktreeIds: [key],
-			linked: undefined
-		});
-	}
-	// A card keeps its place and what was unfolded in it while its checkout gets a
-	// diff, a pull request or a merge: checkouts in the order they were made, then
-	// the pull requests of branches no checkout is on any more.
-	const made = [...new Set(chat.members.flatMap(sessionsOf).map((s) => s.worktreeId))];
-	const place = (entry: { worktreeIds: string[] }) =>
-		entry.worktreeIds.length
-			? Math.min(...entry.worktreeIds.map((id) => made.indexOf(id) >>> 0))
-			: Infinity;
-	const checkouts = [...entries, ...activity].sort((a, b) => place(a) - place(b) || 0);
-	const taken = new Set<string>();
-	for (const entry of checkouts) {
-		const [tree, more] = entry.worktreeIds;
-		if (tree && !more && !taken.has(tree)) entry.card = tree;
-		taken.add(entry.card);
-	}
-	const { stacks, ordered } = stackCards(checkouts, chat.pullDetails);
-	// Outline includes dismissed PRs and excludes comparisons kept only for a saved diff.
-	// Use the resolved Work edges so ambiguous bases and cycles stay flat in both views.
-	const historyKeys = new Set(roster.history.map(keyOf));
-	const bases = new Map<string, string>();
-	for (const { card, key, item } of ordered) {
-		const base = stacks.get(card)?.base;
-		if (!base || !('number' in item)) continue;
-		const parent = pullLabel(base.number, item.repoId);
-		if (historyKeys.has(parent)) bases.set(key, parent);
-	}
-	const pullsByBase = Map.groupBy(roster.history, (p) => bases.get(keyOf(p)));
-	const cards = [
-		...ordered,
-		...(chat.extraWorktrees ?? [])
-			.filter((tree) => !tree.pull)
-			.map((tree) => {
-				const key = JSON.stringify([tree.repoId, tree.path]);
-				return { key, card: key, checkout: tree };
-			})
-	];
+	// A saved PR can outlive its checkout. Only a current branch match may claim one.
+	const saved = pull && !current && !reported ? [{ ...pull, worktreeId: undefined }] : [];
+	const entries = [
+		...chat.work.filter((tree) => !tree.pull),
+		...chat.pulls.filter((p) => !p.archived),
+		...saved
+	].map(group);
 	// Follow the selected checkout across pushes, branch changes and new PRs.
-	const selection =
-		selected && 'id' in selected
-			? (chat.work.find((tree) => tree.id === selected.id) ??
-				activity.find((entry) => entry.key === selected.id)?.item ??
-				selected)
-			: (current ?? pull);
+	function follow(tree: Tree) {
+		const owner = roster.owners.find((s) => s.worktreeId === tree.id);
+		return roster.localById.get(tree.id) ?? (owner ? checkout(owner, owner.title) : tree);
+	}
 	return {
 		entries,
-		stacks,
-		pullsByBase,
-		cards,
-		selected: selection,
-		// Local edits can give the checkout a separate card from its finished PR.
-		continuation(tree: string) {
-			return {
-				busy: byTree.get(tree)?.some(isBusy) ?? false,
-				dirty: !!chat.work.find((t) => t.id === tree)?.uncommitted
-			};
-		},
+		pullsByBase: stackPulls(roster.history, chat.pullDetails),
+		selected: selected && 'id' in selected ? follow(selected) : (current ?? pull),
 		forItem(item: TeamItem) {
 			const key = 'id' in item && item.pull ? pullLabel(item.pull, item.repoId) : keyOf(item);
 			// A saved comment can still refer to a checkout after its last push.
-			return entries.find((entry) => entry.key === key) ?? group(chat, roster, item, byTree);
+			return entries.find((entry) => entry.key === key) ?? group(item);
 		}
 	};
 }
 export type Work = ReturnType<typeof groupWork>;
-
-// Suppress only the repeated numbers. A matching line count alone cannot
-// establish that two diffs are identical. Keep every comparison selectable.
-export function repeatsTotals(tree: Tree, stats?: Pull['stats']) {
-	return (
-		tree.unpushed === 0 &&
-		!tree.uncommitted &&
-		tree.files === stats?.files &&
-		tree.added === stats.additions &&
-		tree.removed === stats.deletions
-	);
-}
 
 /** What a pull request's state says, as a tone. */
 export function pullTone({ state, draft }: Pull) {

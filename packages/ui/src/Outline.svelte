@@ -42,20 +42,24 @@
 		return outlineId + '-' + encodeURIComponent(key);
 	}
 
+	/** Goes to the row at the end of a path, unfolding it and what it is under. */
+	export async function jump(path: string[]) {
+		const key = path.at(-1)!;
+		for (const row of path) (folds ?? local).setOpen(row, true);
+		await tick();
+		const target = document.getElementById(nodeId(key));
+		target?.focus({ preventScroll: true });
+		target?.scrollIntoView({ block: 'center' });
+		destination.current = key;
+	}
+
 	provideOutline({
 		get folds() {
 			return folds ?? local;
 		},
 		nodeId,
 		active: (key) => destination.current === key,
-		async jump(key, reveal) {
-			for (const ancestor of reveal) (folds ?? local).setOpen(ancestor, true);
-			await tick();
-			const target = document.getElementById(nodeId(key));
-			target?.focus({ preventScroll: true });
-			target?.scrollIntoView({ block: 'center' });
-			destination.current = key;
-		}
+		jump
 	});
 	// Lists grow as their data arrives. Restore until the offset fits or the reader takes over.
 	function rememberPosition(node: HTMLElement) {

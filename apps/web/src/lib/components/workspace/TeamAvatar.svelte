@@ -25,13 +25,10 @@
 	let {
 		name,
 		compact = false,
-		desk = false,
 		working = false
 	}: {
 		name: string;
 		compact?: boolean;
-		/** Show the whole robot, including its laptop while working. */
-		desk?: boolean;
 		working?: boolean;
 	} = $props();
 	const { shell, tint, expression, cycle, delay } = $derived(avatar(name));
@@ -39,8 +36,8 @@
 
 <svg
 	aria-hidden="true"
-	viewBox={desk ? '-10 -5 56 56' : '0 0 36 36'}
-	class={[desk ? (compact ? 'size-9' : 'size-14') : compact ? 'size-6' : 'size-7', 'shrink-0']}
+	viewBox="0 0 36 36"
+	class={[compact ? 'size-6' : 'size-7', 'shrink-0']}
 	class:working
 	style:--cycle={working ? cycle + 'ms' : undefined}
 	style:--delay={working ? delay + 'ms' : undefined}
@@ -50,23 +47,6 @@
 	stroke-linecap="round"
 	stroke-linejoin="round"
 >
-	{#if desk}
-		<ellipse cx="18" cy="45" rx="20" ry="3" class="fill-ink/10" />
-		<rect x="7" y="25" width="22" height="18" rx="8" fill="var(--shade)" />
-		<rect x="9" y="27" width="18" height="14" rx="6" />
-		<rect x="14" y="34" width="8" height="4" rx="2" fill="var(--glass)" />
-		<circle cx="16" cy="36" r="1" fill="var(--light)" />
-		{#each [0, 1] as side (side)}
-			<g transform={side ? 'translate(36 0) scale(-1 1)' : undefined}>
-				<rect x="7" y="40" width="9" height="5" rx="2.5" />
-				<path d="M9 31Q3 32 3 38" stroke="var(--shade)" stroke-width="4" fill="none" />
-				<g class="hand" class:right={side === 1}>
-					<circle cx="3" cy="38" r="4" />
-					<path d="M1 37h2" stroke="var(--light)" stroke-width="1.5" />
-				</g>
-			</g>
-		{/each}
-	{/if}
 	<g class="head">
 		{#if shell === 'headset'}
 			<path d="M4 20v-3a14 14 0 0 1 28 0v3" fill="none" stroke="var(--shell)" stroke-width="3" />
@@ -160,23 +140,6 @@
 			</g>
 		{/if}
 	</g>
-	{#if desk && working}
-		<g class="laptop">
-			<path
-				d="M5 45 2 30Q1.5 27 5 27H31Q34.5 27 34 30L31 45Z"
-				fill="var(--glass)"
-				stroke="var(--shell)"
-				stroke-width="1.5"
-			/>
-			<path d="m13 33 4 3-4 3m6 0h4" fill="none" stroke="var(--shell)" stroke-width="2" />
-			<rect x="0" y="44" width="36" height="3" rx="1.5" />
-			<path
-				d="M-2 31 -6 29M0 26 -2 23M38 31 42 29M36 26 38 23"
-				stroke="var(--shell)"
-				stroke-width="1.5"
-			/>
-		</g>
-	{/if}
 </svg>
 
 <style>
@@ -188,20 +151,6 @@
 	}
 
 	@media (prefers-reduced-motion: no-preference) {
-		.laptop {
-			transform-box: fill-box;
-			transform-origin: center bottom;
-			animation: open-lid 180ms ease-out;
-		}
-
-		.working .hand {
-			animation: type 1.6s ease-in-out var(--delay) infinite;
-		}
-
-		.working .right {
-			animation-delay: calc(var(--delay) - 0.18s);
-		}
-
 		.working .head {
 			transform-origin: center;
 			animation: tilt var(--cycle) ease-in-out var(--delay) infinite;
@@ -219,25 +168,6 @@
 
 		.working .eyes.gaze {
 			animation-name: blink, read;
-		}
-	}
-
-	@keyframes open-lid {
-		from {
-			scale: 1 0;
-		}
-	}
-
-	@keyframes type {
-		0%,
-		24%,
-		48%,
-		100% {
-			translate: 0 0;
-		}
-		12%,
-		36% {
-			translate: 0 -3px;
 		}
 	}
 

@@ -219,8 +219,8 @@ const PORT_TAKEN = `echo "$GEORDI_PORT_TAKEN"; exit 1`;
 
 /** What the terminal of a script that did not run says instead. Words of ours, never the file's. */
 const SETUP_NOT_RUN = {
-	unagreed: `echo 'The setup script in the repository'"'"'s Geordi configuration did not run: nobody has agreed to it yet. Choose Review in Work in Team Chat, or at the top of a regular workspace.'; exit 1`,
-	agents: `echo 'The setup script in the repository'"'"'s Geordi configuration did not run by itself: this directory may hold what an agent wrote (it starts from a branch other than the main one, or was brought back from this workspace'"'"'s). In Team Chat, choose Set up in Work. In a regular workspace, press Enter here, then any key.'; exit 1`
+	unagreed: `echo 'The setup script in the repository'"'"'s Geordi configuration did not run: nobody has agreed to it yet. Choose Review on this worktree in Outline.'; exit 1`,
+	agents: `echo 'The setup script in the repository'"'"'s Geordi configuration did not run by itself: this directory may hold what an agent wrote (it starts from a branch other than the main one, or was brought back from this workspace'"'"'s). Choose Set up on this worktree in Outline, or press Enter here, then any key.'; exit 1`
 };
 
 /** What a terminal's output and its end are sent as. */
@@ -717,7 +717,7 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 		const worktree = await locateWorktree(worktreesDir, request);
 		const previous = branchOf(worktree);
 		if (settled && previous !== settled.branch)
-			throw new Error('This checkout has changed branches. Check Work again.');
+			throw new Error('This checkout has changed branches. Check Outline again.');
 		const busy = () => workingIn(worktree.path, byAgent ? worktreeId : undefined);
 		const requireIdle = () => {
 			if (branchOf(worktree) !== previous) throw new Error('The branch changed during Continue');

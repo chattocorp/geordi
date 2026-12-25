@@ -157,7 +157,7 @@ export function teamComparisons(
 			}));
 	}
 
-	// Keep thread lookups lazy until the history is shown. Reports never create Work cards.
+	// Keep thread lookups lazy until the history is shown. A reported PR is not the team's own work.
 	function history(
 		stacks: Work['pullsByBase'],
 		reported: ReturnType<typeof reports>,
@@ -207,8 +207,6 @@ export function teamComparisons(
 	return {
 		details,
 		follow,
-		preferences,
-		sections,
 		reports,
 		history
 	};

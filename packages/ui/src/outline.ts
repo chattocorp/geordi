@@ -9,7 +9,7 @@ type Outline = {
 	folds: Folds;
 	nodeId(key: string): string;
 	active(key: string): boolean;
-	jump(key: string, reveal: string[]): Promise<void>;
+	jump(path: string[]): Promise<void>;
 };
 const context = Symbol('outline');
 export const provideOutline = (outline: Outline) => setContext(context, outline);

@@ -110,6 +110,22 @@ export function close(layout: Layout, tab: string): Layout {
 	return mapGroups(layout, (g) => (g.tabs.includes(tab) ? without(g, tab) : g)) ?? singleGroup([]);
 }
 
+/**
+ * Puts `next` where `tab` was, and in front if either was. It leaves the place it had itself.
+ * For a tab that took over from another, in layouts saved before.
+ */
+export function replace(layout: Layout, tab: string, next: string): Layout {
+	if (!tabsOf(layout).includes(tab)) return layout;
+	return mapGroups(layout, (g) => {
+		if (!g.tabs.includes(tab)) return g.tabs.includes(next) ? without(g, next) : g;
+		return {
+			...g,
+			tabs: g.tabs.flatMap((other) => (other === next ? [] : other === tab ? [next] : [other])),
+			active: g.active === tab ? next : g.active
+		};
+	})!;
+}
+
 /** Closes every tab `keep` rejects. */
 export function prune(layout: Layout, keep: (tab: string) => boolean): Layout {
 	return tabsOf(layout)

@@ -28,8 +28,6 @@
 		askingIn?: string;
 		/** Small, with only the next step: for showing many at once. */
 		compact?: boolean;
-		/** Keep the Work card ribbon on one line, shortening the status first. */
-		fill?: boolean;
 		/** Actions beside an outline title. Keep labels where the row has room. */
 		inline?: boolean;
 		onopenpull?(): void;
@@ -46,7 +44,6 @@
 		pending = [],
 		askingIn,
 		compact = false,
-		fill = false,
 		inline = false,
 		onopenpull,
 		onopenchecks,
@@ -74,26 +71,6 @@
 	const showQuestionLabel = $derived(!compact || ordered.length === 0);
 	const linked = $derived(!compact && !!pull?.url);
 
-	// Measure the actual labels. A card can resize independently of the window,
-	// and a change of actions or a new commit count can change what fits.
-	function fitRibbon(node: HTMLElement) {
-		function fit() {
-			delete node.dataset.short;
-			delete node.dataset.icons;
-			if (node.scrollWidth <= node.clientWidth) return;
-			node.dataset.short = '';
-			if (node.scrollWidth > node.clientWidth) node.dataset.icons = '';
-		}
-		const size = new ResizeObserver(fit);
-		size.observe(node);
-		const labels = new MutationObserver(fit);
-		labels.observe(node, { childList: true, characterData: true, subtree: true });
-		return () => {
-			size.disconnect();
-			labels.disconnect();
-		};
-	}
-
 	// What changes in the ribbon arrives: it fades in, rising a little. Not on first render.
 	const arrive = () => ({
 		y: 4,
@@ -102,7 +79,7 @@
 	});
 
 	const quiet = $derived(!standing || standing.tone === 'neutral' || standing.tone === 'accent');
-	const quietCard = $derived(fill && quiet);
+	const quietGroup = $derived(inline && quiet);
 	const tones = {
 		ok: 'tone-ok',
 		danger: 'tone-danger',
@@ -113,7 +90,7 @@
 		neutral: 'bg-sunken text-muted'
 	};
 	const ribbonTone = $derived(
-		quietCard
+		quietGroup
 			? 'bg-sunken text-muted dark:bg-frame dark:text-prose'
 			: tones[standing?.tone ?? 'neutral']
 	);
@@ -122,13 +99,8 @@
 
 {#snippet actionButtons()}
 	{#if ordered.length}
-		<!-- Work colours the whole ribbon. In Outline only the button group has that background. -->
-		<ButtonGroup
-			label="Actions"
-			inset={inline && !filled}
-			fill={fill && !inline}
-			class={inline ? ribbonTone : undefined}
-		>
+		<!-- A ribbon is coloured as a whole. In an outline only the button group is. -->
+		<ButtonGroup label="Actions" inset={inline && !filled} class={inline ? ribbonTone : undefined}>
 			{#each ordered as action (action.id)}
 				{@const next = action === primary}
 				{@const count = action.incomingCommits}
@@ -143,9 +115,9 @@
 					class={[
 						inline
 							? 'px-2 whitespace-nowrap first:pl-2.5 last:pr-2.5'
-							: 'group-data-icons/ribbon:size-7 group-data-icons/ribbon:p-0 @max-md/titlebar:size-7 @max-md/titlebar:p-0',
+							: '@max-md/titlebar:size-7 @max-md/titlebar:p-0',
 						quiet && 'text-ink',
-						quietCard && 'dark:bg-current/20 dark:hover:bg-current/30'
+						quietGroup && 'dark:bg-current/20 dark:hover:bg-current/30'
 					]}
 					aria-label={inline ? label : undefined}
 					title={action.unavailable ?? (inline ? label : action.label)}
@@ -171,7 +143,7 @@
 							{action.label}
 						</span>
 					{:else}
-						<span class="group-data-icons/ribbon:sr-only @max-md/titlebar:sr-only">
+						<span class="@max-md/titlebar:sr-only">
 							{action.label}
 						</span>
 					{/if}
@@ -179,8 +151,8 @@
 						<span
 							class={[
 								'font-normal tabular-nums opacity-60',
-								!inline && 'group-data-icons/ribbon:sr-only @max-md/titlebar:sr-only',
-								quietCard && 'dark:opacity-80'
+								!inline && '@max-md/titlebar:sr-only',
+								quietGroup && 'dark:opacity-80'
 							]}
 						>
 							{count}
@@ -289,13 +261,11 @@
 				in:fly={arrive()}
 				role="group"
 				aria-label="Next steps"
-				{@attach fill ? fitRibbon : undefined}
 				class={[
 					// as tall when small: the pill frames its buttons (`h-7`) all round
-					'inline-flex min-h-9 max-w-full items-center gap-1 rounded-full py-1',
-					fill ? 'group/ribbon min-w-0 flex-1 pl-1 whitespace-nowrap' : 'shrink-0 flex-wrap',
+					'inline-flex min-h-9 max-w-full shrink-0 flex-wrap items-center gap-1 rounded-full py-1',
 					text,
-					!fill && (standing || askingIn ? (compact ? 'pl-2.5' : 'pl-3') : 'pl-1'),
+					standing || askingIn ? (compact ? 'pl-2.5' : 'pl-3') : 'pl-1',
 					// buttons reach the end of the pill; text keeps its distance
 					ordered.length > 0 ? 'pr-1' : compact ? 'pr-2.5' : 'pr-3',
 					ribbonTone
@@ -312,7 +282,7 @@
 					{#snippet status()}
 						<span class={['shrink-0', icon, standing.icon]}></span>
 						{#if worded}
-							<span class="group-data-short/ribbon:sr-only @max-2xl/titlebar:sr-only">
+							<span class="@max-2xl/titlebar:sr-only">
 								{standing.label}
 							</span>
 						{/if}
@@ -329,14 +299,7 @@
 						</a>
 					{:else}
 						<span
-							class={[
-								'inline-flex items-center gap-2 pr-1.5 font-medium',
-								// Common statuses share a width, so that the buttons of stacked cards line up.
-								// It gives way to the buttons before any label is hidden.
-								fill
-									? 'min-w-max shrink basis-40 pl-2 group-data-short/ribbon:basis-auto'
-									: 'whitespace-nowrap'
-							]}
+							class="inline-flex items-center gap-2 pr-1.5 font-medium whitespace-nowrap"
 							title={standing.label}
 							role={worded ? undefined : 'img'}
 							aria-label={worded ? undefined : standing.label}

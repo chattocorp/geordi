@@ -2472,7 +2472,7 @@ export function createWorkspaces(
 			if (locked) error(409, `“${locked.title}” is locked. Unlock it to archive it.`);
 		},
 
-		/** Puts a finished pull request's Work card away (FDR-029). */
+		/** Dismisses a finished pull request (FDR-029). */
 		archiveWork(id: string, pull: string, repoId?: string, actor: string | null = null) {
 			const root = find(id);
 			if (root.team?.root !== id && !isLegacyOwner(id)) error(409, 'No active team chat');

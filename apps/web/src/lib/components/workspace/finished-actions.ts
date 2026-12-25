@@ -9,24 +9,14 @@ import {
 type Command = () => Promise<unknown>;
 export type FinishedWork = {
 	standing: WorkspaceStanding;
-	attached: boolean;
 	continuation?: { busy: boolean; dirty: boolean; run: Command };
-	archive: Command;
 	dismiss?: Command;
 	archiveTree?: Command;
 };
 
-// Work combines the PR and checkout. Outline gives each its own actions.
-// Bind the command here because Archive and Dismiss share the same action ID.
-export function finishedActions({
-	standing,
-	attached,
-	continuation,
-	archive,
-	dismiss,
-	archiveTree
-}: FinishedWork) {
-	const neutral: WorkspaceStanding = { ...standing, tone: 'neutral' };
+// A finished pull request and the checkout on its branch are two rows, each with its own
+// actions. Bind the command here because Archive and Dismiss share the same action ID.
+export function finishedActions({ standing, continuation, dismiss, archiveTree }: FinishedWork) {
 	const next: WorkspaceAction[] = continuation
 		? [
 				{
@@ -38,18 +28,17 @@ export function finishedActions({
 				}
 			]
 		: [];
-	function group(standing: WorkspaceStanding, actions: WorkspaceAction[], end?: Command) {
-		return {
-			standing,
-			actions,
-			run: (action: WorkspaceAction) => (action.id === 'continue' ? continuation?.run() : end?.())
-		};
-	}
 	return {
-		work: attached
-			? group(standing, [...next, ARCHIVE], archive)
-			: group(neutral, [DISMISS], archive),
-		tree: group(standing, archiveTree ? [...next, ARCHIVE] : next, archiveTree),
-		dismiss: group(neutral, dismiss ? [DISMISS] : [], dismiss)
+		tree: {
+			standing,
+			actions: archiveTree ? [...next, ARCHIVE] : next,
+			run: (action: WorkspaceAction) =>
+				action.id === 'continue' ? continuation?.run() : archiveTree?.()
+		},
+		pull: {
+			standing: { ...standing, tone: 'neutral' as const },
+			actions: dismiss ? [DISMISS] : [],
+			run: () => dismiss?.()
+		}
 	};
 }

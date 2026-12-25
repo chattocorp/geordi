@@ -32,19 +32,20 @@
 	import { taskRunner } from './task-runner.svelte.ts';
 	import TaskDialogs from './TaskDialogs.svelte';
 
-	// Keyed by checkout in TeamChat. Changing cards or folding a section must
+	// Keyed by checkout in TeamChat. Folding a row or closing the sidebar must
 	// not lose an approval, a pending launch or a link that is about to open.
 	let {
 		id,
 		searching,
-		tasks,
+		revealTasks,
 		execution,
 		show,
 		report
 	}: {
 		id: string;
 		searching: boolean;
-		tasks: { current: boolean };
+		/** Unfolds the checkout's tasks, for when one of them has something to show. */
+		revealTasks: () => void;
 		execution: TeamExecution;
 		show: (id: string, terminal: string) => void;
 		report: (message: string | null) => void;
@@ -57,7 +58,6 @@
 	export function saveNote(path: string, original: string, body: string) {
 		return execution.editReleaseNote({ workspaceId: id, path, original, body });
 	}
-	export const section = untrack(() => tasks);
 	export function listBranches(repoId: string) {
 		return execution.listBranches(repoId);
 	}
@@ -84,7 +84,7 @@
 			execution,
 			{
 				show: (job) => show(id, JOB_TERMINAL + job),
-				reveal: () => (section.current = true),
+				reveal: revealTasks,
 				report
 			}
 		)

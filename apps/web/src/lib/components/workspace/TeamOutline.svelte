@@ -1,25 +1,39 @@
 <script module lang="ts">
 	import type { TeamComparisons } from './team-comparisons.svelte.ts';
-	import type { TeamItem } from './team-work.ts';
+	import { persisted, rowFolds } from '@geordi/ui/persisted';
+	import { isSection, type RowPath } from './outline-rows.ts';
+	import type { ExtraTree, Pull, TeamItem } from './team-work.ts';
+	import type { Snippet } from 'svelte';
 	import type TeamActions from './TeamActions.svelte';
 
 	export type OutlineReview = {
 		ribbonFor?: TeamActions['ribbonFor'];
+		/** To the pull request's own page. */
+		repositoryLink: Snippet<[Pull]>;
 		comparisons: TeamComparisons;
 		activePath?: { key: string; path?: string };
 		showDiff: (item: TeamItem, path?: string) => void;
 		checkoutLabel: (tree: string) => string;
+		/** What an unmanaged worktree is called: its branch, or where it is. */
+		extraLabel: (extra: ExtraTree) => string;
 	};
+
+	const storageKeyOf = (id: string) => 'geordi:outline:' + id + ':v1';
+	/** What is unfolded. Call during component setup; it is there while the Outline is not. */
+	export const outlineFolds = (id: string) =>
+		rowFolds(
+			persisted<string[]>(storageKeyOf(id) + ':folds', []),
+			(key) => key.startsWith('todo:') || isSection(key)
+		);
 </script>
 
 <script lang="ts">
 	import EditableOutline from '#lib/ui/EditableOutline.svelte';
 	import type { SaveTodo, TodoList } from '#lib/todo.ts';
 	import OutlineItem from '@geordi/ui/OutlineItem.svelte';
-	import { persisted, rowFolds } from '@geordi/ui/persisted';
 	import type { WorkLinks } from '#lib/workspace-links.ts';
 	import type TeamRun from './TeamRun.svelte';
-	import { untrack, type Snippet } from 'svelte';
+	import { untrack } from 'svelte';
 	import { keyOf, type LoadThread, type Work, type TeamRoster } from './team-work.ts';
 	import Outline from '@geordi/ui/Outline.svelte';
 	import { neutralFrame } from '@geordi/ui/outline';
@@ -32,6 +46,8 @@
 
 	let {
 		id,
+		folds,
+		removeMember,
 		todos,
 		saveTodo,
 		roster,
@@ -39,6 +55,7 @@
 		runs,
 		links,
 		inspect,
+		inspected,
 		showTerminal,
 		closeTerminal,
 		terminalTabs,
@@ -46,6 +63,8 @@
 		...review
 	}: OutlineReview & {
 		id: string;
+		folds: ReturnType<typeof outlineFolds>;
+		removeMember?: (member: string) => void;
 		todos?: TodoList;
 		saveTodo?: SaveTodo;
 		roster: TeamRoster;
@@ -53,16 +72,20 @@
 		runs: Record<string, TeamRun | undefined>;
 		links: WorkLinks;
 		inspect: (event: MouseEvent, key: string) => void;
+		/** The session whose conversation is open. */
+		inspected?: string;
 		closeTerminal: (tree: string, name: string) => void;
 		showTerminal: (tree: string, name: string) => void;
 		terminalTabs: ReadonlyMap<string, { name: string; label: string; active: boolean }[]>;
 		openShell: (tree: string, initialCommand?: string, fresh?: boolean) => void;
 	} = $props();
 
-	const storageKey = 'geordi:outline:' + untrack(() => id) + ':v1';
-	const root = (key: string) =>
-		key.startsWith('todo:') || ['Todo', 'Team', 'Worktrees', 'Pull Requests'].includes(key);
-	const folds = rowFolds(persisted<string[]>(storageKey + ':folds', []), root);
+	const storageKey = untrack(() => storageKeyOf(id));
+	let outline = $state<Outline>();
+	/** Goes to a row, unfolding what it is under. */
+	export function jump(path: RowPath) {
+		return outline?.jump(path);
+	}
 	const { history: pulls } = $derived(roster);
 	const reports = $derived(review.comparisons.reports(links));
 	// Non-reactive handles scoped to this Outline. Their current values are reactive.
@@ -91,7 +114,7 @@
 	</section>
 {/snippet}
 {#snippet team()}
-	<OutlineTeam {roster} {id} {inspect} />
+	<OutlineTeam {roster} {id} {inspect} {inspected} {removeMember} />
 {/snippet}
 {#snippet trees()}
 	{#each checkouts as checkout (checkout.tree)}
@@ -99,6 +122,7 @@
 			{checkout}
 			{id}
 			{inspect}
+			{inspected}
 			{storageKey}
 			{runs}
 			{terminalTabs}
@@ -109,7 +133,7 @@
 		/>
 	{/each}
 	{#each extras as extra (extra.path)}
-		<OutlineExtra {extra} />
+		<OutlineExtra {extra} label={review.extraLabel(extra)} />
 	{/each}
 {/snippet}
 {#snippet stack(base?: string)}
@@ -164,6 +188,7 @@
 	{/each}
 {/snippet}
 <Outline
+	bind:this={outline}
 	{folds}
 	{storageKey}
 	class="workspace-outline flex min-h-0 flex-1 flex-col gap-3 px-2 pb-2 text-base"

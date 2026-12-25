@@ -34,7 +34,7 @@ type State = Pick<WorkspaceLive, 'terminals' | 'startingJobs' | 'finished'> & {
 export const jobOf = (terminal?: string) =>
 	terminal?.startsWith(JOB_TERMINAL) ? terminal.slice(JOB_TERMINAL.length) : undefined;
 
-/** One runner per checkout, independent of which pane or card displays its tasks. */
+/** One runner per checkout, independent of which pane displays its tasks. */
 export function taskRunner(
 	id: string,
 	read: () => State,

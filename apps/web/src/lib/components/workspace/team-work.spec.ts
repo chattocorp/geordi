@@ -6,7 +6,6 @@ import {
 	isBusy,
 	isWorking,
 	pullOverview,
-	repeatsTotals,
 	resolveReference,
 	teamRoster,
 	keyOf,
@@ -83,7 +82,7 @@ it('uses the sending session for links when one member works in two repositories
 	expect(roster.postRepo({ ...post, senderSession: 'unknown' })).toBe('');
 });
 
-it('keeps the same PR number in two repositories on distinct cards and in saved references', () => {
+it('keeps the same PR number in two repositories apart, also in saved references', () => {
 	const local = { ...chat.pulls[0], recipientId: 'one' };
 	const other = { ...chat.pulls[0], repoId: 'client' };
 	const tree = { ...chat.work[1], repoId: 'client' };
@@ -92,65 +91,47 @@ it('keeps the same PR number in two repositories on distinct cards and in saved 
 	expect(roster.checkouts.map((c) => c.linked)).toEqual([local, other]);
 	expect(roster.checkoutsFor.get('client#1')?.map((c) => c.tree)).toEqual(['two']);
 	const work = groupWork(multi, undefined, roster);
-	expect(work.cards).toMatchObject([
-		{ key: '#1', agents: [{ id: 'one' }] },
-		{ key: 'client#1', agents: [{ id: 'two' }, { id: 'reviewer' }] }
-	]);
-	expect(work.forItem(tree)).toBe(work.cards[1]);
+	expect(work.entries.map((entry) => entry.key)).toEqual(['#1', 'client#1']);
+	expect(work.forItem(tree)).toBe(work.entries[1]);
 	expect(resolveReference(multi, referenceFor(other))).toBe(other);
 	expect(resolveReference(multi, { pull: '1' })).toBe(local);
 });
 
-it('uses one card for both checkouts and lists the PR owner first, including teammates only on current checkouts', () => {
+it('compares both checkouts of a pull request with it, and a finished one with none', () => {
 	const work = groupWork(chat);
-	expect(work.cards.map((g) => g.key)).toEqual(['#1', '#2', '#3']);
-	for (const item of [...chat.work, chat.pulls[0]]) expect(work.forItem(item)).toBe(work.cards[0]);
+	expect(work.entries.map((entry) => entry.key)).toEqual(['#1', '#2', '#3']);
+	for (const item of [...chat.work, chat.pulls[0]])
+		expect(work.forItem(item)).toBe(work.entries[0]);
 	expect(work.forItem(chat.pulls[0]).trees).toEqual(chat.work);
-	expect(work.forItem(chat.pulls[0]).agents.map((m) => m.id)).toEqual(['two', 'one', 'reviewer']);
-	expect(work.forItem(chat.pulls[1]).agents.map((m) => m.id)).toEqual(['one']);
 	expect(work.forItem(chat.pulls[1]).trees).toEqual([]);
 });
 
-it('reviews a reported PR without adding a Work card', () => {
+it('reviews a reported PR without making it one of the team', () => {
 	const pull = { number: '4', title: 'Reported work', state: 'merged' as const };
 	const reportedPulls = [{ number: '4', url: 'https://github.com/acme/demo/pull/4' }];
 	const work = groupWork({ ...chat, reportedPulls }, pull);
 	expect(work.selected).toBe(pull);
-	expect(work.cards.map((c) => c.key)).toEqual(['#1', '#2', '#3']);
+	expect(work.entries.map((c) => c.key)).toEqual(['#1', '#2', '#3']);
 });
 
 it('keeps an open pull from a saved draft in view until it is closed', () => {
 	const saved = { number: '4', title: 'Archived work', state: 'merged' as const };
-	expect(groupWork(chat, saved).cards.map((entry) => entry.key)).toEqual(['#1', '#2', '#3', '#4']);
-	expect(groupWork(chat).cards.map((entry) => entry.key)).toEqual(['#1', '#2', '#3']);
+	expect(groupWork(chat, saved).entries.map((entry) => entry.key)).toEqual([
+		'#1',
+		'#2',
+		'#3',
+		'#4'
+	]);
+	expect(groupWork(chat).entries.map((entry) => entry.key)).toEqual(['#1', '#2', '#3']);
 	expect(groupWork(chat, chat.pulls[0]).entries).toHaveLength(groupWork(chat).entries.length);
 });
 
-it('orders checkouts as they were made, then pull requests without one, then unmanaged checkouts', () => {
+it('keeps checkouts in the order they were made, whether anyone works there or not', () => {
 	const busy = { ...chat.members[0], id: 'busy', worktreeId: 'busy', status: 'running' as const };
-	const idle = {
-		...busy,
-		id: 'idle',
-		worktreeId: 'idle',
-		status: 'idle' as const,
-		lastTurn: 'completed' as const
-	};
-	const checkout = { path: '.context/other', branch: 'other' };
-	const linked = { ...checkout, path: '.context/rooms', pull: '1' };
-	const work = groupWork({
-		...chat,
-		members: [...chat.members, idle, busy],
-		extraWorktrees: [checkout, linked]
-	});
-	expect(work.cards).toMatchObject([
-		{ key: '#1', linked: [linked] },
-		{ key: idle.id },
-		{ key: busy.id },
-		{ key: '#2' },
-		{ key: '#3' },
-		{ checkout }
-	]);
-	expect(work.entries.map((g) => g.key)).toEqual(['#1', '#2', '#3']);
+	const idle = { ...busy, id: 'idle', worktreeId: 'idle', status: 'idle' as const };
+	const roster = teamRoster({ ...chat, members: [...chat.members, idle, busy] });
+	expect(roster.checkouts.map((c) => c.tree)).toEqual(['one', 'two', 'idle', 'busy']);
+	expect(roster.checkouts[1].agents.map((m) => m.id)).toEqual(['two', 'reviewer', 'unused']);
 });
 
 it('keeps checkout actions but removes a dismissed PR and its shortcuts', () => {
@@ -180,14 +161,15 @@ it('links a clean checkout in both directions without restoring dismissed PRs', 
 	expect(roster.extrasFor.get('#1')).toEqual([extra]);
 });
 
-it('keeps finished PRs without a checkout in the order they were shared until archived', () => {
+it('keeps finished PRs without a checkout in the order they were shared until dismissed', () => {
 	const pulls = [chat.pulls[2], chat.pulls[0], chat.pulls[1]];
-	expect(groupWork({ ...chat, pulls }).cards.map((g) => g.key)).toEqual(['#1', '#3', '#2']);
+	expect(teamRoster({ ...chat, pulls }).history.map(keyOf)).toEqual(['#1', '#3', '#2']);
 	const archived = [{ ...chat.pulls[2], archived: true as const }, chat.pulls[0], chat.pulls[1]];
-	expect(groupWork({ ...chat, pulls: archived }).cards.map((g) => g.key)).toEqual(['#1', '#2']);
+	expect(teamRoster({ ...chat, pulls: archived }).history.map(keyOf)).toEqual(['#1', '#2']);
+	expect(groupWork({ ...chat, pulls: archived }).entries.map((e) => e.key)).toEqual(['#1', '#2']);
 });
 
-it('keeps a checkout on one card, in its place, from its first turn to a merged PR', () => {
+it('keeps a checkout in its place from its first turn to a merged PR', () => {
 	const [lead, dev] = chat.members;
 	const team = { ...chat, members: [lead, dev], work: [], pulls: [] };
 	const local = { ...tree, id: dev.id, pull: null };
@@ -201,10 +183,10 @@ it('keeps a checkout on one card, in its place, from its first turn to a merged 
 		{ ...team, pulls: [{ ...pull, state: 'merged', archived: true }] }
 	];
 	for (const step of steps)
-		expect(groupWork(step).cards.map((card) => card.card)).toEqual([lead.id, dev.id]);
-	// With local work of its own again, the checkout has its card and the merged PR another.
+		expect(teamRoster(step).checkouts.map((c) => c.tree)).toEqual([lead.id, dev.id]);
+	// Local work of its own again is compared beside the merged PR.
 	const again = groupWork({ ...team, work: [local], pulls: [{ ...pull, state: 'merged' }] });
-	expect(again.cards.map((card) => card.card)).toEqual([lead.id, dev.id, '#1']);
+	expect(again.entries.map((entry) => entry.key)).toEqual([dev.id, '#1']);
 });
 
 it('follows a live comparison by checkout or repository and PR number after selection', () => {
@@ -272,128 +254,38 @@ it('uses linked check runs only for the corresponding PR revision', () => {
 	expect(pullOverview(pull, fallback)).toBe(pull);
 });
 
-it('only suppresses matching totals when the checkout has no known pending work', () => {
-	const stats = { files: 2, additions: 5, deletions: 1 };
-	expect(repeatsTotals(tree, stats)).toBe(true);
-	expect(repeatsTotals({ ...tree, unpushed: 1 }, stats)).toBe(false);
-	expect(repeatsTotals({ ...tree, uncommitted: 1 }, stats)).toBe(false);
-	expect(repeatsTotals({ ...tree, unpushed: null }, stats)).toBe(false);
-	expect(repeatsTotals(tree, { ...stats, files: 1 })).toBe(false);
-	expect(repeatsTotals(tree, { files: 2 })).toBe(false);
-});
-
-it('shows work before Git reports a branch, without adding an empty comparison', () => {
-	const [lead, , reviewer, unused] = chat.members;
+it('shows a checkout before Git reports a branch, without adding an empty comparison', () => {
+	const [lead, , reviewer] = chat.members;
 	const busy = { ...reviewer, worktreeId: lead.id, branch: undefined, backgroundCount: 1 };
-	const research = {
-		...chat,
-		members: [
-			{ ...lead, branch: undefined, lastTurn: 'completed' as const },
-			busy,
-			{ ...unused, worktreeId: lead.id },
-			{ ...unused, id: 'old', archived: true, lastTurn: 'completed' as const }
-		],
-		work: [],
-		pulls: []
-	};
-	const work = groupWork(research);
-	expect(work.entries).toEqual([]);
-	expect(work.cards).toMatchObject([
-		{ key: lead.id, item: { branch: '' }, agents: [research.members[0], busy], active: [busy] }
-	]);
-	busy.backgroundCount = 0;
-	expect(groupWork(research).cards).toMatchObject([{ key: lead.id, active: [] }]);
+	const members = [{ ...lead, branch: undefined }, busy];
+	const research = { ...chat, members, work: [], pulls: [] };
+	expect(groupWork(research).entries).toEqual([]);
+	expect(teamRoster(research).checkouts).toMatchObject([{ tree: lead.id, agents: members }]);
 });
 
-it('keeps parallel assignments with the correct session as a PR and a diff arrive separately', () => {
+it('keeps the sessions of one teammate with their own checkouts as a PR and a diff arrive', () => {
 	const [lead, dev] = chat.members;
-	const second = {
-		...dev,
-		worktreeId: 'new',
-		sessionId: 'new',
-		status: 'running' as const,
-		title: 'New workspace'
-	};
 	const first = { ...dev, status: 'running' as const };
-	const assignment = {
-		seq: 1,
-		at: '',
-		author: lead.id,
-		mentions: [dev.id],
-		recipientSessions: ['new'],
-		text: '@Developer, Check permissions\nStart with the tests.'
-	};
-	const research: Chat = {
-		...chat,
-		members: [lead, { ...second, sessions: [first, second] }],
-		posts: [assignment],
-		work: [],
-		pulls: []
-	};
-	expect(groupWork(research).cards).toMatchObject([
-		{ key: lead.id, agents: [lead] },
-		{ item: { title: 'Rooms' } },
-		{ item: { title: 'Check permissions' } }
-	]);
-	research.posts = [{ ...assignment, summary: 'Check access' }];
-	expect(groupWork(research).cards[2]).toMatchObject({ item: { title: 'Check access' } });
-	research.pulls = [{ ...chat.pulls[0], worktreeId: 'new' }];
-	expect(groupWork(research).cards).toMatchObject([
-		{ key: lead.id },
-		{ key: dev.id },
-		{ key: '#1', card: 'new', agents: [second] }
-	]);
-	research.work = [
-		{ ...tree, id: 'new', recipientId: dev.id },
-		{ ...tree, id: dev.id, pull: null }
-	];
-	const work = groupWork(research);
-	expect(work.cards).toMatchObject([{ key: lead.id }, { agents: [first] }, { agents: [second] }]);
-});
-
-it('keeps a clean checkout on the merged card even while its agent is busy', () => {
-	const [lead] = chat.members;
-	const clean: Chat = {
-		...chat,
-		members: [{ ...lead, status: 'running' }],
-		work: [],
-		pulls: [{ ...chat.pulls[2], worktreeId: lead.id }]
-	};
-	for (const member of [
-		clean.members[0],
-		{ ...lead, backgroundCount: 1 },
-		{ ...lead, lastTurn: 'completed' as const }
+	const second = { ...first, worktreeId: 'new', sessionId: 'new' };
+	const members = [lead, { ...second, sessions: [first, second] }];
+	const pulls = [{ ...chat.pulls[0], worktreeId: 'new' }];
+	for (const step of [
+		{ work: [], pulls: [] },
+		{ work: [], pulls },
+		{ work: [{ ...tree, id: 'new' }], pulls }
 	]) {
-		const work = groupWork({ ...clean, members: [member] });
-		expect(work.cards).toMatchObject([
-			{ key: '#3', agents: [member], worktreeIds: [lead.id], trees: [] }
-		]);
-	}
-
-	for (const change of [{ uncommitted: 1 }, { unpushed: 1 }]) {
-		const work = groupWork({ ...clean, work: [{ ...tree, ...change, pull: null }] });
-		expect(work.cards).toMatchObject([
-			{ key: lead.id, agents: clean.members },
-			{ key: '#3', worktreeIds: [] }
-		]);
+		const { checkouts } = teamRoster({ ...chat, members, ...step });
+		expect(checkouts.map((c) => c.agents)).toEqual([[lead], [first], [second]]);
+		expect(checkouts.map((c) => c.linked)).toEqual([undefined, undefined, step.pulls[0]]);
 	}
 });
 
 it('a saved PR cannot claim the same checkout on a different branch', () => {
-	const member = { ...chat.members[0], branch: 'follow-up', status: 'running' as const };
-	const saved = { ...chat.pulls[2], worktreeId: member.worktreeId, recipientId: member.id };
-	const work = groupWork({ ...chat, members: [member], work: [], pulls: [] }, saved);
-	expect(work.cards).toMatchObject([
-		{ item: { branch: 'follow-up' }, agents: [member], active: [member] },
-		{ key: '#3', worktreeIds: [], agents: [member], active: [] }
+	const saved = { ...chat.pulls[2], worktreeId: 'one', recipientId: 'one' };
+	const work = groupWork({ ...chat, work: [], pulls: [] }, saved);
+	expect(work.entries).toEqual([
+		{ key: '#3', item: { ...saved, worktreeId: undefined }, trees: [] }
 	]);
-});
-
-it('leaves archived pull requests out of Work', () => {
-	const pulls = chat.pulls.map((p) => (p.number === '3' ? { ...p, archived: true as const } : p));
-	const keys = groupWork({ ...chat, pulls }).cards.map((card) => card.key);
-	expect(keys).not.toContain('#3');
-	expect(groupWork(chat).cards.map((card) => card.key)).toContain('#3');
 });
 
 it('resolves a PR in its own repository and excludes archived or stale links', () => {
@@ -454,18 +346,13 @@ it('orders stacks by upstream branches and keeps forks and repository boundaries
 		}))
 	};
 	const work = groupWork(team);
-	expect(work.cards.map((c) => c.card)).toEqual(['#2', '#3', '#1', '#4', '#5', 'other#3']);
 	expect(work.pullsByBase.get(undefined)?.map(keyOf)).toEqual(['#2', '#3', 'other#3']);
 	expect(work.pullsByBase.get('#3')?.map(keyOf)).toEqual(['#1', '#5']);
 	expect(work.pullsByBase.get('#1')?.map(keyOf)).toEqual(['#4']);
-	expect(work.stacks.get('#1')).toMatchObject({ base: { card: '#3' }, fork: true, lanes: 1 });
-	expect(work.stacks.get('#4')).toMatchObject({ base: { card: '#1' }, fork: false, lanes: 1 });
-	expect(work.stacks.get('#5')).toMatchObject({ base: { card: '#3' }, lanes: 0 });
 	pullDetails['1'].base = 'main';
-	expect(groupWork(team).stacks.get('#1')?.base).toBeUndefined();
+	expect(groupWork(team).pullsByBase.get(undefined)?.map(keyOf)).toContain('#1');
 	pullDetails['1'].base = 'render';
-	expect(groupWork(team).stacks.has('#4')).toBe(false);
 	expect(groupWork(team).pullsByBase.get(undefined)?.map(keyOf)).toContain('#4');
 	pullDetails['2'].branch = 'design';
-	expect(groupWork(team).stacks.size).toBe(0);
+	expect([...groupWork(team).pullsByBase.keys()]).toEqual([undefined]);
 });

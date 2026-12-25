@@ -26,7 +26,6 @@
 		stop,
 		show,
 		loading = false,
-		flush = false,
 		foldKey = 'geordi:tasks-folded',
 		children
 	}: {
@@ -43,8 +42,6 @@
 		show: (task: string) => void;
 		/** The repository's configuration isn't known yet: its tasks are still to come. */
 		loading?: boolean;
-		/** In a `fold-body`: its rows reach both edges. */
-		flush?: boolean;
 		foldKey?: string;
 		children?: Snippet;
 	} = $props();
@@ -184,7 +181,7 @@
 					if (terminal) show(task.name);
 					else run(task.name, true);
 				}}
-				class="absolute inset-0 rounded-item focus-visible:-outline-offset-2"
+				class="absolute inset-0 rounded-control focus-visible:-outline-offset-2"
 			></button>
 			<!-- what is not running is quiet until one points at it, when it says the row runs it -->
 			<span class="pointer-events-none grid size-6 shrink-0 place-items-center text-muted">
@@ -253,7 +250,7 @@
 	</li>
 {/snippet}
 
-<div class={['scroller flex flex-col gap-3', flush ? 'overflow-x-hidden pb-1' : 'p-2']}>
+<div class={['scroller flex flex-col gap-3', outline ? 'overflow-x-hidden pb-1' : 'p-2']}>
 	{@render children?.()}
 
 	{#if loading}

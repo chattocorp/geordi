@@ -251,7 +251,7 @@ const tools = {
 			[
 				'Start a coding agent and return its agent report immediately. Use wait_for_agent for the result.',
 				team
-					? 'In Team Chat, start_agent is only for another repository. Pass its ID from list_repositories. The agent works in its own checkout there. The person sees the assignment as a thread and a Work card in this chat. In this repository, use post_message with member IDs from read_chat for assignments and reviews. The lead can set worktree to "own" for a separate PR.'
+					? 'In Team Chat, start_agent is only for another repository. Pass its ID from list_repositories. The agent works in its own checkout there. The person sees the assignment as a thread in this chat and its worktree in Outline. In this repository, use post_message with member IDs from read_chat for assignments and reviews. The lead can set worktree to "own" for a separate PR.'
 					: startLocation[kind],
 				kind === 'external'
 					? `The agent defaults to ${agents.harnesses()?.[0]?.agent ?? AGENTS[0]} and its provider settings. You may have up to ${agents.limits.children} direct children running at once.`

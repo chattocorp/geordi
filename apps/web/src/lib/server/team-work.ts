@@ -56,7 +56,7 @@ export function teamWork(
 			checks?: NonNullable<PullRequest['checks']>['state'];
 			review?: PullRequest['review'];
 			conflicts?: boolean;
-			/** Its Work card was put away. Still known, for links in messages. */
+			/** It was dismissed. Still known, for links in messages. */
 			archived?: true;
 		}
 	>();

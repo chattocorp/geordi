@@ -27,18 +27,12 @@
 		} | null;
 		/** Chooses which set of changes this pane shows. */
 		scope?: Snippet;
-		/**
-		 * Whether it sits under a section's heading, not in a sheet of its own: its rows reach
-		 * the edges, so that their signs and names line up with the heading's.
-		 */
-		flush?: boolean;
 		/** The branch of a worktree that was removed outside Geordi, if that is what happened. */
 		gone?: string | null;
 		/** The file whose diff is visible in the selected scope. */
 		activePath?: string;
 		onopen(path: string): void;
 		onopencombined?: () => void;
-		combinedHref?: string;
 		/** The files as one list, in Git's order, or arranged in their directories. */
 		view?: View;
 		/**
@@ -66,12 +60,10 @@
 	let {
 		git,
 		scope,
-		flush = false,
 		gone = null,
 		activePath,
 		onopen,
 		onopencombined,
-		combinedHref,
 		view = $bindable('list'),
 		target,
 		sections = [],
@@ -188,7 +180,7 @@
 <section class={outline ? undefined : 'flex min-h-0 flex-1 flex-col text-sm'} aria-label="Changes">
 	{#if !outline && (listed || scope)}
 		<!-- the branch's sign and name line up with the files' letters and names below -->
-		<div class={['flex shrink-0 items-center gap-2', flush ? 'min-h-8 pr-1' : 'px-2 pt-1.5']}>
+		<div class="flex shrink-0 items-center gap-2 px-2 pt-1.5">
 			<div class="flex min-w-0 flex-1 items-center">
 				{@render scope?.()}
 				{#if listed && git?.changes?.comparisonTarget}
@@ -213,38 +205,17 @@
 					{#if onopencombined}
 						<Button
 							variant="ghost"
-							size={flush ? 'sm' : 'md'}
 							icon="icon-[lucide--files]"
 							label="Open combined diff"
-							href={combinedHref}
-							onclick={(event) => {
-								if (combinedHref) {
-									if (
-										event.metaKey ||
-										event.ctrlKey ||
-										event.shiftKey ||
-										event.altKey ||
-										event.button
-									)
-										return;
-									event.preventDefault();
-								}
-								onopencombined?.();
-							}}
+							onclick={() => onopencombined()}
 						/>
 					{/if}
-					<Segmented
-						size={flush ? 'sm' : 'md'}
-						label="Show the changes"
-						icons
-						bind:value={view}
-						options={views}
-					/>
+					<Segmented label="Show the changes" icons bind:value={view} options={views} />
 				</div>
 			{/if}
 		</div>
 	{/if}
-	<div class={outline ? undefined : ['scroller', flush ? 'overflow-x-hidden' : 'py-1.5']}>
+	<div class={outline ? undefined : 'scroller py-1.5'}>
 		{#if gone}
 			<!-- what happened, calmly; the way out is in the workspace's title bar -->
 			<div class="space-y-1.5 px-3.5 py-2 text-muted">
@@ -267,7 +238,7 @@
 		{:else}
 			<!-- rows you can pick (`item`), a hair apart, as in the Tasks tab: each starts with a
 			     cell for its sign, the chevron of what folds or the letter of a file -->
-			<ul class={outline ? undefined : ['grouped-rows', !flush && 'px-2']}>
+			<ul class={outline ? undefined : 'grouped-rows px-2'}>
 				{#each rows.slice(0, drawn) as row (row.key)}
 					<li
 						data-outline-children={(outline && groups.length > 1 && row.kind !== 'section') ||

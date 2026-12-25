@@ -47,6 +47,7 @@
 		insert,
 		open,
 		prune,
+		replace,
 		singleGroup,
 		tabsOf,
 		type Group,
@@ -75,6 +76,7 @@
 		sessionId,
 		teamRoster,
 		type Chat,
+		type ExtraTree,
 		type Member,
 		type Pull,
 		type TeamItem
@@ -83,9 +85,9 @@
 	import Split from '#lib/ui/Split.svelte';
 	import type { Feedback } from './team-feedback.ts';
 	import { commentToShow } from '#lib/review-draft.svelte.ts';
-	import TeamOutline from './TeamOutline.svelte';
+	import TeamOutline, { outlineFolds } from './TeamOutline.svelte';
+	import { pullRow, pullSection, treeRow, treeSection, type RowPath } from './outline-rows.ts';
 	import TeamActions from './TeamActions.svelte';
-	import TeamWork from './TeamWork.svelte';
 	import { conversationCopy, tabCopy } from './conversation-copy.svelte.ts';
 	import { copyTeam } from './team-conversation.ts';
 	import { conversationSnapshots } from './conversation-snapshots.ts';
@@ -98,14 +100,13 @@
 	import TeamMessages from './TeamMessages.svelte';
 	import Scratchpad from './Scratchpad.svelte';
 	const SIDE_LABELS = {
-		work: 'Work',
 		outline: 'Outline',
 		changes: 'Changes',
 		scratchpad: 'Scratchpad'
 	};
 	/** Where these open unless moved: the sidebar. */
 	const SIDE_TABS = new Set(Object.keys(SIDE_LABELS));
-	const SIDE = singleGroup(['work'], { id: 'side' });
+	const SIDE = singleGroup(['outline'], { id: 'side' });
 	let {
 		id,
 		title,
@@ -137,7 +138,7 @@
 		watchPullActions,
 		saveTodo,
 		continuePull,
-		archivePull,
+		dismissPull,
 		archiveTree,
 		restoreTree,
 		files,
@@ -189,7 +190,7 @@
 		watchPullActions?: ComponentProps<typeof TeamActions>['watchPullActions'];
 		saveTodo?: ComponentProps<typeof TeamOutline>['saveTodo'];
 		continuePull?: ComponentProps<typeof TeamActions>['continuePull'];
-		archivePull?: ComponentProps<typeof TeamActions>['archivePull'];
+		dismissPull?: ComponentProps<typeof TeamActions>['dismissPull'];
 		archiveTree?: ComponentProps<typeof TeamActions>['archiveTree'];
 		restoreTree?: ComponentProps<typeof TeamActions>['restoreTree'];
 		watchChanges: WatchChanges;
@@ -222,7 +223,7 @@
 	let composer = $state<TeamComposer>();
 	function focusComposer() {
 		dismissActivity();
-		showWork = false;
+		showSide = false;
 		// A terminal can hide the composer while a diff stays open in another pane.
 		if (!composer) selectTab('chat');
 		void tick().then(() => composer?.focus());
@@ -237,11 +238,13 @@
 	let feed = $state<TeamMessages>();
 	let actions = $state<TeamActions>();
 	let outlinePane = $state<TeamOutline>();
-	let workPane = $state<TeamWork>();
-	let showWork = $state(false);
+	const folds = outlineFolds(untrack(() => id));
+	let showSide = $state(false);
+	let collapsed = $state(false);
+	const wide = new MediaQuery('(min-width: 64rem)');
 	type Arrangement = {
 		main: Layout;
-		/** The sidebar: Work, and what was put beside or below it. */
+		/** The sidebar: the Outline, and what was put beside or below it. */
 		side?: Layout;
 		review?: TeamReference;
 		diff?: { path?: string };
@@ -274,7 +277,7 @@
 		expanded = !expanded;
 		navigateActivity?.(activity, true);
 	}
-	let overlay = $state<{ view: View; trigger: HTMLElement | null; fromWork: boolean }>();
+	let overlay = $state<{ view: View; trigger: HTMLElement | null; fromSide: boolean }>();
 	const selection = $derived(overlay?.view);
 	const activity = $derived(selection && { ...selection, expanded });
 	const assignment = $derived(
@@ -392,7 +395,7 @@
 		if (tab === 'draft') return !!chat.legacy && !!alongside;
 		if (tab === 'turn') return !!turn;
 		if (snapshots.has(tab) || sources.has(tab)) return true;
-		if (tab === 'chat' || tab === 'work' || tab === 'outline') return true;
+		if (tab === 'chat' || tab === 'outline') return true;
 		if (tab === 'diff' || tab === 'changes') return !!diff;
 		if (tab === 'scratchpad') return scratchpadShown;
 		const at = terminalOf(tab);
@@ -401,9 +404,12 @@
 		const names = terminalNames(at.workspaceId);
 		return starting.has(tab) || !names || names.includes(at.terminal);
 	}
-	const sideSaved = $derived(prune(saved.side ?? SIDE, (tab) => tab !== 'chat' && exists(tab)));
+	// The Outline took the place of Work, which a layout saved before may still have.
+	const sideSaved = $derived(
+		prune(replace(saved.side ?? SIDE, 'work', 'outline'), (tab) => tab !== 'chat' && exists(tab))
+	);
 	const main = $derived.by(() => {
-		let layout = prune(saved.main, (tab) => tab !== 'work' && exists(tab));
+		let layout = prune(saved.main, (tab) => tab !== 'outline' && exists(tab));
 		// A shell opened in another window has no saved position here. Task logs
 		// stay closed until requested, even when the task is running.
 		for (const { worktreeId } of owners) {
@@ -415,13 +421,13 @@
 		}
 		return layout;
 	});
-	// Work stays in the sidebar. The changes and the notes start beside it.
+	// The Outline stays in the sidebar. The changes and the notes start beside it.
 	const sideLayout = $derived.by(() => {
 		let layout = sideSaved;
 		const placed = [...tabsOf(main), ...tabsOf(layout)];
-		if (!placed.includes('work')) layout = add(layout, 'work', undefined, true);
-		const home = groupsOf(layout).find((group) => group.tabs.includes('work'))?.id;
-		for (const tab of ['outline', 'changes', 'scratchpad'])
+		layout = add(layout, 'outline', undefined, true);
+		const home = groupsOf(layout).find((group) => group.tabs.includes('outline'))?.id;
+		for (const tab of ['changes', 'scratchpad'])
 			if (exists(tab) && !placed.includes(tab)) layout = add(layout, tab, home);
 		return layout;
 	});
@@ -473,7 +479,7 @@
 	function changeLayout(area: keyof Areas, next: Layout) {
 		commit({ main, side: sideLayout, [area]: next });
 	}
-	/** A tab dropped here from the other area leaves that one. Chat and Work stay home. */
+	/** A tab dropped here from the other area leaves that one. Chat and Outline stay home. */
 	function receive(area: keyof Areas) {
 		return (tab: string, groupId: string, zone: Zone, before?: string | null) => {
 			const areas: Areas = { main, side: sideLayout };
@@ -525,11 +531,14 @@
 		}
 		arrange(next);
 	}
+	/** Names the repository of what is in another one. */
+	const repoPrefix = (other?: string) => (other ? (repoNames.get(other) ?? other) + ' / ' : '');
+	const extraLabel = (extra: ExtraTree) => repoPrefix(extra.repoId) + (extra.branch ?? extra.path);
 	function branchFor(workspaceId: string) {
 		const owner = sessions.get(workspaceId);
 		const branch =
 			runs[workspaceId]?.live.current?.branch || owner?.branch || workspaceId.slice(0, 8);
-		const repo = owner?.repoId ? (repoNames.get(owner.repoId) ?? owner.repoId) + ' / ' : '';
+		const repo = repoPrefix(owner?.repoId);
 		// Keep the distinguishing part of generated branch names visible in narrow tabs.
 		const label = branch.replace(/^geordi\/(?=[a-f0-9]{8}(?:-\d+)?$)/, '');
 		return { title: repo + branch, label: repo + label };
@@ -567,19 +576,13 @@
 	const chatVisible = $derived(chatPane.active === 'chat');
 	const diffVisible = $derived(panes.some((pane) => pane.active === 'diff'));
 	const outlineVisible = $derived(panes.some((pane) => pane.active === 'outline'));
-	const ribbonsVisible = $derived(
-		panes.some((pane) =>
-			pane.active === 'work' || pane.active === 'outline'
-				? groupsOf(main).includes(pane) || (wide.current ? !collapsed : showWork)
-				: false
-		)
-	);
+	const ribbonsVisible = $derived(outlineVisible && (wide.current ? !collapsed : showSide));
 	type Selection = Pick<Arrangement, 'review' | 'diff'>;
 	/** Brings a tab to the front where it is, or opens it where it belongs. */
 	function reveal(tab: string, selection: Selection = saved) {
 		const inSide =
 			tabsOf(sideLayout).includes(tab) || (!tabsOf(main).includes(tab) && SIDE_TABS.has(tab));
-		const home = groupsOf(sideLayout).find((group) => group.tabs.includes('work'))?.id;
+		const home = groupsOf(sideLayout).find((group) => group.tabs.includes('outline'))?.id;
 		arrange(
 			inSide
 				? { main, side: open(sideLayout, tab, home) }
@@ -593,12 +596,12 @@
 		if (tab === 'chat' && chatVisible) {
 			focusedTab = 'chat';
 			focusedTree = undefined;
-			showWork = false;
+			showSide = false;
 			return;
 		}
 		const side = reveal(tab, selection);
 		if (side) collapsed = false;
-		showWork = side && !wide.current;
+		showSide = side && !wide.current;
 		focusedTab = tab;
 		focusedTree = undefined;
 	}
@@ -623,13 +626,6 @@
 		)
 	);
 	const work = $derived(groupWork(chat, opened, roster));
-	// A checkout can move to a new card while its task runner stays mounted.
-	function taskSection(tree: string) {
-		const key = () =>
-			work.cards.find((card) => 'worktreeIds' in card && card.worktreeIds.includes(tree))?.card ??
-			tree;
-		return comparisons.preferences(key).tasks(tree);
-	}
 	const review = comparisons.follow(
 		() => work.selected,
 		() => scope
@@ -683,9 +679,8 @@
 	const scratchpadShown = $derived(
 		!!scratchpad && (scratchpadTab.current.open ?? typeof scratchpad.text === 'string')
 	);
-	/** The chat, Work, Outline and the changes beside a diff stay; the rest can be closed. */
-	const closable = (tab: string) =>
-		tab !== 'chat' && tab !== 'work' && tab !== 'outline' && tab !== 'changes';
+	/** The chat, the Outline and the changes beside a diff stay; the rest can be closed. */
+	const closable = (tab: string) => tab !== 'chat' && tab !== 'outline' && tab !== 'changes';
 	function showScratchpad() {
 		scratchpadTab.current = { ...scratchpadTab.current, open: true };
 		selectTab('scratchpad');
@@ -719,9 +714,32 @@
 		selectTab('diff', { review: referenceFor(next, part), diff: { path } });
 		draft.navigate();
 	}
-	function showPull(target?: Pull) {
-		selectTab('work');
-		if (target) workPane?.revealPull(target);
+	/** The combined diff of a checkout has an address: opened from the Outline, it is a step back. */
+	function reviewDiff(next: TeamItem, path?: string) {
+		if (
+			'id' in next &&
+			!path &&
+			navigateChanges &&
+			new URLSearchParams(workSearch).get('changes') !== next.id
+		)
+			navigateChanges(next.id);
+		else showDiff(next, path);
+	}
+	/** Brings the Outline to the front, at a row of it if one is given. */
+	async function showOutline(path?: RowPath) {
+		selectTab('outline');
+		if (!path) return;
+		await tick();
+		await outlinePane?.jump(path);
+	}
+	function showPull(target?: Pull, section?: 'checks') {
+		if (!target) return showOutline();
+		const key = keyOf(target);
+		if (roster.history.some((pull) => keyOf(pull) === key))
+			return showOutline(section ? pullSection(key, section) : pullRow(key));
+		// A dismissed pull request has no row. The checkout on its branch may.
+		const tree = target.worktreeId;
+		return showOutline(tree && runs[tree] ? treeRow(tree) : undefined);
 	}
 	function revisit(ref: TeamReference, target: TeamItem) {
 		if ('number' in target && !ref.path) showPull(target);
@@ -757,10 +775,9 @@
 		destination && destination !== 'all' ? keyOf(destination) : destination
 	);
 	$effect(() => {
-		const search = workSearch;
 		const key = destinationKey;
 		if (!key) {
-			if (linkedDiff && !search) untrack(() => selectTab('chat'));
+			if (linkedDiff && !workSearch) untrack(() => selectTab('chat'));
 			linkedDiff = false;
 			return;
 		}
@@ -774,11 +791,7 @@
 			}
 			linkedDiff = false;
 			selectTab('chat');
-			selectTab('work');
-			if (target !== 'all')
-				void tick().then(() => {
-					if (workSearch === search) workPane?.revealPull(target, true);
-				});
+			void showPull(target === 'all' ? undefined : target, 'checks');
 		});
 	});
 	function openDiff(path?: string) {
@@ -789,12 +802,10 @@
 		if (draft.sameComparison(comment)) openDiff(comment.path);
 		else showDiff(comment.item, comment.path, comment.scope);
 	}
-	let collapsed = $state(false);
-	const wide = new MediaQuery('(min-width: 64rem)');
 	let width = $state(0);
 	const mainTitle = $derived(chatVisible ? 'Team Chat' : diffVisible ? 'Diff' : 'Terminal');
 	const sideTitle = $derived(
-		SIDE_LABELS[groupsOf(sideLayout)[0]?.active as keyof typeof SIDE_LABELS] ?? 'Work'
+		SIDE_LABELS[groupsOf(sideLayout)[0]?.active as keyof typeof SIDE_LABELS] ?? 'Outline'
 	);
 	const splits = persisted<{ team?: number }>('geordi:team-splits', {});
 	// Keep the initial sidebar at 352px plus its half of the gap until resized.
@@ -808,17 +819,17 @@
 		overlay = {
 			view,
 			trigger: trigger ?? overlay?.trigger ?? (focused instanceof HTMLElement ? focused : null),
-			fromWork: trigger ? showWork : (overlay?.fromWork ?? showWork)
+			fromSide: trigger ? showSide : (overlay?.fromSide ?? showSide)
 		};
 		navigateActivity?.(activity);
-		showWork = false;
+		showSide = false;
 	}
 	function closeActivity() {
 		focusedTree = undefined;
 		focusedTab = 'chat';
 		const previous = overlay;
 		dismissActivity();
-		if (previous?.fromWork && !wide.current) showWork = true;
+		if (previous?.fromSide && !wide.current) showSide = true;
 		void tick().then(() => previous?.trigger?.focus({ preventScroll: true }));
 	}
 	function openAgent(key: string, target?: ThreadTarget, trigger?: HTMLElement) {
@@ -893,6 +904,12 @@
 			}
 		};
 	}
+	function remove(member: string) {
+		report(null);
+		removeMember?.(member).catch((error) =>
+			report(problemOf(error, 'Could not remove this agent.'))
+		);
+	}
 	function ping(key: string) {
 		composer?.ping(key);
 		focusComposer();
@@ -908,44 +925,26 @@
 			event.target.closest<HTMLElement>('[data-checkout],[data-pane]');
 		if (!el) return;
 		focusedTree = el.dataset.checkout;
-		focusedTab = el.dataset.pane ?? 'work';
+		focusedTab = el.dataset.pane ?? 'outline';
 	}
 	function context() {
 		if (focusedTree !== undefined) return focusedTree;
 		if (inspected && focusedTab === 'chat') return inspected.worktreeId;
 
-		if (focusedTab === 'work') return '';
+		if (focusedTab === 'outline') return '';
 		if (focusedTab === 'diff' || focusedTab === 'changes')
 			return (item && ('id' in item ? item.id : item.worktreeId)) || '';
 		if (focusedTab === 'turn') return turn && sessions.get(turn.workspaceId)?.worktreeId;
 		return terminalOf(focusedTab)?.workspaceId ?? sources.get(focusedTab)?.tree ?? id;
 	}
 	const sideCommand = $derived(
-		sidebarCommand(wide.current ? !collapsed : showWork, () => {
+		sidebarCommand(wide.current ? !collapsed : showSide, () => {
 			if (wide.current) collapsed = !collapsed;
-			else showWork = !showWork;
+			else showSide = !showSide;
 		})
 	);
-	async function askForTasks(tree: string, text: string) {
-		const owner = sessions.get(tree);
-		const branch = runs[tree]?.live.current?.branch;
-		if (!owner || !branch) throw new Error('Checkout unavailable. Try again when it is ready.');
-		await send(text, [owner.id], {
-			...(tree === id && { queue: true }),
-			reference: { worktree: tree, branch }
-		});
-		selectTab('chat');
-		await tick();
-		feed?.toLatest();
-	}
-	function revealSection(tree: string, section: 'tasks' | 'release') {
-		const card = work.cards.find((c) => 'worktreeIds' in c && c.worktreeIds.includes(tree));
-		if (!card) return;
-		comparisons.preferences(() => card.card)[section](tree).current = true;
-		selectTab('work');
-		focusedTree = tree;
-		workPane?.revealCard(card.card);
-	}
+	const revealSection = (tree: string, section: Parameters<typeof treeSection>[1]) =>
+		showOutline(treeSection(tree, section));
 	function checkout(tree: string) {
 		const run = runs[tree];
 		if (!run) return [];
@@ -1006,7 +1005,7 @@
 					.map((m) => m.name),
 				repoNames.get(owner.repoId ?? repoId) ?? repoName,
 				...chat.pulls
-					.filter((p) => p.worktreeId === tree || work.forItem(p).worktreeIds.includes(tree))
+					.filter((p) => p.worktreeId === tree || roster.linkedByTree.get(tree) === p)
 					.map((p) => '#' + p.number)
 			].join(' ');
 			const list = checkout(tree);
@@ -1176,16 +1175,12 @@
 					void tick().then(() => composer?.ping(INVITEE));
 				}
 			});
-		result.push(
-			sideCommand,
-			{ group: 'Windows', id: 'outline', label: 'Outline', run: () => selectTab('outline') },
-			{
-				group: 'Windows',
-				id: 'work',
-				label: 'Work',
-				run: () => selectTab('work')
-			}
-		);
+		result.push(sideCommand, {
+			group: 'Windows',
+			id: 'outline',
+			label: 'Outline',
+			run: () => selectTab('outline')
+		});
 		if (scratchpad)
 			result.push({ group: 'Windows', id: 'scratchpad', label: 'Scratchpad', run: showScratchpad });
 		if (turn)
@@ -1195,64 +1190,66 @@
 				label: turn.label,
 				run: () => selectTab('turn')
 			});
-		for (const entry of work.cards.toSorted(
-			(a, b) =>
-				Number('worktreeIds' in b && !!current && b.worktreeIds.includes(current)) -
-				Number('worktreeIds' in a && !!current && a.worktreeIds.includes(current))
+		const rows = [
+			...ordered.map(({ worktreeId: tree }) => ({
+				key: tree,
+				tree,
+				path: treeRow(tree),
+				changes: roster.localById.get(tree)?.files ? treeSection(tree, 'changes') : undefined,
+				pull: undefined
+			})),
+			...roster.history.map((pull) => {
+				const key = keyOf(pull);
+				const trees = roster.checkoutsFor.get(key) ?? [];
+				return {
+					key,
+					tree: trees.length === 1 ? trees[0].tree : undefined,
+					path: pullRow(key),
+					changes: pull.stats?.files !== 0 ? pullSection(key, 'changes') : undefined,
+					pull
+				};
+			})
+		];
+		for (const { key, tree, path, changes, pull } of rows.toSorted(
+			(a, b) => Number(b.tree === current) - Number(a.tree === current)
 		)) {
-			if (!('item' in entry)) continue;
-			const { item: target, card } = entry;
-			const pull = 'number' in target ? target : undefined;
-			const tree = entry.worktreeIds.length === 1 ? entry.worktreeIds[0] : undefined;
-			const detail = [
-				pull && '#' + pull.number,
-				tree ? checkoutLabel(tree) : (repoNames.get(target.repoId ?? repoId) ?? repoName)
-			]
+			const repo = repoNames.get((pull ?? sessions.get(key))?.repoId ?? repoId) ?? repoName;
+			const detail = [pull && '#' + pull.number, tree ? checkoutLabel(tree) : repo]
 				.filter(Boolean)
 				.join(' · ');
-			const keywords = target.title + ' ' + (repoNames.get(target.repoId ?? repoId) ?? repoName);
+			const title = pull?.title ?? roster.localById.get(key)?.title ?? sessions.get(key)?.title;
 			const add = (command: Command) =>
 				result.push({
 					...command,
-					id: JSON.stringify(['card', card, command.id]),
+					id: JSON.stringify(['row', key, command.id]),
 					detail,
-					keywords
+					keywords: title + ' ' + repo
 				});
 			if (pull) {
 				add({
 					group: 'Windows',
 					id: 'pr',
 					label: 'Pull request #' + pull.number,
-					run: () => {
-						showPull(pull);
-						focusedTree = tree;
-					}
+					run: () => void showPull(pull)
 				});
 				if (pull.stats?.files !== 0)
 					add({ group: 'Windows', id: 'diff', label: 'Combined diff', run: () => showDiff(pull) });
 			}
-			if ('id' in target ? target.files : target.stats?.files !== 0)
+			if (changes)
 				add({
 					group: 'Windows',
 					id: 'changes',
 					label: 'Changes',
-					run: () => {
-						selectTab('work');
-						focusedTree = tree;
-						comparisons.preferences(() => card).changes.current = true;
-						workPane?.revealCard(card);
-					}
+					run: () => void showOutline(changes)
 				});
-			for (const action of actions?.steps(entry) ?? [])
+			for (const action of actions?.steps(key) ?? [])
 				add({
 					group: 'Next steps',
 					id: action.id,
 					label: action.label,
 					icon: action.icon,
 					run: () => {
-						selectTab('work');
-						focusedTree = tree;
-						workPane?.revealCard(card);
+						void showOutline(path);
 						void action.run();
 					}
 				});
@@ -1325,15 +1322,7 @@
 			{branch.label}
 		</span>
 	{:else if SIDE_TABS.has(key)}
-		{#if key === 'work' || key === 'outline'}
-			<span
-				aria-hidden="true"
-				class={[
-					'size-4 shrink-0',
-					key === 'work' ? 'icon-[lucide--briefcase-business]' : 'icon-[lucide--list-tree]'
-				]}
-			></span>
-		{/if}
+		{#if key === 'outline'}<span class="icon-[lucide--list-tree] size-4 shrink-0"></span>{/if}
 		{#if key === 'scratchpad'}<span
 				class="icon-[lucide--notebook-pen] size-4 shrink-0"
 				{@attach scratchpadCopy.menu}
@@ -1479,7 +1468,11 @@
 			{saveTodo}
 			bind:this={outlinePane}
 			pullsByBase={work.pullsByBase}
-			ribbonFor={actions?.outlineFor}
+			ribbonFor={actions?.ribbonFor}
+			{folds}
+			{repositoryLink}
+			{extraLabel}
+			removeMember={removeMember && remove}
 			{comparisons}
 			activePath={diffVisible && item ? { key: keyOf(item), path: diff?.path } : undefined}
 			{id}
@@ -1487,53 +1480,14 @@
 			{runs}
 			{links}
 			{inspect}
+			inspected={inspectedId}
 			{showTerminal}
 			closeTerminal={(tree, name) => closeTab(terminalTab(tree, name))}
 			{terminalTabs}
 			{openShell}
-			{showDiff}
+			showDiff={reviewDiff}
 			{checkoutLabel}
 		/>
-	{:else if key === 'work'}
-		<div class="flex min-h-0 flex-1 flex-col px-2 pb-2">
-			<TeamWork
-				{askForTasks}
-				leadId={id}
-				removeMember={removeMember
-					? (member) => {
-							report(null);
-							void removeMember?.(member).catch((error) =>
-								report(problemOf(error, 'Could not remove this agent.'))
-							);
-						}
-					: undefined}
-				bind:this={workPane}
-				{runs}
-				{openShell}
-				{inspect}
-				current={inspectedId}
-				{repoId}
-				{repoNames}
-				{comparisons}
-				openDiff={(item, path, part) => {
-					if (
-						'id' in item &&
-						!path &&
-						!part &&
-						navigateChanges &&
-						new URLSearchParams(workSearch).get('changes') !== item.id
-					)
-						navigateChanges(item.id);
-					else showDiff(item, path, part);
-				}}
-				{repositoryLink}
-				activePath={diffVisible ? diff?.path : undefined}
-				{actions}
-				{work}
-				selected={diffVisible ? item : undefined}
-				{scope}
-			/>
-		</div>
 	{:else if key === 'changes'}
 		{#if item && panes.some((pane) => pane.active === 'changes')}
 			<TeamReview
@@ -1585,7 +1539,9 @@
 		<TeamRun
 			searching={palette && owner.worktreeId !== id}
 			bind:this={runs[owner.worktreeId]}
-			tasks={taskSection(owner.worktreeId)}
+			revealTasks={() => {
+				for (const row of treeSection(owner.worktreeId, 'tasks')) folds.setOpen(row, true);
+			}}
 			id={owner.worktreeId}
 			{execution}
 			show={showTerminal}
@@ -1598,15 +1554,13 @@
 	reported={outlinePane?.reportedFinished()}
 	leadId={id}
 	{roster}
-	{work}
 	{runs}
 	{watchPullActions}
 	{continuePull}
-	{archivePull}
+	{dismissPull}
 	{archiveTree}
 	{restoreTree}
 	visible={palette || ribbonsVisible}
-	selectedKey={diffVisible && item && !scope ? keyOf(item) : undefined}
 />
 <svelte:head><title>{title} · Geordi</title></svelte:head>
 <svelte:window onkeydowncapture={keyboard} />
@@ -1624,8 +1578,8 @@
 			{usage}
 			label={chat.legacy ? 'Workspace tokens' : 'Team tokens'}
 		/>
-		<button class="quiet-action max-w-1/2 lg:hidden" onclick={() => (showWork = !showWork)}>
-			<span class="truncate">{showWork ? mainTitle : sideTitle}</span>
+		<button class="quiet-action max-w-1/2 lg:hidden" onclick={() => (showSide = !showSide)}>
+			<span class="truncate">{showSide ? mainTitle : sideTitle}</span>
 		</button>
 	</TitleBar>
 	{#if archiveProblems[id] || runProblem}
@@ -1665,7 +1619,7 @@
 						newLabel="New conversation"
 						onchange={(next) => changeLayout('main', next)}
 						{closable}
-						accepts={(tab) => tab !== 'work'}
+						accepts={(tab) => tab !== 'outline'}
 						onreceive={receive('main')}
 						tab={paneTab}
 						window={paneWindow}
@@ -1750,7 +1704,7 @@
 			min={wide.current ? [320, 260] : [0, 0]}
 			minRatio={0.5}
 			collapsed={wide.current && collapsed}
-			only={wide.current ? null : showWork ? 'b' : 'a'}
+			only={wide.current ? null : showSide ? 'b' : 'a'}
 			bind:ratio={() => share, (team) => (splits.current = { ...splits.current, team })}
 		>
 			{#snippet b()}
@@ -1767,7 +1721,7 @@
 							splits="rows"
 							{closable}
 							accepts={(tab) => tab !== 'chat'}
-							movable={(tab) => tab !== 'work'}
+							movable={(tab) => tab !== 'outline'}
 							onreceive={receive('side')}
 							tab={paneTab}
 							window={paneWindow}

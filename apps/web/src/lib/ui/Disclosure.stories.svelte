@@ -29,26 +29,3 @@
 		</Disclosure>
 	</div>
 </Story>
-
-<!-- Rows in a filled section reach both edges, so they are square (`fold-body`). -->
-<Story
-	name="Filled section"
-	asChild
-	play={async ({ canvas }) => {
-		const row = canvas.getByRole('button', { name: 'Unit tests' });
-		await expect(getComputedStyle(row).borderRadius).toBe('0px');
-		const outside = canvas.getByRole('button', { name: 'Outside' });
-		await expect(getComputedStyle(outside).borderRadius).toBe('8px');
-	}}
->
-	<div class="w-64 space-y-2 rounded-card bg-bg p-1 text-sm">
-		<Disclosure open summaryClass="item px-2 py-1">
-			{#snippet heading()}Checks{/snippet}
-			<div class="fold-body">
-				<button type="button" class="item w-full px-2 py-1">Unit tests</button>
-				<button type="button" class="item w-full px-2 py-1">Lint</button>
-			</div>
-		</Disclosure>
-		<button type="button" class="item w-full px-2 py-1">Outside</button>
-	</div>
-</Story>
