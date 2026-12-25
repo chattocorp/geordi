@@ -31,6 +31,7 @@
 	}: {
 		id?: string;
 		title: string;
+		/** What a link or folding button says beyond its name, for assistive technology. */
 		description?: string;
 		icon?: Snippet;
 		/** What appears between the sign and title. */
@@ -134,7 +135,6 @@
 			onclick={fold.toggle}
 		></button>
 	{/if}
-	{#if description}<span id={descriptionId} hidden>{description}</span>{/if}
 {:else if fold}
 	<!-- named by what it says (its title, and what still shows when folded, such as a task at
 	     work); whether it is open, `aria-expanded` says -->
@@ -143,6 +143,7 @@
 		{id}
 		type="button"
 		class={labelClass}
+		aria-describedby={description ? descriptionId : undefined}
 		aria-expanded={!fold.folded}
 		title={hint}
 		onclick={fold.toggle}
@@ -152,6 +153,7 @@
 {:else}
 	<span {id} class={labelClass} aria-current={current ? true : undefined}>{@render label()}</span>
 {/if}
+{#if description && (href || fold)}<span id={descriptionId} hidden>{description}</span>{/if}
 
 <style>
 	.fold-icon {
