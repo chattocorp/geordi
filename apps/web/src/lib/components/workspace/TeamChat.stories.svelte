@@ -5373,6 +5373,7 @@ function saveRoom(input: RoomInput) {
 		const { outline } = await showOutline(canvas);
 		const pane = canvas.getByRole('tabpanel', { name: 'Outline' });
 		const team = within(outline.getByRole('region', { name: 'Team' }));
+		await userEvent.click(team.getByRole('button', { name: 'Team' }));
 		const row = (name: string) => team.getByRole('button', { name: new RegExp('^' + name) });
 		const under = (name: string) =>
 			within(row(name).closest('.item')!.nextElementSibling as HTMLElement);
@@ -5423,7 +5424,6 @@ function saveRoom(input: RoomInput) {
 		// What was not chosen is the provider's to decide, and what does not exist has no row.
 		await expect(fact('Pip', 'Model')).toHaveTextContent(/Default$/);
 		await expect(fact('Pip', 'Effort')).toHaveTextContent(/Default$/);
-		await expect(under('Scout').queryByText('Effort')).toBeNull();
 		await expect(under('Pip').queryByRole('button', { name: 'Role' })).toBeNull();
 		for (const name of ['Pip', 'Scout'])
 			await expect(under(name).queryByRole('button', { name: 'Instructions' })).toBeNull();
@@ -5440,7 +5440,7 @@ function saveRoom(input: RoomInput) {
 		const permissions = fact('Designer', 'Permissions');
 		const running = within(permissions).getByText('Full');
 		await expect(running.scrollWidth).toBeLessThanOrEqual(running.clientWidth);
-		const upcoming = within(permissions).getByText('Sandboxed');
+		const upcoming = within(permissions).getByText('Sandbox');
 		await expect(upcoming.scrollWidth).toBeLessThanOrEqual(upcoming.clientWidth);
 		await expect(
 			within(permissions).getByTitle(
@@ -5492,6 +5492,53 @@ function saveRoom(input: RoomInput) {
 		);
 		await expect(under('Reviewer').getByRole('button', { name: 'Role' })).toBeVisible();
 		rolesListed = true;
+		pane.style.width = '';
+	}}
+/>
+<!-- Every change of permissions, by provider. In a narrow pane both modes still fit. -->
+<Story
+	name="Outline waiting permissions"
+	args={{
+		...rooms,
+		execution: teamExecution,
+		harnesses: teamHarnesses,
+		chat: {
+			...rooms.chat,
+			members: [
+				{ ...seat, id: 'Ada', agent: 'claude' as const },
+				...(['claude', 'opencode'] as const).flatMap((agent) =>
+					PERMISSION_MODES.flatMap((from) =>
+						PERMISSION_MODES.filter((to) => to !== from).map((to) => {
+							const id = [agent, from, to].join(' ');
+							const runningSettings = { permissionMode: from };
+							return {
+								...seat,
+								id,
+								name: id,
+								agent,
+								status: 'running' as const,
+								permissionMode: to,
+								runningSettings
+							};
+						})
+					)
+				)
+			]
+		}
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const { outline } = await showOutline(canvas);
+		const pane = canvas.getByRole('tabpanel', { name: 'Outline' });
+		pane.style.width = '320px';
+		const team = within(outline.getByRole('region', { name: 'Team' }));
+		await userEvent.click(team.getByRole('button', { name: 'Team' }));
+		for (const row of team.getAllByRole('button', { name: /^(claude|opencode) / }))
+			await userEvent.click(row);
+		const changes = team.getAllByTitle(/^Permissions: .*from the next turn/);
+		await expect(changes).toHaveLength(12);
+		for (const change of changes)
+			for (const part of change.querySelectorAll('.truncate'))
+				await expect(part.scrollWidth).toBeLessThanOrEqual(part.clientWidth);
 		pane.style.width = '';
 	}}
 />
@@ -5563,6 +5610,10 @@ function saveRoom(input: RoomInput) {
 
 <Story
 	name="Navigate Outline"
+	beforeEach={() => {
+		// Folded when Team still started open.
+		localStorage.setItem('geordi:outline:Ada:v1:folds', JSON.stringify(['Team', 'Worktrees']));
+	}}
 	args={review}
 	play={async ({ canvas, userEvent }) => {
 		const toggle = canvas.queryByRole('button', { name: 'Outline' });
@@ -5571,7 +5622,12 @@ function saveRoom(input: RoomInput) {
 		await expect(outline.queryByRole('searchbox')).toBeNull();
 		const team = () => outline.getByRole('button', { name: 'Team' });
 		const pr = () => outline.getByRole('button', { name: /Optional private room names/ });
-		await userEvent.click(team());
+		// Whoever folded Team finds it folded, and so are the others they folded.
+		await expect(team()).toHaveAttribute('aria-expanded', 'false');
+		await expect(outline.getByRole('button', { name: 'Worktrees' })).toHaveAttribute(
+			'aria-expanded',
+			'false'
+		);
 		pr().focus();
 		await userEvent.keyboard('{ArrowRight}');
 		await expect(pr()).toHaveAttribute('aria-expanded', 'true');
@@ -5785,10 +5841,12 @@ function saveRoom(input: RoomInput) {
 		const outline = within(canvas.getByRole('tabpanel', { name: 'Outline' }));
 		for (const name of ['Todo', 'Team', 'Worktrees', 'Pull Requests']) {
 			const heading = outline.getByRole('button', { name });
-			await expect(heading).toHaveAttribute('aria-expanded', 'true');
+			// The team rarely changes, so only the work starts open.
+			const open = name !== 'Team';
+			await expect(heading).toHaveAttribute('aria-expanded', String(open));
 			await userEvent.click(heading);
-			await expect(heading).toHaveAttribute('aria-expanded', 'false');
-			await userEvent.click(heading);
+			await expect(heading).toHaveAttribute('aria-expanded', String(!open));
+			if (open) await userEvent.click(heading);
 		}
 		const team = within(outline.getByRole('region', { name: 'Team' }));
 		const trees = within(outline.getByRole('region', { name: 'Worktrees' }));
@@ -6093,7 +6151,7 @@ function saveRoom(input: RoomInput) {
 		const other = within(canvas.getByRole('tabpanel', { name: 'Outline' }));
 		await expect(other.getByRole('button', { name: 'Team' })).toHaveAttribute(
 			'aria-expanded',
-			'true'
+			'false'
 		);
 		await expect(
 			other.getByRole('button', { name: /Optional private room names/ })
@@ -6107,7 +6165,7 @@ function saveRoom(input: RoomInput) {
 		const restored = within(await canvas.findByRole('tabpanel', { name: 'Outline' }));
 		await expect(restored.getByRole('button', { name: 'Team' })).toHaveAttribute(
 			'aria-expanded',
-			'false'
+			'true'
 		);
 		await expect(
 			restored.getByRole('button', { name: /Optional private room names/ }).closest('.item')

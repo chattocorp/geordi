@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { pullRow, pullSection, releaseRow } from './outline-rows.ts';
+import { memberSection, pullRow, pullSection, releaseRow, startsOpen } from './outline-rows.ts';
 
 const pull = { number: '7', title: 'Rooms', state: 'open' as const };
 
@@ -13,4 +13,10 @@ it.each(['merged', 'closed'] as const)('leads to a %s pull request through Done'
 	expect(pullRow(finished)).toEqual(row);
 	expect(pullSection(finished, 'checks')).toEqual([...row, 'checks:pull:website#7']);
 	expect(releaseRow('Ada', finished)).toEqual([...row, 'release:Ada']);
+});
+
+it('leads to a teammate through Team, by a key that no browser has saved', () => {
+	expect(memberSection('Ada', 'role')).toEqual(['section:team', 'member:Ada', 'role:member:Ada']);
+	expect(startsOpen('section:team')).toBe(false);
+	expect(startsOpen('Worktrees')).toBe(true);
 });

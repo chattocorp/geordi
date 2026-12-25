@@ -43,10 +43,6 @@
 		Model: 'icon-[lucide--cpu]',
 		Effort: 'icon-[lucide--gauge]'
 	};
-	// The label says “Permissions” already. Cut short, the sandboxed mode would read as the other.
-	const short = (value: string) => value.replace('Full Permissions', 'Full');
-	/** Two fit beside each other, also in a narrow pane: `Full → Sandboxed`. */
-	const shorter = (value: string) => short(value).replace('Full (Sandboxed)', 'Sandboxed');
 	/** Texts about a session's role. What it is told is as its own checkout has it (FDR-026). */
 	function textsOf({ id: member, preset, worktreeId, description }: Member) {
 		const config = runs[worktreeId]?.live.current?.config;
@@ -150,14 +146,14 @@
 				{/snippet}
 				{#snippet summary()}
 					<!-- What runs now is the last to be cut short. -->
-					<span class="flex min-w-0 flex-1 items-center justify-end gap-1 pl-1 text-sm">
+					<span class="flex min-w-0 flex-1 items-center justify-end gap-1 text-sm">
 						{#if next}
-							<span class="max-w-3/4 shrink-0 truncate text-ink">{shorter(value)}</span>
+							<span class="max-w-3/4 shrink-0 truncate text-ink">{value}</span>
 							<span class="icon-[lucide--arrow-right] size-3.5 shrink-0" aria-hidden="true"></span>
 							<span class="sr-only">, from the next turn:</span>
-							<span class="truncate">{shorter(next)}</span>
+							<span class="truncate">{next}</span>
 						{:else}
-							<span class="truncate">{short(value)}</span>
+							<span class="truncate">{value}</span>
 						{/if}
 					</span>
 				{/snippet}

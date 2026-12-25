@@ -41,7 +41,7 @@ it('says what was chosen, by the names on offer', () => {
 	expect(rows(memberSetup(session({ model: 'haiku' }), harnesses))).toEqual({
 		Provider: 'Claude Code',
 		Model: 'Haiku',
-		Permissions: 'Full Permissions'
+		Permissions: 'Full'
 	});
 });
 
@@ -56,7 +56,7 @@ it('leaves what was not chosen to the provider, unless the session says what it 
 		Provider: 'OpenCode',
 		Model: 'Big (default)',
 		Effort: 'High (default)',
-		Permissions: 'Configured permissions'
+		Permissions: 'Configured'
 	});
 	// What it reported before another model was chosen no longer holds.
 	expect(memberSetup({ ...open, model: 'other' }, harnesses, reported).brief).toBe('other');
@@ -72,7 +72,7 @@ it('says what runs, and what of it changes with the next turn', () => {
 		Provider: 'Claude Code',
 		Model: 'Opus',
 		Effort: 'High',
-		Permissions: 'Full Permissions → Full Permissions (Sandboxed)'
+		Permissions: 'Full → Sandbox'
 	});
 	expect(tightened.facts.at(-1)!.full).toBe(
 		'Permissions: Full Permissions, from the next turn: Full Permissions (Sandboxed)'
@@ -90,12 +90,26 @@ it('says what runs, and what of it changes with the next turn', () => {
 		Model: 'Haiku → Opus',
 		Effort: 'None → High'
 	});
+	// A default that is not resolved may well have one.
+	const pinned = { model: 'some/big' };
+	for (const [effort, change] of [
+		[undefined, 'High (default)'],
+		['high', 'High → Default']
+	]) {
+		const runningSettings = { ...pinned, effort };
+		const unpinned = session({ agent: 'opencode', runningSettings });
+		const reported = { requested: runningSettings, model: 'some/big', effort: 'high' };
+		expect(rows(memberSetup(unpinned, harnesses, reported))).toMatchObject({
+			Model: 'Big → Default',
+			Effort: change
+		});
+	}
 	expect(memberSetup(session(settings), harnesses).facts.some((f) => f.next)).toBe(false);
 
 	// The default is not known without the provider's offer.
 	expect(
 		rows(memberSetup(session({ permissionMode: 'sandboxed', runningSettings: {} })))
-	).toMatchObject({ Permissions: 'Default → Full Permissions (Sandboxed)' });
+	).toMatchObject({ Permissions: 'Default → Sandbox' });
 
 	// Only what was chosen changes, also where the session reported its defaults.
 	const reported = { requested: {}, model: 'some/big', effort: 'high' };
@@ -133,4 +147,7 @@ it('says only what differs between two sessions', () => {
 	expect(
 		setupDifference(of({ model: 'opus', effort: 'high', permissionMode: 'auto' }), current)
 	).toBe('Auto Mode');
+	expect(
+		setupDifference(of({ model: 'opus', effort: 'high', permissionMode: 'sandboxed' }), current)
+	).toBe('Sandboxed');
 });

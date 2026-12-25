@@ -21,6 +21,22 @@ export const permissionName = (mode: PermissionMode, agent: Harness['agent']) =>
 		'full-access': 'Full Permissions'
 	})[mode];
 
+/** The same in a row labelled Permissions. */
+const permissionLabel = (mode: PermissionMode, agent: Harness['agent']) =>
+	({
+		auto: agent === 'opencode' ? 'Configured' : 'Auto',
+		sandboxed: 'Full (Sandboxed)',
+		'full-access': 'Full'
+	})[mode];
+
+/** Short enough for two beside each other in a narrow pane: `Full → Sandbox`. */
+const permissionShort = (mode: PermissionMode, agent: Harness['agent']) =>
+	({
+		auto: agent === 'opencode' ? 'Config' : 'Auto',
+		sandboxed: 'Sandbox',
+		'full-access': 'Full'
+	})[mode];
+
 export const permissionIcons: Record<PermissionMode, string> = {
 	auto: 'icon-[lucide--radar]',
 	sandboxed: 'icon-[lucide--shield-check]',
@@ -49,8 +65,6 @@ function describe(
 	// Two providers can call their models the same.
 	const unique = known && harness?.models.filter((m) => m.name === known.name).length === 1;
 	const name = unique ? known.name : runs.model;
-	// Some models have no effort to choose.
-	const efforts = known?.efforts ?? harness?.efforts;
 	const mode =
 		permissionMode ?? (harness?.permissionModes && defaultPermissionMode(harness.permissionModes));
 	/** What was not chosen is the provider's to decide. */
@@ -63,11 +77,11 @@ function describe(
 		brief: presetSetup(runs, name ? { name } : undefined),
 		words: {
 			model: word(name, model),
+			// Some models have no effort to choose. Which one a default is may not be known.
 			effort:
-				runs.effort || efforts?.length !== 0
+				runs.effort || known?.efforts.length !== 0
 					? word(runs.effort && effortName(runs.effort), effort)
-					: undefined,
-			permissions: mode && permissionName(mode, agent)
+					: undefined
 		}
 	};
 }
@@ -82,12 +96,11 @@ export type SetupFact = {
 	/** All of it in words, for where it is cut short or only heard. */
 	full: string;
 };
-function fact(label: SetupFact['label'], value?: string, next?: string): SetupFact[] {
-	if (!value && !next) return [];
-	const now = value ?? 'None';
-	const full = `${label}: ${now}` + (next ? `, from the next turn: ${next}` : '');
-	return [{ label, value: now, next, full }];
+function fact(label: SetupFact['label'], value: string, next?: string): SetupFact {
+	return { label, value, next, full: inFull(label, value, next) };
 }
+const inFull = (label: string, value: string, next?: string) =>
+	`${label}: ${value}` + (next ? `, from the next turn: ${next}` : '');
 
 /**
  * What a teammate's session runs on, in words. Only a session that reported its model says
@@ -100,26 +113,32 @@ export function memberSetup(member: Member, harnesses: Harness[] = [], reported?
 	const { words, ...running } = describe(agent, chosen, harness, reported);
 	const next = describe(agent, member, harness, reported);
 	// By what was chosen: a session reports its defaults only for the settings it runs with.
-	const effortChanges = member.effort !== chosen.effort || !words.effort !== !next.words.effort;
-	const modeChanges = next.mode !== running.mode;
 	const facts = [
-		...fact('Provider', agentName[agent]),
-		...fact('Model', words.model, member.model !== chosen.model ? next.words.model : undefined),
-		...fact(
-			'Effort',
-			words.effort,
-			effortChanges ? (next.words.effort ?? (words.effort && 'None')) : undefined
-		),
-		...fact(
-			'Permissions',
-			words.permissions ?? (modeChanges ? 'Default' : undefined),
-			modeChanges ? (next.words.permissions ?? 'Default') : undefined
-		)
+		fact('Provider', agentName[agent]),
+		fact('Model', words.model, member.model !== chosen.model ? next.words.model : undefined)
 	];
+	if (member.effort !== chosen.effort || !words.effort !== !next.words.effort)
+		facts.push(fact('Effort', words.effort ?? 'None', next.words.effort ?? 'None'));
+	else if (words.effort) facts.push(fact('Effort', words.effort));
+	const { mode } = running;
+	const modeChanges = next.mode !== mode;
+	if (mode || modeChanges) {
+		// Two modes may only differ in what would be cut off.
+		const inWords = (name: typeof permissionName, of = mode) => (of ? name(of, agent) : 'Default');
+		facts.push({
+			label: 'Permissions',
+			value: inWords(modeChanges ? permissionShort : permissionLabel),
+			next: modeChanges ? inWords(permissionShort, next.mode) : undefined,
+			full: inFull(
+				'Permissions',
+				inWords(permissionName),
+				modeChanges ? inWords(permissionName, next.mode) : undefined
+			)
+		});
+	}
 	return {
 		agent,
 		...running,
-		permissions: words.permissions,
 		facts,
 		full: facts.map((f) => f.full).join(' · ')
 	};
@@ -130,5 +149,7 @@ export type MemberSetup = ReturnType<typeof memberSetup>;
 export function setupDifference(session: MemberSetup, current: MemberSetup) {
 	if ((['agent', 'model', 'effort'] as const).some((key) => session[key] !== current[key]))
 		return session.brief || agentName[session.agent] + ' default';
-	if (session.mode !== current.mode) return session.permissions;
+	// The sandbox comes first: cut short, the full names of two modes read alike.
+	if (session.mode && session.mode !== current.mode)
+		return session.mode === 'sandboxed' ? 'Sandboxed' : permissionName(session.mode, session.agent);
 }

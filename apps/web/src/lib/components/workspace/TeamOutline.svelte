@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import type { TeamComparisons } from './team-comparisons.svelte.ts';
 	import { persisted, rowFolds } from '@geordi/ui/persisted';
-	import { doneRow, extraRow, isSection, type RowPath } from './outline-rows.ts';
+	import { doneRow, extraRow, startsOpen, teamRow, type RowPath } from './outline-rows.ts';
 	import type { ExtraTree, Pull, TeamItem } from './team-work.ts';
 	import type { Snippet } from 'svelte';
 	import type TeamActions from './TeamActions.svelte';
@@ -23,7 +23,7 @@
 	export const outlineFolds = (id: string) =>
 		rowFolds(
 			persisted<string[]>(storageKeyOf(id) + ':folds', []),
-			(key) => key.startsWith('todo:') || isSection(key)
+			(key) => key.startsWith('todo:') || startsOpen(key)
 		);
 </script>
 
@@ -111,9 +111,9 @@
 	});
 </script>
 
-{#snippet group(title: string, count: number, children: Snippet)}
+{#snippet group(title: string, count: number, children: Snippet, rowKey = title)}
 	<section aria-label={title}>
-		<OutlineNode {title} rowKey={title} {count} class="h-full font-semibold text-ink">
+		<OutlineNode {title} {rowKey} {count} class="h-full font-semibold text-ink">
 			{@render children()}
 			{#if !count}<p class="px-2 py-1 text-muted">None yet</p>{/if}
 		</OutlineNode>
@@ -214,7 +214,7 @@
 		list={todos}
 		save={saveTodo}
 	/>
-	{@render group('Team', members.size, team)}
+	{@render group('Team', members.size, team, teamRow.at(-1))}
 	{@render group('Worktrees', checkouts.length + extras.length, trees)}
 	{#if pullCount}{@render group('Pull Requests', pullCount, history)}{/if}
 </Outline>
