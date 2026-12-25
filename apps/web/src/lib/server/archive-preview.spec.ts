@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
 	JOB_TERMINAL,
+	type ForgeMessage,
 	type PullRequest,
 	type Upstream,
 	type UpstreamBranch
@@ -22,7 +23,7 @@ import {
 
 const { send, request, branchStanding } = vi.hoisted(() => ({
 	branchStanding: vi.fn<(worktreeId: string) => Promise<Upstream | null>>(),
-	send: vi.fn(() => true),
+	send: vi.fn<(message: ForgeMessage) => boolean>(() => true),
 	request: vi.fn<(request: { kind: string; worktreeId?: string }) => Promise<unknown>>(
 		async () => true
 	)
@@ -91,6 +92,10 @@ it('removes a repository with a shared worktree, preserving its conversations', 
 	const helper = domain.agents.start(id, { worktree: 'shared', prompt: 'Read' }).id;
 	domain.record(id, { kind: 'worktree', path: '/workspace', branch: 'review' });
 	domain.record(helper, { kind: 'turn.completed' });
+	// what the helper reported steers the agent, which reads it before its turn ends
+	for (const [message] of [...send.mock.calls])
+		if (message.type === 'agent.message' && message.workspaceId === id && message.deliveryId)
+			domain.record(id, { kind: 'message.received', id: message.deliveryId });
 	domain.record(id, { kind: 'turn.completed' });
 	const job = id + ':' + JOB_TERMINAL + 'web';
 	terminals().opened(job, { job: 'web', command: 'pnpm dev' });

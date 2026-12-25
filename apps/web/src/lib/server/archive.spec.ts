@@ -18,7 +18,11 @@ function setup() {
 	const store = new EventStore<GeordiEvent>(':memory:');
 	const repos = createRepos(store);
 	const stops: string[] = [];
+	/** What agents were told: they read it all before a turn ends. */
+	const told: { id: string; deliveryId?: string }[] = [];
 	const workspaces = createWorkspaces(store, repos, (message) => {
+		if (message.type === 'agent.message')
+			told.push({ id: message.workspaceId, deliveryId: message.deliveryId });
 		if (message.type === 'agent.stop') stops.push(message.workspaceId);
 		return true;
 	});
@@ -44,8 +48,12 @@ function setup() {
 
 	/** Ends turns until the agent is idle: a parent is woken by what its agents report. */
 	const finish = (id: string) => {
-		while (workspaces.get(id).status === 'running')
+		while (workspaces.get(id).status === 'running') {
+			for (const message of [...told])
+				if (message.id === id && message.deliveryId)
+					workspaces.record(id, { kind: 'message.received', id: message.deliveryId });
 			workspaces.record(id, { kind: 'turn.completed' });
+		}
 	};
 	/** A workspace whose agent has a worktree and is idle. */
 	const settle = (id: string) => {

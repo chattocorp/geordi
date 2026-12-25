@@ -113,6 +113,17 @@ function acknowledgePrompt(
 	workspaces.record(command.workspaceId, { kind: 'message.received', id: command.deliveryId });
 }
 
+/** The agent has read all it was told: its host confirms that before the turn can end. */
+function readsAll(
+	workspaces: ReturnType<typeof createWorkspaces>,
+	sent: ForgeMessage[],
+	id: string
+) {
+	for (const message of [...sent])
+		if (message.type === 'agent.message' && message.workspaceId === id)
+			acknowledgePrompt(workspaces, message);
+}
+
 const tokenOf = (message: ForgeMessage | undefined) =>
 	(message as Extract<ForgeMessage, { type: 'agent.message' }>).apiToken;
 
@@ -341,7 +352,7 @@ describe('workspaces', () => {
 	});
 
 	it('totals reported tokens by conversation and worktree across archive and replay', () => {
-		const { workspaces, create, store, repos, dispatch } = setup();
+		const { workspaces, create, sent, store, repos, dispatch } = setup();
 		const root = create('Build');
 		const aide = workspaces.agents.start(root, { worktree: 'shared', prompt: 'Review' }).id;
 		const separate = workspaces.agents.start(root, { worktree: 'own', prompt: 'Explore' }).id;
@@ -352,6 +363,7 @@ describe('workspaces', () => {
 		expect(workspaces.workspaceTokenUsage(root)).toBeUndefined();
 		workspaces.record(aide, { kind: 'turn.failed', error: 'Stopped', usage: review });
 		workspaces.record(separate, { kind: 'turn.completed', usage });
+		readsAll(workspaces, sent, root);
 		workspaces.record(root, { kind: 'turn.completed', usage });
 		workspaces.record(root, { kind: 'turn.completed', usage });
 		expect(workspaces.summary(root).tokenUsage).toEqual(usage);
@@ -643,7 +655,7 @@ describe('workspaces', () => {
 	});
 
 	it('says what a turn runs with when the settings change meanwhile', () => {
-		const { workspaces, repo, store, repos, dispatch } = setup();
+		const { workspaces, repo, sent, store, repos, dispatch } = setup();
 		let w = workspaces;
 		const started = { model: 'opus', permissionMode: 'full-access' } as const;
 		const id = w.create({
@@ -672,6 +684,7 @@ describe('workspaces', () => {
 		expect(member()).not.toHaveProperty('runningSettings');
 
 		w.configure(id, { ...started, permissionMode: 'sandboxed' });
+		readsAll(w, sent, id);
 		w.record(id, { kind: 'turn.completed' });
 		expect(member()).not.toHaveProperty('runningSettings');
 	});
@@ -750,20 +763,72 @@ describe('workspaces', () => {
 			expect(running()).toEqual({ permissionMode: 'full-access' });
 
 			// The turn ends before the agent has the steering message: which CLI gets it is open.
+			// It has a turn to come, which what is queued waits for.
 			w.record(id, { kind: 'turn.completed' }, 'old/80');
+			expect(sent.at(-1)).toMatchObject({ prompt: 'Hurry' });
+			expect(w.get(id)).toMatchObject({ status: 'running', queue: ['Afterwards'] });
+			expect(running()).toEqual({ permissionMode: 'full-access' });
+			received(1, cursor);
+			w.record(id, { kind: 'turn.started' }, cursor + '0');
+			expect(running()).toEqual(still);
+			w.record(id, { kind: 'turn.completed' }, cursor + '00');
 			expect(sent.at(-1)).toMatchObject({
 				prompt: 'Afterwards',
 				settings: { permissionMode: 'auto' }
 			});
-			expect(running()).toEqual({ permissionMode: 'full-access' });
-			received(1, cursor);
-			received(2, cursor + '0');
-			expect(running()).toEqual(still);
-			w.record(id, { kind: 'turn.completed' }, cursor + '00');
+			received(2, 'last/10');
+			expect(running()).toBeUndefined();
+			w.record(id, { kind: 'turn.completed' }, 'last/20');
 			w.send(id, 'Next');
 			expect(running()).toBeUndefined();
 		}
 	);
+
+	it('keeps the queue waiting for a late steering message across a restart of the forge', () => {
+		const { workspaces, sent, create, store, repos, dispatch } = setup();
+		const id = create('Go');
+		readsAll(workspaces, sent, id);
+		workspaces.send(id, 'Afterwards');
+		workspaces.steer(id, 'Hurry');
+		const late = sent.at(-1);
+		workspaces.record(id, { kind: 'turn.completed' }, 'cli/80');
+		const waits = { status: 'running', queue: ['Afterwards'] };
+
+		// It is said again for as long as nothing confirms it.
+		let w = createWorkspaces(store, repos, dispatch);
+		w.reconcile([id]);
+		expect(sent.at(-1)).toMatchObject({ prompt: 'Hurry' });
+		expect(w.get(id)).toMatchObject(waits);
+
+		// Confirmed, but its turn was not heard of yet.
+		acknowledgePrompt(w, late);
+		w = createWorkspaces(store, repos, dispatch);
+		w.reconcile([id]);
+		w.record(id, { kind: 'turn.started' }, 'cli/90');
+		expect(w.get(id)).toMatchObject(waits);
+
+		w.record(id, { kind: 'turn.completed' }, 'cli/99');
+		expect(sent.at(-1)).toMatchObject({ prompt: 'Afterwards' });
+	});
+
+	it('goes on with the queue if the forge went away right after it recorded a turn’s end', () => {
+		const { workspaces, sent, create, store, repos, dispatch } = setup();
+		const id = create('Go');
+		readsAll(workspaces, sent, id);
+		workspaces.send(id, 'Afterwards');
+		store.append({
+			type: 'workspace.output',
+			stream: `workspace:${id}`,
+			data: { id, event: { kind: 'turn.completed' }, cursor: 'cli/80' }
+		});
+		const w = createWorkspaces(store, repos, dispatch);
+		w.record(id, { kind: 'turn.completed' }, 'cli/80'); // said again: it had no answer
+		w.record(id, { kind: 'turn.completed' }, 'cli/80');
+		expect(sent.filter((m) => m.type === 'agent.message').map((m) => m.prompt)).toEqual([
+			'Go',
+			'Afterwards'
+		]);
+	});
 
 	it.each([
 		['a new CLI', 'new', undefined],
@@ -1220,6 +1285,7 @@ describe('workspaces', () => {
 		expect(workspace.transcript.map((item) => item.kind)).toEqual(['user', 'user']);
 
 		// one turn, with both in it; what waits goes out when it is over
+		readsAll(workspaces, sent, id);
 		workspaces.record(id, { kind: 'turn.completed' });
 		expect(sent.at(-1)).toMatchObject({ prompt: 'Later' });
 	});
@@ -2576,7 +2642,7 @@ describe('agents talking to the agents they started', () => {
 	});
 
 	it('tells a parent when its agent ends a turn, with what it said', async () => {
-		const { workspaces, lead, child } = family();
+		const { workspaces, sent, lead, child } = family();
 		const parentSaid = () =>
 			workspaces
 				.get(lead)
@@ -2592,12 +2658,14 @@ describe('agents talking to the agents they started', () => {
 		expect(parentSaid().at(-1)).toEqual([notice, child]);
 
 		// an idle parent is woken by a failure too
+		readsAll(workspaces, sent, lead);
 		workspaces.record(lead, { kind: 'turn.completed' });
 		workspaces.agents.send(lead, child, 'Again');
 		workspaces.record(child, { kind: 'turn.failed', error: 'boom' });
 		expect(parentSaid().at(-1)).toEqual([`Your agent “Build” (${child}) stopped: boom`, child]);
 
 		// a parent waiting for it hears it from the wait alone
+		readsAll(workspaces, sent, lead);
 		workspaces.record(lead, { kind: 'turn.completed' });
 		workspaces.agents.send(lead, child, 'Once more');
 		const waited = workspaces.agents.wait(lead, child, 5000);
@@ -3255,6 +3323,7 @@ describe('messages with images', () => {
 		});
 		const restarted = createWorkspaces(store, repos, dispatch);
 		expect(restarted.get(id).attachments).toEqual({ queue: [[second]] });
+		readsAll(restarted, sent, id);
 		restarted.record(id, { kind: 'turn.completed' });
 		expect(sent.at(-1)).toMatchObject({ prompt: '', images: [imageStore.get(second)] });
 		expect(restarted.get(id)).toMatchObject({
@@ -3678,11 +3747,12 @@ describe('team chat', () => {
 	});
 
 	it('shows all lead turns in order without publishing them or repeating team posts', () => {
-		const { workspaces: w, createTeam, store, repos, dispatch } = setup();
+		const { workspaces: w, createTeam, sent, store, repos, dispatch } = setup();
 		const [lead, dev] = createTeam('First');
 		w.agents.postMessage(lead, ' Posted answer ', []);
 		w.agents.postMessage(lead, 'Another update', []);
 		const finish = (text: string) => {
+			readsAll(w, sent, lead);
 			w.record(lead, { kind: 'text', text });
 			w.record(lead, { kind: 'turn.completed' });
 		};
@@ -3812,6 +3882,7 @@ describe('team chat', () => {
 		w.dequeue(lead, 0, 'Discard this');
 		const replay = createWorkspaces(store, repos, dispatch);
 		expect(replay.get(lead).queuedTeam?.[0].threadInput).toBe(input);
+		readsAll(replay, sent, lead);
 		replay.record(lead, { kind: 'turn.completed' });
 		expect(lastDelivery(sent).prompt).toContain('And then test');
 		replay.record(lead, { kind: 'text', text: 'Tests passed.' });

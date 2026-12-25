@@ -23,6 +23,7 @@ it.each(['close', 'fetch', 'worktree', 'setup', 'config'])(
 		const sessions = new Map<string, Session>();
 		const setups = new Map<string, Promise<string | null>>();
 		const begin = vi.fn();
+		const stopped = vi.fn();
 		const emit = vi.fn();
 		const { beginning, startMessage } = turnStarts({
 			worktreesDir: '/trees',
@@ -55,8 +56,10 @@ it.each(['close', 'fetch', 'worktree', 'setup', 'config'])(
 			sessions.set('w', {
 				options: { settings: { model: 'old' } },
 				over: () => false,
-				working: () => false,
+				busy: () => false,
+				ending: () => false,
 				close: entered.resolve,
+				stop: stopped,
 				done: gate.promise
 			} as unknown as Session);
 		if (stage === 'setup') {
@@ -96,6 +99,7 @@ it.each(['close', 'fetch', 'worktree', 'setup', 'config'])(
 		const first = startMessage(message);
 		await entered.promise;
 		stop();
+		expect(stopped.mock.calls.length > 0).toBe(stage === 'close');
 		sessions.clear();
 		await first;
 		gate.resolve(null);
@@ -296,7 +300,8 @@ it.each([
 		agent: 'codex',
 		options: { settings: { permissionMode: permissionModeOf({}, canSandbox()) } },
 		over: () => false,
-		working: () => false,
+		busy: () => false,
+		ending: () => false,
 		outdated: () => true,
 		live: () => ({ background }),
 		say,
@@ -345,4 +350,42 @@ it.each([
 			expect.objectContaining({ options: expect.objectContaining({ resumeId: 'thread' }) }),
 			[expect.objectContaining({ prompt: 'Carry on' })]
 		);
+});
+
+it('ignores a message its session was told already, whatever is chosen since', async () => {
+	const begin = vi.fn();
+	const session = {
+		agent: 'claude',
+		options: { settings: { permissionMode: 'full-access' } },
+		over: () => false,
+		busy: () => false,
+		ending: () => false,
+		heard: (id: string) => id === 'steered',
+		say: vi.fn(),
+		close: vi.fn()
+	};
+	const { startMessage } = turnStarts({
+		worktreesDir: '/trees',
+		sessions: new Map([['w', session as unknown as Session]]),
+		setups: new Map(),
+		apiUrl: '',
+		prepared: vi.fn(),
+		emitFor: () => vi.fn(),
+		begin,
+		configFor: async () => ({ config: {}, env: {} })
+	});
+	await startMessage({
+		type: 'agent.message',
+		agent: 'claude',
+		settings: { permissionMode: 'auto' },
+		repoPath: '/repo',
+		worktreeId: 'w',
+		workspaceId: 'w',
+		apiToken: '',
+		resumeId: 'thread',
+		deliveryId: 'steered',
+		prompt: 'Mind the tests'
+	});
+	expect(session.close).not.toHaveBeenCalled();
+	expect(begin).not.toHaveBeenCalled();
 });
