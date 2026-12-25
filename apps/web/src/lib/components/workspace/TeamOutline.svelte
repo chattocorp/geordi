@@ -160,6 +160,7 @@
 				{pull}
 				{base}
 				{roster}
+				{runs}
 				loaded={historyRows.loaded.get(keyOf(pull))}
 				{...review}
 			/>

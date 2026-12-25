@@ -4,7 +4,7 @@
  */
 export type RowPath = string[];
 
-type TreeSection = 'changes' | 'terminals' | 'tasks' | 'release';
+type TreeSection = 'changes' | 'terminals' | 'tasks';
 const pullSections = ['description', 'checks', 'otherChecks', 'changes'] as const;
 
 export const isSection = (key: string) =>
@@ -26,3 +26,8 @@ export const pullSection = (key: string, section: (typeof pullSections)[number])
 ];
 export const pullSectionKeys = (key: string) =>
 	pullSections.map((section) => pullSection(key, section).at(-1)!);
+/** A checkout's release notes are with the pull request it is linked to, if there is one. */
+export const releaseRow = (tree: string, pull?: string): RowPath => [
+	...(pull ? pullRow(pull) : treeRow(tree)),
+	'release:' + tree
+];

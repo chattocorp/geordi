@@ -776,6 +776,30 @@ function saveRoom(input: RoomInput) {
 			};
 		}
 	};
+	// Every checkout has a note, each in its own file.
+	const notedExecution: TeamExecution = {
+		...execution,
+		watch(id) {
+			const run = execution.watch(id).current!;
+			if (id === 'Grace') return { current: run };
+			const [pkg] = gracesRelease.packages;
+			const note = {
+				path: '.sweet/' + id.toLowerCase() + '-note.md',
+				type: 'fix',
+				breaking: false,
+				body: 'You can create private rooms without a name.',
+				change: { kind: 'added' as const }
+			};
+			return {
+				current: { ...run, release: { ...gracesRelease, packages: [{ ...pkg, notes: [note] }] } }
+			};
+		}
+	};
+	const linkRooms = (pull: string | null, archived?: true) => ({
+		...rooms.chat,
+		work: rooms.chat.work.map((w) => (w.id === 'Linus' ? { ...w, pull } : w)),
+		pulls: rooms.chat.pulls.map((p) => (p.number === '4050' ? { ...p, archived } : p))
+	});
 	let missingTree = $state(true);
 	let teammateBusy = $state(false);
 	const missingExecution: TeamExecution = {
@@ -5887,3 +5911,175 @@ function saveRoom(input: RoomInput) {
 	<TeamChat {...activeRooms} chat={{ ...activeRooms.chat, todos: todoList }} {saveTodo} />
 	<ContextMenu />
 </Story>
+
+<Story
+	name="Outline release notes"
+	asChild
+	beforeEach={() => {
+		liveChat = linkRooms(null);
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const { outline } = await showOutline(canvas);
+		const trees = within(outline.getByRole('region', { name: 'Worktrees' }));
+		const pulls = within(outline.getByRole('region', { name: 'Pull Requests' }));
+		const pr = pulls.getByRole('button', { name: /Optional private room names/ });
+		const notes = (list: typeof trees) => list.queryAllByRole('button', { name: /^Release notes/ });
+		const input = () => outline.findByRole('textbox', { name: 'Change note text' });
+
+		// Without a pull request, each worktree has its own notes.
+		await userEvent.click(trees.getByRole('button', { name: 'Linus · rooms' }));
+		await userEvent.click(trees.getByRole('button', { name: 'feat/room-permissions' }));
+		await userEvent.click(pr);
+		await expect(notes(trees)).toHaveLength(2);
+		await expect(notes(pulls)).toHaveLength(0);
+		await userEvent.click(notes(trees).find((row) => /1 note/.test(row.textContent!))!);
+		await userEvent.click(await trees.findByRole('button', { name: /^Edit / }));
+		const body = 'Name your private room later.';
+		await userEvent.clear(await input());
+		await userEvent.type(await input(), body);
+
+		// Once it has a pull request they move there, with the open row and the draft.
+		liveChat = linkRooms('4050');
+		await tick();
+		await expect(notes(trees)).toHaveLength(1);
+		await expect(notes(pulls)).toHaveLength(1);
+		await expect(pulls.getByRole('textbox', { name: 'Change note text' })).toHaveValue(body);
+		editReleaseNote.mockRejectedValueOnce(new Error('The note changed.'));
+		await userEvent.click(pulls.getByRole('button', { name: 'Save' }));
+		await expect(await pulls.findByText('The note changed.')).toBeVisible();
+		await userEvent.click(pulls.getByRole('button', { name: 'Save' }));
+		await expect(editReleaseNote).toHaveBeenLastCalledWith({
+			workspaceId: 'Linus',
+			path: '.sweet/linus-note.md',
+			original: 'You can create private rooms without a name.',
+			body
+		});
+		await expect(await pulls.findByRole('button', { name: 'Edit linus-note.md' })).toBeVisible();
+
+		// Folded, the row counts the section too, and folding it folds the notes.
+		const rows = pr
+			.closest('.item')!
+			.nextElementSibling!.querySelectorAll(':scope > .outline-row').length;
+		await userEvent.click(pr);
+		await expect(pr).toHaveTextContent(new RegExp(` ${rows}$`));
+		await userEvent.click(pr);
+		await expect(notes(pulls)[0]).toHaveAttribute('aria-expanded', 'false');
+
+		// The command palette leads to where they are.
+		const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+		await fireEvent.keyDown(document.body, { code: 'KeyK', metaKey: mac, ctrlKey: !mac });
+		const page = within(document.body);
+		await userEvent.type(
+			await page.findByRole('combobox', { name: 'Go to or do in this workspace' }),
+			'release notes'
+		);
+		await userEvent.click(page.getByRole('option', { name: /^Release notes.*Linus/ }));
+		await waitFor(() => expect(notes(pulls)[0]).toHaveFocus());
+		await expect(notes(pulls)[0]).toHaveAttribute('aria-expanded', 'true');
+
+		// A dismissed pull request has no frame, so its worktree shows the notes again.
+		liveChat = linkRooms('4050', true);
+		await tick();
+		await expect(notes(trees)).toHaveLength(2);
+		await expect(notes(pulls)).toHaveLength(0);
+		liveChat = linkRooms('4050');
+		await tick();
+		await expect(notes(trees)).toHaveLength(1);
+		await expect(notes(pulls)).toHaveLength(1);
+	}}
+>
+	<TeamChat {...rooms} chat={liveChat} execution={notedExecution} />
+</Story>
+
+<Story
+	name="Outline release notes of two worktrees"
+	args={{
+		...rooms,
+		execution: notedExecution,
+		watchChanges: (key) => {
+			const watched = rooms.watchChanges(key);
+			return {
+				get current() {
+					const view = watched.current;
+					if (view?.id !== 'Grace') return view;
+					const note = {
+						path: '.sweet/quiet-room-owl.md',
+						status: 'added' as const,
+						added: 5,
+						removed: 0,
+						version: '1'
+					};
+					return { ...view, files: [...(view.files ?? []), note] };
+				}
+			};
+		},
+		chat: {
+			...rooms.chat,
+			work: rooms.chat.work.map((w) => ({ ...w, pull: '4050' }))
+		}
+	}}
+	play={async ({ canvas, userEvent }) => {
+		await showOutline(canvas);
+		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
+		await userEvent.click(pulls.getByRole('button', { name: /Optional private room names/ }));
+		await expect(pulls.getByRole('button', { name: /^Release notes.*rooms/ })).toBeVisible();
+		await userEvent.click(
+			pulls.getByRole('button', { name: /^Release notes.*feat\/room-permissions/ })
+		);
+		await expect(
+			await pulls.findByRole('button', { name: 'Edit quiet-room-owl.md' })
+		).toBeVisible();
+		await expect(pulls.queryByRole('button', { name: 'Edit linus-note.md' })).toBeNull();
+		if (narrow()) return;
+		// Its file opens in the worktree's own diff: it may not be pushed yet.
+		loadDiff.mockClear();
+		await userEvent.click(pulls.getByTitle('Open .sweet/quiet-room-owl.md'));
+		await waitFor(() =>
+			expect(loadDiff).toHaveBeenCalledWith({
+				workspaceId: 'Grace',
+				path: '.sweet/quiet-room-owl.md'
+			})
+		);
+		await expect(canvas.queryByText(/no longer part of/)).toBeNull();
+	}}
+/>
+
+<Story
+	name="Outline release notes of a clean worktree"
+	args={{
+		...rooms,
+		execution: notedExecution,
+		loadPull: () => ({
+			current: {
+				warning: null,
+				files: [
+					{
+						path: '.sweet/linus-note.md',
+						status: 'added',
+						added: 1,
+						removed: 0,
+						version: 'note-1',
+						patch: '@@ -0,0 +1 @@\n+You can create private rooms without a name.'
+					}
+				]
+			}
+		}),
+		chat: {
+			...rooms.chat,
+			work: rooms.chat.work.filter((w) => w.id !== 'Linus'),
+			pulls: rooms.chat.pulls.map((p) => (p.number === '4050' ? { ...p, worktreeId: 'Linus' } : p))
+		}
+	}}
+	play={async ({ canvas, userEvent }) => {
+		await showOutline(canvas);
+		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
+		await userEvent.click(pulls.getByRole('button', { name: /Optional private room names/ }));
+		await userEvent.click(pulls.getByRole('button', { name: /^Release notes/ }));
+		const file = await pulls.findByTitle('Open .sweet/linus-note.md');
+		if (narrow()) return;
+		// With nothing local to compare, its file opens in the pull request's diff.
+		await userEvent.click(file);
+		await expect(await canvas.findByRole('tabpanel', { name: /#4050/ })).toBeVisible();
+		await expect(canvas.queryByText(/no longer part of/)).toBeNull();
+	}}
+/>

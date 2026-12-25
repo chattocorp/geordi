@@ -7,10 +7,19 @@
 	import Notice from '#lib/ui/Notice.svelte';
 	import Markdown from '../Markdown.svelte';
 	import OutlineChanges from './OutlineChanges.svelte';
-	import { extraRow, pullRow, pullSection, pullSectionKeys, treeRow } from './outline-rows.ts';
+	import {
+		extraRow,
+		pullRow,
+		pullSection,
+		pullSectionKeys,
+		releaseRow,
+		treeRow
+	} from './outline-rows.ts';
 	import { keyOf, pullColor, type Pull, type TeamRoster } from './team-work.ts';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import OutlineLink from '@geordi/ui/OutlineLink.svelte';
+	import OutlineRelease, { releaseOf } from './OutlineRelease.svelte';
+	import type TeamRun from './TeamRun.svelte';
 	import PullStatus from './PullStatus.svelte';
 	import OutlineDiffButton from './OutlineDiffButton.svelte';
 	import { useOutline } from '@geordi/ui/outline';
@@ -21,6 +30,7 @@
 		base,
 		loaded,
 		roster,
+		runs,
 		checkoutLabel,
 		extraLabel,
 		comparisons,
@@ -34,10 +44,18 @@
 		/** Its details, if listing it had to fetch them. */
 		loaded?: PullRequest;
 		roster: TeamRoster;
+		runs: Record<string, TeamRun | undefined>;
 	} = $props();
 	const outline = useOutline();
 	const checkouts = $derived(roster.checkoutsFor.get(keyOf(pull)) ?? []);
 	const extras = $derived(roster.extrasFor.get(keyOf(pull)) ?? []);
+	const releases = $derived(
+		checkouts.flatMap(({ tree, local }) => {
+			const run = runs[tree];
+			const release = releaseOf(run);
+			return run && release ? [{ tree, local, run, release }] : [];
+		})
+	);
 	const { isOpen, setOpen } = outline.folds;
 	const key = $derived(keyOf(pull));
 	const row = $derived(pullRow(key).at(-1)!);
@@ -56,11 +74,12 @@
 	<OutlineNode
 		color={pullColor(pull)}
 		rowKey={row}
-		count={checkouts.length + extras.length + checks.length + 2}
+		count={checkouts.length + extras.length + checks.length + 2 + releases.length}
 		title={pull.title}
 		hint={base ? `${pull.title} · Based on ${base}` : pull.title}
 		oncollapse={() => {
-			for (const other of pullSectionKeys(key)) setOpen(other, false);
+			const releaseRows = checkouts.map(({ tree }) => releaseRow(tree, key).at(-1)!);
+			for (const other of [...pullSectionKeys(key), ...releaseRows]) setOpen(other, false);
 		}}
 	>
 		{#snippet beforeTitle()}
@@ -136,5 +155,15 @@
 				activePath={activePath?.key === key ? activePath.path : undefined}
 			/>
 		</OutlineNode>
+		{#each releases as { tree, local, run, release } (tree)}
+			<!-- The notes are the checkout's: one not pushed yet is only in its own diff. -->
+			<OutlineRelease
+				{tree}
+				{run}
+				{release}
+				branch={checkouts.length > 1 ? checkoutLabel(tree) : undefined}
+				onopen={(path) => showDiff(local ?? pull, path)}
+			/>
+		{/each}
 	</OutlineNode>
 </div>

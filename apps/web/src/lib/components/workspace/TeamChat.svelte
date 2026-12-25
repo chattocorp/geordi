@@ -86,7 +86,14 @@
 	import type { Feedback } from './team-feedback.ts';
 	import { commentToShow } from '#lib/review-draft.svelte.ts';
 	import TeamOutline, { outlineFolds } from './TeamOutline.svelte';
-	import { pullRow, pullSection, treeRow, treeSection, type RowPath } from './outline-rows.ts';
+	import {
+		pullRow,
+		pullSection,
+		releaseRow,
+		treeRow,
+		treeSection,
+		type RowPath
+	} from './outline-rows.ts';
 	import TeamActions from './TeamActions.svelte';
 	import { conversationCopy, tabCopy } from './conversation-copy.svelte.ts';
 	import { copyTeam } from './team-conversation.ts';
@@ -1031,7 +1038,10 @@
 					id: 'notes',
 					label: 'Release notes',
 					icon: 'icon-[lucide--package]',
-					run: () => revealSection(tree, 'release')
+					run: () => {
+						const linked = roster.checkouts.find((c) => c.tree === tree)?.linked;
+						return showOutline(releaseRow(tree, linked && keyOf(linked)));
+					}
 				});
 			if (live?.available && run?.runner.listed)
 				add({
