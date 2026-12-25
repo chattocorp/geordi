@@ -79,12 +79,8 @@
 		{#each checkouts as { tree } (tree)}
 			<OutlineLink path={treeRow(tree)} label={checkoutLabel(tree)} class="font-mono text-xs" />
 		{/each}
-		{#each extras as extra (extra.path)}
-			<OutlineLink
-				path={extraRow(extra.path)}
-				label={extraLabel(extra)}
-				class="font-mono text-xs"
-			/>
+		{#each extras as extra (extraRow(extra).at(-1))}
+			<OutlineLink path={extraRow(extra)} label={extraLabel(extra)} class="font-mono text-xs" />
 		{/each}
 		<OutlineNode rowKey={section('description')} title="Description" count={0}>
 			{#snippet actions()}{@render repositoryLink(pull)}{/snippet}

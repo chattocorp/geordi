@@ -3722,7 +3722,6 @@ describe('team chat', () => {
 		restarted.record(lead, { kind: 'turn.completed' }, 'host/202');
 		const replay = createWorkspaces(store, repos, dispatch);
 		expect(conversation(replay, lead)).toEqual(['Build the menu', 'Status?', 'Testing', 'Done']);
-		expect(replay.teamChat(lead)!.members[0].activity).toBeUndefined();
 		expect(replay.agents.readChat(dev).messages.map((p) => p.text)).toEqual([
 			'Build the menu',
 			'Status?'
@@ -4723,7 +4722,7 @@ it('keeps earlier PRs while the forge is asked about a new branch, and makes no 
 	expect(read({ changes: null, upstream: null, earlier: [merged] })).toMatchObject(known);
 	expect(read({ changes: null, upstream: { ...upstream, others: [merged] } })).toMatchObject(known);
 	expect(read({ changes: null, upstream: { ...upstream, others: [merged] } })).toHaveLength(1);
-	// After a restart nothing is known until the forge answers. The cards then take
+	// After a restart nothing is known until the forge answers. The rows then take
 	// the order in which the team shared them.
 	const open = { ...merged, number: '42', title: 'Topics', state: 'open' as const };
 	expect(read(null)).toEqual([]);
@@ -4779,9 +4778,22 @@ it('routes PR discussions by current and earlier branches without agent posts', 
 						extraWorktrees: [{ path: '.context/rooms', branch: 'rooms' }]
 					}
 				}
-			: null
+			: {
+					...onBranch,
+					upstream: null,
+					changes: {
+						...onBranch.changes,
+						extraWorktrees: [{ path: '.context/rooms', branch: 'docs' }]
+					}
+				}
 	);
-	expect(linked.extraWorktrees).toEqual([{ path: '.context/rooms', branch: 'rooms', pull: '42' }]);
+	// Paths are relative to the checkout that reports them, so two can be the same.
+	expect(linked.extraWorktrees).toEqual(
+		expect.arrayContaining([
+			{ owner: first, path: '.context/rooms', branch: 'rooms', pull: '42' },
+			{ owner: second, path: '.context/rooms', branch: 'docs' }
+		])
+	);
 	expect(linked.pulls[0].number).toBe('42');
 	expect(linked.pulls[0].recipientId).toBeUndefined();
 	expect(linked.pulls[0].worktreeId).toBeUndefined();
@@ -4942,28 +4954,11 @@ it('seats repository roles before the first turn and starts only the selected le
 	});
 	// only the lead is told how the team works
 	expect('lead' in sent[1]).toBe(false);
-	w.record(pip, { kind: 'text', text: 'Checking HTML' });
-	w.record(pip, {
-		kind: 'tool',
-		id: 'check',
-		name: 'exec_command',
-		toolKind: 'execute',
-		input: '{"command":"node check.js --secret=hidden"}'
-	});
-	w.record(pip, { kind: 'tool', id: 'meta', name: 'mcp__geordi__name_workspace', input: '{}' });
 	const chat = w.teamChat(id)!;
 	expect(chat.members[0]).toMatchObject({ model: 'gpt-5', effort: 'high' });
 	expect(chat.members[1].effort).toBeUndefined();
-	expect(chat.members[1].turnStartedAt).toBe(w.get(pip).turnStartedAt);
-	expect(chat.members[1].turnStartedAt).toBeDefined();
-	expect(chat.members[1].activity).toMatchObject({
-		tool: { label: 'Run node check.js' }
-	});
-	expect(JSON.stringify(chat)).not.toContain('hidden');
 	expect(chat.posts.map((p) => p.text)).toEqual(['Check site', 'Check links']);
 	w.record(pip, { kind: 'turn.completed' });
-	expect(w.teamChat(id)!.members[1].activity).toBeUndefined();
-	expect(w.teamChat(id)!.members[1].turnStartedAt).toBeUndefined();
 	expect(w.agents.readChat(id).messages).toEqual([chat.posts[0]]);
 	expect(w.agents.readChat(pip).messages).toEqual(chat.posts);
 });

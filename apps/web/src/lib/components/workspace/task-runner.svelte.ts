@@ -238,6 +238,10 @@ export function taskRunner(
 		get tasks() {
 			return tasks;
 		},
+		/** Whether there is a list to show: tasks, or what is wrong with the file that names them. */
+		get listed() {
+			return !!(tasks.length || config?.problem);
+		},
 		get config() {
 			return config;
 		},

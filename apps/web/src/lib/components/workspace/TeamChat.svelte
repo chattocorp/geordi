@@ -46,8 +46,8 @@
 		groupsOf,
 		insert,
 		open,
+		outlineForWork,
 		prune,
-		replace,
 		singleGroup,
 		tabsOf,
 		type Group,
@@ -406,7 +406,7 @@
 	}
 	// The Outline took the place of Work, which a layout saved before may still have.
 	const sideSaved = $derived(
-		prune(replace(saved.side ?? SIDE, 'work', 'outline'), (tab) => tab !== 'chat' && exists(tab))
+		prune(outlineForWork(saved.main, saved.side ?? SIDE), (tab) => tab !== 'chat' && exists(tab))
 	);
 	const main = $derived.by(() => {
 		let layout = prune(saved.main, (tab) => tab !== 'outline' && exists(tab));
@@ -775,9 +775,11 @@
 		destination && destination !== 'all' ? keyOf(destination) : destination
 	);
 	$effect(() => {
+		// Read first: another address with the same destination is a new request.
+		const search = workSearch;
 		const key = destinationKey;
 		if (!key) {
-			if (linkedDiff && !workSearch) untrack(() => selectTab('chat'));
+			if (linkedDiff && !search) untrack(() => selectTab('chat'));
 			linkedDiff = false;
 			return;
 		}
@@ -1031,7 +1033,7 @@
 					icon: 'icon-[lucide--package]',
 					run: () => revealSection(tree, 'release')
 				});
-			if (live?.available && run?.runner.config)
+			if (live?.available && run?.runner.listed)
 				add({
 					group: 'Windows',
 					id: 'tasks',

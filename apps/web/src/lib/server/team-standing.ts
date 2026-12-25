@@ -42,7 +42,7 @@ export function teamStanding(
 			const key = [tree.upstream?.forge, tree.upstream?.repo, pull.number].join(':');
 			if (!current && open.has(key)) continue;
 			const { number, url, title, state, branch, base } = pull;
-			// The badge describes the published PR. Unpublished edits have their own row in Work.
+			// The badge describes the published PR. Unpublished edits are on the row of their worktree.
 			const standing = openPullStanding(pull);
 			open.set(key, {
 				pull: {

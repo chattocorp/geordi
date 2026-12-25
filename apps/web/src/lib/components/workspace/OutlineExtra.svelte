@@ -10,7 +10,7 @@
 
 <OutlineFrame color={neutralFrame}>
 	<OutlineItem
-		rowKey={extraRow(extra.path).at(-1)}
+		rowKey={extraRow(extra).at(-1)}
 		title={extra.path}
 		{label}
 		class="font-mono text-xs"

@@ -10,7 +10,10 @@ const pullSections = ['description', 'checks', 'otherChecks', 'changes'] as cons
 export const isSection = (key: string) =>
 	['Todo', 'Team', 'Worktrees', 'Pull Requests'].includes(key);
 export const treeRow = (tree: string): RowPath => ['Worktrees', 'tree:' + tree];
-export const extraRow = (path: string): RowPath => ['Worktrees', 'extra:' + path];
+export const extraRow = ({ owner, path }: { owner: string; path: string }): RowPath => [
+	'Worktrees',
+	'extra:' + owner + ':' + path
+];
 /** `key`: from `keyOf`. */
 export const pullRow = (key: string): RowPath => ['Pull Requests', 'pull:' + key];
 export const treeSection = (tree: string, section: TreeSection): RowPath => [

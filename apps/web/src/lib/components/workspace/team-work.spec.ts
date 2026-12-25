@@ -148,7 +148,7 @@ it('keeps checkout actions but removes a dismissed PR and its shortcuts', () => 
 it('links a clean checkout in both directions without restoring dismissed PRs', () => {
 	const open = { ...chat.pulls[0], worktreeId: 'one' };
 	const past = { ...chat.pulls[2], worktreeId: 'one', archived: true as const };
-	const extra = { path: 'other', branch: 'rooms', pull: '1' };
+	const extra = { owner: 'one', path: 'other', branch: 'rooms', pull: '1' };
 	const roster = teamRoster({ ...chat, work: [], pulls: [past, open], extraWorktrees: [extra] });
 	expect(roster.history).toEqual([open]);
 	expect(roster.checkouts[0].linked).toBe(open);

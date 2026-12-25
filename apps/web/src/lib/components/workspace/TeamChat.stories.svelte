@@ -92,20 +92,6 @@ function saveRoom(input: RoomInput) {
 		agent: i === 0 ? ('claude' as const) : ('codex' as const),
 		description: ['Coordination', 'API review', 'Room permissions'][i],
 		status: i !== 2 ? ('running' as const) : ('idle' as const),
-		...(i === 0 && {
-			activity: {
-				tool: {
-					icon: 'icon-[lucide--terminal]',
-					label: 'Update the room picker and run the client validation tests',
-					failed: false
-				}
-			}
-		}),
-		...(i === 1 && {
-			activity: {
-				tool: { icon: 'icon-[lucide--file-text]', label: 'Read src/rooms.ts', failed: false }
-			}
-		}),
 		archived: false,
 		lastTurn: null,
 		asking: false,
@@ -367,8 +353,7 @@ function saveRoom(input: RoomInput) {
 				...m,
 				status: m.id === 'Sam' || m.id === 'Kim' ? ('running' as const) : ('idle' as const),
 				asking: m.id === 'Kim',
-				lastTurn: 'completed' as const,
-				activity: undefined
+				lastTurn: 'completed' as const
 			})),
 			{ ...members[2], id: 'Rhea', name: 'Rhea', worktreeId: 'Linus' },
 			...['Mira', 'Atlas', 'Noor', 'Theo'].map((name) => ({
@@ -446,7 +431,7 @@ function saveRoom(input: RoomInput) {
 		chat: {
 			...rooms.chat,
 			pullDetails: { '4050': ready, '4042': failing },
-			members: members.map((m) => ({ ...m, status: 'idle', activity: undefined })),
+			members: members.map((m) => ({ ...m, status: 'idle' })),
 			pulls: [ready, failing].map((p) => ({
 				number: p.number,
 				revision: pullRevision(p),
@@ -538,7 +523,6 @@ function saveRoom(input: RoomInput) {
 					worktreeId: i ? 'Linus' : 'Ada',
 					status: i === 1 ? ('running' as const) : ('idle' as const),
 					lastTurn: 'completed' as const,
-					activity: undefined,
 					tokenUsage:
 						i === 1 ? { totalTokens: 32000, inputTokens: 30000, outputTokens: 2000 } : undefined,
 					model: ['Sonnet', 'gpt-6.3-astra', 'Opus'][i]
@@ -577,13 +561,7 @@ function saveRoom(input: RoomInput) {
 			worktreeId: 'Ada',
 			title: 'Check the room picker',
 			status: i === 2 ? 'running' : 'idle',
-			lastTurn: i === 0 ? 'completed' : null,
-			activity:
-				i === 2
-					? {
-							tool: { icon: 'icon-[lucide--terminal]', label: 'Run command', failed: false }
-						}
-					: undefined
+			lastTurn: i === 0 ? 'completed' : null
 		})),
 		work: [],
 		pulls: []
@@ -608,20 +586,13 @@ function saveRoom(input: RoomInput) {
 							...m,
 							status: 'running',
 							title: 'Review private room invitations',
-							branch: 'geordi/invitations',
-							activity: {
-								tool: {
-									icon: 'icon-[lucide--file-text]',
-									label: 'Read src/rooms.ts',
-									failed: false
-								}
-							}
+							branch: 'geordi/invitations'
 						}
 					: m
 			)
 		}
 	};
-	// Enough files to scroll both the card and the combined diff.
+	// Enough files to scroll both the Outline and the combined diff.
 	const reviewChat: ComponentProps<typeof TeamChat>['chat'] = {
 		...rooms.chat,
 		pulls: rooms.chat.pulls.map((p) =>
@@ -927,6 +898,7 @@ function saveRoom(input: RoomInput) {
 			for (const id of ['Ada', 'Grace']) {
 				localStorage.removeItem('geordi:team-layout:' + id);
 				localStorage.removeItem('geordi:work:' + id);
+				localStorage.removeItem('geordi:team-scratchpad:' + id);
 				for (const key of Object.keys(localStorage)) {
 					if (key.startsWith('geordi:outline:' + id)) localStorage.removeItem(key);
 				}
@@ -956,6 +928,7 @@ function saveRoom(input: RoomInput) {
 		]
 	};
 	let linkedSearch = $state('');
+	let linkedNews = $state(0);
 	let starting = $state(true);
 	let threadReply = $state('');
 	const stopSession = fn(async () => {});
@@ -1412,6 +1385,48 @@ function saveRoom(input: RoomInput) {
 	}}
 />
 <Story
+	name="Task commands without tasks"
+	args={{
+		...rooms,
+		execution: {
+			...execution,
+			watch(id) {
+				const { current } = execution.watch(id);
+				return {
+					current: {
+						...current!,
+						terminals: [],
+						// One names no tasks, only a setup script. The other can't be read.
+						config: {
+							...current!.config!,
+							tasks: [],
+							setup: id === 'Linus' ? null : { command: 'pnpm install', approved: true },
+							problem: id === 'Linus' ? 'Unexpected end of file' : null
+						}
+					}
+				};
+			}
+		}
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const { title, row } = await showOutline(canvas);
+		for (const name of ['feat/room-permissions', 'Linus · rooms'])
+			await userEvent.click(title(name));
+		await expect(row('feat/room-permissions').queryByRole('button', { name: /^Tasks/ })).toBeNull();
+		await expect(row('Linus · rooms').getByRole('button', { name: /^Tasks/ })).toBeVisible();
+		const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+		await fireEvent.keyDown(document.body, { code: 'KeyK', metaKey: mac, ctrlKey: !mac });
+		const page = within(document.body);
+		const input = await page.findByRole('combobox', { name: 'Go to or do in this workspace' });
+		await userEvent.type(input, 'tasks');
+		const options = page.getAllByRole('option', { name: /^(Show tasks|Tasks)/ });
+		await expect(options).toHaveLength(2);
+		for (const option of options) await expect(option).toHaveTextContent('Linus · rooms');
+		await userEvent.keyboard('{Escape}');
+	}}
+/>
+
+<Story
 	name="Tasks and terminals in two checkouts"
 	args={{
 		...rooms,
@@ -1757,17 +1772,17 @@ function saveRoom(input: RoomInput) {
 <!-- Work and the Outline were tabs of their own. The Outline takes the place of both. -->
 <Story
 	name="Layout saved with Work and Outline apart"
-	args={rooms}
+	args={{ ...rooms, scratchpad: { text: scratchSource, save: saveNotes } }}
 	beforeEach={() => {
 		localStorage.setItem(
 			'geordi:team-layout:Ada',
 			JSON.stringify({
-				main: singleGroup(['chat', 'outline']),
+				main: singleGroup(['chat']),
 				side: splitOf(
 					'column',
 					0.5,
-					{ ...singleGroup(['work', 'changes']), active: 'work' },
-					{ ...singleGroup(['outline', 'scratchpad']), active: 'scratchpad' }
+					{ ...singleGroup(['work', 'scratchpad']), active: 'scratchpad' },
+					{ ...singleGroup(['outline', 'changes']), active: 'outline' }
 				)
 			})
 		);
@@ -1776,6 +1791,8 @@ function saveRoom(input: RoomInput) {
 		const main = within(canvas.getByRole('region', { name: 'Team chat' }));
 		await expect(main.getAllByRole('tab')).toHaveLength(1);
 		await expect(main.getByRole('tabpanel', { name: 'Team Chat' })).toBeVisible();
+		// Outline was in front, and still is.
+		if (!narrow()) await expect(canvas.getByRole('tabpanel', { name: 'Outline' })).toBeVisible();
 		await showOutline(canvas);
 		await expect(canvas.getAllByRole('tab', { name: 'Outline', selected: true })).toHaveLength(1);
 		await expect(canvas.queryByRole('tab', { name: 'Work' })).toBeNull();
@@ -2193,8 +2210,7 @@ function saveRoom(input: RoomInput) {
 			...rooms.chat,
 			members: rooms.chat.members.map((m) => ({
 				...m,
-				status: 'idle' as const,
-				activity: undefined
+				status: 'idle' as const
 			})),
 			posts: [],
 			handoffs: [
@@ -2478,7 +2494,6 @@ function saveRoom(input: RoomInput) {
 			members: [
 				{
 					...members[0],
-					activity: undefined,
 					title: 'Private room names',
 					branch: 'feat/private-room-names',
 					status: 'idle',
@@ -2490,10 +2505,7 @@ function saveRoom(input: RoomInput) {
 					repoId: 'chatto-docs',
 					title: 'Document private rooms',
 					branch: 'docs/private-rooms',
-					description: undefined,
-					activity: {
-						tool: { icon: 'icon-[lucide--file-text]', label: 'Read files', failed: false }
-					}
+					description: undefined
 				}
 			],
 			posts: [
@@ -2819,8 +2831,7 @@ function saveRoom(input: RoomInput) {
 				...member,
 				worktreeId: 'Ada',
 				status: member.id === 'Ada' ? 'running' : 'idle',
-				lastTurn: 'completed',
-				activity: member.id === 'Ada' ? member.activity : undefined
+				lastTurn: 'completed'
 			})),
 			work: [],
 			pulls: [{ ...rooms.chat.pulls[0], state: 'merged', checks: undefined, worktreeId: 'Ada' }],
@@ -2856,8 +2867,7 @@ function saveRoom(input: RoomInput) {
 				status: 'idle',
 				lastTurn: i === 2 ? 'stopped' : 'failed',
 				...(i !== 2 && { failure: 'Claude stopped unexpectedly' }),
-				...(i === 0 && { interrupted: true as const }),
-				activity: undefined
+				...(i === 0 && { interrupted: true as const })
 			})),
 			work: [],
 			pulls: [],
@@ -2926,8 +2936,7 @@ function saveRoom(input: RoomInput) {
 				failure: i === 2 ? 'Claude stopped unexpectedly' : 'Please re-authenticate',
 				...(i !== 2 && {
 					needsCodexLogin: { at: '2026-12-23T08:00:00.000Z', hardwareKey: i === 0 }
-				}),
-				activity: undefined
+				})
 			}))
 		},
 		retrySession: fn(async () => {}),
@@ -2981,7 +2990,7 @@ function saveRoom(input: RoomInput) {
 			// A lead, a teammate's worktree with nothing left in it, and finished PRs
 			// whose branches no worktree is on.
 			members: [
-				{ ...members[0], status: 'idle', lastTurn: 'completed', activity: undefined },
+				{ ...members[0], status: 'idle', lastTurn: 'completed' },
 				{ ...members[2], lastTurn: 'completed', branch: 'feat/room-permissions' }
 			],
 			work: [],
@@ -3410,8 +3419,7 @@ function saveRoom(input: RoomInput) {
 				m.id === 'Ada' && starting
 					? {
 							...m,
-							status: 'running',
-							activity: undefined
+							status: 'running'
 						}
 					: m
 			),
@@ -4224,8 +4232,19 @@ function saveRoom(input: RoomInput) {
 				p.number === '4042' ? { ...p, recipientId: undefined } : p
 			),
 			extraWorktrees: [
-				{ path: '.context/wt-roles', branch: 'feat/room-permissions', pull: '4042' },
-				{ path: '.context/wt-rules', branch: 'docs/room-rules', repoId: 'chatto-docs' }
+				// Two checkouts can each have one at the same path.
+				{
+					owner: 'docs',
+					path: '.context/review',
+					branch: 'docs/room-rules',
+					repoId: 'chatto-docs'
+				},
+				{
+					owner: 'Ada',
+					path: '.context/review',
+					branch: 'feat/room-permissions',
+					pull: '4042'
+				}
 			]
 		}
 	}}
@@ -4239,7 +4258,9 @@ function saveRoom(input: RoomInput) {
 		const pulls = within(outline.getByRole('region', { name: 'Pull Requests' }));
 		await expect(pulls.queryByRole('button', { name: 'Fix errors' })).toBeNull();
 		await userEvent.click(pulls.getByRole('link', { name: 'feat/room-permissions' }));
-		await waitFor(() => expect(document.activeElement).toHaveTextContent('Unmanaged'));
+		await waitFor(() =>
+			expect(document.activeElement).toHaveTextContent(/feat\/room-permissions.*Unmanaged/)
+		);
 	}}
 />
 
@@ -4812,7 +4833,7 @@ function saveRoom(input: RoomInput) {
 			legacy: true,
 			posts: [],
 			members: [
-				{ ...members[0], status: 'idle', activity: undefined },
+				{ ...members[0], status: 'idle' },
 				{ ...members[1], worktreeId: 'Ada', status: 'idle', lastTurn: null }
 			],
 			pulls: [],
@@ -4857,9 +4878,7 @@ function saveRoom(input: RoomInput) {
 			...rooms.chat,
 			work: [],
 			pulls: [],
-			members: members
-				.slice(0, 2)
-				.map((m) => ({ ...m, status: 'idle', archived: true, activity: undefined })),
+			members: members.slice(0, 2).map((m) => ({ ...m, status: 'idle', archived: true })),
 			posts: [
 				{
 					seq: 1,
@@ -4945,8 +4964,7 @@ function saveRoom(input: RoomInput) {
 			...rooms.chat,
 			members: rooms.chat.members.map((m) => ({
 				...m,
-				status: m.id === 'Pip' && teammateBusy ? 'running' : 'idle',
-				activity: undefined
+				status: m.id === 'Pip' && teammateBusy ? 'running' : 'idle'
 			})),
 			pulls: [{ ...rooms.chat.pulls[0], worktreeId: 'Linus' }],
 			work: []
@@ -5662,6 +5680,99 @@ function saveRoom(input: RoomInput) {
 	{#key outlineWorkspace}
 		<TeamChat {...longOutline} id={outlineWorkspace} />
 	{/key}
+</Story>
+
+<Story
+	name="Pull request links in a long Outline"
+	asChild
+	beforeEach={() => {
+		linkedSearch = '';
+		localStorage.setItem(
+			'geordi:team-layout:Ada',
+			JSON.stringify({
+				main: singleGroup(['chat']),
+				side: { ...singleGroup(['outline', 'scratchpad']), active: 'scratchpad' }
+			})
+		);
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const list = () =>
+			canvas.queryByRole('tabpanel', { name: 'Outline' })?.querySelector('.scroller');
+		const row = () => canvas.getByRole('button', { name: /Scoped role assignments/ });
+		// Long enough for the sidebar to slide in and for what restores a position to run.
+		const settle = () => new Promise((resolve) => setTimeout(resolve, 500));
+		async function arrived() {
+			await waitFor(() => expect(row()).toHaveFocus());
+			await settle();
+			const { top, bottom } = list()!.getBoundingClientRect();
+			const at = row().getBoundingClientRect();
+			await expect(list()!.scrollTop).toBeGreaterThan(0);
+			await expect(at.top).toBeGreaterThanOrEqual(top);
+			await expect(at.bottom).toBeLessThanOrEqual(bottom);
+			await expect(row()).toHaveAttribute('aria-expanded', 'true');
+		}
+		async function follow() {
+			if (narrow()) await userEvent.click(canvas.getByRole('button', { name: 'Team Chat' }));
+			await userEvent.click(canvas.getByRole('link', { name: '#4042' }));
+		}
+		// Behind another tab, the Outline is made anew.
+		await userEvent.click(await canvas.findByRole('link', { name: '#4042' }));
+		await arrived();
+		list()!.scrollTop = 0;
+		await settle();
+		// It has no checks: their row is not there, so the pull request itself is gone to.
+		await userEvent.click(canvas.getByRole('button', { name: 'Pull Requests' }));
+		await expect(canvas.queryByRole('button', { name: /Scoped role assignments/ })).toBeNull();
+		linkedSearch = '?work=4042';
+		await arrived();
+		list()!.scrollTop = 0;
+		await settle();
+		if (!narrow()) {
+			const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+			await fireEvent.keyDown(document.body, {
+				code: 'KeyB',
+				metaKey: mac,
+				ctrlKey: !mac,
+				altKey: true
+			});
+			await waitFor(() => expect(list()).toBeUndefined());
+		}
+		await follow();
+		await arrived();
+		// Another address is a new request, also when it leads to the same place.
+		linkedSearch = '?work=999';
+		await tick();
+		await userEvent.click(canvas.getByRole('tab', { name: 'Scratchpad' }));
+		linkedSearch = '?work=all';
+		await waitFor(() =>
+			expect(canvas.getByRole('tab', { name: 'Outline', selected: true })).toBeVisible()
+		);
+		// News while the address stays the same leaves the person where they are.
+		await userEvent.click(canvas.getByRole('tab', { name: 'Scratchpad' }));
+		linkedNews++;
+		await settle();
+		await expect(canvas.getByRole('tab', { name: 'Scratchpad', selected: true })).toBeVisible();
+	}}
+>
+	<TeamChat
+		{...rooms}
+		workSearch={linkedSearch}
+		scratchpad={{ text: scratchSource, save: saveNotes }}
+		chat={{
+			...rooms.chat,
+			posts: [{ ...rooms.chat.posts[0], text: 'Have a look at #4042.' }],
+			pullDetails: {},
+			pulls: [
+				...Array.from({ length: 40 }, (_, i) => ({
+					...rooms.chat.pulls[0],
+					number: String(3900 + i),
+					title: 'Earlier change ' + (i + linkedNews),
+					checks: undefined
+				})),
+				{ ...rooms.chat.pulls.find((p) => p.number === '4042')!, checks: undefined }
+			]
+		}}
+	/>
 </Story>
 
 <Story

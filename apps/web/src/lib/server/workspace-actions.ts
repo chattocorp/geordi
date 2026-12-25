@@ -84,8 +84,8 @@ export async function requestWorkspaceAction(
 			error(
 				409,
 				expected.number
-					? 'The pull request changed. Try again from its card.'
-					: 'The branch changed. Try again from its card.'
+					? 'The pull request changed. Try again from its row in Outline.'
+					: 'The branch changed. Try again from its row in Outline.'
 			);
 		if (ribbon?.pending.includes(action)) return;
 		if (expected && action === 'merge-upstream' && !ribbon?.actions.some((a) => a.id === action))
@@ -132,7 +132,7 @@ export async function requestWorkspaceAction(
 }
 
 // A previous PR can still name its author after the checkout has moved on.
-// Only a unique, current checkout may follow the card onto a new branch.
+// Only a unique, current checkout may follow the pull request onto a new branch.
 export async function continueTeamWork({
 	workspaceId,
 	worktreeId,

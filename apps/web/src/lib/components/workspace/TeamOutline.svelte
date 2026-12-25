@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import type { TeamComparisons } from './team-comparisons.svelte.ts';
 	import { persisted, rowFolds } from '@geordi/ui/persisted';
-	import { isSection, type RowPath } from './outline-rows.ts';
+	import { extraRow, isSection, type RowPath } from './outline-rows.ts';
 	import type { ExtraTree, Pull, TeamItem } from './team-work.ts';
 	import type { Snippet } from 'svelte';
 	import type TeamActions from './TeamActions.svelte';
@@ -132,7 +132,7 @@
 			{...review}
 		/>
 	{/each}
-	{#each extras as extra (extra.path)}
+	{#each extras as extra (extraRow(extra).at(-1))}
 		<OutlineExtra {extra} label={review.extraLabel(extra)} />
 	{/each}
 {/snippet}

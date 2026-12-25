@@ -78,7 +78,7 @@
 	const release = $derived(
 		live?.available ? touchedRelease(live.release, run?.releaseEditor) : undefined
 	);
-	const showTasks = $derived(!!live?.available && !!(tasks.length || run?.runner.config?.problem));
+	const showTasks = $derived(!!live?.available && !!run?.runner.listed);
 	const setup = $derived(live?.available ? run?.runner.setupState : undefined);
 	const target = $derived(live?.available ? live.pullTarget || live.target : undefined);
 	const sections = $derived([

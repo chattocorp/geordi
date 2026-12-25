@@ -7,10 +7,11 @@ import {
 	insert,
 	move,
 	open,
+	outlineForWork,
 	prune,
-	replace,
 	resize,
 	singleGroup,
+	splitOf,
 	type Layout
 } from './layout.ts';
 
@@ -35,15 +36,61 @@ describe('layout', () => {
 		expect(shape(add(singleGroup([]), 'a'))).toBe('a*');
 	});
 
-	it('puts a tab where another was', () => {
-		expect(shape(replace(start, 'a', 'd'))).toBe('d* b c');
-		expect(shape(replace(start, 'b', 'd'))).toBe('a* d c');
-		// It is there only once, and in front if either was.
-		expect(shape(replace(start, 'b', 'a'))).toBe('a* c');
-		expect(shape(replace(start, 'a', 'c'))).toBe('c* b');
-		const split = move(start, 'b', first.id, 'right');
-		expect(shape(replace(split, 'c', 'b'))).toBe('a* b');
-		expect(replace(start, 'missing', 'a')).toBe(start);
+	it('puts Outline where Work was, in front if either was', () => {
+		/** `*` marks the active tab; two groups are one above the other. */
+		const layout = (...groups: string[]) =>
+			groups
+				.map((tabs): Layout => {
+					const active = tabs.split(' ').find((tab) => tab.endsWith('*'))!;
+					return {
+						...singleGroup(tabs.replace('*', '').split(' ')),
+						active: active.replace('*', '')
+					};
+				})
+				.reduce((a, b) => splitOf('column', 0.5, a, b));
+		const side = (main: string, ...groups: string[]) =>
+			shape(outlineForWork(layout(main), layout(...groups)));
+
+		// Work in front
+		expect(side('chat*', 'work* outline changes')).toBe('outline* changes');
+		expect(side('chat*', 'work* changes', 'outline scratchpad*')).toEqual([
+			'column',
+			'outline* changes',
+			'scratchpad*'
+		]);
+		expect(side('chat* outline', 'work*', 'changes*')).toEqual(['column', 'outline*', 'changes*']);
+		// only Outline in front
+		expect(side('chat*', 'work scratchpad*', 'outline* changes')).toEqual([
+			'column',
+			'scratchpad*',
+			'outline* changes'
+		]);
+		expect(side('chat*', 'work outline*')).toBe('outline*');
+		expect(side('chat outline*', 'work scratchpad*')).toBe('outline* scratchpad');
+		expect(side('chat outline*', 'changes*', 'scratchpad*')).toEqual([
+			'column',
+			'outline* changes',
+			'scratchpad*'
+		]);
+		// Work in the main area, as in the oldest layouts
+		expect(side('chat work*', 'scratchpad*')).toBe('outline* scratchpad');
+		expect(side('chat work*', 'outline scratchpad*')).toBe('outline* scratchpad');
+		expect(side('chat* work', 'changes*', 'outline*')).toEqual(['column', 'changes*', 'outline*']);
+		// neither
+		expect(side('chat* work', 'changes*', 'scratchpad* outline')).toEqual([
+			'column',
+			'changes*',
+			'scratchpad* outline'
+		]);
+		expect(side('chat*', 'changes* work', 'outline scratchpad*')).toEqual([
+			'column',
+			'changes* outline',
+			'scratchpad*'
+		]);
+		expect(side('chat* outline', 'work scratchpad*')).toBe('outline scratchpad*');
+		// saved since
+		const saved = layout('outline scratchpad*');
+		expect(outlineForWork(layout('chat*'), saved)).toBe(saved);
 	});
 
 	it('closes tabs, activating a neighbour', () => {
