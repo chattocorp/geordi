@@ -2,6 +2,7 @@
 	import { flushSync } from 'svelte';
 	import Button from '@geordi/ui/Button.svelte';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
+	import RowCount from '@geordi/ui/RowCount.svelte';
 	import { navigateOutline, useOutline } from '@geordi/ui/outline';
 	import { contextMenu, openMenu, type MenuItem } from '#lib/ui/menu.svelte.ts';
 	import Notice from '#lib/ui/Notice.svelte';
@@ -331,7 +332,10 @@
 			target instanceof HTMLElement &&
 			target.contains(point.offsetNode) &&
 			point.offsetNode.nodeType === Node.TEXT_NODE
-				? point.offset
+				? // Beside a short title, the nearest text can be the count of a folded row.
+					point.offsetNode.parentElement?.closest('[data-row-count]')
+					? item.text.length
+					: point.offset
 				: undefined;
 		// A click on a second title can arrive while focusout is still saving the first.
 		if (blurSave && (!(await blurSave) || document.activeElement !== button)) return;
@@ -476,7 +480,8 @@
 {/snippet}
 {#snippet row(item: OutlineEntry)}
 	{@const rowKey = key(item.id)}
-	{@const nested = children.has(item.id) || draft?.parentId === item.id}
+	{@const count = children.get(item.id)?.length ?? 0}
+	{@const nested = count > 0 || draft?.parentId === item.id}
 	{@const open = folds.isOpen(rowKey)}
 
 	{#if draft?.item?.id === item.id}
@@ -517,13 +522,16 @@
 				onkeydown={(event) => rowKeys(event, item)}
 				onclick={(event) => editAt(event, item)}
 			>
-				<span
-					class={[
-						'block h-8 truncate leading-8',
-						item.checked ? 'text-faint line-through' : 'text-ink'
-					]}
-				>
-					{item.text}
+				<span class="flex">
+					<span
+						class={[
+							'h-8 truncate leading-8',
+							item.checked ? 'text-faint line-through' : 'text-ink'
+						]}
+					>
+						{item.text}
+					</span>
+					{#if count && !open}<span class="leading-8"><RowCount {count} /></span>{/if}
 				</span>
 				{#if item.description}<span
 						id={nodeId(rowKey + '-description')}
@@ -606,7 +614,12 @@
 {/snippet}
 
 <section bind:this={section} aria-label={title}>
-	<OutlineNode rowKey={title} {title} class="h-full font-semibold text-ink">
+	<OutlineNode
+		rowKey={title}
+		{title}
+		count={children.get(undefined)?.length ?? 0}
+		class="h-full font-semibold text-ink"
+	>
 		{#snippet actions()}
 			<Button
 				variant="ghost"

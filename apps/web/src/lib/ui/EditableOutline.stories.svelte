@@ -92,6 +92,39 @@
 </Story>
 
 <Story
+	name="Folded"
+	asChild
+	beforeEach={() => {
+		list = initial;
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const button = (name: string) => canvas.getByRole('button', { name });
+		await expect(button('Research')).not.toHaveTextContent('1');
+		await userEvent.click(button('Collapse Research'));
+		const count = within(button('Research')).getByText('1');
+		await expect(count).toBeVisible();
+		// The count is not part of the title: a click there edits at the title's end.
+		const { left, top } = count.getBoundingClientRect();
+		await userEvent.pointer({
+			keys: '[MouseLeft]',
+			target: count,
+			coords: { clientX: left + 6, clientY: top + 16 }
+		});
+		const input = canvas.getByRole('textbox', { name: 'Edit step' }) as HTMLInputElement;
+		await expect(input).toHaveValue('Research');
+		await userEvent.keyboard('{Escape}');
+		await userEvent.click(button('Plan'));
+		await expect(button('Plan')).toHaveTextContent('2');
+		await userEvent.click(button('Plan'));
+		await expect(button('Research')).toHaveTextContent('1');
+	}}
+>
+	<Outline class="max-w-md sheet-quiet p-2">
+		<EditableOutline title="Plan" itemName="step" {list} {save} />
+	</Outline>
+</Story>
+
+<Story
 	name="Pending save"
 	asChild
 	beforeEach={() => {

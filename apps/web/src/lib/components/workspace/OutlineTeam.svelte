@@ -23,7 +23,7 @@
 {#each roster.members.values() as member (member.id)}
 	{@const sessions = sessionsOf(member)}
 	{@const key = 'member:' + member.id}
-	<OutlineNode title={member.name} rowKey={key} class="h-full text-ink">
+	<OutlineNode title={member.name} rowKey={key} count={sessions.length} class="h-full text-ink">
 		{#snippet beforeTitle()}
 			<span class="mr-1 size-4 shrink-0 *:size-full">
 				<TeamAvatar name={member.name} compact working={sessions.some(isWorking)} />

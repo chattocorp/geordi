@@ -41,6 +41,7 @@
 		"./OutlineItem.svelte": "./src/OutlineItem.svelte",
 		"./OutlineLink.svelte": "./src/OutlineLink.svelte",
 		"./outline": "./src/outline.ts",
+		"./RowCount.svelte": "./src/RowCount.svelte",
 		"./RowLabel.svelte": "./src/RowLabel.svelte",
 		"./RunningJob.svelte": "./src/RunningJob.svelte",
 		"./RunTab.svelte": "./src/RunTab.svelte",

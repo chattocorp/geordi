@@ -735,7 +735,7 @@
 	}}
 	{#each ['w-128', 'w-92', 'w-72'] as width (width)}
 		<Outline class={width + ' mb-2 sheet-quiet p-2'}>
-			<OutlineNode rowKey="rooms" title="#42 Optional private room names">
+			<OutlineNode rowKey="rooms" count={0} title="#42 Optional private room names">
 				{#snippet actions()}
 					<WorkspaceActions
 						inline
@@ -815,7 +815,7 @@
 						/>
 					{/snippet}
 					{#if inline}
-						<OutlineNode rowKey={row.title} title={row.title} actions={controls} />
+						<OutlineNode rowKey={row.title} count={0} title={row.title} actions={controls} />
 					{:else}
 						{@render controls()}
 					{/if}
