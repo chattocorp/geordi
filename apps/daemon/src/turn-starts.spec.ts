@@ -55,7 +55,7 @@ it.each(['close', 'fetch', 'worktree', 'setup', 'config'])(
 			sessions.set('w', {
 				options: { settings: { model: 'old' } },
 				over: () => false,
-				working: () => false,
+				busy: () => false,
 				close: entered.resolve,
 				done: gate.promise
 			} as unknown as Session);
@@ -296,7 +296,7 @@ it.each([
 		agent: 'codex',
 		options: { settings: { permissionMode: permissionModeOf({}, canSandbox()) } },
 		over: () => false,
-		working: () => false,
+		busy: () => false,
 		outdated: () => true,
 		live: () => ({ background }),
 		say,
@@ -345,4 +345,41 @@ it.each([
 			expect.objectContaining({ options: expect.objectContaining({ resumeId: 'thread' }) }),
 			[expect.objectContaining({ prompt: 'Carry on' })]
 		);
+});
+
+it('ignores a message its session was told already, whatever is chosen since', async () => {
+	const begin = vi.fn();
+	const session = {
+		agent: 'claude',
+		options: { settings: { permissionMode: 'full-access' } },
+		over: () => false,
+		busy: () => false,
+		heard: (id: string) => id === 'steered',
+		say: vi.fn(),
+		close: vi.fn()
+	};
+	const { startMessage } = turnStarts({
+		worktreesDir: '/trees',
+		sessions: new Map([['w', session as unknown as Session]]),
+		setups: new Map(),
+		apiUrl: '',
+		prepared: vi.fn(),
+		emitFor: () => vi.fn(),
+		begin,
+		configFor: async () => ({ config: {}, env: {} })
+	});
+	await startMessage({
+		type: 'agent.message',
+		agent: 'claude',
+		settings: { permissionMode: 'auto' },
+		repoPath: '/repo',
+		worktreeId: 'w',
+		workspaceId: 'w',
+		apiToken: '',
+		resumeId: 'thread',
+		deliveryId: 'steered',
+		prompt: 'Mind the tests'
+	});
+	expect(session.close).not.toHaveBeenCalled();
+	expect(begin).not.toHaveBeenCalled();
 });

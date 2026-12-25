@@ -1,7 +1,7 @@
 # FDR-004: Choosing the agent, its model and its effort
 
 **Status:** Active
-**Last reviewed:** 2026-12-16
+**Last reviewed:** 2026-12-25
 
 ## Overview
 
@@ -15,7 +15,7 @@ When starting or continuing a workspace, people choose who does the work: which 
 - The effort list holds the levels of the model picked, which differ from model to model, and "Default effort", which leaves it to the agent's CLI. An effort the newly picked model doesn't have falls back to the default. An agent that reports no levels has no effort to choose.
 - What is on offer comes from the daemon, pushed to the page: the moment a daemon connects, the choices are there. While none is connected the composer says "Waiting for the daemon" in their place, and a workspace can't be started.
 - The browser remembers the choice, per agent: the next workspace starts out the way the last one was set up. A remembered model that is no longer on offer falls back to the agent's first; an effort, to the default.
-- The reply box lets you change the model and effort for the next turn. While the agent or its background tasks are running, only its own models are available.
+- The reply box lets you change the model, effort and permission mode for the next turn. A turn under way keeps what it started with, also for messages that steer it. A queued message runs with what is chosen when it is sent. While the agent or its background tasks are running, only its own models are available.
 - When idle, you can choose another provider in the same list. Geordi asks before switching and explains the extra token use. The workspace keeps its conversation, branch and permission mode. Earlier replies keep their provider icons.
 - An agent started by another agent (FDR-002) runs with its parent's model and effort if it is the same kind of agent, and with the defaults otherwise, unless the parent asks for a model or effort. `start_agent` lists what is on offer, per agent, in its description, and refuses an effort the model doesn't offer.
 

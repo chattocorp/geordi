@@ -71,6 +71,14 @@ export type Session = Meta & {
 	 * its end, or a message was sent that the report of a turn is still to come for.
 	 */
 	working(): boolean;
+	/**
+	 * Whether the agent is at work now, passed on or not. The forge answers the end of a turn
+	 * with the next message before its acknowledgment, or resends that message as it reconnects:
+	 * then `working` still tells of the turn that is over.
+	 */
+	busy(): boolean;
+	/** Whether it was told this message already: the forge resends what it has no receipt for. */
+	heard(deliveryId: string): boolean;
 	/** Whether its turn waits for the person to answer a question. */
 	asking(): boolean;
 	/** What the agent has said of its session that is live data, as last heard. */
@@ -208,6 +216,18 @@ function follow(
 		return true;
 	}
 
+	/** Where things stand by all that its host has written, also what was not passed on yet. */
+	function busy() {
+		let atWork = open;
+		let awaited = expecting; // it stands until a turn starts: the end of the one before is no word of it
+		for (const { line } of linesFrom(file('out.jsonl'), offset)) {
+			const { kind } = parsed(line);
+			if (kind === 'turn.started') [atWork, awaited] = [true, false];
+			if (kind === 'turn.completed' || kind === 'turn.failed') atWork = false;
+		}
+		return atWork || awaited;
+	}
+
 	const received = new Set(
 		[...linesFrom(file('in.jsonl'), 0)].flatMap(({ line }) => {
 			const command = JSON.parse(line) as Command;
@@ -308,7 +328,8 @@ function follow(
 		...meta,
 		read: poll,
 		say(said) {
-			if (!tell({ type: 'message', ...said }) || open || expecting) return;
+			const steers = busy();
+			if (!tell({ type: 'message', ...said }) || steers) return;
 			expecting = true;
 			writeFileSync(file('expecting'), '');
 		},
@@ -331,6 +352,8 @@ function follow(
 		detach: () => finish(),
 		live: () => live,
 		working: () => open || expecting,
+		busy,
+		heard: (deliveryId) => received.has(deliveryId),
 		asking: () => questions.size > 0,
 		over: () => finished,
 		outdated: () => outdated,

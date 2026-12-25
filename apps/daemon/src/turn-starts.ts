@@ -68,6 +68,10 @@ export function turnStarts({
 			sooner.heard.push(said);
 			return;
 		}
+		// Resent as the forge reconnects: its session must not be replaced to hear it again.
+		const current = sessions.get(workspaceId);
+		if (message.deliveryId && current && !current.over() && current.heard(message.deliveryId))
+			return;
 		const heard = [said];
 		const stopped = Promise.withResolvers<never>();
 		const cwd = worktreePath(worktreesDir, message);
@@ -95,7 +99,7 @@ export function turnStarts({
 				if (
 					session &&
 					!session.over() &&
-					!session.working() &&
+					!session.busy() &&
 					(session.agent !== agent ||
 						!sameAgentSettings(session.options.settings, settings) ||
 						(session.outdated() && !session.live().background?.length))

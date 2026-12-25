@@ -14,7 +14,9 @@ For the v2 wrappers, state updates distinguish message acceptance, foreground co
 
 The daemon writes commands to a private session directory. The host writes normalized events there. Each output record has a cursor scoped to the host instance. The forge records the cursor with the event and acknowledges it. The daemon advances its offset after the acknowledgment. After a reconnect the forge also knows which daemon owns each idle session.
 
-The forge records every prompt with a delivery ID before sending it. On reconnect it resends outstanding prompts in order. The daemon recognizes IDs already in the session input journal, and the host records a receipt when it reads each prompt. A receipt confirms delivery to the host. If a saved attachment becomes unreadable, the conversation records the delivery failure. Other workspaces continue to reconnect.
+The forge records every prompt with a delivery ID before sending it. On reconnect it resends outstanding prompts in order. The daemon ignores IDs already in the session input journal, and the host records a receipt when it reads each prompt. A receipt confirms delivery to the host. If a saved attachment becomes unreadable, the conversation records the delivery failure. Other workspaces continue to reconnect.
+
+A message can reach the daemon before the acknowledgment of the turn end that released it, always so after a reconnect. The daemon therefore decides from what the host has written, acknowledged or not, whether a message steers a turn or starts one. One that starts a turn gets a new CLI if the settings it carries differ from those of the CLI that runs.
 
 The forge records a question answer before it sends it. The host resolves each ACP request once and journals its receipt or withdrawal by question ID. On reconnect, the forge retries outstanding answers for running sessions. A receipt confirms acceptance at the host. The wrapper controls subsequent delivery to the model.
 

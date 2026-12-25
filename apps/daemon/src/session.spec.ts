@@ -1,6 +1,13 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	appendFileSync,
+	existsSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1386,8 +1393,27 @@ describe('a daemon restart', () => {
 		const session = resumeSessions(sessions, () => (event) => events.push(event)).get('w')!;
 		started.push(session);
 		expect(session.working()).toBe(true); // as far as anyone was told
+		expect(session.busy()).toBe(false); // by what its host wrote
 		await until(() => events.length === 4);
 		expect(session.working()).toBe(false);
+	});
+
+	it('is busy with what it was told after a turn whose end was not passed on yet', async () => {
+		const sessions = root();
+		const first = begin('slow', { dir: join(sessions, 'w') });
+		await until(() => first.kinds().includes('resume'));
+		first.session.detach();
+		appendFileSync(join(first.dir, 'out.jsonl'), '{"kind":"turn.completed"}\n');
+
+		const session = resumeSessions(
+			sessions,
+			() => () => true,
+			() => false
+		).get('w')!;
+		started.push(session);
+		expect(session.busy()).toBe(false);
+		session.say({ prompt: 'next' });
+		expect(session.busy()).toBe(true);
 	});
 
 	it("does not take somebody else's process for the session's, nor signal it", async () => {
