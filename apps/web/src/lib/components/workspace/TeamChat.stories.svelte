@@ -358,6 +358,28 @@ function saveRoom(input: RoomInput) {
 			{ ...members[1], files: 2, added: 3, removed: 1, pull: '4050', uncommitted: 0, unpushed: 0 }
 		]
 	};
+	// Worktrees with one, four and five agents: finished, at work and waiting for an answer.
+	// Rhea has a session, but no work yet.
+	const crewChat: ComponentProps<typeof TeamChat>['chat'] = {
+		...drafts,
+		members: [
+			...drafts.members.map((m) => ({
+				...m,
+				status: m.id === 'Sam' || m.id === 'Kim' ? ('running' as const) : ('idle' as const),
+				asking: m.id === 'Kim',
+				lastTurn: 'completed' as const,
+				activity: undefined
+			})),
+			{ ...members[2], id: 'Rhea', name: 'Rhea', worktreeId: 'Linus' },
+			...['Mira', 'Atlas', 'Noor', 'Theo'].map((name) => ({
+				...members[2],
+				id: name,
+				name,
+				worktreeId: 'Grace',
+				status: 'running' as const
+			}))
+		]
+	};
 	const run = fn(async () => {});
 	const checking: PullRequest = {
 		...rooms.chat.pullDetails['4050']!,
@@ -5615,6 +5637,77 @@ function saveRoom(input: RoomInput) {
 	</ConversationPage>
 </Story>
 
+<Story
+	name="Outline worktree agents"
+	args={{
+		...rooms,
+		execution,
+		watchPullActions: (key) => pullControls(crewChat, key),
+		chat: crewChat
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Work' });
+		if (toggle) await userEvent.click(toggle);
+		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
+		const outline = canvas.getByRole('tabpanel', { name: 'Outline' });
+		const trees = within(within(outline).getByRole('region', { name: 'Worktrees' }));
+		const row = (name: string) => trees.getByRole('button', { name });
+		const crew = (name: string) => row(name).querySelector<HTMLElement>('[data-crew]')!;
+		const avatars = (name: string) =>
+			[...crew(name).querySelectorAll('svg')].map((svg) => svg.parentElement!);
+		const shown = (name: string) => avatars(name).filter((a) => a.offsetWidth > 0);
+
+		outline.style.width = '640px';
+		// Those at work come first. The rest are still and dimmed.
+		await expect(row('Linus · rooms')).toHaveAccessibleDescription(
+			'Sam (working), Kim (needs input), Linus, Pip'
+		);
+		await expect(crew('Linus · rooms')).toHaveAttribute(
+			'title',
+			'Sam (working), Kim (needs input), Linus, Pip'
+		);
+		await waitFor(() => expect(shown('Linus · rooms')).toHaveLength(3));
+		await expect(avatars('Linus · rooms').map(avatarMoves)).toEqual([
+			motionAllowed(),
+			false,
+			false
+		]);
+		await expect(avatars('Linus · rooms').map((a) => getComputedStyle(a).opacity)).toEqual([
+			'1',
+			'1',
+			'0.6'
+		]);
+		await expect(within(crew('Linus · rooms')).getByText('+1')).toBeVisible();
+		// More at work than fit are counted too.
+		await expect(avatars('feat/room-permissions').map(avatarMoves)).toEqual(
+			Array(3).fill(motionAllowed())
+		);
+		await expect(within(crew('feat/room-permissions')).getByText('+2')).toBeVisible();
+
+		// A narrow pane leaves the branch its room: one agent, and only if it has not finished.
+		outline.style.width = '360px';
+		await waitFor(() => expect(shown('Linus · rooms')).toEqual([avatars('Linus · rooms')[0]]));
+		await expect(shown('feat/room-permissions')).toHaveLength(1);
+		await expect(row('Linus · rooms')).toHaveAccessibleDescription(
+			'Sam (working), Kim (needs input), Linus, Pip'
+		);
+		await expect(within(crew('Linus · rooms')).getByText('+1')).not.toBeVisible();
+		// With everyone finished, not even their gap takes room from the branch.
+		await expect(row('Ada · rooms')).toHaveAccessibleDescription('Ada');
+		await expect(crew('Ada · rooms')).not.toBeVisible();
+		outline.style.width = '';
+
+		// They are part of the row: a click on one unfolds it, and its agents take their place.
+		await userEvent.click(avatars('Linus · rooms')[0]);
+		await expect(row('Linus · rooms')).toHaveAttribute('aria-expanded', 'true');
+		await expect(crew('Linus · rooms')).toBeNull();
+		await expect(row('Linus · rooms')).not.toHaveAccessibleDescription(/Sam/);
+		await expect(trees.getByRole('link', { name: 'Sam' })).toBeVisible();
+		await expect(trees.getByRole('link', { name: 'Rhea' })).toBeVisible();
+		await userEvent.click(row('Linus · rooms'));
+		await expect(crew('Linus · rooms')).toBeVisible();
+	}}
+/>
 <Story
 	name="Outline PR stacks"
 	args={{
