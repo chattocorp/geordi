@@ -258,6 +258,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 			const tool = toolCallId => update({sessionUpdate:'tool_call',toolCallId,title:'read',status:'pending'});
 			chunk('ab', 'm1'); tool('a'); chunk('cd', 'm1'); tool('b'); chunk('Done.', 'm2');
 			tool('c'); chunk('no'); tool('d'); chunk(' ID');
+			tool('e'); chunk('A'); chunk('B', 'm3'); chunk('C'); chunk('C'); chunk('B', 'm3');
 			return send({id:prompt,result:{stopReason:'end_turn'}});
 		}
 		if (req.params.prompt[0].text === 'Change model') {
@@ -506,6 +507,12 @@ describe('a session', () => {
 			{ kind: 'text', text: 'no' },
 			tool('d'),
 			{ kind: 'text', text: ' ID' },
+			tool('e'),
+			// and stays in its place between messages that have one
+			{ kind: 'text', text: 'A' },
+			{ kind: 'text', id: 'm3', text: 'B' },
+			{ kind: 'text', text: 'CC' },
+			{ kind: 'text', id: 'm3', text: 'BB' },
 			{ kind: 'turn.completed' }
 		]);
 	});

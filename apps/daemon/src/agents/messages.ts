@@ -11,6 +11,8 @@ export function agentMessages(emit: (event: AgentEvent) => void) {
 	const unsaid = new Set<string>();
 	function set(id: string, text: string) {
 		if (messages.get(id) === text) return;
+		// text without an ID ends where a message with one goes on
+		if (id && messages.has('')) flush();
 		messages.set(id, text);
 		unsaid.add(id);
 	}

@@ -4621,6 +4621,12 @@ it('finds only the whole link of a message that was cut off in the middle of it'
 	expect(w.teamChat(root)!.replyCandidates).toEqual(['See https://github.com/acme/demo/pull/42']);
 	said('See the pull request.');
 	expect(w.teamChat(root)!.replyCandidates).toEqual([]);
+	// another message that says the same keeps its link
+	const link = 'See https://github.com/acme/demo/pull/4';
+	w.record(root, { kind: 'text', id: 'm2', text: link });
+	said(link);
+	said(link + '2');
+	expect(w.teamChat(root)!.replyCandidates).toEqual([link, link + '2']);
 });
 
 it('keeps linked pull requests from other checkouts alongside live team work', () => {

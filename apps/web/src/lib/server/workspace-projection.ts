@@ -1277,7 +1277,9 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				const previous = output.id ? textById(workspace, output.id) : undefined;
 				if (!restoring && workspace.team?.root === id) {
 					// a link can have been cut off in what was said of the message before
-					const candidates = (replyCandidates.get(id) ?? []).filter((t) => t !== previous?.text);
+					const candidates = replyCandidates.get(id) ?? [];
+					const known = previous ? candidates.lastIndexOf(previous.text) : -1;
+					if (known >= 0) candidates.splice(known, 1);
 					if (/https?:/.test(output.text)) candidates.push(output.text);
 					replyCandidates.set(id, candidates);
 				}
