@@ -1,6 +1,6 @@
 import { workPreferences } from './work-preferences.ts';
 import { untrack } from 'svelte';
-import type { RepoSection } from '@geordi/protocol';
+import type { PullRequest, RepoSection } from '@geordi/protocol';
 import { webUrl } from '#lib/url.ts';
 import type { WorkLinks } from '#lib/workspace-links.ts';
 import { teamPullSummary, teamPullKey } from '#lib/review.ts';
@@ -176,18 +176,25 @@ export function teamComparisons(
 		};
 		const roots = stacks.get(undefined) ?? [];
 		const resolved: Pull[] = [];
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- made anew with each pass
+		const loaded = new Map<string, PullRequest>();
 		const pending = [];
 		for (const report of reported) {
 			const info = report.unmatched ? undefined : details(report, true, false, lookup);
 			const pull = info?.pull && teamPullSummary(info.pull);
 			// A dismissed PR may leave branch history and return through its creation report.
 			if (report.archived && pull?.state !== 'open') continue;
-			if (pull) resolved.push({ ...pull, repoId: report.repoId, linkedUrl: report.url });
-			else pending.push({ ...report, loading: info?.loading });
+			if (info?.pull && pull) {
+				const row = { ...pull, repoId: report.repoId, linkedUrl: report.url };
+				resolved.push(row);
+				loaded.set(keyOf(row), info.pull);
+			} else pending.push({ ...report, loading: info?.loading });
 		}
 		for (const key of unused) threads.delete(key);
 		return {
 			resolved,
+			/** What was fetched to list them. */
+			loaded,
 			roots: resolved.length
 				? [...roots, ...resolved].sort(
 						(a, b) => Number(b.state === 'open') - Number(a.state === 'open')

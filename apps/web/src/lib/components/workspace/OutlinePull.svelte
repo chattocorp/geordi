@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { PullRequest } from '@geordi/protocol';
 	import DiffStat from '@geordi/ui/DiffStat.svelte';
 	import Loading from '@geordi/ui/Loading.svelte';
 	import Ring from '@geordi/ui/Ring.svelte';
@@ -15,6 +16,7 @@
 	let {
 		pull,
 		base,
+		loaded,
 		roster,
 		checkoutLabel,
 		comparisons,
@@ -24,6 +26,8 @@
 	}: OutlineReview & {
 		pull: Pull;
 		base?: string;
+		/** Its details, if listing it had to fetch them. */
+		loaded?: PullRequest;
 		roster: TeamRoster;
 	} = $props();
 	const outline = useOutline();
@@ -40,7 +44,7 @@
 	const details = $derived(
 		comparisons.details(pull, isOpen(key), isOpen(keys.checks) || isOpen(keys.otherChecks))
 	);
-	const checks = $derived(checkSections(pull, details.pull));
+	const checks = $derived(checkSections(pull, details.pull ?? loaded));
 </script>
 
 <OutlineNode

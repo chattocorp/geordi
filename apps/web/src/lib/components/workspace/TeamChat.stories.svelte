@@ -5960,11 +5960,15 @@ function saveRoom(input: RoomInput) {
 		const pulls = within(canvas.getByRole('region', { name: 'Pull Requests' }));
 		const row = await pulls.findByRole('button', { name: /Add room invitations/ });
 		await expect(pulls.getAllByText('#4051')).toHaveLength(1);
+		// Checks, Other checks and Changes: listing it has loaded them.
+		await expect(row).toHaveTextContent(/ 3$/);
 		await userEvent.click(row);
 		await userEvent.click(pulls.getByText('Checks'));
 		await expect(pulls.getByText('Desktop (Linux)')).toBeVisible();
 		await userEvent.click(pulls.getByText('Changes'));
 		await expect(await pulls.findByTitle('Modified: src/rooms.ts')).toBeVisible();
+		await userEvent.click(row);
+		await expect(row).toHaveTextContent(/ 3$/);
 	}}
 />
 <Story
