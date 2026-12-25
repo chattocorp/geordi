@@ -157,7 +157,10 @@
 					onclick={run!.runner.setUp}
 				>
 					<span
-						class={['hidden', ribbonFor?.(tree) ? '@md/outline:inline' : '@2xs/outline:inline']}
+						class={[
+							'hidden',
+							local?.files || ribbonFor?.(tree) ? '@md/outline:inline' : '@2xs/outline:inline'
+						]}
 					>
 						{label}
 					</span>
