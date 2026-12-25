@@ -4458,6 +4458,23 @@ function saveRoom(input: RoomInput) {
 		for (const name of [pull, tree])
 			await expect(row(name).getByRole('button', { name: 'src' })).toBeVisible();
 
+		// Right goes into an open section and folder, and Left back out, a level at a time.
+		const section = row(pull).getByRole('button', { name: /^Application/ });
+		const src = row(pull).getByRole('button', { name: 'src' });
+		section.focus();
+		await userEvent.keyboard('{ArrowRight}');
+		await expect(src).toHaveFocus();
+		await userEvent.keyboard('{ArrowRight}');
+		await expect(row(pull).getByTitle('Modified: src/rooms.ts')).toHaveFocus();
+		await userEvent.keyboard('{ArrowLeft}');
+		await expect(src).toHaveFocus();
+		await userEvent.keyboard('{ArrowLeft}');
+		await expect(src).toHaveAttribute('aria-expanded', 'false');
+		await userEvent.keyboard('{ArrowLeft}');
+		await expect(section).toHaveFocus();
+		await userEvent.keyboard('{ArrowRight}{ArrowRight}');
+		await expect(src).toHaveAttribute('aria-expanded', 'true');
+
 		// What is folded belongs to one comparison.
 		await userEvent.click(row(tree).getByRole('button', { name: 'src' }));
 		await expect(row(pull).getByRole('button', { name: 'src' })).toHaveAttribute(

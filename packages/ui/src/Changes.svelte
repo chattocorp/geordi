@@ -123,6 +123,10 @@
 			: rowsOf(files)
 	);
 
+	/** How many levels a row lies under the list's first: a tree's depth counts its section. */
+	const levelOf = (row: Row) =>
+		row.kind === 'section' ? 0 : 'depth' in row ? row.depth : groups.length > 1 ? 1 : 0;
+
 	/**
 	 * A branch may change thousands of files: rows are drawn some hundred at a time, more as
 	 * the end of what is drawn comes near. (Not a virtualized list: one broke as the page
@@ -241,8 +245,7 @@
 			<ul class={outline ? undefined : 'grouped-rows px-2'}>
 				{#each rows.slice(0, drawn) as row (row.key)}
 					<li
-						data-outline-children={(outline && groups.length > 1 && row.kind !== 'section') ||
-							undefined}
+						data-outline-children={(outline && levelOf(row)) || undefined}
 						data-group-start={row.kind === 'section' || undefined}
 					>
 						{#if row.kind === 'section'}

@@ -25,10 +25,12 @@ function primary(row: HTMLElement) {
 		: (row.querySelector<HTMLElement>('[data-row-label]') ??
 				row.querySelector<HTMLElement>('button:not(:disabled), a[href], [tabindex="-1"]'));
 }
+// Rows drawn flat, like a file tree's, give their depth as the attribute's value.
 function depth(row: HTMLElement) {
 	let level = 0;
 	for (let parent = row.parentElement; parent; parent = parent.parentElement) {
-		if (parent.matches('[data-outline-children]')) level++;
+		if (parent.matches('[data-outline-children]'))
+			level += Number(parent.dataset.outlineChildren) || 1;
 		if (parent.matches('.outline-list')) break;
 	}
 	return level;
