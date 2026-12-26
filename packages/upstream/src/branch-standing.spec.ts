@@ -352,6 +352,7 @@ describe('branchStanding', () => {
 		const unpushed = facts({ sha: null, tracked: false });
 		expect(await branchStanding('w', unpushed, {}, 123)).toEqual({
 			localBranch: branch,
+			defaultBranch: 'main',
 			checkedAt: 123,
 			forge: 'github',
 			repo: 'acme/widgets',

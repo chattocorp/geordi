@@ -1,3 +1,4 @@
+import { gitRun } from '#lib/worktree-run.ts';
 import { pendingFiles, teamWork } from './team-work.ts';
 import { teamStanding } from './team-standing.ts';
 import { actionsFor, PUBLISHING, standingOf } from '@geordi/ui/actions';
@@ -553,11 +554,8 @@ const worktreeRun = (id: string) =>
 					owner.worktreeId === id && !!owner.worktree && !owner.archivedAt && !state?.missing,
 				repoId: owner.repoId,
 				base: owner.base,
-				target: state?.changes?.comparisonTarget,
-				pullTarget: state?.upstream?.pull?.base,
+				...gitRun(state),
 				root: owner.worktree?.path,
-				version: state?.version,
-				paths: state?.changes?.files.map((file) => file.path),
 				branch: state?.changes?.branch ?? owner.worktree?.branch,
 				config: config
 					? {
@@ -571,7 +569,6 @@ const worktreeRun = (id: string) =>
 							teardown: config.teardown
 						}
 					: null,
-				release: state?.release ?? null,
 				...runState(id)
 			};
 		},

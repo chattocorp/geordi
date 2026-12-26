@@ -26,7 +26,7 @@
 			{@attach contextMenu(() => [
 				{
 					label: 'Merge PR',
-					icon: 'icon-[lucide--git-merge]',
+					icon: 'icon-[lucide--merge]',
 					tone: 'ok',
 					onselect: () => (last = 'Merge PR')
 				},

@@ -1010,8 +1010,8 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			append({
 				kind: 'note',
 				text: workspace.team
-					? `${name ?? 'You'} changed the comparison base to ${base ?? 'the default branch'}`
-					: `Now compared with ${base ?? 'the main branch'}${name ? ', as ' + name + ' said' : ''}`,
+					? `${name ?? 'You'} changed the base branch to ${base ?? 'the default branch'}`
+					: `Base branch is now ${base ?? 'the main branch'}${name ? ', as ' + name + ' said' : ''}`,
 				at
 			});
 			return;

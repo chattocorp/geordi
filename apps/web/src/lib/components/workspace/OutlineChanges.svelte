@@ -19,6 +19,7 @@
 		item,
 		files,
 		lines,
+		differs,
 		comparisons,
 		showDiff,
 		href,
@@ -28,6 +29,8 @@
 		item: TeamItem;
 		files: number;
 		lines?: { added: number; removed: number };
+		/** What is not in the pull request yet. */
+		differs?: string;
 		comparisons: TeamComparisons;
 		showDiff: (item: TeamItem, path?: string) => void;
 		/** Where the combined diff has an address. */
@@ -81,11 +84,17 @@
 				{/each}
 			</span>
 		{/if}
-		{#if lines}
-			<span class="ml-auto flex">
-				<DiffStat class="font-mono item-meta" added={lines.added} removed={lines.removed} />
-			</span>
-		{/if}
+		<span class="ml-auto flex shrink-0 items-center gap-2 pl-1">
+			{#if differs}<span class="item-meta text-muted">{differs}</span>{/if}
+			{#if lines}
+				<!-- Short of room, what is not published is the news. Each file has its own counts. -->
+				<DiffStat
+					class={['font-mono item-meta', differs && '@max-sm/outline:hidden']}
+					added={lines.added}
+					removed={lines.removed}
+				/>
+			{/if}
+		</span>
 	{/snippet}
 	{#snippet actions()}
 		<OutlineDiffButton {href} open={() => showDiff(item)} />

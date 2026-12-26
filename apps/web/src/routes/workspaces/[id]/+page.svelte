@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { gitRun } from '#lib/worktree-run.ts';
 	import { managementCommands } from '#lib/components/workspace/commands.ts';
 	import { snoozeAndNavigate } from '#lib/components/workspace/afar.svelte.ts';
 	import { getShowSnoozed } from '#lib/components/settings.svelte.ts';
@@ -240,14 +241,10 @@
 														!workspace.archivedAt,
 													repoId: workspace.repoId,
 													base: workspace.base,
-													target: workspace.git?.changes?.comparisonTarget,
-													pullTarget: workspace.git?.upstream?.pull?.base,
+													...gitRun(workspace.git),
 													root: workspace.worktree?.path,
-													version: workspace.git?.version,
-													paths: workspace.git?.changes?.files.map((file) => file.path),
 													branch: workspace.git?.changes?.branch ?? workspace.worktree?.branch,
 													config: workspace.git?.config ?? null,
-													release: workspace.git?.release ?? null,
 													terminalsReady: workspace.terminalsReady,
 													skippedSetup: workspace.skippedSetup,
 													terminals: workspace.terminals,

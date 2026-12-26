@@ -1,5 +1,4 @@
 import { neutralFrame } from '@geordi/ui/outline';
-import { teamPullKey } from '#lib/review.ts';
 import { resolve } from '$app/paths';
 import { countChecks, type PullRequest } from '@geordi/protocol';
 import type { ThreadCheck } from '@geordi/upstream';
@@ -123,17 +122,50 @@ export function isWorking(member: Member) {
 	return isActive(member) && !member.asking;
 }
 
+/** Who works or worked in a checkout: those at work first, then those waiting for an answer.
+ * A teammate nobody has given work there yet has a session too, but no turn. */
+export function crewOf(agents: Member[]) {
+	return agents
+		.filter((m) => isActive(m) || m.lastTurn !== null)
+		.toSorted(
+			(a, b) =>
+				Number(isWorking(b)) - Number(isWorking(a)) || Number(isActive(b)) - Number(isActive(a))
+		);
+}
+
+/** As many as fit in `room`, and how many are left. `chosen` is always among them, also if it
+ * has not worked there. */
+export function crewShown(agents: Member[], room: number, chosen?: string) {
+	const crew = crewOf(agents);
+	const current = agents.find((m) => sessionId(m) === chosen);
+	if (current && !crew.includes(current)) crew.push(current);
+	// One left over would take as much room as its avatar.
+	if (crew.length <= room) return { shown: crew, more: 0 };
+	const shown = crew.slice(0, room - 1);
+	if (current && !shown.includes(current)) shown[shown.length - 1] = current;
+	return { shown, more: crew.length - shown.length };
+}
+
 export function pullLabel(number: string, repoId?: string) {
 	return (repoId ?? '') + '#' + number;
 }
 
 // A teammate has one name, but can have a different session in each checkout.
-export function teamRoster({ legacy, members: team, work, pulls, extraWorktrees }: Chat) {
+export function teamRoster({
+	legacy,
+	members: team,
+	worktrees = [],
+	work,
+	pulls,
+	extraWorktrees
+}: Chat) {
 	const members = new Map(team.map((m) => [m.id, m]));
 	const all = team.flatMap(sessionsOf);
 	const sessions = new Map(all.map((s) => [sessionId(s), s]));
 	const liveSessions = all.filter((s) => !s.archived);
-	const owners = liveSessions.filter((s) => sessionId(s) === s.worktreeId);
+	const owners = liveSessions
+		.filter((s) => sessionId(s) === s.worktreeId)
+		.sort((a, b) => worktrees.indexOf(a.worktreeId) - worktrees.indexOf(b.worktreeId));
 	const byTree = Map.groupBy(liveSessions, (s) => s.worktreeId);
 	const ordered = pulls.toSorted((a, b) => Number(b.state === 'open') - Number(a.state === 'open'));
 	// A dismissed PR can still own a checkout and its Continue and Archive actions.
@@ -147,8 +179,8 @@ export function teamRoster({ legacy, members: team, work, pulls, extraWorktrees 
 	// over a finished one, even when it has been dismissed.
 	const linkedByTree = new Map<string, Pull>();
 	for (const pull of ordered) {
-		if (pull.worktreeId && !linkedByTree.has(pull.worktreeId))
-			linkedByTree.set(pull.worktreeId, pull);
+		for (const tree of pull.worktreeId ? [pull.worktreeId] : (pull.worktreeIds ?? []))
+			if (!linkedByTree.has(tree)) linkedByTree.set(tree, pull);
 	}
 	for (const local of work) {
 		if (!local.pull) continue;
@@ -171,7 +203,6 @@ export function teamRoster({ legacy, members: team, work, pulls, extraWorktrees 
 	const finished = ordered.filter((p) => p.state !== 'open' && (!p.archived || treeFor(p)));
 	const extras = (extraWorktrees ?? []).map((extra) => ({ ...extra, linked: attached(extra) }));
 	const treesFor = Map.groupBy(work, pullKey);
-	const extrasFor = Map.groupBy(extraWorktrees ?? [], pullKey);
 	const checkoutsFor = Map.groupBy(checkouts, ({ linked }) => linked && keyOf(linked));
 	function sessionLabel(s: Member, compact = false) {
 		const tree = localById.get(s.worktreeId);
@@ -198,7 +229,6 @@ export function teamRoster({ legacy, members: team, work, pulls, extraWorktrees 
 		checkouts,
 		extras,
 		treesFor,
-		extrasFor,
 		localById,
 		sessions,
 		sessionLabel,
@@ -285,29 +315,6 @@ export function ownerOf(chat: Chat, item: TeamItem) {
 	return chat.members.find((m) => !m.archived && m.id === owner);
 }
 
-/** Open pull requests by the one whose branch they are based on, the rest under `undefined`.
- * Where a base could be one of several, or they form a cycle, they stay flat. */
-function stackPulls(pulls: Pull[], details: Chat['pullDetails']) {
-	const open = pulls.flatMap((pull) => {
-		const remote = pull.state === 'open' && details[teamPullKey(pull.number, pull.repoId)];
-		return remote ? [{ key: keyOf(pull), pull, branch: remote.branch, base: remote.base }] : [];
-	});
-	const bases = new Map<string, string>();
-	for (const { key, pull, base } of open) {
-		const found = open.filter((p) => base && p.pull.repoId === pull.repoId && p.branch === base);
-		if (found.length === 1) bases.set(key, found[0].key);
-	}
-	function ends(key: string) {
-		const seen = new Set<string>();
-		for (let at: string | undefined = key; at; at = bases.get(at)) {
-			if (seen.has(at)) return false;
-			seen.add(at);
-		}
-		return true;
-	}
-	return Map.groupBy(pulls, (p) => (ends(keyOf(p)) ? bases.get(keyOf(p)) : undefined));
-}
-
 /** What the team's changes can be compared by: each pull request with the checkouts on its
  * branch, and each checkout with changes that has none. */
 export function groupWork(chat: Chat, selected?: TeamItem, roster = teamRoster(chat)) {
@@ -333,7 +340,6 @@ export function groupWork(chat: Chat, selected?: TeamItem, roster = teamRoster(c
 	}
 	return {
 		entries,
-		pullsByBase: stackPulls(roster.history, chat.pullDetails),
 		selected: selected && 'id' in selected ? follow(selected) : (current ?? pull),
 		forItem(item: TeamItem) {
 			const key = 'id' in item && item.pull ? pullLabel(item.pull, item.repoId) : keyOf(item);

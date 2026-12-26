@@ -360,6 +360,8 @@ export type Upstream = {
 	repo: string;
 	repoUrl: string | null;
 	branch: string;
+	/** The branch the repository's work goes into, where known. */
+	defaultBranch?: string;
 	/** The local branch, and when the forge was asked. An answer from before keeps its time. */
 	localBranch?: string;
 	checkedAt?: number;

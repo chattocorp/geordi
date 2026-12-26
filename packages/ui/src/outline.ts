@@ -35,6 +35,18 @@ function depth(row: HTMLElement) {
 	}
 	return level;
 }
+/** The rows something in an outline is in, the nearest first: where the focus can go once it is
+ * gone. None for what is elsewhere. */
+export function rowsAround(node: HTMLElement) {
+	const rows: HTMLElement[] = [];
+	for (let at: Element | null = node; at; at = at.parentElement) {
+		const row = at.matches('[data-outline-children]') ? at.previousElementSibling : at;
+		if (!(row instanceof HTMLElement) || !row.matches(rowSelector)) continue;
+		const label = primary(row);
+		if (label) rows.push(label);
+	}
+	return rows;
+}
 export function navigateOutline(list: HTMLElement, event: KeyboardEvent) {
 	const target = event.target;
 	if (!(target instanceof HTMLElement)) return;

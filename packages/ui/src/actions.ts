@@ -271,7 +271,8 @@ function nextActions(state: State): WorkspaceAction[] {
 		actions.push({
 			id: 'ready-for-review',
 			label: 'Ready for review',
-			icon: 'icon-[lucide--git-pull-request]',
+			// Not the sign of an open pull request: an outline shows the two in one row.
+			icon: 'icon-[lucide--eye]',
 			pullNumber: pull.number
 		});
 
@@ -309,7 +310,7 @@ function nextActions(state: State): WorkspaceAction[] {
 		actions.push({
 			id: 'enable-auto-merge',
 			label: 'Auto-merge',
-			icon: 'icon-[lucide--git-merge]',
+			icon: 'icon-[lucide--merge]',
 			pullNumber: pull.number
 		});
 	} else if (!pull.draft && actions.length === 0 && checksAllowMerge && !pull.blocked)
@@ -317,7 +318,8 @@ function nextActions(state: State): WorkspaceAction[] {
 			id: 'merge-pull',
 			pullNumber: pull.number,
 			label: 'Merge PR',
-			icon: 'icon-[lucide--git-merge]'
+			// Not the sign of what has merged.
+			icon: 'icon-[lucide--merge]'
 		});
 
 	return actions;

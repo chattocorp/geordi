@@ -1987,6 +1987,10 @@ export function createWorkspaces(
 			...(continuations.length && { continuations }),
 			...(handoffs.length && { handoffs: handoffs.sort((a, b) => a.seq - b.seq) }),
 			...(questions.length && { questions: questions.sort((a, b) => a.seq - b.seq) }),
+			// In the order they were made. That of `members` is another once one has several.
+			...(team.some((w) => w.team?.memberId) && {
+				worktrees: team.filter((w) => w.id === w.worktreeId).map((w) => w.id)
+			}),
 			members: [...Map.groupBy(team, memberId).values()].map((group) => {
 				// Background work can outlive a turn. The session still accepts a new message.
 				const sessions = group.map(snapshot);

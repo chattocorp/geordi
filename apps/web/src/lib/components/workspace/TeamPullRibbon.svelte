@@ -1,3 +1,11 @@
+<script module lang="ts">
+	import type { Snippet } from 'svelte';
+
+	/** What a row of the Outline says of itself to the actions in it. */
+	export type RibbonView = { folded: boolean; onopenchecks?: () => void };
+	export type Ribbon = Snippet<[RibbonView]>;
+</script>
+
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { problemOf } from '#lib/problem.ts';
@@ -109,10 +117,11 @@
 	}
 </script>
 
-{#snippet ribbonContent(onopenchecks?: () => void)}
+{#snippet ribbonContent({ folded, onopenchecks }: RibbonView)}
 	{#if ribbon || outgoing || archive}
 		<WorkspaceActions
 			inline
+			{folded}
 			{onopenchecks}
 			standing={outgoing ?? ribbon?.standing ?? null}
 			{actions}

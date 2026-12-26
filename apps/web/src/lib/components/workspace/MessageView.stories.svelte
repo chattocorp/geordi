@@ -337,7 +337,7 @@
 				},
 				{ kind: 'user', text: 'Please check the links too.' },
 				{ kind: 'agent', parts: [{ kind: 'text', text: 'I’ll check each link now.' }] },
-				{ kind: 'note', text: 'Now compared with main' }
+				{ kind: 'note', text: 'Base branch is now main' }
 			]}
 		/>
 	</div>
@@ -581,7 +581,7 @@
 					kind: 'agent',
 					parts: [{ kind: 'text', text: 'The review is clean. Pushing the branch now.' }]
 				},
-				{ kind: 'note', text: 'Now compared with geordi/bump-electron' }
+				{ kind: 'note', text: 'Base branch is now geordi/bump-electron' }
 			]}
 		/>
 	</div>
