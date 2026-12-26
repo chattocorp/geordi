@@ -4745,7 +4745,7 @@ function saveRoom(input: RoomInput) {
 		const shown = () => {
 			const strip = button.querySelector('[data-section-icons]')!;
 			const { left, right, bottom } = strip.getBoundingClientRect();
-			return [...strip.children].slice(1).flatMap((icon) => {
+			return [...strip.querySelectorAll('img')].flatMap((icon) => {
 				const box = icon.getBoundingClientRect();
 				return box.top < bottom ? [box.left >= left && box.right <= right] : [];
 			});
