@@ -12,6 +12,7 @@
 	import Notice from '#lib/ui/Notice.svelte';
 	import { resolve } from '$app/paths';
 	import Markdown from '../Markdown.svelte';
+	import OutlineAgents from './OutlineAgents.svelte';
 	import OutlineChanges from './OutlineChanges.svelte';
 	import OutlineCrew from './OutlineCrew.svelte';
 	import OutlineExtra from './OutlineExtra.svelte';
@@ -19,7 +20,6 @@
 	import OutlineSetup, { setupButton, setupWaits } from './OutlineSetup.svelte';
 	import PullStatus from './PullStatus.svelte';
 	import TaskList from './TaskList.svelte';
-	import TeamAvatar from '@geordi/ui/TeamAvatar.svelte';
 	import TeamChecks, { checkSections, checksSummary } from './TeamChecks.svelte';
 	import {
 		extraRow,
@@ -29,12 +29,11 @@
 		type WorkRow
 	} from './outline-rows.ts';
 	import {
-		activityQuery,
+		crewOf,
 		isActive,
 		isWorking,
 		keyOf,
 		pullColor,
-		sessionId,
 		type Pull,
 		type TeamRoster
 	} from './team-work.ts';
@@ -91,18 +90,8 @@
 		!checkout && pull?.state === 'open' && details?.pull ? openPullStanding(details.pull) : null
 	);
 
-	/** Who works or worked there: those still at it first. A teammate nobody has given work yet
-	 * has a session too, but no turn. */
-	const crewOf = (trees: Checkout[]) =>
-		trees
-			.flatMap(({ agents }) => agents)
-			.filter((s) => isActive(s) || s.lastTurn !== null)
-			.toSorted(
-				(a, b) =>
-					Number(isWorking(b)) - Number(isWorking(a)) || Number(isActive(b)) - Number(isActive(a))
-			);
 	const crewLabel = (trees: Checkout[]) =>
-		crewOf(trees)
+		crewOf(trees.flatMap(({ agents }) => agents))
 			.map((s) => s.name + (isWorking(s) ? ' (working)' : isActive(s) ? ' (needs input)' : ''))
 			.join(', ');
 	const runsOf = (trees: Checkout[]) => trees.flatMap(({ tree }) => runs[tree] ?? []);
@@ -127,25 +116,14 @@
 
 {#snippet crew(trees: Checkout[])}
 	<OutlineCrew
-		crew={crewOf(trees)}
+		crew={crewOf(trees.flatMap(({ agents }) => agents))}
 		runs={runsOf(trees)}
 		openShell={() => openShell(trees[0].tree)}
 	/>
 {/snippet}
 
-{#snippet agentRows({ agents }: Checkout)}
-	{#each agents as session (sessionId(session))}
-		<OutlineItem
-			label={session.name}
-			href={resolve(`/workspaces/[id]${activityQuery(session)}`, { id })}
-			onclick={(event) => inspect(event, sessionId(session))}
-			current={sessionId(session) === inspected}
-		>
-			{#snippet icon()}<span class="size-4 *:size-full">
-					<TeamAvatar name={session.name} compact working={isWorking(session)} />
-				</span>{/snippet}
-		</OutlineItem>
-	{/each}
+{#snippet agentRows({ tree, agents }: Checkout)}
+	<OutlineAgents rowKey={treeSectionKey(tree, 'agents')} {agents} {id} {inspect} {inspected} />
 {/snippet}
 
 {#snippet comparedWith({ tree, local }: Checkout)}

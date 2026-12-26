@@ -122,6 +122,30 @@ export function isWorking(member: Member) {
 	return isActive(member) && !member.asking;
 }
 
+/** Who works or worked in a checkout: those at work first, then those waiting for an answer.
+ * A teammate nobody has given work there yet has a session too, but no turn. */
+export function crewOf(agents: Member[]) {
+	return agents
+		.filter((m) => isActive(m) || m.lastTurn !== null)
+		.toSorted(
+			(a, b) =>
+				Number(isWorking(b)) - Number(isWorking(a)) || Number(isActive(b)) - Number(isActive(a))
+		);
+}
+
+/** As many as fit in `room`, and how many are left. `chosen` is always among them, also if it
+ * has not worked there. */
+export function crewShown(agents: Member[], room: number, chosen?: string) {
+	const crew = crewOf(agents);
+	const current = agents.find((m) => sessionId(m) === chosen);
+	if (current && !crew.includes(current)) crew.push(current);
+	// One left over would take as much room as its avatar.
+	if (crew.length <= room) return { shown: crew, more: 0 };
+	const shown = crew.slice(0, room - 1);
+	if (current && !shown.includes(current)) shown[shown.length - 1] = current;
+	return { shown, more: crew.length - shown.length };
+}
+
 export function pullLabel(number: string, repoId?: string) {
 	return (repoId ?? '') + '#' + number;
 }

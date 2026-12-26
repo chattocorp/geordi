@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
 import {
+	crewOf,
+	crewShown,
 	groupWork,
 	workDestination,
 	referenceFor,
@@ -67,6 +69,35 @@ it('counts turns and subagents as work, but not commands in the background or qu
 	for (const lastTurn of [null, 'completed', 'stopped', 'failed'] as const) {
 		expect(isBusy({ ...idle, lastTurn })).toBe(false);
 	}
+});
+
+it('puts agents at work before those waiting and finished, without who never had a turn', () => {
+	const [done, asking, unused, working] = [
+		{ lastTurn: 'completed' as const },
+		{ status: 'running' as const, asking: true },
+		{ lastTurn: null },
+		{ status: 'running' as const }
+	].map((state, i) => ({ ...chat.members[0], id: String(i), ...state }));
+	expect(crewOf([done, asking, unused, working])).toEqual([working, asking, done]);
+});
+
+it('shows as many agents as there is room for, always with the chosen one', () => {
+	const crew = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({
+		...chat.members[0],
+		id,
+		lastTurn: 'completed' as const
+	}));
+	const idle = { ...chat.members[0], id: 'idle' };
+	const shown = (agents: typeof crew, chosen?: string) => {
+		const { shown, more } = crewShown(agents, 5, chosen);
+		return shown.map((m) => m.id).join('') + (more ? '+' + more : '');
+	};
+	expect(shown(crew.slice(0, 5))).toBe('abcde');
+	expect(shown(crew)).toBe('abcd+2');
+	expect(shown(crew, 'b')).toBe('abcd+2');
+	expect(shown(crew, 'f')).toBe('abcf+2');
+	expect(crewShown([...crew.slice(0, 2), idle], 5).shown).toHaveLength(2);
+	expect(crewShown([...crew.slice(0, 2), idle], 5, 'idle').shown).toContain(idle);
 });
 
 it('uses the sending session for links when one member works in two repositories', () => {

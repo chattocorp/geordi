@@ -26,7 +26,7 @@ export const memberSection = (
 
 /** A worktree among several on one pull request, which has the row they are under. */
 export const subtreeKey = (tree: string) => 'worktree:' + tree;
-type TreeSection = 'changes' | 'terminals' | 'tasks' | 'release';
+type TreeSection = 'agents' | 'changes' | 'terminals' | 'tasks' | 'release';
 export const treeSectionKey = (tree: string, section: TreeSection) => section + ':' + tree;
 type PullSection = 'description' | 'checks' | 'otherChecks' | 'changes';
 export const pullSectionKey = (pull: Pull, section: PullSection) =>

@@ -1,3 +1,7 @@
+<script module lang="ts">
+	export { face };
+</script>
+
 <script lang="ts">
 	import Button from '@geordi/ui/Button.svelte';
 	import { defaultsLabel, runningIcon, runningTasks } from '@geordi/ui/RunTools.svelte';
@@ -26,6 +30,13 @@
 	const run = $derived(runs.length === 1 && runs[0].live.current?.available ? runs[0] : undefined);
 </script>
 
+<!-- Still and dimmed once its turn is over. -->
+{#snippet face(session: Member)}
+	<span class={['block size-4 *:size-full', !isActive(session) && 'opacity-60']}>
+		<TeamAvatar name={session.name} compact working={isWorking(session)} />
+	</span>
+{/snippet}
+
 {#snippet sign({ runner }: TeamRun)}
 	<span
 		role="img"
@@ -53,13 +64,11 @@
 			{#each crew.slice(0, 3) as session, i (sessionId(session))}
 				<span
 					class={[
-						'size-4 *:size-full',
-						!isActive(session) && 'opacity-60',
 						i > (busy && run ? 0 : 1) && '@max-md/outline:hidden',
 						i > 0 && 'pointer-coarse:@max-md/outline:hidden'
 					]}
 				>
-					<TeamAvatar name={session.name} compact working={isWorking(session)} />
+					{@render face(session)}
 				</span>
 			{/each}
 			{#if crew.length > 3}

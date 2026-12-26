@@ -397,7 +397,7 @@ function saveRoom(input: RoomInput) {
 				lastTurn: 'completed' as const
 			})),
 			{ ...members[2], id: 'Rhea', name: 'Rhea', worktreeId: 'Linus' },
-			...['Mira', 'Atlas', 'Noor', 'Theo'].map((name) => ({
+			...['Mira', 'Atlas', 'Noor', 'Theo', 'Vera'].map((name) => ({
 				...members[2],
 				id: name,
 				name,
@@ -3107,7 +3107,7 @@ function saveRoom(input: RoomInput) {
 		await expect(title('rooms')).toHaveAccessibleDescription('Reviewer (working), Coordinator');
 		await userEvent.click(title('rooms'));
 		const trees = within(outline.getByRole('region', { name: 'Work' }));
-		await expect(trees.getByRole('link', { name: 'Reviewer' })).toHaveAttribute(
+		await expect(trees.getByRole('link', { name: 'Reviewer (working)' })).toHaveAttribute(
 			'href',
 			'/workspaces/Ada?agent=Grace'
 		);
@@ -3608,7 +3608,7 @@ function saveRoom(input: RoomInput) {
 		await expect(title(second)).toHaveAccessibleDescription(/Developer \(working\)/);
 		session.status = 'running';
 		await user.click(title(second));
-		const reviewer = row(second).getByRole('link', { name: 'Reviewer' });
+		const reviewer = row(second).getByRole('link', { name: 'Reviewer (working)' });
 		await expect(reviewer).toHaveAttribute('href', target);
 		await user.click(reviewer);
 		await waitFor(() =>
@@ -3781,7 +3781,7 @@ function saveRoom(input: RoomInput) {
 		// The same assignment and draft are available from the correct worktree in the Outline.
 		const { title, row } = await showOutline(canvas);
 		await user.click(title(/Scoped role assignments/));
-		const link = row(/Scoped role assignments/).getByRole('link', { name: 'Developer' });
+		const link = row(/Scoped role assignments/).getByRole('link', { name: /^Developer/ });
 		await user.click(link);
 		const reopened = within(await canvas.findByRole('dialog', { name: 'Developer thread' }));
 		await waitFor(() =>
@@ -4774,7 +4774,8 @@ function saveRoom(input: RoomInput) {
 	play={async ({ canvas }) => {
 		const user = userEvent.setup();
 		const { title, row } = await showOutline(canvas);
-		const inspect = (tree: RegExp, name: string) => row(tree).getByRole('link', { name });
+		const inspect = (tree: RegExp, name: string) =>
+			row(tree).getByRole('link', { name: new RegExp('^' + name) });
 		const open = () => canvas.getByRole('link', { name: 'Expand conversation' });
 		const first = /Optional private room names/;
 		const second = /Scoped role assignments/;
@@ -5526,6 +5527,8 @@ function saveRoom(input: RoomInput) {
 		expect(canvas.queryByTitle('Choose a recipient')).toBeNull();
 		const { title } = await showOutline(canvas);
 		await userEvent.click(title('rooms'));
+		// Nobody has given Linus work there yet: the avatars leave Linus out, the row does not.
+		await userEvent.click(canvas.getByRole('button', { name: /^Agents/ }));
 		await userEvent.click(canvas.getByRole('link', { name: 'Linus' }));
 		expect(await canvas.findByRole('dialog', { name: 'Linus conversation' })).toBeVisible();
 		await userEvent.keyboard('{Escape}');
@@ -5721,7 +5724,7 @@ function saveRoom(input: RoomInput) {
 		chat: crewChat
 	}}
 	play={async ({ canvas, userEvent }) => {
-		const { outline, title, row } = await showOutline(canvas);
+		const { title, row } = await showOutline(canvas);
 		const pull = /Optional private room names/;
 		const many = 'feat/room-permissions';
 		const pane = title('Work').closest<HTMLElement>('[role=tabpanel]')!;
@@ -5742,7 +5745,7 @@ function saveRoom(input: RoomInput) {
 		await expect(within(crew(pull)).getByText('+1')).toBeVisible();
 		// More at work than fit are counted too.
 		await expect(avatars(many).map(avatarMoves)).toEqual(Array(3).fill(motionAllowed()));
-		await expect(within(crew(many)).getByText('+2')).toBeVisible();
+		await expect(within(crew(many)).getByText('+3')).toBeVisible();
 
 		// A narrow pane leaves the title its room.
 		pane.style.width = '360px';
@@ -5762,16 +5765,79 @@ function saveRoom(input: RoomInput) {
 		await expect(title(pull).getBoundingClientRect().width).toBe(width);
 		pane.style.width = '';
 
-		// Unfolded, its agents take their place.
+		// Unfolded, one row has its agents: first as avatars that lead to who worked there.
 		await userEvent.click(title(pull));
 		await expect(crew(pull)).toBeNull();
-		await expect(row(pull).getByRole('link', { name: 'Sam' })).toBeVisible();
-		await expect(row(pull).getByRole('link', { name: 'Rhea' })).toBeVisible();
+		const agents = () => row(pull).getByRole('button', { name: /^Agents/ });
+		const names = () => row(pull).queryAllByRole('link', { name: /^(Sam|Kim|Linus|Pip|Rhea)/ });
+		const said = () => names().map((link) => link.getAttribute('aria-label'));
+		await expect(agents()).toHaveAttribute('aria-expanded', 'false');
+		await expect(agents()).toHaveTextContent('Agents 5');
+		await expect(said()).toEqual([
+			'Sam (working)',
+			'Kim (needs input)',
+			'Linus (idle)',
+			'Pip (idle)'
+		]);
+		await expect(names().map((link) => link.title)).toEqual(said());
+
+		// The one whose conversation is open is marked, without unfolding anything.
+		const linus = () => row(pull).getByRole('link', { name: 'Linus (idle)' });
+		await userEvent.click(linus());
+		await expect(await canvas.findByRole('dialog', { name: 'Linus conversation' })).toBeVisible();
+		await expect(linus()).toHaveAttribute('aria-current', 'true');
+		await expect(agents()).toHaveAttribute('aria-expanded', 'false');
+		await userEvent.keyboard('{Escape}');
+		await expect(linus()).toHaveFocus();
+		await expect(linus()).not.toHaveAttribute('aria-current');
+
+		// Unfolded, it lists everyone, also who has had no turn there. Rhea then joins the avatars
+		// for as long as that conversation is open.
+		await userEvent.click(agents());
+		await expect(names().map((link) => link.textContent.trim())).toEqual([
+			'Linus',
+			'Pip',
+			'Sam',
+			'Kim',
+			'Rhea'
+		]);
+		await userEvent.click(row(pull).getByRole('link', { name: 'Rhea' }));
+		await expect(row(pull).getByRole('link', { name: 'Rhea' })).toHaveAttribute(
+			'aria-current',
+			'true'
+		);
+		await userEvent.click(agents());
+		await expect(row(pull).getByRole('link', { name: 'Rhea (idle)' })).toHaveAttribute(
+			'aria-current',
+			'true'
+		);
+		await userEvent.click(canvas.getByRole('button', { name: 'Close conversation' }));
+		await expect(names()).toHaveLength(4);
+
+		// More than fit are a number, which unfolds the row and leaves the focus on it.
 		await userEvent.click(title(pull));
-		await expect(crew(pull)).toBeInTheDocument();
-		await expect(outline.queryByRole('link', { name: 'Sam' })).toBeNull();
+		await userEvent.click(title(many));
+		const more = row(many).getByRole('button', { name: 'Show 2 more agents' });
+		await expect(more).toHaveTextContent('+2');
+		more.focus();
+		await userEvent.keyboard('{Enter}');
+		await expect(row(many).getByRole('button', { name: /^Agents/ })).toHaveFocus();
+		for (const name of ['Grace', 'Mira', 'Atlas', 'Noor', 'Theo', 'Vera'])
+			await expect(row(many).getByRole('link', { name })).toBeVisible();
+		await userEvent.click(row(many).getByRole('button', { name: /^Agents/ }));
+		await userEvent.click(title(many));
+
+		// One agent is a row of its own.
+		await userEvent.click(title('Ada · rooms'));
+		await expect(row('Ada · rooms').queryByRole('button', { name: /^Agents/ })).toBeNull();
+		await expect(row('Ada · rooms').getByRole('link', { name: 'Ada' })).toBeVisible();
+		await userEvent.click(title('Ada · rooms'));
 	}}
-/>
+>
+	{#snippet template(args)}
+		<TeamChat {...args} agentPane={parallelPane} />
+	{/snippet}
+</Story>
 <Story
 	name="Outline team details"
 	beforeEach={() => {
@@ -6487,7 +6553,7 @@ function saveRoom(input: RoomInput) {
 		}
 		await expect(local).toHaveAttribute('aria-expanded', 'false');
 		await expect(team.queryByRole('link')).toBeNull();
-		await expect(work.queryByRole('link', { name: 'Pip' })).toBeNull();
+		await expect(work.queryByRole('link', { name: /^Pip/ })).toBeNull();
 		for (const name of ['Terminals', 'Tasks', 'Checks', 'Changes'])
 			await expect(work.queryByText(name)).toBeNull();
 		// The next step is there while the row is folded.
@@ -6513,7 +6579,7 @@ function saveRoom(input: RoomInput) {
 		await expect(getComputedStyle(pip).color).not.toBe(resting);
 		await userEvent.click(pip);
 		await userEvent.click(team.getByRole('button', { name: 'Team' }));
-		const reviews = work.getAllByRole('link', { name: 'Pip' });
+		const reviews = work.getAllByRole('link', { name: /^Pip/ });
 		await expect(reviews).toHaveLength(2);
 		for (const [index, key] of ['Pip', 'pip-review'].entries()) {
 			const review = reviews[index];
