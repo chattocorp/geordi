@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { pullTitles } from '@geordi/ui/references';
+	const pulls = pullTitles();
 	import { decorateReferences } from '#lib/ui/reference-icons.ts';
 	import PillButton from '@geordi/ui/Pill.svelte';
 	import type { Pill } from '@geordi/ui/pills';
@@ -77,7 +79,7 @@
 
 	$effect(() => {
 		void html;
-		if (content) return decorateReferences(content);
+		if (content) return decorateReferences(content, pulls?.());
 	});
 	$effect(() => {
 		void html;
@@ -86,7 +88,7 @@
 		const buttons = [...content.querySelectorAll<HTMLElement>('[data-pill]')].map(
 			(target, index) => {
 				const { kind, from, to } = references[index];
-				return mount(PillButton, { target, props: { kind, text: text.slice(from, to) } });
+				return mount(PillButton, { target, props: { pulls, kind, text: text.slice(from, to) } });
 			}
 		);
 		return () => buttons.forEach((button) => void unmount(button));

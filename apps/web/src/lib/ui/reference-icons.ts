@@ -1,5 +1,5 @@
 import TeamAvatar from '@geordi/ui/TeamAvatar.svelte';
-import { referenceLook } from '@geordi/ui/references';
+import { referenceLook, type PullTitle } from '@geordi/ui/references';
 import { mount, unmount } from 'svelte';
 
 export function referenceIcon(text: string, icon: string | null) {
@@ -20,15 +20,29 @@ export function referenceIcon(text: string, icon: string | null) {
 }
 
 /** Add graphics after Markdown rendering. Keep them out of the editor's source HTML. */
-export function decorateReferences(parent: HTMLElement) {
-	const icons = Array.from(parent.querySelectorAll<HTMLElement>('.reference-pill'), (pill) => {
-		const text = pill.textContent ?? '';
-		const look = referenceLook(text, pill.getAttribute('href') ?? '', pill.title);
-		pill.classList.add(...look.tone.split(' '));
-		pill.title = look.title;
-		const icon = referenceIcon(text, look.icon);
-		pill.prepend(icon.node);
-		return icon;
-	});
-	return () => icons.forEach((icon) => icon.destroy());
+export function decorateReferences(parent: HTMLElement, pulls?: PullTitle) {
+	const cleanups = Array.from(
+		parent.querySelectorAll<HTMLElement>('.reference-pill:not([data-pill] *)'),
+		(pill) => {
+			const text = pill.textContent ?? '';
+			const saved = pill.getAttribute('title');
+			const look = referenceLook(
+				text,
+				pill.dataset.pullUrl ?? pill.getAttribute('href') ?? '',
+				saved,
+				pulls
+			);
+			pill.classList.add(...look.tone.split(' '));
+			pill.title = look.title;
+			const icon = referenceIcon(text, look.icon);
+			pill.prepend(icon.node);
+			return () => {
+				icon.destroy();
+				pill.classList.remove(...look.tone.split(' '));
+				if (saved === null) pill.removeAttribute('title');
+				else pill.title = saved;
+			};
+		}
+	);
+	return () => cleanups.forEach((cleanup) => cleanup());
 }

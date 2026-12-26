@@ -1,6 +1,6 @@
 <script lang="ts">
 	import TeamAvatar from './TeamAvatar.svelte';
-	import { readLink, referenceLook } from './references.ts';
+	import { readLink, referenceLook, type ReadPullTitles } from './references.ts';
 	import MessageCopy from './MessageCopy.svelte';
 	import Button from './Button.svelte';
 	import { conversationLabel, requestPreview, type Pill } from './pills.ts';
@@ -8,11 +8,13 @@
 		kind,
 		text,
 		edit,
+		pulls,
 		selected = false
 	}: {
 		kind: Pill['kind'];
 		text: string;
 		edit?: (value: string) => void;
+		pulls?: ReadPullTitles;
 		selected?: boolean;
 	} = $props();
 	const icons = {
@@ -52,7 +54,7 @@
 
 <!-- Keep the gap between the button and dialog out of pre-wrapped text. -->
 {#if reference}
-	{@const look = referenceLook(reference.text, reference.href, reference.title)}
+	{@const look = referenceLook(reference.text, reference.href, reference.title, pulls?.())}
 	<a
 		href={reference.href}
 		class={['reference-pill', look.tone, selected && 'ring-2 ring-accent']}

@@ -212,6 +212,7 @@ export const navigation = () => {
 						};
 					}),
 				workspaces: listed,
+				referencePulls: standings().referencePulls(all),
 				access: workspaces().access.list(),
 				preferences: workspaces().preferences.get(),
 				/**

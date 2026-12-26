@@ -28,6 +28,7 @@
 	const restoreArchived = fn(async () => {
 		throw new Error('The original branch is missing.');
 	});
+	let referenceState = $state<'open' | 'closed' | 'merged'>('open');
 	let todoList = $state.raw(emptyTodos);
 	const saveTodo: SaveTodo = async (change) => {
 		const event = change.kind === 'add' ? { ...change, id: crypto.randomUUID() } : change;
@@ -6864,6 +6865,19 @@ function saveRoom(input: RoomInput) {
 		const list = within(canvas.getByRole('region', { name: 'Todo' }));
 		await expect(list.getByRole('link', { name: '#4050' })).toHaveClass('tone-ok');
 		await sameHeight(list.getByRole('link', { name: '@Linus' }));
+		referenceState = 'closed';
+		await tick();
+		for (const target of [pull, list.getByRole('link', { name: '#4050' })]) {
+			await expect(target).toHaveClass('tone-danger');
+			await expect(target).not.toHaveClass('tone-ok');
+			await expect(target).toHaveAttribute(
+				'title',
+				'Closed pull request · Optional private room names'
+			);
+		}
+		await expect(todoList.items[0]?.text).toContain('Open pull request');
+		referenceState = 'open';
+		await tick();
 		await expect(list.getByRole('link', { name: '@Linus' }).querySelector('svg')).toBeVisible();
 		await userEvent.click(canvas.getByRole('tab', { name: 'Scratchpad' }));
 		const pad = await canvas.findByRole('textbox', { name: 'Scratchpad' });
@@ -6875,15 +6889,40 @@ function saveRoom(input: RoomInput) {
 		await sameHeight(within(pad).getByRole('link', { name: '@Grace' }));
 		await expect(within(pad).getByText('#4021')).toHaveClass('tone-merged');
 		await expect(within(pad).getByText('#4034')).toHaveClass('tone-ok');
+		referenceState = 'merged';
+		await tick();
+		for (const target of [
+			pull,
+			within(pad).getByText('#4050'),
+			within(canvas.getByRole('log')).getByRole('link', { name: '#4050' })
+		]) {
+			await expect(target).toHaveClass('tone-merged');
+			await expect(target).toHaveAttribute(
+				'title',
+				'Merged pull request · Optional private room names'
+			);
+		}
+		await expect(within(pad).getByRole('link', { name: '#4050' })).toHaveAttribute(
+			'title',
+			'Open pull request · Optional private room names'
+		);
 	}}
 	asChild
 	beforeEach={() => {
 		todoList = emptyTodos;
+		referenceState = 'open';
 	}}
 >
 	<TeamChat
 		{...review}
-		chat={{ ...review.chat, todos: todoList }}
+		chat={{
+			...review.chat,
+			todos: todoList,
+			pullDetails: { ...review.chat.pullDetails, '4050': { ...ready, state: referenceState } },
+			pulls: review.chat.pulls.map((p) =>
+				p.number === '4050' ? { ...p, state: referenceState } : p
+			)
+		}}
 		{saveTodo}
 		controls={{ completions: [{ text: '/review', description: 'Review changes' }] }}
 		scratchpad={{

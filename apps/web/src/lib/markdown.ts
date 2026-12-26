@@ -271,6 +271,7 @@ md.core.ruler.after('linkify', 'workspace_links', (state) => {
 				// another workspace's pull request: to that workspace
 				const pulled = /^https?:/i.test(href) && workspaces?.pull(href);
 				if (pulled) {
+					if (isReference(name, href)) token.attrSet('data-pull-url', href);
 					token.attrSet('href', workspaceHref(pulled));
 					continue;
 				}

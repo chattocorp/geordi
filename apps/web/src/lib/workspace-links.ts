@@ -1,4 +1,5 @@
 import { getContext, setContext } from 'svelte';
+import { threadTitle, type PullTitle } from '@geordi/ui/references';
 import { teamPullKey } from './review.ts';
 
 /**
@@ -27,6 +28,26 @@ const pullAddress = (url: string) =>
 		.replace(/[?#].*$/, '')
 		.replace(/\/+$/, '')
 		.replace(/\/(files|commits|checks|changes|diffs)$/, '');
+
+export type ReferencePull = {
+	repoId: string;
+	number: string;
+	url?: string | null;
+	state: string;
+	title: string;
+};
+
+/** Index both forms of the same link. A forge URL may arrive after insertion. */
+export function pullTitlesFor(pulls: readonly ReferencePull[], fallback?: PullTitle): PullTitle {
+	const titles = new Map<string, string>();
+	for (const { repoId, number, url, state, title } of pulls) {
+		if (state === 'unknown') continue;
+		const label = threadTitle('pull', state, title);
+		titles.set('/repos/' + encodeURIComponent(repoId) + '/pulls/' + number, label);
+		if (url) titles.set(pullAddress(url), label);
+	}
+	return (href) => titles.get(pullAddress(href)) ?? fallback?.(href);
+}
 
 /** Work in the open team chat takes precedence over links to other workspaces. */
 export type WorkPull = {

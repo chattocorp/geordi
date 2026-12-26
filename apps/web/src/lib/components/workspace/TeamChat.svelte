@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { threadTitle, referenceLook } from '@geordi/ui/references';
+	import { threadTitle, referenceLook, providePullTitles, pullTitles } from '@geordi/ui/references';
 	import { createReferenceMenu } from '#lib/ui/editor-references.svelte.ts';
 	import { workspaceReferences } from '#lib/references.svelte.ts';
 	import { INVITEE } from '#lib/team-invite.ts';
@@ -27,7 +27,12 @@
 	import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { persisted } from '@geordi/ui/persisted';
 	import { teamPullKey, teamPullRef } from '#lib/review.ts';
-	import { workLinks, type WorkPull } from '#lib/workspace-links.ts';
+	import {
+		pullTitlesFor,
+		type ReferencePull,
+		workLinks,
+		type WorkPull
+	} from '#lib/workspace-links.ts';
 	import { webUrl } from '#lib/url.ts';
 	import type { TeamReference } from '#lib/server/workspace-projection.ts';
 	import ForwardedQuestions from './ForwardedQuestions.svelte';
@@ -771,19 +776,33 @@
 			chat.pulls.map(({ number, repoId: other, linkedUrl, title, state }) => {
 				const key = teamPullKey(number, other);
 				const detail = chat.pullDetails[key];
-				const label = pullLabel(number, other);
-				const name = detail?.title ?? title ?? repoNames.get(other ?? repoId) ?? repoName;
 				return {
 					key,
-					label,
-					title: threadTitle('pull', detail?.state ?? state, name),
-					description: 'PR · ' + name,
-					href: webUrl(detail?.url ?? linkedUrl) ?? repositoryPull(other ?? repoId, number)
+					label: pullLabel(number, other),
+					repoId: other ?? repoId,
+					number,
+					title: detail?.title ?? title ?? repoNames.get(other ?? repoId) ?? repoName,
+					state: detail && detail.state !== 'unknown' ? detail.state : state,
+					url: webUrl(detail?.url ?? linkedUrl)
 				};
 			})
 		)
 	);
-	const threadLinks = $derived<WorkPull[]>(JSON.parse(linkable));
+	const currentPulls = $derived<(ReferencePull & { key: string; label: string })[]>(
+		JSON.parse(linkable)
+	);
+	const threadLinks = $derived<WorkPull[]>(
+		currentPulls.map(({ key, label, title, state, url, repoId, number }) => ({
+			key,
+			label,
+			title: threadTitle('pull', state, title),
+			description: 'PR · ' + title,
+			href: url ?? repositoryPull(repoId, number)
+		}))
+	);
+	const inheritedTitles = pullTitles();
+	const titles = $derived(pullTitlesFor(currentPulls, inheritedTitles?.()));
+	providePullTitles(() => titles);
 	const menu = createReferenceMenu(
 		workspaceReferences(
 			() => repoId,
@@ -1655,7 +1674,7 @@
 			onmousedown={(e) => e.preventDefault()}
 		>
 			{#each menu.items as entry, i (entry.href)}
-				{@const look = referenceLook(entry.text, entry.href, entry.title)}
+				{@const look = referenceLook(entry.text, entry.href, entry.title, titles)}
 				<div
 					role="option"
 					tabindex="-1"

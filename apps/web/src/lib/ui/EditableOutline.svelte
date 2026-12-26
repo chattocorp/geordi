@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { pullTitles } from '@geordi/ui/references';
+	const pulls = pullTitles();
 	import { decorateReferences } from './reference-icons.ts';
 	import { referenceMenu } from './editor-references.svelte.ts';
 	const references = referenceMenu();
@@ -575,7 +577,7 @@
 						title={name}
 						{@attach (node) => {
 							void item.text;
-							return decorateReferences(node);
+							return decorateReferences(node, pulls?.());
 						}}
 						class={[
 							titleClass,
@@ -592,7 +594,7 @@
 						id={nodeId(rowKey + '-description')}
 						{@attach (node) => {
 							void item.description;
-							return decorateReferences(node);
+							return decorateReferences(node, pulls?.());
 						}}
 						class={[notesClass, completed ? 'text-faint' : 'text-muted']}
 					>

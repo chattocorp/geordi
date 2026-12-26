@@ -10,6 +10,7 @@
 <script lang="ts">
 	import type { FileMatch } from '@geordi/protocol';
 	import {
+		pullTitles,
 		references,
 		referenceToken,
 		referenceLook,
@@ -107,6 +108,7 @@
 
 	const id = $props.id();
 	const source = references();
+	const pulls = pullTitles();
 	// Keep the native field for remote form bindings, validation and reset.
 	let text = $state<HTMLTextAreaElement>()!;
 	let editor = $state.raw<ReturnType<typeof composerEditor>>();
@@ -117,6 +119,7 @@
 	const attach: Attachment<HTMLDivElement> = (node) =>
 		untrack(() => {
 			const instance = composerEditor(node, {
+				pulls,
 				keydown,
 				paste: (event) => onpaste?.(event),
 				get paths() {
@@ -466,7 +469,12 @@
 					onmousemove={() => !waiting && (active = index)}
 				>
 					{#if completion.href}
-						{@const look = referenceLook(completion.text, completion.href, completion.title)}
+						{@const look = referenceLook(
+							completion.text,
+							completion.href,
+							completion.title,
+							pulls?.()
+						)}
 						{#if look.icon}<span aria-hidden="true" class={['size-4 shrink-0', look.icon]}
 							></span>{:else}<TeamAvatar name={completion.text.slice(1)} inline />{/if}
 						<span class="max-w-2/3 truncate font-medium">{completion.text}</span>

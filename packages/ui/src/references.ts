@@ -10,6 +10,13 @@ const key = Symbol('references');
 export const provideReferences = (source: References) => setContext(key, source);
 export const references = () => getContext<References | undefined>(key);
 
+/** Display metadata only. Never replace the link stored in the document. */
+export type PullTitle = (href: string) => string | undefined;
+export type ReadPullTitles = () => PullTitle;
+const titles = Symbol('pull titles');
+export const providePullTitles = (read: ReadPullTitles) => setContext(titles, read);
+export const pullTitles = () => getContext<ReadPullTitles | undefined>(titles);
+
 export function referenceToken(text: string, caret: number) {
 	const match = /(?:^|\s)([#$@/])([^\s@/]*)$/.exec(text.slice(0, caret));
 	if (!match) return;
@@ -91,13 +98,14 @@ export function threadTitle(kind: 'pull' | 'issue', state: string, title: string
 	);
 }
 
-export function referenceLook(text: string, href: string, title?: string | null) {
+export function referenceLook(text: string, href: string, title?: string | null, live?: PullTitle) {
 	const neutral = 'bg-hover text-ink';
 	if (text.startsWith('@')) return { title: text, tone: 'tone-accent', icon: null };
 	if (text.startsWith('$'))
 		return { title: text, tone: neutral, icon: 'icon-[lucide--panels-top-left]' };
 	if (text.startsWith('/')) return { title: text, tone: neutral, icon: 'icon-[lucide--zap]' };
 	const issue = /\/issues?\//i.test(href) || /^(?:(?:Open|Closed) )?issue · /.test(title ?? '');
+	if (!issue) title = live?.(href) ?? title;
 	const tone = title?.startsWith('Merged ')
 		? 'tone-merged'
 		: title?.startsWith('Open ')

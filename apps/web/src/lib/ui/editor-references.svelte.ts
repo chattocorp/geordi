@@ -1,7 +1,8 @@
-import { getContext, setContext } from 'svelte';
+import { getContext, setContext, untrack } from 'svelte';
 import type { Editor } from '@tiptap/core';
 import {
 	combine,
+	pullTitles,
 	referenceToken,
 	searchLater,
 	type Reference,
@@ -14,6 +15,7 @@ export const referenceMenu = () =>
 
 /** The title, notes and scratchpad share one menu. Only the focused field owns it. */
 export function createReferenceMenu(source: References) {
+	const pulls = pullTitles();
 	let items = $state.raw<Reference[]>([]);
 	let active = $state(0);
 	let box = $state.raw<{ left: number; top: number; bottom: number }>();
@@ -84,6 +86,15 @@ export function createReferenceMenu(source: References) {
 	}
 	function attach(editor: Editor) {
 		const dom = editor.view.dom;
+		// Refresh only the decorations, keeping the document, selection and undo history intact.
+		const stop =
+			pulls &&
+			$effect.root(() => {
+				$effect(() => {
+					const titles = pulls();
+					untrack(() => editor.view.dispatch(editor.state.tr.setMeta('pullTitles', titles)));
+				});
+			});
 		dom.addEventListener('keydown', keydown, true);
 		const leave = () => {
 			if (owner === editor) close();
@@ -92,6 +103,7 @@ export function createReferenceMenu(source: References) {
 			.on('selectionUpdate', update)
 			.on('blur', leave)
 			.on('destroy', () => {
+				stop?.();
 				leave();
 				dom.removeEventListener('keydown', keydown, true);
 			});
