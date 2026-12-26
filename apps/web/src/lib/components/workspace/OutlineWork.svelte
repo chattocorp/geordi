@@ -389,7 +389,6 @@
 
 		{#if checkout}
 			{@render setupRow(checkout)}
-			{@render agentRows(checkout)}
 		{/if}
 		<!-- Several worktrees name their own branches: then this is only for where they all go. -->
 		{#if pull && (checkout || target)}
@@ -406,15 +405,16 @@
 					{/if}
 				{/snippet}
 			</OutlineItem>
+		{:else if checkout}
+			{@render comparedWith(checkout)}
 		{/if}
+		{#if checkout}{@render agentRows(checkout)}{/if}
 		{#each extras as extra (extraRow(extra).at(-1))}
 			<OutlineExtra {extra} label={extraLabel(extra)} within />
 		{/each}
 		{#each checkout ? [] : checkouts as each (each.tree)}{@render subtree(each)}{/each}
 		{#if pull && details}
 			{@render pullSections(pull, details)}
-		{:else if checkout}
-			{@render comparedWith(checkout)}
 		{/if}
 		{#if checkout && local}
 			{@render localChanges(checkout, local, differs)}

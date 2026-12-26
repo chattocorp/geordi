@@ -6324,6 +6324,9 @@ function saveRoom(input: RoomInput) {
 		await userEvent.keyboard('{ArrowRight}');
 		await expect(pr()).toHaveAttribute('aria-expanded', 'true');
 		await userEvent.keyboard('{ArrowRight}');
+		// The branch comes first, then who works on it.
+		await expect(outline.getByTitle('Linus · rooms')).toHaveFocus();
+		await userEvent.keyboard('{ArrowDown}');
 		await expect(outline.getByRole('link', { name: 'Linus' })).toHaveFocus();
 		await userEvent.keyboard('{ArrowLeft}');
 		await expect(pr()).toHaveFocus();
