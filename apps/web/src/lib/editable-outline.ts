@@ -103,6 +103,24 @@ export function applyOutline(list: OutlineList, change: OutlineEvent): OutlineLi
 export type Position = { parentId?: string; beforeId?: string };
 export type DropZone = 'before' | 'after' | 'inside';
 
+/**
+ * The items without completed branches. A completed item stays while something below it is
+ * open, so an item that stays always has its parents. `keep` counts as open, for one in use.
+ */
+export function openItems(items: OutlineEntry[], keep?: string): OutlineEntry[] {
+	const byId = new Map(items.map((item) => [item.id, item]));
+	const open = new Set<string>();
+	for (const item of items) {
+		if (item.checked && item.id !== keep) continue;
+		let row: OutlineEntry | undefined = item;
+		while (row && !open.has(row.id)) {
+			open.add(row.id);
+			row = row.parentId ? byId.get(row.parentId) : undefined;
+		}
+	}
+	return items.filter((item) => open.has(item.id));
+}
+
 export function outlineTree(items: OutlineEntry[]) {
 	const children = Map.groupBy(items, (item) => item.parentId);
 	const byId = new Map(items.map((item) => [item.id, item]));
@@ -135,6 +153,19 @@ export function outlineTree(items: OutlineEntry[]) {
 		const next = siblings[index + (id ? 1 : 0)];
 		return next ? after(next) : undefined;
 	}
+	/** Where the focus goes from a row that may be gone, best first. Undefined is the top. */
+	function nearby(id?: string): (string | undefined)[] {
+		const item = id ? byId.get(id) : undefined;
+		if (!item) return [id, undefined];
+		const siblings = (children.get(item.parentId) ?? []).map((row) => row.id);
+		const index = siblings.indexOf(item.id);
+		return [
+			item.id,
+			...siblings.slice(index + 1),
+			...siblings.slice(0, index).reverse(),
+			...(item.parentId ? nearby(item.parentId) : [undefined])
+		];
+	}
 	/** Whether a row is the one with this ID, or below it. */
 	function isWithin(item: OutlineEntry, id: string): boolean {
 		if (item.id === id) return true;
@@ -149,5 +180,5 @@ export function outlineTree(items: OutlineEntry[]) {
 		const target = after(onto);
 		return target.beforeId === id ? undefined : target;
 	}
-	return { children, byId, after, indent, moveTarget, isWithin, dropTarget };
+	return { children, byId, after, indent, moveTarget, nearby, isWithin, dropTarget };
 }

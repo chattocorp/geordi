@@ -12,6 +12,7 @@
 	import { problemOf } from '#lib/problem.ts';
 	import {
 		emptyOutline,
+		openItems,
 		outlineTree,
 		type DropZone,
 		type Position,
@@ -26,12 +27,15 @@
 		itemName,
 		emptyPlaceholder = 'Enter an item here',
 		list = emptyOutline,
+		hideCompleted = $bindable(false),
 		save
 	}: {
 		title: string;
 		itemName: string;
 		emptyPlaceholder?: string;
 		list?: OutlineList;
+		/** Leave out completed items with nothing open below them. */
+		hideCompleted?: boolean;
 		save?: SaveOutline;
 	} = $props();
 	const { folds, nodeId } = useOutline();
@@ -39,22 +43,32 @@
 	// A command acknowledgement can arrive before the live workspace snapshot.
 	let saved = $state.raw<OutlineList>();
 	const items = $derived(saved && saved.version > list.version ? saved.items : list.items);
-	const { children, byId, after, indent, moveTarget, isWithin, dropTarget } = $derived(
-		outlineTree(items)
-	);
 	type Draft = Position & { item?: OutlineEntry; title: OutlineField; notes?: OutlineField };
 	let draft = $state.raw<Draft>();
+	const all = $derived(outlineTree(items));
+	// What is shown. Rows are placed and moved among these, so every move is seen.
+	// The item being edited, or the one getting a new child, stays when an agent completes it.
+	const shown = $derived(
+		hideCompleted ? openItems(items, draft?.item?.id ?? draft?.parentId) : items
+	);
+	const { children, byId, after, indent, moveTarget, nearby, isWithin, dropTarget } = $derived(
+		outlineTree(shown)
+	);
+	const canHide = $derived(openItems(items).length < items.length);
 	let busy = $state(false);
 	// A row that moves takes the focus out of its editor for a moment.
 	let moving = false;
 	let blurSave: Promise<boolean | undefined> | undefined;
 	// A new row has its own key, independent of the sibling it precedes.
-	// If that sibling moves away or disappears, append under the same parent.
+	// If that sibling is hidden, precede the next one shown. If it moves away or disappears,
+	// append under the same parent.
 	const insertion = $derived.by(() => {
 		if (!draft || draft.item) return;
 		const { parentId, beforeId } = draft;
-		const sibling = beforeId ? byId.get(beforeId) : undefined;
-		return { parentId, beforeId: sibling?.parentId === parentId ? sibling?.id : undefined };
+		const siblings = all.children.get(parentId) ?? [];
+		const index = siblings.findIndex((row) => row.id === beforeId);
+		const next = index < 0 ? undefined : siblings.slice(index).find((row) => byId.has(row.id));
+		return { parentId, beforeId: next?.id };
 	});
 	function rows(parentId?: string): (OutlineEntry | null)[] {
 		const siblings = children.get(parentId) ?? [];
@@ -67,9 +81,13 @@
 	}
 	let problem = $state('');
 	let removing = $state<string>();
-	function focus(id?: string) {
+	/** Focus the first of these rows that is there. */
+	function focus(ids: (string | undefined)[]) {
 		flushSync();
-		document.getElementById(nodeId(key(id)))?.focus();
+		for (const id of ids) {
+			const row = document.getElementById(nodeId(key(id)));
+			if (row) return row.focus();
+		}
 	}
 	let section: HTMLElement;
 	// Rows at rest and their editors share these, so that text stays where it is.
@@ -173,24 +191,29 @@
 				: { kind: 'add', text: value, parentId, beforeId, ...(description && { description }) };
 			if (!(await commit(change))) return;
 		}
+		// Closing can hide the item. Look around it first.
+		const first = item && folds.isOpen(key(item.id)) && children.get(item.id)?.[0];
+		const below = first
+			? { parentId: first.parentId, beforeId: first.id }
+			: item
+				? after(item)
+				: { parentId, beforeId };
+		const around = nearby(item?.id ?? parentId);
 		close();
-		if (next && value) {
-			const first = item && folds.isOpen(key(item.id)) && children.get(item.id)?.[0];
-			if (first) start({ parentId: first.parentId, beforeId: first.id });
-			else start(item ? after(item) : { parentId, beforeId });
-		} else if (next) focus(item?.id ?? parentId);
+		if (next && value) start(below);
+		else if (next) focus(around);
 		return true;
 	}
 	function cancel() {
-		const id = draft?.item?.id ?? draft?.parentId;
+		const around = nearby(draft?.item?.id ?? draft?.parentId);
 		close();
 		problem = '';
-		focus(id);
+		focus(around);
 	}
 	async function move(item: OutlineEntry, position?: Position) {
 		if (!position || !(await commit({ kind: 'move', id: item.id, ...position }))) return false;
 		folds.setOpen(key(position.parentId), true);
-		focus(item.id);
+		focus([item.id]);
 		return true;
 	}
 
@@ -317,19 +340,23 @@
 		const current = byId.get(item.id);
 		if (current) edit(current, { focusNotes, caret });
 	}
-	function check(item: OutlineEntry) {
-		void commit({ kind: 'check', id: item.id, checked: !item.checked });
+	async function check(item: OutlineEntry) {
+		const around = nearby(item.id);
+		if (!(await commit({ kind: 'check', id: item.id, checked: !item.checked }))) return;
+		flushSync();
+		// The row took the focus with it.
+		if (!byId.has(item.id) && document.activeElement === document.body) focus(around);
 	}
 	async function remove(item: OutlineEntry) {
-		const subtree = children.has(item.id);
+		const subtree = all.children.has(item.id);
 		if (subtree && removing !== item.id) {
 			removing = item.id;
 			return;
 		}
-		const next = after(item).beforeId ?? item.parentId;
+		const around = nearby(item.id);
 		if (await commit({ kind: 'remove', id: item.id, subtree })) {
 			removing = undefined;
-			focus(next);
+			focus(around);
 		}
 	}
 	function rowKeys(event: KeyboardEvent, item: OutlineEntry) {
@@ -340,8 +367,8 @@
 			const position = moveTarget(item, event.shiftKey ? 'out' : 'in');
 			if (!position) return;
 			void move(item, position);
-		} else if (event.key === ' ') check(item);
-		else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) check(item);
+		} else if (event.key === ' ') void check(item);
+		else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) void check(item);
 		else if (event.key === 'Enter') start(event.shiftKey ? { parentId: item.id } : after(item));
 		else if (event.key === 'Delete') void remove(item);
 		else if (event.key === 'F2') edit(item);
@@ -415,7 +442,7 @@
 			></span>
 		{/if}
 		<div class="flex h-8 items-center gap-1">
-			{@render checkbox(draft?.item?.checked)}
+			{@render checkbox(draft?.item && byId.get(draft.item.id)?.checked)}
 			{#if draft}
 				<div class="mr-11 min-w-0 flex-1 pr-px" {@attach show(draft.title)}></div>
 			{:else}
@@ -568,7 +595,7 @@
 	{/if}
 	{#if removing === item.id}
 		<div class="flex items-center gap-1 pl-6 text-sm">
-			Remove with children?
+			{children.has(item.id) ? 'Remove with children?' : 'Remove with completed children?'}
 			<Button size="sm" onclick={() => (removing = undefined)}>Cancel</Button>
 			<Button size="sm" class="text-danger" onclick={() => remove(item)}>Remove</Button>
 		</div>
@@ -586,6 +613,15 @@
 		class="h-full font-semibold text-ink"
 	>
 		{#snippet actions()}
+			{#if canHide}
+				<Button
+					variant="ghost"
+					size="sm"
+					label={hideCompleted ? 'Show completed' : 'Hide completed'}
+					icon={hideCompleted ? 'icon-[lucide--eye-off]' : 'icon-[lucide--eye]'}
+					onclick={() => (hideCompleted = !hideCompleted)}
+				/>
+			{/if}
 			<Button
 				variant="ghost"
 				size="sm"
@@ -595,6 +631,9 @@
 			/>
 		{/snippet}
 		{@render branch()}
+		{#if items.length && !shown.length && !draft}
+			<p class="px-2 py-1 font-normal text-muted">All completed</p>
+		{/if}
 		{#if problem}<Notice>{problem}</Notice>{/if}
 	</OutlineNode>
 </section>
