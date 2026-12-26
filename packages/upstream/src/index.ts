@@ -6,6 +6,7 @@ export { graphqlOf, groupPullChecks, toPullCheck } from './checks.ts';
 export { repositoryUrl, unknownForge } from './registry.ts';
 export { createRateLimits, isPauseError, pauseUntil } from './rate-limit.ts';
 export {
+	archiveStanding,
 	branchPulls,
 	branchStanding,
 	numberedPull,

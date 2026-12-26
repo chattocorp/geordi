@@ -7,7 +7,7 @@ import {
 } from '@geordi/protocol';
 import type { ForgeProvider, Thread } from 'forges';
 import { graphqlOf, groupPullChecks, toPullCheck } from './checks.ts';
-import { findNumber, findPull, isFor, pullRef, readThread } from './find-pull.ts';
+import { findBranchPull, findPull, isFor, pullRef, readThread } from './find-pull.ts';
 import { concernsOne, rollupCounts } from './pull-batch.ts';
 import { mergeUnknown, summarise, withKnownMergeability } from './pulls.ts';
 import {
@@ -334,6 +334,59 @@ async function lookUp(
 	}
 }
 
+/** Archive needs branch states and warning titles, never reviews or CI. Keep these
+ * summaries out of the full standing cache. Other forges use the regular lookup. */
+export async function archiveStanding(
+	{ remote, local, branch, sha, tracked }: UpstreamBranch,
+	others: string[],
+	hadPull: boolean
+): Promise<Upstream | undefined> {
+	const found = (await forges()).parseUrl(remote);
+	if (!found || !graphqlOf(found.provider)) return undefined;
+	const { provider, repo } = found;
+	const checkedAt = Date.now();
+	const branches = [...new Set([branch, ...others])];
+	const pulls = await limits.read(new URL(provider.baseUrl).host, () =>
+		Promise.all(
+			branches.map(async (name) => {
+				if (name === branch && !sha && !tracked && !hadPull) return null;
+				const pull = await findBranchPull(provider, repo, name);
+				if (!pull) return null;
+				return {
+					branch: name,
+					number: String(pull.number),
+					title: pull.title,
+					url: pull.url,
+					state:
+						pull.state === 'OPEN'
+							? 'open'
+							: pull.state === 'MERGED'
+								? 'merged'
+								: pull.state === 'CLOSED'
+									? 'closed'
+									: 'unknown',
+					draft: pull.isDraft,
+					base: pull.baseRefName,
+					checks: null,
+					review: null
+				} satisfies PullRequest & { branch: string };
+			})
+		)
+	);
+	return {
+		forge: provider.forge,
+		repo: `${repo.owner}/${repo.name}`,
+		repoUrl: provider.urlFor({ repo }) ?? null,
+		localBranch: local,
+		branch,
+		checkedAt,
+		pushed: sha !== null,
+		createUrl: null,
+		pull: pulls[0],
+		others: pulls.slice(1).filter((pull) => pull !== null)
+	};
+}
+
 type Other = { at: number; stamp?: string; pull: PullRequest | null };
 
 /** Whether to read a known pull request again: the listing has another stamp for it, or it is open and may have changed unlisted. */
@@ -374,8 +427,10 @@ export async function branchPulls(
 		const listed = pickFor(listing.pulls, branch);
 		if (listed) numbers.set(branch, listed.number);
 		// older than the listing goes back: looked for once, since it would be listed if it changed
-		else if (!numbers.has(branch) && !listing.complete && graphqlOf(provider))
-			numbers.set(branch, await findNumber(provider, repo, branch));
+		else if (!numbers.has(branch) && !listing.complete && graphqlOf(provider)) {
+			const found = await findBranchPull(provider, repo, branch);
+			numbers.set(branch, found ? String(found.number) : null);
+		}
 		const number = numbers.get(branch);
 		if (!number) return null;
 

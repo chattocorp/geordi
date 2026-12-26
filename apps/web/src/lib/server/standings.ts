@@ -181,7 +181,8 @@ export function createStandings(options: {
 	loadUpstream: (
 		worktreeId: string,
 		fresh: boolean,
-		branches: string[]
+		branches: string[],
+		archive?: { known: Upstream | null }
 	) => Promise<Upstream | null>;
 	/** The pull requests agents reported creating, the latest last. */
 	reports?: () => Reports[];
@@ -363,7 +364,7 @@ export function createStandings(options: {
 	/** Asks the forge now, and rejects unless it answered for certain. */
 	async function verifyUpstream(worktreeId: string): Promise<Upstream | null> {
 		const stamp = remotes.get(worktreeId)?.stamp;
-		await lookUpstream(worktreeId, { fresh: true });
+		await lookUpstream(worktreeId, { fresh: true, archive: true });
 		const remote = remotes.get(worktreeId);
 		const upstream = upstreamOf(worktreeId);
 		// while we are rate limited, the answer may be what was known before
@@ -405,7 +406,11 @@ export function createStandings(options: {
 	 */
 	function lookUpstream(
 		worktreeId: string,
-		{ fresh = false, again = fresh }: { fresh?: boolean; again?: boolean } = {}
+		{
+			fresh = false,
+			again = fresh,
+			archive = false
+		}: { fresh?: boolean; again?: boolean; archive?: boolean } = {}
 	): Promise<void> {
 		const running = looks.get(worktreeId);
 		if (running && !again) return running.promise;
@@ -417,11 +422,15 @@ export function createStandings(options: {
 			if (apply()) tell(worktreeId);
 		};
 		const branches = otherBranches(locals.get(worktreeId)?.changes);
-		const promise = options.loadUpstream(worktreeId, fresh, branches).then(
+		const preview = archive ? { known: upstreamOf(worktreeId) } : undefined;
+		const load = options.loadUpstream(worktreeId, fresh, branches, preview);
+		const promise = load.then(
 			(upstream) =>
 				settle(() => {
 					const previous = remotes.get(worktreeId);
 					const same = !!previous?.answered && sameUpstream(previous.upstream, upstream);
+					// Fill in reviews and CI on the next tick if the preview found a new state.
+					if (archive && !same) stale.add(worktreeId);
 					// An answer from before (asked because of a push, say) is due again when that one
 					// was. Unless it already is: then the forge is not asked for now (rate limited),
 					// and looking again at once would not help.
@@ -852,7 +861,7 @@ export function createStandings(options: {
 			const reportsRead = lookReports();
 			const inUse = worktrees();
 			const used = new Set(inUse);
-			for (const known of [locals, remotes, announced, earlier, named])
+			for (const known of [locals, remotes, announced, earlier, named, checks])
 				for (const id of known.keys()) if (!used.has(id)) known.delete(id);
 			for (const pending of [dirty, waiting, stale])
 				for (const id of pending) if (!used.has(id)) pending.delete(id);
