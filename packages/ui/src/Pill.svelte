@@ -1,4 +1,6 @@
 <script lang="ts">
+	import TeamAvatar from './TeamAvatar.svelte';
+	import { readLink, referenceLook, type ReadPullTitles } from './references.ts';
 	import MessageCopy from './MessageCopy.svelte';
 	import Button from './Button.svelte';
 	import { conversationLabel, requestPreview, type Pill } from './pills.ts';
@@ -6,20 +8,24 @@
 		kind,
 		text,
 		edit,
+		pulls,
 		selected = false
 	}: {
 		kind: Pill['kind'];
 		text: string;
 		edit?: (value: string) => void;
+		pulls?: ReadPullTitles;
 		selected?: boolean;
 	} = $props();
 	const icons = {
+		reference: 'icon-[lucide--link]',
 		file: 'icon-[lucide--file-text]',
 		folder: 'icon-[lucide--folder]',
 		text: 'icon-[lucide--text-quote]',
 		skill: 'icon-[lucide--zap]',
 		conversation: 'icon-[lucide--messages-square]'
 	};
+	const reference = $derived(kind === 'reference' ? readLink(text) : undefined);
 	const lines = $derived(text.split('\n').length);
 	const conversation = $derived(kind === 'conversation' ? conversationLabel(text) : undefined);
 	const label = $derived(
@@ -47,20 +53,33 @@
 </script>
 
 <!-- Keep the gap between the button and dialog out of pre-wrapped text. -->
-{#if kind === 'recipient'}
+{#if reference}
+	{@const look = referenceLook(reference.text, reference.href, reference.title, pulls?.())}
+	<a
+		href={reference.href}
+		class={['reference-pill', look.tone, selected && 'ring-2 ring-accent']}
+		title={look.title}
+		target={reference.href.startsWith('/') ? undefined : '_blank'}
+		rel="noreferrer"
+	>
+		{#if look.icon}<span class={['reference-icon', look.icon]} aria-hidden="true"
+			></span>{:else}<span class="reference-icon">
+				<TeamAvatar name={reference.text.slice(1)} inline />
+			</span>{/if}{reference.text}
+	</a>
+{:else if kind === 'recipient'}
 	<button
 		type="button"
-		class={[
-			'inline-flex max-w-full items-center gap-1 badge tone-accent align-baseline text-sm hover:bg-current/20',
-			selected && 'ring-2 ring-accent'
-		]}
+		class={['reference-pill tone-accent', selected && 'ring-2 ring-accent']}
 		data-kind={kind}
 		aria-label={'Remove ' + text}
 		title={'Remove ' + text}
 		onclick={() => edit?.('')}
 	>
-		<span class="truncate">{text}</span>
-		<span aria-hidden="true" class="icon-[lucide--x] size-3 shrink-0"></span>
+		<span class="reference-icon"><TeamAvatar name={text.slice(1)} inline /></span>{text}<span
+			aria-hidden="true"
+			class="ml-1 icon-[lucide--x] size-3 align-middle"
+		></span>
 	</button>
 {:else}
 	<span class="inline-flex max-w-full align-baseline">

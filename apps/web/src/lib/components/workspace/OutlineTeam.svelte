@@ -3,7 +3,7 @@
 	import Spinner from '@geordi/ui/Spinner.svelte';
 	import AgentAvatar from '@geordi/ui/AgentAvatar.svelte';
 	import Markdown from '../Markdown.svelte';
-	import TeamAvatar from './TeamAvatar.svelte';
+	import TeamAvatar from '@geordi/ui/TeamAvatar.svelte';
 	import { permissionIcons, setupDifference, type MemberSetup } from './agent-setup.ts';
 	import { memberRow, memberSection } from './outline-rows.ts';
 	import type TeamRun from './TeamRun.svelte';

@@ -8,7 +8,7 @@
 	import WithMessageImages from '../WithMessageImages.svelte';
 	import ReplyComposer from '@geordi/ui/ReplyComposer.svelte';
 	import type { SessionControls } from './SessionControls.svelte';
-	import TeamAvatar from './TeamAvatar.svelte';
+	import TeamAvatar from '@geordi/ui/TeamAvatar.svelte';
 	import Select from '#lib/ui/Select.svelte';
 	import { whereIs } from '#lib/review.ts';
 	import { pullLabel, scopeTitle, type TeamRoster } from './team-work.ts';

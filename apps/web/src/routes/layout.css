@@ -1172,3 +1172,36 @@
 		transform: translateX(300%);
 	}
 }
+
+/* Use the same line box for recipient buttons, links and editor decorations. */
+.reference-pill,
+.ProseMirror a:has(> .reference-pill) {
+	@apply inline-block max-w-full cursor-pointer rounded-full px-2 py-px align-baseline text-sm leading-5 font-medium no-underline hover:bg-current/20;
+	overflow-wrap: anywhere;
+}
+.reference-icon {
+	@apply mr-1 inline-block size-4 shrink-0;
+	vertical-align: -0.1875em;
+}
+.reference-icon svg {
+	@apply m-0 block size-full;
+}
+/* In ProseMirror the icon is a sibling of the decorated text inside its link. */
+.ProseMirror a:has(> .reference-pill) {
+	@apply bg-hover text-ink;
+	&:has(.tone-ok) {
+		@apply tone-ok;
+	}
+	&:has(.tone-merged) {
+		@apply tone-merged;
+	}
+	&:has(.tone-danger) {
+		@apply tone-danger;
+	}
+	&:has(.tone-accent) {
+		@apply tone-accent;
+	}
+	.reference-pill {
+		@apply inline bg-transparent p-0;
+	}
+}

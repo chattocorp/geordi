@@ -2,7 +2,7 @@
 	import Spinner from '@geordi/ui/Spinner.svelte';
 	import { duration } from '#lib/format.ts';
 	import type { TeamThread } from '#lib/server/team-threads.ts';
-	import TeamAvatar from './TeamAvatar.svelte';
+	import TeamAvatar from '@geordi/ui/TeamAvatar.svelte';
 	import { THREAD_OUTCOMES, type Member } from './team-work.ts';
 
 	let {

@@ -1,4 +1,9 @@
 <script lang="ts">
+	import { pullTitles } from '@geordi/ui/references';
+	const pulls = pullTitles();
+	import { decorateReferences } from './reference-icons.ts';
+	import { referenceMenu } from './editor-references.svelte.ts';
+	const references = referenceMenu();
 	import { flushSync, onDestroy } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
 	import Button from '@geordi/ui/Button.svelte';
@@ -100,6 +105,7 @@
 	function field(kind: 'title' | 'description', text: string, item?: OutlineEntry) {
 		const isTitle = kind === 'title';
 		return new OutlineField(kind, {
+			menu: references,
 			text,
 			label: isTitle ? (item ? 'Edit ' : 'New ') + itemName : title + ' description',
 			placeholder: isTitle ? placeholder : undefined,
@@ -569,6 +575,10 @@
 				<div data-text class="flex">
 					<div
 						title={name}
+						{@attach (node) => {
+							void item.text;
+							return decorateReferences(node, pulls?.());
+						}}
 						class={[
 							titleClass,
 							'truncate pr-0',
@@ -582,6 +592,10 @@
 				{#if item.description}<div
 						data-text
 						id={nodeId(rowKey + '-description')}
+						{@attach (node) => {
+							void item.description;
+							return decorateReferences(node, pulls?.());
+						}}
 						class={[notesClass, completed ? 'text-faint' : 'text-muted']}
 					>
 						{@html renderDescription(item.description)}

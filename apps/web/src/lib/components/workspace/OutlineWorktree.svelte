@@ -8,7 +8,7 @@
 	import Button from '@geordi/ui/Button.svelte';
 	import OutlineChanges from './OutlineChanges.svelte';
 	import TaskList from './TaskList.svelte';
-	import TeamAvatar from './TeamAvatar.svelte';
+	import TeamAvatar from '@geordi/ui/TeamAvatar.svelte';
 	import type TeamRun from './TeamRun.svelte';
 	import { activityQuery, isActive, isWorking, sessionId, type TeamRoster } from './team-work.ts';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';

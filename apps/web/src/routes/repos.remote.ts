@@ -2,6 +2,7 @@ import * as v from 'valibot';
 import { error } from '@sveltejs/kit';
 import { command, query } from '$app/server';
 import {
+	referenceItems,
 	checkForge,
 	milestoneItems,
 	pullFiles,
@@ -142,3 +143,11 @@ export const refreshRepository = command(v.string(), async (id) => {
 	repos().get(id);
 	await repositoryHomes().refresh(id);
 });
+
+export const findReferences = query(
+	v.object({ id: v.string(), text: v.pipe(v.string(), v.maxLength(200)) }),
+	async ({ id, text }) => {
+		const { url } = await originOf(id);
+		return url ? referenceItems(url, text) : [];
+	}
+);

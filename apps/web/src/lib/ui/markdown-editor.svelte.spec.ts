@@ -89,3 +89,21 @@ test('keeps a valid caret when the edited paragraph disappears', async () => {
 	await userEvent.keyboard('!');
 	expect(parent.textContent).toBe('Start!');
 });
+
+test('keeps reference links through a save and reload', async () => {
+	const { parent, editor, onchange } = mount(
+		'Review [#9](https://example.com/pull/9 "Closed pull request · Change the name") in [$Room names](/workspaces/rooms).'
+	);
+	await userEvent.click(parent.querySelector('[role=textbox]')!);
+	await userEvent.keyboard('{End} Done');
+	const saved = onchange.mock.lastCall![0];
+	expect(saved).toContain('](/workspaces/rooms)');
+	expect(saved).toContain('](https://example.com/pull/9 "Closed pull request · Change the name")');
+	editor.set('');
+	editor.set(saved);
+	expect(parent.querySelector('.reference-pill')?.classList.contains('tone-danger')).toBe(true);
+	expect([...parent.querySelectorAll('.reference-pill')].map((node) => node.textContent)).toEqual([
+		'#9',
+		'$Room names'
+	]);
+});

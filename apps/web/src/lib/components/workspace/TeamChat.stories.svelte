@@ -13,7 +13,7 @@
 	import TeamChat from './TeamChat.svelte';
 	import { terminalTab } from './terminal-tabs.ts';
 	import type { TeamExecution } from './TeamRun.svelte';
-	import TeamAvatar from './TeamAvatar.svelte';
+	import TeamAvatar from '@geordi/ui/TeamAvatar.svelte';
 	import TeamMessages from './TeamMessages.svelte';
 	import { teamRoster } from './team-work.ts';
 	import { actionsFor, RESUME, RETRY, standingOf } from '@geordi/ui/actions';
@@ -28,6 +28,7 @@
 	const restoreArchived = fn(async () => {
 		throw new Error('The original branch is missing.');
 	});
+	let referenceState = $state<'open' | 'closed' | 'merged'>('open');
 	let todoList = $state.raw(emptyTodos);
 	const saveTodo: SaveTodo = async (change) => {
 		const event = change.kind === 'add' ? { ...change, id: crypto.randomUUID() } : change;
@@ -2227,9 +2228,10 @@ function saveRoom(input: RoomInput) {
 <Story
 	name="Team scratchpad"
 	asChild
-	play={async ({ canvas, userEvent }) => {
-		localStorage.removeItem('geordi:team-scratchpad:Ada');
+	beforeEach={() => {
 		notes = null;
+	}}
+	play={async ({ canvas, userEvent }) => {
 		const tab = () => canvas.queryByRole('tab', { name: 'Scratchpad' });
 		await expect(tab()).toBeNull();
 		await userEvent.click(canvas.getByRole('button', { name: 'Open scratchpad' }));
@@ -3958,7 +3960,7 @@ function saveRoom(input: RoomInput) {
 		await userEvent.click(summary);
 		const ping = within(request).getByText('@Developer');
 		await expect(ping.closest('p')).toHaveTextContent('@Developer: please implement');
-		await expect(ping).toHaveClass('badge', 'tone-accent');
+		await expect(ping).toHaveClass('reference-pill', 'tone-accent');
 		await userEvent.click(summary);
 		await expect(request).not.toHaveTextContent('in this shared worktree');
 		await expect(within(reply).getByText('Reviewer')).toBeVisible();
@@ -4470,7 +4472,7 @@ function saveRoom(input: RoomInput) {
 		await expect(canvas.getByRole('button', { name: 'Remove @Reviewer' })).toBeVisible();
 		await user.keyboard('{Enter}');
 		await expect(send).toHaveBeenCalledWith(
-			'@src/review.ts check @Developer and @Reviewer',
+			'@src/review.ts check [@Developer](/workspaces/Ada?agent=Linus) and [@Reviewer](/workspaces/Ada?agent=Grace)',
 			['Linus', 'Grace'],
 			{ pills: [{ kind: 'file', from: 0, to: '@src/review.ts'.length }] }
 		);
@@ -4507,9 +4509,13 @@ function saveRoom(input: RoomInput) {
 		await expect(canvas.getByRole('button', { name: 'Remove @Reviewer' })).toBeVisible();
 		await expect(canvas.getByText('README.md')).toBeVisible();
 		await userEvent.click(canvas.getByRole('button', { name: 'Send' }));
-		await expect(send).toHaveBeenCalledWith('@Reviewer Check @README.md', ['Grace'], {
-			pills: [{ kind: 'file', from: 16, to: 26 }]
-		});
+		await expect(send).toHaveBeenCalledWith(
+			'[@Reviewer](/workspaces/Ada?agent=Grace) Check @README.md',
+			['Grace'],
+			{
+				pills: [{ kind: 'file', from: 47, to: 57 }]
+			}
+		);
 	}}
 />
 
@@ -4655,7 +4661,10 @@ function saveRoom(input: RoomInput) {
 		await expect(editor).toHaveTextContent('Keep this draft');
 		await user.click(editor);
 		await user.keyboard('{End} @Lin{Tab}{Enter}');
-		await expect(send).toHaveBeenCalledWith('Keep this draft @Linus', ['Linus']);
+		await expect(send).toHaveBeenCalledWith(
+			'Keep this draft [@Linus](/workspaces/Grace?agent=Linus)',
+			['Linus']
+		);
 		await expect(editor).toBeVisible();
 		await waitFor(() => expect(main.getAllByRole('tab')).toHaveLength(1));
 		await expect(main.getByRole('tab', { name: 'Team Chat', selected: true })).toBeVisible();
@@ -5167,7 +5176,7 @@ function saveRoom(input: RoomInput) {
 			await expect(canvas.queryByRole('button', { name: '@Linus' })).toBeNull();
 			await user.keyboard('What changed?{Enter}');
 			await expect(send).toHaveBeenCalledWith(
-				'PR #4050 · @Grace What changed?',
+				'PR #4050 · [@Grace](/workspaces/Ada?agent=Grace) What changed?',
 				['Grace'],
 				expect.objectContaining({ reference: expect.objectContaining({ pull: '4050' }) })
 			);
@@ -5250,14 +5259,19 @@ function saveRoom(input: RoomInput) {
 		if (toggle) await user.click(toggle);
 		await user.click(within(canvas.getByRole('log')).getByRole('button', { name: 'Linus' }));
 		await user.keyboard('Review this{Enter}');
-		await expect(send).toHaveBeenCalledWith('@Linus Review this', ['Linus']);
+		await expect(send).toHaveBeenCalledWith('[@Linus](/workspaces/Ada?agent=Linus) Review this', [
+			'Linus'
+		]);
 		const editor = canvas.getByRole('combobox', { name: 'Message' });
 		await user.type(editor, '@Gr');
 		await expect(canvas.getByRole('option', { name: '@Grace' })).toBeVisible();
 		await user.keyboard('{Tab}');
 		await expect(canvas.getByRole('button', { name: 'Remove @Grace' })).toBeVisible();
 		await user.keyboard('One more thing{Enter}');
-		await expect(send).toHaveBeenCalledWith('@Grace One more thing', ['Grace']);
+		await expect(send).toHaveBeenCalledWith(
+			'[@Grace](/workspaces/Ada?agent=Grace) One more thing',
+			['Grace']
+		);
 		const log = within(canvas.getByRole('log'));
 		await expect(log.getAllByRole('article')).toHaveLength(4);
 		await expect(log.getAllByRole('button', { name: 'Linus' })).toHaveLength(1);
@@ -6802,3 +6816,119 @@ function saveRoom(input: RoomInput) {
 		await expect(canvas.queryByText(/no longer part of/)).toBeNull();
 	}}
 />
+
+<Story
+	name="Reference pills"
+	play={async ({ canvas, userEvent }) => {
+		const editor = canvas.getByRole('combobox', { name: 'Message' });
+		await userEvent.type(editor, 'Check #4050{Tab}with @Gr{Tab}using /rev{Tab}');
+		const pull = within(editor).getByRole('link', { name: '#4050' });
+		const bounds = pull.getBoundingClientRect();
+		const sameHeight = (node: Element) =>
+			expect(node.getBoundingClientRect().height).toBe(bounds.height);
+		for (const pill of [
+			within(editor).getByRole('button', { name: 'Remove @Grace' }),
+			within(editor).getByRole('link', { name: '/review' })
+		]) {
+			await sameHeight(pill);
+			if (!narrow()) await expect(pill.getBoundingClientRect().top).toBe(bounds.top);
+			await expect(pill.querySelector('.reference-icon')!.getBoundingClientRect().height).toBe(16);
+		}
+		await sameHeight(within(canvas.getByRole('log')).getByRole('link', { name: '#4050' }));
+		for (const target of [
+			pull,
+			within(canvas.getByRole('log')).getByRole('link', { name: '#4050' })
+		]) {
+			await expect(target).toHaveClass('tone-ok');
+			await expect(target).toHaveAttribute(
+				'title',
+				'Open pull request · Optional private room names'
+			);
+			await expect(target.querySelector('.reference-icon')).toBeVisible();
+		}
+		await expect(
+			within(editor).getByRole('button', { name: 'Remove @Grace' }).querySelector('svg')
+		).toBeVisible();
+		await expect(within(editor).getByRole('link', { name: '/review' })).toHaveAttribute(
+			'href',
+			'/workspaces/Ada?skill=review'
+		);
+		await fireEvent.click(pull);
+		await waitFor(() =>
+			expect(canvas.getByRole('button', { name: /Optional private room names/ })).toHaveFocus()
+		);
+		const todo = canvas.getByRole('textbox', { name: 'New todo' });
+		await userEvent.click(todo);
+		await userEvent.keyboard('Ask @Lin{Tab}about #4050{Tab}{Enter}');
+		await waitFor(() =>
+			expect(todoList.items[0]?.text).toContain('[@Linus](/workspaces/Ada?agent=Linus)')
+		);
+		const list = within(canvas.getByRole('region', { name: 'Todo' }));
+		await expect(list.getByRole('link', { name: '#4050' })).toHaveClass('tone-ok');
+		await sameHeight(list.getByRole('link', { name: '@Linus' }));
+		referenceState = 'closed';
+		await tick();
+		for (const target of [pull, list.getByRole('link', { name: '#4050' })]) {
+			await expect(target).toHaveClass('tone-danger');
+			await expect(target).not.toHaveClass('tone-ok');
+			await expect(target).toHaveAttribute(
+				'title',
+				'Closed pull request · Optional private room names'
+			);
+		}
+		await expect(todoList.items[0]?.text).toContain('Open pull request');
+		referenceState = 'open';
+		await tick();
+		await expect(list.getByRole('link', { name: '@Linus' }).querySelector('svg')).toBeVisible();
+		await userEvent.click(canvas.getByRole('tab', { name: 'Scratchpad' }));
+		const pad = await canvas.findByRole('textbox', { name: 'Scratchpad' });
+		await userEvent.click(pad);
+		window.getSelection()?.collapse(pad.lastElementChild!, pad.lastElementChild!.childNodes.length);
+		await userEvent.keyboard('{Enter}Review #4050{Tab}with @');
+		await expect(canvas.getByRole('listbox', { name: 'References' })).toBeVisible();
+		await expect(within(pad).getByRole('link', { name: '#4050' })).toBeVisible();
+		await sameHeight(within(pad).getByRole('link', { name: '@Grace' }));
+		await expect(within(pad).getByText('#4021')).toHaveClass('tone-merged');
+		await expect(within(pad).getByText('#4034')).toHaveClass('tone-ok');
+		referenceState = 'merged';
+		await tick();
+		for (const target of [
+			pull,
+			within(pad).getByText('#4050'),
+			within(canvas.getByRole('log')).getByRole('link', { name: '#4050' })
+		]) {
+			await expect(target).toHaveClass('tone-merged');
+			await expect(target).toHaveAttribute(
+				'title',
+				'Merged pull request · Optional private room names'
+			);
+		}
+		await expect(within(pad).getByRole('link', { name: '#4050' })).toHaveAttribute(
+			'title',
+			'Open pull request · Optional private room names'
+		);
+	}}
+	asChild
+	beforeEach={() => {
+		todoList = emptyTodos;
+		referenceState = 'open';
+	}}
+>
+	<TeamChat
+		{...review}
+		chat={{
+			...review.chat,
+			todos: todoList,
+			pullDetails: { ...review.chat.pullDetails, '4050': { ...ready, state: referenceState } },
+			pulls: review.chat.pulls.map((p) =>
+				p.number === '4050' ? { ...p, state: referenceState } : p
+			)
+		}}
+		{saveTodo}
+		controls={{ completions: [{ text: '/review', description: 'Review changes' }] }}
+		scratchpad={{
+			text: 'Check [@Grace](/workspaces/Ada?agent=Grace) before release.\n\n- [#4021](https://github.com/acme/chatto/pull/4021 "Merged pull request · Update room icons") updated the icons.\n- [#4034](https://github.com/acme/chatto/issues/4034 "Open issue · Check keyboard navigation") needs a keyboard test.\n- See [$Room permissions](/workspaces/Grace).',
+			save: async () => {}
+		}}
+	/>
+</Story>

@@ -1,4 +1,4 @@
-import { CI_REFRESH_MS, type Changes, type Upstream } from '@geordi/protocol';
+import { CI_REFRESH_MS, type Changes, type PullRequest, type Upstream } from '@geordi/protocol';
 import { isPauseError, type NumberedPull } from '@geordi/upstream';
 
 /** What a daemon says of a worktree's files and branch. */
@@ -684,6 +684,33 @@ export function createStandings(options: {
 		 * `null` if that failed. Only one in a repository of the agent's team is (`Reports`).
 		 */
 		reported: reportedPull,
+		// Include finished PRs and teams with several PRs, even when the sidebar shows no badge.
+		referencePulls(all: readonly { id: string; repoId: string; worktreeId: string }[]) {
+			const pulls = new Map<
+				string,
+				Pick<PullRequest, 'number' | 'url' | 'state' | 'title'> & { repoId: string }
+			>();
+			function add(repoId: string, { number, url, state, title }: PullRequest, current = false) {
+				const key = JSON.stringify([repoId, number]);
+				if (state !== 'unknown' && (current || !pulls.has(key)))
+					pulls.set(key, { repoId, number, url, state, title });
+			}
+			const ids = new Map<string, string>();
+			for (const { repoId, worktreeId, id } of all) {
+				if (worktreeId !== id) continue;
+				const remote = upstreamOf(worktreeId);
+				const origin = remote?.repoUrl ?? address(repoId);
+				if (origin) ids.set(origin.toLowerCase(), repoId);
+				if (remote?.pull) add(repoId, remote.pull, true);
+				for (const pull of (remote ? remote.others : earlier.get(worktreeId)) ?? [])
+					add(repoId, pull);
+			}
+			for (const { origin, pull } of reported.values()) {
+				const repoId = ids.get(origin.toLowerCase());
+				if (repoId && pull) add(repoId, pull);
+			}
+			return [...pulls.values()];
+		},
 
 		/**
 		 * How a worktree stands, sure enough to remove it. Reads local Git first, so that a

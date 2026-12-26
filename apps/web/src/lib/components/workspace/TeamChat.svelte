@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { threadTitle, referenceLook, providePullTitles, pullTitles } from '@geordi/ui/references';
+	import { createReferenceMenu } from '#lib/ui/editor-references.svelte.ts';
+	import { workspaceReferences } from '#lib/references.svelte.ts';
 	import { INVITEE } from '#lib/team-invite.ts';
 	import { sidebarCommand, fileCommands } from './commands.ts';
 	import { pressed } from '@geordi/ui/keys';
@@ -24,11 +27,17 @@
 	import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { persisted } from '@geordi/ui/persisted';
 	import { teamPullKey, teamPullRef } from '#lib/review.ts';
-	import { workLinks } from '#lib/workspace-links.ts';
+	import {
+		pullTitlesFor,
+		type ReferencePull,
+		workLinks,
+		type WorkPull
+	} from '#lib/workspace-links.ts';
 	import { webUrl } from '#lib/url.ts';
 	import type { TeamReference } from '#lib/server/workspace-projection.ts';
 	import ForwardedQuestions from './ForwardedQuestions.svelte';
 	import ConversationSupervisor from './ConversationSupervisor.svelte';
+	import TeamAvatar from '@geordi/ui/TeamAvatar.svelte';
 	import TeamComposer from './TeamComposer.svelte';
 	import { tick, type ComponentProps, untrack, type Snippet } from 'svelte';
 	import { signInStep } from '#lib/codex-login.ts';
@@ -764,17 +773,80 @@
 	// every message render again. Resolve the current comparison at click time.
 	const linkable = $derived(
 		JSON.stringify(
-			chat.pulls.map(({ number, repoId: other, linkedUrl }) => {
+			chat.pulls.map(({ number, repoId: other, linkedUrl, title, state }) => {
 				const key = teamPullKey(number, other);
-				const href =
-					webUrl(chat.pullDetails[key]?.url ?? linkedUrl) ??
-					repositoryPull(other ?? repoId, number);
-				return { key, label: pullLabel(number, other), href };
+				const detail = chat.pullDetails[key];
+				return {
+					key,
+					label: pullLabel(number, other),
+					repoId: other ?? repoId,
+					number,
+					title: detail?.title ?? title ?? repoNames.get(other ?? repoId) ?? repoName,
+					state: detail && detail.state !== 'unknown' ? detail.state : state,
+					url: webUrl(detail?.url ?? linkedUrl)
+				};
 			})
 		)
 	);
+	const currentPulls = $derived<(ReferencePull & { key: string; label: string })[]>(
+		JSON.parse(linkable)
+	);
+	const threadLinks = $derived<WorkPull[]>(
+		currentPulls.map(({ key, label, title, state, url, repoId, number }) => ({
+			key,
+			label,
+			title: threadTitle('pull', state, title),
+			description: 'PR · ' + title,
+			href: url ?? repositoryPull(repoId, number)
+		}))
+	);
+	const inheritedTitles = pullTitles();
+	const titles = $derived(pullTitlesFor(currentPulls, inheritedTitles?.()));
+	providePullTitles(() => titles);
+	const menu = createReferenceMenu(
+		workspaceReferences(
+			() => repoId,
+			() => ({
+				id,
+				members: chat.members,
+				commands: controls?.completions,
+				pulls: threadLinks.map(({ label, href, title, description }) => ({
+					text: label,
+					href,
+					title,
+					description
+				}))
+			})
+		)
+	);
+	function followReference(event: MouseEvent) {
+		if (
+			event.button ||
+			event.metaKey ||
+			event.ctrlKey ||
+			event.shiftKey ||
+			event.altKey ||
+			!(event.target instanceof Element)
+		)
+			return;
+		const a = event.target.closest<HTMLAnchorElement>('a.reference-pill, a:has(.reference-pill)');
+		const href = a?.getAttribute('href');
+		if (!href || !a) return;
+		// Tiptap sets target="_blank" on all its links. Keep local navigation in this window.
+		if (href.startsWith('/workspaces/') || href.startsWith('/repos/')) a.removeAttribute('target');
+		const pull = roster.history.find(
+			(p) =>
+				links.pull(href)?.key === teamPullKey(p.number, p.repoId) ||
+				href === repositoryPull(p.repoId ?? repoId, p.number)
+		);
+		if (pull) {
+			event.preventDefault();
+			event.stopPropagation();
+			void showPull(pull);
+		}
+	}
 	const links = $derived(
-		workLinks(JSON.parse(linkable), (key) => {
+		workLinks(threadLinks, (key) => {
 			const ref = teamPullRef(key);
 			showPull(chat.pulls.find((pull) => matches(pull, ref)));
 		})
@@ -1583,10 +1655,46 @@
 <svelte:window onkeydowncapture={keyboard} />
 <main
 	{@attach previewConversations(showSnapshot)}
+	onclickcapture={followReference}
 	onpointerdowncapture={trackFocus}
 	onfocusincapture={trackFocus}
 	class="flex h-below-bar min-w-0 flex-col overflow-hidden md:h-dvh"
 >
+	{#if menu.box && menu.items.length}
+		<div
+			role="listbox"
+			aria-label="References"
+			tabindex="-1"
+			class="fixed z-50 max-h-56 w-80 max-w-full overflow-y-auto card-float p-1"
+			style:left={Math.max(0, Math.min(menu.box.left, window.innerWidth - 328)) + 'px'}
+			style:top={menu.box.bottom < window.innerHeight / 2 ? menu.box.bottom + 'px' : undefined}
+			style:bottom={menu.box.bottom >= window.innerHeight / 2
+				? window.innerHeight - menu.box.top + 'px'
+				: undefined}
+			onmousedown={(e) => e.preventDefault()}
+		>
+			{#each menu.items as entry, i (entry.href)}
+				{@const look = referenceLook(entry.text, entry.href, entry.title, titles)}
+				<div
+					role="option"
+					tabindex="-1"
+					aria-selected={i === menu.active}
+					class={['menu-item cursor-pointer', i === menu.active && 'item-picked']}
+					{@attach (node) => {
+						if (i === menu.active) node.scrollIntoView({ block: 'nearest' });
+					}}
+					onmousedown={() => menu.choose(entry)}
+				>
+					{#if look.icon}<span aria-hidden="true" class={['size-4 shrink-0', look.icon]}
+						></span>{:else}<TeamAvatar name={entry.text.slice(1)} inline />{/if}
+					<span class="truncate font-medium">{entry.text}</span>
+					{#if entry.description}<span class="truncate text-xs text-muted">
+							{entry.description}
+						</span>{/if}
+				</div>
+			{/each}
+		</div>
+	{/if}
 	<TitleBar>
 		<TeamHeading
 			{title}

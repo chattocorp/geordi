@@ -19,6 +19,7 @@ vi.mock('./app.ts', () => ({
 		get: () => standing,
 		address: () => undefined,
 		reported: () => undefined,
+		referencePulls: () => [],
 		subscribe: () => () => {}
 	}),
 	jobs: () => ({ subscribe: () => () => {}, starting: () => [] }),

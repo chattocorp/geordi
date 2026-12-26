@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderMarkdown } from './markdown.ts';
-import { workLinks, workspaceLinks } from './workspace-links.ts';
+import { referenceLook } from '@geordi/ui/references';
+import { pullTitlesFor, workLinks, workspaceLinks } from './workspace-links.ts';
 
 const listed = [
 	{ id: 'here', repoId: 'a', branch: 'geordi/here', pull: null },
@@ -19,6 +20,24 @@ const listed = [
 	}
 ];
 const links = workspaceLinks(listed, 'here');
+
+it('uses live PR titles by URL or repository and falls back to the saved status', () => {
+	const url = 'https://github.com/o/a/pull/42';
+	const pull = { repoId: 'a', number: '42', url, state: 'merged', title: 'New title' };
+	const saved = 'Open pull request · Old title';
+	const lookup = pullTitlesFor([{ ...pull, state: 'unknown' }], pullTitlesFor([pull]));
+	for (const href of [url + '/files#diff-1', '/repos/a/pulls/42']) {
+		expect(referenceLook('#42', href, saved, lookup)).toMatchObject({
+			tone: 'tone-merged',
+			title: 'Merged pull request · New title'
+		});
+	}
+	for (const href of ['/repos/b/pulls/42', 'https://github.com/o/b/pull/42']) {
+		expect(referenceLook('#42', href, saved, lookup).title).toBe(saved);
+	}
+	expect(referenceLook('#42', url, saved, pullTitlesFor([])).title).toBe(saved);
+	expect(referenceLook('#42', url, 'Open issue · Other', lookup).tone).toBe('tone-ok');
+});
 
 describe('workspaceLinks', () => {
 	it('finds a branch in the repository on screen first, elsewhere only where it is unique', () => {
@@ -54,6 +73,9 @@ describe('renderMarkdown with workspaces', () => {
 	});
 
 	it('links a pull request by its address, bare or as a link', () => {
+		expect(render('[#7](https://github.com/o/b/pull/7)')).toContain(
+			'data-pull-url="https://github.com/o/b/pull/7"'
+		);
 		expect(render('https://github.com/o/b/pull/7')).toContain('href="/workspaces/w3"');
 		expect(render('[the fix](https://github.com/o/a/pull/42)')).toContain(
 			'<a href="/workspaces/w1">the fix</a>'
@@ -115,6 +137,9 @@ describe('pull requests in team messages', () => {
 		);
 		expect(html).not.toContain('data-work-pull');
 		expect(html).toContain('href="https://elsewhere.test/pull/42"');
+		expect(render('[#7](https://github.com/o/b/pull/7)')).toContain(
+			'data-pull-url="https://github.com/o/b/pull/7"'
+		);
 		expect(render('https://github.com/o/b/pull/7')).toContain('href="/workspaces/w3"');
 	});
 });

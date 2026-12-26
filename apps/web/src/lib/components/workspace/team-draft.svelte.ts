@@ -1,3 +1,5 @@
+import { memberHref } from '#lib/references.svelte.ts';
+import { link } from '@geordi/ui/references';
 import { INVITEE, type Invitation } from '#lib/team-invite.ts';
 import { problemOf } from '#lib/problem.ts';
 import { untrack } from 'svelte';
@@ -248,9 +250,23 @@ export function createTeamDraft(
 		pending = true;
 		problem = '';
 		try {
-			const { text, images } = data;
-			// The message carries the names in place. Routing already has their IDs.
-			const pills = data.pills.filter((p) => p.kind !== 'recipient');
+			const { images } = data;
+			// Expand explicit recipients only on send. Copying a draft must not address a new message.
+			let text = data.text;
+			const pills: Pill[] = [];
+			for (const pill of data.pills) {
+				const delta = text.length - data.text.length;
+				const from = pill.from + delta,
+					to = pill.to + delta;
+				if (pill.kind !== 'recipient') pills.push({ ...pill, from, to });
+				else if (pill.recipientId !== INVITEE) {
+					const markdown = link({
+						text: text.slice(from, to),
+						href: memberHref(id, pill.recipientId)
+					});
+					text = text.slice(0, from) + markdown + text.slice(to);
+				}
+			}
 			const reference = context.item ? referenceFor(context.item, context.scope) : undefined;
 			// Classic reviews belong to one session, even across several comparisons.
 			const posts =

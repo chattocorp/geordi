@@ -3,7 +3,7 @@ export type Pill = {
 	from: number;
 	to: number;
 } & (
-	| { kind: 'file' | 'folder' | 'skill' | 'text' | 'conversation' }
+	| { kind: 'file' | 'folder' | 'reference' | 'skill' | 'text' | 'conversation' }
 	| { kind: 'recipient'; recipientId: string }
 );
 export type CheckPaths = (paths: string[]) => PromiseLike<('file' | 'folder' | null)[]>;
@@ -17,7 +17,7 @@ export function validPills(value: unknown, length: number, draft = false): value
 				!p ||
 				!(p.kind === 'recipient'
 					? draft && typeof p.recipientId === 'string' && p.recipientId
-					: ['file', 'folder', 'skill', 'text', 'conversation'].includes(p.kind)) ||
+					: ['file', 'folder', 'reference', 'skill', 'text', 'conversation'].includes(p.kind)) ||
 				!Number.isInteger(p.from) ||
 				!Number.isInteger(p.to) ||
 				p.from < end ||
