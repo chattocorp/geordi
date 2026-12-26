@@ -133,13 +133,13 @@
 	<!-- A pull request without a row, such as a dismissed one, still sets it. -->
 	{@const byPull = !!(live?.pullTarget || local?.pull)}
 	{#if compared && live}
-		<OutlineItem label="Compared with">
+		<OutlineItem label="Base branch">
 			{#snippet icon()}<span class="icon-[lucide--git-branch] size-4"></span>{/snippet}
 			{#snippet summary()}
 				{#if byPull}
 					<span
 						class="truncate font-mono text-xs"
-						title={'Compared with ' + compared + ' · Set by the pull request'}
+						title={'Base branch: ' + compared + ' · Set by the pull request'}
 					>
 						{compared}
 					</span>
@@ -154,9 +154,9 @@
 							target={compared}
 							main={live.base === compared ? undefined : compared}
 							without={live.branch ?? undefined}
-							label="Compared with"
+							label="Base branch"
 							icon=""
-							title={'Compared with ' + compared}
+							title={'Base branch: ' + compared}
 							bind:value={
 								() => (live.base === compared ? live.base : ''),
 								(value) => void run.changeBase(value)

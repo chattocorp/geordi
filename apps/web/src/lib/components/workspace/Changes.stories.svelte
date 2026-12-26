@@ -364,9 +364,9 @@
 	name="A base to choose"
 	asChild
 	play={async ({ canvas, userEvent }) => {
-		await userEvent.click(canvas.getByRole('button', { name: 'Compared with: main' }));
+		await userEvent.click(canvas.getByRole('button', { name: 'Base branch: main' }));
 		await userEvent.click(await canvas.findByRole('option', { name: 'release/2' }));
-		await expect(canvas.getByRole('button', { name: 'Compared with: release/2' })).toBeVisible();
+		await expect(canvas.getByRole('button', { name: 'Base branch: release/2' })).toBeVisible();
 	}}
 >
 	<div class="flex h-96 w-80 flex-col">
@@ -386,7 +386,7 @@
 		>
 			{#snippet target(name)}
 				<Select
-					label="Compared with"
+					label="Base branch"
 					options={branches}
 					bind:value={() => base ?? name, (next) => (base = next)}
 				>

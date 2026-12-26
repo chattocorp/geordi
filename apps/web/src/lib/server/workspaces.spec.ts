@@ -1067,7 +1067,7 @@ describe('workspaces', () => {
 		// said in the conversation: what the changes are shown against is never changed unseen
 		expect(workspaces.get(id).transcript.at(-1)).toMatchObject({
 			kind: 'note',
-			text: 'Now compared with release/2'
+			text: 'Base branch is now release/2'
 		});
 		workspaces.record(id, { kind: 'worktree', path: '/wt', branch: 'geordi/mine' });
 		expect(() => workspaces.setBase(id, 'geordi/mine')).toThrow(refusal(/its own branch/));
@@ -3720,11 +3720,11 @@ describe('team chat', () => {
 			expect(current.get(other).base).toBe('feature');
 			expect(current.get(lead).transcript.at(-1)).toMatchObject({
 				kind: 'note',
-				text: 'Linus changed the comparison base to release'
+				text: 'Linus changed the base branch to release'
 			});
 			expect(current.get(other).transcript.at(-1)).toMatchObject({
 				kind: 'note',
-				text: 'You changed the comparison base to feature'
+				text: 'You changed the base branch to feature'
 			});
 		}
 	});

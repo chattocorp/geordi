@@ -1624,9 +1624,9 @@ function saveRoom(input: RoomInput) {
 			await userEvent.click(title(name));
 		const grace = row('feat/room-permissions');
 		const linus = row(/Optional private room names/);
-		await expect(linus.queryByRole('button', { name: /Compared with/ })).toBeNull();
+		await expect(linus.queryByRole('button', { name: /Base branch/ })).toBeNull();
 		await expect(
-			row('Ada · rooms').getByRole('button', { name: 'Compared with: main' })
+			row('Ada · rooms').getByRole('button', { name: 'Base branch: main' })
 		).toBeVisible();
 		if (!narrow()) {
 			await userEvent.click(grace.getByRole('link', { name: 'Open combined diff' }));
@@ -1636,7 +1636,7 @@ function saveRoom(input: RoomInput) {
 			);
 			refresh.mockClear();
 		}
-		const picker = await grace.findByRole('button', { name: 'Compared with: main' });
+		const picker = await grace.findByRole('button', { name: 'Base branch: main' });
 		await expect(listBranches).not.toHaveBeenCalled();
 		await userEvent.click(picker);
 		const body = within(document.body);
@@ -1654,7 +1654,7 @@ function saveRoom(input: RoomInput) {
 				canvas.getByRole('tab', { name: /Combined diff/, selected: true })
 			).toBeVisible();
 		}
-		await userEvent.click(await grace.findByRole('button', { name: 'Compared with: release/2' }));
+		await userEvent.click(await grace.findByRole('button', { name: 'Base branch: release/2' }));
 		await userEvent.click(await body.findByRole('option', { name: 'main' }));
 		await expect(setBase).toHaveBeenLastCalledWith({ workspaceId: 'Grace', base: null });
 		await expect(listBranches).toHaveBeenCalledTimes(2);
@@ -6288,8 +6288,8 @@ function saveRoom(input: RoomInput) {
 		// A pull request sets what its worktree is compared with, even without a row.
 		await userEvent.click(title('fix/room-links'));
 		const dismissed = row('fix/room-links');
-		await expect(dismissed.getByTitle(/^Compared with release\/2/)).toBeVisible();
-		await expect(dismissed.queryByRole('button', { name: /Compared with/ })).toBeNull();
+		await expect(dismissed.getByTitle(/^Base branch: release\/2/)).toBeVisible();
+		await expect(dismissed.queryByRole('button', { name: /Base branch/ })).toBeNull();
 		await userEvent.click(title('fix/room-links'));
 		await userEvent.click(title(/Optional private room names/));
 		await expect(row(/Optional private room names/).queryByText('main')).toBeNull();
