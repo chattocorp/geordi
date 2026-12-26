@@ -1,5 +1,37 @@
 # Geordi Changelog
 
+## 0.9.0-alpha.7
+
+### Features
+
+- See which parts of your repository a change touches without opening it. In Outline, a folded Changes row now shows the icons of the affected sections, in the order of your `.geordi.yml`. ([#798](https://github.com/chattocorp/geordi/pull/798))
+- See what each teammate runs on in Outline: open Team, which now starts folded, and its model and effort are at the end of its row. Expand the row to read its role, permissions and instructions, and for the lead the workflow of your repository. ([#790](https://github.com/chattocorp/geordi/pull/790))
+- Find merged and closed pull requests under **Done** in Outline. It starts folded, so your open pull requests stay easy to see. ([#791](https://github.com/chattocorp/geordi/pull/791))
+- Outline now has one **Work** section instead of separate lists of worktrees and pull requests. A worktree and its pull request share a row with everything about them: agents, branch, description, checks, changes, release notes, terminals and tasks. The row keeps its place when the pull request opens or merges, and shows you the next step. ([#801](https://github.com/chattocorp/geordi/pull/801))
+- Type # for issues and pull requests, $ for workspaces, @ for teammates, or / for skills in messages, the scratchpad, and todos. Icons distinguish reference types, and hovering over an issue or pull request shows its title and status. Pull request colors follow status changes when Geordi knows about them. Select a linked pull request to focus it in your outline. ([#800](https://github.com/chattocorp/geordi/pull/800))
+- When an agent starts work in another of your repositories, that repository’s lead agent now takes it on: the first one under `agents` in its `.geordi.yml`. It knows the repository’s workflow and can bring in the other agents set up there. You can still ask for a particular agent or model. ([#803](https://github.com/chattocorp/geordi/pull/803))
+- You can now hide completed todos in Outline with the eye beside the plus, and show them again. Your browser remembers the choice for each workspace. Checking a todo now also completes everything under it. Uncheck it, and each todo below has its own state back. ([#799](https://github.com/chattocorp/geordi/pull/799))
+- Outline is now the view beside your chat, and the Work tab with its cards is gone. Each worktree in Outline now also shows its setup and the branch it is compared with, and each pull request its description. Links to a pull request take you to its row. ([#788](https://github.com/chattocorp/geordi/pull/788))
+
+### Fixes
+
+- Pull requests your agents reported creating now appear in Outline once, in their right place, instead of as “Loading…” rows that move. After a restart, they no longer read “Unavailable” before Geordi has looked them up. ([#793](https://github.com/chattocorp/geordi/pull/793))
+- A model, effort or permission mode you choose while an agent works waits for its next turn, also when Geordi has to send the first message of the current one again after a restart. ([#790](https://github.com/chattocorp/geordi/pull/790))
+- A queued message now runs with the permissions, model and effort you have chosen by the time it is sent. Before, it could still run with the ones the agent had while it worked. ([#792](https://github.com/chattocorp/geordi/pull/792))
+- Geordi checks for open pull requests on GitHub in one batch when you archive a workspace, so you spend less time waiting for the result. ([#802](https://github.com/chattocorp/geordi/pull/802))
+- Geordi now checks that a worktree’s Git links are unchanged before it starts your agent again for a message it had not read. If they were changed, the agent does not start and you see why. ([#796](https://github.com/chattocorp/geordi/pull/796))
+- Archived workspaces no longer leave part of their files behind. The desktop app could not delete a worktree that had Electron installed, and tried again each time it started. What was left over is deleted the next time you open Geordi. ([#794](https://github.com/chattocorp/geordi/pull/794))
+- The spinner now shows only while your agents are at work. A command left running in the background no longer makes a workspace look busy. ([#797](https://github.com/chattocorp/geordi/pull/797))
+- Outline now shows the release notes of a pull request with the pull request, where you can read and edit them. A worktree without a pull request still shows its own. ([#787](https://github.com/chattocorp/geordi/pull/787))
+- Stop now also stops a message your agent had not read yet when its session ended. Before, the message could still run after you pressed Stop. ([#795](https://github.com/chattocorp/geordi/pull/795))
+
+### Smaller changes
+
+- The ring that shows how checks stand is now to the right of their title in Outline, in line with the icons on Changes. ([#798](https://github.com/chattocorp/geordi/pull/798))
+- Reference pills now line up with one another, including teammate names with a remove button. ([#800](https://github.com/chattocorp/geordi/pull/800))
+- Choose once whether changed files show as a list or a tree. Outline and every diff in this browser now follow your choice. ([#788](https://github.com/chattocorp/geordi/pull/788))
+- Pull requests without checks no longer say “No checks reported” in Outline. ([#788](https://github.com/chattocorp/geordi/pull/788))
+
 ## 0.9.0-alpha.6
 
 ### Features
