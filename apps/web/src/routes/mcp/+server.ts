@@ -12,6 +12,9 @@ import {
 import { handleMcp } from '#lib/server/mcp.ts';
 import type { RequestHandler } from './$types';
 
+/** Longer than the daemon's fetch may take, and shorter than agents wait for a tool. */
+const FRESH_TIMEOUT_MS = 45_000;
+
 /**
  * Geordi's agent API (ADR-004): an MCP server over HTTP. Each request is attributed to the workspace
  * or external agent grant that authenticated it.
@@ -47,9 +50,12 @@ export const POST: RequestHandler = async ({ request }) => {
 		harnesses: () => hub().harnesses(),
 		continueWorkspace: (id: string) => continueWorkspace(id, id),
 		setBase: (id: string, base: string | null) => changeBase(id, base, id),
-		presets: (repoId: string, base?: string) =>
+		presets: (repoId: string, base?: string, fresh = false) =>
 			hub()
-				.request({ kind: 'presets', repoPath: repos().get(repoId).path, ...(base && { base }) })
+				.request(
+					{ kind: 'presets', repoPath: repos().get(repoId).path, ...(base && { base }), fresh },
+					fresh ? FRESH_TIMEOUT_MS : undefined
+				)
 				.catch((cause) => error(502, cause instanceof Error ? cause.message : String(cause)))
 	};
 	const answer = await handleMcp(agents, caller, message);

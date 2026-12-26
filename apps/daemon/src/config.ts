@@ -15,7 +15,7 @@ import {
 import { parse as parseYaml } from 'yaml';
 import { readText } from './changes.ts';
 import { portAt, portKey, spareOf, type Assigned } from './ports.ts';
-import { branchOn, startOf, type Worktree } from './worktree.ts';
+import { branchOn, fetchUpstream, startOf, type Worktree } from './worktree.ts';
 
 /** Commands are for a shell to run, not for storing things in. */
 const MAX_COMMAND = 2000;
@@ -375,11 +375,18 @@ export async function settingsOf(worktree: Worktree, repoPath: string): Promise<
 /**
  * The agents a new workspace may be started as (FDR-026): those of the file on the branch its
  * work would start from. A file that can't be made sense of offers none, and says why.
+ * `fresh` fetches first, as a new worktree does, so that both start from the same commit;
+ * where that fails, what is known has to do.
  */
 export async function presetsAt(
 	repoPath: string,
-	base?: string
+	base?: string,
+	fresh = false
 ): Promise<{ presets: Preset[]; problem: string | null }> {
+	if (fresh) {
+		const problem = await fetchUpstream(repoPath);
+		if (problem) console.warn(`could not fetch ${repoPath}: ${problem}`);
+	}
 	const start = (base && (await branchOn(repoPath, base))) || (await startOf(repoPath));
 	let text: string;
 	try {

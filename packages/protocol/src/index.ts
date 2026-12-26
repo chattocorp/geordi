@@ -777,9 +777,10 @@ export type DaemonRequest =
 	| ({ kind: 'config' } & WorktreeRef)
 	/**
 	 * The agents a new workspace may be started as (FDR-026): those of the file on the branch
-	 * its work would start from, `base` or where work in the repository starts.
+	 * its work would start from, `base` or where work in the repository starts. `fresh`: as the
+	 * upstream has it now, for a workspace that is about to start from there.
 	 */
-	| { kind: 'presets'; repoPath: string; base?: string }
+	| { kind: 'presets'; repoPath: string; base?: string; fresh?: boolean }
 	/** Current contents of a worktree-relative file, including files with no changes. */
 	| ({ kind: 'source'; path: string } & WorktreeRef)
 	/** A bounded slice of a worktree file, for downloading it without decoding it as text. */

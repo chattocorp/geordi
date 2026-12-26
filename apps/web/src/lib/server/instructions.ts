@@ -137,7 +137,7 @@ const CHILD_QUESTIONS =
 	'When a child needs a decision, read its parentQuestions in list_agents and answer with answer_question. For decisions that need the person’s judgment or permission, use forward_question with the original ID. Geordi delivers the answer to the child, so leave the request and answer out of chat.';
 /** Delegating well: a sub-agent defaults to the caller's model, which fits few tasks exactly. */
 const CHOOSING_MODEL =
-	'Within your own repository, choose the model and reasoning effort of every agent you start (`model`, `effort`) on purpose, to suit its task: a strong model and high effort for hard design, debugging or review; a fast, cheap one and low effort for mechanical or well-specified work. Don’t leave them at the defaults without thinking about it.';
+	'When you start an agent in your own repository without a preset, choose its model and reasoning effort (`model`, `effort`) on purpose, to suit its task: a strong model and high effort for hard design, debugging or review; a fast, cheap one and low effort for mechanical or well-specified work. Don’t leave them at the defaults without thinking about it.';
 const PICTURES =
 	'To show a picture or play a sound, write its file on this machine into your reply as a Markdown image, like `![The new sidebar](.context/sidebar.png)`: PNG, JPEG, WebP, GIF or SVG up to 5 MB; WAV, MP3, Ogg, FLAC or M4A. Pictures from the web are only linked. Give every new picture a new file name: overwriting one changes your earlier replies too.';
 /** Leads asked about mockups that only another agent's message named, and the person never saw. */

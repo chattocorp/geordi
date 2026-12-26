@@ -119,7 +119,11 @@ function setup() {
 		// a daemon would say first whether there is such a branch
 		setBase: async (id: string, base: string | null) => workspaces.setBase(id, base, id),
 		presets: vi.fn<
-			(repoId: string, base?: string) => Promise<{ presets: Preset[]; problem: string | null }>
+			(
+				repoId: string,
+				base?: string,
+				fresh?: boolean
+			) => Promise<{ presets: Preset[]; problem: string | null }>
 		>(async () => ({ presets: presets.current, problem: null }))
 	};
 
@@ -1268,7 +1272,7 @@ it('shows cross-repository assignments as threads without giving the agent team 
 	const task = { prompt: 'Review the client', repository: repo.id };
 	expect((await call('start_agent', { ...task, worktree: 'shared' })).error).toMatch(/shared/);
 	const child = await call('start_agent', { ...task, preset: 'reviewer', base: 'release' });
-	expect(agents.presets).toHaveBeenCalledWith(repo.id, 'release');
+	expect(agents.presets).toHaveBeenCalledWith(repo.id, 'release', true);
 	expect(child).toMatchObject({ parentId: lead, sharesWorktree: false, agent: 'codex' });
 	expect(workspaces.get(child.id)).toMatchObject({
 		repoId: repo.id,
@@ -1335,7 +1339,7 @@ describe('starting in another repository (FDR-026)', () => {
 		async (who) => {
 			const { workspaces, agents, callAs, callers, repo, task } = elsewhere();
 			const child = await callAs(callers[who])('start_agent', { ...task, base: 'release' });
-			expect(agents.presets).toHaveBeenCalledExactlyOnceWith(repo.id, 'release');
+			expect(agents.presets).toHaveBeenCalledExactlyOnceWith(repo.id, 'release', true);
 			expect(workspaces.get(child.id)).toMatchObject({
 				repoId: repo.id,
 				base: 'release',

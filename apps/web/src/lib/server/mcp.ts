@@ -43,8 +43,15 @@ type Agents = ReturnType<typeof createWorkspaces>['agents'] & {
 	continueWorkspace(caller: string): Promise<DaemonResults['continueWorktree']>;
 	/** Measures the caller's work against another branch (`null`: the repository's main one). */
 	setBase(caller: string, base: string | null): Promise<void>;
-	/** The repository's agents (FDR-026) for a new workspace off `base`, as a daemon reads them. */
-	presets(repoId: string, base?: string): Promise<{ presets: Preset[]; problem: string | null }>;
+	/**
+	 * The repository's agents (FDR-026) for a new workspace off `base`, as a daemon reads them;
+	 * `fresh`: as the upstream has them now.
+	 */
+	presets(
+		repoId: string,
+		base?: string,
+		fresh?: boolean
+	): Promise<{ presets: Preset[]; problem: string | null }>;
 };
 
 /** What `start_agent` can be asked to run, as the daemon offers it. */
@@ -254,7 +261,7 @@ const tools = {
 					? 'In Team Chat, start_agent is only for another repository. Pass its ID from list_repositories. The agent works in its own checkout there. The person sees the assignment as a thread in this chat and its worktree in Outline. In this repository, use post_message with member IDs from read_chat for assignments and reviews. The lead can set worktree to "own" for a separate PR.'
 					: startLocation[kind],
 				(kind === 'external' ? 'Leave' : 'In another repository, leave') +
-					' out preset, agent, model and effort: the repository’s lead agent (the first that list_presets returns) then takes the task and works with its own team. Choose otherwise only if the person asked for it, or if the repository has no agents.',
+					' out preset, agent, model and effort: the repository’s lead agent (the first agent configured on the branch the work starts from) then takes the task and works with its own team. Choose otherwise only if the person asked for it, or if the repository has no agents.',
 				kind === 'external'
 					? `In a repository without agents, the agent defaults to ${agents.harnesses()?.[0]?.agent ?? AGENTS[0]} and its provider settings. You may have up to ${agents.limits.children} direct children running at once.`
 					: `${team ? 'In a repository without agents' : 'In your own repository, and in one without agents'}, the agent defaults to your kind when available and inherits your model and compatible effort. A different kind uses its provider defaults. The maximum nesting depth is ${agents.limits.depth}. You may have up to ${agents.limits.children} direct children running at once.`,
@@ -290,7 +297,7 @@ const tools = {
 				(isExternal(caller) || input.repository !== agents.workspace(caller).repoId);
 			if (name === undefined && !forLead) return agents.start(caller, rest, agents.harnesses());
 			const repoId = agents.repositoryFor(caller, input, 'start_agent');
-			const { presets, problem } = await agents.presets(repoId, input.base);
+			const { presets, problem } = await agents.presets(repoId, input.base, true);
 			// Without agents, or with a file that doesn't parse, there is no lead: an agent must
 			// still be able to go there, if only to mend the file.
 			if (forLead) return agents.start(caller, { ...rest, preset: presets[0] }, agents.harnesses());

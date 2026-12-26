@@ -47,7 +47,7 @@ describe('instructionsFor', () => {
 		expect(text).toContain('`worktree` set to `own`');
 		expect(text).toContain('link to it in your reply');
 		expect(text).toContain('lead agent then takes the task');
-		expect(text).toContain('Within your own repository, choose the model');
+		expect(text).toContain('in your own repository without a preset, choose its model');
 	});
 
 	it('uses the existing team for local work and delegates to other repositories', () => {
