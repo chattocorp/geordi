@@ -54,6 +54,8 @@
 	const { children, byId, after, indent, moveTarget, nearby, isWithin, dropTarget } = $derived(
 		outlineTree(shown)
 	);
+	// Where the item being edited is now. The draft keeps the text it had, to detect conflicts.
+	const editing = $derived(draft?.item && (byId.get(draft.item.id) ?? draft.item));
 	const canHide = $derived(openItems(items).length < items.length);
 	let busy = $state(false);
 	// A row that moves takes the focus out of its editor for a moment.
@@ -195,8 +197,8 @@
 		const first = item && folds.isOpen(key(item.id)) && children.get(item.id)?.[0];
 		const below = first
 			? { parentId: first.parentId, beforeId: first.id }
-			: item
-				? after(item)
+			: editing
+				? after(editing)
 				: { parentId, beforeId };
 		const around = nearby(item?.id ?? parentId);
 		close();
@@ -250,7 +252,7 @@
 		if (moved && draft) {
 			const { parentId, beforeId } = position;
 			folds.setOpen(key(parentId), true);
-			draft = { ...draft, parentId, beforeId, item: item && { ...item, parentId } };
+			draft = { ...draft, parentId, beforeId };
 		}
 		flushSync();
 		field.focus();
@@ -262,10 +264,14 @@
 	async function adjacent(step: number, caret: Caret) {
 		const rows = Array.from(section.querySelectorAll<HTMLElement>('[data-entry]'));
 		const index = rows.findIndex((row) => row.contains(document.activeElement));
-		const id = rows[index + step]?.dataset.entry;
-		if (!id || !(await finish())) return;
-		const item = byId.get(id);
+		const ahead = step < 0 ? rows.slice(0, index).reverse() : rows.slice(index + 1);
+		const ids = ahead.map((row) => row.dataset.entry!);
+		if (!ids.length || !(await finish())) return;
+		// Finishing can hide the item and the parents it kept.
+		const next = ids.find((id) => byId.has(id));
+		const item = next && byId.get(next);
 		if (item) edit(item, { focusNotes: step < 0 && !!item.description, caret });
+		else focus([undefined]);
 	}
 	function focusDescription(caret: Caret) {
 		if (!draft) return;
@@ -315,7 +321,7 @@
 			else void finish(!event.metaKey && !event.ctrlKey);
 		} else if (reorder || event.key === 'Tab') {
 			const position = moveTarget(
-				draft.item ?? insertion ?? draft,
+				editing ?? insertion ?? draft,
 				reorder ?? (event.shiftKey ? 'out' : 'in')
 			);
 			if (!position && !reorder) return;
@@ -442,7 +448,7 @@
 			></span>
 		{/if}
 		<div class="flex h-8 items-center gap-1">
-			{@render checkbox(draft?.item && byId.get(draft.item.id)?.checked)}
+			{@render checkbox(editing?.checked)}
 			{#if draft}
 				<div class="mr-11 min-w-0 flex-1 pr-px" {@attach show(draft.title)}></div>
 			{:else}
@@ -471,7 +477,7 @@
 {#snippet row(item: OutlineEntry)}
 	{@const rowKey = key(item.id)}
 	{@const count = children.get(item.id)?.length ?? 0}
-	{@const nested = count > 0 || draft?.parentId === item.id}
+	{@const nested = count > 0 || insertion?.parentId === item.id}
 	{@const open = folds.isOpen(rowKey)}
 	{@const name = plainTitle(item.text)}
 
@@ -631,7 +637,7 @@
 			/>
 		{/snippet}
 		{@render branch()}
-		{#if items.length && !shown.length && !draft}
+		{#if items.length && !shown.length && (!insertion || insertion.parentId)}
 			<p class="px-2 py-1 font-normal text-muted">All completed</p>
 		{/if}
 		{#if problem}<Notice>{problem}</Notice>{/if}

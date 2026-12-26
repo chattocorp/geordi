@@ -414,3 +414,58 @@ test('asks before it removes hidden children', async () => {
 	await expect.poll(order).toEqual(['B']);
 	await expect.element(row('B')).toHaveFocus();
 });
+
+test('follows an item that an agent moves while you edit it', async () => {
+	await openHidden(
+		step('P', true),
+		step('B', false, 'P'),
+		step('X'),
+		step('X1', false, 'X'),
+		step('Y', true)
+	);
+	await clickText('B', 0);
+	await expect.element(edited()).toHaveFocus();
+	await save({ kind: 'move', id: 'B', parentId: 'X', beforeId: 'X1' });
+	await expect.poll(entries).toEqual(['X', 'B', 'X1']);
+	await userEvent.click(edited());
+	await keys('{Enter}');
+	await expect.element(edited('New step')).toHaveFocus();
+	expect(entries()).toEqual(['X', 'B', '', 'X1']);
+	await keys('{Escape}');
+	await clickText('B', 0);
+	await save({ kind: 'move', id: 'B', parentId: 'P' });
+	await expect.poll(entries).toEqual(['P', 'B', 'X', 'X1']);
+	await save({ kind: 'move', id: 'B', parentId: 'X1' });
+	await expect.poll(entries).toEqual(['X', 'X1', 'B']);
+	await userEvent.click(edited());
+	await keys('{Shift>}{Tab}{/Shift}');
+	await expect.poll(() => item('B')?.parentId).toBe('X');
+	await expect.element(edited()).toHaveFocus();
+});
+
+test('passes rows that disappear on the way to the next one', async () => {
+	await openHidden(step('A'), step('P', true), step('B', false, 'P'), step('C'), step('Y', true));
+	await clickText('B', 0);
+	await save({ kind: 'check', id: 'B', checked: true });
+	await keys('{ArrowUp}');
+	await expect.element(edited()).toHaveTextContent(/^A$/);
+	await expect.element(edited()).toHaveFocus();
+	expect(entries()).toEqual(['A', 'C']);
+	// With nothing left that way, the header.
+	await save({ kind: 'move', id: 'C', parentId: 'P' });
+	await save({ kind: 'remove', id: 'A', subtree: true });
+	await expect.poll(entries).toEqual(['P', 'C']);
+	await clickText('C', 0);
+	await save({ kind: 'check', id: 'C', checked: true });
+	await keys('{ArrowUp}');
+	await expect.element(row('Plan')).toHaveFocus();
+});
+
+test('says that all is completed when the parent of a new item is removed', async () => {
+	await openHidden(step('A'), step('X', true));
+	row('A').element().focus();
+	await keys('{Shift>}{Enter}{/Shift}');
+	await expect.element(edited('New step')).toHaveFocus();
+	await save({ kind: 'remove', id: 'A' });
+	await expect.element(page.getByText('All completed')).toBeVisible();
+});
