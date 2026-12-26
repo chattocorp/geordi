@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { workspaceReferences } from '#lib/references.svelte.ts';
 	import { tick, type ComponentProps } from 'svelte';
 	import { resolve } from '$app/paths';
 	import ForwardedQuestions from './ForwardedQuestions.svelte';
@@ -87,6 +88,7 @@
 	let reply = $state<HTMLElement>();
 	let refocus = $state(false);
 	const supervisor = $derived(workspace.supervisor);
+	workspaceReferences(() => workspace.repoId);
 
 	$effect(() => {
 		if ((!autofocus && !refocus) || !reply) return;

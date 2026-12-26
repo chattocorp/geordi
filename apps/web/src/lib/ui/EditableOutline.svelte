@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { referenceMenu } from './editor-references.svelte.ts';
+	const references = referenceMenu();
 	import { flushSync, onDestroy } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
 	import Button from '@geordi/ui/Button.svelte';
@@ -100,6 +102,7 @@
 	function field(kind: 'title' | 'description', text: string, item?: OutlineEntry) {
 		const isTitle = kind === 'title';
 		return new OutlineField(kind, {
+			menu: references,
 			text,
 			label: isTitle ? (item ? 'Edit ' : 'New ') + itemName : title + ' description',
 			placeholder: isTitle ? placeholder : undefined,

@@ -1,3 +1,5 @@
+import type { referenceMenu } from './editor-references.svelte.ts';
+import { referenceLinks } from './reference-links.ts';
 import { Editor, Extension, Node } from '@tiptap/core';
 import { Placeholder } from '@tiptap/extensions';
 import type { Node as Doc } from '@tiptap/pm/model';
@@ -69,6 +71,7 @@ export type Caret =
 
 type Options = {
 	text: string;
+	menu?: ReturnType<typeof referenceMenu>;
 	label: string;
 	class: string;
 	placeholder?: string;
@@ -94,6 +97,7 @@ export class OutlineField {
 			element: { mount: this.element },
 			content: title ? renderTitle(options.text) : renderDescription(options.text),
 			extensions: [
+				referenceLinks,
 				StarterKit.configure({
 					document: title ? false : undefined,
 					blockquote: false,
@@ -156,6 +160,7 @@ export class OutlineField {
 				handlePaste: (_view, event) => this.#paste(event)
 			}
 		});
+		options.menu?.attach(this.#editor);
 		this.#initial = this.#editor.state.doc;
 	}
 

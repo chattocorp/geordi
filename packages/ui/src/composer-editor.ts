@@ -324,7 +324,7 @@ export function composerEditor(parent: HTMLElement, options: Options) {
 			from: number,
 			to: number,
 			text: string,
-			pill: { kind: 'skill' | 'file' } | { kind: 'recipient'; recipientId: string }
+			pill: { kind: 'reference' | 'skill' | 'file' } | { kind: 'recipient'; recipientId: string }
 		) {
 			const space = /\s/.test(view.state.sliceDoc(to, to + 1));
 			replace(

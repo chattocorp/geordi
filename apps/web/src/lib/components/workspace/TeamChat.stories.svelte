@@ -4470,7 +4470,7 @@ function saveRoom(input: RoomInput) {
 		await expect(canvas.getByRole('button', { name: 'Remove @Reviewer' })).toBeVisible();
 		await user.keyboard('{Enter}');
 		await expect(send).toHaveBeenCalledWith(
-			'@src/review.ts check @Developer and @Reviewer',
+			'@src/review.ts check [@Developer](/workspaces/Ada?agent=Linus) and [@Reviewer](/workspaces/Ada?agent=Grace)',
 			['Linus', 'Grace'],
 			{ pills: [{ kind: 'file', from: 0, to: '@src/review.ts'.length }] }
 		);
@@ -4507,9 +4507,13 @@ function saveRoom(input: RoomInput) {
 		await expect(canvas.getByRole('button', { name: 'Remove @Reviewer' })).toBeVisible();
 		await expect(canvas.getByText('README.md')).toBeVisible();
 		await userEvent.click(canvas.getByRole('button', { name: 'Send' }));
-		await expect(send).toHaveBeenCalledWith('@Reviewer Check @README.md', ['Grace'], {
-			pills: [{ kind: 'file', from: 16, to: 26 }]
-		});
+		await expect(send).toHaveBeenCalledWith(
+			'[@Reviewer](/workspaces/Ada?agent=Grace) Check @README.md',
+			['Grace'],
+			{
+				pills: [{ kind: 'file', from: 47, to: 57 }]
+			}
+		);
 	}}
 />
 
@@ -4655,7 +4659,10 @@ function saveRoom(input: RoomInput) {
 		await expect(editor).toHaveTextContent('Keep this draft');
 		await user.click(editor);
 		await user.keyboard('{End} @Lin{Tab}{Enter}');
-		await expect(send).toHaveBeenCalledWith('Keep this draft @Linus', ['Linus']);
+		await expect(send).toHaveBeenCalledWith(
+			'Keep this draft [@Linus](/workspaces/Grace?agent=Linus)',
+			['Linus']
+		);
 		await expect(editor).toBeVisible();
 		await waitFor(() => expect(main.getAllByRole('tab')).toHaveLength(1));
 		await expect(main.getByRole('tab', { name: 'Team Chat', selected: true })).toBeVisible();
@@ -5167,7 +5174,7 @@ function saveRoom(input: RoomInput) {
 			await expect(canvas.queryByRole('button', { name: '@Linus' })).toBeNull();
 			await user.keyboard('What changed?{Enter}');
 			await expect(send).toHaveBeenCalledWith(
-				'PR #4050 · @Grace What changed?',
+				'PR #4050 · [@Grace](/workspaces/Ada?agent=Grace) What changed?',
 				['Grace'],
 				expect.objectContaining({ reference: expect.objectContaining({ pull: '4050' }) })
 			);
@@ -5250,14 +5257,19 @@ function saveRoom(input: RoomInput) {
 		if (toggle) await user.click(toggle);
 		await user.click(within(canvas.getByRole('log')).getByRole('button', { name: 'Linus' }));
 		await user.keyboard('Review this{Enter}');
-		await expect(send).toHaveBeenCalledWith('@Linus Review this', ['Linus']);
+		await expect(send).toHaveBeenCalledWith('[@Linus](/workspaces/Ada?agent=Linus) Review this', [
+			'Linus'
+		]);
 		const editor = canvas.getByRole('combobox', { name: 'Message' });
 		await user.type(editor, '@Gr');
 		await expect(canvas.getByRole('option', { name: '@Grace' })).toBeVisible();
 		await user.keyboard('{Tab}');
 		await expect(canvas.getByRole('button', { name: 'Remove @Grace' })).toBeVisible();
 		await user.keyboard('One more thing{Enter}');
-		await expect(send).toHaveBeenCalledWith('@Grace One more thing', ['Grace']);
+		await expect(send).toHaveBeenCalledWith(
+			'[@Grace](/workspaces/Ada?agent=Grace) One more thing',
+			['Grace']
+		);
 		const log = within(canvas.getByRole('log'));
 		await expect(log.getAllByRole('article')).toHaveLength(4);
 		await expect(log.getAllByRole('button', { name: 'Linus' })).toHaveLength(1);
@@ -6802,3 +6814,48 @@ function saveRoom(input: RoomInput) {
 		await expect(canvas.queryByText(/no longer part of/)).toBeNull();
 	}}
 />
+
+<Story
+	name="Reference pills"
+	play={async ({ canvas, userEvent }) => {
+		const editor = canvas.getByRole('combobox', { name: 'Message' });
+		await userEvent.type(editor, 'Check #4050{Tab}with @Gr{Tab}using /rev{Tab}');
+		const pull = within(editor).getByRole('link', { name: '#4050' });
+		await expect(within(editor).getByRole('link', { name: '/review' })).toHaveAttribute(
+			'href',
+			'/workspaces/Ada?skill=review'
+		);
+		await fireEvent.click(pull);
+		await waitFor(() =>
+			expect(canvas.getByRole('button', { name: /Optional private room names/ })).toHaveFocus()
+		);
+		const todo = canvas.getByRole('textbox', { name: 'New todo' });
+		await userEvent.click(todo);
+		await userEvent.keyboard('Ask @Lin{Tab}about #4050{Tab}{Enter}');
+		await waitFor(() =>
+			expect(todoList.items[0]?.text).toContain('[@Linus](/workspaces/Ada?agent=Linus)')
+		);
+		await userEvent.click(canvas.getByRole('tab', { name: 'Scratchpad' }));
+		const pad = await canvas.findByRole('textbox', { name: 'Scratchpad' });
+		await userEvent.click(pad);
+		window.getSelection()?.collapse(pad.lastElementChild!, pad.lastElementChild!.childNodes.length);
+		await userEvent.keyboard('{Enter}Review #4050{Tab}with @');
+		await expect(canvas.getByRole('listbox', { name: 'References' })).toBeVisible();
+		await expect(within(pad).getByRole('link', { name: '#4050' })).toBeVisible();
+	}}
+	asChild
+	beforeEach={() => {
+		todoList = emptyTodos;
+	}}
+>
+	<TeamChat
+		{...review}
+		chat={{ ...review.chat, todos: todoList }}
+		{saveTodo}
+		controls={{ completions: [{ text: '/review', description: 'Review changes' }] }}
+		scratchpad={{
+			text: 'Check [@Grace](/workspaces/Ada?agent=Grace) before release.',
+			save: saveNotes
+		}}
+	/>
+</Story>

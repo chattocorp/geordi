@@ -27,7 +27,7 @@
 | [FDR-024](FDR-024-goals.md)                               | Goals with pull requests                                         | Active    | 2026-12-14    |
 | [FDR-025](FDR-025-pull-requests-as-the-contract.md)       | Pull requests as the contract between agents                     | Planned   | 2026-12-07    |
 | [FDR-026](FDR-026-preconfigured-agents.md)                | Preconfigured agents                                             | Active    | 2026-12-22    |
-| [FDR-027](FDR-027-composer-pills.md)                      | Composer pills                                                   | Active    | 2026-12-16    |
+| [FDR-027](FDR-027-composer-pills.md)                      | Composer pills                                                   | Active    | 2026-12-26    |
 | [FDR-028](FDR-028-copy-conversation.md)                   | Copy conversation                                                | Active    | 2026-12-21    |
 | [FDR-029](FDR-029-team-chat.md)                           | Team chat                                                        | Active    | 2026-12-25    |
 | [FDR-030](FDR-030-signing-in-to-codex-again.md)           | Signing in to Codex again                                        | Active    | 2026-12-23    |

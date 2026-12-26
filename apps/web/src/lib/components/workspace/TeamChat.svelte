@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { createReferenceMenu } from '#lib/ui/editor-references.svelte.ts';
+	import { workspaceReferences } from '#lib/references.svelte.ts';
 	import { INVITEE } from '#lib/team-invite.ts';
 	import { sidebarCommand, fileCommands } from './commands.ts';
 	import { pressed } from '@geordi/ui/keys';
@@ -773,6 +775,51 @@
 			})
 		)
 	);
+	const menu = createReferenceMenu(
+		workspaceReferences(
+			() => repoId,
+			() => ({
+				id,
+				members: chat.members,
+				commands: controls?.completions,
+				pulls: chat.pulls.map((p) => {
+					const detail = chat.pullDetails[teamPullKey(p.number, p.repoId)];
+					return {
+						text: pullLabel(p.number, p.repoId),
+						description:
+							'PR · ' + (detail?.title ?? p.title ?? repoNames.get(p.repoId ?? repoId) ?? repoName),
+						href: webUrl(detail?.url ?? p.linkedUrl) ?? repositoryPull(p.repoId ?? repoId, p.number)
+					};
+				})
+			})
+		)
+	);
+	function followReference(event: MouseEvent) {
+		if (
+			event.button ||
+			event.metaKey ||
+			event.ctrlKey ||
+			event.shiftKey ||
+			event.altKey ||
+			!(event.target instanceof Element)
+		)
+			return;
+		const a = event.target.closest<HTMLAnchorElement>('a.reference-pill, a:has(.reference-pill)');
+		const href = a?.getAttribute('href');
+		if (!href || !a) return;
+		// Tiptap sets target="_blank" on all its links. Keep local navigation in this window.
+		if (href.startsWith('/workspaces/') || href.startsWith('/repos/')) a.removeAttribute('target');
+		const pull = roster.history.find(
+			(p) =>
+				links.pull(href)?.key === teamPullKey(p.number, p.repoId) ||
+				href === repositoryPull(p.repoId ?? repoId, p.number)
+		);
+		if (pull) {
+			event.preventDefault();
+			event.stopPropagation();
+			void showPull(pull);
+		}
+	}
 	const links = $derived(
 		workLinks(JSON.parse(linkable), (key) => {
 			const ref = teamPullRef(key);
@@ -1583,10 +1630,43 @@
 <svelte:window onkeydowncapture={keyboard} />
 <main
 	{@attach previewConversations(showSnapshot)}
+	onclickcapture={followReference}
 	onpointerdowncapture={trackFocus}
 	onfocusincapture={trackFocus}
 	class="flex h-below-bar min-w-0 flex-col overflow-hidden md:h-dvh"
 >
+	{#if menu.box && menu.items.length}
+		<div
+			role="listbox"
+			aria-label="References"
+			tabindex="-1"
+			class="fixed z-50 max-h-56 w-80 max-w-full overflow-y-auto card-float p-1"
+			style:left={Math.max(0, Math.min(menu.box.left, window.innerWidth - 328)) + 'px'}
+			style:top={menu.box.bottom < window.innerHeight / 2 ? menu.box.bottom + 'px' : undefined}
+			style:bottom={menu.box.bottom >= window.innerHeight / 2
+				? window.innerHeight - menu.box.top + 'px'
+				: undefined}
+			onmousedown={(e) => e.preventDefault()}
+		>
+			{#each menu.items as entry, i (entry.href)}
+				<div
+					role="option"
+					tabindex="-1"
+					aria-selected={i === menu.active}
+					class={['menu-item cursor-pointer', i === menu.active && 'item-picked']}
+					{@attach (node) => {
+						if (i === menu.active) node.scrollIntoView({ block: 'nearest' });
+					}}
+					onmousedown={() => menu.choose(entry)}
+				>
+					<span class="truncate font-medium">{entry.text}</span>
+					{#if entry.description}<span class="truncate text-xs text-muted">
+							{entry.description}
+						</span>{/if}
+				</div>
+			{/each}
+		</div>
+	{/if}
 	<TitleBar>
 		<TeamHeading
 			{title}

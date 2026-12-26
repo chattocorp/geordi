@@ -1,3 +1,4 @@
+import { isReference } from '@geordi/ui/references';
 import MarkdownIt from 'markdown-it';
 
 /**
@@ -18,11 +19,14 @@ export const md = new MarkdownIt({ html: false, linkify: true }).disable([
 ]);
 // Names of files are no addresses (`README.md`).
 md.linkify.set({ fuzzyLink: false, fuzzyEmail: false });
-md.validateLink = (href) => /^(https?:|mailto:)/i.test(href);
+md.validateLink = (href) => /^(https?:|mailto:|\/(?:workspaces|repos)\/)/i.test(href);
 // Every line break counts, and none is left for the editor to read as a space.
 md.renderer.rules.softbreak = md.renderer.rules.hardbreak = () => '<br>';
 md.renderer.rules.link_open = (tokens, index, options, _env, self) => {
-	tokens[index].attrSet('target', '_blank');
+	const href = String(tokens[index].attrGet('href') ?? '');
+	if (isReference(tokens[index + 1]?.content ?? '', href))
+		tokens[index].attrSet('class', 'reference-pill');
+	if (!href.startsWith('/')) tokens[index].attrSet('target', '_blank');
 	tokens[index].attrSet('rel', 'noreferrer');
 	return self.renderToken(tokens, index, options);
 };

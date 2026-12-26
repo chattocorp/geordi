@@ -1172,3 +1172,12 @@
 		transform: translateX(300%);
 	}
 }
+
+.reference-pill {
+	@apply cursor-pointer badge tone-accent text-sm no-underline hover:bg-current/20;
+	box-decoration-break: clone;
+}
+a.reference-pill,
+a:has(.reference-pill) {
+	text-decoration: none;
+}

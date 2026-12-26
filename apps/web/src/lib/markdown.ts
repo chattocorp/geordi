@@ -1,3 +1,4 @@
+import { isReference } from '@geordi/ui/references';
 import type { Pill } from '@geordi/ui/pills';
 import { codeComment } from './agent-directives.ts';
 import { runsAsShown } from '@geordi/protocol';
@@ -210,7 +211,7 @@ function documentLink(href: string, documentPath: string) {
 
 function markPull(token: Token, pull: WorkPull, options: Options, compact = true) {
 	token.attrSet('data-work-pull', pull.key);
-	if (compact) token.attrSet('class', 'whitespace-nowrap');
+	if (compact) token.attrJoin('class', 'whitespace-nowrap');
 	options.inlinePulls?.add(pull.key);
 }
 
@@ -239,6 +240,11 @@ md.core.ruler.after('linkify', 'workspace_links', (state) => {
 			if (token.type === 'link_open') {
 				inLink = true;
 				const href = String(token.attrGet('href') ?? '');
+				const name = block.children[index + 1]?.content ?? '';
+				if (isReference(name, href)) {
+					token.attrSet('class', 'reference-pill');
+					if (name.startsWith('@')) options.mentions?.inline.add(name.slice(1));
+				}
 				// Linkify includes a colon before a description in the address.
 				const url = token.info === 'auto' ? href.replace(/[:;]+$/, '') : href;
 				const pull = work?.pull(url);

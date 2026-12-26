@@ -387,3 +387,36 @@ export async function checkForge(origin: RepoOrigin): Promise<ForgeDiagnostic> {
 		return problem(`${host} answered HTTP ${error.status}`, false);
 	}
 }
+
+/** Mixed issue and pull request suggestions, including closed work by number. */
+export async function referenceItems(remote: string, text: string) {
+	const { provider, repo } = await located(remote);
+	if (/^\d{1,10}$/.test(text)) {
+		// Some forges number issues and pulls separately.
+		const results = await Promise.allSettled(
+			(['issue', 'pull_request'] as const).map((kind) =>
+				provider.threads.get({
+					forge: repo.forge,
+					instance: repo.instance,
+					repo,
+					kind,
+					number: text
+				})
+			)
+		);
+		return results.flatMap((result) =>
+			result.status === 'fulfilled' ? (itemOf(provider, result.value) ?? []) : []
+		);
+	}
+	if (text && provider.can('search.threads')) {
+		const page = await provider.search.threads({ repo, text, perPage: 12 }).page();
+		return page.items.flatMap((thread) => itemOf(provider, thread) ?? []);
+	}
+	const pages = await Promise.all([
+		repositoryList(remote, 'pull', 'open'),
+		repositoryList(remote, 'issue', 'open')
+	]);
+	return pages.flatMap((page) =>
+		page.items.filter((item) => item.title.toLowerCase().includes(text.toLowerCase())).slice(0, 6)
+	);
+}

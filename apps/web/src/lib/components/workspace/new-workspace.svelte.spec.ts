@@ -1,16 +1,35 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import type { Harness, Preset } from '@geordi/protocol';
 import { listPresets } from '../../../routes/workspaces.remote';
 import NewWorkspace from './NewWorkspace.svelte';
 
-vi.mock('../../../routes/repos.remote', () => ({ registerRepo: {} }));
+vi.mock('../../../routes/repos.remote', () => ({
+	registerRepo: {},
+	findReferences: async () => [
+		{
+			number: '37',
+			kind: 'issue',
+			title: 'Improve colours',
+			url: 'https://example.com/site/issues/37'
+		}
+	]
+}));
 vi.mock('../../../routes/workspaces.remote', () => {
 	const field = (name: string) => {
 		let text = '';
 		return {
-			as: (type: string, value?: string) => ({ name, type, value }),
+			as: (type: string, value?: string) => ({
+				name,
+				type,
+				get value() {
+					return value ?? text;
+				},
+				oninput: (event: Event) => {
+					text = (event.target as HTMLTextAreaElement).value;
+				}
+			}),
 			set: (next: string) => (text = next),
 			value: () => text,
 			issues: () => undefined
@@ -42,7 +61,16 @@ vi.mock('#lib/live.svelte.ts', () => {
 		{ agent: 'codex', models: [], efforts: [], permissionModes: ['sandboxed'] }
 	];
 	return {
-		follow: (view: string) => ({ current: view === 'navigation' ? { harnesses } : undefined })
+		follow: (view: string) => ({
+			current:
+				view === 'navigation'
+					? {
+							harnesses,
+							repos: [{ id: 'site', name: 'Site' }],
+							workspaces: [{ id: 'colours', repoId: 'site', title: 'Soften the colours' }]
+						}
+					: undefined
+		})
 	};
 });
 
@@ -129,4 +157,23 @@ it('starts with the team, keeps a picked model, and has the team again on anothe
 	answer([]);
 	await expect.element(button(/^Model: Sonnet$/)).toBeVisible();
 	expect(sent('effort')).toBe('high');
+});
+
+it('links workspaces and upstream issues in the first prompt', async () => {
+	open();
+	answer([]);
+	await expect.element(button(/^Model: Opus$/)).toBeVisible();
+	await userEvent.click(document.querySelector('.cm-content')!);
+	await userEvent.keyboard('See $soft{Tab}and #col');
+	await expect.element(option(/Improve colours/)).toBeVisible();
+	await userEvent.keyboard('{Enter}');
+	await expect
+		.element(page.getByRole('link', { name: '$Soften the colours' }))
+		.toHaveAttribute('href', '/workspaces/colours');
+	await expect
+		.element(page.getByRole('link', { name: '#37' }))
+		.toHaveAttribute('href', 'https://example.com/site/issues/37');
+	expect(document.querySelector<HTMLTextAreaElement>('textarea[name="prompt"]')?.value).toContain(
+		'[$Soften the colours](/workspaces/colours) and [#37](https://example.com/site/issues/37)'
+	);
 });

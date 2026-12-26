@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { readLink } from './references.ts';
 	import MessageCopy from './MessageCopy.svelte';
 	import Button from './Button.svelte';
 	import { conversationLabel, requestPreview, type Pill } from './pills.ts';
@@ -14,12 +15,14 @@
 		selected?: boolean;
 	} = $props();
 	const icons = {
+		reference: 'icon-[lucide--link]',
 		file: 'icon-[lucide--file-text]',
 		folder: 'icon-[lucide--folder]',
 		text: 'icon-[lucide--text-quote]',
 		skill: 'icon-[lucide--zap]',
 		conversation: 'icon-[lucide--messages-square]'
 	};
+	const reference = $derived(kind === 'reference' ? readLink(text) : undefined);
 	const lines = $derived(text.split('\n').length);
 	const conversation = $derived(kind === 'conversation' ? conversationLabel(text) : undefined);
 	const label = $derived(
@@ -47,7 +50,17 @@
 </script>
 
 <!-- Keep the gap between the button and dialog out of pre-wrapped text. -->
-{#if kind === 'recipient'}
+{#if reference}
+	<a
+		href={reference.href}
+		class={['reference-pill', selected && 'ring-2 ring-accent']}
+		title={reference.href}
+		target={reference.href.startsWith('/') ? undefined : '_blank'}
+		rel="noreferrer"
+	>
+		{reference.text}
+	</a>
+{:else if kind === 'recipient'}
 	<button
 		type="button"
 		class={[
