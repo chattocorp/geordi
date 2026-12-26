@@ -57,3 +57,44 @@
 		<EditableOutline title="Plan" itemName="step" {list} {save} />
 	</Outline>
 </Story>
+
+<!-- "Schedule 3 calls" is completed because its parent is, not on its own. -->
+<Story
+	name="Completed parent"
+	asChild
+	beforeEach={() => {
+		list = {
+			version: 0,
+			items: plan.items.map((item) => ({ ...item, checked: item.id === 'a' }))
+		};
+	}}
+>
+	<Outline class="max-w-md sheet-quiet p-2">
+		<EditableOutline title="Plan" itemName="step" {list} {save} />
+	</Outline>
+</Story>
+
+<!-- "Schedule 3 calls" is hidden. -->
+<Story
+	name="Completed hidden"
+	asChild
+	beforeEach={() => {
+		list = plan;
+	}}
+>
+	<Outline class="max-w-md sheet-quiet p-2">
+		<EditableOutline title="Plan" itemName="step" {list} {save} hideCompleted />
+	</Outline>
+</Story>
+
+<Story
+	name="All completed and hidden"
+	asChild
+	beforeEach={() => {
+		list = { version: 0, items: plan.items.map((item) => ({ ...item, checked: true })) };
+	}}
+>
+	<Outline class="max-w-md sheet-quiet p-2">
+		<EditableOutline title="Plan" itemName="step" {list} {save} hideCompleted />
+	</Outline>
+</Story>

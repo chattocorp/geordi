@@ -103,6 +103,13 @@ export function applyOutline(list: OutlineList, change: OutlineEvent): OutlineLi
 export type Position = { parentId?: string; beforeId?: string };
 export type DropZone = 'before' | 'after' | 'inside';
 
+/** The items that are not completed, and the one in use (`keep`) with the items it is under. */
+export function openItems(items: OutlineEntry[], keep?: string): OutlineEntry[] {
+	const { byId, isCompleted, isWithin } = outlineTree(items);
+	const kept = keep ? byId.get(keep) : undefined;
+	return items.filter((item) => !isCompleted(item) || (kept && isWithin(kept, item.id)));
+}
+
 export function outlineTree(items: OutlineEntry[]) {
 	const children = Map.groupBy(items, (item) => item.parentId);
 	const byId = new Map(items.map((item) => [item.id, item]));
@@ -135,6 +142,25 @@ export function outlineTree(items: OutlineEntry[]) {
 		const next = siblings[index + (id ? 1 : 0)];
 		return next ? after(next) : undefined;
 	}
+	/** Where the focus goes from a row that may be gone, best first. Undefined is the top. */
+	function nearby(id?: string): (string | undefined)[] {
+		const item = id ? byId.get(id) : undefined;
+		if (!item) return [id, undefined];
+		const siblings = (children.get(item.parentId) ?? []).map((row) => row.id);
+		const index = siblings.indexOf(item.id);
+		return [
+			item.id,
+			...siblings.slice(index + 1),
+			...siblings.slice(0, index).reverse(),
+			...(item.parentId ? nearby(item.parentId) : [undefined])
+		];
+	}
+	/** Whether an item is under a checked one, which completes it whatever its own state. */
+	function isImplied(item: OutlineEntry): boolean {
+		const parent = item.parentId && byId.get(item.parentId);
+		return !!parent && isCompleted(parent);
+	}
+	const isCompleted = (item: OutlineEntry) => item.checked || isImplied(item);
 	/** Whether a row is the one with this ID, or below it. */
 	function isWithin(item: OutlineEntry, id: string): boolean {
 		if (item.id === id) return true;
@@ -149,5 +175,16 @@ export function outlineTree(items: OutlineEntry[]) {
 		const target = after(onto);
 		return target.beforeId === id ? undefined : target;
 	}
-	return { children, byId, after, indent, moveTarget, isWithin, dropTarget };
+	return {
+		children,
+		byId,
+		after,
+		indent,
+		moveTarget,
+		nearby,
+		isImplied,
+		isCompleted,
+		isWithin,
+		dropTarget
+	};
 }

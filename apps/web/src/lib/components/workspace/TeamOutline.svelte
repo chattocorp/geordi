@@ -83,6 +83,7 @@
 	} = $props();
 
 	const storageKey = untrack(() => storageKeyOf(id));
+	const hideCompleted = persisted(storageKey + ':hide-completed', false);
 	let outline = $state<Outline>();
 	/** Goes to a row, unfolding what it is under. */
 	export function jump(path: RowPath) {
@@ -192,6 +193,7 @@
 		itemName="todo"
 		emptyPlaceholder="Enter a todo item here"
 		list={todos}
+		bind:hideCompleted={hideCompleted.current}
 		save={saveTodo}
 	/>
 	{@render group('Team', members.size, team, teamRow.at(-1))}

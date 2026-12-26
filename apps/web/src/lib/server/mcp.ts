@@ -369,7 +369,7 @@ const tools = {
 	},
 	list_todos: {
 		description:
-			'Read the shared Todo outline of this workspace. Items have stable IDs, single-line text, optional multiline description (both Markdown), checked state and optional parentId. Array order within each parent is sibling order.',
+			'Read the shared Todo outline of this workspace. Items have stable IDs, single-line text, optional multiline description (both Markdown), checked state and optional parentId. Everything under a checked item counts as completed, whatever its own checked state. Array order within each parent is sibling order.',
 		input: v.strictObject({}),
 		run: (agents: Agents, caller: string) => agents.listTodos(caller)
 	},
@@ -388,7 +388,8 @@ const tools = {
 			agents.changeTodo(caller, { kind: 'edit', ...input })
 	},
 	check_todo: {
-		description: 'Set one todo checked or unchecked. Children keep their own state.',
+		description:
+			'Set one todo checked or unchecked. Everything under a checked item counts as completed, while children keep their own checked state for when it is unchecked.',
 		input: todoInputs.check,
 		run: (agents: Agents, caller: string, input: v.InferOutput<typeof todoInputs.check>) =>
 			agents.changeTodo(caller, { kind: 'check', ...input })
