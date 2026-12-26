@@ -1,7 +1,7 @@
 # FDR-026: Preconfigured agents
 
 **Status:** Active
-**Last reviewed:** 2026-12-22
+**Last reviewed:** 2026-12-26
 
 ## Overview
 
@@ -23,12 +23,13 @@ A repository can describe the agents that work on it: a reviewer, a docs writer,
 
 - `list_presets` lists a repository's agents (the caller's own by default, or any it may start agents in) with their name, label, description, provider, model and effort. It reads the file as it is now.
 - `start_agent` takes `preset`, the name of one of the target repository's agents, beside the prompt. A name that isn't on offer is refused with the names that are. The caller cannot specify a provider, model or effort alongside a preset.
+- In another repository, `start_agent` without a preset, provider, model or effort starts that repository's lead agent: the first under `agents`, on the branch the work starts from. Geordi fetches from the upstream before it looks up an agent for a new worktree, so that the agent and its checkout come from the same state. Offline, it uses what is known. This also applies to clients outside Geordi. It can delegate to the repository's other agents. When the repository has no agents, or its file doesn't parse, the agent runs like the caller, so that work there, such as mending the file, stays possible. If the agents can't be looked up, nothing is started and the caller is told why.
 - When an agent's repository has agents, Geordi's instructions to it list them, by name and description, and ask it to prefer one that fits when it delegates. Like the rest of those instructions, the list is what it was when the session began; `list_presets` has the current one.
 
 ### The team's workflow
 
 - A repository's `.geordi.yml` can describe how its team works under `workflow`: text that says the steps work goes through, which agent takes each, how work is handed over and reviewed, and when to ask the person.
-- The workflow is added to the system prompt of Team Chat's lead (FDR-029), after its role. Teammates and delegated agents don't get it: the lead tells them their part when it assigns work.
+- The workflow is added to the system prompt of Team Chat's lead (FDR-029), after its role. Outside Team Chat, an agent started as the repository's first agent gets it too, if it may delegate. This is how work from another repository usually starts. Teammates and other delegated agents don't get it: the lead tells them their part when it assigns work.
 - A lead without a role doesn't get the workflow in a repository that has agents, even if it invites some of them later. In a repository with a workflow and no agents, every lead gets it.
 - Like instructions, it takes effect when the lead's session is created or resumed.
 - A person can ask an agent to set up a team. The configuration reference tells it to write both: the agents, coordinator first, and a workflow that uses them. It also tells it to keep the team small, unless the person asks for more.
@@ -85,9 +86,9 @@ A repository can describe the agents that work on it: a reviewer, a docs writer,
 
 ### 9. The workflow is the team's, not the coordinator's
 
-**Decision:** How the team works is a setting of its own, `workflow`, told to whichever role leads Team Chat, rather than part of the coordinator's instructions.
+**Decision:** How the team works is a setting of its own, `workflow`, told to whichever role leads the team, rather than part of the coordinator's instructions.
 **Why:** The person can pick another lead for a chat; a process written into the coordinator's instructions would be lost with that choice. The process belongs to the team as a whole, and keeping it apart lets agents and roles change without touching it, and the other way round. Instructions say how a role does its own work; the workflow says how the work moves between roles. A model picked instead of the team is not told it: it would hand work to roles that aren't there. Without any agents configured, the workflow can't name roles, so it is simply how work is done in the repository.
-**Tradeoff:** Two places to write about the team, which could contradict each other. The configuration reference says what goes where. Only Team Chat reads the workflow: a regular workspace, which Team Chat is replacing, does not. Rules meant for every agent don't belong in the workflow, since a model picked on its own never sees them.
+**Tradeoff:** Two places to write about the team, which could contradict each other. The configuration reference says what goes where. Outside Team Chat, only the first agent is told the workflow, since nobody picked a lead there. Rules meant for every agent don't belong in the workflow, since a model picked on its own never sees them.
 
 ### 10. A model can be picked instead of the team
 
@@ -100,6 +101,12 @@ A repository can describe the agents that work on it: a reviewer, a docs writer,
 **Decision:** The configuration reference advises a coordinator and one or two others, with broad roles, when an agent sets up a team. It is advice, not a limit.
 **Why:** Left to themselves, agents invent a role for every kind of work. Each one adds handovers, cost and a line in every session's instructions, and makes choosing between them harder. A missing role is easy to add once it is missed.
 **Tradeoff:** A repository with truly distinct kinds of work may need a second round to get the roles it wants.
+
+### 12. Work from another repository goes to the lead agent
+
+**Decision:** An agent started in another repository is that repository's first agent, unless the caller chooses a preset, provider, model or effort.
+**Why:** The repository knows best how work on it is done. The caller knows neither its roles nor its workflow, and an agent like the caller had neither. The first agent already leads Team Chat, so there is one rule for who leads. Leaving the choice out is the default, so callers don't have to look anything up.
+**Tradeoff:** A small task in another repository also goes to a coordinator, which can cost more than a single cheap model. If the lead's provider isn't available, the start is refused and the caller has to choose.
 
 ## Related
 

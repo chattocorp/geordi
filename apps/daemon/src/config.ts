@@ -15,7 +15,7 @@ import {
 import { parse as parseYaml } from 'yaml';
 import { readText } from './changes.ts';
 import { portAt, portKey, spareOf, type Assigned } from './ports.ts';
-import { branchOn, startOf, type Worktree } from './worktree.ts';
+import { branchOn, fetchUpstream, startOf, type Worktree } from './worktree.ts';
 
 /** Commands are for a shell to run, not for storing things in. */
 const MAX_COMMAND = 2000;
@@ -25,7 +25,7 @@ const MAX_PRESETS = 50;
 const MAX_DESCRIPTION = 200;
 /** Instructions are a role, not a manual: they go into every session of the agent. */
 const MAX_INSTRUCTIONS = 20_000;
-/** The workflow is read by the lead of a team in Team Chat, at the start of its session. */
+/** The workflow is read by the agent that leads the team, at the start of its session. */
 const MAX_WORKFLOW = 20_000;
 /** What a section's `icon` may be: a picture the worktree's are shown as. */
 const PICTURE = /\.(png|jpe?g|webp|gif|svg)$/i;
@@ -56,7 +56,7 @@ export type Settings = {
 	teardown: string | null;
 	sections: RepoSection[];
 	presets: Preset[];
-	/** How the team works, for Team Chat's lead (FDR-026). */
+	/** How the team works, for the agent that leads it (FDR-026). */
 	workflow: string | null;
 	workflowIgnored?: boolean;
 };
@@ -179,7 +179,7 @@ function parsePresets(value: unknown): Preset[] {
 	});
 }
 
-/** How the repository's team works: text for Team Chat's lead (FDR-026). */
+/** How the repository's team works: text for the agent that leads it (FDR-026). */
 function parseWorkflow(value: unknown): string | null {
 	// An invalid workflow (including the old list of steps) must not hide the team's agents.
 	if (typeof value !== 'string' || value.length > MAX_WORKFLOW) return null;
@@ -375,11 +375,18 @@ export async function settingsOf(worktree: Worktree, repoPath: string): Promise<
 /**
  * The agents a new workspace may be started as (FDR-026): those of the file on the branch its
  * work would start from. A file that can't be made sense of offers none, and says why.
+ * `fresh` fetches first, as a new worktree does, so that both start from the same commit;
+ * where that fails, what is known has to do.
  */
 export async function presetsAt(
 	repoPath: string,
-	base?: string
+	base?: string,
+	fresh = false
 ): Promise<{ presets: Preset[]; problem: string | null }> {
+	if (fresh) {
+		const problem = await fetchUpstream(repoPath);
+		if (problem) console.warn(`could not fetch ${repoPath}: ${problem}`);
+	}
 	const start = (base && (await branchOn(repoPath, base))) || (await startOf(repoPath));
 	let text: string;
 	try {

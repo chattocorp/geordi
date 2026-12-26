@@ -204,7 +204,10 @@ export function turnStarts({
 				const { config, env } = await configFor(worktree, message);
 				const presets = config.presets ?? [];
 				// The workflow hands work to the team's roles: a model picked instead of them has none.
-				const leadsTeam = message.lead && (!!message.preset || !presets.length);
+				// Outside Team Chat, the repository's first agent leads, if it can delegate.
+				const leadsTeam = message.lead
+					? !!message.preset || !presets.length
+					: !!message.offerPresets && !!message.preset && message.preset === presets[0]?.name;
 				const scratchpad = scratchpadFor(worktreesDir, worktree.path, message.scratchpad);
 				const options = {
 					sessionId: workspaceId,

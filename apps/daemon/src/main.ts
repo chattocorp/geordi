@@ -637,7 +637,7 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 	}
 	if (request.kind === 'repoIcon') return repoIcon(request.repoPath);
 	if (request.kind === 'branches') return branchesOf(request.repoPath);
-	if (request.kind === 'presets') return presetsAt(request.repoPath, request.base);
+	if (request.kind === 'presets') return presetsAt(request.repoPath, request.base, request.fresh);
 	if (request.kind === 'removeWorktree') {
 		const { worktreeId } = request;
 		const branch = await archiveWorktree(

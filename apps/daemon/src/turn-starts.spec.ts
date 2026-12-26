@@ -205,11 +205,16 @@ const role = {
 	agent: 'claude' as const,
 	instructions: 'Be bold.'
 };
+const reviewer = { ...role, name: 'reviewer', label: 'Reviewer' };
 it.each([
 	['a role that leads', { lead: true, preset: 'boss' }, [role], true],
 	['a model picked instead of the team', { lead: true }, [role], false],
 	['a lead where no agents are set up', { lead: true }, [], true],
-	['a teammate', { preset: 'boss' }, [role], false]
+	['a teammate', { preset: 'boss' }, [role], false],
+	['a delegated lead', { preset: 'boss', offerPresets: true }, [role, reviewer], true],
+	['a delegated reviewer', { preset: 'reviewer', offerPresets: true }, [role, reviewer], false],
+	['a delegated model without a role', { offerPresets: true }, [role], false],
+	['a delegated agent where none are set up', { offerPresets: true }, [], false]
 ])('decides whether to tell the workflow to %s', async (_, who, presets, told) => {
 	const begin = vi.fn();
 	const { startMessage } = turnStarts({

@@ -3,8 +3,8 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CONFIG_SETTINGS } from '@geordi/protocol';
-import { describe, expect, it } from 'vitest';
-import { parseConfig, resolve, settingsOf, wantedPorts } from './config.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { parseConfig, presetsAt, resolve, settingsOf, wantedPorts } from './config.ts';
 import { ensureWorktree } from './worktree.ts';
 
 const task = (fields: object) => ({
@@ -337,6 +337,61 @@ describe('which file applies', () => {
 			source: 'workspace',
 			file: '.geordi.toml'
 		});
+	});
+});
+
+describe('presetsAt', () => {
+	const agents = (...names: string[]) =>
+		'agents:\n' +
+		names
+			.map(
+				(name) => `  ${name}:\n    label: ${name}\n    description: Works\n    provider: claude\n`
+			)
+			.join('');
+	const git = (cwd: string, ...args: string[]) =>
+		execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args]);
+	const configure = (upstream: string, ...names: string[]) => {
+		writeFileSync(join(upstream, '.geordi.yml'), agents(...names));
+		git(upstream, 'add', '.');
+		git(upstream, 'commit', '-qm', 'Set up agents');
+	};
+	/** An upstream with the agents named, if any, and a clone of it. */
+	function cloned(...names: string[]) {
+		const upstream = realpathSync(mkdtempSync(join(tmpdir(), 'geordi-upstream-')));
+		git(upstream, 'init', '-q');
+		git(upstream, 'commit', '-q', '--allow-empty', '-m', 'init');
+		if (names.length) configure(upstream, ...names);
+		const repoPath = realpathSync(mkdtempSync(join(tmpdir(), 'geordi-clone-')));
+		execFileSync('git', ['clone', '-q', upstream, repoPath]);
+		return { upstream, repoPath };
+	}
+	const namesAt = async (...args: Parameters<typeof presetsAt>) =>
+		(await presetsAt(...args)).presets.map((one) => one.name);
+
+	it.each([
+		['added', []],
+		['changed', ['old']]
+	])('finds a lead the upstream %s since, if asked for a fresh look', async (_, before) => {
+		const { upstream, repoPath } = cloned(...before);
+		configure(upstream, 'lead', 'old');
+		expect(await namesAt(repoPath)).toEqual(before);
+		expect(await namesAt(repoPath, undefined, true)).toEqual(['lead', 'old']);
+	});
+
+	it('reads a base that only the upstream has yet', async () => {
+		const { upstream, repoPath } = cloned('lead');
+		git(upstream, 'checkout', '-qb', 'release');
+		configure(upstream, 'releaser');
+		expect(await namesAt(repoPath, 'release', true)).toEqual(['releaser']);
+	});
+
+	it('makes do with what is known where the upstream is out of reach', async () => {
+		const { upstream, repoPath } = cloned('lead');
+		rmSync(upstream, { recursive: true });
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		expect(await namesAt(repoPath, undefined, true)).toEqual(['lead']);
+		expect(warn).toHaveBeenCalledOnce();
+		warn.mockRestore();
 	});
 });
 
