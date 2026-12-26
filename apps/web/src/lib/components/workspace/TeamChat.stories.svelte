@@ -1365,7 +1365,8 @@ function saveRoom(input: RoomInput) {
 		return { chat, execution: work };
 	})();
 	/** Two worktrees are still on a pull request that was merged. One waits for its setup. An
-	 * open one has two worktrees and an unmanaged one. What changed is known for only one. */
+	 * open one has two worktrees too, with what changed known for only one. An unmanaged
+	 * worktree is on a pull request with a single other one. */
 	const sharedWork = {
 		chat: {
 			...workStates.chat,
@@ -1377,7 +1378,7 @@ function saveRoom(input: RoomInput) {
 						: p
 			),
 			work: workStates.chat.work.filter((w) => !w.id.startsWith('api')),
-			extraWorktrees: [{ owner: 'Ada', path: '.context/names', branch: 'names', pull: '4050' }]
+			extraWorktrees: [{ owner: 'Ada', path: '.context/roles', branch: 'roles', pull: '4042' }]
 		},
 		execution: {
 			...workStates.execution,
@@ -6011,7 +6012,7 @@ function saveRoom(input: RoomInput) {
 		dismissPull: fn(async () => {}),
 		archiveTree: fn(async () => {})
 	}}
-	play={async ({ canvas, userEvent }) => {
+	play={async ({ args, canvas, userEvent }) => {
 		const { outline, title, row } = await showOutline(canvas);
 		const pr = /Check roles in the API/;
 		// Merged, it stays with its worktrees, and can't be dismissed while they are on it.
@@ -6029,10 +6030,15 @@ function saveRoom(input: RoomInput) {
 		await expect(review).toHaveAttribute('aria-expanded', 'true');
 		await expect(row('review/role-api').getByRole('button', { name: 'Review' })).toBeVisible();
 		await expect(row(pr).queryByRole('button', { name: 'Dismiss' })).toBeNull();
+		// Each worktree nobody is at work in can go on its own.
+		await expect(row('feat/role-api').queryByRole('button', { name: 'Archive' })).toBeNull();
+		await userEvent.click(row('review/role-api').getByRole('button', { name: 'Archive' }));
+		await expect(args.archiveTree).toHaveBeenCalledOnce();
+		await expect(args.archiveTree).toHaveBeenCalledWith('api-review');
 		// A worktree that is not Geordi's has no tasks: those of its neighbour are not its own.
-		await userEvent.click(title(names));
+		await userEvent.click(title(/Scoped role assignments/));
 		runTasks.mockClear();
-		const unmanaged = outline.getByTitle('.context/names');
+		const unmanaged = outline.getByTitle('.context/roles');
 		unmanaged.focus();
 		await expect(unmanaged).toHaveFocus();
 		const mac = /Mac|iPhone|iPad/.test(navigator.platform);
