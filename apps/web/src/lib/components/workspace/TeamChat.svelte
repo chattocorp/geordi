@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { rowsAround } from '@geordi/ui/outline';
 	import { threadTitle, referenceLook, providePullTitles, pullTitles } from '@geordi/ui/references';
 	import { createReferenceMenu } from '#lib/ui/editor-references.svelte.ts';
 	import { workspaceReferences } from '#lib/references.svelte.ts';
@@ -287,7 +288,9 @@
 		expanded = !expanded;
 		navigateActivity?.(activity, true);
 	}
-	let overlay = $state<{ view: View; trigger: HTMLElement | null; fromSide: boolean }>();
+	/** `back`: where the focus returns to, the first of them that is still there. An avatar can
+	 * leave its row while its conversation is open. */
+	let overlay = $state.raw<{ view: View; back: HTMLElement[]; fromSide: boolean }>();
 	const selection = $derived(overlay?.view);
 	const activity = $derived(selection && { ...selection, expanded });
 	const assignment = $derived(
@@ -914,9 +917,10 @@
 		// The same session may be showing a nested conversation.
 		if ('session' in view && !assignment && view.session === inspectedId) revealConversation?.();
 		const focused = document.activeElement;
+		const from = trigger ?? (focused instanceof HTMLElement ? focused : undefined);
 		overlay = {
 			view,
-			trigger: trigger ?? overlay?.trigger ?? (focused instanceof HTMLElement ? focused : null),
+			back: (!trigger && overlay?.back) || (from ? [from, ...rowsAround(from)] : []),
 			fromSide: trigger ? showSide : (overlay?.fromSide ?? showSide)
 		};
 		navigateActivity?.(activity);
@@ -928,7 +932,9 @@
 		const previous = overlay;
 		dismissActivity();
 		if (previous?.fromSide && !wide.current) showSide = true;
-		void tick().then(() => previous?.trigger?.focus({ preventScroll: true }));
+		void tick().then(() =>
+			previous?.back.find((node) => node.isConnected)?.focus({ preventScroll: true })
+		);
 	}
 	function openAgent(key: string, target?: ThreadTarget, trigger?: HTMLElement) {
 		if (!agentPane || !sessions.has(key)) return false;

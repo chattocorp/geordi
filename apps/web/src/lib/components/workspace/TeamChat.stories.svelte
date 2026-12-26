@@ -406,6 +406,15 @@ function saveRoom(input: RoomInput) {
 			}))
 		]
 	};
+	/** Six agents in one checkout, of whom only the last is at work. */
+	const lastAtWork = $state(
+		crewChat.members.map((m) => ({
+			...m,
+			status: m.id === 'Vera' ? ('running' as const) : ('idle' as const),
+			asking: false,
+			lastTurn: 'completed' as const
+		}))
+	);
 	const run = fn(async () => {});
 	const checking: PullRequest = {
 		...rooms.chat.pullDetails['4050']!,
@@ -5811,8 +5820,10 @@ function saveRoom(input: RoomInput) {
 			'aria-current',
 			'true'
 		);
+		// Closing takes that avatar away, so the focus goes to the row it was in.
 		await userEvent.click(canvas.getByRole('button', { name: 'Close conversation' }));
 		await expect(names()).toHaveLength(4);
+		await waitFor(() => expect(agents()).toHaveFocus());
 
 		// More than fit are a number, which unfolds the row and leaves the focus on it.
 		await userEvent.click(title(pull));
@@ -5837,6 +5848,36 @@ function saveRoom(input: RoomInput) {
 	{#snippet template(args)}
 		<TeamChat {...args} agentPane={parallelPane} />
 	{/snippet}
+</Story>
+<Story
+	name="Outline agent finishes while open"
+	asChild
+	beforeEach={() => {
+		lastAtWork.find((m) => m.id === 'Vera')!.status = 'running';
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const { title, row } = await showOutline(canvas);
+		const many = 'feat/room-permissions';
+		await userEvent.click(title(many));
+		const vera = () => row(many).queryByRole('link', { name: /^Vera/ });
+		await userEvent.click(vera()!);
+		await expect(await canvas.findByRole('dialog', { name: 'Vera conversation' })).toBeVisible();
+		// Now the last of six, it is shown only because its conversation is open.
+		lastAtWork.find((m) => m.id === 'Vera')!.status = 'idle';
+		await waitFor(() => expect(vera()).toHaveAccessibleName('Vera (idle)'));
+		await expect(vera()).toHaveAttribute('aria-current', 'true');
+		await userEvent.keyboard('{Escape}');
+		await waitFor(() => expect(vera()).toBeNull());
+		// The focus stays in that worktree, for its shortcuts too.
+		await waitFor(() => expect(row(many).getByRole('button', { name: /^Agents/ })).toHaveFocus());
+	}}
+>
+	<TeamChat
+		{...rooms}
+		{execution}
+		chat={{ ...crewChat, members: lastAtWork }}
+		agentPane={parallelPane}
+	/>
 </Story>
 <Story
 	name="Outline team details"
