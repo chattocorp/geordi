@@ -4185,6 +4185,16 @@ describe('team chat', () => {
 		}
 	);
 
+	it('says in which order the worktrees of a team were made', () => {
+		const { workspaces: w, createTeam } = setup();
+		const [lead, dev, review] = createTeam('Rooms', ['Lead', 'Developer', 'Reviewer']);
+		const own = (id: string) =>
+			w.agents.postMessage(lead, 'Build', [id], { worktree: 'own' }).worktreeId!;
+		const first = own(review);
+		const second = own(dev);
+		expect(w.teamChat(lead)!.worktrees).toEqual([lead, first, second]);
+	});
+
 	it('continues one member on a new branch without moving the team or its earlier review', () => {
 		const { workspaces: w, createTeam, store, repos, dispatch } = setup();
 		const [root, dev] = createTeam();

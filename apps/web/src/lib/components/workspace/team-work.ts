@@ -127,12 +127,21 @@ export function pullLabel(number: string, repoId?: string) {
 }
 
 // A teammate has one name, but can have a different session in each checkout.
-export function teamRoster({ legacy, members: team, work, pulls, extraWorktrees }: Chat) {
+export function teamRoster({
+	legacy,
+	members: team,
+	worktrees = [],
+	work,
+	pulls,
+	extraWorktrees
+}: Chat) {
 	const members = new Map(team.map((m) => [m.id, m]));
 	const all = team.flatMap(sessionsOf);
 	const sessions = new Map(all.map((s) => [sessionId(s), s]));
 	const liveSessions = all.filter((s) => !s.archived);
-	const owners = liveSessions.filter((s) => sessionId(s) === s.worktreeId);
+	const owners = liveSessions
+		.filter((s) => sessionId(s) === s.worktreeId)
+		.sort((a, b) => worktrees.indexOf(a.worktreeId) - worktrees.indexOf(b.worktreeId));
 	const byTree = Map.groupBy(liveSessions, (s) => s.worktreeId);
 	const ordered = pulls.toSorted((a, b) => Number(b.state === 'open') - Number(a.state === 'open'));
 	// A dismissed PR can still own a checkout and its Continue and Archive actions.
@@ -146,8 +155,8 @@ export function teamRoster({ legacy, members: team, work, pulls, extraWorktrees 
 	// over a finished one, even when it has been dismissed.
 	const linkedByTree = new Map<string, Pull>();
 	for (const pull of ordered) {
-		if (pull.worktreeId && !linkedByTree.has(pull.worktreeId))
-			linkedByTree.set(pull.worktreeId, pull);
+		for (const tree of pull.worktreeId ? [pull.worktreeId] : (pull.worktreeIds ?? []))
+			if (!linkedByTree.has(tree)) linkedByTree.set(tree, pull);
 	}
 	for (const local of work) {
 		if (!local.pull) continue;

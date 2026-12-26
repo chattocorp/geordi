@@ -738,12 +738,29 @@
 		await tick();
 		await outlinePane?.jump(path);
 	}
+	function pathOf(key: string, section?: 'checks') {
+		const pull = roster.history.find((pull) => keyOf(pull) === key);
+		return pull && (section ? outlined.pullSection(pull, section) : outlined.pullRow(pull));
+	}
+	// A pull request can move to another row, such as that of its worktree once that is known.
+	// Whoever was led to it goes along, unless they have moved on.
+	let followed = $state.raw<{ key: string; section?: 'checks' }>();
+	const followedRow = $derived(followed && JSON.stringify(pathOf(followed.key, followed.section)));
+	let ledTo: string | undefined;
+	$effect(() => {
+		const row = followedRow;
+		const before = ledTo;
+		ledTo = row;
+		untrack(() => {
+			if (row && before && row !== before && outlinePane?.following(JSON.parse(before)))
+				void outlinePane.jump(JSON.parse(row));
+		});
+	});
 	function showPull(target?: Pull, section?: 'checks') {
 		if (!target) return showOutline();
-		const key = keyOf(target);
-		const pull = roster.history.find((pull) => keyOf(pull) === key);
-		if (pull)
-			return showOutline(section ? outlined.pullSection(pull, section) : outlined.pullRow(pull));
+		const path = pathOf(keyOf(target), section);
+		followed = path && { key: keyOf(target), section };
+		if (path) return showOutline(path);
 		// A dismissed pull request has no row. The checkout on its branch may.
 		const tree = target.worktreeId;
 		return showOutline(tree && runs[tree] ? outlined.treeRow(tree) : undefined);

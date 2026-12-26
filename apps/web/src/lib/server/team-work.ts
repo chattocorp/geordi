@@ -51,6 +51,8 @@ export function teamWork({ replyCandidates, homeRepoId, ...chat }: Team, known: 
 			state: 'open' | 'closed' | 'merged';
 			recipientId?: string;
 			worktreeId?: string;
+			/** Several worktrees are on its branch: then none of them is the one to act in. */
+			worktreeIds?: string[];
 			stats?: PullRequest['stats'];
 			revision?: string;
 			draft?: boolean;
@@ -65,6 +67,8 @@ export function teamWork({ replyCandidates, homeRepoId, ...chat }: Team, known: 
 	>();
 	const currentOwners = new Map<string, string | null>();
 	const pastOwners = new Map<string, string | null>();
+	/** Every worktree that is on the branch of a pull request now. */
+	const currentTrees = new Map<string, string[]>();
 	/** Where the team's repositories are, in lower case, and their IDs. */
 	const urls = new Map<string, string | undefined>();
 	const work = [];
@@ -108,8 +112,11 @@ export function teamWork({ replyCandidates, homeRepoId, ...chat }: Team, known: 
 		// The daemon matches the current PR by head branch. The forge matches earlier branches
 		// from this worktree's reflog. Count candidates before deduplicating the visible rows.
 		if (!member.archived) {
-			if (onBranch && remote?.pull && remote.pull.state !== 'unknown')
-				nominate(currentOwners, keyFor(remote.pull.number), tree);
+			if (onBranch && remote?.pull && remote.pull.state !== 'unknown') {
+				const key = keyFor(remote.pull.number);
+				nominate(currentOwners, key, tree);
+				currentTrees.set(key, [...(currentTrees.get(key) ?? []), tree]);
+			}
 			for (const other of others ?? []) {
 				if (
 					other.state !== 'unknown' &&
@@ -229,6 +236,7 @@ export function teamWork({ replyCandidates, homeRepoId, ...chat }: Team, known: 
 		const current = currentOwners.get(key);
 		const tree = current === undefined ? pastOwners.get(key) : current;
 		if (current) pull.worktreeId = current;
+		else if (current === null) pull.worktreeIds = currentTrees.get(key);
 		const creator = creators.get(key);
 		const teammate =
 			creator &&

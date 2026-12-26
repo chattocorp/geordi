@@ -93,15 +93,17 @@
 					onclick={runner.runDefault}
 				/>
 			{/if}
-			<Button
-				variant="ghost"
-				size="sm"
-				label="Open terminal"
-				icon="icon-[lucide--square-terminal]"
-				class={waiting}
-				disabled={!live.current?.terminalsReady || !!live.error}
-				onclick={openShell}
-			/>
+			<!-- Not on the button: disabled, it has an opacity of its own. -->
+			<span class={['grid', waiting]}>
+				<Button
+					variant="ghost"
+					size="sm"
+					label="Open terminal"
+					icon="icon-[lucide--square-terminal]"
+					disabled={!live.current?.terminalsReady || !!live.error}
+					onclick={openShell}
+				/>
+			</span>
 		</div>
 	{:else if busy}
 		<div class="col-start-1 row-start-1">{@render sign(busy)}</div>

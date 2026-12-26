@@ -1152,6 +1152,7 @@ function saveRoom(input: RoomInput) {
 	};
 	let linkedSearch = $state('');
 	let linkedNews = $state(0);
+	let linkedTree = $state(false);
 	let starting = $state(true);
 	let threadReply = $state('');
 	const stopSession = fn(async () => {});
@@ -1269,7 +1270,9 @@ function saveRoom(input: RoomInput) {
 				branch: 'fix/room-order',
 				crew: ['Juno'],
 				pull: { ...main, number: '4048', title: 'Keep rooms in order', state: 'merged' }
-			}
+			},
+			// On the branch of a pull request that was dismissed.
+			{ tree: 'dismissed', branch: 'fix/room-links', crew: ['Remy'] }
 		];
 		const others = [
 			{ ...main, number: '4058', title: 'Translate room settings', branch: 'l10n' },
@@ -1345,6 +1348,7 @@ function saveRoom(input: RoomInput) {
 						...run,
 						defaultBranch: 'main',
 						target: 'main',
+						pullTarget: id === 'dismissed' ? 'release/2' : undefined,
 						branch: all.find((w) => w.tree === id)?.branch ?? '',
 						release: id === 'ready' ? gracesRelease : null,
 						terminals:
@@ -1360,6 +1364,37 @@ function saveRoom(input: RoomInput) {
 		};
 		return { chat, execution: work };
 	})();
+	/** Two worktrees are still on a pull request that was merged. One waits for its setup. An
+	 * open one has two worktrees and an unmanaged one. What changed is known for only one. */
+	const sharedWork = {
+		chat: {
+			...workStates.chat,
+			pulls: workStates.chat.pulls.map((p) =>
+				p.number === '4057'
+					? { ...p, state: 'merged' as const, worktreeIds: ['api', 'api-review'] }
+					: p.number === '4050'
+						? { ...p, worktreeId: undefined, worktreeIds: ['ready', 'dismissed'] }
+						: p
+			),
+			work: workStates.chat.work.filter((w) => !w.id.startsWith('api')),
+			extraWorktrees: [{ owner: 'Ada', path: '.context/names', branch: 'names', pull: '4050' }]
+		},
+		execution: {
+			...workStates.execution,
+			watch(id: string) {
+				const { current } = workStates.execution.watch(id);
+				if (id !== 'api-review') return { current };
+				const setup = { command: 'pnpm install', approved: false };
+				return {
+					current: {
+						...current!,
+						skippedSetup: true,
+						config: { ...current!.config!, setup }
+					}
+				};
+			}
+		}
+	};
 	const reportedRooms = withReported(finishedRooms, { title: 'Add invitations', state: 'merged' });
 </script>
 
@@ -5703,10 +5738,11 @@ function saveRoom(input: RoomInput) {
 		// In focus, the way to run things takes their place, and the title keeps its own.
 		const width = title(pull).getBoundingClientRect().width;
 		const open = row(pull).getByRole('button', { name: 'Open terminal' });
-		await expect(getComputedStyle(open).opacity).toBe('0');
+		const seen = () => open.checkVisibility({ opacityProperty: true });
+		await expect(seen()).toBe(false);
 		title(pull).focus();
 		await userEvent.tab();
-		await waitFor(() => expect(getComputedStyle(open).opacity).toBe('1'));
+		await waitFor(() => expect(seen()).toBe(true));
 		await expect(crew(pull)).not.toBeVisible();
 		await expect(title(pull).getBoundingClientRect().width).toBe(width);
 		pane.style.width = '';
@@ -5966,6 +6002,120 @@ function saveRoom(input: RoomInput) {
 	}}
 />
 
+<Story
+	name="Outline shared work"
+	args={{
+		...rooms,
+		...sharedWork,
+		watchPullActions: (key) => pullControls(sharedWork.chat, key),
+		dismissPull: fn(async () => {}),
+		archiveTree: fn(async () => {})
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const { outline, title, row } = await showOutline(canvas);
+		const pr = /Check roles in the API/;
+		// Merged, it stays with its worktrees, and can't be dismissed while they are on it.
+		await expect(row(pr).queryByRole('button', { name: 'Dismiss' })).toBeNull();
+		await expect(title(pr)).toHaveAttribute('title', expect.stringContaining('review/role-api'));
+		// Nor is there one to merge from, also while the changes of only one are known.
+		const names = /Optional private room names/;
+		await expect(row(names).queryByRole('button', { name: 'Merge PR' })).toBeNull();
+		// Which worktree a setup is for only shows on the row of that one.
+		runSetup.mockClear();
+		await userEvent.click(await row(pr).findByRole('button', { name: 'Show setup' }));
+		await expect(runSetup).not.toHaveBeenCalled();
+		const review = outline.getByRole('button', { name: 'review/role-api' });
+		await waitFor(() => expect(review).toHaveFocus());
+		await expect(review).toHaveAttribute('aria-expanded', 'true');
+		await expect(row('review/role-api').getByRole('button', { name: 'Review' })).toBeVisible();
+		await expect(row(pr).queryByRole('button', { name: 'Dismiss' })).toBeNull();
+		// A worktree that is not Geordi's has no tasks: those of its neighbour are not its own.
+		await userEvent.click(title(names));
+		runTasks.mockClear();
+		const unmanaged = outline.getByTitle('.context/names');
+		unmanaged.focus();
+		await expect(unmanaged).toHaveFocus();
+		const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+		await fireEvent.keyDown(unmanaged, {
+			code: 'KeyR',
+			metaKey: mac,
+			ctrlKey: !mac,
+			altKey: true
+		});
+		const palette = await within(document.body).findByPlaceholderText('Choose a checkout…');
+		await waitFor(() => expect(palette).toBeVisible());
+		await expect(runTasks).not.toHaveBeenCalled();
+		await userEvent.keyboard('{Escape}');
+	}}
+/>
+
+<!-- A link can lead to a pull request before Geordi knows the worktree on its branch. -->
+<Story
+	name="Outline link to a new row"
+	asChild
+	beforeEach={() => {
+		linkedTree = false;
+		linkedSearch = '';
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const outline = () => within(canvas.getByRole('tabpanel', { name: 'Outline' }));
+		const checks = () => outline().getByRole('button', { name: /^Checks/ });
+		const pr = () => outline().getByRole('button', { name: /Optional private room names/ });
+		linkedSearch = '?work=4050';
+		await waitFor(() => expect(checks()).toHaveFocus());
+		async function move(known: boolean) {
+			const before = pr();
+			linkedTree = known;
+			await waitFor(() => expect(pr()).not.toBe(before));
+		}
+		await move(true);
+		await waitFor(() => expect(checks()).toHaveFocus());
+		await expect(checks()).toHaveAttribute('aria-expanded', 'true');
+		await move(false);
+		await waitFor(() => expect(checks()).toHaveFocus());
+		// Whoever has moved on is left alone, also if a jump took them there.
+		const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+		await fireEvent.keyDown(document.body, { code: 'KeyK', metaKey: mac, ctrlKey: !mac });
+		const page = within(document.body);
+		await userEvent.type(
+			await page.findByRole('combobox', { name: 'Go to or do in this workspace' }),
+			'tasks'
+		);
+		await userEvent.click(await page.findByRole('option', { name: /^Tasks feat\/roles/ }));
+		await waitFor(() => expect(document.activeElement).toHaveTextContent(/^Tasks/));
+		const tasks = document.activeElement;
+		await move(true);
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		await expect(tasks).toHaveFocus();
+	}}
+>
+	<TeamChat
+		{...rooms}
+		execution={workStates.execution}
+		workSearch={linkedSearch}
+		chat={{
+			...workStates.chat,
+			pullDetails: {
+				'4050': {
+					...workStates.chat.pullDetails['4050']!,
+					checks: {
+						state: 'success',
+						total: 1,
+						failed: 0,
+						url: null,
+						items: [{ id: 'unit', name: 'Unit tests', status: 'Passed', state: 'success' }]
+					}
+				}
+			},
+			extraWorktrees: [],
+			work: [],
+			pulls: workStates.chat.pulls
+				.filter((p) => p.number === '4050')
+				.map((p) => ({ ...p, worktreeId: linkedTree ? 'ready' : undefined }))
+		}}
+	/>
+</Story>
+
 <!-- Every state of a row under Work: only its colour, title and next step tell them apart. -->
 <Story
 	name="Outline work"
@@ -6002,11 +6152,18 @@ function saveRoom(input: RoomInput) {
 		const shared = row(/Check roles in the API/);
 		for (const name of ['feat/role-api', 'review/role-api'])
 			await expect(shared.getByRole('button', { name })).toBeVisible();
+		await expect(shared.getByTitle('Goes into feat/roles')).toBeVisible();
 		// Where it goes is worth a word only if that is not the default branch.
 		const invites = /Invite people by link/;
 		await userEvent.click(title(invites));
 		await expect(row(invites).getByText('release/2')).toBeVisible();
 		await userEvent.click(title(invites));
+		// A pull request sets what its worktree is compared with, even without a row.
+		await userEvent.click(title('fix/room-links'));
+		const dismissed = row('fix/room-links');
+		await expect(dismissed.getByTitle(/^Compared with release\/2/)).toBeVisible();
+		await expect(dismissed.queryByRole('button', { name: /Compared with/ })).toBeNull();
+		await userEvent.click(title('fix/room-links'));
 		await userEvent.click(title(/Optional private room names/));
 		await expect(row(/Optional private room names/).queryByText('main')).toBeNull();
 		await expect(outline.queryByRole('button', { name: 'Dismiss' })).toBeNull();

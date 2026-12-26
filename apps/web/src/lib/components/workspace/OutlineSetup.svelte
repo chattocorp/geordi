@@ -56,10 +56,11 @@
 	const state = $derived(SETUP[setup]);
 </script>
 
-<!-- For a folded worktree: it still says that setup waits for the person. -->
-{#snippet setupButton(runner: Runner, setup: Setup)}
+<!-- For a folded worktree: it still says that setup waits for the person. With `show`, it
+     only leads to where the setup is. -->
+{#snippet setupButton(runner: Runner, setup: Setup, show?: () => void)}
 	{@const { icon, action, waiting } = SETUP[setup]}
-	{@const label = action + ' setup'}
+	{@const label = show ? 'Show setup' : action + ' setup'}
 	<Button
 		size="xs"
 		variant="soft"
@@ -67,7 +68,7 @@
 		title={label}
 		aria-label={label}
 		class={['px-0 @max-md/outline:w-6 @md/outline:px-2.5', waiting]}
-		onclick={runner.setUp}
+		onclick={show ?? runner.setUp}
 	>
 		<span class="hidden @md/outline:inline">{label}</span>
 	</Button>

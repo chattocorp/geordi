@@ -114,7 +114,7 @@
 	const unprepared = $derived(checkouts.find(({ tree }) => setupWaits(setupOf(tree))));
 	/** Where the pull request goes, if that is not where they go as a rule. */
 	const target = $derived.by(() => {
-		const main = checkout && runs[checkout.tree]?.live.current?.defaultBranch;
+		const main = checkouts.map(({ tree }) => runs[tree]?.live.current?.defaultBranch).find(Boolean);
 		const known = pull && details?.pull?.base;
 		return main && known && known !== main ? known : undefined;
 	});
@@ -148,29 +148,44 @@
 	{/each}
 {/snippet}
 
-{#snippet comparedWith({ tree }: Checkout)}
+{#snippet comparedWith({ tree, local }: Checkout)}
 	{@const run = runs[tree]}
 	{@const live = run?.live.current}
-	{@const compared = live?.available ? live.target : undefined}
+	{@const compared = live?.available ? live.pullTarget || live.target : undefined}
+	<!-- A pull request without a row, such as a dismissed one, still sets it. -->
+	{@const byPull = !!(live?.pullTarget || local?.pull)}
 	{#if compared && live}
 		<OutlineItem label="Compared with">
 			{#snippet icon()}<span class="icon-[lucide--git-branch] size-4"></span>{/snippet}
+			{#snippet summary()}
+				{#if byPull}
+					<span
+						class="truncate font-mono text-xs"
+						title={'Compared with ' + compared + ' · Set by the pull request'}
+					>
+						{compared}
+					</span>
+				{/if}
+			{/snippet}
 			{#snippet actions()}
-				<span class="mr-auto flex min-w-0">
-					<BranchPicker
-						listBranches={run.listBranches}
-						repoId={live.repoId}
-						target={compared}
-						main={live.base === compared ? undefined : compared}
-						without={live.branch ?? undefined}
-						label="Compared with"
-						icon=""
-						title={'Compared with ' + compared}
-						bind:value={
-							() => (live.base === compared ? live.base : ''), (value) => void run.changeBase(value)
-						}
-					/>
-				</span>
+				{#if !byPull}
+					<span class="mr-auto flex min-w-0">
+						<BranchPicker
+							listBranches={run.listBranches}
+							repoId={live.repoId}
+							target={compared}
+							main={live.base === compared ? undefined : compared}
+							without={live.branch ?? undefined}
+							label="Compared with"
+							icon=""
+							title={'Compared with ' + compared}
+							bind:value={
+								() => (live.base === compared ? live.base : ''),
+								(value) => void run.changeBase(value)
+							}
+						/>
+					</span>
+				{/if}
 			{/snippet}
 		</OutlineItem>
 	{/if}
@@ -353,7 +368,7 @@
 			pull && keyOf(pull),
 			title,
 			base && 'Based on ' + keyOf(base),
-			pull && branch,
+			pull && checkouts.map(({ tree }) => checkoutLabel(tree)).join(', '),
 			crewLabel(checkouts)
 		]
 			.filter(Boolean)
@@ -377,8 +392,13 @@
 			{@const run = unprepared && runs[unprepared.tree]}
 			{@const setup = unprepared && setupOf(unprepared.tree)}
 			{#if !open && checkouts.length}{@render crew(checkouts)}{/if}
-			{#if !open && run && setup}
-				{@render setupButton(run.runner, setup)}
+			{#if !open && unprepared && run && setup}
+				<!-- With several worktrees, only the row of each says which one it is for. -->
+				{@render setupButton(
+					run.runner,
+					setup,
+					checkout ? undefined : () => void outline.jump([row.key, subtreeKey(unprepared.tree)])
+				)}
 			{:else if ribbon}
 				{@render ribbon({
 					folded: !open,
@@ -392,17 +412,22 @@
 		{#if checkout}
 			{@render setupRow(checkout)}
 			{@render agentRows(checkout)}
-			{#if pull}
-				<OutlineItem label={branch} title={branch} class="font-mono text-xs">
-					{#snippet icon()}<span class="icon-[lucide--git-branch] size-4"></span>{/snippet}
-					{#snippet summary()}
-						{#if target}
-							<span class="icon-[lucide--arrow-right] size-3.5 shrink-0"></span>
-							<span class="truncate font-mono text-xs" title="Goes into {target}">{target}</span>
-						{/if}
-					{/snippet}
-				</OutlineItem>
-			{/if}
+		{/if}
+		<!-- Several worktrees name their own branches: then this is only for where they all go. -->
+		{#if pull && (checkout || target)}
+			<OutlineItem
+				label={checkout ? branch : 'Goes into'}
+				title={checkout && branch}
+				class={checkout && 'font-mono text-xs'}
+			>
+				{#snippet icon()}<span class="icon-[lucide--git-branch] size-4"></span>{/snippet}
+				{#snippet summary()}
+					{#if target}
+						{#if checkout}<span class="icon-[lucide--arrow-right] size-3.5 shrink-0"></span>{/if}
+						<span class="truncate font-mono text-xs" title="Goes into {target}">{target}</span>
+					{/if}
+				{/snippet}
+			</OutlineItem>
 		{/if}
 		{#each extras as extra (extraRow(extra).at(-1))}
 			<OutlineExtra {extra} label={extraLabel(extra)} within />

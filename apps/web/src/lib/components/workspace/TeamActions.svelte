@@ -72,7 +72,7 @@
 	{@const busy = agents.some(isBusy)}
 	{#if missing(tree)}
 		<TeamRestoreRibbon bind:this={ribbons[tree]} {tree} restore={busy ? undefined : restoreTree} />
-	{:else if !endedOn(tree) && (local ? !local.pull : !roster.linkedByTree.has(tree))}
+	{:else if !endedOn(tree) && (local ? !local.pull : roster.linkedByTree.get(tree)?.state !== 'open')}
 		{@const owner = roster.sessions.get(tree)!}
 		<!-- Nothing to review and nobody at work. The lead's stays: archiving it would end the team. -->
 		{@const idle = tree !== leadId && !local && !busy}
@@ -89,10 +89,12 @@
 {#each roster.history as pull (keyOf(pull))}
 	{#if pull.state === 'open'}
 		{@const trees = roster.treesFor.get(keyOf(pull)) ?? []}
+		<!-- One whose changes are not known yet, or that is missing, counts too. -->
+		{@const several = (roster.checkoutsFor.get(keyOf(pull))?.length ?? 0) > 1}
 		<TeamPullRibbon
 			bind:this={ribbons[keyOf(pull)]}
 			{pull}
-			tree={trees.length === 1 ? trees[0] : undefined}
+			tree={trees.length === 1 && !several ? trees[0] : undefined}
 			watch={watchPullActions}
 			{visible}
 		/>
@@ -121,7 +123,9 @@
 					}
 				: undefined}
 			standing={pull.state === 'merged' ? MERGED : CLOSED}
-			dismiss={pull.archived ? undefined : () => dismissPull(pull)}
+			dismiss={pull.archived || roster.checkoutsFor.has(keyOf(pull))
+				? undefined
+				: () => dismissPull(pull)}
 			archiveTree={archiveTree && tree && tree !== leadId ? () => archiveTree(tree) : undefined}
 		/>
 	{/each}

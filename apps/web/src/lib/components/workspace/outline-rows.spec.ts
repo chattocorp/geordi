@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { teamWork } from '#lib/server/team-work.ts';
 import { memberSection, outlineWork, startsOpen, type WorkRow } from './outline-rows.ts';
 import { keyOf, teamRoster, type Chat, type Pull, type Tree } from './team-work.ts';
 
@@ -205,4 +206,66 @@ it('starts with the work open and the team folded, by keys that no browser has s
 	expect(startsOpen('Work')).toBe(true);
 	// Else a section folded before they were joined would count as unfolded.
 	expect(startsOpen('Worktrees')).toBe(false);
+});
+
+// From what the forge knows, not from a view made by hand: what it leaves out matters.
+describe('two worktrees on the branch of one pull request', () => {
+	function known(state: 'open' | 'merged' | 'closed', trees = ['Ada', 'Grace']) {
+		const changes = {
+			branch: 'rooms',
+			files: [{ path: 'rooms.ts', added: 1, removed: 0 }],
+			uncommitted: 0,
+			unpushed: 0
+		};
+		const upstream = {
+			localBranch: 'rooms',
+			branch: 'rooms',
+			pull: { ...detail('7', 'rooms', 'main'), state }
+		};
+		const chat = teamWork(
+			{
+				posts: [],
+				replyCandidates: [],
+				homeRepoId: 'chatto',
+				members: ['Ada', 'Grace'].map((id) => member(id))
+			},
+			{
+				get: (id) => (trees.includes(id) ? { changes, upstream } : null) as never,
+				address: () => null,
+				reported: () => null
+			}
+		);
+		const roster = teamRoster(chat);
+		return { chat, roster, ...outlineWork(roster, chat.pullDetails) };
+	}
+
+	it.each(['merged', 'closed'] as const)('stay in its row once it is %s', (state) => {
+		for (const at of [known('open'), known(state)]) {
+			expect(at.rows.map(shown)).toEqual(['tree:Ada #7 Ada Grace']);
+			expect(at.done).toEqual([]);
+			expect(at.treeRow('Grace')).toEqual(['Work', 'tree:Ada', 'worktree:Grace']);
+		}
+		// Nothing says in which of them to act.
+		const { chat, roster } = known(state);
+		expect(chat.pulls[0]).toMatchObject({ worktreeIds: ['Ada', 'Grace'] });
+		expect(roster.treeFor(chat.pulls[0])).toBeUndefined();
+	});
+
+	it('leave it to the last one on it', () => {
+		const at = known('merged', ['Grace']);
+		expect(at.rows.map(shown)).toEqual(['tree:Ada Ada', 'tree:Grace #7 Grace']);
+		expect(at.roster.treeFor(at.chat.pulls[0])).toBe('Grace');
+	});
+});
+
+it('lists worktrees in the order they were made, not by teammate', () => {
+	const linus = { ...member('Linus', 'Ada'), sessions: [member('Linus', 'Ada')] };
+	linus.sessions.push({ ...member('Linus', 'second'), sessionId: 'second' });
+	const vera = { ...member('Vera', 'Ada'), sessions: [member('Vera', 'Ada')] };
+	vera.sessions.push({ ...member('Vera', 'first'), sessionId: 'first' });
+	const at = outline({
+		members: [member('Ada'), linus, vera],
+		worktrees: ['Ada', 'first', 'second']
+	});
+	expect(at.rows.map(shown)).toEqual(['tree:Ada Ada', 'tree:first first', 'tree:second second']);
 });

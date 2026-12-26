@@ -55,6 +55,8 @@
 		});
 	}
 	let stopRestoring = () => {};
+	/** The latest request to go somewhere, and whether it is still on its way. */
+	let latest: { path: string[]; going: boolean } | undefined;
 
 	/**
 	 * Goes to the row at the end of a path, unfolding it and what it is under. A row that is
@@ -64,14 +66,27 @@
 	export async function jump(path: string[]) {
 		for (const row of path) (folds ?? local).setOpen(row, true);
 		stopRestoring();
+		const request = (latest = { path, going: true as boolean });
 		await tick();
 		await shown();
+		if (latest !== request) return;
+		request.going = false;
 		const key = path.findLast((row) => document.getElementById(nodeId(row)));
 		if (!key) return;
 		const target = document.getElementById(nodeId(key))!;
 		target.focus({ preventScroll: true });
 		target.scrollIntoView({ block: 'center' });
 		destination.current = key;
+	}
+
+	/** Whether the person is still where the jump to this path led: they went nowhere else since.
+	 * A row that is gone took the focus with it. */
+	export function following(path: string[]) {
+		if (!latest || latest.path.join('\n') !== path.join('\n')) return false;
+		if (latest.going) return true;
+		if (!destination.current) return false;
+		const focused = document.activeElement;
+		return !focused || focused === document.body || focused.id === nodeId(destination.current);
 	}
 
 	provideOutline({

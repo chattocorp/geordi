@@ -32,6 +32,9 @@
 {/snippet}
 {#snippet branch()}<span class="icon-[lucide--git-branch] size-4"></span>{/snippet}
 
-{#if within}{@render item()}{:else}
+{#if within}
+	<!-- Tasks and terminals are not those of the worktree it is shown with. -->
+	<div data-checkout="">{@render item()}</div>
+{:else}
 	<OutlineFrame color={neutralFrame}>{@render item()}</OutlineFrame>
 {/if}

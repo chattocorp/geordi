@@ -102,6 +102,7 @@
 	export function jump(path: RowPath) {
 		return outline?.jump(path);
 	}
+	export const following = (path: RowPath) => !!outline?.following(path);
 	/** The finished ones are folded into one row. */
 	const count = $derived(
 		work.all.length -
