@@ -124,20 +124,20 @@ const STACKING =
 const CROSS_REPOSITORY_PULL_REQUESTS =
 	'A pull request in another repository listed by `list_repositories` must be made from a Geordi subworkspace in that repository, from the start, so that the person can review it there.';
 const CROSS_REPOSITORY_DELEGATION =
-	'Start it with `start_agent`, `repository` set to its ID and `worktree` set to `own`, give it the context it needs, and link to it in your reply.';
+	'Start it with `start_agent`, `repository` set to its ID and `worktree` set to `own`, give it the context it needs, and link to it in your reply. Leave out `preset`, `agent`, `model` and `effort`: the repository’s lead agent then takes the task and works with its own team. Choose otherwise only if the person asked for it, or if that repository has no agents.';
 const ASKING =
 	'When you need a decision from the person before you can continue, use your blocking question tool and wait for their answer.';
 /** An agent that reports to another asks that one: the person may not be watching, and its parent waits for it. */
 const ASKING_PARENT =
 	'Use your blocking question tool to ask the agent you report to for a decision. It receives the form and can answer or pass it to the person. Ask once and wait for the answer in the tool.';
-/** Delegating well: a sub-agent defaults to the caller's model, which fits few tasks exactly. */
 /** Reports come at any moment: they must not take the conversation away from the person (yghcj). */
 const REPORTS =
 	'Such a report can arrive in the middle of a turn, or start one. The person comes first: in a turn that answers them, answer first and mention a report in a line or two at the end. In a turn a report started, act on it, tell the person in a line or two only what changes something for them, and end the turn.';
 const CHILD_QUESTIONS =
 	'When a child needs a decision, read its parentQuestions in list_agents and answer with answer_question. For decisions that need the person’s judgment or permission, use forward_question with the original ID. Geordi delivers the answer to the child, so leave the request and answer out of chat.';
+/** Delegating well: a sub-agent defaults to the caller's model, which fits few tasks exactly. */
 const CHOOSING_MODEL =
-	'Choose the model and reasoning effort of every agent you start (`model`, `effort`) on purpose, to suit its task: a strong model and high effort for hard design, debugging or review; a fast, cheap one and low effort for mechanical or well-specified work. Don’t leave them at the defaults without thinking about it.';
+	'Within your own repository, choose the model and reasoning effort of every agent you start (`model`, `effort`) on purpose, to suit its task: a strong model and high effort for hard design, debugging or review; a fast, cheap one and low effort for mechanical or well-specified work. Don’t leave them at the defaults without thinking about it.';
 const PICTURES =
 	'To show a picture or play a sound, write its file on this machine into your reply as a Markdown image, like `![The new sidebar](.context/sidebar.png)`: PNG, JPEG, WebP, GIF or SVG up to 5 MB; WAV, MP3, Ogg, FLAC or M4A. Pictures from the web are only linked. Give every new picture a new file name: overwriting one changes your earlier replies too.';
 /** Leads asked about mockups that only another agent's message named, and the person never saw. */

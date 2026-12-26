@@ -253,10 +253,15 @@ const tools = {
 				team
 					? 'In Team Chat, start_agent is only for another repository. Pass its ID from list_repositories. The agent works in its own checkout there. The person sees the assignment as a thread in this chat and its worktree in Outline. In this repository, use post_message with member IDs from read_chat for assignments and reviews. The lead can set worktree to "own" for a separate PR.'
 					: startLocation[kind],
+				(kind === 'external' ? 'Leave' : 'In another repository, leave') +
+					' out preset, agent, model and effort: the repository’s lead agent (the first that list_presets returns) then takes the task and works with its own team. Choose otherwise only if the person asked for it, or if the repository has no agents.',
 				kind === 'external'
-					? `The agent defaults to ${agents.harnesses()?.[0]?.agent ?? AGENTS[0]} and its provider settings. You may have up to ${agents.limits.children} direct children running at once.`
-					: `The agent defaults to your kind when available and inherits your model and compatible effort. A different kind uses its provider defaults. The maximum nesting depth is ${agents.limits.depth}. You may have up to ${agents.limits.children} direct children running at once.`,
-				'Where the repository has a preconfigured agent that fits the task (list_presets), pass its name as preset rather than choosing agent, model and effort. Otherwise, to choose a model or effort, call list_models for what is on offer.'
+					? `In a repository without agents, the agent defaults to ${agents.harnesses()?.[0]?.agent ?? AGENTS[0]} and its provider settings. You may have up to ${agents.limits.children} direct children running at once.`
+					: `${team ? 'In a repository without agents' : 'In your own repository, and in one without agents'}, the agent defaults to your kind when available and inherits your model and compatible effort. A different kind uses its provider defaults. The maximum nesting depth is ${agents.limits.depth}. You may have up to ${agents.limits.children} direct children running at once.`,
+				(kind === 'external' || team
+					? ''
+					: 'Where your own repository has a preconfigured agent that fits the task (list_presets), pass its name as preset rather than choosing agent, model and effort. ') +
+					'To choose a model or effort, call list_models for what is on offer.'
 			].join('\n\n'),
 		input: startInput,
 		catalogInput: startCatalogInput,
@@ -277,9 +282,18 @@ const tools = {
 			}
 		) => {
 			const { preset: name, ...rest } = input;
-			if (name === undefined) return agents.start(caller, rest, agents.harnesses());
+			// Work in another repository goes to its lead agent, unless the caller chose (FDR-026).
+			const forLead =
+				(name ?? input.agent ?? input.model ?? input.effort) === undefined &&
+				input.workspace === undefined &&
+				input.repository !== undefined &&
+				(isExternal(caller) || input.repository !== agents.workspace(caller).repoId);
+			if (name === undefined && !forLead) return agents.start(caller, rest, agents.harnesses());
 			const repoId = agents.repositoryFor(caller, input, 'start_agent');
 			const { presets, problem } = await agents.presets(repoId, input.base);
+			// Without agents, or with a file that doesn't parse, there is no lead: an agent must
+			// still be able to go there, if only to mend the file.
+			if (forLead) return agents.start(caller, { ...rest, preset: presets[0] }, agents.harnesses());
 			const preset =
 				presets.find((one) => one.name === name) ??
 				error(
@@ -295,8 +309,8 @@ const tools = {
 	list_presets: {
 		description: (_kind: CallerKind, _agents: Agents, team: boolean) =>
 			team
-				? 'List preconfigured agents in the target repository before using start_agent there. For this team, use read_chat to find member IDs for post_message.'
-				: 'List a repository’s preconfigured agents: each with its name (pass it to start_agent as preset), label, description (when to use it), agent, model and effort. Prefer one of these over choosing a model when it fits the task. Omit repository for your own.',
+				? 'List a repository’s preconfigured agents, its lead first. In another repository, start_agent uses the lead unless you choose, so you only need this to start a particular agent the person asked for. For this team, use read_chat to find member IDs for post_message.'
+				: 'List a repository’s preconfigured agents: each with its name (pass it to start_agent as preset), label, description (when to use it), agent, model and effort. Prefer one of these over choosing a model when it fits the task. The first is the repository’s lead: start_agent uses it in another repository unless you choose. Omit repository for your own.',
 		input: v.strictObject({ repository: v.optional(repositoryId) }),
 		run: async (agents: Agents, caller: string, input: { repository?: string }) => {
 			const { presets = [], problem } =

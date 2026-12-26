@@ -3,7 +3,7 @@
 | #                                                         | Feature                                                          | Status    | Last reviewed |
 | --------------------------------------------------------- | ---------------------------------------------------------------- | --------- | ------------- |
 | [FDR-001](FDR-001-workspaces.md)                          | Workspaces                                                       | Active    | 2026-12-22    |
-| [FDR-002](FDR-002-agents-starting-agents.md)              | Agents starting and supervising agents                           | Active    | 2026-12-22    |
+| [FDR-002](FDR-002-agents-starting-agents.md)              | Agents starting and supervising agents                           | Active    | 2026-12-26    |
 | [FDR-003](FDR-003-workspace-actions.md)                   | Workspace actions                                                | Active    | 2026-12-22    |
 | [FDR-004](FDR-004-model-and-effort.md)                    | Choosing the agent, its model and its effort                     | Active    | 2026-12-25    |
 | [FDR-005](FDR-005-settings.md)                            | Settings                                                         | Active    | 2026-12-22    |
@@ -26,7 +26,7 @@
 | [FDR-023](FDR-023-diff-review.md)                         | Reviewing a workspace's changes                                  | Active    | 2026-12-22    |
 | [FDR-024](FDR-024-goals.md)                               | Goals with pull requests                                         | Active    | 2026-12-14    |
 | [FDR-025](FDR-025-pull-requests-as-the-contract.md)       | Pull requests as the contract between agents                     | Planned   | 2026-12-07    |
-| [FDR-026](FDR-026-preconfigured-agents.md)                | Preconfigured agents                                             | Active    | 2026-12-22    |
+| [FDR-026](FDR-026-preconfigured-agents.md)                | Preconfigured agents                                             | Active    | 2026-12-26    |
 | [FDR-027](FDR-027-composer-pills.md)                      | Composer pills                                                   | Active    | 2026-12-26    |
 | [FDR-028](FDR-028-copy-conversation.md)                   | Copy conversation                                                | Active    | 2026-12-21    |
 | [FDR-029](FDR-029-team-chat.md)                           | Team chat                                                        | Active    | 2026-12-26    |

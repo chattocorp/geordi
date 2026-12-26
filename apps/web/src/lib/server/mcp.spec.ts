@@ -1305,6 +1305,97 @@ it('shows cross-repository assignments as threads without giving the agent team 
 	expect(replay.get(child.id).status).toBe('running');
 });
 
+describe('starting in another repository (FDR-026)', () => {
+	const boss: Preset = {
+		name: 'boss',
+		label: 'Boss',
+		description: 'Leads',
+		agent: 'codex',
+		model: 'gpt-5',
+		effort: 'high'
+	};
+	const reviewer: Preset = { ...boss, name: 'reviewer', label: 'Reviewer', effort: 'minimal' };
+
+	function elsewhere() {
+		const context = setupTeam();
+		const { repos, workspaces, agents, presets, caller, lead } = context;
+		const repo = repos.register(gitRepository());
+		const token = workspaces.access.issue('Desktop', [repo.id]);
+		presets.current = [boss, reviewer];
+		return {
+			...context,
+			repo,
+			task: { prompt: 'Update the client', repository: repo.id },
+			callers: { team: lead, classic: caller, external: agents.authenticate(token)! }
+		};
+	}
+
+	it.each(['team', 'classic', 'external'] as const)(
+		'gives the task of a %s caller to the lead agent on the branch work starts from',
+		async (who) => {
+			const { workspaces, agents, callAs, callers, repo, task } = elsewhere();
+			const child = await callAs(callers[who])('start_agent', { ...task, base: 'release' });
+			expect(agents.presets).toHaveBeenCalledExactlyOnceWith(repo.id, 'release');
+			expect(workspaces.get(child.id)).toMatchObject({
+				repoId: repo.id,
+				base: 'release',
+				agent: 'codex',
+				preset: { name: 'boss', label: 'Boss' },
+				settings: { model: 'gpt-5', effort: 'high' }
+			});
+		}
+	);
+
+	it('lets the caller choose another agent, or a model without a role', async () => {
+		const { workspaces, agents, callAs, callers, task } = elsewhere();
+		const call = callAs(callers.team);
+		const reviewing = await call('start_agent', { ...task, preset: 'reviewer' });
+		expect(workspaces.get(reviewing.id).preset?.name).toBe('reviewer');
+		agents.presets.mockClear();
+		for (const choice of [{ agent: 'claude' }, { model: 'haiku' }, { effort: 'low' }]) {
+			const child = await call('start_agent', { ...task, ...choice });
+			expect(workspaces.get(child.id).preset).toBeUndefined();
+		}
+		expect(agents.presets).not.toHaveBeenCalled();
+	});
+
+	it('leaves starts in the caller’s own repository and in existing workspaces alone', async () => {
+		const { workspaces, agents, callAs, callers, repoId, task } = elsewhere();
+		const call = callAs(callers.classic);
+		const child = await call('start_agent', { ...task, model: 'haiku' });
+		for (const target of [{}, { repository: repoId }, { workspace: child.id }]) {
+			const started = await call('start_agent', { prompt: 'Review', ...target });
+			expect(workspaces.get(started.id).preset).toBeUndefined();
+		}
+		expect(agents.presets).not.toHaveBeenCalled();
+	});
+
+	it.each([null, '.geordi.yml does not parse'])(
+		'starts an agent like the caller where there is no lead (problem: %s)',
+		async (problem) => {
+			const { workspaces, agents, callAs, callers, task } = elsewhere();
+			agents.presets.mockResolvedValue({ presets: [], problem });
+			const child = await callAs(callers.team)('start_agent', task);
+			expect(workspaces.get(child.id)).toMatchObject({ agent: 'claude', status: 'running' });
+			expect(workspaces.get(child.id).preset).toBeUndefined();
+		}
+	);
+
+	it('starts nothing when the agents cannot be looked up, or the repository is out of reach', async () => {
+		const { store, repos, agents, callAs, callers, task } = elsewhere();
+		const hidden = repos.register(gitRepository());
+		const before = store.readAll().length;
+		const call = callAs(callers.external);
+		expect((await call('start_agent', { ...task, repository: hidden.id })).error).toMatch(
+			/no repository/
+		);
+		expect(agents.presets).not.toHaveBeenCalled();
+		agents.presets.mockImplementation(async () => error(502, 'No daemon is connected'));
+		expect((await call('start_agent', task)).error).toMatch(/No daemon/);
+		expect(store.readAll()).toHaveLength(before);
+	});
+});
+
 it('serves the team tool catalogue and posts a public answer', async () => {
 	const { lead: id, peer, caller, rpcAs, callAs } = setupTeam();
 	const { tools } = (await rpcAs(id)('tools/list')).result as {
