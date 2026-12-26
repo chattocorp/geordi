@@ -103,22 +103,11 @@ export function applyOutline(list: OutlineList, change: OutlineEvent): OutlineLi
 export type Position = { parentId?: string; beforeId?: string };
 export type DropZone = 'before' | 'after' | 'inside';
 
-/**
- * The items without completed branches. A completed item stays while something below it is
- * open, so an item that stays always has its parents. `keep` counts as open, for one in use.
- */
+/** The items that are not completed, and the one in use (`keep`) with the items it is under. */
 export function openItems(items: OutlineEntry[], keep?: string): OutlineEntry[] {
-	const byId = new Map(items.map((item) => [item.id, item]));
-	const open = new Set<string>();
-	for (const item of items) {
-		if (item.checked && item.id !== keep) continue;
-		let row: OutlineEntry | undefined = item;
-		while (row && !open.has(row.id)) {
-			open.add(row.id);
-			row = row.parentId ? byId.get(row.parentId) : undefined;
-		}
-	}
-	return items.filter((item) => open.has(item.id));
+	const { byId, isCompleted, isWithin } = outlineTree(items);
+	const kept = keep ? byId.get(keep) : undefined;
+	return items.filter((item) => !isCompleted(item) || (kept && isWithin(kept, item.id)));
 }
 
 export function outlineTree(items: OutlineEntry[]) {
@@ -166,6 +155,12 @@ export function outlineTree(items: OutlineEntry[]) {
 			...(item.parentId ? nearby(item.parentId) : [undefined])
 		];
 	}
+	/** Whether an item is under a checked one, which completes it whatever its own state. */
+	function isImplied(item: OutlineEntry): boolean {
+		const parent = item.parentId && byId.get(item.parentId);
+		return !!parent && isCompleted(parent);
+	}
+	const isCompleted = (item: OutlineEntry) => item.checked || isImplied(item);
 	/** Whether a row is the one with this ID, or below it. */
 	function isWithin(item: OutlineEntry, id: string): boolean {
 		if (item.id === id) return true;
@@ -180,5 +175,16 @@ export function outlineTree(items: OutlineEntry[]) {
 		const target = after(onto);
 		return target.beforeId === id ? undefined : target;
 	}
-	return { children, byId, after, indent, moveTarget, nearby, isWithin, dropTarget };
+	return {
+		children,
+		byId,
+		after,
+		indent,
+		moveTarget,
+		nearby,
+		isImplied,
+		isCompleted,
+		isWithin,
+		dropTarget
+	};
 }

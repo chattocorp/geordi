@@ -311,32 +311,73 @@ test('hides and shows completed items', async () => {
 	await openHidden(
 		step('Done'),
 		step('Parent', true),
-		step('Open child', false, 'Parent'),
-		step('Done child', true, 'Parent'),
+		step('Child', false, 'Parent'),
 		step('Todo'),
-		step('Todo child', true, 'Todo')
+		step('Todo child', false, 'Todo'),
+		step('Done child', true, 'Todo'),
+		step('Other'),
+		step('Other child', true, 'Other')
 	);
 	await save({ kind: 'check', id: 'Done', checked: true });
-	await expect.poll(entries).toEqual(['Parent', 'Open child', 'Todo']);
+	await expect.poll(entries).toEqual(['Todo', 'Todo child', 'Other']);
 	// Nothing to unfold, and a count that matches what unfolding shows.
-	await expect.element(row('Collapse Todo')).not.toBeInTheDocument();
-	await userEvent.click(row('Collapse Parent'));
+	await expect.element(row('Collapse Other')).not.toBeInTheDocument();
+	await userEvent.click(row('Collapse Todo'));
 	await expect
-		.poll(() => document.querySelector('[data-entry="Parent"] [data-row-count]')?.textContent)
+		.poll(() => document.querySelector('[data-entry="Todo"] [data-row-count]')?.textContent)
 		.toMatch(/^\s*1\s*$/);
 	await userEvent.click(row('Show completed'));
-	await expect.poll(entries).toEqual(['Done', 'Parent', 'Todo', 'Todo child']);
+	await expect.poll(entries).toEqual(['Done', 'Parent', 'Child', 'Todo', 'Other', 'Other child']);
 });
 
-test('offers to hide completed items only when there are some to hide', async () => {
+test('offers to hide completed items only when there are some', async () => {
 	open();
 	await expect.element(row('Hide completed')).not.toBeInTheDocument();
-	// Its open child keeps it.
 	await save({ kind: 'check', id: 'a', checked: true });
-	await expect.element(page.getByRole('checkbox', { name: 'Research' })).toBeChecked();
-	await expect.element(row('Hide completed')).not.toBeInTheDocument();
-	await save({ kind: 'check', id: 'b', checked: true });
-	await expect.element(row('Hide completed')).toBeVisible();
+	await userEvent.click(row('Hide completed'));
+	await expect.poll(entries).toEqual(['c']);
+});
+
+test('completes what is under a checked item without changing it', async () => {
+	list = {
+		version: 0,
+		items: [step('P'), step('A', false, 'P'), step('A1', false, 'A'), step('B', true, 'P')]
+	};
+	open();
+	const box = (name: string) => page.getByRole('checkbox', { name, exact: true });
+	const struck = (name: string) =>
+		!!page.getByTitle(name, { exact: true }).element().closest('.line-through');
+	await userEvent.click(box('P'));
+	for (const name of ['A', 'A1', 'B']) {
+		await expect.element(box(name)).toBeChecked();
+		await expect.element(box(name)).toBeDisabled();
+		await expect.element(box(name)).toHaveAttribute('aria-disabled', 'true');
+		expect(struck(name)).toBe(true);
+	}
+	await expect.element(box('P')).toBeEnabled();
+	expect(list.items.map(({ checked }) => checked)).toEqual([true, false, false, true]);
+	// Checking would not show, so nothing does it.
+	const { version } = list;
+	await userEvent.click(box('A'), { force: true });
+	row('A').element().focus();
+	await keys(' {Control>}{Enter}{/Control}');
+	await expect.element(row('A')).toHaveFocus();
+	expect(list.version).toBe(version);
+	// Out from under its parent, it shows its own state.
+	await keys('{Shift>}{Tab}{/Shift}');
+	await expect.poll(() => item('A')?.parentId).toBeUndefined();
+	await expect.element(box('A')).toBeEnabled();
+	await expect.element(box('A')).not.toBeChecked();
+	await expect.element(box('A1')).not.toBeChecked();
+	expect(struck('A')).toBe(false);
+	// Its parent unchecked, each has its own state again.
+	await save({ kind: 'move', id: 'A', parentId: 'P' });
+	await expect.element(box('A')).toBeDisabled();
+	await userEvent.click(box('P'));
+	await expect.element(box('A')).toBeEnabled();
+	await expect.element(box('A')).not.toBeChecked();
+	await expect.element(box('B')).toBeEnabled();
+	await expect.element(box('B')).toBeChecked();
 });
 
 test('says so when every item is completed and hidden', async () => {
@@ -377,11 +418,12 @@ test('moves items past hidden siblings', async () => {
 });
 
 test('focuses a neighbour when a checked item disappears', async () => {
-	await openHidden(step('A'), step('P', true), step('P1', false, 'P'), step('B'), step('X', true));
+	await openHidden(step('A'), step('P'), step('P1', false, 'P'), step('B'), step('X', true));
 	row('P1').element().focus();
 	await keys(' ');
-	// Its completed parent goes with it.
-	await expect.poll(entries).toEqual(['A', 'B']);
+	await expect.poll(entries).toEqual(['A', 'P', 'B']);
+	await expect.element(row('P')).toHaveFocus();
+	await keys(' ');
 	await expect.element(row('B')).toHaveFocus();
 	await keys(' ');
 	await expect.element(row('A')).toHaveFocus();
@@ -417,7 +459,7 @@ test('asks before it removes hidden children', async () => {
 
 test('follows an item that an agent moves while you edit it', async () => {
 	await openHidden(
-		step('P', true),
+		step('P'),
 		step('B', false, 'P'),
 		step('X'),
 		step('X1', false, 'X'),
@@ -425,6 +467,8 @@ test('follows an item that an agent moves while you edit it', async () => {
 	);
 	await clickText('B', 0);
 	await expect.element(edited()).toHaveFocus();
+	await save({ kind: 'check', id: 'P', checked: true });
+	await expect.poll(entries).toEqual(['P', 'B', 'X', 'X1']);
 	await save({ kind: 'move', id: 'B', parentId: 'X', beforeId: 'X1' });
 	await expect.poll(entries).toEqual(['X', 'B', 'X1']);
 	await userEvent.click(edited());
@@ -444,19 +488,21 @@ test('follows an item that an agent moves while you edit it', async () => {
 });
 
 test('passes rows that disappear on the way to the next one', async () => {
-	await openHidden(step('A'), step('P', true), step('B', false, 'P'), step('C'), step('Y', true));
+	await openHidden(step('A'), step('P'), step('B', false, 'P'), step('C'), step('Y', true));
 	await clickText('B', 0);
-	await save({ kind: 'check', id: 'B', checked: true });
+	await save({ kind: 'check', id: 'P', checked: true });
 	await keys('{ArrowUp}');
 	await expect.element(edited()).toHaveTextContent(/^A$/);
 	await expect.element(edited()).toHaveFocus();
 	expect(entries()).toEqual(['A', 'C']);
 	// With nothing left that way, the header.
+	await save({ kind: 'check', id: 'P', checked: false });
+	await save({ kind: 'check', id: 'B', checked: true });
 	await save({ kind: 'move', id: 'C', parentId: 'P' });
 	await save({ kind: 'remove', id: 'A', subtree: true });
 	await expect.poll(entries).toEqual(['P', 'C']);
 	await clickText('C', 0);
-	await save({ kind: 'check', id: 'C', checked: true });
+	await save({ kind: 'check', id: 'P', checked: true });
 	await keys('{ArrowUp}');
 	await expect.element(row('Plan')).toHaveFocus();
 });

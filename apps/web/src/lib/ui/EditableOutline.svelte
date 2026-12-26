@@ -34,7 +34,7 @@
 		itemName: string;
 		emptyPlaceholder?: string;
 		list?: OutlineList;
-		/** Leave out completed items with nothing open below them. */
+		/** Leave out checked items and everything below them. */
 		hideCompleted?: boolean;
 		save?: SaveOutline;
 	} = $props();
@@ -47,7 +47,7 @@
 	let draft = $state.raw<Draft>();
 	const all = $derived(outlineTree(items));
 	// What is shown. Rows are placed and moved among these, so every move is seen.
-	// The item being edited, or the one getting a new child, stays when an agent completes it.
+	// The item being edited, or the one getting a new child, stays when an agent checks it or its parents.
 	const shown = $derived(
 		hideCompleted ? openItems(items, draft?.item?.id ?? draft?.parentId) : items
 	);
@@ -56,7 +56,7 @@
 	);
 	// Where the item being edited is now. The draft keeps the text it had, to detect conflicts.
 	const editing = $derived(draft?.item && (byId.get(draft.item.id) ?? draft.item));
-	const canHide = $derived(openItems(items).length < items.length);
+	const canHide = $derived(items.some((item) => item.checked));
 	let busy = $state(false);
 	// A row that moves takes the focus out of its editor for a moment.
 	let moving = false;
@@ -72,6 +72,8 @@
 		const next = index < 0 ? undefined : siblings.slice(index).find((row) => byId.has(row.id));
 		return { parentId, beforeId: next?.id };
 	});
+	/** The item that the row being edited is under. */
+	const under = $derived(all.byId.get((editing ?? insertion)?.parentId ?? ''));
 	function rows(parentId?: string): (OutlineEntry | null)[] {
 		const siblings = children.get(parentId) ?? [];
 		if (!items.length && !draft) return [null];
@@ -347,6 +349,8 @@
 		if (current) edit(current, { focusNotes, caret });
 	}
 	async function check(item: OutlineEntry) {
+		// Its own state would not show.
+		if (all.isImplied(item)) return;
 		const around = nearby(item.id);
 		if (!(await commit({ kind: 'check', id: item.id, checked: !item.checked }))) return;
 		flushSync();
@@ -410,11 +414,12 @@
 	}
 </script>
 
-{#snippet checkbox(checked = false)}
+{#snippet checkbox(checked = false, implied = false)}
 	<span
 		class={[
 			'size-4 shrink-0',
-			checked ? 'icon-[lucide--square-check] text-ok' : 'icon-[lucide--square] text-muted'
+			checked || implied ? 'icon-[lucide--square-check]' : 'icon-[lucide--square]',
+			implied ? 'text-faint' : checked ? 'text-ok' : 'text-muted'
 		]}
 	></span>
 {/snippet}
@@ -448,7 +453,7 @@
 			></span>
 		{/if}
 		<div class="flex h-8 items-center gap-1">
-			{@render checkbox(editing?.checked)}
+			{@render checkbox(editing?.checked, under ? all.isCompleted(under) : false)}
 			{#if draft}
 				<div class="mr-11 min-w-0 flex-1 pr-px" {@attach show(draft.title)}></div>
 			{:else}
@@ -480,6 +485,8 @@
 	{@const nested = count > 0 || insertion?.parentId === item.id}
 	{@const open = folds.isOpen(rowKey)}
 	{@const name = plainTitle(item.text)}
+	{@const implied = all.isImplied(item)}
+	{@const completed = item.checked || implied}
 
 	{#if draft?.item?.id === item.id}
 		{@render editor()}
@@ -535,12 +542,14 @@
 			<button
 				type="button"
 				role="checkbox"
-				aria-checked={item.checked}
+				aria-checked={completed}
+				aria-disabled={implied}
+				disabled={implied}
 				aria-label={name}
 				onclick={() => check(item)}
-				class="relative grid size-6 shrink-0 place-items-center rounded-control hover:bg-hover"
+				class="relative grid size-6 shrink-0 place-items-center rounded-control enabled:hover:bg-hover"
 			>
-				{@render checkbox(item.checked)}
+				{@render checkbox(item.checked, implied)}
 			</button>
 			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 			<div
@@ -563,7 +572,7 @@
 						class={[
 							titleClass,
 							'truncate pr-0',
-							item.checked ? 'text-faint line-through' : 'text-ink'
+							completed ? 'text-faint line-through' : 'text-ink'
 						]}
 					>
 						{@html renderTitle(item.text)}
@@ -573,7 +582,7 @@
 				{#if item.description}<div
 						data-text
 						id={nodeId(rowKey + '-description')}
-						class={[notesClass, item.checked ? 'text-faint' : 'text-muted']}
+						class={[notesClass, completed ? 'text-faint' : 'text-muted']}
 					>
 						{@html renderDescription(item.description)}
 					</div>{/if}

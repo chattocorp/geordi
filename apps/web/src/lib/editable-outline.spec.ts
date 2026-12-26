@@ -47,26 +47,29 @@ test('leaves a row dropped just after the one above it where it is', () => {
 const checked = (id: string, parentId?: string) => ({ ...entry(id, parentId), checked: true });
 const ids = (items: OutlineEntry[]) => items.map(({ id }) => id);
 
-test('leaves out completed branches, never open work', () => {
+test('completes everything under a checked item, without a word on the item itself', () => {
+	const tree = outlineTree([checked('p'), entry('p1', 'p'), entry('p1x', 'p1'), entry('o')]);
+	const of = (id: string) => {
+		const item = tree.byId.get(id)!;
+		return [item.checked, tree.isImplied(item), tree.isCompleted(item)];
+	};
+	expect(of('p')).toEqual([true, false, true]);
+	expect(of('p1')).toEqual([false, true, true]);
+	expect(of('p1x')).toEqual([false, true, true]);
+	expect(of('o')).toEqual([false, false, false]);
+});
+
+test('leaves out checked items with everything below them', () => {
 	const items = [
 		checked('done'),
-		checked('done1', 'done'),
-		checked('parent'),
-		checked('parent1', 'parent'),
-		checked('parent2', 'parent'),
-		entry('deep', 'parent2'),
+		entry('done1', 'done'),
+		entry('done1x', 'done1'),
+		entry('done2', 'done'),
 		entry('open'),
 		checked('open1', 'open')
 	];
-	expect(ids(openItems(items))).toEqual(['parent', 'parent2', 'deep', 'open']);
-	expect(ids(openItems(items, 'done1'))).toEqual([
-		'done',
-		'done1',
-		'parent',
-		'parent2',
-		'deep',
-		'open'
-	]);
+	expect(ids(openItems(items))).toEqual(['open']);
+	expect(ids(openItems(items, 'done1'))).toEqual(['done', 'done1', 'open']);
 	expect(openItems([checked('a')])).toEqual([]);
 });
 
