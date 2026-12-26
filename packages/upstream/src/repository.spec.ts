@@ -116,7 +116,7 @@ describe('repositoryOverview', () => {
 					return {
 						page: async () => ({
 							items: threads.filter(
-								(t) => t.ref.kind === query.kind && t.title.includes(query.text)
+								(t) => (!query.kind || t.ref.kind === query.kind) && t.title.includes(query.text)
 							)
 						})
 					};
@@ -135,6 +135,11 @@ describe('repositoryOverview', () => {
 							(!query.assignee || t.assignees?.some((a) => a.login === query.assignee))
 					);
 					return { page: async () => ({ items }) };
+				},
+				get: async (ref: Thread['ref']) => {
+					const found = details.find((t) => t.ref.kind === ref.kind && t.ref.number === ref.number);
+					if (!found) throw new Error('Not found');
+					return found;
 				},
 				getMany: async (refs: Thread['ref'][]) =>
 					refs.map((ref) => ({
@@ -156,6 +161,15 @@ describe('repositoryOverview', () => {
 	const numbers = (items: { number: string; why?: string }[]) =>
 		items.map(({ number, why }) => (why ? `${number}:${why}` : number));
 
+	it('suggests both kinds of thread and resolves a closed issue by number', async () => {
+		const { referenceItems } = await withForge([
+			thread({ number: '1' }),
+			thread({ number: '2', kind: 'issue', state: 'closed' })
+		]);
+		const origin = 'git@github.com:acme/widgets.git';
+		expect(numbers(await referenceItems(origin, 'Item'))).toEqual(['1', '2']);
+		expect(numbers(await referenceItems(origin, '2'))).toEqual(['2']);
+	});
 	it('says what needs the viewer, what waits on others, and their drafts', async () => {
 		const checks = (state: string) => ({ checks: { state, total: 1, failed: 0 } });
 		const { repositoryOverview } = await withForge([

@@ -193,4 +193,4 @@ Each teammate's row under Team ends with what it runs on: the provider's mark, t
 ## Related
 
 - **ADRs:** ADR-004, ADR-009, ADR-010, ADR-014, ADR-020
-- **FDRs:** FDR-002, FDR-003, FDR-006, FDR-010, FDR-016, FDR-020, FDR-023, FDR-024, FDR-026
+- **FDRs:** FDR-002, FDR-003, FDR-006, FDR-010, FDR-016, FDR-020, FDR-023, FDR-024, FDR-026, FDR-027

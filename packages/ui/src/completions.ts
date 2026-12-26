@@ -5,6 +5,9 @@ import { fuzzySegments } from '@geordi/protocol/fuzzy';
 export type Completion = {
 	/** What goes into the text, a space after it: it begins with `/`. */
 	text: string;
+	href?: string;
+	/** Markdown link title with the thread state at selection. */
+	title?: string;
 	description?: string;
 	/** What is to follow it, if anything. */
 	hint?: string;

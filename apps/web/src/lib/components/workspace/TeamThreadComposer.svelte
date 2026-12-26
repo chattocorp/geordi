@@ -30,7 +30,7 @@
 	import WithMessageImages from '../WithMessageImages.svelte';
 	import type { TeamThread } from '#lib/server/team-threads.ts';
 	import type { Member } from './team-work.ts';
-	import TeamAvatar from './TeamAvatar.svelte';
+	import TeamAvatar from '@geordi/ui/TeamAvatar.svelte';
 
 	let {
 		thread,

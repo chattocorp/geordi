@@ -36,7 +36,7 @@
 	import { messageRows, type ChildExchange } from '#lib/message-rows.ts';
 	import type { Block, Part, TurnChanges } from '#lib/transcript.ts';
 	import AgentAvatar from '@geordi/ui/AgentAvatar.svelte';
-	import TeamAvatar from './TeamAvatar.svelte';
+	import TeamAvatar from '@geordi/ui/TeamAvatar.svelte';
 	import AgentPart from './AgentPart.svelte';
 	import AgentMessage from '@geordi/ui/AgentMessage.svelte';
 	import UserMessage from '@geordi/ui/UserMessage.svelte';

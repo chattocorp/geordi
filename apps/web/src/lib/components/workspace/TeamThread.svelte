@@ -36,7 +36,7 @@
 	import TeamThreadComposer, { type ThreadActions } from './TeamThreadComposer.svelte';
 	import AgentPart from './AgentPart.svelte';
 	import TurnButton from './TurnButton.svelte';
-	import TeamAvatar from './TeamAvatar.svelte';
+	import TeamAvatar from '@geordi/ui/TeamAvatar.svelte';
 
 	import { teamFiles, hasTeamFiles } from './file-links.svelte.ts';
 	import { setChangedFiles } from '#lib/changedFiles.ts';

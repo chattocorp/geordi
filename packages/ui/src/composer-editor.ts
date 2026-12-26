@@ -1,6 +1,7 @@
 import { mount, unmount } from 'svelte';
 import {
 	EditorState,
+	Facet,
 	Compartment,
 	StateEffect,
 	StateField,
@@ -9,6 +10,7 @@ import {
 } from '@codemirror/state';
 import { EditorView, Decoration, WidgetType, keymap } from '@codemirror/view';
 import { history, historyKeymap, invertedEffects, standardKeymap } from '@codemirror/commands';
+import type { ReadPullTitles } from './references.ts';
 import PillButton from './Pill.svelte';
 import {
 	conversationLabel,
@@ -36,6 +38,7 @@ const ranges = StateField.define<Pill[]>({
 	}
 });
 
+const pullTitles = Facet.define<ReadPullTitles>();
 class Widget extends WidgetType {
 	pill: Pill;
 	text: string;
@@ -63,6 +66,7 @@ class Widget extends WidgetType {
 			props: {
 				kind,
 				text: this.text,
+				pulls: view.state.facet(pullTitles)[0],
 				selected: this.selected,
 				edit: (value: string) => {
 					if (view.state.readOnly) return;
@@ -150,6 +154,7 @@ function copy(view: EditorView, event: ClipboardEvent, cut = false) {
 }
 
 type Options = {
+	pulls?: ReadPullTitles;
 	keydown: (event: KeyboardEvent) => void;
 	paste?: (event: ClipboardEvent) => void;
 	paths?: CheckPaths;
@@ -243,6 +248,7 @@ export function composerEditor(parent: HTMLElement, options: Options) {
 	}
 	const config = new Compartment();
 	const extensions = [
+		options.pulls ? pullTitles.of(options.pulls) : [],
 		ranges,
 		decorations,
 		EditorView.lineWrapping,
@@ -324,7 +330,7 @@ export function composerEditor(parent: HTMLElement, options: Options) {
 			from: number,
 			to: number,
 			text: string,
-			pill: { kind: 'skill' | 'file' } | { kind: 'recipient'; recipientId: string }
+			pill: { kind: 'reference' | 'skill' | 'file' } | { kind: 'recipient'; recipientId: string }
 		) {
 			const space = /\s/.test(view.state.sliceDoc(to, to + 1));
 			replace(

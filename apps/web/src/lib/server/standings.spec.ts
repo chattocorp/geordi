@@ -750,6 +750,17 @@ describe('reported pull requests', () => {
 		return { standings, state, tick, read: (n: string) => standings.reported(origin, n) };
 	}
 
+	it('includes known reported PRs in reference titles and leaves out unknown states', async () => {
+		const { standings, state, tick } = setup(['1', '2']);
+		const listed = [{ id: 't', worktreeId: 't', repoId: 'r' }];
+		state.pulls.set('1', pull('1', 'merged')).set('2', pull('2', 'unknown'));
+		expect(standings.referencePulls(listed)).toEqual([]);
+		await tick();
+		expect(standings.referencePulls(listed)).toEqual([
+			expect.objectContaining({ repoId: 'r', number: '1', state: 'merged' })
+		]);
+	});
+
 	it('looks them up in the background, the latest first, and once for all teams', async () => {
 		const { state, tick, read } = setup(['1', '2']);
 		state.pulls.set('1', pull('1', 'merged')).set('2', pull('2', 'open'));

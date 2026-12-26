@@ -9,7 +9,7 @@
 	import Badge from '@geordi/ui/Badge.svelte';
 	import Disclosure from '@geordi/ui/Disclosure.svelte';
 	import TeamThreadLink from './TeamThreadLink.svelte';
-	import TeamAvatar from './TeamAvatar.svelte';
+	import TeamAvatar from '@geordi/ui/TeamAvatar.svelte';
 	import { teamPullKey, teamPullRef } from '#lib/review.ts';
 	import { setWorkLinks, type WorkLinks } from '#lib/workspace-links.ts';
 	import type { TeamReference } from '#lib/server/workspace-projection.ts';

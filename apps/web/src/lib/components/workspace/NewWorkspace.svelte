@@ -7,6 +7,7 @@
 </script>
 
 <script lang="ts">
+	import { workspaceReferences } from '#lib/references.svelte.ts';
 	import { branchShortcut, submitOnEnter } from '@geordi/ui/keys';
 	import { draft } from '#lib/drafts.svelte.ts';
 	import { persisted } from '@geordi/ui/persisted';
@@ -95,6 +96,7 @@
 	// Keyed on the ID alone: `repo` is a new object with every update of the live view, and a
 	// new search function would have the composer start its file search over.
 	const repoId = $derived(repo?.id);
+	workspaceReferences(() => repoId);
 	/**
 	 * The branch its worktree starts from: `''` for where work in the repository starts, as
 	 * it does again whenever another repository is picked.

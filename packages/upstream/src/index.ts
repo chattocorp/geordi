@@ -17,6 +17,7 @@ export { knownPull, markReady, mergePull, setAutoMerge, settledPull } from './ac
 export { withoutCredentials } from './urls.ts';
 export {
 	checkForge,
+	referenceItems,
 	repositoryList,
 	repositoryOverview,
 	warmLists,

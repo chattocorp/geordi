@@ -9,6 +9,17 @@
 
 <script lang="ts">
 	import type { FileMatch } from '@geordi/protocol';
+	import {
+		pullTitles,
+		references,
+		referenceToken,
+		referenceLook,
+		link,
+		combine,
+		searchLater,
+		type Reference
+	} from './references.ts';
+	import TeamAvatar from './TeamAvatar.svelte';
 	import { untrack } from 'svelte';
 	import { composerEditor } from './composer-editor.ts';
 	import { offsetPills, type Pill, type CheckPaths } from './pills.ts';
@@ -96,6 +107,8 @@
 	}: Props = $props();
 
 	const id = $props.id();
+	const source = references();
+	const pulls = pullTitles();
 	// Keep the native field for remote form bindings, validation and reset.
 	let text = $state<HTMLTextAreaElement>()!;
 	let editor = $state.raw<ReturnType<typeof composerEditor>>();
@@ -106,6 +119,7 @@
 	const attach: Attachment<HTMLDivElement> = (node) =>
 		untrack(() => {
 			const instance = composerEditor(node, {
+				pulls,
 				keydown,
 				paste: (event) => onpaste?.(event),
 				get paths() {
@@ -163,7 +177,7 @@
 	});
 	$effect(() => {
 		const instance = editor;
-		const combo = !!(files || completions.length || recipients.length);
+		const combo = !!(token || files || completions.length || recipients.length);
 		const attrs: Record<string, string> = {
 			id,
 			role: combo ? 'combobox' : 'textbox',
@@ -193,6 +207,28 @@
 	/** The text the completions were put away for, with Escape: until it is another. */
 	let dismissed = $state<string>();
 	let active = $state(0);
+	const token = $derived.by(() => {
+		if (!source || !writing || typed === dismissed || caret < 0) return;
+		const t = referenceToken(typed, caret);
+		if (
+			!t ||
+			(t.prefix === '@' && recipients.length) ||
+			pills.some((p) => p.from < t.end && p.to > t.start)
+		)
+			return;
+		return t;
+	});
+	let remote = $state.raw<Reference[]>([]);
+	$effect(() => {
+		remote = [];
+		if (source && token?.prefix === '#')
+			return searchLater(source, token.query, (items) => (remote = items));
+	});
+	const choices = $derived(
+		source && token
+			? combine(source.local(token.prefix, token.query), token.prefix === '#' ? remote : [])
+			: []
+	);
 	const slash = $derived(
 		completions.length && writing && typed !== dismissed && caret >= 0
 			? /(?:^|\s)(\/[^\s/]*)$/.exec(typed.slice(0, caret))?.[1]
@@ -271,14 +307,17 @@
 		return () => clearTimeout(timer);
 	});
 	const shown = $derived(
-		mention
-			? [...people, ...(!people.length || !loadingFiles ? fileResults : [])]
-			: query === null
-				? []
-				: matching(completions, query)
+		choices.length
+			? choices
+			: mention
+				? [...people, ...(!people.length || !loadingFiles ? fileResults : [])]
+				: query === null
+					? []
+					: matching(completions, query)
 	);
 	$effect.pre(() => {
 		void query;
+		void token;
 		if (!mention || hasTeam) active = 0;
 	});
 	const listId = `${id}-completions`;
@@ -288,6 +327,12 @@
 	});
 
 	function complete(completion: Completion) {
+		if (token && completion.href) {
+			editor?.complete(token.start, token.end, link({ ...completion, href: completion.href }), {
+				kind: 'reference'
+			});
+			return;
+		}
 		if (!mention) {
 			if (slash)
 				editor?.complete(
@@ -325,7 +370,7 @@
 			takeSuggestion(offered, false);
 			return;
 		}
-		if (mention && plainKey && event.key === 'Escape') {
+		if ((token || mention) && plainKey && event.key === 'Escape') {
 			event.preventDefault();
 			event.stopPropagation();
 			dismissed = typed;
@@ -349,7 +394,7 @@
 			const choosing =
 				(event.key === 'Tab' ||
 					(event.key === 'Enter' &&
-						(chosen.invite || chosen.recipientId || chosen.text !== typed))) &&
+						(chosen.href || chosen.invite || chosen.recipientId || chosen.text !== typed))) &&
 				!event.shiftKey;
 			if (choosing) {
 				event.preventDefault();
@@ -393,18 +438,20 @@
 			role="listbox"
 			aria-busy={loadingFiles || undefined}
 			tabindex="-1"
-			aria-label={mention
-				? recipients.length
-					? 'Team and files'
-					: 'Repository files'
-				: completionsLabel}
+			aria-label={choices.length
+				? 'References'
+				: mention
+					? recipients.length
+						? 'Team and files'
+						: 'Repository files'
+					: completionsLabel}
 			class={[
 				'absolute inset-x-0 bottom-full z-10 mb-2 max-h-72 overflow-y-auto card-float p-2',
 				mention && 'max-w-lg'
 			]}
 			onmousedown={(event) => event.preventDefault()}
 		>
-			{#each shown as completion, index (completion.recipientId ?? (completion.file ? 'file:' : 'word:') + completion.text)}
+			{#each shown as completion, index (completion.href ?? completion.recipientId ?? (completion.file ? 'file:' : 'word:') + completion.text)}
 				{#if people.length && (index === 0 || index === people.length)}
 					<div role="presentation" class="px-2 py-1 label">{index === 0 ? 'Team' : 'Files'}</div>
 				{/if}
@@ -421,7 +468,20 @@
 					onmousedown={() => !waiting && complete(completion)}
 					onmousemove={() => !waiting && (active = index)}
 				>
-					{#if completion.file}
+					{#if completion.href}
+						{@const look = referenceLook(
+							completion.text,
+							completion.href,
+							completion.title,
+							pulls?.()
+						)}
+						{#if look.icon}<span aria-hidden="true" class={['size-4 shrink-0', look.icon]}
+							></span>{:else}<TeamAvatar name={completion.text.slice(1)} inline />{/if}
+						<span class="max-w-2/3 truncate font-medium">{completion.text}</span>
+						{#if completion.description}<span class="truncate text-xs text-muted">
+								{completion.description}
+							</span>{/if}
+					{:else if completion.file}
 						<span
 							aria-hidden="true"
 							class={[

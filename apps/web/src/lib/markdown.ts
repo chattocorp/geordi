@@ -1,3 +1,4 @@
+import { isReference } from '@geordi/ui/references';
 import type { Pill } from '@geordi/ui/pills';
 import { codeComment } from './agent-directives.ts';
 import { runsAsShown } from '@geordi/protocol';
@@ -82,7 +83,7 @@ md.core.ruler.push('team_mentions', (state) => {
 });
 
 md.renderer.rules.team_mention = (tokens, index) =>
-	`<span class="badge tone-accent text-sm box-decoration-clone">${escapeHtml(tokens[index].content)}</span>`;
+	`<span class="reference-pill">${escapeHtml(tokens[index].content)}</span>`;
 
 // A block rule leaves fenced and inline code examples to Markdown.
 md.block.ruler.before(
@@ -210,13 +211,20 @@ function documentLink(href: string, documentPath: string) {
 
 function markPull(token: Token, pull: WorkPull, options: Options, compact = true) {
 	token.attrSet('data-work-pull', pull.key);
-	if (compact) token.attrSet('class', 'whitespace-nowrap');
+	if (compact) {
+		token.attrSet('class', 'reference-pill whitespace-nowrap');
+		if (pull.title) token.attrSet('title', pull.title);
+	}
 	options.inlinePulls?.add(pull.key);
 }
 
 md.renderer.rules.link_open = (tokens, index, options, _env, self) => {
 	const link = self.renderToken(tokens, index, options);
-	if (!tokens[index].attrGet('data-work-pull')) return link;
+	if (
+		!tokens[index].attrGet('data-work-pull') ||
+		String(tokens[index].attrGet('class')).includes('reference-pill')
+	)
+		return link;
 	return (
 		link +
 		'<span aria-hidden="true" class="icon-[lucide--git-pull-request] mr-0.5 size-4 align-middle"></span>'
@@ -239,6 +247,14 @@ md.core.ruler.after('linkify', 'workspace_links', (state) => {
 			if (token.type === 'link_open') {
 				inLink = true;
 				const href = String(token.attrGet('href') ?? '');
+				const name = block.children[index + 1]?.content ?? '';
+				if (isReference(name, href)) {
+					token.attrSet(
+						'class',
+						name.includes('#') ? 'reference-pill whitespace-nowrap' : 'reference-pill'
+					);
+					if (name.startsWith('@')) options.mentions?.inline.add(name.slice(1));
+				}
 				// Linkify includes a colon before a description in the address.
 				const url = token.info === 'auto' ? href.replace(/[:;]+$/, '') : href;
 				const pull = work?.pull(url);
@@ -255,6 +271,7 @@ md.core.ruler.after('linkify', 'workspace_links', (state) => {
 				// another workspace's pull request: to that workspace
 				const pulled = /^https?:/i.test(href) && workspaces?.pull(href);
 				if (pulled) {
+					if (isReference(name, href)) token.attrSet('data-pull-url', href);
 					token.attrSet('href', workspaceHref(pulled));
 					continue;
 				}

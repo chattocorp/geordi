@@ -33,7 +33,8 @@
 	import { setTitleBarLead } from '@geordi/ui/TitleBar.svelte';
 	import { connect, connection, follow } from '#lib/live.svelte.ts';
 	import type { Navigation } from '#lib/server/views.ts';
-	import { setWorkspaceLinks, workspaceLinks } from '#lib/workspace-links.ts';
+	import { providePullTitles } from '@geordi/ui/references';
+	import { pullTitlesFor, setWorkspaceLinks, workspaceLinks } from '#lib/workspace-links.ts';
 	import type { LayoutProps } from './$types';
 
 	let { children, data }: LayoutProps = $props();
@@ -62,6 +63,9 @@
 	);
 	const links = $derived(workspaceLinks(JSON.parse(linkable), viewed));
 	setWorkspaceLinks(() => links);
+	const knownPulls = $derived(JSON.stringify(nav.current?.referencePulls ?? []));
+	const titles = $derived(pullTitlesFor(JSON.parse(knownPulls)));
+	providePullTitles(() => titles);
 
 	// Tells of workspaces that need the person, out of their sight (FDR-008)…
 	$effect(() => {

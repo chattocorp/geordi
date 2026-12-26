@@ -19,7 +19,7 @@
 	import OutlineSetup, { setupButton, setupWaits } from './OutlineSetup.svelte';
 	import PullStatus from './PullStatus.svelte';
 	import TaskList from './TaskList.svelte';
-	import TeamAvatar from './TeamAvatar.svelte';
+	import TeamAvatar from '@geordi/ui/TeamAvatar.svelte';
 	import TeamChecks, { checkSections, checksSummary } from './TeamChecks.svelte';
 	import {
 		extraRow,

@@ -1,3 +1,5 @@
+import type { referenceMenu } from './editor-references.svelte.ts';
+import { referenceLinks } from './reference-links.ts';
 import { Editor, Extension, InputRule } from '@tiptap/core';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { TableKit } from '@tiptap/extension-table';
@@ -36,6 +38,7 @@ const markdownShortcuts = Extension.create({
 
 export type MarkdownEditorOptions = {
 	value: string;
+	menu?: ReturnType<typeof referenceMenu>;
 	label: string;
 	placeholder?: string;
 	readonly?: boolean;
@@ -53,6 +56,7 @@ export function createMarkdownEditor(parent: HTMLElement, options: MarkdownEdito
 		contentType: 'markdown',
 		editable: !options.readonly,
 		extensions: [
+			referenceLinks,
 			StarterKit.configure({ underline: false, link: { openOnClick: false } }),
 			Markdown,
 			TaskList,
@@ -101,6 +105,7 @@ export function createMarkdownEditor(parent: HTMLElement, options: MarkdownEdito
 			options.onchange?.(source);
 		}
 	});
+	options.menu?.attach(editor);
 	return {
 		set(value: string) {
 			if (value === source) return;

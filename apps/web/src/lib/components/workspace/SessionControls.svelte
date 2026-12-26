@@ -76,6 +76,8 @@
 	const completions = $derived(
 		(commands.current ?? []).map(({ name, description, hint }) => ({
 			text: '/' + name,
+			href:
+				'/workspaces/' + encodeURIComponent(workspace.id) + '?skill=' + encodeURIComponent(name),
 			description,
 			hint
 		}))

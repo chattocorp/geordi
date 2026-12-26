@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { referenceMenu } from './editor-references.svelte.ts';
+	const menu = referenceMenu();
 	import type { Attachment } from 'svelte/attachments';
 	import type { MarkdownEditorHandle } from './markdown-editor.ts';
 
@@ -20,6 +22,7 @@
 		void import('./markdown-editor.ts').then(({ createMarkdownEditor }) => {
 			if (gone) return;
 			editor = createMarkdownEditor(node, {
+				menu,
 				value,
 				label,
 				placeholder,

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Button from '@geordi/ui/Button.svelte';
 	import { defaultsLabel, runningIcon, runningTasks } from '@geordi/ui/RunTools.svelte';
-	import TeamAvatar from './TeamAvatar.svelte';
+	import TeamAvatar from '@geordi/ui/TeamAvatar.svelte';
 	import { isActive, isWorking, sessionId, type Member } from './team-work.ts';
 	import type TeamRun from './TeamRun.svelte';
 

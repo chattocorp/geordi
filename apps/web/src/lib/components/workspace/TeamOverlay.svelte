@@ -10,7 +10,7 @@
 	import type { TeamThread } from '#lib/server/team-threads.ts';
 	import { setWorkLinks, type WorkLinks } from '#lib/workspace-links.ts';
 	import TokenUsage from '../TokenUsage.svelte';
-	import TeamAvatar from './TeamAvatar.svelte';
+	import TeamAvatar from '@geordi/ui/TeamAvatar.svelte';
 	import type { ThreadTarget } from './TeamThread.svelte';
 	import { withActivity } from './activity-location.ts';
 	import {
