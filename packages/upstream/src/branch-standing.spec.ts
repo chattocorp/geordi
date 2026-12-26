@@ -47,6 +47,10 @@ async function setup(token = 'fixture') {
 			.filter((pull) => (pull.repo ?? 'widgets') === repo)
 			.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 	const listed = (pull: Pull) => ({
+		title: `Pull ${pull.number}`,
+		isDraft: true,
+		baseRefName: 'main',
+		url: `https://github.com/acme/widgets/pull/${pull.number}`,
 		number: pull.number,
 		state: pull.state.toUpperCase(),
 		updatedAt: pull.updatedAt,
@@ -164,16 +168,25 @@ async function setup(token = 'fixture') {
 					.map(({ value }) => value)
 					.join(' ')}`
 			);
-			const data = named('b').map(({ i, value }) => [
-				`r${i}`,
-				{
-					pullRequests: {
-						nodes: recent(variables[`n${i}`])
-							.filter((pull) => (pull.branch ?? branch) === value)
-							.map(listed)
-					}
-				}
-			]);
+			const data = named('b').map(({ i, value }) => {
+				const offset = Number(variables[`a${i}`] ?? 0);
+				const pulls = recent(variables[`n${i}`]).filter(
+					(pull) => (pull.branch ?? branch) === value
+				);
+				const nodes = pulls.slice(offset, offset + 10).map(listed);
+				const end = offset + nodes.length;
+				return [
+					`r${i}`,
+					variables[`n${i}`] === github.gone
+						? null
+						: {
+								pullRequests: {
+									nodes,
+									pageInfo: { hasNextPage: end < pulls.length, endCursor: String(end) }
+								}
+							}
+				];
+			});
 			return Response.json({ data: Object.fromEntries(data) });
 		}
 		github.asked.push(
@@ -202,6 +215,44 @@ afterEach(() => {
 });
 
 const day = (hour: number) => `2026-11-18T${String(hour).padStart(2, '0')}:00:00Z`;
+
+describe('archiveStanding', () => {
+	it('checks all branches together without reading reviews or CI', async () => {
+		const { github, asked, archiveStanding } = await setup();
+		github.pulls = [
+			{ number: 1, state: 'closed', updatedAt: day(1) },
+			{ number: 2, state: 'open', owner: 'fork', updatedAt: day(2) },
+			{ number: 3, state: 'open', branch: 'old', updatedAt: day(1) },
+			{ number: 4, state: 'merged', branch: 'old', updatedAt: day(2) }
+		];
+		expect(await archiveStanding(facts(), ['old', 'linked'], false)).toMatchObject({
+			pull: { number: '1', state: 'closed', title: 'Pull 1' },
+			others: [{ branch: 'old', number: '3', state: 'open', draft: true }]
+		});
+		expect(asked()).toEqual(['find feat/one old linked']);
+	});
+
+	it('finds an older open pull and refuses an unreadable repository', async () => {
+		const { github, archiveStanding } = await setup();
+		for (let number = 1; number <= 11; number++)
+			github.pulls.push({
+				number,
+				state: number === 1 ? 'open' : 'closed',
+				updatedAt: day(number)
+			});
+		expect((await archiveStanding(facts(), [], false))?.pull?.number).toBe('1');
+		github.gone = 'widgets';
+		await expect(archiveStanding(facts(), [], false)).rejects.toThrow(/read/);
+	});
+
+	it('skips a never pushed branch but checks a deleted tracked branch', async () => {
+		const { asked, archiveStanding } = await setup();
+		await archiveStanding(facts({ sha: null, tracked: false }), [], false);
+		expect(asked()).toEqual([]);
+		await archiveStanding(facts({ sha: null }), [], false);
+		expect(asked()).toEqual(['find feat/one']);
+	});
+});
 
 describe('branchStanding', () => {
 	it('follows a branch through the listing, reading its pull request only when it changed', async () => {

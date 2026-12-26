@@ -40,6 +40,7 @@ import { createRepos } from './repos.ts';
 import { createRepositoryHomes } from './repository-home.ts';
 import { createRepositoryLists } from './repository-lists.ts';
 import {
+	archiveStanding,
 	branchPulls,
 	branchStanding,
 	knownPull,
@@ -136,11 +137,35 @@ function tellPull(worktreeId: string, branch: string, pull: PullRequest | null) 
 async function upstreamOf(
 	ref: WorktreeRef,
 	fresh: boolean,
-	branches: string[]
+	branches: string[],
+	archive?: { known: Upstream | null }
 ): Promise<Upstream | null> {
 	const { worktreeId } = ref;
 	const branch = await hub().request({ kind: 'upstreamBranch', ...ref });
 	if (!branch) return null;
+	if (archive) {
+		const { known } = archive;
+		const summary = await archiveStanding(branch, branches, !!known?.pull);
+		if (summary) {
+			summary.repoUrl = webUrl(summary.repoUrl);
+			summary.others = summary.others?.length ? summary.others.map(withWebUrls) : undefined;
+			if (summary.pull) summary.pull = withWebUrls(summary.pull);
+			// A preview need not discard the checks and reviews we already have.
+			if (
+				known &&
+				known.repoUrl === summary.repoUrl &&
+				known.branch === summary.branch &&
+				known.pushed === summary.pushed &&
+				known.pull?.number === summary.pull?.number &&
+				known.pull?.state === summary.pull?.state &&
+				known.pull?.draft === summary.pull?.draft &&
+				known.pull?.title === summary.pull?.title
+			) {
+				return { ...known, checkedAt: summary.checkedAt, others: summary.others };
+			}
+			return summary;
+		}
+	}
 	const [upstream, pulls] = await Promise.all([
 		branchStanding(worktreeId, branch, { fresh, includeChecks: watchers().isWatched(worktreeId) }),
 		branchPulls(branch.remote, branches, { fresh })
@@ -196,7 +221,8 @@ export const standings = lazy(() => {
 						return { changes: null, unavailable, missing: unavailable === NO_WORKTREE };
 					}
 				),
-		loadUpstream: async (id, fresh, branches) => upstreamOf(workspaces().ref(id), fresh, branches),
+		loadUpstream: async (id, fresh, branches, archive) =>
+			upstreamOf(workspaces().ref(id), fresh, branches, archive),
 		reports: () =>
 			workspaces()
 				.pullReports()

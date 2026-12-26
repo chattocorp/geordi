@@ -54,31 +54,49 @@ export type BranchPull = {
 	headRepositoryOwner: { login: string } | null;
 	headRepository: { name: string } | null;
 };
-type Branch = { owner: string; name: string; branch: string };
+type BranchSummary = BranchPull & {
+	title: string;
+	isDraft: boolean;
+	baseRefName: string;
+	url: string;
+};
+type Branch = { owner: string; name: string; branch: string; after?: string };
 
 /** One request for the pull requests of several branches, the most recently updated first. */
 async function queryBranches(provider: ForgeProvider, branches: Branch[]) {
-	const params = branches.map((_, i) => `$o${i}: String!, $n${i}: String!, $b${i}: String!`);
+	const params = branches.map(
+		(_, i) => `$o${i}: String!, $n${i}: String!, $b${i}: String!, $a${i}: String`
+	);
 	const fields = branches.map(
 		(_, i) => `r${i}: repository(owner: $o${i}, name: $n${i}) {
-			pullRequests(headRefName: $b${i}, first: 5, orderBy: { field: UPDATED_AT, direction: DESC }) {
-				nodes { number state headRepositoryOwner { login } headRepository { name } }
+			pullRequests(headRefName: $b${i}, first: 10, after: $a${i}, orderBy: { field: UPDATED_AT, direction: DESC }) {
+				pageInfo { hasNextPage endCursor }
+				nodes { number state title isDraft baseRefName url headRepositoryOwner { login } headRepository { name } }
 			}
 		}`
 	);
 	const variables = Object.fromEntries(
-		branches.flatMap(({ owner, name, branch }, i) => [
+		branches.flatMap(({ owner, name, branch, after }, i) => [
 			[`o${i}`, owner],
 			[`n${i}`, name],
-			[`b${i}`, branch]
+			[`b${i}`, branch],
+			[`a${i}`, after ?? null]
 		])
 	);
-	type Data = Record<string, { pullRequests: { nodes: BranchPull[] } } | null>;
+	type Data = Record<
+		string,
+		{
+			pullRequests: {
+				nodes: BranchSummary[];
+				pageInfo: { hasNextPage: boolean; endCursor: string | null };
+			};
+		} | null
+	>;
 	const data = await graphqlOf(provider)!<Data>(
 		`query BranchPulls(${params.join(', ')}) { ${fields.join('\n')} }`,
 		variables
 	);
-	return branches.map((_, i) => data[`r${i}`]?.pullRequests.nodes ?? []);
+	return branches.map((_, i) => data[`r${i}`]?.pullRequests);
 }
 
 /**
@@ -127,10 +145,18 @@ const findMany = batched((provider, branches: Branch[]) =>
 export async function findBranchPulls(
 	provider: ForgeProvider,
 	branch: Branch
-): Promise<BranchPull[]> {
-	const result = await findMany(provider, JSON.stringify(branch), branch);
-	if (result instanceof Error) throw result;
-	return result;
+): Promise<BranchSummary[]> {
+	const pulls: BranchSummary[] = [];
+	for (;;) {
+		const result = await findMany(provider, JSON.stringify(branch), branch);
+		if (result instanceof Error) throw result;
+		if (!result) throw new Error('Could not read the repository’s pull requests.');
+		pulls.push(...result.nodes);
+		if (!result.pageInfo?.hasNextPage) return pulls;
+		const after = result.pageInfo.endCursor;
+		if (!after || after === branch.after) throw new Error('Incomplete pull request listing.');
+		branch = { ...branch, after };
+	}
 }
 
 /** A pull request as the listing of recent ones names it: enough to see whether it changed. */

@@ -26,18 +26,17 @@ export async function readThread(provider: ForgeProvider, ref: Thread['ref']) {
 	);
 }
 
-/** The number of a branch's pull request on GitHub: the open one, otherwise the most recent. */
-export async function findNumber(
+/** A branch's pull request on GitHub: the open one, otherwise the most recent. */
+export async function findBranchPull(
 	provider: ForgeProvider,
 	{ owner, name }: Repo,
 	branch: string
-): Promise<string | null> {
+) {
 	const same = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowerCase();
 	const ours = (await findBranchPulls(provider, { owner, name, branch })).filter(
 		(pull) => same(pull.headRepositoryOwner?.login, owner) && same(pull.headRepository?.name, name)
 	);
-	const found = ours.find((pull) => pull.state === 'OPEN') ?? ours[0];
-	return found ? String(found.number) : null;
+	return ours.find((pull) => pull.state === 'OPEN') ?? ours[0];
 }
 
 /**
@@ -58,8 +57,8 @@ export async function findPull(
 	const order = { sort: 'updated', direction: 'desc' } as const;
 
 	if (graphqlOf(provider)) {
-		const found = await findNumber(provider, repo, branch);
-		const thread = found && (await get(pullRef(repo, found)));
+		const found = await findBranchPull(provider, repo, branch);
+		const thread = found && (await get(pullRef(repo, String(found.number))));
 		return thread && isFor(thread, repo, branch) ? thread : null;
 	}
 

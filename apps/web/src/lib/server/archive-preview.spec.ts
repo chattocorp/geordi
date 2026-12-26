@@ -31,6 +31,11 @@ const { send, request, branchStanding } = vi.hoisted(() => ({
 
 vi.mock('@geordi/upstream', async (original) => ({
 	...(await original<typeof import('@geordi/upstream')>()),
+	archiveStanding: async ({ local }: UpstreamBranch) => {
+		const full = await branchStanding(local);
+		if (!full?.pull) return full;
+		return { ...full, pull: { ...full.pull, checks: null, review: null } };
+	},
 	branchStanding
 }));
 vi.mock('./daemons.ts', async (original) => ({
