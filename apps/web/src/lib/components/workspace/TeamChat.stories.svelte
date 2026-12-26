@@ -684,6 +684,7 @@ function saveRoom(input: RoomInput) {
 	let contextReady = $state(false);
 	let refreshing = $state(false);
 	const livePull = fn((args: Parameters<typeof rooms.loadPull>[0]) => {
+		if (args.revision === 'failed') return { current: { problem: 'Could not load the files.' } };
 		const result = rooms.loadPull(args).current;
 		if (!result || !('files' in result)) return { current: result };
 		const files = [
@@ -4706,12 +4707,11 @@ function saveRoom(input: RoomInput) {
 		return serveSectionIcons();
 	}}
 	play={async ({ canvas, userEvent }) => {
-		const { title, row } = await showOutline(canvas);
+		const { outline, title, row } = await showOutline(canvas);
 		const pull = /Optional private room names/;
 		const tree = 'Grace · rooms';
 		const changes = (name: string | RegExp) => row(name).getByRole('button', { name: /^Changes/ });
-		const icons = (name: string | RegExp) =>
-			changes(name).querySelector('[data-section-icons]')?.getAttribute('title') ?? '';
+		const icons = (name: string | RegExp) => changes(name).title;
 		// Nothing is looked up for a folded pull request.
 		await expect(loadSectionPull).not.toHaveBeenCalled();
 		await userEvent.click(title(pull));
@@ -4738,14 +4738,93 @@ function saveRoom(input: RoomInput) {
 		const label = within(button).getByText('Changes');
 		await expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
 
+		// However narrow the pane, an icon is there whole or not at all, and still named.
+		const pane = outline
+			.getByRole('button', { name: 'Todo' })
+			.closest<HTMLElement>('[role=tabpanel]')!;
+		const shown = () => {
+			const strip = button.querySelector('[data-section-icons]')!;
+			const { left, right, bottom } = strip.getBoundingClientRect();
+			return [...strip.children].slice(1).flatMap((icon) => {
+				const box = icon.getBoundingClientRect();
+				return box.top < bottom ? [box.left >= left && box.right <= right] : [];
+			});
+		};
+		const counts: number[] = [];
+		for (let width = 260; width <= 400; width += 7) {
+			pane.style.width = width + 'px';
+			await expect(shown()).not.toContain(false);
+			counts.push(shown().length);
+		}
+		await expect(counts[0]).toBe(0);
+		await expect(counts.at(-1)).toBeGreaterThan(1);
+		pane.style.width = '260px';
+		await expect(icons(many)).toBe(packages.join(', '));
+		await expect(button).toHaveAccessibleDescription(packages.join(', '));
+		pane.style.width = '';
+
 		// Expanded, the headings show them.
 		await userEvent.click(changes(pull));
 		await expect(icons(pull)).toBe('');
 		await expect(row(pull).getByRole('button', { name: /^Tests/ })).toBeVisible();
 		await userEvent.click(changes(pull));
 		await expect(icons(pull)).toBe('Tests, Application');
+		// Folding it back and forth asks for nothing again.
+		await expect(
+			loadSectionPull.mock.calls.filter(([{ number }]) => number === '4050')
+		).toHaveLength(1);
 	}}
 />
+
+<Story
+	name="Section icons during live updates"
+	asChild
+	beforeEach={() => {
+		liveChat = reviewChat;
+		refreshing = false;
+		return serveSectionIcons();
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const { title, row } = await showOutline(canvas);
+		const pull = /Optional private room names/;
+		await userEvent.click(title(pull));
+		const changes = row(pull).getByRole('button', { name: /^Changes/ });
+		const revise = async (revision: string) => {
+			liveChat = {
+				...liveChat,
+				pulls: liveChat.pulls.map((p) => (p.number === '4050' ? { ...p, revision } : p))
+			};
+			await tick();
+		};
+		const images = () => changes.querySelectorAll('[data-section-icons] img');
+		await waitFor(() => expect(changes).toHaveAccessibleDescription('Tests, Application'));
+		const before = [...images()];
+		// A push: the last known icons stay until its files are here.
+		refreshing = true;
+		await revise('updated');
+		await expect([...images()]).toEqual(before);
+		refreshing = false;
+		await tick();
+		await expect([...images()]).toEqual(before);
+		// A failed lookup leaves none, and says so only once Changes is expanded.
+		await revise('failed');
+		await waitFor(() => expect(images()).toHaveLength(0));
+		await expect(changes).not.toHaveAttribute('title');
+		await expect(row(pull).queryByText('Could not load the files.')).toBeNull();
+		await userEvent.click(changes);
+		await expect(row(pull).getByText('Could not load the files.')).toBeVisible();
+	}}
+>
+	<TeamChat
+		{...rooms}
+		chat={liveChat}
+		loadPull={livePull}
+		sections={[
+			{ path: 'tests', title: 'Tests', icon: 'tests/icon.svg' },
+			{ path: 'src', title: 'Application', icon: 'src/icon.svg' }
+		]}
+	/>
+</Story>
 
 <Story
 	name="Files as a list or a tree"

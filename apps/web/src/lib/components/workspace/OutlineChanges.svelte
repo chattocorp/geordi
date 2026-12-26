@@ -40,9 +40,10 @@
 	// already needs the files: they say which sections to show.
 	const review = untrack(() => comparisons.follow(() => item));
 	const unavailable = new SvelteSet<string>();
-	/** Folded, the row shows which sections changed; expanded, their headings do. */
+	/** Folded, the row shows which sections changed; expanded, their headings do. While a new
+	 * revision loads, the last known ones stay, as the files do. */
 	const icons = $derived(
-		isOpen(rowKey)
+		isOpen(rowKey) || review.comparison.error
 			? []
 			: bySection(review.comparison.files ?? [], review.groups ?? []).flatMap(
 					({ path, title, icon }) => {
@@ -54,17 +55,18 @@
 	const label = $derived(icons.map(({ title }) => title).join(', '));
 </script>
 
-<OutlineNode {rowKey} title="Changes" count={files} description={label}>
+<OutlineNode {rowKey} title="Changes" count={files} hint={label || undefined} description={label}>
 	{#snippet summary()}
 		{#if icons.length}
 			<!-- They take the room that is left. Those that don't fit wrap out of sight, whole:
-			     the tooltip names all of them. The padding keeps their shadows. -->
+			     the row's tooltip names all of them. The empty first item lets even the first icon
+			     wrap. The padding keeps their shadows. -->
 			<span
 				aria-hidden="true"
-				title={label}
 				data-section-icons
-				class="-my-1 flex h-6 min-w-0 flex-1 flex-wrap gap-x-1 gap-y-2 overflow-hidden p-1"
+				class="-my-1 flex h-6 min-w-0 flex-1 flex-wrap gap-x-1 gap-y-2 overflow-hidden py-1 pr-1"
 			>
+				<span class="h-4"></span>
 				{#each icons as { path, src } (path)}
 					<PictureIcon
 						small
