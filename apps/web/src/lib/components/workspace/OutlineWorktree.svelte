@@ -10,7 +10,7 @@
 	import TaskList from './TaskList.svelte';
 	import TeamAvatar from './TeamAvatar.svelte';
 	import type TeamRun from './TeamRun.svelte';
-	import { activityQuery, isBusy, isWorking, sessionId, type TeamRoster } from './team-work.ts';
+	import { activityQuery, isActive, isWorking, sessionId, type TeamRoster } from './team-work.ts';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import { resolve } from '$app/paths';
 	import OutlinePullLink from './OutlinePullLink.svelte';
@@ -59,15 +59,16 @@
 		isOpen(key)
 			? []
 			: agents
-					.filter((s) => isBusy(s) || s.lastTurn !== null)
+					.filter((s) => isActive(s) || s.lastTurn !== null)
 					.toSorted(
 						(a, b) =>
-							Number(isWorking(b)) - Number(isWorking(a)) || Number(isBusy(b)) - Number(isBusy(a))
+							Number(isWorking(b)) - Number(isWorking(a)) ||
+							Number(isActive(b)) - Number(isActive(a))
 					)
 	);
 	const crewLabel = $derived(
 		crew
-			.map((s) => s.name + (isWorking(s) ? ' (working)' : isBusy(s) ? ' (needs input)' : ''))
+			.map((s) => s.name + (isWorking(s) ? ' (working)' : isActive(s) ? ' (needs input)' : ''))
 			.join(', ')
 	);
 	const run = $derived(runs[tree]);
@@ -118,14 +119,14 @@
 					data-crew
 					class={[
 						'mr-2 ml-auto flex shrink-0 items-center gap-1 pl-1',
-						!isBusy(crew[0]) && '@max-sm/outline:hidden'
+						!isActive(crew[0]) && '@max-sm/outline:hidden'
 					]}
 				>
 					{#each crew.slice(0, 3) as session, i (sessionId(session))}
 						<span
 							class={[
 								'size-4 *:size-full',
-								!isBusy(session) && 'opacity-60',
+								!isActive(session) && 'opacity-60',
 								i > 0 && '@max-sm/outline:hidden'
 							]}
 						>

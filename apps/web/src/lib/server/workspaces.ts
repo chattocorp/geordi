@@ -24,6 +24,7 @@ import {
 	type Agent,
 	type AgentEvent,
 	type AgentSettings,
+	type BackgroundTask,
 	type Question,
 	type TurnUsage,
 	type ContextUsage,
@@ -1900,7 +1901,7 @@ export function createWorkspaces(
 
 	function chatView(
 		id: string,
-		backgroundCount: (sessionId: string) => number,
+		backgroundOf: (sessionId: string) => Pick<BackgroundTask, 'type'>[],
 		forPerson: boolean
 	) {
 		const root = find(id);
@@ -1925,33 +1926,39 @@ export function createWorkspaces(
 			}
 			return team;
 		}
-		const snapshot = (w: Workspace, tasks: number) => ({
-			id: memberId(w),
-			...(w.repoId !== root.repoId && { repoId: w.repoId }),
-			...(w.team?.memberId && { sessionId: w.id }),
-			...(forPerson && w.tokenUsage && { tokenUsage: w.tokenUsage }),
-			name: w.team?.name ?? legacyNames.get(w.id)!,
-			...(legacy && w.id !== id && { description: w.title }),
-			...(w.team?.description && { description: w.team.description }),
-			...(w.settings.model && { model: w.settings.model }),
-			...(w.settings.effort && { effort: w.settings.effort }),
-			...(w.settings.permissionMode && { permissionMode: w.settings.permissionMode }),
-			...(w.runningSettings &&
-				(w.status === 'running' || tasks) && { runningSettings: w.runningSettings }),
-			...(w.preset && { preset: w.preset.name }),
-			agent: w.agent,
-			title: w.title,
-			status: w.status,
-			...(tasks && { backgroundCount: tasks }),
-			asking: w.asking,
-			archived: !!w.archivedAt,
-			lastTurn: w.lastTurn,
-			...(w.failure && { failure: w.failure }),
-			...(w.interrupted && { interrupted: true as const }),
-			...(w.needsCodexLogin && { needsCodexLogin: w.needsCodexLogin }),
-			worktreeId: w.worktreeId,
-			branch: worktreeOf(w).branch ?? undefined
-		});
+		const snapshot = (w: Workspace) => {
+			const background = w.archivedAt ? [] : backgroundOf(w.id);
+			const tasks = background.length;
+			const subagents = background.filter((task) => task.type === 'subagent').length;
+			return {
+				id: memberId(w),
+				...(w.repoId !== root.repoId && { repoId: w.repoId }),
+				...(w.team?.memberId && { sessionId: w.id }),
+				...(forPerson && w.tokenUsage && { tokenUsage: w.tokenUsage }),
+				name: w.team?.name ?? legacyNames.get(w.id)!,
+				...(legacy && w.id !== id && { description: w.title }),
+				...(w.team?.description && { description: w.team.description }),
+				...(w.settings.model && { model: w.settings.model }),
+				...(w.settings.effort && { effort: w.settings.effort }),
+				...(w.settings.permissionMode && { permissionMode: w.settings.permissionMode }),
+				...(w.runningSettings &&
+					(w.status === 'running' || tasks) && { runningSettings: w.runningSettings }),
+				...(w.preset && { preset: w.preset.name }),
+				agent: w.agent,
+				title: w.title,
+				status: w.status,
+				...(tasks && { backgroundCount: tasks }),
+				...(subagents && { subagentCount: subagents }),
+				asking: w.asking,
+				archived: !!w.archivedAt,
+				lastTurn: w.lastTurn,
+				...(w.failure && { failure: w.failure }),
+				...(w.interrupted && { interrupted: true as const }),
+				...(w.needsCodexLogin && { needsCodexLogin: w.needsCodexLogin }),
+				worktreeId: w.worktreeId,
+				branch: worktreeOf(w).branch ?? undefined
+			};
+		};
 		const team = legacy
 			? legacyTeam()
 			: [...projection.get().values()].filter((w) => w.team?.root === id);
@@ -1982,10 +1989,11 @@ export function createWorkspaces(
 			...(questions.length && { questions: questions.sort((a, b) => a.seq - b.seq) }),
 			members: [...Map.groupBy(team, memberId).values()].map((group) => {
 				// Background work can outlive a turn. The session still accepts a new message.
-				const sessions = group.map((w) => snapshot(w, w.archivedAt ? 0 : backgroundCount(w.id)));
+				const sessions = group.map(snapshot);
 				const current =
 					sessions.find((s) => !s.archived && s.status === 'running' && !s.asking) ??
 					sessions.find((s) => !s.archived && s.asking) ??
+					sessions.find((s) => s.subagentCount) ??
 					sessions.find((s) => s.backgroundCount) ??
 					sessions.find((s) => !s.archived) ??
 					sessions[0];
@@ -2044,10 +2052,11 @@ export function createWorkspaces(
 		teamRoot: (id: string) => projection.get().get(id)?.team?.root,
 		worktreeHints: projection.worktreeHints,
 		isLegacyOwner,
-		teamChat: (id: string, backgroundCount: (sessionId: string) => number = () => 0) =>
-			chatView(id, backgroundCount, false),
-		workspaceChat: (id: string, backgroundCount: (sessionId: string) => number = () => 0) =>
-			chatView(id, backgroundCount, true),
+		teamChat: (id: string) => chatView(id, () => [], false),
+		workspaceChat: (
+			id: string,
+			backgroundOf: (sessionId: string) => Pick<BackgroundTask, 'type'>[] = () => []
+		) => chatView(id, backgroundOf, true),
 		/** The pull requests agents of each active team reported creating, the latest last. */
 		pullReports() {
 			const all = [...projection.get().values()];

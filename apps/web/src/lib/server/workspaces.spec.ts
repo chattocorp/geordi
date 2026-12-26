@@ -882,7 +882,9 @@ describe('workspaces', () => {
 			settings: { permissionMode: 'full-access' },
 			prompt: 'Go'
 		});
-		const running = (tasks = 0) => w.workspaceChat(id, () => tasks)!.members[0].runningSettings;
+		const running = (tasks = 0) =>
+			w.workspaceChat(id, () => Array(tasks).fill({ type: 'terminal' }))!.members[0]
+				.runningSettings;
 		acknowledgePrompt(w, sent.at(-1));
 		w.record(id, { kind: 'turn.completed' });
 		w.configure(id, { permissionMode: 'sandboxed' });

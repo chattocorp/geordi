@@ -109,12 +109,18 @@ export function postPictures(post: Chat['posts'][number]) {
 	return id ? `${resolve('/workspaces/[id]/picture', { id })}?at=${post.seq}` : undefined;
 }
 
+/** Whether something still runs in its checkout, if only a command in the background. */
 export function isBusy(member: Member) {
-	return !member.archived && (member.status === 'running' || !!member.backgroundCount);
+	return isActive(member) || (!member.archived && !!member.backgroundCount);
+}
+
+/** Whether it is in a turn, or a subagent of its is still at work. */
+export function isActive(member: Member) {
+	return !member.archived && (member.status === 'running' || !!member.subagentCount);
 }
 
 export function isWorking(member: Member) {
-	return isBusy(member) && !member.asking;
+	return isActive(member) && !member.asking;
 }
 
 export function pullLabel(number: string, repoId?: string) {
@@ -197,7 +203,7 @@ export function teamRoster({ legacy, members: team, work, pulls, extraWorktrees 
 		sessions,
 		sessionLabel,
 		nameOf: (id: string) => members.get(id)?.name ?? 'Former member',
-		live: all.some(isBusy),
+		live: all.some(isActive),
 		// A handoff keeps the sender's repository even in another repo's thread.
 		// An explicit comparison takes priority. The empty prefix is the lead.
 		postRepo(post: Chat['posts'][number]) {

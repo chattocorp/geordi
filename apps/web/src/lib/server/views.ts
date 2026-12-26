@@ -42,8 +42,12 @@ export type View<T> = {
 	also?: (changed: () => void) => () => void;
 };
 
-// Team summaries need the live count. Task details stay in the session's conversation.
 const backgroundCount = (id: string) => hub().background(id).length;
+/** Subagents still at work after the turn. A command left running is no agent's work. */
+const subagentCount = (id: string) =>
+	hub()
+		.background(id)
+		.filter((task) => task.type === 'subagent').length;
 
 /** A listing may leave out a pull request's counts: the forge reads them itself and sends them along.
  * Not for those only reported, which can be many. */
@@ -130,10 +134,12 @@ export const navigation = () => {
 				const sidebarPosition = positions?.get(id);
 				const members = [workspace, ...aides];
 				const busy = members.filter(
-					(w) => w.status === 'running' || (w.team && backgroundCount(w.id) > 0)
+					(w) => w.status === 'running' || (w.team && subagentCount(w.id) > 0)
 				);
 				const rest = outcome(members);
 				const working = busy.length > 0;
+				// Its result wakes the agent: not the end of the work yet, though nobody is at it.
+				const unfinished = working || members.some((w) => w.team && backgroundCount(w.id) > 0);
 				const waiting = working && !harnesses && busy.every((w) => w.pendingDelivery);
 				const trees = workspace.team ? members.filter((w) => w.worktreeId === w.id) : [workspace];
 				const activeAction =
@@ -168,16 +174,18 @@ export const navigation = () => {
 					...(sidebarPosition !== undefined && { sidebarPosition }),
 					status,
 					working,
+					...(unfinished && { unfinished: true }),
 					...(activeAction && { activeAction }),
 					...(waiting && { waiting: true }),
-					outcome: working && rest === 'completed' ? null : rest,
+					outcome: unfinished && rest === 'completed' ? null : rest,
 					...(team && { teamOpenPulls: team.teamOpenPulls }),
 					...(team
 						? {
 								standing: team.standing,
 								pull: team.pull,
 								branch: team.pull?.branch ?? null,
-								actions: working || activeAction ? [] : team.actions
+								// Archive would end the command the agent still waits for.
+								actions: unfinished || activeAction ? [] : team.actions
 							}
 						: workspaceStanding(workspace, working)),
 					// put aside for later, by itself or with what started it
@@ -312,7 +320,7 @@ export const workspace = (id: string) => {
 		},
 		read: () => {
 			const workspace = workspaces().summary(id);
-			const chat = workspaces().workspaceChat(id, backgroundCount);
+			const chat = workspaces().workspaceChat(id, hub().background);
 			owner = workspace.worktreeId;
 			root = workspace.team?.root ?? owner;
 			// Archived conversations can outlive the local repository. Start following Git

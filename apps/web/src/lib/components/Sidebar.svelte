@@ -145,10 +145,15 @@
 		return { id: target.id, after: event.clientY > top + height / 2 };
 	}
 
-	/** A workspace counts as working, for archiving, while anything its agent started is. */
+	/** Whether an agent is at work in this workspace, or in any its agent started. */
 	const working = (workspace: Item): boolean =>
 		workspace.working ||
 		(nav?.workspaces ?? []).some((other) => other.parentId === workspace.id && working(other));
+	/** The same for archiving, which would also end commands left running in the background. */
+	const unfinished = (workspace: Item): boolean =>
+		workspace.working ||
+		!!workspace.unfinished ||
+		(nav?.workspaces ?? []).some((other) => other.parentId === workspace.id && unfinished(other));
 	/**
 	 * The workspace, of this one and what its agents started, whose agent waits for the
 	 * person's answer: a folded row stands for all of them, and must not hide a question.
@@ -242,8 +247,8 @@
 	function workspaceMenu(workspace: Item, siblings: Item[]): MenuItem[] {
 		const href = resolve('/workspaces/[id]', { id: workspace.id });
 		const running = workspace.status === 'running';
-		// archiving takes the workspaces its agent started along: none of them may be working
-		const busy = working(workspace);
+		// what its agent started counts too: none of them may be working
+		const busy = unfinished(workspace);
 		// the menu has these already, below
 		const next = workspace.actions.filter(({ id }) => id !== 'continue' && id !== 'archive');
 		const index = siblings.findIndex(({ id }) => id === workspace.id);
@@ -673,7 +678,6 @@
 	isFolded: boolean,
 	description?: string
 )}
-	{@const busy = working(goal)}
 	{@const asking = isFolded ? asker(goal) : goal.outcome === 'asking' && goal}
 	{#snippet icon()}
 		<RepoIcon id={goal.repoId!} name={repoNames.get(goal.repoId!) ?? ''} small />
@@ -685,10 +689,10 @@
 		description,
 		fold: count ? folds.fold(goal.id, count) : undefined,
 		asking: asking ? resolve('/workspaces/[id]', { id: asking.id }) : false,
-		working: goal.working || (isFolded && busy),
+		working: goal.working || (isFolded && working(goal)),
 		standing: work.length ? goalStanding(goal, work) : goal.standing,
 		actions: goal.actions,
-		busy
+		busy: unfinished(goal)
 	})}
 {/snippet}
 
@@ -707,7 +711,7 @@
 		working: workspace.working,
 		standing: workspace.standing,
 		actions: workspace.actions,
-		busy: working(workspace)
+		busy: unfinished(workspace)
 	})}
 {/snippet}
 
