@@ -12,7 +12,10 @@ import {
 import { handleMcp } from '#lib/server/mcp.ts';
 import type { RequestHandler } from './$types';
 
-/** Longer than the daemon's fetch may take, and shorter than agents wait for a tool. */
+/**
+ * Leaves time to fetch first. A cap, as agents give up on a tool after a minute: a slow fetch
+ * that also has to look up the upstream's main branch may exceed it.
+ */
 const FRESH_TIMEOUT_MS = 45_000;
 
 /**

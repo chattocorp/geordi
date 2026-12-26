@@ -1374,6 +1374,25 @@ describe('starting in another repository (FDR-026)', () => {
 		expect(agents.presets).not.toHaveBeenCalled();
 	});
 
+	it('looks an agent up afresh only for a new worktree', async () => {
+		const { workspaces, agents, callAs, callers, repoId, task } = elsewhere();
+		const call = callAs(callers.classic);
+		const child = await call('start_agent', { ...task, model: 'haiku' });
+		for (const [target, repo, fresh] of [
+			[{}, repoId, true],
+			[{ worktree: 'shared' }, repoId, false],
+			[{ workspace: child.id }, task.repository, false]
+		] as const) {
+			const started = await call('start_agent', {
+				prompt: 'Review',
+				preset: 'reviewer',
+				...target
+			});
+			expect(workspaces.get(started.id).preset?.name).toBe('reviewer');
+			expect(agents.presets).toHaveBeenLastCalledWith(repo, undefined, fresh);
+		}
+	});
+
 	it.each([null, '.geordi.yml does not parse'])(
 		'starts an agent like the caller where there is no lead (problem: %s)',
 		async (problem) => {

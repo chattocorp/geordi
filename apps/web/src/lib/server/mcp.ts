@@ -297,7 +297,10 @@ const tools = {
 				(isExternal(caller) || input.repository !== agents.workspace(caller).repoId);
 			if (name === undefined && !forLead) return agents.start(caller, rest, agents.harnesses());
 			const repoId = agents.repositoryFor(caller, input, 'start_agent');
-			const { presets, problem } = await agents.presets(repoId, input.base, true);
+			// A new worktree starts from what the upstream has now. An existing one stays as it is,
+			// and so do the agents to choose from.
+			const fresh = input.workspace === undefined && input.worktree === 'own';
+			const { presets, problem } = await agents.presets(repoId, input.base, fresh);
 			// Without agents, or with a file that doesn't parse, there is no lead: an agent must
 			// still be able to go there, if only to mend the file.
 			if (forLead) return agents.start(caller, { ...rest, preset: presets[0] }, agents.harnesses());
