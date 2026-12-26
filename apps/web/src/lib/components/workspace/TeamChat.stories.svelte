@@ -2228,9 +2228,10 @@ function saveRoom(input: RoomInput) {
 <Story
 	name="Team scratchpad"
 	asChild
-	play={async ({ canvas, userEvent }) => {
-		localStorage.removeItem('geordi:team-scratchpad:Ada');
+	beforeEach={() => {
 		notes = null;
+	}}
+	play={async ({ canvas, userEvent }) => {
 		const tab = () => canvas.queryByRole('tab', { name: 'Scratchpad' });
 		await expect(tab()).toBeNull();
 		await userEvent.click(canvas.getByRole('button', { name: 'Open scratchpad' }));
@@ -6927,7 +6928,7 @@ function saveRoom(input: RoomInput) {
 		controls={{ completions: [{ text: '/review', description: 'Review changes' }] }}
 		scratchpad={{
 			text: 'Check [@Grace](/workspaces/Ada?agent=Grace) before release.\n\n- [#4021](https://github.com/acme/chatto/pull/4021 "Merged pull request · Update room icons") updated the icons.\n- [#4034](https://github.com/acme/chatto/issues/4034 "Open issue · Check keyboard navigation") needs a keyboard test.\n- See [$Room permissions](/workspaces/Grace).',
-			save: saveNotes
+			save: async () => {}
 		}}
 	/>
 </Story>
