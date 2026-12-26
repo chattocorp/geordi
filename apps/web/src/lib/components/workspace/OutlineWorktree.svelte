@@ -14,7 +14,6 @@
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import { resolve } from '$app/paths';
 	import OutlinePullLink from './OutlinePullLink.svelte';
-	import OutlineDiffButton from './OutlineDiffButton.svelte';
 	import { neutralFrame, useOutline } from '@geordi/ui/outline';
 	import { treeRow, treeSection } from './outline-rows.ts';
 	import type { OutlineReview } from './TeamOutline.svelte';
@@ -217,25 +216,16 @@
 			</OutlineItem>
 		{/if}
 		{#if local?.files}
-			<OutlineNode rowKey={section('changes')} title="Changes" count={local.files}>
-				{#snippet summary()}
-					<span aria-hidden="true" class="ml-auto">
-						<DiffStat class="font-mono item-meta" added={local.added} removed={local.removed} />
-					</span>
-				{/snippet}
-				{#snippet actions()}
-					<OutlineDiffButton
-						href={resolve(`/workspaces/[id]?changes=${encodeURIComponent(tree)}`, { id })}
-						open={() => showDiff(local)}
-					/>
-				{/snippet}
-				<OutlineChanges
-					{comparisons}
-					item={local}
-					open={(path) => showDiff(local, path)}
-					activePath={activePath?.key === tree ? activePath.path : undefined}
-				/>
-			</OutlineNode>
+			<OutlineChanges
+				rowKey={section('changes')}
+				item={local}
+				files={local.files}
+				lines={local}
+				{comparisons}
+				{showDiff}
+				href={resolve(`/workspaces/[id]?changes=${encodeURIComponent(tree)}`, { id })}
+				activePath={activePath?.key === tree ? activePath.path : undefined}
+			/>
 		{/if}
 		{#if live?.available}
 			{@const terminalKey = section('terminals')}

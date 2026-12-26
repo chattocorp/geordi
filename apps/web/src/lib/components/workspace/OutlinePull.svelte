@@ -1,5 +1,4 @@
 <script lang="ts">
-	import DiffStat from '@geordi/ui/DiffStat.svelte';
 	import Loading from '@geordi/ui/Loading.svelte';
 	import Ring from '@geordi/ui/Ring.svelte';
 	import TeamChecks, { checkSections, checksSummary } from './TeamChecks.svelte';
@@ -20,7 +19,6 @@
 	import OutlineRelease, { releaseOf } from './OutlineRelease.svelte';
 	import type TeamRun from './TeamRun.svelte';
 	import PullStatus from './PullStatus.svelte';
-	import OutlineDiffButton from './OutlineDiffButton.svelte';
 	import { useOutline } from '@geordi/ui/outline';
 	import type { OutlineReview } from './TeamOutline.svelte';
 
@@ -129,28 +127,18 @@
 				<p class="px-2 py-1 text-muted">{details.problem}</p>
 			{/if}
 		{/each}
-		<OutlineNode rowKey={section('changes')} title="Changes" count={pull.stats?.files ?? 0}>
-			{#snippet summary()}
-				{#if pull.stats}
-					<span class="ml-auto">
-						<DiffStat
-							class="font-mono item-meta"
-							added={pull.stats.additions ?? 0}
-							removed={pull.stats.deletions ?? 0}
-						/>
-					</span>
-				{/if}
-			{/snippet}
-			{#snippet actions()}
-				<OutlineDiffButton open={() => showDiff(pull)} />
-			{/snippet}
-			<OutlineChanges
-				{comparisons}
-				item={pull}
-				open={(path) => showDiff(pull, path)}
-				activePath={activePath?.key === key ? activePath.path : undefined}
-			/>
-		</OutlineNode>
+		<OutlineChanges
+			rowKey={section('changes')}
+			item={pull}
+			files={pull.stats?.files ?? 0}
+			lines={pull.stats && {
+				added: pull.stats.additions ?? 0,
+				removed: pull.stats.deletions ?? 0
+			}}
+			{comparisons}
+			{showDiff}
+			activePath={activePath?.key === key ? activePath.path : undefined}
+		/>
 		{#each releases as { tree, local, run, release } (tree)}
 			<!-- The notes are the checkout's: one not pushed yet is only in its own diff. -->
 			<OutlineRelease

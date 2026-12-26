@@ -315,6 +315,46 @@ function saveRoom(input: RoomInput) {
 			]
 		}
 	};
+	// Sections in an order of their own: neither that of the files nor of the alphabet.
+	const packages = ['web', 'api', 'mail', 'push', 'search', 'media', 'audit', 'billing', 'admin'];
+	const sectionIcons = new Map(
+		['src', 'tests', ...packages].map((name, i) => [
+			name + '/icon.svg',
+			`data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="hsl(${i * 67} 55% 50%)"/><circle cx="8" cy="8" r="3" fill="white"/></svg>`)}`
+		])
+	);
+	/** Storybook has no forge to serve a section's icon: this answers for it. */
+	function serveSectionIcons() {
+		const serve = (event: Event) => {
+			const image = event.target;
+			if (!(image instanceof HTMLImageElement)) return;
+			const path = new URL(image.src).searchParams.get('path');
+			const icon = path && sectionIcons.get(path);
+			if (!icon) return;
+			event.stopImmediatePropagation();
+			image.src = icon;
+		};
+		window.addEventListener('error', serve, true);
+		return () => window.removeEventListener('error', serve, true);
+	}
+	const changedIn = (path: string) => ({
+		path,
+		status: 'modified' as const,
+		added: 1,
+		removed: 0,
+		version: path
+	});
+	const loadSectionPull = fn(({ number }: Parameters<typeof rooms.loadPull>[0]) => ({
+		current: {
+			warning: null,
+			files:
+				number === '4042'
+					? packages.toSorted().map((name) => changedIn(name + '/index.ts'))
+					: ['README.md', 'docs/rooms.md', 'legacy/rooms.js', 'src/rooms.ts', 'tests/rooms.ts'].map(
+							changedIn
+						)
+		}
+	}));
 	const drafts = {
 		...rooms.chat,
 		members: [
@@ -2844,7 +2884,7 @@ function saveRoom(input: RoomInput) {
 			'href',
 			'/workspaces/Ada?agent=Grace'
 		);
-		await expect(trees.queryByRole('button', { name: 'Changes' })).toBeNull();
+		await expect(trees.queryByRole('button', { name: /^Changes/ })).toBeNull();
 		await expect(canvas.queryByRole('button', { name: 'Open combined diff' })).toBeNull();
 		research.work = [
 			{ ...rooms.chat.work[0], id: 'Ada', title: 'Check the room picker', branch: 'rooms' }
@@ -2869,7 +2909,7 @@ function saveRoom(input: RoomInput) {
 		research.pulls = [];
 		await tick();
 		await expect(trees.queryByRole('link', pull)).toBeNull();
-		await expect(trees.queryByRole('button', { name: 'Changes' })).toBeNull();
+		await expect(trees.queryByRole('button', { name: /^Changes/ })).toBeNull();
 	}}
 >
 	<TeamChat
@@ -4639,6 +4679,65 @@ function saveRoom(input: RoomInput) {
 </Story>
 
 <Story
+	name="Section icons on Changes"
+	args={{
+		...rooms,
+		loadPull: loadSectionPull,
+		sections: [
+			{ path: 'tests', title: 'Tests', icon: 'tests/icon.svg' },
+			{ path: 'docs', title: 'Docs' },
+			{ path: 'legacy', title: 'Legacy', icon: 'legacy/missing.svg' },
+			{ path: 'src', title: 'Application', icon: 'src/icon.svg' },
+			...packages.map((path) => ({ path, title: path, icon: path + '/icon.svg' }))
+		]
+	}}
+	beforeEach={() => {
+		loadSectionPull.mockClear();
+		return serveSectionIcons();
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const { title, row } = await showOutline(canvas);
+		const pull = /Optional private room names/;
+		const tree = 'Grace · rooms';
+		const changes = (name: string | RegExp) => row(name).getByRole('button', { name: /^Changes/ });
+		const icons = (name: string | RegExp) =>
+			changes(name).querySelector('[data-section-icons]')?.getAttribute('title') ?? '';
+		// Nothing is looked up for a folded pull request.
+		await expect(loadSectionPull).not.toHaveBeenCalled();
+		await userEvent.click(title(pull));
+		// In the order of the configuration. Docs has no icon, Legacy's can't be shown, and
+		// README.md is in no section: none of them leaves a gap.
+		await waitFor(() => expect(icons(pull)).toBe('Tests, Application'));
+		await expect(changes(pull).querySelectorAll('[data-section-icons] img')).toHaveLength(2);
+		await expect(changes(pull)).toHaveAccessibleName('Changes +3 −1');
+		await expect(changes(pull)).toHaveAccessibleDescription('Tests, Application');
+		await expect(loadSectionPull.mock.calls.every(([{ number }]) => number === '4050')).toBe(true);
+
+		// One section is enough, also for a worktree.
+		await userEvent.click(title(tree));
+		await waitFor(() => expect(icons(tree)).toBe('Application'));
+
+		// More than fit: the row stays one line, and its title whole.
+		const many = /Scoped role assignments/;
+		await userEvent.click(title(many));
+		await waitFor(() => expect(icons(many)).toBe(packages.join(', ')));
+		const button = changes(many);
+		await expect(button.getBoundingClientRect().height).toBe(
+			changes(pull).getBoundingClientRect().height
+		);
+		const label = within(button).getByText('Changes');
+		await expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+
+		// Expanded, the headings show them.
+		await userEvent.click(changes(pull));
+		await expect(icons(pull)).toBe('');
+		await expect(row(pull).getByRole('button', { name: /^Tests/ })).toBeVisible();
+		await userEvent.click(changes(pull));
+		await expect(icons(pull)).toBe('Tests, Application');
+	}}
+/>
+
+<Story
 	name="Files as a list or a tree"
 	args={rooms}
 	beforeEach={() => {
@@ -6008,7 +6107,7 @@ function saveRoom(input: RoomInput) {
 		await expect(
 			await outline.findByRole('button', { name: 'Edit quiet-room-owl.md' })
 		).toBeVisible();
-		const changes = outline.getAllByRole('button', { name: 'Changes' })[0];
+		const changes = outline.getAllByRole('button', { name: /^Changes/ })[0];
 		const tasks = outline.getAllByRole('button', { name: /^Tasks/ })[1];
 		await expect(changes).toHaveTextContent('+54 −18');
 		await userEvent.click(outline.getByRole('button', { name: 'Create PR' }));
