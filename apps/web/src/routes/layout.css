@@ -1174,10 +1174,40 @@
 }
 
 .reference-pill {
-	@apply cursor-pointer badge tone-accent text-sm no-underline hover:bg-current/20;
+	@apply cursor-pointer badge text-sm no-underline hover:bg-current/20;
 	box-decoration-break: clone;
 }
 a.reference-pill,
 a:has(.reference-pill) {
 	text-decoration: none;
+}
+
+.reference-icon {
+	@apply mr-1 inline-block size-4 shrink-0 align-text-bottom;
+}
+.reference-icon svg,
+.reference-pill svg {
+	@apply my-0 inline-block;
+}
+.reference-pill > svg {
+	@apply mr-1;
+}
+/* In ProseMirror the icon is a sibling of the decorated text inside its link. */
+.ProseMirror a:has(> .reference-pill) {
+	@apply badge bg-hover text-sm text-ink hover:bg-current/20;
+	&:has(.tone-ok) {
+		@apply tone-ok;
+	}
+	&:has(.tone-merged) {
+		@apply tone-merged;
+	}
+	&:has(.tone-danger) {
+		@apply tone-danger;
+	}
+	&:has(.tone-accent) {
+		@apply tone-accent;
+	}
+	.reference-pill {
+		@apply bg-transparent p-0;
+	}
 }

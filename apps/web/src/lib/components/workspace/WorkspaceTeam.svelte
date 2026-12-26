@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Preset } from '@geordi/protocol';
-	import TeamAvatar from './TeamAvatar.svelte';
+	import TeamAvatar from '@geordi/ui/TeamAvatar.svelte';
 	let { roles, available }: { roles: Preset[]; available: Preset[] } = $props();
 	const missing = $derived(roles.filter((role) => !available.includes(role)));
 </script>

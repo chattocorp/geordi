@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { decorateReferences } from '#lib/ui/reference-icons.ts';
 	import PillButton from '@geordi/ui/Pill.svelte';
 	import type { Pill } from '@geordi/ui/pills';
 	import type { Attachment } from 'svelte/attachments';
@@ -74,6 +75,10 @@
 		};
 	});
 
+	$effect(() => {
+		void html;
+		if (content) return decorateReferences(content);
+	});
 	$effect(() => {
 		void html;
 		if (!content || !pills?.length) return;

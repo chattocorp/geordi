@@ -10,6 +10,8 @@ You can link work in a message, the scratchpad, or a todo. Each reference appear
 ## Behavior
 
 - Type `#` to find issues and pull requests by number or title. Choose a pull request in this workspace’s outline to focus its row. Other links open the issue or pull request.
+- Icons distinguish issues, pull requests, workspaces, and skills. Teammates have their own avatars on gold. Open issues and pull requests are green, merged pull requests purple, closed pull requests red, and closed issues muted.
+- Hover over an issue or pull request to see the title and status saved when you selected it. In chat, a pull request number linked from the outline follows its current status.
 - Type `$` to find a listed workspace by title. Select its pill to open the workspace.
 - Type `@` for a teammate or `/` for an available session skill or command. In Team Chat, picking a teammate also addresses the message to them. References in the scratchpad and todos do not send messages.
 - Use the arrow keys to select a suggestion. Press Enter or Tab to accept it, or Escape to keep the text you typed. The agent receives Markdown links with the selected destinations.

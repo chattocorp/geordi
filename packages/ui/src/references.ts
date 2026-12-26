@@ -22,22 +22,23 @@ export function referenceToken(text: string, caret: number) {
 	};
 }
 
-export function link({ text, href }: Reference) {
+export function link({ text, href, title }: Reference) {
 	return (
 		'[' +
 		text.replace(/[\r\n]+/g, ' ').replace(/[\\[\]*_`~]/g, '\\$&') +
 		'](' +
 		href.replace(/[()\s]/g, (c) => '%' + c.charCodeAt(0).toString(16)) +
+		(title ? ' "' + title + '"' : '') +
 		')'
 	);
 }
 
 export function readLink(text: string) {
 	const match =
-		/^\[((?:\\.|[^\]\\])+)\]\((https?:\/\/[^\s()]+|\/(?:workspaces|repos)\/[^\s()]+)\)$/i.exec(
+		/^\[((?:\\.|[^\]\\])+)\]\((https?:\/\/[^\s()]+|\/(?:workspaces|repos)\/[^\s()]+)(?: "([^"]*)")?\)$/i.exec(
 			text
 		);
-	if (match) return { text: match[1].replace(/\\(.)/g, '$1'), href: match[2] };
+	if (match) return { text: match[1].replace(/\\(.)/g, '$1'), href: match[2], title: match[3] };
 }
 
 export function combine(local: Reference[], remote: Reference[]) {
@@ -75,4 +76,40 @@ export function isReference(text: string, href: string) {
 		(/^[@$/]/.test(text) && href.startsWith('/workspaces/')) ||
 		(/^[^\s#]*#\d+$/.test(text) && /^(https?:\/\/|\/repos\/)/i.test(href))
 	);
+}
+
+// A normal Markdown title survives both rich text editors and plain text copies.
+// Avoid characters that can terminate a title or a table cell on serialization.
+export function threadTitle(kind: 'pull' | 'issue', state: string, title: string) {
+	const status =
+		state === 'merged' ? 'Merged' : state === 'closed' ? 'Closed' : state === 'open' ? 'Open' : '';
+	const label = kind === 'pull' ? 'pull request' : 'issue';
+	return (
+		(status ? status + ' ' + label : label) +
+		' · ' +
+		title.replace(/\s+/g, ' ').replaceAll('"', '”').replaceAll('\\', '∖').replaceAll('|', '｜')
+	);
+}
+
+export function referenceLook(text: string, href: string, title?: string | null) {
+	const neutral = 'bg-hover text-ink';
+	if (text.startsWith('@')) return { title: text, tone: 'tone-accent', icon: null };
+	if (text.startsWith('$'))
+		return { title: text, tone: neutral, icon: 'icon-[lucide--panels-top-left]' };
+	if (text.startsWith('/')) return { title: text, tone: neutral, icon: 'icon-[lucide--zap]' };
+	const issue = /\/issues?\//i.test(href) || /^(?:(?:Open|Closed) )?issue · /.test(title ?? '');
+	const tone = title?.startsWith('Merged ')
+		? 'tone-merged'
+		: title?.startsWith('Open ')
+			? 'tone-ok'
+			: title?.startsWith('Closed ')
+				? issue
+					? 'bg-hover text-muted'
+					: 'tone-danger'
+				: neutral;
+	return {
+		title: title || href,
+		tone,
+		icon: issue ? 'icon-[lucide--circle-dot]' : 'icon-[lucide--git-pull-request]'
+	};
 }

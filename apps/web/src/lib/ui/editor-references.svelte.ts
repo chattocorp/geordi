@@ -52,12 +52,12 @@ export function createReferenceMenu(source: References) {
 		items = source.local(prefix, query);
 		if (prefix === '#')
 			cancel = searchLater(source, query, (more) => (items = combine(items, more)));
-		insert = ({ text, href }) => {
+		insert = ({ text, href, title }) => {
 			close();
 			editor
 				.chain()
 				.insertContentAt({ from, to }, [
-					{ type: 'text', text, marks: [{ type: 'link', attrs: { href } }] },
+					{ type: 'text', text, marks: [{ type: 'link', attrs: { href, title } }] },
 					{ type: 'text', text: ' ' }
 				])
 				.run();

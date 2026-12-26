@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { decorateReferences } from './reference-icons.ts';
 	import { referenceMenu } from './editor-references.svelte.ts';
 	const references = referenceMenu();
 	import { flushSync, onDestroy } from 'svelte';
@@ -572,6 +573,10 @@
 				<div data-text class="flex">
 					<div
 						title={name}
+						{@attach (node) => {
+							void item.text;
+							return decorateReferences(node);
+						}}
 						class={[
 							titleClass,
 							'truncate pr-0',
@@ -585,6 +590,10 @@
 				{#if item.description}<div
 						data-text
 						id={nodeId(rowKey + '-description')}
+						{@attach (node) => {
+							void item.description;
+							return decorateReferences(node);
+						}}
 						class={[notesClass, completed ? 'text-faint' : 'text-muted']}
 					>
 						{@html renderDescription(item.description)}

@@ -25,10 +25,12 @@
 	let {
 		name,
 		compact = false,
+		inline = false,
 		working = false
 	}: {
 		name: string;
 		compact?: boolean;
+		inline?: boolean;
 		working?: boolean;
 	} = $props();
 	const { shell, tint, expression, cycle, delay } = $derived(avatar(name));
@@ -37,7 +39,10 @@
 <svg
 	aria-hidden="true"
 	viewBox="0 0 36 36"
-	class={[compact ? 'size-6' : 'size-7', 'shrink-0']}
+	class={[
+		inline ? 'inline-block size-4.5 align-text-bottom' : compact ? 'size-6' : 'size-7',
+		'shrink-0'
+	]}
 	class:working
 	style:--cycle={working ? cycle + 'ms' : undefined}
 	style:--delay={working ? delay + 'ms' : undefined}

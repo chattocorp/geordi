@@ -1,4 +1,4 @@
-import { provideReferences, type Reference } from '@geordi/ui/references';
+import { threadTitle, provideReferences, type Reference } from '@geordi/ui/references';
 import { matching, type Completion } from '@geordi/ui/completions';
 import { follow } from './live.svelte.ts';
 import type { Navigation } from './server/views.ts';
@@ -65,6 +65,7 @@ export function workspaceReferences(
 			const items = await findReferences({ id, text });
 			return items.map((item) => ({
 				text: '#' + item.number,
+				title: threadTitle(item.kind, item.state, item.title),
 				description: (item.kind === 'pull' ? 'PR' : 'Issue') + ' · ' + item.title,
 				href: item.url
 			}));

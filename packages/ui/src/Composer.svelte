@@ -12,11 +12,13 @@
 	import {
 		references,
 		referenceToken,
+		referenceLook,
 		link,
 		combine,
 		searchLater,
 		type Reference
 	} from './references.ts';
+	import TeamAvatar from './TeamAvatar.svelte';
 	import { untrack } from 'svelte';
 	import { composerEditor } from './composer-editor.ts';
 	import { offsetPills, type Pill, type CheckPaths } from './pills.ts';
@@ -464,6 +466,9 @@
 					onmousemove={() => !waiting && (active = index)}
 				>
 					{#if completion.href}
+						{@const look = referenceLook(completion.text, completion.href, completion.title)}
+						{#if look.icon}<span aria-hidden="true" class={['size-4 shrink-0', look.icon]}
+							></span>{:else}<TeamAvatar name={completion.text.slice(1)} inline />{/if}
 						<span class="max-w-2/3 truncate font-medium">{completion.text}</span>
 						{#if completion.description}<span class="truncate text-xs text-muted">
 								{completion.description}

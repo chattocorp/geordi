@@ -29,7 +29,13 @@ const pullAddress = (url: string) =>
 		.replace(/\/(files|commits|checks|changes|diffs)$/, '');
 
 /** Work in the open team chat takes precedence over links to other workspaces. */
-export type WorkPull = { key: string; label: string; href: string };
+export type WorkPull = {
+	key: string;
+	label: string;
+	href: string;
+	title?: string;
+	description?: string;
+};
 export function workLinks(pulls: WorkPull[], open: (key: string) => void) {
 	const byKey = new Map(pulls.map((p) => [p.key, p]));
 	const byUrl = new Map(pulls.map((p) => [pullAddress(p.href), p]));

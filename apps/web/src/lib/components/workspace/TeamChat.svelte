@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { threadTitle, referenceLook } from '@geordi/ui/references';
 	import { createReferenceMenu } from '#lib/ui/editor-references.svelte.ts';
 	import { workspaceReferences } from '#lib/references.svelte.ts';
 	import { INVITEE } from '#lib/team-invite.ts';
@@ -26,11 +27,12 @@
 	import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { persisted } from '@geordi/ui/persisted';
 	import { teamPullKey, teamPullRef } from '#lib/review.ts';
-	import { workLinks } from '#lib/workspace-links.ts';
+	import { workLinks, type WorkPull } from '#lib/workspace-links.ts';
 	import { webUrl } from '#lib/url.ts';
 	import type { TeamReference } from '#lib/server/workspace-projection.ts';
 	import ForwardedQuestions from './ForwardedQuestions.svelte';
 	import ConversationSupervisor from './ConversationSupervisor.svelte';
+	import TeamAvatar from '@geordi/ui/TeamAvatar.svelte';
 	import TeamComposer from './TeamComposer.svelte';
 	import { tick, type ComponentProps, untrack, type Snippet } from 'svelte';
 	import { signInStep } from '#lib/codex-login.ts';
@@ -766,15 +768,22 @@
 	// every message render again. Resolve the current comparison at click time.
 	const linkable = $derived(
 		JSON.stringify(
-			chat.pulls.map(({ number, repoId: other, linkedUrl }) => {
+			chat.pulls.map(({ number, repoId: other, linkedUrl, title, state }) => {
 				const key = teamPullKey(number, other);
-				const href =
-					webUrl(chat.pullDetails[key]?.url ?? linkedUrl) ??
-					repositoryPull(other ?? repoId, number);
-				return { key, label: pullLabel(number, other), href };
+				const detail = chat.pullDetails[key];
+				const label = pullLabel(number, other);
+				const name = detail?.title ?? title ?? repoNames.get(other ?? repoId) ?? repoName;
+				return {
+					key,
+					label,
+					title: threadTitle('pull', detail?.state ?? state, name),
+					description: 'PR · ' + name,
+					href: webUrl(detail?.url ?? linkedUrl) ?? repositoryPull(other ?? repoId, number)
+				};
 			})
 		)
 	);
+	const threadLinks = $derived<WorkPull[]>(JSON.parse(linkable));
 	const menu = createReferenceMenu(
 		workspaceReferences(
 			() => repoId,
@@ -782,15 +791,12 @@
 				id,
 				members: chat.members,
 				commands: controls?.completions,
-				pulls: chat.pulls.map((p) => {
-					const detail = chat.pullDetails[teamPullKey(p.number, p.repoId)];
-					return {
-						text: pullLabel(p.number, p.repoId),
-						description:
-							'PR · ' + (detail?.title ?? p.title ?? repoNames.get(p.repoId ?? repoId) ?? repoName),
-						href: webUrl(detail?.url ?? p.linkedUrl) ?? repositoryPull(p.repoId ?? repoId, p.number)
-					};
-				})
+				pulls: threadLinks.map(({ label, href, title, description }) => ({
+					text: label,
+					href,
+					title,
+					description
+				}))
 			})
 		)
 	);
@@ -821,7 +827,7 @@
 		}
 	}
 	const links = $derived(
-		workLinks(JSON.parse(linkable), (key) => {
+		workLinks(threadLinks, (key) => {
 			const ref = teamPullRef(key);
 			showPull(chat.pulls.find((pull) => matches(pull, ref)));
 		})
@@ -1649,6 +1655,7 @@
 			onmousedown={(e) => e.preventDefault()}
 		>
 			{#each menu.items as entry, i (entry.href)}
+				{@const look = referenceLook(entry.text, entry.href, entry.title)}
 				<div
 					role="option"
 					tabindex="-1"
@@ -1659,6 +1666,8 @@
 					}}
 					onmousedown={() => menu.choose(entry)}
 				>
+					{#if look.icon}<span aria-hidden="true" class={['size-4 shrink-0', look.icon]}
+						></span>{:else}<TeamAvatar name={entry.text.slice(1)} inline />{/if}
 					<span class="truncate font-medium">{entry.text}</span>
 					{#if entry.description}<span class="truncate text-xs text-muted">
 							{entry.description}

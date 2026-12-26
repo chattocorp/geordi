@@ -11,6 +11,7 @@ vi.mock('../../../routes/repos.remote', () => ({
 		{
 			number: '37',
 			kind: 'issue',
+			state: 'open',
 			title: 'Improve colours',
 			url: 'https://example.com/site/issues/37'
 		}
@@ -174,6 +175,6 @@ it('links workspaces and upstream issues in the first prompt', async () => {
 		.element(page.getByRole('link', { name: '#37' }))
 		.toHaveAttribute('href', 'https://example.com/site/issues/37');
 	expect(document.querySelector<HTMLTextAreaElement>('textarea[name="prompt"]')?.value).toContain(
-		'[$Soften the colours](/workspaces/colours) and [#37](https://example.com/site/issues/37)'
+		'[$Soften the colours](/workspaces/colours) and [#37](https://example.com/site/issues/37 "Open issue · Improve colours")'
 	);
 });

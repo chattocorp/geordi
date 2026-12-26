@@ -13,7 +13,7 @@
 	import TeamChat from './TeamChat.svelte';
 	import { terminalTab } from './terminal-tabs.ts';
 	import type { TeamExecution } from './TeamRun.svelte';
-	import TeamAvatar from './TeamAvatar.svelte';
+	import TeamAvatar from '@geordi/ui/TeamAvatar.svelte';
 	import TeamMessages from './TeamMessages.svelte';
 	import { teamRoster } from './team-work.ts';
 	import { actionsFor, RESUME, RETRY, standingOf } from '@geordi/ui/actions';
@@ -3958,7 +3958,7 @@ function saveRoom(input: RoomInput) {
 		await userEvent.click(summary);
 		const ping = within(request).getByText('@Developer');
 		await expect(ping.closest('p')).toHaveTextContent('@Developer: please implement');
-		await expect(ping).toHaveClass('badge', 'tone-accent');
+		await expect(ping).toHaveClass('reference-pill', 'tone-accent');
 		await userEvent.click(summary);
 		await expect(request).not.toHaveTextContent('in this shared worktree');
 		await expect(within(reply).getByText('Reviewer')).toBeVisible();
@@ -6821,6 +6821,20 @@ function saveRoom(input: RoomInput) {
 		const editor = canvas.getByRole('combobox', { name: 'Message' });
 		await userEvent.type(editor, 'Check #4050{Tab}with @Gr{Tab}using /rev{Tab}');
 		const pull = within(editor).getByRole('link', { name: '#4050' });
+		for (const target of [
+			pull,
+			within(canvas.getByRole('log')).getByRole('link', { name: '#4050' })
+		]) {
+			await expect(target).toHaveClass('tone-ok');
+			await expect(target).toHaveAttribute(
+				'title',
+				'Open pull request · Optional private room names'
+			);
+			await expect(target.querySelector('.reference-icon')).toBeVisible();
+		}
+		await expect(
+			within(editor).getByRole('button', { name: 'Remove @Grace' }).querySelector('svg')
+		).toBeVisible();
 		await expect(within(editor).getByRole('link', { name: '/review' })).toHaveAttribute(
 			'href',
 			'/workspaces/Ada?skill=review'
@@ -6835,6 +6849,9 @@ function saveRoom(input: RoomInput) {
 		await waitFor(() =>
 			expect(todoList.items[0]?.text).toContain('[@Linus](/workspaces/Ada?agent=Linus)')
 		);
+		const list = within(canvas.getByRole('region', { name: 'Todo' }));
+		await expect(list.getByRole('link', { name: '#4050' })).toHaveClass('tone-ok');
+		await expect(list.getByRole('link', { name: '@Linus' }).querySelector('svg')).toBeVisible();
 		await userEvent.click(canvas.getByRole('tab', { name: 'Scratchpad' }));
 		const pad = await canvas.findByRole('textbox', { name: 'Scratchpad' });
 		await userEvent.click(pad);
@@ -6842,6 +6859,8 @@ function saveRoom(input: RoomInput) {
 		await userEvent.keyboard('{Enter}Review #4050{Tab}with @');
 		await expect(canvas.getByRole('listbox', { name: 'References' })).toBeVisible();
 		await expect(within(pad).getByRole('link', { name: '#4050' })).toBeVisible();
+		await expect(within(pad).getByText('#4021')).toHaveClass('tone-merged');
+		await expect(within(pad).getByText('#4034')).toHaveClass('tone-ok');
 	}}
 	asChild
 	beforeEach={() => {
@@ -6854,7 +6873,7 @@ function saveRoom(input: RoomInput) {
 		{saveTodo}
 		controls={{ completions: [{ text: '/review', description: 'Review changes' }] }}
 		scratchpad={{
-			text: 'Check [@Grace](/workspaces/Ada?agent=Grace) before release.',
+			text: 'Check [@Grace](/workspaces/Ada?agent=Grace) before release.\n\n- [#4021](https://github.com/acme/chatto/pull/4021 "Merged pull request · Update room icons") updated the icons.\n- [#4034](https://github.com/acme/chatto/issues/4034 "Open issue · Check keyboard navigation") needs a keyboard test.\n- See [$Room permissions](/workspaces/Grace).',
 			save: saveNotes
 		}}
 	/>

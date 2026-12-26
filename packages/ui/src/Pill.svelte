@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { readLink } from './references.ts';
+	import TeamAvatar from './TeamAvatar.svelte';
+	import { readLink, referenceLook } from './references.ts';
 	import MessageCopy from './MessageCopy.svelte';
 	import Button from './Button.svelte';
 	import { conversationLabel, requestPreview, type Pill } from './pills.ts';
@@ -51,20 +52,22 @@
 
 <!-- Keep the gap between the button and dialog out of pre-wrapped text. -->
 {#if reference}
+	{@const look = referenceLook(reference.text, reference.href, reference.title)}
 	<a
 		href={reference.href}
-		class={['reference-pill', selected && 'ring-2 ring-accent']}
-		title={reference.href}
+		class={['reference-pill', look.tone, selected && 'ring-2 ring-accent']}
+		title={look.title}
 		target={reference.href.startsWith('/') ? undefined : '_blank'}
 		rel="noreferrer"
 	>
-		{reference.text}
+		{#if look.icon}<span class={['reference-icon', look.icon]} aria-hidden="true"
+			></span>{:else}<TeamAvatar name={reference.text.slice(1)} inline />{/if}{reference.text}
 	</a>
 {:else if kind === 'recipient'}
 	<button
 		type="button"
 		class={[
-			'inline-flex max-w-full items-center gap-1 badge tone-accent align-baseline text-sm hover:bg-current/20',
+			'inline-flex max-w-full items-center gap-1 badge tone-accent align-middle text-sm hover:bg-current/20',
 			selected && 'ring-2 ring-accent'
 		]}
 		data-kind={kind}
@@ -72,7 +75,7 @@
 		title={'Remove ' + text}
 		onclick={() => edit?.('')}
 	>
-		<span class="truncate">{text}</span>
+		<TeamAvatar name={text.slice(1)} inline /><span class="truncate">{text}</span>
 		<span aria-hidden="true" class="icon-[lucide--x] size-3 shrink-0"></span>
 	</button>
 {:else}
