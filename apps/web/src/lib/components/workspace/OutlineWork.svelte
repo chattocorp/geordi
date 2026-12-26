@@ -115,11 +115,7 @@
 </script>
 
 {#snippet crew(trees: Checkout[])}
-	<OutlineCrew
-		crew={crewOf(trees.flatMap(({ agents }) => agents))}
-		runs={runsOf(trees)}
-		openShell={() => openShell(trees[0].tree)}
-	/>
+	<OutlineCrew crew={crewOf(trees.flatMap(({ agents }) => agents))} runs={runsOf(trees)} />
 {/snippet}
 
 {#snippet agentRows({ tree, agents }: Checkout)}

@@ -1812,7 +1812,7 @@ function saveRoom(input: RoomInput) {
 			}
 		}
 	}}
-	play={async ({ canvas, userEvent }) => {
+	play={async ({ canvas }) => {
 		const { row } = await showOutline(canvas);
 		const sign = async (name: string | RegExp) =>
 			(await row(name).findByRole('img', { name: 'Task running' })).firstElementChild;
@@ -1825,15 +1825,11 @@ function saveRoom(input: RoomInput) {
 			'icon-[lucide--play]',
 			'text-running'
 		);
-		// What runs is stopped where its sign is. Where nothing runs, the default tasks start there.
-		await userEvent.click(row('Ada · rooms').getByRole('button', { name: 'Stop all' }));
-		expect(stopJob).toHaveBeenLastCalledWith({ workspaceId: 'Ada', job: 'check' });
 		const idle = row('feat/room-permissions');
 		expect(idle.queryByRole('img', { name: 'Task running' })).toBeNull();
-		await userEvent.click(idle.getByRole('button', { name: 'Run Web server' }));
-		expect(runTasks).toHaveBeenLastCalledWith(
-			expect.objectContaining({ workspaceId: 'Grace', tasks: ['web'] })
-		);
+		// The sign only says so. What to do about it is under Tasks.
+		for (const each of [row('Ada · rooms'), idle])
+			expect(each.queryByRole('button', { name: /^(Run |Stop )/ })).toBeNull();
 	}}
 />
 <Story
@@ -1908,11 +1904,11 @@ function saveRoom(input: RoomInput) {
 		await expect(remote.queryByText('Tasks')).toBeNull();
 		await expect(remote.queryByRole('button', { name: 'Open terminal' })).toBeNull();
 		const card = row(/Optional private room names/);
-		// the row stops what runs without unfolding
+		await userEvent.click(title(/Optional private room names/));
+		// Tasks stops what runs without unfolding.
 		await userEvent.click(await card.findByRole('button', { name: 'Stop all' }));
 		await expect(stopJob).toHaveBeenLastCalledWith({ workspaceId: 'Linus', job: 'web' });
 		stopJob.mockClear();
-		await userEvent.click(title(/Optional private room names/));
 		await userEvent.click(card.getByRole('button', { name: /^Tasks/ }));
 		const run = card.getByRole('button', { name: 'Run Check' });
 		await userEvent.click(run);
@@ -5672,8 +5668,6 @@ function saveRoom(input: RoomInput) {
 		expect((await card.findByRole('button', { name: 'Restore' })).title).toContain(
 			'Worktree missing'
 		);
-		expect(card.queryByRole('button', { name: 'Open terminal' })).toBeNull();
-		expect(row('Ada · rooms').getByRole('button', { name: 'Open terminal' })).toBeInTheDocument();
 		teammateBusy = true;
 		await tick();
 		expect(card.queryByRole('button', { name: 'Restore' })).toBeNull();
@@ -5684,7 +5678,7 @@ function saveRoom(input: RoomInput) {
 		expect(await card.findByText('The local branch rooms is missing.')).toBeVisible();
 		await userEvent.click(restore());
 		expect(restoreTree).toHaveBeenCalledWith('Linus');
-		expect(await card.findByRole('button', { name: 'Open terminal' })).toBeInTheDocument();
+		await waitFor(() => expect(card.queryByRole('button', { name: 'Restore' })).toBeNull());
 		expect(card.queryByRole('img', { name: 'Worktree missing' })).toBeNull();
 	}}
 >
@@ -5762,15 +5756,13 @@ function saveRoom(input: RoomInput) {
 		await expect(within(crew(pull)).getByText('+1')).not.toBeVisible();
 		await expect(title(pull)).toHaveAccessibleDescription(everyone);
 
-		// In focus, the way to run things takes their place, and the title keeps its own.
+		// Pointed at or in focus, the row shows what it did before.
 		const width = title(pull).getBoundingClientRect().width;
-		const open = row(pull).getByRole('button', { name: 'Open terminal' });
-		const seen = () => open.checkVisibility({ opacityProperty: true });
-		await expect(seen()).toBe(false);
+		await userEvent.hover(title(pull));
 		title(pull).focus();
 		await userEvent.tab();
-		await waitFor(() => expect(seen()).toBe(true));
-		await expect(crew(pull)).not.toBeVisible();
+		await expect(crew(pull)).toBeVisible();
+		await expect(row(pull).queryByRole('button', { name: /terminal|^Run |^Stop / })).toBeNull();
 		await expect(title(pull).getBoundingClientRect().width).toBe(width);
 		pane.style.width = '';
 
@@ -6260,7 +6252,7 @@ function saveRoom(input: RoomInput) {
 			within(title(name).closest<HTMLElement>('.item')!)
 				.queryAllByRole('button')
 				.map((button) => button.getAttribute('aria-label'))
-				.filter((label) => label && !/^(Run |Stop |Open terminal)/.test(label));
+				.filter(Boolean);
 		// One thing to do each. What waits for the person comes first.
 		await waitFor(() => expect(next('feat/room-search')).toEqual(['Review setup']));
 		await expect(next('feat/room-topics')).toEqual(['Create PR']);
@@ -6581,20 +6573,6 @@ function saveRoom(input: RoomInput) {
 		);
 		// Role, provider, model, effort and one worktree.
 		await expect(grace).toHaveTextContent(/^Grace 5\s/);
-		const localRow = local.closest<HTMLElement>('.item')!;
-		// Run and open a terminal without unfolding the row.
-		const quick = within(localRow);
-		await userEvent.click(quick.getByRole('button', { name: 'Stop all' }));
-		await expect(stopJob).toHaveBeenLastCalledWith({ workspaceId: 'Grace', job: 'web' });
-		if (!toggle) {
-			startTerminal.mockClear();
-			await userEvent.click(quick.getByRole('button', { name: 'Open terminal' }));
-			await expect(
-				canvas.getByRole('tab', { name: /Terminal 2.*room-permissions/, selected: true })
-			).toBeVisible();
-			await expect(startTerminal).not.toHaveBeenCalled();
-			await userEvent.click(canvas.getByRole('tab', { name: 'Team Chat' }));
-		}
 		await expect(local).toHaveAttribute('aria-expanded', 'false');
 		await expect(team.queryByRole('link')).toBeNull();
 		await expect(work.queryByRole('link', { name: /^Pip/ })).toBeNull();
