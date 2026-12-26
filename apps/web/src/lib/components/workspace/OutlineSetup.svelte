@@ -42,6 +42,9 @@
 		}
 	};
 
+	/** Whether setup waits for the person, before anything else on the worktree. */
+	export const setupWaits = (setup?: Setup) => !!setup && !!SETUP[setup].waiting;
+
 	export { setupButton };
 </script>
 
@@ -53,26 +56,21 @@
 	const state = $derived(SETUP[setup]);
 </script>
 
-<!-- For a folded worktree: it still says that setup waits for the person. Short of room, which
-     it is sooner when the row is `crowded`, the icon stays. -->
-{#snippet setupButton(runner: Runner, setup: Setup, crowded: boolean)}
+<!-- For a folded worktree: it still says that setup waits for the person. -->
+{#snippet setupButton(runner: Runner, setup: Setup)}
 	{@const { icon, action, waiting } = SETUP[setup]}
-	{#if waiting}
-		{@const label = action + ' setup'}
-		<Button
-			size="xs"
-			variant="soft"
-			{icon}
-			title={label}
-			aria-label={label}
-			class={['mr-1 px-2.5', waiting]}
-			onclick={runner.setUp}
-		>
-			<span class={['hidden', crowded ? '@md/outline:inline' : '@2xs/outline:inline']}>
-				{label}
-			</span>
-		</Button>
-	{/if}
+	{@const label = action + ' setup'}
+	<Button
+		size="xs"
+		variant="soft"
+		{icon}
+		title={label}
+		aria-label={label}
+		class={['px-0 @max-md/outline:w-6 @md/outline:px-2.5', waiting]}
+		onclick={runner.setUp}
+	>
+		<span class="hidden @md/outline:inline">{label}</span>
+	</Button>
 {/snippet}
 
 <OutlineItem label={state.label}>

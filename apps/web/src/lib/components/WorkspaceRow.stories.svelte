@@ -199,7 +199,7 @@
 			title="Branding cleanup"
 			progress="merge-pull"
 			standing={{ label: 'Ready to merge', tone: 'ok', icon: 'icon-[lucide--circle-check]' }}
-			actions={[{ id: 'merge-pull', label: 'Merge PR', icon: 'icon-[lucide--git-merge]' }]}
+			actions={[{ id: 'merge-pull', label: 'Merge PR', icon: 'icon-[lucide--merge]' }]}
 			onaction={fn()}
 		/>
 		<WorkspaceRow title="Repair failing CI" progress="fix-checks" />

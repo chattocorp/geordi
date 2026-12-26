@@ -598,8 +598,8 @@
 	asChild
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const [wide, medium, narrow] = canvas.getAllByRole('group', { name: 'Next steps' });
-		for (const group of [wide, medium, narrow]) {
+		const [wide, roomy, medium, narrow] = canvas.getAllByRole('group', { name: 'Next steps' });
+		for (const group of [wide, roomy, medium, narrow]) {
 			const sync = within(group).getByRole('button', { name: 'Sync 3 incoming commits' });
 			const update = within(group).getByRole('button', { name: 'Update PR' });
 			const pill = within(group).getByRole('group', { name: 'Actions' });
@@ -625,8 +625,10 @@
 		}
 		await expect(within(wide).getByText('Sync')).toBeVisible();
 		await expect(within(wide).getByText('Update PR')).toBeVisible();
-		await expect(within(medium).getByText('Sync')).not.toBeVisible();
-		await expect(within(medium).getByText('Update PR')).toBeVisible();
+		// The next step keeps its name longest.
+		await expect(within(roomy).getByText('Sync')).not.toBeVisible();
+		await expect(within(roomy).getByText('Update PR')).toBeVisible();
+		await expect(within(medium).getByText('Update PR')).not.toBeVisible();
 		await expect(within(narrow).getByText('Sync')).not.toBeVisible();
 		await expect(within(narrow).getByText('Update PR')).not.toBeVisible();
 	}}
@@ -635,7 +637,7 @@
 		changes: { ...dirty, incoming: { branch: 'origin/main', commits: 3 } },
 		upstream: upstream({})
 	}}
-	{#each ['w-128', 'w-92', 'w-72'] as width (width)}
+	{#each ['w-176', 'w-128', 'w-92', 'w-72'] as width (width)}
 		<Outline class={width + ' mb-2 sheet-quiet p-2'}>
 			<OutlineNode rowKey="rooms" count={0} title="#42 Optional private room names">
 				{#snippet actions()}
@@ -661,6 +663,18 @@
 		await expect(getComputedStyle(button('Archive')).backgroundColor).not.toBe(
 			getComputedStyle(button('Continue')).backgroundColor
 		);
+		for (const section of canvas.getAllByRole('region', { name: 'Folded' })) {
+			const folded = within(section);
+			const buttons = folded.getAllByRole('group', { name: 'Actions' });
+			for (const group of buttons)
+				await expect(within(group).getAllByRole('button')).toHaveLength(1);
+			// Its colour stands for a sign, which its tooltip puts into words.
+			const fix = folded.getByRole('button', { name: 'Resolve conflicts' });
+			await expect(fix.title).toBe('Resolve conflicts · Conflicts');
+			// Only checks at work are shown beside it.
+			await expect(folded.queryByRole('img', { name: 'Conflicts' })).toBeNull();
+			await expect(folded.getAllByRole('img', { name: /Checks/ })).not.toHaveLength(0);
+		}
 	}}
 >
 	{@const blocked = { changes: pushed, upstream: upstream({ conflicts: true, checks: failing }) }}
@@ -705,4 +719,24 @@
 			{/each}
 		</Outline>
 	</section>
+	<!-- Folded, they offer the next step alone, in the colour of how things stand. -->
+	{#each ['w-144', 'w-80'] as width (width)}
+		<section aria-label="Folded" class={[width, 'mt-2 sheet-quiet p-2']}>
+			<Outline class="space-y-1">
+				{#each rows as row (row.title)}
+					<OutlineNode rowKey={row.title} count={0} title={row.title}>
+						{#snippet actions()}
+							<WorkspaceActions
+								inline
+								folded
+								standing={row.standing}
+								actions={row.actions}
+								{onaction}
+							/>
+						{/snippet}
+					</OutlineNode>
+				{/each}
+			</Outline>
+		</section>
+	{/each}
 </Story>

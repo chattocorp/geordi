@@ -122,25 +122,8 @@ it('reviews a reported PR without making it one of the team', () => {
 	const work = groupWork({ ...chat, pulls: [...chat.pulls, pull] }, pull);
 	expect(work.selected).toBe(pull);
 	expect(work.entries.map((c) => c.key)).toEqual(['#1', '#2', '#3']);
-	expect(work.pullsByBase.get(undefined)).toContain(pull);
 	// Nor does a saved one that is yet to be looked up again.
 	expect(groupWork(chat, pull).entries.map((c) => c.key)).toEqual(['#1', '#2', '#3']);
-});
-
-it('stacks a reported PR on the one whose branch it is based on', () => {
-	const details = { title: '', url: null, draft: false, checks: null, review: null };
-	const base = { ...chat.pulls[0], state: 'open' as const };
-	const pull = { number: '4', title: 'Next', state: 'open' as const, reported: true as const };
-	const { pullsByBase } = groupWork({
-		...chat,
-		pulls: [base, pull],
-		pullDetails: {
-			'1': { ...details, number: '1', state: 'open', base: 'main', branch: 'rooms' },
-			'4': { ...details, number: '4', state: 'open', base: 'rooms', branch: 'topics' }
-		}
-	});
-	expect(pullsByBase.get('#1')).toEqual([pull]);
-	expect(pullsByBase.get(undefined)).toEqual([base]);
 });
 
 it('keeps an open pull from a saved draft in view until it is closed', () => {
@@ -187,7 +170,6 @@ it('links a clean checkout in both directions without restoring dismissed PRs', 
 	expect(roster.treeFor(open)).toBe('one');
 	expect(roster.finished).toEqual([]);
 	expect(roster.extras[0].linked).toBe(open);
-	expect(roster.extrasFor.get('#1')).toEqual([extra]);
 });
 
 it('keeps finished PRs without a checkout in the order they were shared until dismissed', () => {
@@ -340,48 +322,4 @@ it('opens combined changes only for managed active checkouts, even when clean', 
 		id: 'two',
 		files: 0
 	});
-});
-
-it('orders stacks by upstream branches and keeps forks and repository boundaries distinct', () => {
-	const detail = (number: string, branch: string, base: string) => ({
-		number,
-		branch,
-		base,
-		title: branch,
-		url: null,
-		state: 'open' as const,
-		draft: false,
-		checks: null,
-		review: null
-	});
-	const pullDetails = {
-		'1': detail('1', 'images', 'design'),
-		'2': detail('2', 'other', 'main'),
-		'3': detail('3', 'design', 'main'),
-		'4': detail('4', 'render', 'images'),
-		'5': detail('5', 'api', 'design'),
-		'other#3': detail('3', 'design', 'main')
-	};
-	const team = {
-		...chat,
-		members: [],
-		work: [],
-		pullDetails,
-		pulls: Object.entries(pullDetails).map(([key, p]) => ({
-			number: p.number,
-			title: p.title,
-			state: p.state,
-			repoId: key.includes('#') ? 'other' : undefined
-		}))
-	};
-	const work = groupWork(team);
-	expect(work.pullsByBase.get(undefined)?.map(keyOf)).toEqual(['#2', '#3', 'other#3']);
-	expect(work.pullsByBase.get('#3')?.map(keyOf)).toEqual(['#1', '#5']);
-	expect(work.pullsByBase.get('#1')?.map(keyOf)).toEqual(['#4']);
-	pullDetails['1'].base = 'main';
-	expect(groupWork(team).pullsByBase.get(undefined)?.map(keyOf)).toContain('#1');
-	pullDetails['1'].base = 'render';
-	expect(groupWork(team).pullsByBase.get(undefined)?.map(keyOf)).toContain('#4');
-	pullDetails['2'].branch = 'design';
-	expect([...groupWork(team).pullsByBase.keys()]).toEqual([undefined]);
 });

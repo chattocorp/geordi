@@ -2,11 +2,12 @@
 	import type { WorkspaceAction } from '@geordi/ui/actions';
 	import WorkspaceActions from '@geordi/ui/WorkspaceActions.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
+	import type { RibbonView } from './TeamPullRibbon.svelte';
 	import { problemOf } from '#lib/problem.ts';
 	import { finishedActions, type FinishedWork } from './finished-actions.ts';
 	let props: FinishedWork = $props();
 	const groups = $derived(finishedActions(props));
-	/** The row it is on: the pull request's own, or its checkout's. */
+	/** The row it is on: that of the checkout still on its branch, or its own under Done. */
 	type Row = keyof typeof groups;
 	let busy = $state<WorkspaceAction['id']>();
 	let source = $state<Row>('tree');
@@ -37,12 +38,13 @@
 	}
 </script>
 
-{#snippet pullRibbon()}{@render ribbon('pull')}{/snippet}
-{#snippet treeRibbon()}{@render ribbon('tree')}{/snippet}
-{#snippet ribbon(row: Row)}
+{#snippet pullRibbon(view: RibbonView)}{@render ribbon('pull', view)}{/snippet}
+{#snippet treeRibbon(view: RibbonView)}{@render ribbon('tree', view)}{/snippet}
+{#snippet ribbon(row: Row, { folded }: RibbonView)}
 	{@const { standing, actions } = groups[row]}
 	<WorkspaceActions
 		inline
+		{folded}
 		{standing}
 		{actions}
 		pending={busy && source === row ? [busy] : []}

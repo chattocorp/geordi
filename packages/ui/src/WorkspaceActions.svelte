@@ -30,6 +30,8 @@
 		compact?: boolean;
 		/** Actions beside an outline title. Keep labels where the row has room. */
 		inline?: boolean;
+		/** The outline row is folded: only the next step. The rest waits inside. */
+		folded?: boolean;
 		onopenpull?(): void;
 		/** Shows the checks: makes an inline standing that is about them a button. */
 		onopenchecks?(): void;
@@ -45,6 +47,7 @@
 		askingIn,
 		compact = false,
 		inline = false,
+		folded = false,
 		onopenpull,
 		onopenchecks,
 		onaction
@@ -53,7 +56,7 @@
 	const primary = $derived(actions.find((action) => !action.aside));
 	// Compact ribbons show the next step. Full ribbons lead with Sync whenever it is available.
 	const ordered = $derived.by(() => {
-		if (compact) return primary ? [primary] : [];
+		if (compact || folded) return primary ? [primary] : [];
 		// Keep Continue left of Archive even when local edits make it the primary action.
 		if (actions[0]?.id === 'continue') return actions;
 		const sync = actions.find((action) => action.id === 'merge-upstream');
@@ -94,6 +97,11 @@
 			? 'bg-sunken text-muted dark:bg-frame dark:text-prose'
 			: tones[standing?.tone ?? 'neutral']
 	);
+	/** In a folded row the next step has the colour of how things stand, which says enough,
+	 * except of checks at work. */
+	const sign = $derived(folded && primary && standing?.checks === undefined ? null : standing);
+	/** With no name and no number, a lone action is a circle. */
+	const alone = $derived(ordered.length === 1 && ordered[0].incomingCommits === undefined);
 	const filled = $derived(standing?.tone === 'ok' || standing?.tone === 'merged');
 </script>
 
@@ -114,32 +122,26 @@
 					tone={standing?.tone === 'merged' ? 'merged' : 'ok'}
 					class={[
 						inline
-							? 'px-2 whitespace-nowrap first:pl-2.5 last:pr-2.5'
+							? alone
+								? 'px-0 whitespace-nowrap @max-md/outline:w-6 @md/outline:px-2.5'
+								: 'px-2 whitespace-nowrap first:pl-2.5 last:pr-2.5'
 							: '@max-md/titlebar:size-7 @max-md/titlebar:p-0',
 						quiet && 'text-ink',
 						quietGroup && 'dark:bg-current/20 dark:hover:bg-current/30'
 					]}
 					aria-label={inline ? label : undefined}
-					title={action.unavailable ?? (inline ? label : action.label)}
+					title={action.unavailable ??
+						(inline
+							? label + (next && standing && !sign ? ' · ' + standing.label : '')
+							: action.label)}
 					icon={action.icon}
 					disabled={disabled || !!action.unavailable}
 					busy={pending.includes(action.id)}
 					onclick={() => onaction(action)}
 				>
 					{#if inline}
-						<!-- Show the primary action's name first as the row gets wider. -->
-						<span
-							class={[
-								'hidden',
-								next
-									? ordered.length > 2
-										? '@sm/outline:inline'
-										: '@xs/outline:inline'
-									: ordered.length > 2
-										? '@3xl/outline:inline'
-										: '@sm/outline:inline'
-							]}
-						>
+						<!-- Only the next step has a name, and only where the title has room to spare. -->
+						<span class={['hidden', next ? '@md/outline:inline' : '@2xl/outline:inline']}>
 							{action.label}
 						</span>
 					{:else}
@@ -225,31 +227,31 @@
 			{/if}
 		</div>
 	{/if}
-	{#if inline && (standing || ordered.length)}
+	{#if inline && (sign || ordered.length)}
 		<div role="group" aria-label="Next steps" class="flex items-center gap-1">
-			{#if standing}
-				{#if standing.hint}
+			{#if sign}
+				{#if sign.hint}
 					<Button
 						variant="ghost"
 						size="sm"
-						label={standing.label}
-						title={standing.hint.text}
-						href={standing.hint.href}
+						label={sign.label}
+						title={sign.hint.text}
+						href={sign.hint.href}
 						target="_blank"
 						rel="external noreferrer"
-						icon={standing.icon}
+						icon={sign.icon}
 					/>
-				{:else if onopenchecks && (standing.checks !== undefined || standing.checksFailed)}
+				{:else if onopenchecks && (sign.checks !== undefined || sign.checksFailed)}
 					<button
 						type="button"
 						class="rounded-control hover:bg-hover"
-						aria-label={standing.label + ' · Show checks'}
+						aria-label={sign.label + ' · Show checks'}
 						onclick={onopenchecks}
 					>
-						<StandingIcon {standing} />
+						<StandingIcon standing={sign} />
 					</button>
 				{:else}
-					<StandingIcon {standing} />
+					<StandingIcon standing={sign} />
 				{/if}
 			{/if}
 			{@render actionButtons()}

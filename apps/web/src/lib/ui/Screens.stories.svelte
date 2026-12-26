@@ -47,7 +47,7 @@
 					title="Open palettes with Cmd+K"
 					href="#d"
 					standing={standing.ready}
-					actions={action('merge-pull', 'Merge PR', 'icon-[lucide--git-merge]')}
+					actions={action('merge-pull', 'Merge PR', 'icon-[lucide--merge]')}
 					onaction={noop}
 				/>
 				<WorkspaceRow

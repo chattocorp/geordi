@@ -554,6 +554,7 @@ const worktreeRun = (id: string) =>
 				base: owner.base,
 				target: state?.changes?.comparisonTarget,
 				pullTarget: state?.upstream?.pull?.base,
+				...(state?.upstream?.defaultBranch && { defaultBranch: state.upstream.defaultBranch }),
 				root: owner.worktree?.path,
 				version: state?.version,
 				paths: state?.changes?.files.map((file) => file.path),

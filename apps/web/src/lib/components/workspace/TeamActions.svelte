@@ -1,5 +1,5 @@
 <script lang="ts">
-	import TeamPullRibbon from './TeamPullRibbon.svelte';
+	import TeamPullRibbon, { type Ribbon } from './TeamPullRibbon.svelte';
 	import TeamRestoreRibbon from './TeamRestoreRibbon.svelte';
 	import TeamArchiveRibbon from './TeamArchiveRibbon.svelte';
 	import { CLOSED, MERGED } from '@geordi/ui/actions';
@@ -47,16 +47,24 @@
 			? keyOf(pull)
 			: undefined;
 	}
-	/** What can be done from a row, if anything. */
-	export function ribbonFor(key: string) {
-		const ended = endedOn(key);
-		if (ended) return finished[ended]?.content('tree');
-		return ribbons[key]?.content() ?? finished[key]?.content('pull');
+	/** What a row stands for: a pull request, a worktree, or both. */
+	type Row = { pull?: Pull; tree?: string };
+	function sourceOf({ pull, tree }: Row) {
+		// Nothing else can be done in a worktree that is gone.
+		if (tree && missing(tree)) return ribbons[tree];
+		const ended = tree && endedOn(tree);
+		if (ended) return on(finished[ended], 'tree');
+		if (pull?.state === 'open') return ribbons[keyOf(pull)];
+		return tree ? ribbons[tree] : pull && on(finished[keyOf(pull)], 'pull');
 	}
-	export function steps(key: string) {
-		const ended = endedOn(key);
-		if (ended) return finished[ended]?.steps('tree') ?? [];
-		return ribbons[key]?.steps() ?? finished[key]?.steps('pull') ?? [];
+	const on = (ribbon: TeamArchiveRibbon | undefined, row: 'tree' | 'pull') =>
+		ribbon && { content: () => ribbon.content(row), steps: () => ribbon.steps(row) };
+	/** What can be done from a row, if anything. */
+	export function ribbonFor(row: Row): Ribbon | undefined {
+		return sourceOf(row)?.content();
+	}
+	export function steps(row: Row) {
+		return sourceOf(row)?.steps() ?? [];
 	}
 </script>
 

@@ -12,7 +12,6 @@
 		actions,
 		summary,
 		children,
-		oncollapse,
 		row,
 		color,
 		...label
@@ -24,18 +23,13 @@
 		actions?: Snippet;
 		summary?: Snippet;
 		children?: Snippet;
-		oncollapse?: () => void;
 		row?: HTMLAttributes<HTMLDivElement>;
 		/** Any CSS colour: frames the row and everything under it. */
 		color?: string;
 	} = $props();
 	const outline = useOutline();
 	const open = $derived(outline.folds.isOpen(rowKey));
-	function toggle() {
-		const closing = open;
-		outline.folds.setOpen(rowKey, !closing);
-		if (closing) oncollapse?.();
-	}
+	const toggle = () => outline.folds.setOpen(rowKey, !open);
 </script>
 
 {#snippet node()}
@@ -45,7 +39,7 @@
 		data-outline-row
 		class={[
 			row?.class ?? [
-				'outline-row @container/outline item flex-wrap gap-0 focus-within:item-active',
+				'group outline-row @container/outline item flex-wrap gap-0 focus-within:item-active',
 				actions && 'pr-1'
 			],
 			outline.active(rowKey) && 'item-active'

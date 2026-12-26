@@ -215,6 +215,7 @@ async function lookUp(
 		repo: `${repo.owner}/${repo.name}`,
 		repoUrl: provider.urlFor({ repo }) ?? null,
 		branch,
+		...(defaultBranch && { defaultBranch }),
 		pushed,
 		createUrl: null,
 		pull: null

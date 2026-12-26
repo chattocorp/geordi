@@ -86,14 +86,7 @@
 	import type { Feedback } from './team-feedback.ts';
 	import { commentToShow } from '#lib/review-draft.svelte.ts';
 	import TeamOutline, { outlineFolds } from './TeamOutline.svelte';
-	import {
-		pullRow,
-		pullSection,
-		releaseRow,
-		treeRow,
-		treeSection,
-		type RowPath
-	} from './outline-rows.ts';
+	import { outlineWork, type RowPath } from './outline-rows.ts';
 	import { memberSetup } from './agent-setup.ts';
 	import TeamActions from './TeamActions.svelte';
 	import { conversationCopy, tabCopy } from './conversation-copy.svelte.ts';
@@ -638,6 +631,7 @@
 		)
 	);
 	const work = $derived(groupWork(chat, opened, roster));
+	const outlined = $derived(outlineWork(roster, chat.pullDetails));
 	const review = comparisons.follow(
 		() => work.selected,
 		() => scope
@@ -748,10 +742,11 @@
 		if (!target) return showOutline();
 		const key = keyOf(target);
 		const pull = roster.history.find((pull) => keyOf(pull) === key);
-		if (pull) return showOutline(section ? pullSection(pull, section) : pullRow(pull));
+		if (pull)
+			return showOutline(section ? outlined.pullSection(pull, section) : outlined.pullRow(pull));
 		// A dismissed pull request has no row. The checkout on its branch may.
 		const tree = target.worktreeId;
-		return showOutline(tree && runs[tree] ? treeRow(tree) : undefined);
+		return showOutline(tree && runs[tree] ? outlined.treeRow(tree) : undefined);
 	}
 	function revisit(ref: TeamReference, target: TeamItem) {
 		if ('number' in target && !ref.path) showPull(target);
@@ -957,8 +952,8 @@
 			else showSide = !showSide;
 		})
 	);
-	const revealSection = (tree: string, section: Parameters<typeof treeSection>[1]) =>
-		showOutline(treeSection(tree, section));
+	const revealSection = (tree: string, section: Parameters<typeof outlined.treeSection>[1]) =>
+		showOutline(outlined.treeSection(tree, section));
 	function checkout(tree: string) {
 		const run = runs[tree];
 		if (!run) return [];
@@ -1043,10 +1038,7 @@
 					id: 'notes',
 					label: 'Release notes',
 					icon: 'icon-[lucide--package]',
-					run: () => {
-						const linked = roster.checkouts.find((c) => c.tree === tree)?.linked;
-						return showOutline(releaseRow(tree, linked));
-					}
+					run: () => revealSection(tree, 'release')
 				});
 			if (live?.available && run?.runner.listed)
 				add({
@@ -1207,34 +1199,26 @@
 				label: turn.label,
 				run: () => selectTab('turn')
 			});
-		const rows = [
-			...ordered.map(({ worktreeId: tree }) => ({
-				key: tree,
-				tree,
-				path: treeRow(tree),
-				changes: roster.localById.get(tree)?.files ? treeSection(tree, 'changes') : undefined,
-				pull: undefined
-			})),
-			...roster.history.map((pull) => {
-				const key = keyOf(pull);
-				const trees = roster.checkoutsFor.get(key) ?? [];
-				return {
-					key,
-					tree: trees.length === 1 ? trees[0].tree : undefined,
-					path: pullRow(pull),
-					changes: pull.stats?.files !== 0 ? pullSection(pull, 'changes') : undefined,
-					pull
-				};
-			})
-		];
-		for (const { key, tree, path, changes, pull } of rows.toSorted(
+		const rows = outlined.all.flatMap(({ pull, checkouts, key }) => {
+			// Several worktrees on a pull request have rows of their own.
+			const tree = checkouts.length === 1 ? checkouts[0].tree : undefined;
+			const each = checkouts.length > 1 ? checkouts : [];
+			return [
+				{ key, pull, tree },
+				...each.map(({ tree }) => ({ key: tree, pull: undefined, tree }))
+			];
+		});
+		for (const { key, tree, pull } of rows.toSorted(
 			(a, b) => Number(b.tree === current) - Number(a.tree === current)
 		)) {
-			const repo = repoNames.get((pull ?? sessions.get(key))?.repoId ?? repoId) ?? repoName;
+			const local = tree ? roster.localById.get(tree) : undefined;
+			const session = tree ? sessions.get(tree) : undefined;
+			const path = tree ? outlined.treeRow(tree) : outlined.pullRow(pull!);
+			const repo = repoNames.get((pull ?? session)?.repoId ?? repoId) ?? repoName;
 			const detail = [pull && '#' + pull.number, tree ? checkoutLabel(tree) : repo]
 				.filter(Boolean)
 				.join(' · ');
-			const title = pull?.title ?? roster.localById.get(key)?.title ?? sessions.get(key)?.title;
+			const title = pull?.title ?? local?.title ?? session?.title;
 			const add = (command: Command) =>
 				result.push({
 					...command,
@@ -1252,14 +1236,17 @@
 				if (pull.stats?.files !== 0)
 					add({ group: 'Windows', id: 'diff', label: 'Combined diff', run: () => showDiff(pull) });
 			}
-			if (changes)
+			if (local?.files || (pull && pull.stats?.files !== 0))
 				add({
 					group: 'Windows',
 					id: 'changes',
 					label: 'Changes',
-					run: () => void showOutline(changes)
+					run: () =>
+						void showOutline(
+							tree ? outlined.treeSection(tree, 'changes') : outlined.pullSection(pull!, 'changes')
+						)
 				});
-			for (const action of actions?.steps(key) ?? [])
+			for (const action of actions?.steps({ pull, tree }) ?? [])
 				add({
 					group: 'Next steps',
 					id: action.id,
@@ -1484,7 +1471,7 @@
 			todos={chat.todos}
 			{saveTodo}
 			bind:this={outlinePane}
-			pullsByBase={work.pullsByBase}
+			work={outlined}
 			unavailable={chat.unavailablePulls}
 			ribbonFor={actions?.ribbonFor}
 			{folds}
@@ -1558,7 +1545,7 @@
 			searching={palette && owner.worktreeId !== id}
 			bind:this={runs[owner.worktreeId]}
 			revealTasks={() => {
-				for (const row of treeSection(owner.worktreeId, 'tasks')) folds.setOpen(row, true);
+				for (const row of outlined.treeSection(owner.worktreeId, 'tasks')) folds.setOpen(row, true);
 			}}
 			id={owner.worktreeId}
 			{execution}

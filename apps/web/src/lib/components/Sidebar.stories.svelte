@@ -99,7 +99,7 @@
 			}),
 			workspace('ready', 'Raise light mode text contrast', {
 				standing: ready,
-				actions: [{ id: 'merge-pull', label: 'Merge PR', icon: 'icon-[lucide--git-merge]' }]
+				actions: [{ id: 'merge-pull', label: 'Merge PR', icon: 'icon-[lucide--merge]' }]
 			}),
 			workspace('tokens', 'Check every token in dark mode', {
 				parentId: 'ready',
@@ -237,7 +237,7 @@
 				repoId: 'chatto',
 				standing: ready,
 				pull: pullOf('3990', 'Rename the event log', 'audit-log', 'main'),
-				actions: [{ id: 'merge-pull', label: 'Merge PR', icon: 'icon-[lucide--git-merge]' }]
+				actions: [{ id: 'merge-pull', label: 'Merge PR', icon: 'icon-[lucide--merge]' }]
 			}),
 			workspace('audit-view', 'Audit log view', {
 				repoId: 'chatto',
@@ -718,7 +718,7 @@
 	{@const merge = {
 		id: 'merge-pull',
 		label: 'Merge PR',
-		icon: 'icon-[lucide--git-merge]'
+		icon: 'icon-[lucide--merge]'
 	} as const}
 	{@const delegated = { parentId: 'release', delegated: true }}
 	{@render frame(

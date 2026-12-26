@@ -2,6 +2,7 @@
 	import WorkspaceActions from '@geordi/ui/WorkspaceActions.svelte';
 	import type { WorkspaceAction } from '@geordi/ui/actions';
 	import Notice from '#lib/ui/Notice.svelte';
+	import type { RibbonView } from './TeamPullRibbon.svelte';
 	import { problemOf } from '#lib/problem.ts';
 
 	let { tree, restore }: { tree: string; restore?: (id: string) => Promise<unknown> } = $props();
@@ -32,10 +33,11 @@
 	}
 </script>
 
-{#snippet ribbonContent()}
+{#snippet ribbonContent({ folded }: RibbonView)}
 	{#if restore}
 		<WorkspaceActions
 			inline
+			{folded}
 			standing={{
 				label: 'Worktree missing',
 				tone: 'danger',

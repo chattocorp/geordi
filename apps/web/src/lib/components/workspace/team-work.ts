@@ -1,5 +1,4 @@
 import { neutralFrame } from '@geordi/ui/outline';
-import { teamPullKey } from '#lib/review.ts';
 import { resolve } from '$app/paths';
 import { countChecks, type PullRequest } from '@geordi/protocol';
 import type { ThreadCheck } from '@geordi/upstream';
@@ -171,7 +170,6 @@ export function teamRoster({ legacy, members: team, work, pulls, extraWorktrees 
 	const finished = ordered.filter((p) => p.state !== 'open' && (!p.archived || treeFor(p)));
 	const extras = (extraWorktrees ?? []).map((extra) => ({ ...extra, linked: attached(extra) }));
 	const treesFor = Map.groupBy(work, pullKey);
-	const extrasFor = Map.groupBy(extraWorktrees ?? [], pullKey);
 	const checkoutsFor = Map.groupBy(checkouts, ({ linked }) => linked && keyOf(linked));
 	function sessionLabel(s: Member, compact = false) {
 		const tree = localById.get(s.worktreeId);
@@ -198,7 +196,6 @@ export function teamRoster({ legacy, members: team, work, pulls, extraWorktrees 
 		checkouts,
 		extras,
 		treesFor,
-		extrasFor,
 		localById,
 		sessions,
 		sessionLabel,
@@ -285,29 +282,6 @@ export function ownerOf(chat: Chat, item: TeamItem) {
 	return chat.members.find((m) => !m.archived && m.id === owner);
 }
 
-/** Open pull requests by the one whose branch they are based on, the rest under `undefined`.
- * Where a base could be one of several, or they form a cycle, they stay flat. */
-function stackPulls(pulls: Pull[], details: Chat['pullDetails']) {
-	const open = pulls.flatMap((pull) => {
-		const remote = pull.state === 'open' && details[teamPullKey(pull.number, pull.repoId)];
-		return remote ? [{ key: keyOf(pull), pull, branch: remote.branch, base: remote.base }] : [];
-	});
-	const bases = new Map<string, string>();
-	for (const { key, pull, base } of open) {
-		const found = open.filter((p) => base && p.pull.repoId === pull.repoId && p.branch === base);
-		if (found.length === 1) bases.set(key, found[0].key);
-	}
-	function ends(key: string) {
-		const seen = new Set<string>();
-		for (let at: string | undefined = key; at; at = bases.get(at)) {
-			if (seen.has(at)) return false;
-			seen.add(at);
-		}
-		return true;
-	}
-	return Map.groupBy(pulls, (p) => (ends(keyOf(p)) ? bases.get(keyOf(p)) : undefined));
-}
-
 /** What the team's changes can be compared by: each pull request with the checkouts on its
  * branch, and each checkout with changes that has none. */
 export function groupWork(chat: Chat, selected?: TeamItem, roster = teamRoster(chat)) {
@@ -333,7 +307,6 @@ export function groupWork(chat: Chat, selected?: TeamItem, roster = teamRoster(c
 	}
 	return {
 		entries,
-		pullsByBase: stackPulls(roster.history, chat.pullDetails),
 		selected: selected && 'id' in selected ? follow(selected) : (current ?? pull),
 		forItem(item: TeamItem) {
 			const key = 'id' in item && item.pull ? pullLabel(item.pull, item.repoId) : keyOf(item);

@@ -14,14 +14,15 @@ export type FinishedWork = {
 	archiveTree?: Command;
 };
 
-// A finished pull request and the checkout on its branch are two rows, each with its own
-// actions. Bind the command here because Archive and Dismiss share the same action ID.
+// A finished pull request is on the row of the checkout still on its branch, or on its own
+// under Done. Bind the command here because Archive and Dismiss share the same action ID.
 export function finishedActions({ standing, continuation, dismiss, archiveTree }: FinishedWork) {
 	const next: WorkspaceAction[] = continuation
 		? [
 				{
 					...CARRY_ON,
-					aside: !continuation.dirty,
+					// The lead's checkout has no Archive: Continue is all there is to do.
+					aside: !continuation.dirty && !!archiveTree,
 					unavailable: continuation.busy
 						? 'Continue once all agents in this checkout are idle'
 						: undefined
