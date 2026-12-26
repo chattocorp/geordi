@@ -2610,6 +2610,16 @@ function saveRoom(input: RoomInput) {
 		const pull = row(name);
 		const checks = pull.getByText('Checks').closest('button')!;
 		const other = pull.getByText('Other checks').closest('button')!;
+		// Titles start in one column. A ring follows its own, whole, before the results.
+		const box = (el: Element) => el.getBoundingClientRect();
+		const column = box(pull.getByText('Description')).left;
+		for (const name of ['Checks', 'Other checks']) {
+			const title = pull.getByText(name);
+			const ring = within(title.closest('button')!).getByRole('img');
+			await expect(box(title).left).toBe(column);
+			await expect(box(ring).left).toBeGreaterThan(box(title).right);
+			await expect(box(ring).width).toBe(16);
+		}
 		await expect(checks).toHaveTextContent('2 passed');
 		await expect(checks).not.toHaveTextContent('failed');
 		await expect(other).toHaveTextContent('1 failed');

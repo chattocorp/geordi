@@ -112,12 +112,12 @@
 		{#each checks as list (list.id)}
 			<!-- Its summary counts the checks. -->
 			<OutlineNode rowKey={section(list.id)} title={list.title} count={0} class="h-full pr-2">
-				{#snippet beforeTitle()}
-					<span class="mr-1 flex">
+				{#snippet summary()}
+					<span class="ml-1 flex shrink-0">
 						<Ring parts={list.results.parts} label={list.results.text} />
 					</span>
+					{@render checksSummary(list)}
 				{/snippet}
-				{#snippet summary()}{@render checksSummary(list)}{/snippet}
 				<TeamChecks section={list} {details} />
 			</OutlineNode>
 		{:else}
