@@ -1173,28 +1173,22 @@
 	}
 }
 
-.reference-pill {
-	@apply cursor-pointer badge text-sm no-underline hover:bg-current/20;
-	box-decoration-break: clone;
+/* Use the same line box for recipient buttons, links and editor decorations. */
+.reference-pill,
+.ProseMirror a:has(> .reference-pill) {
+	@apply inline-block max-w-full cursor-pointer rounded-full px-2 py-px align-baseline text-sm leading-5 font-medium no-underline hover:bg-current/20;
+	overflow-wrap: anywhere;
 }
-a.reference-pill,
-a:has(.reference-pill) {
-	text-decoration: none;
-}
-
 .reference-icon {
-	@apply mr-1 inline-block size-4 shrink-0 align-text-bottom;
+	@apply mr-1 inline-block size-4 shrink-0;
+	vertical-align: -0.1875em;
 }
-.reference-icon svg,
-.reference-pill svg {
-	@apply my-0 inline-block;
-}
-.reference-pill > svg {
-	@apply mr-1;
+.reference-icon svg {
+	@apply m-0 block size-full;
 }
 /* In ProseMirror the icon is a sibling of the decorated text inside its link. */
 .ProseMirror a:has(> .reference-pill) {
-	@apply badge bg-hover text-sm text-ink hover:bg-current/20;
+	@apply bg-hover text-ink;
 	&:has(.tone-ok) {
 		@apply tone-ok;
 	}
@@ -1208,6 +1202,6 @@ a:has(.reference-pill) {
 		@apply tone-accent;
 	}
 	.reference-pill {
-		@apply bg-transparent p-0;
+		@apply inline bg-transparent p-0;
 	}
 }

@@ -6821,6 +6821,18 @@ function saveRoom(input: RoomInput) {
 		const editor = canvas.getByRole('combobox', { name: 'Message' });
 		await userEvent.type(editor, 'Check #4050{Tab}with @Gr{Tab}using /rev{Tab}');
 		const pull = within(editor).getByRole('link', { name: '#4050' });
+		const bounds = pull.getBoundingClientRect();
+		const sameHeight = (node: Element) =>
+			expect(node.getBoundingClientRect().height).toBe(bounds.height);
+		for (const pill of [
+			within(editor).getByRole('button', { name: 'Remove @Grace' }),
+			within(editor).getByRole('link', { name: '/review' })
+		]) {
+			await sameHeight(pill);
+			if (!narrow()) await expect(pill.getBoundingClientRect().top).toBe(bounds.top);
+			await expect(pill.querySelector('.reference-icon')!.getBoundingClientRect().height).toBe(16);
+		}
+		await sameHeight(within(canvas.getByRole('log')).getByRole('link', { name: '#4050' }));
 		for (const target of [
 			pull,
 			within(canvas.getByRole('log')).getByRole('link', { name: '#4050' })
@@ -6851,6 +6863,7 @@ function saveRoom(input: RoomInput) {
 		);
 		const list = within(canvas.getByRole('region', { name: 'Todo' }));
 		await expect(list.getByRole('link', { name: '#4050' })).toHaveClass('tone-ok');
+		await sameHeight(list.getByRole('link', { name: '@Linus' }));
 		await expect(list.getByRole('link', { name: '@Linus' }).querySelector('svg')).toBeVisible();
 		await userEvent.click(canvas.getByRole('tab', { name: 'Scratchpad' }));
 		const pad = await canvas.findByRole('textbox', { name: 'Scratchpad' });
@@ -6859,6 +6872,7 @@ function saveRoom(input: RoomInput) {
 		await userEvent.keyboard('{Enter}Review #4050{Tab}with @');
 		await expect(canvas.getByRole('listbox', { name: 'References' })).toBeVisible();
 		await expect(within(pad).getByRole('link', { name: '#4050' })).toBeVisible();
+		await sameHeight(within(pad).getByRole('link', { name: '@Grace' }));
 		await expect(within(pad).getByText('#4021')).toHaveClass('tone-merged');
 		await expect(within(pad).getByText('#4034')).toHaveClass('tone-ok');
 	}}

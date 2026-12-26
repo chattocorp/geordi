@@ -39,10 +39,7 @@
 <svg
 	aria-hidden="true"
 	viewBox="0 0 36 36"
-	class={[
-		inline ? 'inline-block size-4.5 align-text-bottom' : compact ? 'size-6' : 'size-7',
-		'shrink-0'
-	]}
+	class={[inline ? 'block size-4' : compact ? 'size-6' : 'size-7', 'shrink-0']}
 	class:working
 	style:--cycle={working ? cycle + 'ms' : undefined}
 	style:--delay={working ? delay + 'ms' : undefined}
