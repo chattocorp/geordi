@@ -1,13 +1,13 @@
 /**
  * What may be opened in the machine's default app: documents and media, which only show
  * something. Agents choose what they link to, and opening a file can run it, so anything not
- * listed is refused: scripts, apps and links, office formats that can hold macros, and web
+ * listed is refused: scripts, apps and links, office formats that can hold macros (OpenDocument too), and web
  * pages and SVGs, which can run scripts.
  */
 const EXTENSIONS = new Set(
 	[
 		'png jpg jpeg gif webp avif heic heif bmp tif tiff ico',
-		'pdf rtf docx xlsx pptx odt ods odp csv tsv txt md markdown log',
+		'pdf rtf docx xlsx pptx csv tsv txt md markdown log',
 		'wav mp3 ogg oga opus flac m4a aac aif aiff',
 		'mp4 m4v mov webm mkv avi mpg mpeg ogv'
 	].flatMap((list) => list.split(' '))

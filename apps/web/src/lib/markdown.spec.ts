@@ -183,7 +183,12 @@ describe('renderMarkdown', () => {
 			'?skill=review',
 			'/',
 			'/archive',
-			'/repos',
+			'/repos/geordi',
+			'/repos/geordi/issues/3',
+			'/repos/geordi/milestones/2',
+			'/images/3f2a',
+			'/workspaces/w1/download?path=a.png',
+			'/settings',
 			'/repos/geordi/pulls/12',
 			'/settings/general',
 			'/workspaces/w1?agent=a1#x',
@@ -206,6 +211,16 @@ describe('renderMarkdown', () => {
 		says('/work/tree/%2e%2e/private', '/work/tree/../private', '/work/tree');
 		says('/work/tree/app?q=1', '/work/tree/app?q=1', '/work/tree');
 		says('/workspaces/../tmp/x.png', '/workspaces/../tmp/x.png', '/work/tree');
+		// where only the first part is a page's
+		for (const path of [
+			'/workspaces/other/.context/report.pdf',
+			'/repos/app/src/index.md',
+			'/archive/screenshots/result.png',
+			'/images/logo.png',
+			'/settings/app.json',
+			'/repos'
+		])
+			says(path, path, '/work/tree');
 		says('/tmp/a%20b.png', '/tmp/a b.png', '/work/tree');
 		// where the worktree is not known (yet)
 		says('.context/x.png', '.context/x.png');

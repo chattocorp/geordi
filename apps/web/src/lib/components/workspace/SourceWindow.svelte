@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import type { OnTools } from './window-tools.svelte.ts';
-	import type { Navigation } from './file-links.svelte.ts';
+	import { hasTeamFiles, teamFiles, type Navigation } from './file-links.svelte.ts';
 	import FileView from './FileView.svelte';
 	import Loading from '@geordi/ui/Loading.svelte';
 
@@ -21,6 +21,7 @@
 		/** Called while the file is shown, with what can be done with it from the tab bar. */
 		ontools?: OnTools;
 	} = $props();
+	const team = hasTeamFiles() ? teamFiles() : undefined;
 	const file = $derived(getSource({ workspaceId, path }));
 	// The daemon reports when a worktree file may have changed, just as for a diff. A new
 	// query loads by itself: refresh only when the file may have changed since.
@@ -39,6 +40,7 @@
 			current={file.current.content}
 			pictures={`/workspaces/${workspaceId}/picture?file&v=${version}`}
 			line={citation?.line}
+			fileLinks={team?.links(workspaceId)}
 			{ontools}
 		/>
 	{/key}

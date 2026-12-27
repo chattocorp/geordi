@@ -167,15 +167,28 @@ md.renderer.rules.image = (tokens, index, _options, env) => {
 	return `<a href="${url}" target="_blank" rel="noreferrer"><img src="${url}" alt="${alt}" data-picture="${escapeHtml(path)}" loading="lazy"></a>`;
 };
 
-/** The first part of the paths of Geordi's own pages (`src/routes`). */
-const PAGES = ['', 'archive', 'images', 'repos', 'settings', 'workspaces'];
+/**
+ * The paths of what Geordi itself serves (`src/routes`), down to their shape: a file may be
+ * in a directory of the same name (`/workspaces/app/report.pdf`).
+ */
+const PAGES = new RegExp(
+	'^/(?:' +
+		[
+			'archive',
+			'settings(?:/[a-z]+)?',
+			'images/[\\w-]+',
+			'workspaces/[\\w-]+(?:/(?:picture|download))?',
+			'repos/[\\w-]+(?:/(?:icon|(?:pulls|issues|milestones)/[\\w-]+))?'
+		].join('|') +
+		')?/?$'
+);
 
 /** Whether a link without a host leads to one of Geordi's pages, or to a place on the one shown. */
 function isPageLink(href: string) {
 	if (href.startsWith('?')) return true;
 	if (!href.startsWith('/')) return false;
 	const url = URL.parse(href, 'http://geordi');
-	return !!url && PAGES.includes(url.pathname.split('/')[1]);
+	return !!url && PAGES.test(url.pathname);
 }
 
 function sourceLink(href: string, root?: string) {

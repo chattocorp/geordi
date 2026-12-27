@@ -9,11 +9,18 @@ import {
 	writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix, win32 } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { opensInDefaultApp } from '@geordi/protocol';
-import { composerPaths, folderIn, openFile, openPage, sortPaths } from './folders.ts';
+import {
+	composerPaths,
+	folderIn,
+	leavesWorktree,
+	openFile,
+	openPage,
+	sortPaths
+} from './folders.ts';
 import type { Worktree } from './worktree.ts';
 
 describe('folderIn', () => {
@@ -51,6 +58,26 @@ describe('folderIn', () => {
 			files: ['assets/readme.md'],
 			folders: ['assets/audio']
 		});
+	});
+});
+
+describe('leavesWorktree', () => {
+	it('knows what separates the parts of a path on each system', () => {
+		for (const path of ['../a.txt', 'a/../../b.txt', '.git/config', 'a/.GIT/x.txt', '/a.txt'])
+			for (const system of [posix, win32]) expect(leavesWorktree(path, system)).toBe(true);
+		for (const path of [
+			'..\\a.txt',
+			'a\\..\\..\\b.txt',
+			'a/..\\..\\b.txt',
+			'.git\\x.txt',
+			'C:\\a.txt'
+		]) {
+			expect(leavesWorktree(path, win32)).toBe(true);
+			// only a strange name elsewhere
+			expect(leavesWorktree(path, posix)).toBe(false);
+		}
+		for (const path of ['.', 'a/b.txt', 'a/..b.txt', '.github/x.md'])
+			for (const system of [posix, win32]) expect(leavesWorktree(path, system)).toBe(false);
 	});
 });
 
@@ -98,7 +125,7 @@ describe('openFile', () => {
 	it.each(
 		[
 			'run.command run.sh run.bat run.exe run.ps1 a.js a.py A.app a.pkg a.dmg a.msi a.lnk',
-			'a.webloc a.url a.desktop a.docm a.xlsm a.doc a.html a.svg a.zip',
+			'a.webloc a.url a.desktop a.docm a.xlsm a.doc a.odt a.ods a.odp a.html a.svg a.zip',
 			'png .png dir/.txt a.png.command a.png/ noext a.unknown'
 		].flatMap((names) => names.split(' '))
 	)('refuses %s', async (name) => {
@@ -128,4 +155,13 @@ describe('openFile', () => {
 			expect(calls.splice(0)).toEqual([`reveal ${file}`]);
 		}
 	);
+
+	it.runIf(process.platform === 'darwin')('only shows a Finder alias in its folder', async () => {
+		const file = write('alias.txt');
+		// what Finder gives an alias: type `alis`, creator `MACS`, and the alias flag (0x8000)
+		const info = Buffer.concat([Buffer.from('alisMACS\x80', 'latin1'), Buffer.alloc(23)]);
+		execFileSync('/usr/bin/xattr', ['-wx', 'com.apple.FinderInfo', info.toString('hex'), file]);
+		await openIt(file);
+		expect(calls.splice(0)).toEqual([`reveal ${file}`]);
+	});
 });
