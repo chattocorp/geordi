@@ -2,6 +2,7 @@
 	import BranchPicker from './BranchPicker.svelte';
 	import OutlineItem from '@geordi/ui/OutlineItem.svelte';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
+	import DiffStat from '@geordi/ui/DiffStat.svelte';
 	import RunTools from '@geordi/ui/RunTools.svelte';
 	import Loading from '@geordi/ui/Loading.svelte';
 	import Ring from '@geordi/ui/Ring.svelte';
@@ -365,6 +366,14 @@
 		{#snippet actions()}
 			{@const run = unprepared && runs[unprepared.tree]}
 			{@const setup = unprepared && setupOf(unprepared.tree)}
+			{#if !open && !pull && local}
+				<!-- Short of room, the branch needs it more. Unfolded, Changes has the totals. -->
+				<DiffStat
+					class="mx-1 font-mono item-meta @max-sm/outline:hidden"
+					added={local.added}
+					removed={local.removed}
+				/>
+			{/if}
 			{#if !open && checkouts.length}{@render crew(checkouts)}{/if}
 			{#if !open && unprepared && run && setup}
 				<!-- With several worktrees, only the row of each says which one it is for. -->
