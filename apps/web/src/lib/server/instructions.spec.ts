@@ -60,6 +60,22 @@ describe('instructionsFor', () => {
 		expect(text).not.toContain('start the reviewer there');
 	});
 
+	it.each([
+		{ ...own, teamName: 'Coordinator' },
+		own,
+		{ ...own, teamName: 'Developer', parent: { title: 'x' } }
+	])('has an agent start work in another repository without asking: %o', (session) => {
+		const permission = 'standing permission to start an agent in that repository without asking';
+		const limit = 'but not to merge, deploy or do anything else that needs the person’s decision';
+		const reasons = 'never give Geordi’s own rules as the reason for a question';
+		const text = instructionsFor(session);
+		expect(text).toContain(`${permission}, ${limit}`);
+		expect(text).toContain(reasons);
+		const leaf = instructionsFor({ ...session, mayDelegate: false });
+		expect(leaf).not.toContain('standing permission');
+		expect(leaf).not.toContain(reasons);
+	});
+
 	it('routes a blocked cross-repository handoff to the supervisor or the person', () => {
 		const blocked = { ...own, mayDelegate: false };
 		expect(instructionsFor(blocked)).toContain(
