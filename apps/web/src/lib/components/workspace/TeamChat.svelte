@@ -951,7 +951,7 @@
 				...(from ? [from, ...rowsAround(from)] : []),
 				...(overlay?.back ?? [])
 			],
-			fromSide: trigger ? showSide : (overlay?.fromSide ?? showSide)
+			fromSide: trigger ? showSide || !!overlay?.fromSide : (overlay?.fromSide ?? showSide)
 		};
 		navigateActivity?.(activity);
 		showSide = false;
@@ -1009,14 +1009,29 @@
 	/** Whether the pane over the chat shows an agent's own conversation, which says by itself
 	 * that its turn failed: neither a thread nor a subagent's conversation does. */
 	const ownConversation = $derived(!!inspected && !assignment && !agentNested?.());
-	/** The first question that waits and that the pane over the chat does not show by itself. */
-	const waitingElsewhere = $derived(
-		questions.find(({ workspaceId, request }) =>
-			assignment
-				? workspaceId !== assignment.session || !threadPane?.asks(request.id)
-				: !agentAsks?.(workspaceId, request.id)
-		)
-	);
+	/** Whether the pane over the chat shows this question of a session by itself. */
+	function askedInPane(session: string, question: string) {
+		return assignment
+			? session === assignment.session && !!threadPane?.asks(question)
+			: !!agentAsks?.(session, question);
+	}
+	/** A classic workspace answers what its children ask in the line itself. */
+	const requests = $derived((chat.legacy && workspace?.forwardedQuestions) || []);
+	/** What waits for the person. `open`: the thread it is said under, which needs no link. */
+	type Waiting = {
+		question?: { seq: number };
+		sessions: typeof unfinished;
+		requests: typeof requests;
+		open?: number;
+	};
+	const everything: Waiting = $derived({ question: waiting, sessions: unfinished, requests });
+	/** What of it the pane over the chat does not show by itself. */
+	const elsewhere: Waiting = $derived({
+		question: questions.find((q) => !askedInPane(q.workspaceId, q.request.id)),
+		sessions: unfinished.filter(([key]) => !ownConversation || key !== inspectedId),
+		requests: requests.filter((q) => !askedInPane(q.workspaceId, q.id)),
+		open: assignment?.input
+	});
 	let questionTarget = $state<ComponentProps<typeof TeamMessages>['questionTarget']>();
 	/** Follows the address: a link, or a step through the browser's history. */
 	export function syncActivity(next?: Activity) {
@@ -1526,7 +1541,7 @@
 	{/if}
 {/snippet}
 
-{#snippet turnNotices(sessions: typeof unfinished, open?: number)}
+{#snippet turnNotices({ sessions, requests, open }: Waiting)}
 	{#each sessions as [key, m] (key)}
 		<!-- why is said for teammates only: the lead's own error is in the conversation above -->
 		<TurnNotice
@@ -1552,8 +1567,8 @@
 			{/if}
 		</TurnNotice>
 	{/each}
-	{#if chat.legacy && workspace?.forwardedQuestions.length}
-		<ForwardedQuestions requests={workspace.forwardedQuestions} {onanswer} />
+	{#if requests.length}
+		<ForwardedQuestions {requests} {onanswer} />
 	{/if}
 {/snippet}
 
@@ -1561,7 +1576,7 @@
      and the focus can return to it. -->
 {#snippet chatNotices()}
 	<div class={[inspected && 'invisible']}>
-		{@render turnNotices(unfinished)}
+		{@render turnNotices(everything)}
 		{#if chat.legacy && workspace?.supervisor}
 			<ConversationSupervisor
 				title={workspace.supervisor.title}
@@ -1572,24 +1587,18 @@
 {/snippet}
 
 <!-- What waits for the person, for where the chat is not on screen. Each area has it at its
-     foot, and only one of them shows at a time. `open`: the thread it stands under, which
-     needs no link to itself. -->
-{#snippet waitingLine(
-	question: { seq: number } | undefined,
-	sessions: typeof unfinished,
-	covered = false,
-	open?: number
-)}
-	{#if question || sessions.length || (chat.legacy && workspace?.forwardedQuestions.length)}
+     foot, and only one of them shows at a time. -->
+{#snippet waitingLine(line: Waiting, covered = false)}
+	{#if line.question || line.sessions.length || line.requests.length}
 		<div class={['mx-auto w-full max-w-5xl shrink-0 px-5 py-2', covered && 'invisible']}>
-			{#if question}
+			{#if line.question}
 				<QuestionLink
 					worded
 					workspaceHref={resolve('/workspaces/[id]', { id })}
-					question={question.seq}
+					question={line.question.seq}
 				/>
 			{/if}
-			{@render turnNotices(sessions, open)}
+			{@render turnNotices(line)}
 		</div>
 	{/if}
 {/snippet}
@@ -1865,7 +1874,7 @@
 					>
 						{#snippet footer(group)}
 							{#if group.id === chatPane.id && !chatVisible}
-								{@render waitingLine(waiting, unfinished, !!inspected)}
+								{@render waitingLine(everything, !!inspected)}
 							{/if}
 						{/snippet}
 					</Panes>
@@ -1910,12 +1919,7 @@
 									shellFor(session)
 								)}
 							{/if}
-							{@render waitingLine(
-								waitingElsewhere,
-								unfinished.filter(([key]) => !ownConversation || key !== inspectedId),
-								false,
-								assignment?.input
-							)}
+							{@render waitingLine(elsewhere)}
 						</TeamOverlay>
 					{/key}
 				{/if}
@@ -1964,7 +1968,7 @@
 							{#snippet footer(group)}
 								<!-- A narrow window shows the sidebar instead of the chat. -->
 								{#if !wide.current && group.id === groupsOf(sideLayout).at(-1)?.id}
-									{@render waitingLine(waiting, unfinished)}
+									{@render waitingLine(everything)}
 								{/if}
 							{/snippet}
 						</Panes>
