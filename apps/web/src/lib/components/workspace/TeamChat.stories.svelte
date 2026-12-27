@@ -7093,6 +7093,8 @@ function saveRoom(input: RoomInput) {
 		// Without a pull request, a folded worktree says how much changed. Unfolded, Changes does.
 		const totals = () => row('feat/room-topics').queryAllByText('+54');
 		await expect(totals()).toHaveLength(1);
+		// Also at the width the sidebar has by default.
+		await expect(totals()[0]).toBeVisible();
 		await expect(row('fix/room-links').queryByText(/^\+\d/)).toBeNull();
 		await userEvent.click(title('feat/room-topics'));
 		await expect(totals()).toHaveLength(1);

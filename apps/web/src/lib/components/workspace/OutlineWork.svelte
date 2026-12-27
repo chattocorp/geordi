@@ -369,7 +369,7 @@
 			{#if !open && !pull && local}
 				<!-- Short of room, the branch needs it more. Unfolded, Changes has the totals. -->
 				<DiffStat
-					class="mx-1 font-mono item-meta @max-sm/outline:hidden"
+					class="mx-1 font-mono item-meta @max-2xs/outline:hidden"
 					added={local.added}
 					removed={local.removed}
 				/>
