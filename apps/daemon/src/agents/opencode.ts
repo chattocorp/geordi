@@ -46,16 +46,10 @@ export function connectOpenCode(
 	let running = false;
 	const messages = agentMessages(emit);
 	const tools = new ToolInfos();
-	const questions = sessionQuestions('opencode', () => id, emit);
+	const questions = sessionQuestions('opencode', () => id, messages.flush, emit);
 	const connection = client({ name: 'Geordi' })
-		.onRequest(methods.client.elicitation.create, questions.request)
-		.onRequest(methods.client.session.requestPermission, ({ params, signal }) => {
-			const kind = options.settings.permissionMode === 'auto' ? 'reject_once' : 'allow_once';
-			const choice = params.options.find((o) => o.kind === kind);
-			if (choice && params.sessionId === id && !signal.aborted)
-				return { outcome: { outcome: 'selected', optionId: choice.optionId } };
-			return { outcome: { outcome: 'cancelled' } };
-		})
+		// Updates, then questions, side by side: handlers are tried in this order, each a step
+		// later, and a question must stay between the text before it and what comes after.
 		.onNotification(methods.client.session.update, ({ params }) => {
 			const u = params.update;
 			// Commands can arrive during session/new. Ignore transcript replay during load.
@@ -124,6 +118,14 @@ export function connectOpenCode(
 					break;
 				}
 			}
+		})
+		.onRequest(methods.client.elicitation.create, questions.request)
+		.onRequest(methods.client.session.requestPermission, ({ params, signal }) => {
+			const kind = options.settings.permissionMode === 'auto' ? 'reject_once' : 'allow_once';
+			const choice = params.options.find((o) => o.kind === kind);
+			if (choice && params.sessionId === id && !signal.aborted)
+				return { outcome: { outcome: 'selected', optionId: choice.optionId } };
+			return { outcome: { outcome: 'cancelled' } };
 		})
 		.connect(
 			ndJsonStream(

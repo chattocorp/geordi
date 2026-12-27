@@ -114,6 +114,12 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line=
    process.on('SIGTERM',()=>{refuse('Internal error');setTimeout(()=>process.exit(0),200);});return;
   }
   if(said==='hardware key'){state('running');result({messageId:String(req.id)});return state('idle',{stopReason:'error',error:{code:-32603,message:${JSON.stringify(HARDWARE_KEY)}}});}
+  if(said==='key refused'){
+   state('running');result({messageId:String(req.id)});
+   // in one write, so that the client reads what Codex is signed in with and the refusal together
+   process.stdout.write([{method:'_auth/status_update',params:{authStatus:{kind:'api_key',label:'Test'}}},{method:'session/update',params:{sessionId:id,update:{sessionUpdate:'state_update',state:'idle',stopReason:'error',error:{code:-32000,message:'Authentication required'}}}}].map(msg=>JSON.stringify({jsonrpc:'2.0',...msg})+'\\n').join(''));
+   return;
+  }
   if(said==='signed out'){state('running');result({messageId:String(req.id)});return state('idle',{stopReason:'error',error:{code:-32000,message:'Authentication required'}});}
   if(said==='unauthorized')return out({id:req.id,error:{code:-32000,message:'Authentication required'}});
   if(said==='exit 143')process.exit(143);
@@ -128,6 +134,18 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line=
   if(said==='withdraw now'){out({method:'$/cancel_request',params:{requestId:103}});return;}
   if(said==='permission'){
    out({id:104,method:'session/request_permission',params:{sessionId:id,title:'Run tool?',subject:{type:'tool_call',toolCall:{toolCallId:'tool'}},options:[{optionId:'allow',kind:'allow_once',name:'Allow'},{optionId:'deny',kind:'reject_once',name:'Decline'}]}});
+   return;
+  }
+  if(said==='ask and go on'){
+   const update=(update)=>({method:'session/update',params:{sessionId:id,update}});
+   const message=(messageId)=>update({sessionUpdate:'agent_message',messageId,content:[{type:'text',text:messageId}]});
+   process.stdout.write([message('before'),{id:103,method:'elicitation/create',params:{sessionId:id,mode:'form',message:'Still working?',requestedSchema:{type:'object',properties:{reply:{type:'string'}}},_meta:{codex:{delivery:'async'}}}},message('after'),update({sessionUpdate:'state_update',state:'idle',stopReason:'end_turn',background:[]})].map(msg=>JSON.stringify({jsonrpc:'2.0',...msg})+'\\n').join(''));
+   return;
+  }
+  if(said==='explain and ask'){
+   // in one write, so that the client reads the text and the question together
+   const chunk=(text)=>({method:'session/update',params:{sessionId:id,update:{sessionUpdate:'agent_message_chunk',messageId:'why',content:{type:'text',text}}}});
+   process.stdout.write([chunk('Tea is '),chunk('milder.'),{id:101,method:'elicitation/create',params:{sessionId:id,mode:'form',message:'Tea or coffee?',requestedSchema:{type:'object',required:['drink'],properties:{drink:{type:'string',title:'Tea or coffee?',enum:['Tea','Coffee']}}}}}].map(msg=>JSON.stringify({jsonrpc:'2.0',...msg})+'\\n').join(''));
    return;
   }
   if(said==='ask'){out({id:101,method:'elicitation/create',params:{sessionId:id,mode:'form',message:'Tea or coffee?',requestedSchema:{type:'object',required:['drink'],properties:{drink:{type:'string',title:'Tea or coffee?',enum:['Tea','Coffee']}}}}});return;}
@@ -268,6 +286,11 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 			tool('e'); chunk('A'); chunk('B', 'm3'); chunk('C'); chunk('C'); chunk('B', 'm3');
 			return send({id:prompt,result:{stopReason:'end_turn'}});
 		}
+		if (req.params.prompt[0].text === 'explain and ask') {
+			const chunk = text => ({method:'session/update',params:{sessionId,update:{sessionUpdate:'agent_message_chunk',messageId:'why',content:{type:'text',text}}}});
+			process.stdout.write([chunk('Tea is '),chunk('milder.'),{id:'question',method:'elicitation/create',params:{sessionId,mode:'form',message:'Tea or coffee?',requestedSchema:{type:'object',required:['drink'],properties:{drink:{type:'string',title:'Tea or coffee?',enum:['Tea','Coffee']}}}}}].map(msg => JSON.stringify({jsonrpc:'2.0',...msg})+'\\n').join(''));
+			return;
+		}
 		if (req.params.prompt[0].text === 'Change model') {
 			const update = (sessionId, configOptions) => send({method:'session/update',params:{sessionId,update:{sessionUpdate:'config_option_update',configOptions}}});
 			model = 'provider/other-model';
@@ -280,6 +303,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 			{kind:'allow_once',optionId:'allow',name:'Allow'}, {kind:'reject_once',optionId:'deny',name:'Deny'}
 		]}});
 	default:
+		if (req.id === 'question') return send({id:prompt,result:{stopReason:'end_turn'}});
 		if (req.id !== 'permission') return;
 		send({method:'session/update',params:{sessionId,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:model+' '+effort+' '+req.result.outcome.optionId}}}});
 		send({id:prompt,result:{stopReason:'end_turn'}});
@@ -754,6 +778,18 @@ describe('a session', () => {
 		expect(events.at(-2)).toEqual({ kind: 'text', id: 'answer', text: JSON.stringify(expected) });
 	});
 
+	it('keeps a Codex async request between what is said before and after it', async () => {
+		const { events, ended } = begin('ask and go on', { launch: { ...meta(), agent: 'codex' } });
+		await ended(1);
+		expect(events.slice(events.findIndex((e) => e.kind === 'text'))).toEqual([
+			{ kind: 'text', id: 'before', text: 'before' },
+			expect.objectContaining({ kind: 'question', blocking: false }),
+			{ kind: 'text', id: 'after', text: 'after' },
+			expect.objectContaining({ kind: 'question.closed' }),
+			{ kind: 'turn.completed' }
+		]);
+	});
+
 	it('closes a withdrawn Codex async request while its turn keeps running', async () => {
 		const { events, session, kinds } = begin('withdraw', { launch: { ...meta(), agent: 'codex' } });
 		await until(() => kinds().includes('question'));
@@ -944,6 +980,23 @@ describe('a session', () => {
 		expect(events.at(-2)).toEqual({ kind: 'text', id: 'answer', text: 'You said Coffee' });
 	});
 
+	it.each(['claude', 'codex', 'opencode'] as const)(
+		'passes on what %s said before its question, while the question is open',
+		async (agent) => {
+			const { session, events, kinds, ended } = begin('explain and ask', {
+				launch: { ...meta({ OPENCODE_PATH: process.execPath }), agent }
+			});
+			await until(() => kinds().includes('question'));
+			const question = events.at(-1)!;
+			if (question.kind !== 'question') throw new Error('Missing question');
+			expect(events.at(-2)).toEqual({ kind: 'text', id: 'why', text: 'Tea is milder.' });
+			session.answer(question.id, ['Tea']);
+			await ended(1);
+			// and does not say it again
+			expect(events.filter((e) => e.kind === 'text' && e.id === 'why')).toHaveLength(1);
+		}
+	);
+
 	it.each([
 		['Tea\nCoffee', { question_0: ['Tea', 'Coffee'] }],
 		['Water', { question_0_custom: 'Water' }]
@@ -1029,6 +1082,10 @@ describe('a session that goes wrong', () => {
 				? { error: KEY, outdated: false }
 				: { error: LOST.message, outdated: true };
 			expect(failures).toEqual(failures.map(() => expected));
+		});
+
+		it('knows a key that Codex is signed in with only right before it is refused', async () => {
+			expect(await failing('key refused', {})).toEqual({ error: KEY, outdated: false });
 		});
 
 		it('recognises it in what the wrapper hides, without passing that on', async () => {

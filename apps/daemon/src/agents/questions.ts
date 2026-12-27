@@ -15,6 +15,8 @@ const CODEX_OTHER = 'None of the above';
 export function sessionQuestions(
 	provider: Agent,
 	sessionId: () => string,
+	/** Passes on what the agent said so far: the person reads it before they answer. */
+	flushMessages: () => void,
 	emit: (event: HostEvent) => void
 ) {
 	const questions = new Map<string, (answers?: string[]) => void>();
@@ -126,6 +128,7 @@ export function sessionQuestions(
 			}
 			questions.set(key, answer);
 			signal.addEventListener('abort', abort, { once: true });
+			flushMessages();
 			emit({ kind: 'question', id: key, questions: items, blocking: !asyncQuestion });
 		});
 	};
