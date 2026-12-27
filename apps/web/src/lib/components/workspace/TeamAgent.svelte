@@ -66,6 +66,13 @@
 	export function nested() {
 		return !!child;
 	}
+	/** Whether a question of a session shows here: its own, or one passed on to it. */
+	export function asks(session: string, question: string) {
+		if (!agent || child) return false;
+		return session === id
+			? agent.transcript.some((item) => item.kind === 'question' && item.id === question)
+			: agent.forwardedQuestions.some((q) => q.workspaceId === session && q.id === question);
+	}
 	const reviewer = $derived.by(() => {
 		if (!agent || !childId) return;
 		for (const entry of subagents(agent.transcript)) if (entry.child.id === childId) return entry;

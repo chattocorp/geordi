@@ -152,9 +152,10 @@
 	});
 	$effect(() => {
 		if ((!team && !agent) || page.params.id !== id.current) return;
-		if (!location.searchParams.has('question')) return;
+		const question = location.searchParams.get('question');
+		if (question === null) return;
 		untrack(() => {
-			if (team) team.revealQuestion();
+			if (team) team.revealQuestion(question ? Number(question) : undefined);
 			else agent?.revealQuestion();
 			void goto(resolve('/workspaces/[id]', { id: id.current }), {
 				shallow: true,
@@ -216,6 +217,7 @@
 							);
 						}}
 						agentMarkdown={() => agent?.markdown() ?? null}
+						agentAsks={(session, question) => agent?.asks(session, question) ?? false}
 						agentNested={() => agent?.nested() ?? false}
 						revealConversation={() => agent?.revealConversation()}
 						scratchpad={workspace.git?.scratchpad

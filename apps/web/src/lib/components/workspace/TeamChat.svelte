@@ -164,6 +164,7 @@
 		threadActions,
 		watchThread,
 		agentMarkdown,
+		agentAsks,
 		agentNested,
 		revealConversation,
 		scratchpad
@@ -222,6 +223,8 @@
 			]
 		>;
 		agentMarkdown?: () => string | null;
+		/** Whether the agent pane shows this question of a session. */
+		agentAsks?: (session: string, question: string) => boolean;
 		/** Whether the agent pane shows a subagent’s conversation instead of the agent’s own. */
 		agentNested?: () => boolean;
 		revealConversation?: () => void;
@@ -943,7 +946,11 @@
 		const from = trigger ?? (focused instanceof HTMLElement ? focused : undefined);
 		overlay = {
 			view,
-			back: (!trigger && overlay?.back) || (from ? [from, ...rowsAround(from)] : []),
+			// What was pressed can be in the pane this replaces: then back to where that came from.
+			back: (!trigger && overlay?.back) || [
+				...(from ? [from, ...rowsAround(from)] : []),
+				...(overlay?.back ?? [])
+			],
 			fromSide: trigger ? showSide : (overlay?.fromSide ?? showSide)
 		};
 		navigateActivity?.(activity);
@@ -965,14 +972,15 @@
 		showActivity({ session: key, target }, trigger);
 		return true;
 	}
+	/** Each session lists its active delivery last, including resumed assignments. */
+	const latestThread = (key: string) => chat.threads?.findLast((t) => t.session === key);
 	function visitAgent(key: string, trigger?: HTMLElement): boolean {
 		if (key === id) {
 			selectTab('chat');
 			return true;
 		}
-		// Each session lists its active delivery last, including resumed assignments.
-		// Pin that delivery so new work cannot redirect an open reply.
-		const thread = chat.threads?.findLast((t) => t.session === key);
+		// Pin the delivery so new work cannot redirect an open reply.
+		const thread = latestThread(key);
 		if (!thread) return openAgent(key, undefined, trigger);
 		showActivity({ input: thread.input }, trigger);
 		return true;
@@ -1001,8 +1009,14 @@
 	/** Whether the pane over the chat shows an agent's own conversation, which says by itself
 	 * that its turn failed: neither a thread nor a subagent's conversation does. */
 	const ownConversation = $derived(!!inspected && !assignment && !agentNested?.());
-	/** A thread at work shows what its agent asks. */
-	const ownQuestion = $derived(ownConversation || (!!assignment && assignment.took === undefined));
+	/** The first question that waits and that the pane over the chat does not show by itself. */
+	const waitingElsewhere = $derived(
+		questions.find(({ workspaceId, request }) =>
+			assignment
+				? workspaceId !== assignment.session || !threadPane?.asks(request.id)
+				: !agentAsks?.(workspaceId, request.id)
+		)
+	);
 	let questionTarget = $state<ComponentProps<typeof TeamMessages>['questionTarget']>();
 	/** Follows the address: a link, or a step through the browser's history. */
 	export function syncActivity(next?: Activity) {
@@ -1021,7 +1035,8 @@
 		expanded = full;
 		showActivity(view);
 	}
-	export function revealQuestion() {
+	/** Leads to a question that waits, by its `seq`, or to the first one. */
+	export function revealQuestion(seq?: number) {
 		if (chat.legacy && !waiting) {
 			const aide = workspace?.aides.find((a) => a.asking);
 			if (aide) {
@@ -1030,10 +1045,11 @@
 			}
 		}
 		selectTab('chat');
-		if (!waiting) return;
+		const target = questions.find((q) => q.seq === seq) ?? waiting;
+		if (!target) return;
 		questionTarget = {
-			seq: waiting.seq,
-			lead: waiting.workspaceId === id ? waiting.request.id : undefined,
+			seq: target.seq,
+			lead: target.workspaceId === id ? target.request.id : undefined,
 			done() {
 				questionTarget = undefined;
 			}
@@ -1510,7 +1526,7 @@
 	{/if}
 {/snippet}
 
-{#snippet turnNotices(sessions: typeof unfinished)}
+{#snippet turnNotices(sessions: typeof unfinished, open?: number)}
 	{#each sessions as [key, m] (key)}
 		<!-- why is said for teammates only: the lead's own error is in the conversation above -->
 		<TurnNotice
@@ -1523,7 +1539,7 @@
 			oncancelsignin={codexLogin?.cancel}
 			onretry={retrySession && ((prompt) => retry(key, prompt))}
 		>
-			{#if key !== id && !(assignment && key === inspectedId)}
+			{#if key !== id && (open === undefined || latestThread(key)?.input !== open)}
 				<a
 					class="quiet-action"
 					onclick={(event) => inspect(event, key)}
@@ -1556,14 +1572,24 @@
 {/snippet}
 
 <!-- What waits for the person, for where the chat is not on screen. Each area has it at its
-     foot, and only one of them shows at a time. -->
-{#snippet waitingLine(asked: boolean, sessions: typeof unfinished, covered = false)}
-	{#if asked || sessions.length || (chat.legacy && workspace?.forwardedQuestions.length)}
+     foot, and only one of them shows at a time. `open`: the thread it stands under, which
+     needs no link to itself. -->
+{#snippet waitingLine(
+	question: { seq: number } | undefined,
+	sessions: typeof unfinished,
+	covered = false,
+	open?: number
+)}
+	{#if question || sessions.length || (chat.legacy && workspace?.forwardedQuestions.length)}
 		<div class={['mx-auto w-full max-w-5xl shrink-0 px-5 py-2', covered && 'invisible']}>
-			{#if asked}
-				<QuestionLink worded workspaceHref={resolve('/workspaces/[id]', { id })} />
+			{#if question}
+				<QuestionLink
+					worded
+					workspaceHref={resolve('/workspaces/[id]', { id })}
+					question={question.seq}
+				/>
 			{/if}
-			{@render turnNotices(sessions)}
+			{@render turnNotices(sessions, open)}
 		</div>
 	{/if}
 {/snippet}
@@ -1839,7 +1865,7 @@
 					>
 						{#snippet footer(group)}
 							{#if group.id === chatPane.id && !chatVisible}
-								{@render waitingLine(!!waiting, unfinished, !!inspected)}
+								{@render waitingLine(waiting, unfinished, !!inspected)}
 							{/if}
 						{/snippet}
 					</Panes>
@@ -1885,8 +1911,10 @@
 								)}
 							{/if}
 							{@render waitingLine(
-								questions.some((q) => !ownQuestion || q.workspaceId !== inspectedId),
-								unfinished.filter(([key]) => !ownConversation || key !== inspectedId)
+								waitingElsewhere,
+								unfinished.filter(([key]) => !ownConversation || key !== inspectedId),
+								false,
+								assignment?.input
 							)}
 						</TeamOverlay>
 					{/key}
@@ -1936,7 +1964,7 @@
 							{#snippet footer(group)}
 								<!-- A narrow window shows the sidebar instead of the chat. -->
 								{#if !wide.current && group.id === groupsOf(sideLayout).at(-1)?.id}
-									{@render waitingLine(!!waiting, unfinished)}
+									{@render waitingLine(waiting, unfinished)}
 								{/if}
 							{/snippet}
 						</Panes>

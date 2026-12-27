@@ -1,10 +1,19 @@
 <script lang="ts">
-	let { workspaceHref, worded = false }: { workspaceHref: string; worded?: boolean } = $props();
+	let {
+		workspaceHref,
+		question,
+		worded = false
+	}: {
+		workspaceHref: string;
+		/** Which question it leads to, where several can wait: the first one unless given. */
+		question?: number;
+		worded?: boolean;
+	} = $props();
 </script>
 
 <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the caller resolves the workspace path -->
 <a
-	href={`${workspaceHref}?question`}
+	href={`${workspaceHref}?question${question === undefined ? '' : `=${question}`}`}
 	aria-label="Open agent question"
 	title="Open agent question"
 	class={[

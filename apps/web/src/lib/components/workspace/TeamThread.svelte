@@ -90,6 +90,12 @@
 	const exchanges = $derived(
 		agent && threadExchanges(agent.transcript, thread.input, replies.at(-1)?.text)
 	);
+	/** Whether a question is on this thread. It can stay open after the assignment it came up in. */
+	export function asks(question: string) {
+		return !!exchanges?.some(({ parts }) =>
+			parts.some((part) => part.kind === 'question' && part.id === question)
+		);
+	}
 	export function markdown() {
 		return !live.error && exchanges?.length
 			? copyThread(session.name, roster, request, exchanges, replies)
