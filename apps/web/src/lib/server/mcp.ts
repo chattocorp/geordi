@@ -128,6 +128,9 @@ const introduction = {
 const reportGuide =
 	'An agent report gives the workspace id, parentId, agent kind, title, branch, path (its worktree’s directory: run git there to read its changes) and sharesWorktree flag. Read status (running or idle), reply (its latest message in the current or last turn: its answer once the turn is over), and error (the latest reported error, or null). For its pull request and checks, call workspace_status.';
 
+/** What a sender has to know of a message that could not be handed over yet. */
+const WAITING =
+	'At the limit of running agents, idle recipients are listed in waiting instead of pinged. Geordi delivers the message to each when an agent is free, so do not send it again.';
 const controlledTarget = 'an agent that reports to you, directly or through another agent';
 
 const MAX_WAIT_SECONDS = 45;
@@ -213,7 +216,8 @@ const taskInput = v.strictObject({
 const tools = {
 	add_agent: {
 		description:
-			'As team lead, recruit a new teammate and give them their first assignment. Prefer existing members from read_chat. Choose a preset from list_presets or a provider, model and effort from list_models. Omit worktree to share the lead checkout, or pass an existing team worktree ID. Returns the new member ID for post_message.',
+			'As team lead, recruit a new teammate and give them their first assignment. Prefer existing members from read_chat. Choose a preset from list_presets or a provider, model and effort from list_models. Omit worktree to share the lead checkout, or pass an existing team worktree ID. Returns the new member ID for post_message. ' +
+			WAITING,
 		input: v.strictObject({
 			prompt: startFields.prompt,
 			preset: startFields.preset,
@@ -341,7 +345,7 @@ const tools = {
 	},
 	post_message: {
 		description: (_kind: CallerKind, agents: Agents) =>
-			`Publish a message in the team chat. Only mentions (member IDs from read_chat) wake other agents. Omit mentions for a public update. The lead answers the person normally in its final message. Any two sessions can exchange ${agents.limits.pairDeliveries} messages, counting both directions and direct messages via send_message, until the person next writes or answers a question. If the limit with any recipient is reached, nobody receives the post.`,
+			`Publish a message in the team chat. Only mentions (member IDs from read_chat) wake other agents. Omit mentions for a public update. The lead answers the person normally in its final message. Any two sessions can exchange ${agents.limits.pairDeliveries} messages, counting both directions and direct messages via send_message, until the person next writes or answers a question. If the limit with any recipient is reached, nobody receives the post. ${WAITING}`,
 		input: v.strictObject({
 			text: v.pipe(v.string(), v.regex(/\S/), v.maxLength(32000)),
 			mentions: v.optional(v.array(v.string()), []),
@@ -544,6 +548,9 @@ const tools = {
 					: '',
 				kind === 'repository'
 					? `Any two sessions of a team, including agents it started in other repositories, can exchange ${agents.limits.pairDeliveries} messages until the person next writes or answers a question.`
+					: '',
+				kind === 'repository'
+					? 'At the limit of running agents, a message to an idle agent of your team waits (waitingForSlot in its report). Geordi delivers it when an agent is free, so do not send it again.'
 					: '',
 				'Returns the current agent report immediately. Use wait_for_agent for the reply.'
 			]
@@ -773,7 +780,7 @@ const tools = {
 		}
 	},
 	stop_agent: {
-		description: `Request a stop of the current turn of ${controlledTarget}. An idle agent stays idle. Returns its agent report immediately, which can still say running. Use wait_for_agent to confirm the turn ended.`,
+		description: `Request a stop of the current turn of ${controlledTarget}. An idle agent stays idle, and messages waiting to start it are withdrawn. Questions waiting to start it go to the person. Returns its agent report immediately, which can still say running. Use wait_for_agent to confirm the turn ended.`,
 		input: v.strictObject({ workspace_id: workspaceId }),
 		run: (agents: Agents, caller: string, input: { workspace_id: string }) => {
 			agents.stop(caller, input.workspace_id);

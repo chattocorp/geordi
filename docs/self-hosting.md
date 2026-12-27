@@ -84,7 +84,7 @@ The desktop app uses ports 7717 to 7719, keeps its data in `~/.geordi`, and logs
 - `GEORDI_DAEMON_PORT` (default `7700`): The port on 127.0.0.1 where daemons connect.
 - `GEORDI_ALLOWED_HOSTS` (default `localhost,127.0.0.1,[::1]`): The hostnames the forge answers to, a guard against DNS rebinding.
 - `GEORDI_AGENT_MAX_DEPTH` (default `3`): How deep agents starting agents may nest. `0` turns it off.
-- `GEORDI_AGENT_MAX_CHILDREN` (default `5`): How many agents one agent may have running at once.
+- `GEORDI_AGENT_MAX_CHILDREN` (default `5`): How many agents one agent may have running at once. Messages to further teammates wait until one is done.
 
 ## Daemon settings
 

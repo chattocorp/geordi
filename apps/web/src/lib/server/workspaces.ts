@@ -42,6 +42,7 @@ import {
 	memberId,
 	questionById,
 	toolById,
+	waitsSince,
 	type TeamReference,
 	type TeamPost,
 	type ActionId,
@@ -88,6 +89,8 @@ export type AgentReport = {
 	agent: Agent;
 	title: string;
 	status: Status;
+	/** It is idle, but has messages that start it once fewer agents are running. */
+	waitingForSlot?: true;
 	/** The branch the agent works on, once its worktree exists. */
 	branch: string | null;
 	/** Its worktree's directory, once it exists: to read its work with git there. */
@@ -261,6 +264,7 @@ export function createWorkspaces(
 		if (cursor && workspace.outputCursor === cursor) {
 			// said again: we may have gone away between recording a turn's end and what follows it
 			if (event.kind === 'turn.completed') carryOn(workspace);
+			slotFreed(workspace, event);
 			return;
 		}
 		// what the agent calls its session may come at any time, even after its turn
@@ -307,6 +311,11 @@ export function createWorkspaces(
 			}
 		};
 		store.append(output);
+		// It began by itself: what waited for it to start need not wait any longer.
+		if (event.kind === 'turn.started') {
+			startWaiting(workspace);
+			fillSlots(id);
+		}
 		if (newRequest && parent) {
 			const waits = [...waiting.values()].flatMap((group) =>
 				[...group].filter((wait) => wait.callerId === parent.id)
@@ -326,6 +335,8 @@ export function createWorkspaces(
 				const result = report(workspace);
 				for (const wait of waits) wait.finish(result);
 			}
+			// Before the lead hears of a failure, which may set it to work.
+			if (event.kind === 'turn.failed') slotFreed(workspace, event);
 			if (!parentWaiting) tellParent(workspace);
 			if (event.kind === 'turn.completed') {
 				if (workspace.team?.root === id)
@@ -335,6 +346,7 @@ export function createWorkspaces(
 				else {
 					carryOn(workspace);
 					notifyQuestion(workspace);
+					slotFreed(workspace, event);
 				}
 			}
 		}
@@ -434,13 +446,20 @@ export function createWorkspaces(
 	function deliverReport(child: Workspace, parent: Workspace, text: string) {
 		// after a failed turn, a parent's waiting messages stay put (see `record`), and so does this
 		const failureOf = chatMember(child) && child.id;
-		if (parent.status === 'running' || parent.queue.length === 0)
+		const waits = !!parent.team && mustWait(parent, parent.parentId);
+		if (!waits && (parent.status === 'running' || parent.queue.length === 0))
 			return say(parent, text, child.id, { failureOf });
 		store.append(
 			{
 				type: 'workspace.queued',
 				stream: `workspace:${parent.id}`,
-				data: { id: parent.id, text, ...(failureOf && { failureOf, teamDirect: false }) }
+				data: {
+					id: parent.id,
+					text,
+					...(failureOf && { failureOf }),
+					...((failureOf || waits) && { teamDirect: false }),
+					...(waits && { waiting: true })
+				}
 			},
 			{ actor: child.id }
 		);
@@ -472,6 +491,8 @@ export function createWorkspaces(
 	const held = new Map<string, string>();
 	const archiving = new Set<string>();
 	const deferredCompletions = new Set<string>();
+	/** Until a daemon that connected is caught up with, which turns still run is not known. */
+	let reconciling = false;
 	function refuseHeld(id: string) {
 		const doing = held.get(id);
 		if (doing) error(409, `This workspace is ${doing}`);
@@ -576,6 +597,10 @@ export function createWorkspaces(
 		} = {}
 	) {
 		const { id } = workspace;
+		// What waited to start it goes first, but a retry takes up the failed turn before that.
+		// So does a question that has waited longer.
+		const first = action === 'retry' || !!questionNotice;
+		if (!from && !first && waitsSince(workspace)) startWaiting(workspace);
 		const origin = {
 			...(threadInput && { threadInput }),
 			...(teamPost && { teamPost }),
@@ -607,6 +632,7 @@ export function createWorkspaces(
 		if (from === 'queued') {
 			images = workspace.attachments.queue[0];
 			pills = workspace.queuedPills?.[0] ?? [];
+			action = workspace.queuedActions?.[0] ?? undefined;
 		}
 		const deliveryId = randomUUID();
 		const working = workspace.status === 'running';
@@ -641,6 +667,9 @@ export function createWorkspaces(
 		// append applies the projection synchronously, including the briefing and attachments.
 		const pending = workspace.pendingMessages?.find((message) => message.deliveryId === deliveryId);
 		if (pending) deliver(workspace, pending, working);
+		if (!from && first && isRunning(workspace)) startWaiting(workspace);
+		// Its input gave up the slots of the interrupted agents it had started.
+		fillSlots(id);
 	}
 
 	/**
@@ -684,7 +713,149 @@ export function createWorkspaces(
 			{ actor }
 		);
 		// idle with messages waiting: the turn before failed, and this is the nudge to go on
-		if (workspace.status === 'idle') say(workspace, workspace.queue[0], actor, { from: 'queued' });
+		if (workspace.status === 'idle') sendNext(workspace, actor);
+	}
+
+	/** Sends the first message in the queue, and with it all that waited for a slot. */
+	function sendNext(workspace: Workspace, actor: string | null = null) {
+		if (waitsSince(workspace)) startWaiting(workspace);
+		else say(workspace, workspace.queue[0], actor, { from: 'queued' });
+	}
+
+	/**
+	 * Hands an agent the messages that waited for a slot, in order. The first in its queue
+	 * starts a turn, and those after it steer it, as they would have had there been a slot. The
+	 * first that is not to steer goes out when the turn ends, like the rest of the queue.
+	 */
+	function startWaiting(workspace: Workspace) {
+		while (workspace.queuedTeam?.some((queued) => queued.waiting)) {
+			const [next] = workspace.queuedTeam;
+			const steers =
+				next.waiting &&
+				!next.nextTurn &&
+				!workspace.queuedActions?.[0] &&
+				workspace.agent !== 'opencode';
+			if (isRunning(workspace) && !steers) return;
+			say(workspace, workspace.queue[0], null, { from: 'queued' });
+			// it could not be delivered, which failed the turn
+			if (!isRunning(workspace)) return;
+		}
+	}
+
+	/**
+	 * Starts agents whose messages wait for a slot, the longest waiting first, while there is
+	 * one. Called whenever one may have become free, so that while a message waits, there is none.
+	 */
+	function fillSlots(starterId: string) {
+		if (reconciling) return;
+		const starter = projection.get().get(starterId);
+		if (starter?.archivedAt || held.has(starterId)) return;
+		for (;;) {
+			const [next] = childrenOf(starterId)
+				.filter(
+					(child) =>
+						waitsAt(child) &&
+						hasSlot(child, starterId) &&
+						!archiving.has(child.id) &&
+						![child.id, child.worktreeId, `repo:${child.repoId}`].some((id) => held.has(id))
+				)
+				.sort((a, b) => waitsAt(a)! - waitsAt(b)!);
+			if (!next) return;
+			// Whichever of the two has waited longest is what it is started for. But a turn that
+			// was cut off is taken up again before anything else is said.
+			if (next.queuedActions?.[0] === 'retry' || waitsAt(next) === waitsSince(next))
+				startWaiting(next);
+			else askParent(next);
+		}
+	}
+
+	/** Since when an idle agent waits to start: for its messages, or for what an agent of its asks. */
+	function waitsAt(workspace: Workspace) {
+		const since = [
+			waitsSince(workspace),
+			workspace.team && unheardQuestion(workspace)?.asked.seq
+		].filter((seq) => seq !== undefined);
+		return since.length ? Math.min(...since) : undefined;
+	}
+
+	/** Whether a steering message came too late: one that began a turn has the settings of that turn. */
+	const missedTurn = (workspace: Workspace) =>
+		!!workspace.pendingMessages?.some((message) => !message.settings);
+
+	/** Whether an agent that has completed its turn is about to begin the next; see `carryOn`. */
+	const goesOn = (workspace: Workspace) =>
+		workspace.status === 'idle' &&
+		workspace.lastTurn === 'completed' &&
+		!waitsSince(workspace) &&
+		(workspace.queue.length > 0 || missedTurn(workspace));
+
+	/**
+	 * Whether there is a slot for an agent among those its starter has. An interrupted one
+	 * keeps its own until it is resumed or its starter has new input: nothing starts because
+	 * of an interruption (ADR-010).
+	 */
+	function hasSlot(workspace: Workspace, starterId: string) {
+		const lastInput = projection.get().get(starterId)?.turnSeq ?? 0;
+		const taken = childrenOf(starterId).filter(
+			(child) =>
+				child !== workspace &&
+				(isRunning(child) ||
+					goesOn(child) ||
+					(child.interrupted && (child.failedSeq ?? 0) > lastInput))
+		);
+		return taken.length < limits.children;
+	}
+
+	/** Resends what a daemon has not confirmed, and ends the turns it no longer has; see `reconcile`. */
+	function catchUp(running: string[]) {
+		const reported = new Set(running);
+		for (const workspace of projection.get().values()) {
+			if (workspace.archivedAt) continue;
+			let working = reported.has(workspace.id);
+			if (working)
+				for (const item of workspace.transcript)
+					if (item.kind === 'question' && item.delivery === 'pending' && item.answers)
+						dispatch({
+							type: 'agent.answer',
+							workspaceId: workspace.id,
+							questionId: item.id,
+							answers: item.answers
+						});
+			for (const message of workspace.pendingMessages ?? [])
+				if (deliver(workspace, message, working)) working = true;
+			// A restart can fall between recording completion and what follows it.
+			carryOn(workspace);
+			notifyQuestion(workspace);
+		}
+		for (const id of running)
+			if (projection.get().get(id)?.status !== 'running')
+				dispatch({ type: 'agent.stop', workspaceId: id });
+		for (const workspace of projection.get().values())
+			if (
+				workspace.status === 'running' &&
+				!workspace.pendingMessages?.length &&
+				!reported.has(workspace.id)
+			)
+				record(workspace.id, {
+					kind: 'turn.failed',
+					error: stoppedUnexpectedly(workspace.agent),
+					detail: 'The daemon no longer had this turn. It may have restarted.',
+					interrupted: true
+				});
+	}
+
+	function slotFreed(workspace: Workspace, event: AgentEvent) {
+		const starter = starterOf(workspace);
+		if (!starter) return;
+		if (event.kind === 'turn.completed' || (event.kind === 'turn.failed' && !event.interrupted))
+			fillSlots(starter);
+	}
+
+	/** Whether a message to an agent has to wait for a slot. Those that waited longer go first. */
+	function mustWait(workspace: Workspace, starterId: string | null) {
+		if (isRunning(workspace) || !starterId) return false;
+		fillSlots(starterId);
+		return !isRunning(workspace) && !hasSlot(workspace, starterId);
 	}
 
 	/**
@@ -694,10 +865,9 @@ export function createWorkspaces(
 	 */
 	function carryOn(workspace: Workspace) {
 		if (workspace.lastTurn !== 'completed' || archiving.has(workspace.id)) return;
-		// one that began a turn has the settings of that turn; one that steers has none
-		if (workspace.pendingMessages?.some((message) => !message.settings))
-			record(workspace.id, { kind: 'turn.started' });
-		else if (workspace.queue.length) say(workspace, workspace.queue[0], null, { from: 'queued' });
+		if (missedTurn(workspace)) record(workspace.id, { kind: 'turn.started' });
+		else if (workspace.queue.length && !waitsSince(workspace))
+			say(workspace, workspace.queue[0], null, { from: 'queued' });
 	}
 
 	/**
@@ -956,7 +1126,28 @@ export function createWorkspaces(
 	}
 
 	function stop(id: string) {
-		if (find(id).status !== 'running') return;
+		const workspace = find(id);
+		// A question it was to be started for goes to the person, or its agent would wait forever.
+		for (let next; (next = unheardQuestion(workspace));)
+			store.append({
+				type: 'workspace.questionForwarded',
+				stream: `workspace:${next.child.id}`,
+				data: { id: next.child.id, question: next.asked.id }
+			});
+		if (waitsSince(workspace)) {
+			// Take back what would start it later. From the end: each moves those after it.
+			const waiting = workspace.queuedTeam!.flatMap((queued, index) =>
+				queued.waiting ? [index] : []
+			);
+			store.append(
+				waiting.reverse().map((index) => ({
+					type: 'workspace.dequeued' as const,
+					stream: `workspace:${id}` as const,
+					data: { id, index }
+				}))
+			);
+		}
+		if (workspace.status !== 'running') return;
 		if (!dispatch({ type: 'agent.stop', workspaceId: id }))
 			record(id, { kind: 'turn.failed', error: 'Stopped' });
 	}
@@ -1027,11 +1218,16 @@ export function createWorkspaces(
 		return workspace;
 	}
 
+	const isRunning = (workspace: Workspace) => workspace.status === 'running';
+
 	/** Refuses to set another of a workspace's agents to work while too many already are. */
 	function ensureCapacity(parentId: string) {
-		const running = childrenOf(parentId).filter((child) => child.status === 'running');
-		if (running.length >= limits.children)
+		const children = childrenOf(parentId);
+		if (children.filter((w) => isRunning(w) || goesOn(w)).length >= limits.children)
 			error(429, `${limits.children} agents are already running; wait for one to finish`);
+		// Whoever waits has every slot that is not in use: a new agent must not overtake them.
+		if (children.some(waitsAt))
+			error(429, 'Other agents are already waiting for a free slot; wait for one to finish');
 	}
 
 	/** Stops circular exchanges: refuses a message if the sender's limit with any recipient is reached. */
@@ -1053,29 +1249,48 @@ export function createWorkspaces(
 	// A waiting parent's tool returns the request. Otherwise the child can wait for the
 	// parent's next free turn. Persist the wake-up with its receipt so a restart can retry it.
 	function notifyQuestion(parent: Workspace) {
+		// A teammate needs a slot for it, and is told once it is its turn for one.
+		if (parent.team && parent.parentId) fillSlots(parent.parentId);
+		else askParent(parent);
+	}
+
+	/**
+	 * The oldest request of an idle agent's own agents that it was not told of. After a turn
+	 * that failed or was stopped, only a request made since then: nothing older starts it.
+	 */
+	function unheardQuestion(parent: Workspace) {
 		if (
 			parent.status !== 'idle' ||
 			parent.archivedAt ||
-			parent.queue.length ||
-			held.has(parent.id) ||
-			archiving.has(parent.id)
+			(parent.queue.length && !waitsSince(parent))
 		)
 			return;
-		for (const child of childrenOf(parent.id)) {
-			if (child.status !== 'running') continue;
-			const asked = child.transcript.find(
-				(item) =>
-					item.kind === 'question' && item.open && item.route === 'parent' && !item.parentNotified
-			);
-			if (asked?.kind !== 'question') continue;
-			say(parent, questionNotice(child, asked), child.id, {
-				questionNotice: {
-					id: child.id,
-					question: asked.id
-				}
-			});
-			return;
-		}
+		const failed = parent.lastTurn === 'failed' || parent.lastTurn === 'stopped';
+		const after = failed ? (parent.failedSeq ?? 0) : 0;
+		return childrenOf(parent.id)
+			.filter(isRunning)
+			.flatMap((child) =>
+				child.transcript.flatMap((asked) =>
+					asked.kind === 'question' &&
+					asked.open &&
+					asked.route === 'parent' &&
+					!asked.parentNotified &&
+					asked.seq! > after
+						? [{ child, asked }]
+						: []
+				)
+			)
+			.sort((a, b) => a.asked.seq! - b.asked.seq!)[0];
+	}
+
+	function askParent(parent: Workspace) {
+		if (held.has(parent.id) || archiving.has(parent.id)) return;
+		const unheard = unheardQuestion(parent);
+		if (!unheard) return;
+		const { child, asked } = unheard;
+		say(parent, questionNotice(child, asked), child.id, {
+			questionNotice: { id: child.id, question: asked.id }
+		});
 	}
 
 	/** A child's request, as its parent is told of it: whole, so that it can decide at once. */
@@ -1136,6 +1351,7 @@ export function createWorkspaces(
 			agent: workspace.agent,
 			title: workspace.title,
 			status: workspace.status,
+			...(waitsSince(workspace) && { waitingForSlot: true as const }),
 			...worktreeOf(workspace),
 			sharesWorktree: workspace.worktreeId !== workspace.id,
 			// what it said on the way there is in the transcript, for read_workspace
@@ -1369,6 +1585,11 @@ export function createWorkspaces(
 				author,
 				plans.flatMap(({ session }) => session ?? [])
 			);
+		if (
+			limits.children < 1 &&
+			(seat || plans.some(({ session: s }) => !s || (s.parentId && !isRunning(s))))
+		)
+			error(429, 'No teammates can run: GEORDI_AGENT_MAX_CHILDREN is 0');
 		// A queued reply is still retractable. Publish it only when the lead takes it.
 		if (queue) {
 			if (author || plans.length !== 1 || plans[0].session?.id !== root.id)
@@ -1380,17 +1601,6 @@ export function createWorkspaces(
 				return { posted: true, pinged: [root.team?.name] };
 			}
 		}
-		const starting = new Map<string, number>();
-		if (seat) starting.set(root.id, 1);
-		for (const { session } of plans) {
-			const parent = session ? session.parentId : root.id;
-			if (parent && session?.status !== 'running')
-				starting.set(parent, (starting.get(parent) ?? 0) + 1);
-		}
-		for (const [parent, count] of starting)
-			if (childrenOf(parent).filter((m) => m.status === 'running').length + count > limits.children)
-				error(429, 'Too many agents running');
-
 		const recipients = plans.map(
 			({ member, session }) =>
 				session ??
@@ -1446,10 +1656,34 @@ export function createWorkspaces(
 			},
 			{ actor: from }
 		);
+		const waiting = new Set<Workspace>();
 		for (const member of recipients) {
 			const prompt = sender
 				? `Team chat ping from ${sender.team?.name} (${from}), worktree ${sender.worktreeId}:\n${text}`
 				: text;
+			if (mustWait(member, member.parentId)) {
+				store.append(
+					{
+						type: 'workspace.queued',
+						stream: `workspace:${member.id}`,
+						data: {
+							id: member.id,
+							text: prompt,
+							teamPost: posted.seq,
+							...(author && { teamDirect: false }),
+							...(action && { action }),
+							...(pills.length && { pills }),
+							...(images.length && { images }),
+							waiting: true
+						}
+					},
+					{ actor: author }
+				);
+				// A person's word gives up the slots of interrupted agents: there may be one now.
+				if (!author && member.parentId) fillSlots(member.parentId);
+				if (!isRunning(member)) waiting.add(member);
+				continue;
+			}
 			// A ribbon request is visible now, but waits its turn like any other action.
 			if (action) send(member.id, prompt, author, images, action, pills, { teamPost: posted.seq });
 			else say(member, prompt, author, { images, pills, teamPost: posted.seq });
@@ -1457,7 +1691,8 @@ export function createWorkspaces(
 		return {
 			posted: true,
 			...(added && { added }),
-			pinged: recipients.map((w) => w.team?.name),
+			pinged: recipients.filter((w) => !waiting.has(w)).map((w) => w.team?.name),
+			...(waiting.size && { waiting: [...waiting].map((w) => w.team?.name) }),
 			...(target !== undefined && {
 				worktreeId: recipients[0].worktreeId,
 				sessions: recipients.map((w) => w.id)
@@ -1533,12 +1768,16 @@ export function createWorkspaces(
 						description: w.team?.description,
 						worktreeId: w.worktreeId,
 						branch: worktreeOf(w).branch,
-						status: sessions.some((s) => s.status === 'running') ? 'running' : 'idle',
+						status: sessions.some(isRunning)
+							? 'running'
+							: sessions.some(waitsSince)
+								? 'waiting'
+								: 'idle',
 						sessions: sessions.map((s) => ({
 							id: s.id,
 							worktreeId: s.worktreeId,
 							branch: worktreeOf(s).branch,
-							status: s.status
+							status: waitsSince(s) ? 'waiting' : s.status
 						}))
 					};
 				}),
@@ -1796,8 +2035,13 @@ export function createWorkspaces(
 					403,
 					'You can only interrupt agents you started; without interrupt, it gets the message when its turn ends'
 				);
-			if (workspace.team && !external && find(callerId).team?.root === workspace.team.root)
-				ensurePairBudget(workspace.team.root, callerId, [workspace]);
+			const teammates =
+				workspace.team && !external && find(callerId).team?.root === workspace.team.root;
+			if (workspace.team && teammates) ensurePairBudget(workspace.team.root, callerId, [workspace]);
+			const starter = starterOf(workspace);
+			// A teammate's message can wait, unless no slot will ever free.
+			if (starter && !isRunning(workspace) && (!teammates || limits.children < 1))
+				ensureCapacity(starter);
 			if (asked.model || asked.effort) {
 				if (!supervised) error(403, 'You can choose the model only of agents that report to you');
 				if (interrupt && workspace.status === 'running')
@@ -1813,13 +2057,20 @@ export function createWorkspaces(
 			}
 			const stream = `workspace:${workspace.id}` as const;
 			const data = { id: workspace.id, text, ...(workspace.team && { teamDirect: true }) };
+			if (teammates && limits.children > 0 && mustWait(workspace, starter))
+				return void store.append(
+					{
+						type: 'workspace.queued',
+						stream,
+						data: { ...data, waiting: true, ...(interrupt === false && { nextTurn: true }) }
+					},
+					{ actor: callerId }
+				);
 			if (workspace.status === 'idle') {
-				const starter = starterOf(workspace);
-				if (starter) ensureCapacity(starter);
 				if (workspace.queue.length === 0) return say(workspace, text, callerId);
 				// messages are waiting (its last turn failed): this one joins them, and sets them off
 				store.append({ type: 'workspace.queued', stream, data }, { actor: callerId });
-				return say(workspace, workspace.queue[0], null, { from: 'queued' });
+				return sendNext(workspace);
 			}
 			if (!(interrupt ?? delegated))
 				return void store.append({ type: 'workspace.queued', stream, data }, { actor: callerId });
@@ -1843,7 +2094,7 @@ export function createWorkspaces(
 			};
 			const current = snapshot();
 			if (
-				workspace.status === 'idle' ||
+				(workspace.status === 'idle' && !waitsSince(workspace)) ||
 				current.childrenAsking ||
 				(workspace.parentId === callerId && current.parentQuestions)
 			)
@@ -1986,8 +2237,43 @@ export function createWorkspaces(
 			: [...projection.get().values()].filter((w) => w.team?.root === id);
 		// Questions and direct deliveries belong only in the person's timeline.
 		const threads = team.flatMap((w) => projection.threads.read(w.id));
+		const waiting = team.flatMap((w) =>
+			waitsSince(w)
+				? w.queuedTeam!.flatMap((queued, index) =>
+						// not a report of Geordi's own
+						queued.waiting && (queued.post || queued.direct)
+							? [
+									{
+										/** The post it came with; a direct message is one of the handoffs here. */
+										post: queued.post ?? queued.waiting.seq,
+										session: w.id,
+										index,
+										text: w.queue[index],
+										images: w.attachments.queue[index]
+									}
+								]
+							: []
+					)
+				: []
+		);
 		const continuations = team.flatMap((w) => projection.continuations(w.id) ?? []);
 		const handoffs = team.flatMap((w) => projection.teamHandoffs(w.id) ?? []);
+		// A direct message becomes a handoff on delivery. Show one that waits, too.
+		for (const w of team)
+			if (waitsSince(w))
+				w.queuedTeam!.forEach(({ waiting, post, direct }, index) => {
+					const from = w.sentBy.queue[index];
+					const sender = from && projection.get().get(from);
+					if (!waiting || post || !direct || !sender) return;
+					handoffs.push({
+						...waiting,
+						text: w.queue[index],
+						author: memberId(sender),
+						mentions: [memberId(w)],
+						...(sender.team?.memberId && { senderSession: from }),
+						...(w.team?.memberId && { recipientSessions: [w.id] })
+					});
+				});
 		const questions = team.flatMap((w) =>
 			Array.from(projection.teamQuestions(w.id) ?? [], ({ seq, request }) => ({
 				seq,
@@ -2006,6 +2292,7 @@ export function createWorkspaces(
 			replyCandidates: projection.replyCandidates(id),
 			homeRepoId: root.repoId,
 			...(threads.length && { threads }),
+			...(waiting.length && { waiting }),
 			...(continuations.length && { continuations }),
 			...(handoffs.length && { handoffs: handoffs.sort((a, b) => a.seq - b.seq) }),
 			...(questions.length && { questions: questions.sort((a, b) => a.seq - b.seq) }),
@@ -2059,6 +2346,7 @@ export function createWorkspaces(
 				})),
 				{ actor: null }
 			);
+			fillSlots(id);
 		},
 		postToTeam: (
 			id: string,
@@ -2372,6 +2660,12 @@ export function createWorkspaces(
 					carryOn(workspace);
 					notifyQuestion(workspace);
 				}
+				// Archived agents left their slots, and those held here can start again.
+				const starters = ids.flatMap((id) => {
+					const workspace = projection.get().get(id);
+					return workspace ? [id, starterOf(workspace)] : [];
+				});
+				for (const starter of new Set(starters)) if (starter) fillSlots(starter);
 			};
 		},
 
@@ -2659,41 +2953,18 @@ export function createWorkspaces(
 		 * were apart is not among them; it says so next.)
 		 */
 		reconcile(running: string[]) {
-			const reported = new Set(running);
-			for (const workspace of projection.get().values()) {
-				if (workspace.archivedAt) continue;
-				let working = reported.has(workspace.id);
-				if (working)
-					for (const item of workspace.transcript)
-						if (item.kind === 'question' && item.delivery === 'pending' && item.answers)
-							dispatch({
-								type: 'agent.answer',
-								workspaceId: workspace.id,
-								questionId: item.id,
-								answers: item.answers
-							});
-				for (const message of workspace.pendingMessages ?? [])
-					if (deliver(workspace, message, working)) working = true;
-				// A restart can fall between recording completion and what follows it.
-				carryOn(workspace);
-				if (workspace.lastTurn !== 'failed' && workspace.lastTurn !== 'stopped')
-					notifyQuestion(workspace);
+			reconciling = true;
+			try {
+				catchUp(running);
+			} finally {
+				reconciling = false;
 			}
-			for (const id of running)
-				if (projection.get().get(id)?.status !== 'running')
-					dispatch({ type: 'agent.stop', workspaceId: id });
-			for (const workspace of projection.get().values())
-				if (
-					workspace.status === 'running' &&
-					!workspace.pendingMessages?.length &&
-					!reported.has(workspace.id)
-				)
-					record(workspace.id, {
-						kind: 'turn.failed',
-						error: stoppedUnexpectedly(workspace.agent),
-						detail: 'The daemon no longer had this turn. It may have restarted.',
-						interrupted: true
-					});
+			// We may have gone away while a slot was free but its agent was held. Those of the
+			// turns that were lost are not free.
+			const starters = [...projection.get().values()].flatMap((workspace) =>
+				!workspace.archivedAt && waitsAt(workspace) ? (starterOf(workspace) ?? []) : []
+			);
+			for (const starter of new Set(starters)) fillSlots(starter);
 		}
 	};
 }

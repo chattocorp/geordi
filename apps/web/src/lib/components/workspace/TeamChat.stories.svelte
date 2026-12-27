@@ -1166,6 +1166,7 @@ function saveRoom(input: RoomInput) {
 	let starting = $state(true);
 	let threadReply = $state('');
 	const stopSession = fn(async () => {});
+	const withdraw = fn(async () => {});
 	const sendThread = fn(async ({ text, queue }: { text: string; queue: boolean }) => {
 		if (!queue) threadReply = text;
 	});
@@ -2645,6 +2646,53 @@ function saveRoom(input: RoomInput) {
 		const other = await row(/Scoped role assignments/);
 		await waitFor(() => expect(other).toHaveFocus());
 		await expect(other).toHaveAttribute('aria-expanded', 'true');
+	}}
+/>
+
+<Story
+	name="Assignment waiting for a free agent"
+	args={{
+		...rooms,
+		chat: {
+			...rooms.chat,
+			posts: [
+				{
+					seq: 3,
+					author: 'Ada',
+					text: 'Review the private room checks for the API.',
+					summary: 'Review the private room checks',
+					mentions: ['Linus', 'Grace'],
+					at
+				}
+			],
+			handoffs: [],
+			threads: [{ post: 3, input: 4, session: 'Linus', tools: 1, updates: 1, subagents: 0 }],
+			waiting: [{ post: 3, session: 'Grace', index: 0, text: 'Review the checks', images: [] }]
+		},
+		transcript: [
+			{ kind: 'user', teamSeq: 1, at, text: 'Can we support private rooms without a name?' },
+			{ kind: 'text', teamSeq: 2, at, text: 'Linus and Grace can review the checks.' }
+		],
+		threadActions: {
+			send: sendThread,
+			stop: stopSession,
+			remove: withdraw,
+			files: async () => [],
+			paths: async () => []
+		}
+	}}
+	play={async ({ canvas }) => {
+		const log = within(canvas.getByRole('log'));
+		const row = await log.findByRole('button', { name: /Grace.*Waiting for a free agent/ });
+		await expect(row).toBeVisible();
+		await expect(log.getByRole('button', { name: /Linus.*Working/ })).toBeVisible();
+		await userEvent.click(log.getByRole('button', { name: "Don't send this" }));
+		await expect(withdraw).toHaveBeenCalledWith({
+			workspaceId: 'Grace',
+			index: 0,
+			text: 'Review the checks',
+			images: []
+		});
 	}}
 />
 

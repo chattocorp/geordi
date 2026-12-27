@@ -10,30 +10,34 @@
 		thread,
 		summary,
 		showBranch,
-		onthread
+		onopen
 	}: {
 		session: Member;
-		thread: TeamThread;
+		/** Absent while the assignment waits for a free agent. */
+		thread?: TeamThread;
 		summary?: string;
 		showBranch: boolean;
-		onthread: (input: number, trigger: HTMLButtonElement) => void;
+		onopen: (trigger: HTMLButtonElement) => void;
 	} = $props();
 
-	const working = $derived(thread.took === undefined);
+	const working = $derived(thread && thread.took === undefined);
 	const branch = $derived(
 		showBranch ? (session.branch ?? session.worktreeId.slice(0, 8)) : undefined
 	);
 </script>
 
 <button
-	class="flex w-full items-center gap-3.5 rounded-control py-1 pr-1 text-left text-xs text-muted hover:bg-hover hover:text-ink @lg:items-baseline"
+	class={[
+		'flex w-full min-w-0 items-center gap-3.5 rounded-control py-1 pr-1 text-left text-muted hover:bg-hover hover:text-ink @lg:items-baseline',
+		thread ? 'text-xs' : 'text-sm'
+	]}
 	aria-haspopup="dialog"
 	title={branch}
-	onclick={(event) => onthread(thread.input, event.currentTarget)}
+	onclick={(event) => onopen(event.currentTarget)}
 >
-	<span class="sr-only">Open thread for</span>
+	<span class="sr-only">Open {thread ? 'thread' : 'conversation'} for</span>
 	<span class="grid w-8 shrink-0 place-items-center self-center">
-		<TeamAvatar name={session.name} compact working={working && !session.asking} />
+		<TeamAvatar name={session.name} compact working={!!working && !session.asking} />
 	</span>
 	<span class="flex min-w-0 flex-1 flex-col gap-x-3 @lg:flex-row @lg:items-baseline">
 		<span class="truncate text-sm font-semibold text-ink @lg:max-w-32" title={session.name}>
@@ -50,7 +54,9 @@
 		{/if}
 	</span>
 	<span class="flex shrink-0 items-baseline gap-1.5">
-		{#if working}
+		{#if !thread}
+			Waiting for a free agent
+		{:else if working}
 			{#if session.asking}Waiting{:else}
 				<span aria-hidden="true" class="flex self-center text-accent-ink"><Spinner /></span>
 				<span>Working</span>

@@ -1623,6 +1623,10 @@
 				? assignment?.post
 				: undefined}
 			onthread={(input, trigger) => showActivity({ input, fromChat: true }, trigger)}
+			onagent={(session, trigger) => openAgent(session, undefined, trigger)}
+			onwithdraw={threadActions &&
+				(({ session, index, text, images }) =>
+					threadActions.remove({ workspaceId: session, index, text, images }))}
 			{chat}
 			{id}
 			{pending}
