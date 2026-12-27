@@ -22,6 +22,9 @@ function teamTimeline(id: string, transcript: TranscriptItem[], chat: Chat) {
 	for (const threads of assignments.values())
 		for (const thread of threads) for (const reply of thread.replies ?? []) reports.add(reply);
 
+	// One that waits for a free agent has no thread yet, but a row to withdraw it in.
+	const waiting = new Set(chat.waiting?.map((w) => w.post));
+
 	// Show a plain prompt at delivery. An addressed post, review or assignment
 	// already has its own row, so omit the corresponding delivery envelope.
 	const deliveries = new Set<number>();
@@ -30,7 +33,7 @@ function teamTimeline(id: string, transcript: TranscriptItem[], chat: Chat) {
 	const posts: Entry[] = [...chat.posts, ...(chat.handoffs ?? []), ...(chat.questions ?? [])];
 	for (const post of posts.sort((a, b) => a.seq - b.seq)) {
 		if ('request' in post && post.workspaceId === id) continue;
-		if (reports.has(post.seq) && !assignments.has(post.seq)) continue;
+		if (reports.has(post.seq) && !assignments.has(post.seq) && !waiting.has(post.seq)) continue;
 		if (
 			'mentions' in post &&
 			!post.author &&

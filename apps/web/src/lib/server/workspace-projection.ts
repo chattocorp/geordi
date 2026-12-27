@@ -170,6 +170,8 @@ export type WorkspacesEvent =
 				failureOf?: string;
 				/** Its agent is idle: the message starts it once fewer agents are running (FDR-029). */
 				waiting?: true;
+				/** It is for a turn of its own: it does not steer the one that a message before it starts. */
+				nextTurn?: true;
 			};
 	  }
 	| { type: 'workspace.todo'; stream: WorkspaceStream; data: { id: string; change: TodoEvent } }
@@ -544,8 +546,12 @@ export type Workspace = {
 		threadInput?: number;
 		/** Since when it waits to start its idle agent, for want of a slot. A turn's end clears it. */
 		waiting?: { seq: number; at: string };
+		nextTurn?: true;
 	}[];
-	/** The `seq` of the latest input or start of a turn, and of the interruption that ended one. */
+	/**
+	 * The `seq` of the latest input or start of a turn (for a team's lead, also of a person's
+	 * word to a teammate that had to wait), and of the interruption that ended one.
+	 */
 	turnSeq?: number;
 	interruptedSeq?: number;
 	outputCursor?: string;
@@ -1098,6 +1104,9 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			delete workspaces.get(event.data.failureOf)?.failureUntold;
 		if (event.type === 'workspace.queued') {
 			const { action, pills, waiting } = event.data;
+			// Whoever gives out new work carries on without those that were interrupted.
+			const lead = waiting && actor === null && workspaces.get(workspace.parentId ?? '');
+			if (lead) lead.turnSeq = seq;
 			// What failed is taken up again before anything that waited for its end.
 			const place = waiting && action === 'retry' ? 0 : workspace.queue.length;
 			if (workspace.team)
@@ -1106,7 +1115,8 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 					direct: event.data.teamDirect,
 					post: event.data.teamPost,
 					threadInput: event.data.threadInput,
-					...(waiting && { waiting: { seq, at } })
+					...(waiting && { waiting: { seq, at } }),
+					...(event.data.nextTurn && { nextTurn: true as const })
 				});
 			if (action || workspace.queuedActions)
 				(workspace.queuedActions ??= Array(workspace.queue.length).fill(null)).splice(

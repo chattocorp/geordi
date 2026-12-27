@@ -5,12 +5,18 @@ import { join } from 'node:path';
 import type { AgentEvent, ForgeMessage } from '@geordi/protocol';
 import { RESUME } from '@geordi/ui/actions';
 import { describe, expect, it } from 'vitest';
+import { teamConversation } from '../components/workspace/team-conversation.ts';
+import type { Chat } from '../components/workspace/team-work.ts';
 import { EventStore, type GeordiEvent } from './events/index.ts';
 import { createRepos } from './repos.ts';
 import { createWorkspaces } from './workspaces.ts';
 
 /** A lead at work, and teammates of whom only two may run at a time. */
-function team({ lead: agent = 'claude' as const, mate = 'claude' as 'claude' | 'opencode' } = {}) {
+function team({
+	lead: agent = 'claude' as const,
+	mate = 'claude' as 'claude' | 'opencode',
+	children = 2
+} = {}) {
 	const path = mkdtempSync(join(tmpdir(), 'geordi-slots-'));
 	execFileSync('git', ['init', '-q', path]);
 	const store = new EventStore<GeordiEvent>(
@@ -21,7 +27,7 @@ function team({ lead: agent = 'claude' as const, mate = 'claude' as 'claude' | '
 	/** Another forge over the same log, as after a restart. */
 	const open = () =>
 		createWorkspaces(store, createRepos(store), (message) => (sent.push(message), true), {
-			limits: { depth: 3, children: 2 }
+			limits: { depth: 3, children }
 		});
 	let w = open();
 	const lead = w.create({
@@ -57,6 +63,14 @@ function team({ lead: agent = 'claude' as const, mate = 'claude' as 'claude' | '
 		told,
 		get w() {
 			return w;
+		},
+		/** A lead's agent in another repository. */
+		delegate(from = lead) {
+			const path = mkdtempSync(join(tmpdir(), 'geordi-slots-'));
+			execFileSync('git', ['init', '-q', path]);
+			const other = createRepos(store).register(path).id;
+			w = open();
+			return w.agents.start(from, { repository: other, worktree: 'own', prompt: 'Go' }).id;
 		},
 		restart() {
 			w = open();
@@ -131,6 +145,138 @@ describe('team messages at the limit of running agents', () => {
 			expect(t.told(t.cleo)).toEqual(['Review']);
 			expect(t.running()).toEqual([t.ben, t.cleo]);
 		}
+	});
+
+	it('starts what waits as soon as the lead has new input after an interruption', () => {
+		const t = team();
+		t.fill();
+		t.post('Review', [t.cleo]);
+		for (const id of [t.ada, t.ben, t.lead]) t.end(id, interrupted);
+		expect(t.told(t.cleo)).toEqual([]);
+		t.w.postToTeam(t.lead, 'Carry on', []);
+		expect(t.told(t.cleo)).toEqual(['Review']);
+	});
+
+	it('lets nobody overtake into the slot of an interrupted agent, which can resume in it', () => {
+		const t = team();
+		t.fill();
+		t.post('Review', [t.cleo]);
+		t.post('Docs', [t.dan]);
+		t.end(t.ada, interrupted);
+		expect(t.post('More docs', [t.dan])).toMatchObject({ waiting: ['Dan'] });
+		expect(t.running()).toEqual([t.ben]);
+		t.end(t.ben);
+		expect(t.running()).toEqual([t.cleo]);
+		expect(t.w.postToTeam(t.lead, RESUME.prompt, [t.ada], { action: 'retry' })).toMatchObject({
+			pinged: ['Ada']
+		});
+		expect(t.running()).toEqual([t.ada, t.cleo]);
+	});
+
+	it('has the person’s word start an agent though all slots are those of interrupted ones', () => {
+		const t = team();
+		t.fill();
+		t.post('Review', [t.cleo]);
+		for (const id of [t.ada, t.ben]) t.end(id, interrupted);
+		const posted = t.w.postToTeam(t.lead, 'Do this instead', [t.dan]);
+		expect(posted).toMatchObject({ pinged: ['Dan'] });
+		expect(posted).not.toHaveProperty('waiting');
+		expect(t.running()).toEqual([t.cleo, t.dan]);
+	});
+
+	it('fills a slot that freed while the lead was held', () => {
+		const t = team();
+		t.fill();
+		t.post('Review', [t.cleo]);
+		const release = t.w.hold([t.lead], 'being restored');
+		t.end(t.ada);
+		expect(t.told(t.cleo)).toEqual([]);
+		release();
+		expect(t.told(t.cleo)).toEqual(['Review']);
+	});
+
+	it('keeps the slot of an agent whose archiving is refused, for what it has queued', () => {
+		const t = team();
+		const [own] = t.post('Second PR', [t.ada], { worktree: 'own' }).sessions!;
+		t.post('Work', [t.ben]);
+		t.w.agents.send(t.lead, own, 'Follow-up', false);
+		for (const id of [t.cleo, t.dan]) t.post('Review', [id]);
+		const release = t.w.hold([own], 'being archived', [own]);
+		t.end(own);
+		t.end(t.ben);
+		expect(t.told(t.cleo)).toEqual(['Review']);
+		expect(t.told(t.dan)).toEqual([]);
+		release();
+		expect(t.told(own)).toEqual(['Second PR', 'Follow-up']);
+		expect(t.told(t.dan)).toEqual([]);
+	});
+
+	it('shows a reply that waits for the agent that assigned the work', () => {
+		const t = team();
+		t.fill();
+		t.w.agents.postMessage(t.ada, 'Check this', [t.ben]);
+		t.post('Review', [t.cleo]);
+		t.end(t.ada);
+		t.w.agents.postMessage(t.ben, 'Checked', [t.ada]);
+		const chat = t.w.teamChat(t.lead)! as unknown as Chat;
+		const post = chat.posts.at(-1)!.seq;
+		expect(chat.waiting).toMatchObject([{ post, session: t.ada }]);
+		expect(teamConversation(t.lead, [], chat).entries.has(post)).toBe(true);
+	});
+
+	it('keeps the slot of an agent that goes on with its queue, though its report wakes the lead', () => {
+		const t = team();
+		const other = t.delegate();
+		t.post('Work', [t.ben]);
+		t.end(t.lead);
+		t.w.agents.send(t.lead, other, 'Second', false);
+		t.post('Review', [t.cleo]);
+		t.end(other);
+		expect(t.told(other)).toEqual(['Go', 'Second']);
+		expect(t.running()).toEqual([t.ben, other]);
+		expect(t.told(t.cleo)).toEqual([]);
+	});
+
+	it('has an agent that a report wakes wait for a slot, too', () => {
+		const t = team();
+		t.fill();
+		const other = t.delegate(t.ada);
+		t.post('Review', [t.cleo]);
+		t.end(t.ada);
+		t.end(other);
+		expect(t.running().sort()).toEqual([t.ben, t.cleo].sort());
+		// It is Geordi's own notice, not an assignment to show or withdraw.
+		expect(t.w.teamChat(t.lead)!.waiting).toBeUndefined();
+		t.end(t.ben);
+		expect(t.w.get(t.ada).status).toBe('running');
+	});
+
+	it('does not let a new agent elsewhere overtake one that waits', () => {
+		const t = team();
+		t.fill();
+		t.post('Review', [t.cleo]);
+		t.end(t.ada, interrupted);
+		expect(() => t.delegate()).toThrow(refusal(/already waiting for a free slot/));
+	});
+
+	it('gives a message for the next turn a turn of its own', () => {
+		const t = team();
+		t.fill();
+		t.post('One', [t.cleo]);
+		t.w.agents.send(t.lead, t.cleo, 'Steers');
+		t.w.agents.send(t.lead, t.cleo, 'After that', false);
+		t.end(t.ada);
+		expect(t.told(t.cleo)).toEqual(['One', 'Steers']);
+		t.end(t.cleo);
+		expect(t.told(t.cleo)).toEqual(['One', 'Steers', 'After that']);
+	});
+
+	it('refuses, before anything is recorded, where no teammate may ever run', () => {
+		const t = team({ children: 0 });
+		const before = t.store.readAll().length;
+		expect(() => t.post('Work', [t.ada], { worktree: 'own' })).toThrow(refusal(/is 0/));
+		expect(() => t.w.agents.send(t.lead, t.ada, 'Work')).toThrow(refusal(/0 agents/));
+		expect(t.store.readAll()).toHaveLength(before);
 	});
 
 	it('starts the longest waiting first, and never more than the limit', () => {
@@ -366,6 +512,18 @@ describe('restarts while team messages wait', () => {
 		t.restart();
 		t.w.reconcile([t.lead, t.ben]);
 		t.w.record(t.ada, { kind: 'turn.completed' }, 'cli/1');
+		expect(t.told(t.cleo)).toEqual(['Review']);
+	});
+
+	it('starts what was held when the forge went away, though its slot freed long before', () => {
+		const t = team();
+		t.fill();
+		t.post('Review', [t.cleo]);
+		t.w.hold([t.cleo], 'moving to a new branch');
+		for (const id of [t.lead, t.ada, t.ben]) t.end(id);
+		t.restart();
+		expect(t.told(t.cleo)).toEqual([]);
+		t.w.reconcile([]);
 		expect(t.told(t.cleo)).toEqual(['Review']);
 	});
 
