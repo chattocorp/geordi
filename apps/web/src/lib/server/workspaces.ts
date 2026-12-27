@@ -1042,7 +1042,7 @@ export function createWorkspaces(
 		if (!spent.length) return;
 		// an agent working in another repository has neither teammates to message nor the chat
 		const instead = find(from).team?.delegated
-			? 'Finish your turn with a final reply instead: the agent you report to is told of it.'
+			? 'Finish your turn with a final reply instead.'
 			: 'You can still message other teammates, or post a public update without mentions.';
 		error(
 			429,
