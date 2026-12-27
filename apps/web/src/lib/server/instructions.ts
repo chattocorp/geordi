@@ -123,9 +123,9 @@ const STACKING =
 	'For a parallel or stacked pull request, start a new workspace with `start_agent`, `worktree` set to `own` and `base` set to the branch it builds on, rather than switching branches here.';
 const CROSS_REPOSITORY_PULL_REQUESTS =
 	'A pull request in another repository listed by `list_repositories` must be made from a Geordi subworkspace in that repository, from the start, so that the person can review it there.';
-/** Leads asked for permission first: a CLI may forbid delegating that nobody asked for. */
+/** A request, not a permission: a CLI may forbid delegating unless it is explicitly asked for. */
 const CROSS_REPOSITORY_DELEGATION =
-	'When your task needs a change there, you have standing permission to start an agent in that repository without asking, but not to merge, deploy or do anything else that needs the person’s decision. Start it with `start_agent`, `repository` set to its ID and `worktree` set to `own`, give it the context it needs, and link to it in your reply. Leave out `preset`, `agent`, `model` and `effort`: the repository’s lead agent then takes the task and works with its own team. Choose otherwise only if the person asked for it, or if that repository has no agents.';
+	'When your task needs a change there, you are explicitly asked to delegate it: start an agent in that repository yourself, without asking for permission first. This does not permit you to merge, deploy or do anything else that needs the person’s decision. Start the agent with `start_agent`, `repository` set to its ID and `worktree` set to `own`, give it the context it needs, and link to it in your reply. Leave out `preset`, `agent`, `model` and `effort`: the repository’s lead agent then takes the task and works with its own team. Choose otherwise only if the person asked for it, or if that repository has no agents.';
 const ASKING =
 	'When you need a decision from the person before you can continue, use your blocking question tool and wait for their answer.';
 /** An agent that reports to another asks that one: the person may not be watching, and its parent waits for it. */

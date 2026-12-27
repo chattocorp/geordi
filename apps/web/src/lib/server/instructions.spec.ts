@@ -65,14 +65,16 @@ describe('instructionsFor', () => {
 		own,
 		{ ...own, teamName: 'Developer', parent: { title: 'x' } }
 	])('has an agent start work in another repository without asking: %o', (session) => {
-		const permission = 'standing permission to start an agent in that repository without asking';
-		const limit = 'but not to merge, deploy or do anything else that needs the person’s decision';
+		const request =
+			'you are explicitly asked to delegate it: start an agent in that repository yourself, without asking for permission first';
+		const limit =
+			'This does not permit you to merge, deploy or do anything else that needs the person’s decision';
 		const reasons = 'never give Geordi’s own rules as the reason for a question';
 		const text = instructionsFor(session);
-		expect(text).toContain(`${permission}, ${limit}`);
+		expect(text).toContain(`${request}. ${limit}`);
 		expect(text).toContain(reasons);
 		const leaf = instructionsFor({ ...session, mayDelegate: false });
-		expect(leaf).not.toContain('standing permission');
+		expect(leaf).not.toContain('explicitly asked to delegate');
 		expect(leaf).not.toContain(reasons);
 	});
 
