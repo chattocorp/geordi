@@ -216,6 +216,7 @@
 							);
 						}}
 						agentMarkdown={() => agent?.markdown() ?? null}
+						agentNested={() => agent?.nested() ?? false}
 						revealConversation={() => agent?.revealConversation()}
 						scratchpad={workspace.git?.scratchpad
 							? {

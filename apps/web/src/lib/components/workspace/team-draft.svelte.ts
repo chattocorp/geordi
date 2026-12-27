@@ -337,6 +337,7 @@ export function createTeamDraft(
 					data.images = [];
 					data.pills = [];
 					data.text = '';
+					data.invite = undefined;
 					pinned = undefined;
 					detached = false;
 				}

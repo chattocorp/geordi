@@ -164,6 +164,7 @@
 		threadActions,
 		watchThread,
 		agentMarkdown,
+		agentNested,
 		revealConversation,
 		scratchpad
 	}: {
@@ -221,6 +222,8 @@
 			]
 		>;
 		agentMarkdown?: () => string | null;
+		/** Whether the agent pane shows a subagent’s conversation instead of the agent’s own. */
+		agentNested?: () => boolean;
 		revealConversation?: () => void;
 		/** The lead's scratchpad, the team's notes (FDR-021): `null` text while there is no file. */
 		scratchpad?: { text: string | null; save: (text: string) => Promise<unknown> };
@@ -979,7 +982,7 @@
 		const trigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : undefined;
 		if (visitAgent(key, trigger)) event.preventDefault();
 	}
-	const waiting = $derived.by(() => {
+	const questions = $derived.by(() => {
 		if (chat.legacy) {
 			const request = transcript?.find(
 				(item) =>
@@ -988,10 +991,18 @@
 					item.route !== 'parent' &&
 					item.blocking !== false
 			);
-			return request?.kind === 'question' ? { request, workspaceId: id, seq: 0 } : undefined;
+			return request?.kind === 'question' ? [{ request, workspaceId: id, seq: 0 }] : [];
 		}
-		return chat.questions?.find(({ request }) => request.open && request.blocking !== false);
+		return (
+			chat.questions?.filter(({ request }) => request.open && request.blocking !== false) ?? []
+		);
 	});
+	const waiting = $derived(questions.at(0));
+	/** Whether the pane over the chat shows an agent's own conversation, which says by itself
+	 * that its turn failed: neither a thread nor a subagent's conversation does. */
+	const ownConversation = $derived(!!inspected && !assignment && !agentNested?.());
+	/** A thread at work shows what its agent asks. */
+	const ownQuestion = $derived(ownConversation || (!!assignment && assignment.took === undefined));
 	let questionTarget = $state<ComponentProps<typeof TeamMessages>['questionTarget']>();
 	/** Follows the address: a link, or a step through the browser's history. */
 	export function syncActivity(next?: Activity) {
@@ -1280,7 +1291,7 @@
 				icon: 'icon-[lucide--plus]',
 				run: () => selectTab('draft')
 			});
-		else if (invitable?.length && !draft.data.invite && !pending)
+		else if (invitable?.length && !draft.mentions.includes(INVITEE) && !pending)
 			conversations.push({
 				group: 'Conversations',
 				id: 'invite',
@@ -1499,8 +1510,8 @@
 	{/if}
 {/snippet}
 
-{#snippet notices()}
-	{#each unfinished as [key, m] (key)}
+{#snippet turnNotices(sessions: typeof unfinished)}
+	{#each sessions as [key, m] (key)}
 		<!-- why is said for teammates only: the lead's own error is in the conversation above -->
 		<TurnNotice
 			name={members.get(m.id)?.sessions ? `${m.name} (${roster.sessionLabel(m)})` : m.name}
@@ -1512,7 +1523,7 @@
 			oncancelsignin={codexLogin?.cancel}
 			onretry={retrySession && ((prompt) => retry(key, prompt))}
 		>
-			{#if key !== id}
+			{#if key !== id && !(assignment && key === inspectedId)}
 				<a
 					class="quiet-action"
 					onclick={(event) => inspect(event, key)}
@@ -1528,11 +1539,32 @@
 	{#if chat.legacy && workspace?.forwardedQuestions.length}
 		<ForwardedQuestions requests={workspace.forwardedQuestions} {onanswer} />
 	{/if}
-	{#if chatVisible && chat.legacy && workspace?.supervisor}
-		<ConversationSupervisor
-			title={workspace.supervisor.title}
-			href={resolve('/workspaces/[id]', { id: workspace.supervisor.id })}
-		/>
+{/snippet}
+
+<!-- Out of sight behind an agent's conversation, but in its place: nothing moves back there,
+     and the focus can return to it. -->
+{#snippet chatNotices()}
+	<div class={[inspected && 'invisible']}>
+		{@render turnNotices(unfinished)}
+		{#if chat.legacy && workspace?.supervisor}
+			<ConversationSupervisor
+				title={workspace.supervisor.title}
+				href={resolve('/workspaces/[id]', { id: workspace.supervisor.id })}
+			/>
+		{/if}
+	</div>
+{/snippet}
+
+<!-- What waits for the person, for where the chat is not on screen. Each area has it at its
+     foot, and only one of them shows at a time. -->
+{#snippet waitingLine(asked: boolean, sessions: typeof unfinished, covered = false)}
+	{#if asked || sessions.length || (chat.legacy && workspace?.forwardedQuestions.length)}
+		<div class={['mx-auto w-full max-w-5xl shrink-0 px-5 py-2', covered && 'invisible']}>
+			{#if asked}
+				<QuestionLink worded workspaceHref={resolve('/workspaces/[id]', { id })} />
+			{/if}
+			{@render turnNotices(sessions)}
+		</div>
 	{/if}
 {/snippet}
 
@@ -1629,7 +1661,7 @@
 		{/if}
 	{:else if key === 'chat'}
 		<TeamMessages
-			notices={chatVisible ? notices : undefined}
+			notices={chatVisible ? chatNotices : undefined}
 			{roster}
 			{links}
 			bind:this={feed}
@@ -1806,14 +1838,8 @@
 						tools={paneTools}
 					>
 						{#snippet footer(group)}
-							<!-- What waits for the person is said on the tabs in front of the chat, too. -->
-							{#if !chatVisible && group.id === chatPane.id && group.active !== 'draft' && !terminalOf(group.active ?? '') && (waiting || unfinished.length || (chat.legacy && workspace?.forwardedQuestions.length))}
-								<div class="mx-auto w-full max-w-5xl px-5 py-2">
-									{#if waiting}
-										<QuestionLink worded workspaceHref={resolve('/workspaces/[id]', { id })} />
-									{/if}
-									{@render notices()}
-								</div>
+							{#if group.id === chatPane.id && !chatVisible}
+								{@render waitingLine(!!waiting, unfinished, !!inspected)}
 							{/if}
 						{/snippet}
 					</Panes>
@@ -1858,6 +1884,10 @@
 									shellFor(session)
 								)}
 							{/if}
+							{@render waitingLine(
+								questions.some((q) => !ownQuestion || q.workspaceId !== inspectedId),
+								unfinished.filter(([key]) => !ownConversation || key !== inspectedId)
+							)}
 						</TeamOverlay>
 					{/key}
 				{/if}
@@ -1901,6 +1931,12 @@
 										label="Open scratchpad"
 										onclick={showScratchpad}
 									/>
+								{/if}
+							{/snippet}
+							{#snippet footer(group)}
+								<!-- A narrow window shows the sidebar instead of the chat. -->
+								{#if !wide.current && group.id === groupsOf(sideLayout).at(-1)?.id}
+									{@render waitingLine(!!waiting, unfinished)}
 								{/if}
 							{/snippet}
 						</Panes>

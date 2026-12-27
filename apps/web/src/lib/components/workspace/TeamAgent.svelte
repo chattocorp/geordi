@@ -62,6 +62,10 @@
 	export function revealConversation() {
 		childId = undefined;
 	}
+	/** Whether a subagent's conversation shows in place of the agent's own. */
+	export function nested() {
+		return !!child;
+	}
 	const reviewer = $derived.by(() => {
 		if (!agent || !childId) return;
 		for (const entry of subagents(agent.transcript)) if (entry.child.id === childId) return entry;
