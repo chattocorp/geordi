@@ -1106,6 +1106,67 @@ function saveRoom(input: RoomInput) {
 		]
 	};
 	let finishUpload: (() => void) | undefined;
+	async function openPalette() {
+		const page = within(document.body);
+		const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+		await fireEvent.keyDown(document.activeElement ?? document.body, {
+			code: 'KeyK',
+			metaKey: mac,
+			ctrlKey: !mac
+		});
+		await page.findByRole('combobox', { name: 'Go to or do in this workspace' });
+		return page;
+	}
+	/** What waits for the person in the stories of the line that says so. */
+	let waitingFor = $state({ question: true, failure: true });
+	/** Whose question the agent pane shows by itself. */
+	let paneAsks = $state<string>();
+	let questionsChat = $state<TeamChat>();
+	const waitingChat: ComponentProps<typeof TeamChat>['chat'] = {
+		...rooms.chat,
+		get members() {
+			return rooms.chat.members.map((m) =>
+				m.id === 'Grace' && waitingFor.failure
+					? { ...m, status: 'idle' as const, lastTurn: 'failed' as const, failure: 'Offline' }
+					: m
+			);
+		},
+		get questions() {
+			return [
+				{
+					seq: 9,
+					author: 'Linus',
+					workspaceId: 'Linus',
+					at,
+					request: {
+						kind: 'question' as const,
+						id: 'choice',
+						at,
+						open: waitingFor.question,
+						answers: waitingFor.question ? null : ['Everyone'],
+						questions: [{ question: 'Who can invite guests?', options: [], multiSelect: false }]
+					}
+				}
+			];
+		}
+	};
+	/** How often the person can see something waiting for them, and in which element. */
+	function waitingLines(canvasElement: HTMLElement) {
+		const seen = (nodes: Iterable<Element>) =>
+			[...nodes].filter((node) => node.checkVisibility({ visibilityProperty: true }));
+		const page = within(canvasElement);
+		return {
+			questions: seen(canvasElement.querySelectorAll('a[href*="?question"]')),
+			failures: seen(page.queryAllByText(/could not finish/))
+		};
+	}
+	async function expectLines(canvasElement: HTMLElement, questions: number, failures: number) {
+		await waitFor(() => {
+			const lines = waitingLines(canvasElement);
+			expect([lines.questions.length, lines.failures.length]).toEqual([questions, failures]);
+		});
+		return waitingLines(canvasElement);
+	}
 	const narrow = () => !matchMedia('(min-width: 64rem)').matches;
 	/** Brings the Outline forward, which a narrow window keeps behind a button. */
 	/** Merged and closed pull requests are under a row that starts folded. */
@@ -2501,6 +2562,330 @@ function saveRoom(input: RoomInput) {
 		await expect(main.queryByRole('button', { name: /comment/ })).toBeNull();
 	}}
 />
+
+<Story
+	name="What waits for you over a diff or a terminal"
+	beforeEach={() => {
+		waitingFor = { question: true, failure: true };
+		localStorage.setItem(
+			'geordi:team-layout:Ada',
+			JSON.stringify({
+				main: { ...singleGroup(['chat', 'diff', terminalTab('Ada', 'run-web')]), active: 'diff' },
+				review: { worktree: 'Grace', branch: 'feat/room-permissions' },
+				diff: { path: 'src/permissions.ts' }
+			})
+		);
+	}}
+	asChild
+	play={async ({ canvas, canvasElement }) => {
+		const user = userEvent.setup();
+		await atWidth(async (resize) => {
+			await resize(1400);
+			const main = canvas.getByRole('region', { name: 'Team chat' });
+			let lines = await expectLines(canvasElement, 1, 1);
+			await expect(main).toContainElement(lines.questions[0] as HTMLElement);
+			// The chat says it itself: the question is in it, the failure above the message box.
+			await user.click(canvas.getByRole('tab', { name: 'Team Chat' }));
+			await expectLines(canvasElement, 0, 1);
+
+			await user.click(canvas.getByRole('tab', { name: /Web server/ }));
+			await expectLines(canvasElement, 1, 1);
+			const panel = canvas.getByRole('tabpanel', { name: /Web server/ });
+			const input = await waitFor(() => {
+				const node = panel.querySelector<HTMLElement>('.xterm-helper-textarea');
+				expect(node).not.toBeNull();
+				return node!;
+			});
+			const screen = () => panel.querySelector('.xterm-screen')!.getBoundingClientRect();
+			// The line takes its room from the terminal, which keeps the focus and all its rows.
+			waitingFor = { question: false, failure: false };
+			await expectLines(canvasElement, 0, 0);
+			await expect(panel.getBoundingClientRect().bottom).toBe(
+				panel.parentElement!.parentElement!.getBoundingClientRect().bottom
+			);
+			input.focus();
+			await waitFor(() => expect(screen().height).toBeGreaterThan(0));
+			const full = await waitFor(() => {
+				const { height } = screen();
+				expect(panel.getBoundingClientRect().height - height).toBeLessThan(40);
+				return height;
+			});
+			waitingFor = { question: true, failure: true };
+			lines = await expectLines(canvasElement, 1, 1);
+			await waitFor(() => expect(screen().height).toBeLessThan(full));
+			await expect(screen().bottom).toBeLessThanOrEqual(
+				lines.questions[0].getBoundingClientRect().top
+			);
+			await expect(input).toHaveFocus();
+			waitingFor = { question: false, failure: false };
+			await waitFor(() => expect(screen().height).toBe(full));
+			await expect(input).toHaveFocus();
+		});
+	}}
+>
+	<TeamChat {...rooms} chat={waitingChat} {execution} />
+</Story>
+
+<Story
+	name="What waits for you while the sidebar hides the chat"
+	beforeEach={() => {
+		waitingFor = { question: true, failure: true };
+		localStorage.setItem(
+			'geordi:team-layout:Ada',
+			JSON.stringify({
+				main: singleGroup(['chat'], { id: 'main' }),
+				side: splitOf(
+					'column',
+					0.5,
+					singleGroup(['outline'], { id: 'side' }),
+					singleGroup(['diff'], { id: 'below' })
+				),
+				review: { worktree: 'Grace', branch: 'feat/room-permissions' },
+				diff: { path: 'src/permissions.ts' }
+			})
+		);
+	}}
+	asChild
+	play={async ({ canvas, canvasElement }) => {
+		const user = userEvent.setup();
+		await atWidth(async (resize) => {
+			await resize(1400);
+			const main = canvas.getByRole('region', { name: 'Team chat' });
+			let lines = await expectLines(canvasElement, 0, 1);
+			await expect(main).toContainElement(lines.failures[0] as HTMLElement);
+
+			await resize(840);
+			await expectLines(canvasElement, 0, 1);
+			await user.click(canvas.getByRole('button', { name: 'Outline' }));
+			lines = await expectLines(canvasElement, 1, 1);
+			await expect(main).not.toContainElement(lines.questions[0] as HTMLElement);
+			await expect(lines.failures[0].getBoundingClientRect().top).toBeGreaterThanOrEqual(
+				canvas.getByRole('tabpanel', { name: /permissions.ts/ }).getBoundingClientRect().bottom
+			);
+			waitingFor = { question: false, failure: false };
+			await expectLines(canvasElement, 0, 0);
+			waitingFor = { question: true, failure: true };
+			await expectLines(canvasElement, 1, 1);
+			await user.click(canvas.getByRole('button', { name: 'Team Chat' }));
+			await expectLines(canvasElement, 0, 1);
+		});
+	}}
+>
+	<TeamChat {...rooms} chat={waitingChat} />
+</Story>
+
+<Story
+	name="What waits for you behind an agent’s conversation"
+	beforeEach={() => {
+		waitingFor = { question: true, failure: true };
+		paneAsks = undefined;
+	}}
+	asChild
+	play={async ({ canvas, canvasElement }) => {
+		const user = userEvent.setup();
+		await atWidth(async (resize) => {
+			await resize(1400);
+			const activity = canvas.getByRole('link', { name: 'View activity →' });
+			await user.click(activity);
+			// Grace's own conversation says that the turn failed. The question is Linus's.
+			const grace = canvas.getByRole('dialog', { name: 'Grace conversation' });
+			let lines = await expectLines(canvasElement, 1, 0);
+			await expect(grace).toContainElement(lines.questions[0] as HTMLElement);
+			await user.keyboard('{Escape}');
+			await expect(activity).toHaveFocus();
+			await expectLines(canvasElement, 0, 1);
+
+			// Linus's conversation has the question, but not Grace's failure.
+			paneAsks = 'Linus';
+			await user.click((await openPalette()).getByRole('option', { name: /^Linus / }));
+			const linus = await canvas.findByRole('dialog', { name: 'Linus conversation' });
+			lines = await expectLines(canvasElement, 0, 1);
+			await expect(linus).toContainElement(lines.failures[0] as HTMLElement);
+		});
+	}}
+>
+	<TeamChat
+		{...rooms}
+		chat={waitingChat}
+		agentPane={parallelPane}
+		agentAsks={(session) => session === paneAsks}
+	/>
+</Story>
+
+<Story
+	name="Two questions, one behind an agent’s conversation"
+	beforeEach={() => {
+		waitingFor = { question: true, failure: false };
+		paneAsks = 'Linus';
+	}}
+	asChild
+	play={async ({ canvas, canvasElement }) => {
+		const user = userEvent.setup();
+		await atWidth(async (resize) => {
+			await resize(1400);
+			await user.click((await openPalette()).getByRole('option', { name: /^Linus / }));
+			await canvas.findByRole('dialog', { name: 'Linus conversation' });
+			// The link leads to the question that is not on screen, though the other came first.
+			const [link] = (await expectLines(canvasElement, 1, 0)).questions;
+			await expect(link).toHaveAttribute('href', '/workspaces/Ada?question=12');
+			questionsChat!.revealQuestion(12);
+			const log = within(await canvas.findByRole('log'));
+			const answer = within((await log.findByText('Ship on Friday?')).closest('article')!);
+			await waitFor(() => expect(answer.getByRole('textbox')).toHaveFocus());
+		});
+	}}
+>
+	<TeamChat
+		bind:this={questionsChat}
+		{...rooms}
+		chat={{
+			...waitingChat,
+			questions: [
+				...waitingChat.questions!,
+				{
+					seq: 12,
+					author: 'Grace',
+					workspaceId: 'Grace',
+					at,
+					request: {
+						kind: 'question',
+						id: 'choice',
+						at,
+						open: true,
+						answers: null,
+						questions: [{ question: 'Ship on Friday?', options: [], multiSelect: false }]
+					}
+				}
+			]
+		}}
+		agentPane={parallelPane}
+		agentAsks={(session) => session === paneAsks}
+	/>
+</Story>
+
+<Story
+	name="Failed assignment after another one"
+	beforeEach={() => {
+		waitingFor = { question: false, failure: true };
+	}}
+	asChild
+	play={async ({ canvas, canvasElement }) => {
+		const user = userEvent.setup();
+		await atWidth(async (resize) => {
+			await resize(1400);
+			const thread = () => within(canvas.getByRole('dialog', { name: 'Grace thread' }));
+			const activity = canvas.getByRole('link', { name: 'View activity →' });
+			await user.click(activity);
+			await waitFor(() => expect(thread().getByText('Checking the room list.')).toBeVisible());
+			await expectLines(canvasElement, 0, 1);
+			// It leads here already.
+			await expect(thread().queryByRole('link', { name: 'View activity →' })).toBeNull();
+			await user.keyboard('{Escape}');
+			await waitFor(() => expect(activity).toHaveFocus());
+
+			// From an earlier assignment, it still leads to the one that failed.
+			const [earlier] = canvas.getAllByRole('button', { name: /Open thread for Grace/ });
+			await user.click(earlier);
+			await waitFor(() => expect(thread().getByText('Only admins can.')).toBeVisible());
+			await user.click(thread().getByRole('link', { name: 'View activity →' }));
+			await waitFor(() => expect(thread().getByText('Checking the room list.')).toBeVisible());
+			await user.keyboard('{Escape}');
+			await waitFor(() => expect(earlier).toHaveFocus());
+		});
+	}}
+>
+	<TeamChat
+		{...rooms}
+		chat={{
+			...waitingChat,
+			posts: [
+				{ seq: 3, at, author: 'Ada', mentions: ['Grace'], text: 'Check who can invite guests.' },
+				{ seq: 10, at, author: 'Ada', mentions: ['Grace'], text: 'Check the room list.' }
+			],
+			threads: [
+				{ post: 3, input: 4, session: 'Grace', tools: 0, updates: 1, subagents: 0, took: 5000 },
+				{
+					post: 10,
+					input: 11,
+					session: 'Grace',
+					tools: 0,
+					updates: 1,
+					subagents: 0,
+					took: 5000,
+					outcome: 'failed'
+				}
+			]
+		}}
+		watchThread={(key) => ({
+			current: {
+				id: key()!,
+				aides: [],
+				transcript: [
+					{ kind: 'user', teamInput: 4, at, text: 'Check who can invite guests.' },
+					{ kind: 'text', at, text: 'Only admins can.' },
+					{ kind: 'turn', at },
+					{ kind: 'user', teamInput: 11, at, text: 'Check the room list.' },
+					{ kind: 'text', at, text: 'Checking the room list.' }
+				]
+			}
+		})}
+	/>
+</Story>
+
+<Story
+	name="Question from an earlier assignment"
+	beforeEach={() => {
+		waitingFor = { question: true, failure: false };
+	}}
+	asChild
+	play={async ({ canvas, canvasElement }) => {
+		const user = userEvent.setup();
+		await atWidth(async (resize) => {
+			await resize(1400);
+			const log = within(canvas.getByRole('log'));
+			const threads = () => log.findAllByRole('button', { name: /Open thread for Linus/ });
+			// The question stays open though Linus got another assignment meanwhile.
+			await user.click((await threads())[0]);
+			const thread = () => canvas.getByRole('dialog', { name: 'Linus thread' });
+			await expect(await within(thread()).findByText('Who can invite guests?')).toBeVisible();
+			await expectLines(canvasElement, 0, 0);
+			await user.keyboard('{Escape}');
+
+			await user.click((await threads())[1]);
+			await expect(await within(thread()).findByText('Reading the room list.')).toBeVisible();
+			const lines = await expectLines(canvasElement, 1, 0);
+			await expect(thread()).toContainElement(lines.questions[0] as HTMLElement);
+		});
+	}}
+>
+	<TeamChat
+		{...rooms}
+		chat={{
+			...rooms.chat,
+			questions: waitingChat.questions,
+			posts: [
+				{ seq: 3, at, author: 'Ada', mentions: ['Linus'], text: 'Check who can invite guests.' },
+				{ seq: 10, at, author: 'Ada', mentions: ['Linus'], text: 'Check the room list.' }
+			],
+			threads: [
+				{ post: 3, input: 4, session: 'Linus', tools: 0, updates: 0, subagents: 0, took: 5000 },
+				{ post: 10, input: 11, session: 'Linus', tools: 0, updates: 1, subagents: 0 }
+			]
+		}}
+		watchThread={(key) => ({
+			current: {
+				id: key()!,
+				aides: [],
+				transcript: [
+					{ kind: 'user', teamInput: 4, at, text: 'Check who can invite guests.' },
+					waitingChat.questions![0].request,
+					{ kind: 'user', teamInput: 11, at, text: 'Check the room list.' },
+					{ kind: 'text', at, text: 'Reading the room list.' }
+				]
+			}
+		})}
+	/>
+</Story>
 
 <Story
 	name="Diff out of view in the sidebar"
@@ -4827,6 +5212,35 @@ function saveRoom(input: RoomInput) {
 			invite: expect.objectContaining({ name: 'Alan', preset: 'reviewer', effort: 'high' })
 		});
 		await expect(canvas.queryByText('New agent')).toBeNull();
+
+		// The palette offers another one, unless the message already invites somebody.
+		const palette = async () => {
+			const page = await openPalette();
+			return page.queryByRole('option', { name: /Add agent…/ });
+		};
+		await user.click((await palette())!);
+		await expect(await canvas.findByText('New agent')).toBeVisible();
+		await waitFor(() => expect(editor).toHaveFocus());
+		await expect(await palette()).toBeNull();
+		await user.keyboard('{Escape}');
+		await user.click(canvas.getByRole('button', { name: 'Remove @Alan' }));
+		await user.click((await palette())!);
+		await waitFor(() => expect(editor).toHaveFocus());
+
+		// A send that fails keeps the invitation, and nothing of the one before is in it.
+		send.mockRejectedValueOnce(new Error('Offline'));
+		await user.keyboard('Check the docs');
+		await user.click(canvas.getByRole('button', { name: 'Send' }));
+		await expect(await canvas.findByText(/Could not send/)).toBeVisible();
+		await expect(canvas.getByText('New agent')).toBeVisible();
+		await expect(await palette()).toBeNull();
+		await user.keyboard('{Escape}');
+		await user.click(canvas.getByRole('button', { name: 'Send' }));
+		await expect(send).toHaveBeenLastCalledWith('@Alan Check the docs', ['new:agent'], {
+			invite: expect.objectContaining({ name: 'Alan', preset: undefined })
+		});
+		await expect(await palette()).not.toBeNull();
+		await user.keyboard('{Escape}');
 	}}
 />
 <Story
@@ -5887,6 +6301,98 @@ function saveRoom(input: RoomInput) {
 			{ kind: 'text', at, text: 'Private rooms can now be created without a name.' },
 			{ kind: 'turn', at }
 		]}
+	/>
+</Story>
+
+<Story
+	name="Classic question behind an agent’s conversation"
+	beforeEach={() => {
+		paneAsks = undefined;
+	}}
+	asChild
+	play={async ({ canvas }) => {
+		const user = userEvent.setup();
+		await atWidth(async (resize) => {
+			await resize(1400);
+			const panel = async () =>
+				within(await canvas.findByRole('dialog', { name: 'Linus conversation' }));
+			const requests = { name: 'Questions from child workspaces' };
+			await expect(canvas.getByRole('navigation', requests)).toBeVisible();
+			await user.click((await openPalette()).getByRole('option', { name: /^Linus / }));
+			await expect((await panel()).getByRole('navigation', requests)).toBeVisible();
+			await expect(canvas.getAllByRole('navigation', requests)).toHaveLength(1);
+			// The conversation shows it by itself.
+			paneAsks = 'Linus';
+			await waitFor(() => expect(canvas.queryByRole('navigation', requests)).toBeNull());
+			await user.keyboard('{Escape}');
+			await expect(canvas.getByRole('navigation', requests)).toBeVisible();
+		});
+	}}
+>
+	<TeamChat
+		{...rooms}
+		agentPane={parallelPane}
+		agentAsks={(session) => session === paneAsks}
+		chat={{
+			...rooms.chat,
+			legacy: true,
+			posts: [],
+			members: [
+				{ ...members[0], status: 'idle' },
+				{ ...members[1], worktreeId: 'Ada', status: 'running', asking: true }
+			],
+			pulls: [],
+			work: []
+		}}
+		workspace={{
+			id: 'Ada',
+			transcript: [],
+			agent: 'claude',
+			sentBy: { queue: [] },
+			attachments: { queue: [] },
+			queue: [],
+			forwardedQuestions: [
+				{
+					id: 'choice',
+					workspaceId: 'Linus',
+					title: 'API review',
+					questions: [{ question: 'Who can invite guests?', options: [], multiSelect: false }]
+				}
+			],
+			aides: []
+		} as unknown as ComponentProps<typeof TeamChat>['workspace']}
+		transcript={[{ kind: 'user', at, text: 'Make room names optional.' }]}
+	/>
+</Story>
+
+<Story
+	name="Back to the sidebar from a second conversation"
+	beforeEach={() => {
+		waitingFor = { question: false, failure: true };
+	}}
+	asChild
+	play={async ({ canvas }) => {
+		const user = userEvent.setup();
+		await atWidth(async (resize) => {
+			await resize(840);
+			const { title } = await showOutline(canvas);
+			await user.click(title('Linus · rooms'));
+			await user.click(canvas.getByRole('button', { name: /^Agents/ }));
+			const linus = canvas.getByRole('link', { name: 'Linus' });
+			await user.click(linus);
+			const panel = within(await canvas.findByRole('dialog', { name: 'Linus conversation' }));
+			await user.click(panel.getByRole('link', { name: 'View activity →' }));
+			await canvas.findByRole('dialog', { name: 'Grace conversation' });
+			await user.keyboard('{Escape}');
+			await waitFor(() => expect(linus).toHaveFocus());
+			await expect(linus).toBeVisible();
+		});
+	}}
+>
+	<TeamChat
+		{...rooms}
+		chat={{ ...waitingChat, work: [], pulls: [], pullDetails: {} }}
+		agentPane={parallelPane}
 	/>
 </Story>
 
