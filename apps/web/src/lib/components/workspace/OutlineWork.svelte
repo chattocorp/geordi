@@ -2,6 +2,7 @@
 	import BranchPicker from './BranchPicker.svelte';
 	import OutlineItem from '@geordi/ui/OutlineItem.svelte';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
+	import DiffStat from '@geordi/ui/DiffStat.svelte';
 	import RunTools from '@geordi/ui/RunTools.svelte';
 	import Loading from '@geordi/ui/Loading.svelte';
 	import Ring from '@geordi/ui/Ring.svelte';
@@ -76,6 +77,11 @@
 	const branch = $derived(checkout ? checkoutLabel(checkout.tree) : '');
 	const title = $derived(pull?.title ?? branch);
 	const local = $derived(checkout?.local?.files ? checkout.local : undefined);
+	/** Lines changed: in its one worktree if known, else in the pull request. */
+	const lines = $derived(
+		local ??
+			(pull?.stats && { added: pull.stats.additions ?? 0, removed: pull.stats.deletions ?? 0 })
+	);
 
 	// Only an open row fetches what is not known yet.
 	const checksOpen = $derived(
@@ -84,7 +90,6 @@
 	);
 	const details = $derived(pull && comparisons.details(pull, open, checksOpen));
 	const checks = $derived(pull ? checkSections(pull, details?.pull) : []);
-	const ribbon = $derived(ribbonFor?.({ pull, tree: checkout?.tree }));
 	/** Without one worktree to act in, a pull request still says how it stands. */
 	const standing = $derived(
 		!checkout && pull?.state === 'open' && details?.pull ? openPullStanding(details.pull) : null
@@ -99,8 +104,6 @@
 		const run = runs[tree];
 		return run?.live.current?.available ? run.runner.setupState : undefined;
 	}
-	/** The worktree whose setup waits for the person. */
-	const unprepared = $derived(checkouts.find(({ tree }) => setupWaits(setupOf(tree))));
 	/** Where the pull request goes, if that is not where they go as a rule. */
 	const target = $derived.by(() => {
 		const main = checkouts.map(({ tree }) => runs[tree]?.live.current?.defaultBranch).find(Boolean);
@@ -114,8 +117,44 @@
 	});
 </script>
 
-{#snippet crew(trees: Checkout[])}
-	<OutlineCrew crew={crewOf(trees.flatMap(({ agents }) => agents))} runs={runsOf(trees)} />
+<!-- The end of every row's header: a worktree's, a pull request's, and that of a worktree in it. -->
+{#snippet headerActions(
+	trees: Checkout[],
+	open: boolean,
+	lines?: { added: number; removed: number },
+	pull?: Pull
+)}
+	{@const only = trees.length === 1 ? trees[0].tree : undefined}
+	{@const waiting = open ? undefined : trees.find(({ tree }) => setupWaits(setupOf(tree)))?.tree}
+	{@const run = waiting && runs[waiting]}
+	{@const setup = waiting && setupOf(waiting)}
+	{@const ribbon = ribbonFor?.({ pull, tree: only })}
+	{#if !open && lines}
+		<!-- Short of room, the title needs it more. Unfolded, Changes has the totals. -->
+		<DiffStat
+			class="mx-1 font-mono item-meta @max-2xs/outline:hidden"
+			added={lines.added}
+			removed={lines.removed}
+		/>
+	{/if}
+	{#if !open && trees.length}
+		<OutlineCrew crew={crewOf(trees.flatMap(({ agents }) => agents))} runs={runsOf(trees)} />
+	{/if}
+	{#if waiting && run && setup}
+		<!-- With several worktrees, only the row of each says which one it is for. -->
+		{@render setupButton(
+			run.runner,
+			setup,
+			only ? undefined : () => void outline.jump([row.key, subtreeKey(waiting)])
+		)}
+	{:else if ribbon}
+		{@render ribbon({
+			folded: !open,
+			onopenchecks: pull && (() => void outline.jump([row.key, pullSectionKey(pull, 'checks')]))
+		})}
+	{:else if pull && standing}
+		<StandingIcon {standing} />
+	{/if}
 {/snippet}
 
 {#snippet agentRows({ tree, agents }: Checkout)}
@@ -264,8 +303,6 @@
 {#snippet subtree(each: Checkout)}
 	{@const key = subtreeKey(each.tree)}
 	{@const name = checkoutLabel(each.tree)}
-	{@const setup = setupOf(each.tree)}
-	{@const run = runs[each.tree]}
 	{@const open = isOpen(key)}
 	<div data-checkout={each.tree}>
 		<OutlineNode
@@ -277,11 +314,7 @@
 			class="h-full font-mono text-xs"
 		>
 			{#snippet actions()}
-				{#if !open}
-					{@render crew([each])}
-					{#if setup && run && setupWaits(setup)}{@render setupButton(run.runner, setup)}{/if}
-				{/if}
-				{@render ribbonFor?.({ tree: each.tree })?.({ folded: !open })}
+				{@render headerActions([each], open, each.local?.files ? each.local : undefined)}
 			{/snippet}
 			{@render setupRow(each)}
 			{@render agentRows(each)}
@@ -363,24 +396,7 @@
 		{/snippet}
 		{#snippet summary()}{#if base}<span class="sr-only">Based on {keyOf(base)}</span>{/if}{/snippet}
 		{#snippet actions()}
-			{@const run = unprepared && runs[unprepared.tree]}
-			{@const setup = unprepared && setupOf(unprepared.tree)}
-			{#if !open && checkouts.length}{@render crew(checkouts)}{/if}
-			{#if !open && unprepared && run && setup}
-				<!-- With several worktrees, only the row of each says which one it is for. -->
-				{@render setupButton(
-					run.runner,
-					setup,
-					checkout ? undefined : () => void outline.jump([row.key, subtreeKey(unprepared.tree)])
-				)}
-			{:else if ribbon}
-				{@render ribbon({
-					folded: !open,
-					onopenchecks: pull && (() => void outline.jump([row.key, pullSectionKey(pull, 'checks')]))
-				})}
-			{:else if standing}
-				<StandingIcon {standing} />
-			{/if}
+			{@render headerActions(checkouts, open, lines, pull)}
 		{/snippet}
 
 		{#if checkout}
@@ -421,10 +437,7 @@
 					: pullSectionKey(pull, 'changes')}
 				item={pull}
 				files={pull.stats?.files ?? 0}
-				lines={pull.stats && {
-					added: pull.stats.additions ?? 0,
-					removed: pull.stats.deletions ?? 0
-				}}
+				{lines}
 				{comparisons}
 				{showDiff}
 				activePath={activePath?.key === keyOf(pull) ? activePath.path : undefined}

@@ -7090,6 +7090,20 @@ function saveRoom(input: RoomInput) {
 		for (const name of [/Translate room/, /Show who is typing/, /Check roles in the API/])
 			await expect(next(name)).toEqual([]);
 		await expect(title('Done')).toHaveTextContent(/^Done 2$/);
+		// Folded, worktrees and pull requests say how much changed. Unfolded, Changes does.
+		await expect(row(/Optional private room names/).getByText('+54')).toBeVisible();
+		await expect(row(/Translate room/).getByText('+128')).toBeVisible();
+		const totals = () => row('feat/room-topics').queryAllByText('+54');
+		await expect(totals()).toHaveLength(1);
+		// Also at the width the sidebar has by default.
+		await expect(totals()[0]).toBeVisible();
+		await expect(row('fix/room-links').queryByText(/^\+\d/)).toBeNull();
+		await userEvent.click(title('feat/room-topics'));
+		await expect(totals()).toHaveLength(1);
+		await expect(
+			row('feat/room-topics').getByRole('button', { name: /^Changes/ })
+		).toHaveTextContent('+54');
+		await userEvent.click(title('feat/room-topics'));
 
 		await userEvent.click(title(/Check roles in the API/));
 		const shared = row(/Check roles in the API/);
