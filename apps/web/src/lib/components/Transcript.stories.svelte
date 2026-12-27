@@ -22,6 +22,7 @@
 	const openSource = fn();
 	const openFolder = fn();
 	const openPage = fn();
+	const openFile = fn();
 	const download = fn();
 	const reveal = fn();
 	const FOLDERS = new Set(['.', 'assets/audio']);
@@ -248,7 +249,8 @@
 		download,
 		reveal,
 		openFolder,
-		openPage
+		openPage,
+		openFile
 	});
 </script>
 
@@ -262,10 +264,57 @@
 		await fireEvent.contextMenu(canvas.getByText('Source'));
 		await fireEvent.click(await canvas.findByRole('menuitem', { name: 'Show in Finder' }));
 		await expect(reveal).toHaveBeenCalledWith('src/git.ts');
+		await fireEvent.contextMenu(canvas.getByText('Report'));
+		await expect(await canvas.findByRole('menuitem', { name: 'Copy path' })).toBeVisible();
+		await expect(canvas.queryByRole('menuitem', { name: 'Open in default app' })).toBeNull();
 	}}
 >
 	<Markdown text="[`Report`](reports/a%20b.pdf) and [Source](/work/src/git.ts:42)" />
 	<ContextMenu />
+</Story>
+
+<Story
+	name="File link menu in the desktop app"
+	asChild
+	beforeEach={() => {
+		const desktop = window as { geordiDesktop?: object };
+		desktop.geordiDesktop = {};
+		return () => delete desktop.geordiDesktop;
+	}}
+	play={async ({ canvas }) => {
+		openFile.mockClear();
+		await waitFor(() =>
+			expect(canvas.getByRole('button', { name: 'takes' })).toHaveAttribute('data-folder')
+		);
+		for (const name of ['script', 'page', 'takes']) {
+			await fireEvent.contextMenu(canvas.getByRole('button', { name }));
+			await expect(await canvas.findByRole('menuitem', { name: 'Copy path' })).toBeVisible();
+			await expect(canvas.queryByRole('menuitem', { name: 'Open in default app' })).toBeNull();
+		}
+		await fireEvent.contextMenu(canvas.getByRole('button', { name: 'whatever.png' }));
+		await fireEvent.click(await canvas.findByRole('menuitem', { name: 'Open in default app' }));
+		await expect(openFile).toHaveBeenCalledWith('.context/whatever.png');
+	}}
+>
+	<Markdown
+		text="[whatever.png](.context/whatever.png), a [script](run.command), a [page](index.html) and the [takes](assets/audio)"
+	/>
+	<ContextMenu />
+</Story>
+
+<Story
+	name="Local links that cannot open"
+	asChild
+	play={async ({ canvas }) => {
+		await expect(canvas.getByRole('link', { name: 'the settings' })).toBeVisible();
+		await expect(canvas.getAllByRole('link')).toHaveLength(1);
+		await expect(canvas.queryByRole('button')).toBeNull();
+		await expect(canvas.getByText('/tmp/shot.png')).toBeVisible();
+	}}
+>
+	<Markdown
+		text="Another worktree has [the notes](../other/notes.md), and [the shot](/tmp/shot.png) is outside too. See [the settings](/settings/general)."
+	/>
 </Story>
 
 <Story

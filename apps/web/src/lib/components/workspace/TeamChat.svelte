@@ -393,6 +393,7 @@
 					findPaths: async () => ({ files: [], folders: [] }),
 					openFolder: async () => {},
 					openPage: async () => {},
+					openFile: async () => {},
 					revealFile: async () => {}
 				},
 				(path) => {

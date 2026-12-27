@@ -12,6 +12,7 @@ export type Navigation = {
 	}) => Promise<{ files: string[]; folders: string[] }>;
 	openFolder: (args: Target) => Promise<unknown>;
 	openPage: (args: Target & { fragment?: string }) => Promise<unknown>;
+	openFile: (args: Target) => Promise<unknown>;
 	revealFile: (args: Target) => Promise<unknown>;
 	getSource: (args: Target) => {
 		current?: { content?: FileContent; unavailable?: string };
@@ -30,8 +31,9 @@ export function fileLinks(
 		findPaths,
 		openFolder,
 		openPage,
+		openFile,
 		revealFile
-	}: Pick<Navigation, 'findPaths' | 'openFolder' | 'openPage' | 'revealFile'>,
+	}: Pick<Navigation, 'findPaths' | 'openFolder' | 'openPage' | 'openFile' | 'revealFile'>,
 	open: ChangedFiles['open'],
 	openSource: ChangedFiles['openSource']
 ): ChangedFiles {
@@ -90,6 +92,10 @@ export function fileLinks(
 		openPage: (path, fragment) =>
 			void openPage({ workspaceId: id, path, fragment }).catch((error) =>
 				console.warn(`Could not open ${path} in the browser:`, error)
+			),
+		openFile: (path) =>
+			void openFile({ workspaceId: id, path }).catch((error) =>
+				console.warn(`Could not open ${path} in its default app:`, error)
 			),
 		download(path) {
 			const link = document.createElement('a');

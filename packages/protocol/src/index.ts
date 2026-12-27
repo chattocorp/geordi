@@ -11,6 +11,7 @@ export {
 } from './images.ts';
 import type { MessageImage, Picture } from './images.ts';
 export { SOUND_TYPES, soundTypeOf, type Sound, type SoundType } from './sounds.ts';
+export { opensInDefaultApp } from './default-app.ts';
 export { terminalText } from './terminal.ts';
 import type { Sound } from './sounds.ts';
 /**
@@ -18,7 +19,7 @@ import type { Sound } from './sounds.ts';
  * The daemon connects to the forge over a WebSocket; each frame is one JSON message.
  * Both sides authenticate before anything else is exchanged (see `./auth.ts`). See ADR-002.
  */
-export const PROTOCOL_VERSION = 54;
+export const PROTOCOL_VERSION = 55;
 /** A first search can include a cold scan of a large checkout. */
 export const FILE_SEARCH_TIMEOUT_MS = 120_000;
 
@@ -795,6 +796,8 @@ export type DaemonRequest =
 	| ({ kind: 'openFolder'; path: string } & WorktreeRef)
 	/** Opens an HTML file in the worktree in the browser of the daemon's machine, at a fragment (`#…`) if given. */
 	| ({ kind: 'openPage'; path: string; fragment?: string } & WorktreeRef)
+	/** Opens a worktree file in the default app of the daemon's machine, if `opensInDefaultApp`. */
+	| ({ kind: 'openFile'; path: string } & WorktreeRef)
 	/**
 	 * Shows a worktree file or directory, or a picture or sound the workspace's agent referred to (`path` as for `picture`) in
 	 * its folder, in the file manager of the daemon's machine (Finder).
@@ -882,6 +885,7 @@ export type DaemonResults = {
 	paths: { files: string[]; folders: string[] };
 	openFolder: null;
 	openPage: null;
+	openFile: null;
 	reveal: null;
 	picture: Picture | Sound | null;
 	/** `null` if the repository has no `origin`, or the worktree is on no branch. */

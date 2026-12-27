@@ -1,8 +1,10 @@
+import { opensInDefaultApp } from '@geordi/protocol';
 import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
 import { realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import type { Worktree } from './worktree.ts';
@@ -74,7 +76,10 @@ export function revealFile(file: string) {
 	else launch('xdg-open', [dirname(file)]);
 }
 
-/** Opens a web address in the browser of the daemon's machine. Rejects if it says it can't. */
+/**
+ * Opens a web address in the browser of the daemon's machine, and the address of a file in
+ * whatever app the system has for it. No shell sees it. Rejects if the system says it can't.
+ */
 export function openInBrowser(url: string): Promise<void> {
 	const [command, ...args] =
 		process.platform === 'darwin'
@@ -116,6 +121,27 @@ export async function openPage(file: string, fragment?: string, open = openInBro
 	}
 	// the browser reads it in its own time
 	setTimeout(remove, 60_000).unref();
+}
+
+/**
+ * Opens a document or media file in the default app of the daemon's machine. Its name does
+ * not settle that nothing runs: one that could still run is shown in its folder instead.
+ */
+export async function openFile(file: string, open = openInBrowser, reveal = revealFile) {
+	if (!opensInDefaultApp(file)) throw new Error('Files of this type do not open in an app');
+	if (await mayRun(file)) return reveal(file);
+	return open(pathToFileURL(file).href);
+}
+
+/**
+ * Whether opening a file could run it whatever its name says: it is executable, which some
+ * systems go by, or names the app it opens in (macOS), such as a terminal.
+ */
+async function mayRun(file: string) {
+	if ((await stat(file)).mode & 0o111) return true;
+	if (process.platform !== 'darwin') return false;
+	const { stdout } = await promisify(execFile)('/usr/bin/xattr', [file]);
+	return stdout.split('\n').includes('com.apple.LaunchServices.OpenWith');
 }
 
 function launch(command: string, args: string[]) {

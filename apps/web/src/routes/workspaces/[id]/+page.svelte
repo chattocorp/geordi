@@ -42,6 +42,7 @@
 		findPaths,
 		openFolder,
 		openPage,
+		openFile,
 		revealFile,
 		composerPaths,
 		say,
@@ -192,7 +193,15 @@
 								if (listed) void snoozeAndNavigate(listed, until, !showSnoozed.current);
 							}
 						})}
-						navigation={{ getSource, getTurnFile, findPaths, openFolder, openPage, revealFile }}
+						navigation={{
+							getSource,
+							getTurnFile,
+							findPaths,
+							openFolder,
+							openPage,
+							openFile,
+							revealFile
+						}}
 						{controls}
 						bind:this={team}
 						{navigateActivity}

@@ -1,4 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import {
+	chmodSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -8,9 +10,10 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { composerPaths, folderIn, openPage, sortPaths } from './folders.ts';
+import { opensInDefaultApp } from '@geordi/protocol';
+import { composerPaths, folderIn, openFile, openPage, sortPaths } from './folders.ts';
 import type { Worktree } from './worktree.ts';
 
 describe('folderIn', () => {
@@ -70,4 +73,59 @@ describe('openPage', () => {
 			'content="0;url=file:///work/index.html#1/4/0?a&amp;b%22%3E%3Cscript%3E">'
 		);
 	});
+});
+
+describe('openFile', () => {
+	const folder = realpathSync(mkdtempSync(join(tmpdir(), 'geordi-open-')));
+	const calls: string[] = [];
+	const openIt = (file: string) =>
+		openFile(
+			file,
+			async (url) => void calls.push(`open ${url}`),
+			(at) => void calls.push(`reveal ${at}`)
+		);
+	const write = (name: string) => {
+		const file = join(folder, name);
+		writeFileSync(file, '#!/bin/sh\n');
+		return file;
+	};
+
+	it.each(['a.png', 'a b.PDF', 'x/notes.md', 'a.docx', 'a.csv', 'a.mp3', 'a.tar.mp4'])(
+		'allows %s',
+		(name) => expect(opensInDefaultApp(name)).toBe(true)
+	);
+
+	it.each(
+		[
+			'run.command run.sh run.bat run.exe run.ps1 a.js a.py A.app a.pkg a.dmg a.msi a.lnk',
+			'a.webloc a.url a.desktop a.docm a.xlsm a.doc a.html a.svg a.zip',
+			'png .png dir/.txt a.png.command a.png/ noext a.unknown'
+		].flatMap((names) => names.split(' '))
+	)('refuses %s', async (name) => {
+		expect(opensInDefaultApp(name)).toBe(false);
+		await expect(openIt(join(folder, name))).rejects.toThrow('do not open');
+		expect(calls).toEqual([]);
+	});
+
+	it('opens a document by its address', async () => {
+		await openIt(write('a b#1.txt'));
+		expect(calls.splice(0)).toEqual([`open ${pathToFileURL(join(folder, 'a b#1.txt')).href}`]);
+	});
+
+	it.skipIf(process.platform === 'win32')('only shows an executable in its folder', async () => {
+		const file = write('program.txt');
+		chmodSync(file, 0o755);
+		await openIt(file);
+		expect(calls.splice(0)).toEqual([`reveal ${file}`]);
+	});
+
+	it.runIf(process.platform === 'darwin')(
+		'only shows a file that names the app it opens in',
+		async () => {
+			const file = write('terminal.txt');
+			execFileSync('/usr/bin/xattr', ['-w', 'com.apple.LaunchServices.OpenWith', 'x', file]);
+			await openIt(file);
+			expect(calls.splice(0)).toEqual([`reveal ${file}`]);
+		}
+	);
 });

@@ -167,6 +167,17 @@ md.renderer.rules.image = (tokens, index, _options, env) => {
 	return `<a href="${url}" target="_blank" rel="noreferrer"><img src="${url}" alt="${alt}" data-picture="${escapeHtml(path)}" loading="lazy"></a>`;
 };
 
+/** The first part of the paths of Geordi's own pages (`src/routes`). */
+const PAGES = ['', 'archive', 'images', 'repos', 'settings', 'workspaces'];
+
+/** Whether a link without a host leads to one of Geordi's pages, or to a place on the one shown. */
+function isPageLink(href: string) {
+	if (href.startsWith('?')) return true;
+	if (!href.startsWith('/')) return false;
+	const url = URL.parse(href, 'http://geordi');
+	return !!url && PAGES.includes(url.pathname.split('/')[1]);
+}
+
 function sourceLink(href: string, root?: string) {
 	if (!root || !href.startsWith('/') || href.startsWith('//') || /[?#]/.test(href)) return;
 	let path: string;
@@ -276,14 +287,20 @@ md.core.ruler.after('linkify', 'workspace_links', (state) => {
 					continue;
 				}
 				const absolute = filePath(href);
+				// not a file we can open, and no page of ours: say where it is
+				const showPath = (path: string) => {
+					tag = token.tag = 'span';
+					token.attrs = [];
+					const named =
+						token.info === 'auto' ||
+						(name === path && block.children![index + 2]?.type === 'link_close');
+					if (!named) outside = path;
+				};
 				if (absolute !== undefined) {
 					const path = decoded(absolute).replace(/(?<=.)\/+$/, '');
 					const found = path === root ? { file: '.', line: undefined } : sourceLink(absolute, root);
 					if (!found) {
-						// not where the agent works, so not ours to open: say where it is
-						tag = token.tag = 'span';
-						token.attrs = [];
-						if (token.info !== 'auto') outside = path;
+						showPath(path);
 						continue;
 					}
 					tag = token.tag = 'button';
@@ -306,7 +323,10 @@ md.core.ruler.after('linkify', 'workspace_links', (state) => {
 				const citation = sourceLink(href, root);
 				const doc = (state.env as Options).documentPath;
 				const path = citation?.file ?? (doc ? documentLink(href, doc) : root && diffLink(href));
-				if (!path) continue;
+				if (!path) {
+					if (local(href) && !isPageLink(href)) showPath(decoded(href));
+					continue;
+				}
 				const line =
 					citation?.line ?? (!doc ? /:(\d+)(?::\d+)?$/.exec(decoded(href))?.[1] : undefined);
 				tag = 'button';
@@ -333,6 +353,7 @@ md.core.ruler.after('linkify', 'workspace_links', (state) => {
 					);
 					before.content = ' (';
 					path.content = outside;
+					path.meta = { inLink: true }; // only text: nothing here to open
 					after.content = ')';
 					children.push(before, path, after);
 					outside = undefined;
