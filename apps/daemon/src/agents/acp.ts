@@ -172,7 +172,7 @@ export function connectAgent(
 	const terminalOutput = new TerminalOutput();
 	const diffs = new ToolDiffs();
 	const compactions = new Compactions();
-	const questions = sessionQuestions(provider, () => id, emit);
+	const questions = sessionQuestions(provider, () => id, messages.flush, emit);
 	let cost: ContextUsage['cost'];
 	/** The commands last passed on, to pass them on again only when they change. */
 	let commands: string | undefined;
@@ -316,6 +316,14 @@ export function connectAgent(
 	}
 	const children = nativeSubagents(provider, emit);
 	const connection = client({ name: 'Geordi' })
+		// Handlers are tried in this order, each a step later. What Codex is signed in with comes
+		// first: an update may say that its login failed. Questions come right after updates, to
+		// stay between the text before them and what comes after.
+		.onNotification(
+			AUTH_STATUS,
+			(params) => (params as { authStatus?: { kind?: string } } | undefined)?.authStatus?.kind,
+			({ params: kind }) => void (signedInWith = kind)
+		)
 		.onNotification(methods.client.session.update, ({ params }) => {
 			if (!id) return;
 			const root = params.sessionId === id;
@@ -323,18 +331,13 @@ export function connectAgent(
 			if (SessionUpdate.isSubagentUpdate(params.update) && root) messages.flush();
 			if (!children.receive(id, params.sessionId, params.update) && root) update(params.update);
 		})
-		.onNotification(
-			AUTH_STATUS,
-			(params) => (params as { authStatus?: { kind?: string } } | undefined)?.authStatus?.kind,
-			({ params: kind }) => void (signedInWith = kind)
-		)
+		.onRequest(methods.client.elicitation.create, questions.request)
 		.onRequest(methods.client.session.requestPermission, ({ params, signal }) => {
 			const deny = params.options.find((option) => option.kind === 'reject_once');
 			if (params.sessionId === id && !signal.aborted && deny)
 				return { outcome: { outcome: 'selected', optionId: deny.optionId } };
 			return { outcome: { outcome: 'cancelled' } };
 		})
-		.onRequest(methods.client.elicitation.create, questions.request)
 		.connect(
 			ndJsonStream(
 				Writable.toWeb(stdin) as WritableStream<Uint8Array>,
