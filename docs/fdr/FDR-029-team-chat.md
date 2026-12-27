@@ -1,7 +1,7 @@
 # FDR-029: Team chat
 
 **Status:** Active
-**Last reviewed:** 2026-12-26
+**Last reviewed:** 2026-12-27
 
 ## Overview
 
@@ -20,7 +20,7 @@ New workspaces you start in Geordi open in Team Chat. You can work with one lead
 - The title bar shows reported input and output tokens for the whole team, including archived sessions and other branches. In an agent conversation you see the counts for the selected session. Hover over the counts for exact numbers and any reported reasoning and cache use. Assignment threads have no separate total. Older workspaces keep their worktree totals.
 - Follow a PR badge to its row in Outline. A badge with several PRs opens Outline. Links distinguish repositories even when PR numbers match. Open a local combined diff in a new tab to review that checkout. Older PR and changes links still work. If the target is gone, Outline opens instead.
 - In a new chat the configured roles share the lead’s worktree, including uncommitted changes. Existing sessions keep their checkouts.
-- The lead can assign a second pull request to the same developer in a new worktree. The team can send the same reviewer to either worktree. Each member has one conversation per worktree and can work on both branches at once. A direct ping without a worktree goes to the original conversation.
+- The lead can assign a second pull request to the same developer in a new worktree. The team can send the same reviewer to either worktree. Each member has one conversation per worktree and can work on both branches at once. A direct ping without a worktree goes to the original conversation. Any conversation can message any other in the team, just not itself. A member can therefore message itself in another worktree, which starts a conversation there if it has none.
 - To invite a teammate, type `@` or select the recipient in the composer. Choose **Add agent…** and select a provider, model and effort, or search for a repository role. You can invite another agent with a role already on the team. The new name stays in your draft until you send the first assignment. Removing the pill cancels the invitation.
 - A new teammate shares the lead’s checkout by default. A message attached to a local diff or a pull request with a matching checkout starts them in that checkout. Each invitation starts one new conversation. You can still address other teammates in the same message.
 - The lead can recruit a teammate with `add_agent`, giving the first assignment and optionally a role, model settings or a team checkout. Other teammates can ask the lead for help.
