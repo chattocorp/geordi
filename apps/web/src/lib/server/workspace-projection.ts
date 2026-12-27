@@ -168,6 +168,8 @@ export type WorkspacesEvent =
 				teamPost?: number;
 				threadInput?: number;
 				failureOf?: string;
+				/** Its agent is idle: the message starts it once fewer agents are running (FDR-029). */
+				waiting?: true;
 			};
 	  }
 	| { type: 'workspace.todo'; stream: WorkspaceStream; data: { id: string; change: TodoEvent } }
@@ -540,7 +542,12 @@ export type Workspace = {
 		direct?: boolean;
 		post?: number;
 		threadInput?: number;
+		/** Since when it waits to start its idle agent, for want of a slot. A turn's end clears it. */
+		waiting?: { seq: number; at: string };
 	}[];
+	/** The `seq` of the latest input or start of a turn, and of the interruption that ended one. */
+	turnSeq?: number;
+	interruptedSeq?: number;
 	outputCursor?: string;
 	pendingMessages?: PendingMessage[];
 	/** When the turn that is running began, for the `turn` item that ends it. */
@@ -625,6 +632,12 @@ export type Workspace = {
 	updatedAt: string;
 	transcript: TranscriptItem[];
 };
+
+/** Since when messages wait for its idle agent to get a slot; `undefined` if none does. */
+export function waitsSince({ status, queuedTeam }: Workspace): number | undefined {
+	const waiting = queuedTeam?.flatMap((queued) => queued.waiting?.seq ?? []);
+	return status === 'idle' && waiting?.length ? Math.min(...waiting) : undefined;
+}
 
 export const memberId = (session: Workspace) => session.team?.memberId ?? session.id;
 
@@ -778,6 +791,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			}
 		}
 		if (workspace.status !== 'running') workspace.turnStartedAt = at;
+		workspace.turnSeq = seq;
 		workspace.status = 'running';
 		workspace.lastTurn = null;
 		delete workspace.failure;
@@ -1083,27 +1097,33 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		)
 			delete workspaces.get(event.data.failureOf)?.failureUntold;
 		if (event.type === 'workspace.queued') {
+			const { action, pills, waiting } = event.data;
+			// What failed is taken up again before anything that waited for its end.
+			const place = waiting && action === 'retry' ? 0 : workspace.queue.length;
 			if (workspace.team)
-				(workspace.queuedTeam ??= []).push({
+				(workspace.queuedTeam ??= []).splice(place, 0, {
 					...(event.data.leadPost && { leadPost: event.data.leadPost }),
 					direct: event.data.teamDirect,
 					post: event.data.teamPost,
-					threadInput: event.data.threadInput
+					threadInput: event.data.threadInput,
+					...(waiting && { waiting: { seq, at } })
 				});
-			if (event.data.action || workspace.queuedActions) {
-				(workspace.queuedActions ??= Array(workspace.queue.length).fill(null)).push(
-					event.data.action ?? null
+			if (action || workspace.queuedActions)
+				(workspace.queuedActions ??= Array(workspace.queue.length).fill(null)).splice(
+					place,
+					0,
+					action ?? null
 				);
-			}
-			if (event.data.pills || workspace.queuedPills) {
-				(workspace.queuedPills ??= Array.from({ length: workspace.queue.length }, () => [])).push(
-					event.data.pills ?? []
+			if (pills || workspace.queuedPills)
+				(workspace.queuedPills ??= Array.from({ length: workspace.queue.length }, () => [])).splice(
+					place,
+					0,
+					pills ?? []
 				);
-			}
-			workspace.queue.push(event.data.text);
-			workspace.attachments.queue.push(event.data.images ?? []);
-			workspace.sentBy.queue.push(actor);
-			workspace.sentBy.details.push(detailsAt(actor, seq) ?? null);
+			workspace.queue.splice(place, 0, event.data.text);
+			workspace.attachments.queue.splice(place, 0, event.data.images ?? []);
+			workspace.sentBy.queue.splice(place, 0, actor);
+			workspace.sentBy.details.splice(place, 0, detailsAt(actor, seq) ?? null);
 			rememberChild(actor);
 			if (!byAgent(actor)) prompted();
 			return;
@@ -1427,6 +1447,8 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				workspace.status = 'idle';
 				// a turn that is over waits for no answer
 				workspace.asking = false;
+				// What is left in the queue goes by how this turn ended, not by slots.
+				for (const queued of workspace.queuedTeam ?? []) delete queued.waiting;
 				for (const item of transcript) {
 					if (item.kind === 'question') closeQuestion(item);
 					// one its agent never said the end of ended with the turn
@@ -1447,7 +1469,10 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 						});
 					if (workspace.lastTurn === 'failed') {
 						workspace.failure = output.error;
-						if (output.interrupted) workspace.interrupted = true;
+						if (output.interrupted) {
+							workspace.interrupted = true;
+							workspace.interruptedSeq = seq;
+						}
 						const login = codexLoginNeeded(workspace.agent, output.error);
 						if (login) {
 							workspace.needsCodexLogin = { at, hardwareKey: login === 'hardware-key' };

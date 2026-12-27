@@ -22,6 +22,8 @@ export type Member = {
 	/** Whether that turn failed because it was cut off from outside. */
 	interrupted?: boolean;
 	queue: unknown[];
+	/** Whose `waiting` messages start the agent once fewer others are running. */
+	queuedTeam?: { waiting?: unknown }[];
 	updatedAt: string;
 };
 
@@ -31,7 +33,11 @@ export type Member = {
  * failed turn leaves its waiting messages waiting.
  */
 export const busy = (member: Member): boolean =>
-	member.status === 'running' || (member.lastTurn === 'completed' && member.queue.length > 0);
+	member.status === 'running' ||
+	(member.lastTurn === 'completed' && member.queue.length > 0) ||
+	waits(member);
+
+const waits = (member: Member) => !!member.queuedTeam?.some((queued) => queued.waiting);
 
 /**
  * How the work of a workspace and the agents working alongside it came to rest: as the turn
@@ -40,7 +46,9 @@ export const busy = (member: Member): boolean =>
  */
 export function outcome(members: Member[]): Rest | null {
 	if (members.some((member) => member.asking)) return 'asking';
-	if (members.some(busy)) return null;
+	// An interrupted agent keeps its slot, so what waits for one waits for the person, too.
+	const cutOff = members.some((member) => member.interrupted);
+	if (members.some((m) => (cutOff && waits(m) ? m.status === 'running' : busy(m)))) return null;
 	const last = members
 		.filter((member) => member.lastTurn)
 		.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];

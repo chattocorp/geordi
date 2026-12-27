@@ -7,6 +7,7 @@
 	import MessageView, { workspaceMessages } from './MessageView.svelte';
 	import UserMessage from '@geordi/ui/UserMessage.svelte';
 	import Badge from '@geordi/ui/Badge.svelte';
+	import Button from '@geordi/ui/Button.svelte';
 	import Disclosure from '@geordi/ui/Disclosure.svelte';
 	import TeamThreadLink from './TeamThreadLink.svelte';
 	import TeamAvatar from '@geordi/ui/TeamAvatar.svelte';
@@ -44,6 +45,8 @@
 		onanswer,
 		questionTarget,
 		onthread,
+		onagent,
+		onwithdraw,
 		openPost,
 		transcript = [],
 		workspace,
@@ -72,6 +75,8 @@
 		onremove?: (index: number, text: string, images: string[]) => void;
 		openPost?: number;
 		onthread: (input: number, trigger: HTMLButtonElement) => void;
+		onagent?: (session: string, trigger: HTMLButtonElement) => void;
+		onwithdraw?: (waiting: NonNullable<Chat['waiting']>[number]) => void;
 		questionTarget?: { seq: number; lead?: string; done(): void };
 		revisit?: (ref: TeamReference, target: TeamItem) => void;
 	} = $props();
@@ -145,6 +150,7 @@
 		return { grouped, latest };
 	});
 	const root = $derived(sessions.get(id));
+	const waiting = $derived(Map.groupBy(chat.waiting ?? [], (w) => w.post));
 </script>
 
 {#snippet jump(ref: TeamReference)}
@@ -206,7 +212,8 @@
 			{#if post}
 				{@const grouped = avatars.grouped.has(seq)}
 				{@const threads = conversation.assignments.get(post.seq) ?? []}
-				{@const assigned = threads.some((t) => sessions.has(t.session))}
+				{@const waits = waiting.get(post.seq) ?? []}
+				{@const assigned = [...threads, ...waits].some((t) => sessions.has(t.session))}
 				{@const person = post.author ? members.get(post.author) : undefined}
 				{@const author = post.author ? roster.nameOf(post.author) : 'You'}
 				{@const recipients = 'mentions' in post ? post.mentions.map(roster.nameOf) : []}
@@ -376,10 +383,32 @@
 							<TeamThreadLink
 								{session}
 								{thread}
-								{onthread}
+								onopen={(trigger) => onthread(thread.input, trigger)}
 								summary={handoff(post) ? handoffPreview(post) : undefined}
 								showBranch={!!members.get(session.id)?.sessions}
 							/>
+						</article>
+					{/if}
+				{/each}
+				{#each waits as item (item.session + item.index)}
+					{@const session = sessions.get(item.session)}
+					{#if session}
+						<article class="flex items-center gap-1">
+							<TeamThreadLink
+								{session}
+								onopen={(trigger) => onagent?.(item.session, trigger)}
+								summary={handoff(post) ? handoffPreview(post) : undefined}
+								showBranch={!!members.get(session.id)?.sessions}
+							/>
+							{#if onwithdraw}
+								<Button
+									variant="ghost"
+									size="sm"
+									icon="icon-[lucide--x]"
+									label="Don't send this"
+									onclick={() => onwithdraw(item)}
+								/>
+							{/if}
 						</article>
 					{/if}
 				{/each}

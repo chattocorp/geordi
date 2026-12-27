@@ -42,6 +42,13 @@ describe('outcome', () => {
 		expect(outcome([member({ lastTurn: null })])).toBeNull();
 	});
 
+	it('is not at rest while a message waits for a free agent, unless that waits for the person', () => {
+		const waiting = member({ lastTurn: null, queue: ['next'], queuedTeam: [{ waiting: {} }] });
+		expect(outcome([member(), waiting])).toBeNull();
+		const cutOff = member({ lastTurn: 'failed', interrupted: true });
+		expect(outcome([cutOff, waiting])).toBe('interrupted');
+	});
+
 	it('is how the turn that ended last ended', () => {
 		const early = member({ lastTurn: 'failed', updatedAt: '2026-11-16T09:00:00Z' });
 		expect(outcome([early, member()])).toBe('completed');
