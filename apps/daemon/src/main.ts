@@ -13,6 +13,7 @@ import {
 	entryIn,
 	folderIn,
 	openFolder,
+	openFile,
 	openInBrowser,
 	openPage,
 	revealFile,
@@ -785,6 +786,12 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 			const entry = entryIn(worktree, request.path);
 			if (entry?.kind !== 'file') throw new Error('There is no such file in the worktree');
 			await openPage(entry.at, request.fragment);
+			return null;
+		}
+		case 'openFile': {
+			const entry = entryIn(worktree, request.path);
+			if (entry?.kind !== 'file') throw new Error('There is no such file in the worktree');
+			await openFile(entry.at);
 			return null;
 		}
 		case 'reveal': {

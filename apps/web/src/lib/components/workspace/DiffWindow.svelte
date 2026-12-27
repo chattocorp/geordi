@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import type { OnTools } from './window-tools.svelte.ts';
+	import { hasTeamFiles, teamFiles } from './file-links.svelte.ts';
 	import FileView from './FileView.svelte';
 	import DiffComments, { type CommentDraft } from './DiffComments.svelte';
 	import Loading from '@geordi/ui/Loading.svelte';
@@ -29,6 +30,7 @@
 	};
 	let { workspaceId, path: filePath, version, ontools, loadDiff, discussion }: Props = $props();
 
+	const team = hasTeamFiles() ? teamFiles() : undefined;
 	const path = $derived(filePath);
 	const versions = $derived(loadDiff({ workspaceId, path }));
 
@@ -67,6 +69,7 @@
 				wrap={discussion ? true : undefined}
 				pictures={`/workspaces/${workspaceId}/picture?file&v=${version}`}
 				{comments}
+				fileLinks={team?.links(workspaceId)}
 			/>
 		{/snippet}
 	</DiffComments>

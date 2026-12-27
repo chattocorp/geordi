@@ -776,6 +776,7 @@ function saveRoom(input: RoomInput) {
 		revision = base ? 2 : 1;
 	});
 	const editReleaseNote = fn<TeamExecution['editReleaseNote']>(async () => {});
+	const openLinked = fn(async () => {});
 	const execution: TeamExecution = {
 		editReleaseNote,
 		listBranches,
@@ -1670,6 +1671,7 @@ function saveRoom(input: RoomInput) {
 			findPaths: async ({ paths }) => ({ files: paths, folders: [] }),
 			openFolder: async () => {},
 			openPage: async () => {},
+			openFile: async () => {},
 			revealFile: async () => {},
 			getSource: ({ workspaceId }) => ({
 				current: { content: '// ' + workspaceId + '\nexport const allowed = true;' },
@@ -1735,6 +1737,60 @@ function saveRoom(input: RoomInput) {
 		);
 	}}
 />
+
+<Story
+	name="Document links in two checkouts"
+	asChild
+	beforeEach={() => {
+		const desktop = window as { geordiDesktop?: object };
+		desktop.geordiDesktop = {};
+		openLinked.mockClear();
+		return () => delete desktop.geordiDesktop;
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const log = within(canvas.getByRole('log'));
+		for (const id of ['Grace', 'Ada']) {
+			await userEvent.click(await log.findByRole('button', { name: 'Guide by ' + id }));
+			await fireEvent.contextMenu(await canvas.findByRole('button', { name: 'Shot of ' + id }));
+			await fireEvent.click(await canvas.findByRole('menuitem', { name: 'Open in default app' }));
+			await expect(openLinked).toHaveBeenLastCalledWith({
+				workspaceId: id,
+				path: 'docs/image.png'
+			});
+			await userEvent.click(canvas.getByRole('tab', { name: 'Team Chat' }));
+		}
+	}}
+>
+	<TeamChat
+		{...rooms}
+		{execution}
+		navigation={{
+			findPaths: async ({ paths }) => ({ files: paths, folders: [] }),
+			openFolder: async () => {},
+			openPage: async () => {},
+			openFile: openLinked,
+			revealFile: async () => {},
+			getSource: ({ workspaceId }) => ({
+				current: { content: `[Shot of ${workspaceId}](image.png)` },
+				refresh: async () => {}
+			}),
+			getTurnFile: async () => null
+		}}
+		chat={{
+			...rooms.chat,
+			posts: ['Grace', 'Ada'].map((id, index) => ({
+				seq: index + 1,
+				author: id,
+				senderSession: id,
+				at,
+				mentions: [],
+				text: `[Guide by ${id}](docs/index.md)`
+			}))
+		}}
+		transcript={[]}
+	/>
+	<ContextMenu />
+</Story>
 
 <Story
 	name="Setup in two checkouts"
@@ -2562,6 +2618,7 @@ function saveRoom(input: RoomInput) {
 			findPaths: async () => ({ files: [], folders: [] }),
 			openFolder: async () => {},
 			openPage: async () => {},
+			openFile: async () => {},
 			revealFile: revealNotes,
 			getSource: () => ({ refresh: async () => {} }),
 			getTurnFile: async () => null

@@ -779,6 +779,13 @@ export const openPage = command(
 		hub().request({ kind: 'openPage', path, fragment, ...workspaces().ref(workspaceId) })
 );
 
+/** Opens a document or media file in the workspace's worktree in the default app of the daemon's machine. */
+export const openFile = command(
+	v.object({ workspaceId: v.string(), path: v.string() }),
+	({ workspaceId, path }) =>
+		hub().request({ kind: 'openFile', path, ...workspaces().ref(workspaceId) })
+);
+
 /** Shows a worktree file or directory, or a picture or sound the workspace's agent referred to in the file manager (Finder). */
 export const revealFile = command(
 	v.object({ workspaceId: v.string(), path: v.string() }),

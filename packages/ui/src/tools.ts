@@ -197,6 +197,8 @@ export type ChangedFiles = {
 	openFolder?: (path: string) => void;
 	/** Opens an HTML file in the worktree in the browser, at a fragment (`#…`) if given. */
 	openPage?: (path: string, fragment?: string) => void;
+	/** Opens a worktree file in the machine's default app. */
+	openFile?: (path: string) => void;
 	/** Downloads the current worktree file. */
 	download?: (path: string) => void;
 	/** Shows a worktree file or directory, or agent media, in the file manager. */

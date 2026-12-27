@@ -1,14 +1,25 @@
+import { opensInDefaultApp } from '@geordi/protocol';
 import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
 import { realpathSync, statSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join } from 'node:path';
+import nodePath, { basename, dirname, join } from 'node:path';
 import type { Worktree } from './worktree.ts';
 
 /** How many paths one `paths` request may ask about. */
 export const MAX_PATHS = 100;
+
+/**
+ * Whether a worktree-relative path could lead out of the worktree or into `.git`, by what
+ * separates its parts on this system: on Windows a backslash does too.
+ */
+export function leavesWorktree(path: string, { isAbsolute, sep } = nodePath): boolean {
+	const parts = path.split(sep === '\\' ? /[/\\]/ : '/');
+	return isAbsolute(path) || parts.some((part) => part === '..' || part.toLowerCase() === '.git');
+}
 
 /**
  * What a worktree-relative path names (`.` for the worktree itself): a file or a directory,
@@ -19,9 +30,7 @@ export function entryIn(
 	worktree: Worktree,
 	path: string
 ): { kind: 'file' | 'folder'; at: string } | null {
-	const parts = path.split('/');
-	if (isAbsolute(path) || parts.some((part) => part === '..' || part.toLowerCase() === '.git'))
-		return null;
+	if (leavesWorktree(path)) return null;
 	try {
 		const root = realpathSync(worktree.path);
 		const at = join(root, path);
@@ -74,7 +83,10 @@ export function revealFile(file: string) {
 	else launch('xdg-open', [dirname(file)]);
 }
 
-/** Opens a web address in the browser of the daemon's machine. Rejects if it says it can't. */
+/**
+ * Opens a web address in the browser of the daemon's machine, and the address of a file in
+ * whatever app the system has for it. No shell sees it. Rejects if the system says it can't.
+ */
 export function openInBrowser(url: string): Promise<void> {
 	const [command, ...args] =
 		process.platform === 'darwin'
@@ -116,6 +128,30 @@ export async function openPage(file: string, fragment?: string, open = openInBro
 	}
 	// the browser reads it in its own time
 	setTimeout(remove, 60_000).unref();
+}
+
+/**
+ * Opens a document or media file in the default app of the daemon's machine. Its name does
+ * not settle that nothing runs: one that could still run is shown in its folder instead.
+ */
+export async function openFile(file: string, open = openInBrowser, reveal = revealFile) {
+	if (!opensInDefaultApp(file)) throw new Error('Files of this type do not open in an app');
+	if (await mayRun(file)) return reveal(file);
+	return open(pathToFileURL(file).href);
+}
+
+/**
+ * Whether opening a file could run it whatever its name says: it is executable, which some
+ * systems go by, or its attributes (macOS) name the app it opens in, such as a terminal, or
+ * may make it an alias of another file (`FinderInfo`, which also holds harmless things).
+ */
+async function mayRun(file: string) {
+	if ((await stat(file)).mode & 0o111) return true;
+	if (process.platform !== 'darwin') return false;
+	const { stdout } = await promisify(execFile)('/usr/bin/xattr', [file]);
+	return stdout
+		.split('\n')
+		.some((name) => ['com.apple.LaunchServices.OpenWith', 'com.apple.FinderInfo'].includes(name));
 }
 
 function launch(command: string, args: string[]) {

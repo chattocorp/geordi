@@ -4,6 +4,7 @@
 	import DiffView from '@geordi/ui/DiffView.svelte';
 	import type { ComponentProps, Snippet } from 'svelte';
 	import Loading from '@geordi/ui/Loading.svelte';
+	import type { ChangedFiles } from '#lib/changedFiles.ts';
 	import Markdown from '../Markdown.svelte';
 	import ImageViewer from '#lib/ui/ImageViewer.svelte';
 	import SoundPlayer from '#lib/ui/SoundPlayer.svelte';
@@ -17,6 +18,7 @@
 		old,
 		line,
 		pictures,
+		fileLinks,
 		wrap: given,
 		ontools,
 		comments
@@ -28,6 +30,8 @@
 		old?: FileContent | null;
 		line?: number;
 		pictures?: string;
+		/** The files of the checkout this one is in: where links in a document lead. */
+		fileLinks?: ChangedFiles;
 		/** Whether long lines wrap: the workspace's preference, unless given. */
 		wrap?: boolean;
 		/** Called while the file is shown, with what can be done with it from the tab bar. */
@@ -207,7 +211,9 @@
 		{:else if shown}
 			{@render show(shown)}
 		{:else if typeof file === 'string'}
-			<div class="mx-auto max-w-prose"><Markdown text={file} documentPath={path} {pictures} /></div>
+			<div class="mx-auto max-w-prose">
+				<Markdown text={file} documentPath={path} {pictures} {fileLinks} />
+			</div>
 		{/if}
 	</div>
 {:else if !diff}

@@ -5,6 +5,7 @@
 	import PillButton from '@geordi/ui/Pill.svelte';
 	import type { Pill } from '@geordi/ui/pills';
 	import type { Attachment } from 'svelte/attachments';
+	import { opensInDefaultApp } from '@geordi/protocol';
 	import { changedFiles } from '#lib/changedFiles.ts';
 	import { drawDiagrams } from '#lib/diagrams.ts';
 	import { changedFileIn, isPage, renderMarkdown } from '#lib/markdown.ts';
@@ -187,7 +188,7 @@
 		const link = event.target instanceof Element && linked(event.target);
 		if (!link || !files) return [];
 		const { path, folder, fragment, open } = link;
-		const { root, download, reveal, openPage } = files;
+		const { root, download, reveal, openPage, openFile } = files;
 		const items: MenuItem[] = [
 			{ label: 'Open', icon: 'icon-[lucide--external-link]', onselect: open }
 		];
@@ -196,6 +197,13 @@
 				label: 'Open in browser',
 				icon: 'icon-[lucide--globe]',
 				onselect: () => openPage(path, fragment)
+			});
+		// only in the desktop app: in a browser, the machine it opens on may be another one
+		if (openFile && !folder && opensInDefaultApp(path) && 'geordiDesktop' in globalThis)
+			items.push({
+				label: 'Open in default app',
+				icon: 'icon-[lucide--app-window]',
+				onselect: () => openFile(path)
 			});
 		if (root)
 			items.push({

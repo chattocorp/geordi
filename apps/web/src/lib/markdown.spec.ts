@@ -172,25 +172,74 @@ describe('renderMarkdown', () => {
 		});
 		expect(html).toContain('data-source="tests/a b.ts" data-line="42"><code>test</code></button>');
 		expect(html).toContain('data-file="README">read</button>');
-		expect(renderMarkdown('[read](README)')).toContain('<a href="README"');
+		expect(renderMarkdown('[read](README)')).not.toContain('<a');
 	});
 
-	it('preserves other Markdown links and ignores images when recognizing citations', () => {
-		const options = { root: '/work/tree', pictures: '/picture' };
+	it.each(['/work/tree', undefined])('keeps links to pages and the web with root %s', (root) => {
 		for (const href of [
 			'#here',
-			'../outside',
-			'src/%2e%2e/%2e%2e/private',
 			'?query',
-			'/repos',
+			'?agent=a1',
+			'?skill=review',
+			'/',
+			'/archive',
+			'/repos/geordi',
+			'/repos/geordi/issues/3',
+			'/repos/geordi/milestones/2',
+			'/images/3f2a',
+			'/workspaces/w1/download?path=a.png',
+			'/settings',
+			'/repos/geordi/pulls/12',
+			'/settings/general',
+			'/workspaces/w1?agent=a1#x',
 			'//example.com/x',
 			'https://example.com/x',
-			'/work/tree-other/a',
-			'/work/tree/%2e%2e/private',
-			'/work/tree/app?q=1'
-		]) {
-			expect(renderMarkdown(`[label](${href})`, options)).toContain(`<a href="${href}"`);
-		}
+			'mailto:a@example.com'
+		])
+			expect(renderMarkdown(`[label](${href})`, { root })).toContain(`<a href="${href}"`);
+	});
+
+	it('says where a local link leads that it cannot open, instead of linking to no page', () => {
+		const says = (href: string, path: string, root?: string) =>
+			expect(renderMarkdown(`[label](${href})`, { root })).toBe(
+				`<p><span>label</span> (<code>${path}</code>)</p>\n`
+			);
+		// outside the worktree
+		says('../outside', '../outside', '/work/tree');
+		says('src/%2e%2e/%2e%2e/private', 'src/../../private', '/work/tree');
+		says('/work/tree-other/a', '/work/tree-other/a', '/work/tree');
+		says('/work/tree/%2e%2e/private', '/work/tree/../private', '/work/tree');
+		says('/work/tree/app?q=1', '/work/tree/app?q=1', '/work/tree');
+		says('/workspaces/../tmp/x.png', '/workspaces/../tmp/x.png', '/work/tree');
+		// where only the first part is a page's
+		for (const path of [
+			'/workspaces/other/.context/report.pdf',
+			'/repos/app/src/index.md',
+			'/archive/screenshots/result.png',
+			'/images/logo.png',
+			'/settings/app.json',
+			'/repos'
+		])
+			says(path, path, '/work/tree');
+		says('/tmp/a%20b.png', '/tmp/a b.png', '/work/tree');
+		// where the worktree is not known (yet)
+		says('.context/x.png', '.context/x.png');
+		says('.context/', '.context/');
+		says('/work/tree/a.ts:3', '/work/tree/a.ts:3');
+		expect(renderMarkdown('[x.png](.context/x.png)', { root: '/work/tree' })).toContain(
+			'<button type="button" data-file=".context/x.png">x.png</button>'
+		);
+	});
+
+	it('says a path once where it is the label already', () => {
+		expect(renderMarkdown('[`/tmp/x.png`](/tmp/x.png)')).toBe(
+			'<p><span><code>/tmp/x.png</code></span></p>\n'
+		);
+		expect(renderMarkdown('[/tmp/x](file:///tmp/x)')).toBe('<p><span>/tmp/x</span></p>\n');
+	});
+
+	it('leaves images out when recognizing citations', () => {
+		const options = { root: '/work/tree', pictures: '/picture' };
 		expect(renderMarkdown('![shot](/work/tree/shot.png)', options)).toContain(
 			'data-picture="/work/tree/shot.png"'
 		);
