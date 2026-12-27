@@ -116,8 +116,8 @@ export const UNTITLED = 'New workspace';
 /** How much of an agent's reply its parent is told when its turn ends; the rest is read. */
 const MAX_NOTICE = 10000;
 
-/** Deliveries between teammates since the last human input, across all worktrees. */
-const TEAM_DELIVERY_LIMIT = 100;
+/** Deliveries between two sessions of a team, in both directions, since the last human input. */
+const PAIR_DELIVERY_LIMIT = 50;
 
 const received = (p: TeamPost, id: string, lead: string) =>
 	p.recipientSessions?.includes(id) ?? (p.mentions.length ? p.mentions.includes(id) : id === lead);
@@ -1034,12 +1034,15 @@ export function createWorkspaces(
 			error(429, `${limits.children} agents are already running; wait for one to finish`);
 	}
 
-	function ensureTeamBudget(root: string, recipients: number) {
-		const remaining = Math.max(0, TEAM_DELIVERY_LIMIT - projection.teamDeliveryCount(root));
-		if (recipients > remaining)
+	/** Stops circular exchanges: refuses a message if the sender's limit with any recipient is reached. */
+	function ensurePairBudget(root: string, from: string, recipients: Workspace[]) {
+		const spent = recipients.filter(
+			({ id }) => projection.deliveriesBetween(root, from, id) >= PAIR_DELIVERY_LIMIT
+		);
+		if (spent.length)
 			error(
 				429,
-				`Team delivery limit: ${remaining} of ${TEAM_DELIVERY_LIMIT} left for ${recipients} requested. No message was sent. You can post a public update without mentions. The budget resets when the person writes or answers a question.`
+				`Message limit reached with ${spent.map((w) => w.team?.name).join(', ')}: ${PAIR_DELIVERY_LIMIT} messages between your two sessions since the person's last input. No message was sent. You can still message other teammates, or post a public update without mentions. The limit resets when the person writes or answers a question.`
 			);
 	}
 
@@ -1317,7 +1320,6 @@ export function createWorkspaces(
 			};
 		}
 		const addresses = [...new Set(mentions.length ? mentions : author ? [] : [root.id])];
-		if (from && addresses.length) ensureTeamBudget(root.id, addresses.length);
 		if (reference?.path && addresses.length !== 1)
 			error(400, 'Choose one recipient for each review');
 		refuseHeld(root.id);
@@ -1346,6 +1348,12 @@ export function createWorkspaces(
 				}
 				return { member, session };
 			});
+		if (author)
+			ensurePairBudget(
+				root.id,
+				author,
+				plans.flatMap(({ session }) => session ?? [])
+			);
 		// A queued reply is still retractable. Publish it only when the lead takes it.
 		if (queue) {
 			if (author || plans.length !== 1 || plans[0].session?.id !== root.id)
@@ -1523,7 +1531,7 @@ export function createWorkspaces(
 				before: posts.length > 40 ? posts.at(-40)?.seq : null
 			};
 		},
-		limits: { ...limits, teamDeliveries: TEAM_DELIVERY_LIMIT },
+		limits: { ...limits, pairDeliveries: PAIR_DELIVERY_LIMIT },
 		authenticate,
 		reportWorkspace: (callerId: string, id: string) => report(findFor(callerId, id)),
 		listRepositories: (callerId: string) =>
@@ -1623,7 +1631,6 @@ export function createWorkspaces(
 			const external = isExternal(callerId);
 			const caller = external ? null : find(callerId);
 			checkTeamStart(caller, repository, alongside);
-			if (caller?.team && prompt) ensureTeamBudget(caller.team.root, 1);
 			if (caller) refuseHeld(caller.id);
 			if (caller && depthOf(caller) + 1 > limits.depth)
 				error(403, `Agents can only be nested ${limits.depth} deep`);
@@ -1775,7 +1782,7 @@ export function createWorkspaces(
 					'You can only interrupt agents you started; without interrupt, it gets the message when its turn ends'
 				);
 			if (workspace.team && !external && find(callerId).team?.root === workspace.team.root)
-				ensureTeamBudget(workspace.team.root, 1);
+				ensurePairBudget(workspace.team.root, callerId, [workspace]);
 			if (asked.model || asked.effort) {
 				if (!supervised) error(403, 'You can choose the model only of agents that report to you');
 				if (interrupt && workspace.status === 'running')

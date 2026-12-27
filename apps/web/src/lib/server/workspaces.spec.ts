@@ -4502,76 +4502,137 @@ describe('team chat', () => {
 		expect(replay.agents.readChat(reviewer).messages).toEqual(posts);
 	});
 
-	it('shares 100 deliveries across the team and its worktrees, counting each recipient once', () => {
-		const { workspaces: w, createTeam, store, repos, dispatch, sent } = setup();
-		const [lead, dev, reviewer] = createTeam('', ['Lead', 'Developer', 'Reviewer']);
-		const [other, peer] = createTeam();
-		const tree = w.agents.postMessage(lead, 'Build', [dev], { worktree: 'own' }).worktreeId!;
-		for (let i = 0; i < 49; i++) w.agents.postMessage(lead, 'Check', [dev, reviewer, dev]);
-		w.agents.postMessage(tree, 'Progress', []);
+	describe('the limit of 50 deliveries between two sessions', () => {
+		const limitWith = (name: string) =>
+			refusal(new RegExp(`Message limit reached with ${name}: 50 .*No message was sent`));
 
-		// With one left, a broadcast must neither deliver a partial assignment
-		// nor create the reviewer's session in the new worktree.
-		const before = sent.length;
-		expect(() => w.agents.postMessage(lead, 'Both', [dev, reviewer], { worktree: tree })).toThrow(
-			refusal(/1 of 100 left/)
-		);
-		expect(sent).toHaveLength(before);
-		expect(w.agents.readChat(lead).members[2].sessions).toHaveLength(1);
-		w.agents.postMessage(tree, 'Done', [lead]);
-		const replay = createWorkspaces(store, repos, dispatch);
-		replay.agents.postMessage(reviewer, 'Published', []);
-		replay.postToTeam(other, 'New task', []);
-		replay.agents.postMessage(other, 'Review', [peer]);
-		expect(() => replay.agents.postMessage(dev, 'Again', [lead])).toThrow(refusal(/0 of 100 left/));
-		expect(() => replay.agents.send(lead, dev, 'Direct')).toThrow(refusal(/0 of 100 left/));
-		replay.postToTeam(lead, 'Next task', [reviewer]);
-		expect(replay.agents.postMessage(lead, 'Review', [reviewer]).pinged).toEqual(['Reviewer']);
-	});
+		it('has no total for the team, and stops only the pair that used it up', () => {
+			const { workspaces: w, createTeam, store, repos, dispatch } = setup();
+			const [lead, dev, reviewer] = createTeam('', ['Lead', 'Developer', 'Reviewer']);
+			// both directions, posts and direct messages count together
+			for (let i = 0; i < 25; i++) {
+				w.agents.postMessage(lead, 'Check', [dev, dev]);
+				if (i % 2) w.agents.postMessage(dev, 'Done', [lead]);
+				else w.agents.send(dev, lead, 'Done');
+			}
+			for (let i = 0; i < 49; i++) {
+				w.agents.postMessage(lead, 'Review', [reviewer]);
+				w.agents.postMessage(dev, 'Review', [reviewer]);
+			}
+			for (const team of [w, createWorkspaces(store, repos, dispatch)]) {
+				expect(() => team.agents.postMessage(lead, 'Again', [dev])).toThrow(limitWith('Developer'));
+				expect(() => team.agents.postMessage(dev, 'Again', [lead])).toThrow(limitWith('Lead'));
+				expect(() => team.agents.send(lead, dev, 'Again')).toThrow(limitWith('Developer'));
+			}
+			// a replay takes the first one's place in the store
+			const replay = createWorkspaces(store, repos, dispatch);
+			replay.agents.postMessage(dev, 'Published', []);
+			replay.agents.postMessage(reviewer, 'Fine', [lead]);
+			replay.agents.postMessage(reviewer, 'Fine', [dev]);
+			expect(() => replay.agents.postMessage(reviewer, 'Again', [dev])).toThrow(
+				limitWith('Developer')
+			);
+		});
 
-	it('counts direct handoffs and resets on human thread replies only when submitted', () => {
-		const { workspaces: w, createTeam, store, repos, dispatch } = setup();
-		const [lead, dev] = createTeam();
-		w.agents.postMessage(lead, 'Build', [dev]);
-		const { input } = w.teamChat(lead)!.threads![0];
-		w.replyInThread(dev, input, 'Include mobile', { queue: true });
-		for (let i = 0; i < 98; i++) w.agents.postMessage(lead, 'Review', [dev]);
-		w.agents.send(dev, lead, 'Report');
-		w.agents.send(lead, dev, 'One more thing', false);
-		expect(() => w.agents.send(dev, lead, 'More')).toThrow(refusal(/0 of 100 left/));
+		it('sends nothing and creates no session when one recipient of several is used up', () => {
+			const { workspaces: w, createTeam, sent } = setup();
+			const [lead, dev, reviewer] = createTeam('', ['Lead', 'Developer', 'Reviewer']);
+			const tree = w.agents.postMessage(lead, 'Build', [dev], { worktree: 'own' }).worktreeId!;
+			for (let i = 0; i < 49; i++) w.agents.postMessage(lead, 'Check', [dev], { worktree: tree });
+			const before = sent.length;
+			const posts = w.teamChat(lead)!.posts.length;
+			expect(() => w.agents.postMessage(lead, 'Both', [reviewer, dev], { worktree: tree })).toThrow(
+				limitWith('Developer')
+			);
+			expect(sent).toHaveLength(before);
+			expect(w.teamChat(lead)!.posts).toHaveLength(posts);
+			expect(w.agents.readChat(lead).members[2].sessions).toHaveLength(1);
+			w.agents.postMessage(lead, 'Review', [reviewer], { worktree: tree });
+		});
 
-		const replay = createWorkspaces(store, repos, dispatch);
-		replay.record(dev, { kind: 'turn.completed' });
-		expect(() => replay.agents.postMessage(lead, 'Again', [dev])).toThrow(refusal(/0 of 100 left/));
-		replay.replyInThread(dev, input, 'Continue');
-		replay.record(dev, { kind: 'turn.completed' });
-		for (let i = 0; i < 100; i++) replay.agents.postMessage(lead, 'Review', [dev]);
-		expect(() => replay.agents.send(lead, dev, 'More')).toThrow(refusal(/0 of 100 left/));
-		replay.steer(dev, 'Please finish');
-		replay.agents.send(dev, lead, 'Done');
-	});
+		it('counts the sessions of one teammate separately, including after replay', () => {
+			const { workspaces: w, createTeam, store, repos, dispatch } = setup();
+			const [lead, dev] = createTeam('', ['Lead', 'Developer']);
+			const tree = w.agents.postMessage(lead, 'Build', [dev], { worktree: 'own' }).worktreeId!;
+			for (let i = 0; i < 49; i++) w.agents.postMessage(tree, 'Progress', [lead]);
+			for (const team of [w, createWorkspaces(store, repos, dispatch)]) {
+				expect(() => team.agents.postMessage(tree, 'Again', [lead])).toThrow(limitWith('Lead'));
+				expect(() => team.agents.postMessage(lead, 'Again', [dev], { worktree: tree })).toThrow(
+					limitWith('Developer')
+				);
+			}
+			const replay = createWorkspaces(store, repos, dispatch);
+			replay.agents.postMessage(lead, 'Here', [dev]);
+			replay.agents.postMessage(dev, 'Done', [lead]);
+		});
 
-	it('resets the team budget on a person’s answer, including after replay', () => {
-		const { workspaces: w, createTeam, store, repos, dispatch } = setup();
-		const [lead, dev] = createTeam('Check usernames');
-		const request = {
-			kind: 'question' as const,
-			id: 'choice',
-			questions: [{ question: 'Which rule?', multiSelect: false, options: [] }]
-		};
-		for (let i = 0; i < 100; i++) w.agents.postMessage(lead, 'Check', [dev]);
-		w.record(dev, request);
-		w.agents.answerQuestion(lead, dev, request.id, ['Ask me later']);
-		expect(() => w.agents.postMessage(lead, 'Again', [dev])).toThrow(refusal(/0 of 100 left/));
+		it('resets every pair of the team on each kind of input from the person', () => {
+			const { workspaces, createTeam, store, repos, dispatch, sent } = setup();
+			let w = workspaces;
+			const [lead, dev, reviewer] = createTeam('', ['Lead', 'Developer', 'Reviewer']);
+			const [other, peer] = createTeam();
+			const question = (id: string) => ({
+				kind: 'question' as const,
+				id,
+				questions: [{ question: 'Which rule?', multiSelect: false, options: [] }]
+			});
+			w.agents.postMessage(lead, 'Build', [dev]);
+			const { input } = w.teamChat(lead)!.threads![0];
+			const useUp = () => {
+				const all = [
+					[lead, dev],
+					[dev, reviewer]
+				];
+				for (const [from, to] of all) {
+					let left = 60;
+					expect(() => {
+						while (left--) w.agents.postMessage(from, 'Check', [to]);
+					}).toThrow(refusal(/Message limit/));
+				}
+			};
+			const inputs = {
+				post: () => w.postToTeam(lead, 'Next task', [reviewer]),
+				direct: () => w.steer(dev, 'Please finish'),
+				queued: () => w.replyInThread(dev, input, 'Include mobile', { queue: true }),
+				answer: () => {
+					w.agents.postMessage(reviewer, 'Which rule?', [lead]);
+					w.record(lead, question('choice'));
+					w.answer(lead, 'choice', ['Collapse periods']);
+					w.record(lead, { kind: 'answer.received', id: 'choice' });
+				}
+			};
+			for (const reset of Object.values(inputs)) {
+				useUp();
+				reset();
+				w.agents.postMessage(lead, 'Again', [dev]);
+				w = createWorkspaces(store, repos, dispatch);
+				w.agents.postMessage(dev, 'Again', [reviewer]);
+			}
 
-		w.record(lead, request);
-		w.answer(lead, request.id, ['Collapse periods']);
-		w.record(lead, { kind: 'answer.received', id: request.id });
-		expect(w.teamChat(lead)?.posts).toHaveLength(101);
-		w.agents.postMessage(lead, 'Fix it', [dev]);
-		const replay = createWorkspaces(store, repos, dispatch);
-		for (let i = 0; i < 99; i++) replay.agents.postMessage(lead, 'Check', [dev]);
-		expect(() => replay.agents.postMessage(lead, 'Again', [dev])).toThrow(refusal(/0 of 100 left/));
+			const stillUsedUp = () => {
+				for (let i = 0; i < 2; i++) {
+					expect(() => w.agents.postMessage(lead, 'Again', [dev])).toThrow(limitWith('Developer'));
+					w = createWorkspaces(store, repos, dispatch);
+				}
+			};
+			// Starting the person's queued message is not new input.
+			useUp();
+			expect(w.get(dev).queue).toHaveLength(1);
+			readsAll(w, sent, dev);
+			w.record(dev, { kind: 'turn.completed' });
+			expect(w.get(dev).queue).toHaveLength(0);
+			stillUsedUp();
+
+			// Neither is a teammate's answer, or what the person tells another team.
+			readsAll(w, sent, dev);
+			w.record(dev, { kind: 'turn.completed' });
+			w.postToTeam(lead, 'Next task', [reviewer]);
+			useUp();
+			w.record(dev, question('internal'));
+			w.agents.answerQuestion(lead, dev, 'internal', ['Ask me later']);
+			w.postToTeam(other, 'New task', [peer]);
+			stillUsedUp();
+		});
 	});
 
 	it('archives the team together and keeps its public posts on replay', async () => {

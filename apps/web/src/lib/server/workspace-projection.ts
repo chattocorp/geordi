@@ -700,10 +700,15 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 	// they change so a live update need not scan every session's transcript.
 	type TeamQuestion = { seq: number; request: Asked };
 	const teamQuestions = new Map<string, Map<string, TeamQuestion>>();
-	// One budget per team. Replaying a single archived transcript must not change it.
-	const teamDeliveries = new Map<string, number>();
-	function countDeliveries(root: string, count: number) {
-		teamDeliveries.set(root, (teamDeliveries.get(root) ?? 0) + count);
+	// Deliveries per pair of sessions, in either direction, by team: the person's input
+	// resets the whole team. Replaying a single archived transcript must not change them.
+	const teamDeliveries = new Map<string, Map<string, number>>();
+	const pairOf = (a: string, b: string) => [a, b].sort().join(' ');
+	const deliveriesBetween = (root: string, a: string, b: string) =>
+		teamDeliveries.get(root)?.get(pairOf(a, b)) ?? 0;
+	function countDelivery(root: string, from: string, to: string) {
+		const pairs = teamDeliveries.get(root) ?? new Map<string, number>();
+		teamDeliveries.set(root, pairs.set(pairOf(from, to), deliveriesBetween(root, from, to) + 1));
 	}
 	// Keep direct deliveries with the receiving session, separate from published
 	// posts. Only the person's timeline includes them, never read_chat.
@@ -881,7 +886,9 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			} = event.data;
 			if (!restoring) {
 				if (actor === null) teamDeliveries.delete(workspace.id);
-				else if (mentions.length) countDeliveries(workspace.id, mentions.length);
+				else if (mentions.length)
+					for (const to of recipientSessions ?? mentions)
+						countDelivery(workspace.id, senderSession ?? actor, to);
 			}
 			(workspace.posts ??= []).push({
 				seq,
@@ -1057,7 +1064,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			else {
 				const source = workspaces.get(actor);
 				if (source?.team?.root === root && isDirect(event.data.text, source, event.data.teamDirect))
-					countDeliveries(root, 1);
+					countDelivery(root, actor, workspace.id);
 			}
 		}
 		if (
@@ -1580,7 +1587,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		worktreeHints: (id: string) => checkouts.get(id),
 		replyCandidates: (id: string) => replyCandidates.get(id) ?? [],
 		teamQuestions: (id: string) => teamQuestions.get(id)?.values(),
-		teamDeliveryCount: (root: string) => teamDeliveries.get(root) ?? 0,
+		deliveriesBetween,
 		threads,
 		continuations: (id: string) => continuations.get(id),
 		teamHandoffs: (id: string) => handoffs.get(id),

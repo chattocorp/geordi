@@ -341,7 +341,7 @@ const tools = {
 	},
 	post_message: {
 		description: (_kind: CallerKind, agents: Agents) =>
-			`Publish a message in the team chat. Only mentions (member IDs from read_chat) wake other agents. Omit mentions for a public update. The lead answers the person normally in its final message. The team shares ${agents.limits.teamDeliveries} deliveries across all worktrees between messages or answers from the person. Each distinct recipient costs one delivery, including direct messages via send_message.`,
+			`Publish a message in the team chat. Only mentions (member IDs from read_chat) wake other agents. Omit mentions for a public update. The lead answers the person normally in its final message. Any two sessions can exchange ${agents.limits.pairDeliveries} messages, counting both directions and direct messages via send_message, until the person next writes or answers a question. If the limit with any recipient is reached, nobody receives the post.`,
 		input: v.strictObject({
 			text: v.pipe(v.string(), v.regex(/\S/), v.maxLength(32000)),
 			mentions: v.optional(v.array(v.string()), []),
@@ -532,7 +532,7 @@ const tools = {
 		}
 	},
 	send_message: {
-		description: (kind: CallerKind, _agents: Agents, team: boolean) =>
+		description: (kind: CallerKind, agents: Agents, team: boolean) =>
 			[
 				`Send a follow-up to ${
 					kind === 'external'
@@ -542,7 +542,9 @@ const tools = {
 				kind === 'external'
 					? 'You may steer only your own direct or indirect descendants. Messages to other running agents are queued.'
 					: '',
-				team ? 'A message to a teammate uses one delivery from the shared Team Chat budget.' : '',
+				team
+					? `A message to a teammate counts towards the ${agents.limits.pairDeliveries} your two sessions can exchange until the person next writes or answers a question.`
+					: '',
 				'Returns the current agent report immediately. Use wait_for_agent for the reply.'
 			]
 				.filter(Boolean)
