@@ -152,24 +152,26 @@
 		--shade: color-mix(in oklab, var(--shell) 66%, var(--glass));
 	}
 
+	/* In steps, for fewer frames to draw (as in `layout.css`). They count per keyframe. */
 	@media (prefers-reduced-motion: no-preference) {
 		.working .head {
 			transform-origin: center;
-			animation: tilt var(--cycle) ease-in-out var(--delay) infinite;
+			animation: tilt var(--cycle) steps(5) var(--delay) infinite;
 		}
 
 		.working .eyes {
 			transform-box: fill-box;
 			transform-origin: center;
-			animation: blink var(--cycle) ease-in-out var(--delay) infinite;
+			animation: blink var(--cycle) steps(1) var(--delay) infinite;
 		}
 
 		.working .gaze {
-			animation: read var(--cycle) ease-in-out var(--delay) infinite;
+			animation: read var(--cycle) steps(3) var(--delay) infinite;
 		}
 
 		.working .eyes.gaze {
 			animation-name: blink, read;
+			animation-timing-function: steps(1), steps(3);
 		}
 	}
 
@@ -229,6 +231,8 @@
 		77%,
 		78% {
 			scale: 1 0.14;
+			/* shut at once, open by way of half */
+			animation-timing-function: steps(2);
 		}
 	}
 </style>

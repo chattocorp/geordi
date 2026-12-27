@@ -320,7 +320,12 @@
 @theme inline {
 	--spacing-row-group: calc(var(--spacing) * 4);
 	--spacing-card-inset: var(--spacing);
-	--animate-checks-spin: spin 2s linear infinite;
+	/*
+	 * What moves for as long as something runs moves in steps, about 18 a second: smooth
+	 * enough for a quiet sign, and far fewer frames to draw than the display could show.
+	 */
+	--animate-checks-spin: spin 2s steps(36) infinite;
+	--animate-pulse: pulse 2s steps(18) infinite;
 	/*
 	 * Type. One family for text and one for code, and four sizes. Hierarchy comes from
 	 * weight and colour, not from more sizes:
@@ -1097,7 +1102,7 @@
 		mask:
 			linear-gradient(black, black) content-box exclude,
 			linear-gradient(black, black);
-		animation: edge-turn 5s linear infinite paused;
+		animation: edge-turn 5s steps(90) infinite paused;
 
 		@media (prefers-reduced-motion: reduce) {
 			background: color-mix(in srgb, var(--accent) 35%, transparent);
@@ -1132,7 +1137,7 @@
 			color-mix(in srgb, currentColor, white 60%),
 			transparent
 		);
-		animation: visor-sweep 1.6s ease-in-out infinite;
+		animation: visor-sweep 1.6s steps(7) infinite;
 
 		@media (prefers-reduced-motion: reduce) {
 			display: none;
@@ -1152,7 +1157,7 @@
 		color-mix(in srgb, var(--running), white 60%) 85%,
 		transparent
 	);
-	animation: ring-turn 1.6s linear infinite;
+	animation: ring-turn 1.6s steps(28) infinite;
 
 	@media (prefers-reduced-motion: reduce) {
 		display: none;
@@ -1164,9 +1169,19 @@
 	}
 }
 
+/* Eased by its keyframes: its timing function is taken by the steps, a quarter at a time. */
 @keyframes visor-sweep {
 	from {
 		transform: translateX(-100%);
+	}
+	25% {
+		transform: translateX(-48%);
+	}
+	50% {
+		transform: translateX(100%);
+	}
+	75% {
+		transform: translateX(248%);
 	}
 	to {
 		transform: translateX(300%);
