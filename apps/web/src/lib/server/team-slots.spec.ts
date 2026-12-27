@@ -331,6 +331,44 @@ describe('team messages at the limit of running agents', () => {
 		expect(t.sent.at(-1)).toMatchObject({ type: 'agent.answer', workspaceId: other });
 	});
 
+	it('hands it to the person also while the stopped agent is held', () => {
+		const t = team();
+		const [own] = t.post('Second PR', [t.ada], { worktree: 'own' }).sessions!;
+		t.post('Work', [t.ben]);
+		const other = t.delegate(own);
+		t.post('Review', [t.cleo]);
+		t.end(own);
+		ask(t, other, 'Q');
+		t.sent.length = 0;
+		const release = t.w.hold([own], 'moving to a new branch');
+		t.w.agents.stop(t.lead, own);
+		expect(t.w.forwardedQuestions(own)).toMatchObject([{ id: 'Q' }]);
+		release();
+		t.end(t.ben);
+		expect(t.told(own)).toEqual([]);
+	});
+
+	it('takes up an interrupted turn before it tells of an older question', () => {
+		const t = team();
+		t.fill();
+		const other = t.delegate(t.ada);
+		t.post('Review', [t.cleo]);
+		t.post('Not acted on', [t.ada]);
+		t.w.record(t.ada, interrupted);
+		t.w.postToTeam(t.lead, 'Carry on without Ada', []);
+		expect(t.running()).toContain(t.cleo);
+		ask(t, other, 'Q');
+		t.w.postToTeam(t.lead, RESUME.prompt, [t.ada], { action: 'retry' });
+		t.sent.length = 0;
+		t.end(t.ben);
+		const messages = () =>
+			t.sent.flatMap((m) => (m.type === 'agent.message' && m.workspaceId === t.ada ? [m] : []));
+		expect(messages()).toMatchObject([{ prompt: expect.stringContaining('Not acted on') }]);
+		t.end(t.ada);
+		expect(messages()).toHaveLength(2);
+		expect(messages()[1].prompt).toContain('request Q');
+	});
+
 	it('goes by the oldest question or message of each agent', () => {
 		const t = team();
 		t.fill();

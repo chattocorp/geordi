@@ -756,12 +756,15 @@ export function createWorkspaces(
 					(child) =>
 						waitsAt(child) &&
 						hasSlot(child, starterId) &&
+						!archiving.has(child.id) &&
 						![child.id, child.worktreeId, `repo:${child.repoId}`].some((id) => held.has(id))
 				)
 				.sort((a, b) => waitsAt(a)! - waitsAt(b)!);
 			if (!next) return;
-			// Whichever of the two has waited longest is what it is started for.
-			if (waitsAt(next) === waitsSince(next)) startWaiting(next);
+			// Whichever of the two has waited longest is what it is started for. But a turn that
+			// was cut off is taken up again before anything else is said.
+			if (next.queuedActions?.[0] === 'retry' || waitsAt(next) === waitsSince(next))
+				startWaiting(next);
 			else askParent(next);
 		}
 	}
@@ -1259,9 +1262,7 @@ export function createWorkspaces(
 		if (
 			parent.status !== 'idle' ||
 			parent.archivedAt ||
-			(parent.queue.length && !waitsSince(parent)) ||
-			held.has(parent.id) ||
-			archiving.has(parent.id)
+			(parent.queue.length && !waitsSince(parent))
 		)
 			return;
 		const failed = parent.lastTurn === 'failed' || parent.lastTurn === 'stopped';
@@ -1283,6 +1284,7 @@ export function createWorkspaces(
 	}
 
 	function askParent(parent: Workspace) {
+		if (held.has(parent.id) || archiving.has(parent.id)) return;
 		const unheard = unheardQuestion(parent);
 		if (!unheard) return;
 		const { child, asked } = unheard;
