@@ -348,7 +348,7 @@ const tools = {
 			worktree: v.pipe(
 				v.optional(v.pipe(v.string(), v.nonEmpty())),
 				v.description(
-					'Send the mentioned teammates to a worktreeId from read_chat. Reuses their sessions there or starts them. Omit for their original sessions. The lead can use "own" for one teammate to start a separate branch. Use the returned worktreeId for follow-ups and reviews.'
+					'Send the mentioned teammates to a worktreeId from read_chat. Reuses their sessions there or starts them. Omit for their original sessions. You can mention yourself to work in another worktree, but a session cannot message itself. The lead can use "own" for one other teammate to start a separate branch. Use the returned worktreeId for follow-ups and reviews.'
 				)
 			),
 			base,

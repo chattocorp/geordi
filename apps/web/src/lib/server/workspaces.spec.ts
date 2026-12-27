@@ -4396,6 +4396,135 @@ describe('team chat', () => {
 		expect(replay.all()).toHaveLength(5);
 	});
 
+	it('lets a member message its own session in another worktree, in both directions', () => {
+		const { workspaces: w, createTeam, sent, store, repos, dispatch } = setup();
+		const [lead, dev, reviewer] = createTeam('Rooms', ['Lead', 'Developer', 'Reviewer']);
+		w.agents.postMessage(lead, 'Build the UI', [dev]);
+		const api = w.agents.postMessage(lead, 'Build the API', [dev], { worktree: 'own' }).worktreeId!;
+		const docs = w.agents.postMessage(lead, 'Write docs', [dev], { worktree: 'own' }).worktreeId!;
+
+		w.agents.postMessage(dev, 'Rename the field', [dev], { worktree: api });
+		expect(sent.at(-1)).toMatchObject({ workspaceId: api });
+		w.agents.postMessage(api, 'Renamed', [dev]);
+		expect(sent.at(-1)).toMatchObject({ workspaceId: dev });
+		w.agents.postMessage(api, 'Document it', [dev], { worktree: docs });
+		expect(sent.at(-1)).toMatchObject({ workspaceId: docs });
+		w.agents.postMessage(docs, 'Check the docs', [dev, reviewer], { worktree: lead });
+		expect(sent.slice(-2)).toMatchObject([{ workspaceId: dev }, { workspaceId: reviewer }]);
+		for (const id of [dev, api, docs]) w.record(id, { kind: 'turn.completed' });
+
+		const replay = createWorkspaces(store, repos, dispatch);
+		expect(replay.teamChat(lead)).toEqual(w.teamChat(lead));
+		const { posts, threads } = replay.teamChat(lead)!;
+		const [rename, renamed, document, check] = posts.slice(-4);
+		expect(rename).toMatchObject({ author: dev, mentions: [dev], recipientSessions: [api] });
+		expect(rename).not.toHaveProperty('senderSession');
+		expect(renamed).toMatchObject({ author: dev, senderSession: api, mentions: [dev] });
+		expect(renamed).not.toHaveProperty('recipientSessions');
+		expect(document).toMatchObject({ senderSession: api, recipientSessions: [docs] });
+		expect(check).toMatchObject({ senderSession: docs, mentions: [dev, reviewer] });
+
+		const read = (id: string) => replay.agents.readChat(id).messages.map((p) => p.text);
+		expect(read(dev)).toEqual([
+			'Rooms',
+			'Build the UI',
+			'Rename the field',
+			'Renamed',
+			'Check the docs'
+		]);
+		expect(read(api)).toEqual([
+			'Rooms',
+			'Build the API',
+			'Rename the field',
+			'Renamed',
+			'Document it'
+		]);
+		expect(read(docs)).toEqual(['Rooms', 'Write docs', 'Document it', 'Check the docs']);
+		expect(read(reviewer)).toEqual(['Rooms', 'Check the docs']);
+		expect(threads?.find((t) => t.post === rename.seq)).toMatchObject({
+			session: api,
+			replies: [renamed.seq]
+		});
+		expect(threads?.find((t) => t.post === renamed.seq)).toMatchObject({ session: dev });
+		expect(threads?.find((t) => t.post === document.seq)).toMatchObject({ session: docs });
+		expect(threads?.filter((t) => t.post === check.seq).map((t) => t.session)).toEqual([
+			dev,
+			reviewer
+		]);
+	});
+
+	it('starts a session of the sender in another worktree and keeps it across replay', () => {
+		const { workspaces: w, createTeam, sent, store, repos, dispatch } = setup();
+		const [lead, dev, reviewer] = createTeam('Rooms', ['Lead', 'Developer', 'Reviewer']);
+		const tree = w.agents.postMessage(lead, 'Review', [reviewer], { worktree: 'own' }).worktreeId!;
+		const result = w.agents.postMessage(dev, 'Fix it there', [dev], { worktree: tree });
+		const [session] = result.sessions!;
+		expect(result.worktreeId).toBe(tree);
+		expect([dev, tree]).not.toContain(session);
+		expect(sent.at(-1)).toMatchObject({
+			workspaceId: session,
+			worktreeId: tree,
+			preset: 'developer',
+			prompt: expect.stringContaining(`(${dev}), worktree ${lead}:\nFix it there`)
+		});
+		w.agents.postMessage(session, 'Fixed', [dev]);
+		expect(sent.at(-1)).toMatchObject({ workspaceId: dev });
+
+		const replay = createWorkspaces(store, repos, dispatch);
+		expect(replay.agents.readChat(session)).toMatchObject({ you: dev, worktreeId: tree });
+		expect(replay.get(session).settings).toEqual(replay.get(dev).settings);
+		expect(replay.get(session).transcript).toMatchObject([{ kind: 'user', from: dev }]);
+		expect(replay.teamChat(lead)!.posts.slice(-2)).toMatchObject([
+			{ author: dev, mentions: [dev], recipientSessions: [session], text: 'Fix it there' },
+			{ author: dev, senderSession: session, mentions: [dev], text: 'Fixed' }
+		]);
+		// The next message goes to the same session.
+		replay.agents.postMessage(dev, 'Thanks', [dev], { worktree: tree });
+		expect(sent.at(-1)).toMatchObject({ workspaceId: session });
+	});
+
+	it('refuses messages to the sending session, and new worktrees except from the lead', () => {
+		const { workspaces: w, createTeam, sent } = setup();
+		const [lead, dev, reviewer] = createTeam('Rooms', ['Lead', 'Developer', 'Reviewer']);
+		const api = w.agents.postMessage(lead, 'Build the API', [dev], { worktree: 'own' }).worktreeId!;
+		const count = [w.all().length, sent.length, w.teamChat(lead)!.posts.length];
+		const itself = refusal(/cannot message itself.*read_chat/);
+		expect(() => w.agents.postMessage(dev, 'Hi', [dev])).toThrow(itself);
+		expect(() => w.agents.postMessage(dev, 'Hi', [dev], { worktree: lead })).toThrow(itself);
+		expect(() => w.agents.postMessage(api, 'Hi', [dev], { worktree: api })).toThrow(itself);
+		expect(() => w.agents.postMessage(lead, 'Hi', [lead])).toThrow(itself);
+		// The reviewer would need a new session there: refusing one recipient starts neither.
+		expect(() => w.agents.postMessage(api, 'Hi', [reviewer, dev], { worktree: api })).toThrow(
+			itself
+		);
+		const own = refusal(/Only the lead.*one other teammate/);
+		for (const [from, to] of [
+			[dev, dev],
+			[api, dev],
+			[dev, reviewer],
+			[lead, lead]
+		])
+			expect(() => w.agents.postMessage(from, 'Hi', [to], { worktree: 'own' })).toThrow(own);
+		expect([w.all().length, sent.length, w.teamChat(lead)!.posts.length]).toEqual(count);
+	});
+
+	it('refuses a message to the sender’s original session once that is archived', () => {
+		const { workspaces: w, createTeam, sent } = setup();
+		const [lead, dev] = createTeam('Rooms');
+		const api = w.agents.postMessage(lead, 'Build the API', [dev], { worktree: 'own' }).worktreeId!;
+		const docs = w.agents.postMessage(lead, 'Write docs', [dev], { worktree: 'own' }).worktreeId!;
+		w.archive(dev);
+		const count = () => [w.all().length, sent.length, w.teamChat(lead)!.posts.length];
+		const before = count();
+		for (const session of [api, docs])
+			expect(() => w.agents.postMessage(session, 'Hi', [dev])).toThrow(
+				refusal(/original session is archived.*Set worktree/)
+			);
+		expect(count()).toEqual(before);
+		w.agents.postMessage(docs, 'Hi', [dev], { worktree: api });
+		expect(sent.at(-1)).toMatchObject({ workspaceId: api });
+	});
+
 	it('routes reviews of two PRs to the same reviewer in separate sessions and rejects stale drafts', () => {
 		const { workspaces: w, createTeam, sent } = setup();
 		const [lead, dev, reviewer] = createTeam('', ['Lead', 'Developer', 'Reviewer']);
@@ -4480,7 +4609,7 @@ describe('team chat', () => {
 		expect(sent).toHaveLength(before);
 		expect(w.teamChat(lead)!.posts).toHaveLength(1);
 		expect(w.all()).toHaveLength(5);
-		expect(() => w.agents.postMessage(tree, 'Self', [dev])).toThrow();
+		expect(() => w.agents.postMessage(tree, 'Self', [dev], { worktree: tree })).toThrow();
 	});
 
 	it('keeps handoffs in the chat but only sends their full text to the recipients', () => {
