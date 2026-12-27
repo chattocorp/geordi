@@ -82,7 +82,7 @@ export function instructionsFor(workspace: {
 				? `This workspace reports to the agent of another workspace ("${parent.title}"), which gives you your tasks and reads your reply when you are done. End with what it needs to know. A person can read along, and may write to you too.`
 				: 'The person you work for sees your replies, your changes as a diff against where the branch started (if you move it onto another branch, say so with `set_base`), and the state of the branch’s pull request.',
 
-		parent ? ASKING_PARENT : ASKING,
+		(parent ? ASKING_PARENT : ASKING) + (workspace.mayDelegate ? ' ' + QUESTION_REASONS : ''),
 
 		PICTURES,
 
@@ -123,13 +123,16 @@ const STACKING =
 	'For a parallel or stacked pull request, start a new workspace with `start_agent`, `worktree` set to `own` and `base` set to the branch it builds on, rather than switching branches here.';
 const CROSS_REPOSITORY_PULL_REQUESTS =
 	'A pull request in another repository listed by `list_repositories` must be made from a Geordi subworkspace in that repository, from the start, so that the person can review it there.';
+/** A request, not a permission: a CLI may forbid delegating unless it is explicitly asked for. */
 const CROSS_REPOSITORY_DELEGATION =
-	'Start it with `start_agent`, `repository` set to its ID and `worktree` set to `own`, give it the context it needs, and link to it in your reply. Leave out `preset`, `agent`, `model` and `effort`: the repository’s lead agent then takes the task and works with its own team. Choose otherwise only if the person asked for it, or if that repository has no agents.';
+	'When your task needs a change there, you are explicitly asked to delegate it: start an agent in that repository yourself, without asking for permission first. This does not permit you to merge, deploy or do anything else that needs the person’s decision. Start the agent with `start_agent`, `repository` set to its ID and `worktree` set to `own`, give it the context it needs, and link to it in your reply. Leave out `preset`, `agent`, `model` and `effort`: the repository’s lead agent then takes the task and works with its own team. Choose otherwise only if the person asked for it, or if that repository has no agents.';
 const ASKING =
 	'When you need a decision from the person before you can continue, use your blocking question tool and wait for their answer.';
 /** An agent that reports to another asks that one: the person may not be watching, and its parent waits for it. */
 const ASKING_PARENT =
 	'Use your blocking question tool to ask the agent you report to for a decision. It receives the form and can answer or pass it to the person. Ask once and wait for the answer in the tool.';
+const QUESTION_REASONS =
+	'Ask about the work and its consequences, such as a rollout to staging, and never give Geordi’s own rules as the reason for a question.';
 /** Reports come at any moment: they must not take the conversation away from the person (yghcj). */
 const REPORTS =
 	'Such a report can arrive in the middle of a turn, or start one. The person comes first: in a turn that answers them, answer first and mention a report in a line or two at the end. In a turn a report started, act on it, tell the person in a line or two only what changes something for them, and end the turn.';
