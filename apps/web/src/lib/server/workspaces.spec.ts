@@ -4508,6 +4508,23 @@ describe('team chat', () => {
 		expect([w.all().length, sent.length, w.teamChat(lead)!.posts.length]).toEqual(count);
 	});
 
+	it('refuses a message to the sender’s original session once that is archived', () => {
+		const { workspaces: w, createTeam, sent } = setup();
+		const [lead, dev] = createTeam('Rooms');
+		const api = w.agents.postMessage(lead, 'Build the API', [dev], { worktree: 'own' }).worktreeId!;
+		const docs = w.agents.postMessage(lead, 'Write docs', [dev], { worktree: 'own' }).worktreeId!;
+		w.archive(dev);
+		const count = () => [w.all().length, sent.length, w.teamChat(lead)!.posts.length];
+		const before = count();
+		for (const session of [api, docs])
+			expect(() => w.agents.postMessage(session, 'Hi', [dev])).toThrow(
+				refusal(/original session is archived.*Set worktree/)
+			);
+		expect(count()).toEqual(before);
+		w.agents.postMessage(docs, 'Hi', [dev], { worktree: api });
+		expect(sent.at(-1)).toMatchObject({ workspaceId: api });
+	});
+
 	it('routes reviews of two PRs to the same reviewer in separate sessions and rejects stale drafts', () => {
 		const { workspaces: w, createTeam, sent } = setup();
 		const [lead, dev, reviewer] = createTeam('', ['Lead', 'Developer', 'Reviewer']);

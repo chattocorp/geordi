@@ -1335,6 +1335,12 @@ export function createWorkspaces(
 					target === undefined || member.team?.delegated || owner?.team?.delegated
 						? member
 						: sessions.find((w) => w.worktreeId === target);
+				// Another active session of the sender may be on the wrong branch.
+				if (key === from && target === undefined && member.id !== key)
+					error(
+						400,
+						'Your original session is archived. Set worktree to a worktreeId from read_chat.'
+					);
 				if (session?.id === author)
 					error(
 						400,
