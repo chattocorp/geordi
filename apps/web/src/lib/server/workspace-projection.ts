@@ -552,10 +552,11 @@ export type Workspace = {
 	}[];
 	/**
 	 * The `seq` of the latest input or start of a turn (for a team's lead, also of a person's
-	 * word to a teammate that had to wait), and of the interruption that ended one.
+	 * word to a teammate that had to wait), and of the latest end of one that failed or was
+	 * stopped.
 	 */
 	turnSeq?: number;
-	interruptedSeq?: number;
+	failedSeq?: number;
 	outputCursor?: string;
 	pendingMessages?: PendingMessage[];
 	/** When the turn that is running began, for the `turn` item that ends it. */
@@ -1471,6 +1472,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				if (output.kind === 'turn.failed') {
 					workspace.pendingMessages = [];
 					workspace.lastTurn = output.error === 'Stopped' ? 'stopped' : 'failed';
+					workspace.failedSeq = seq;
 					// (before ADR-010) stopped to make way for a steering message: not a failure worth showing
 					if (!(output.error === 'Stopped' && steering.has(workspace.id)))
 						append({
@@ -1482,10 +1484,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 						});
 					if (workspace.lastTurn === 'failed') {
 						workspace.failure = output.error;
-						if (output.interrupted) {
-							workspace.interrupted = true;
-							workspace.interruptedSeq = seq;
-						}
+						if (output.interrupted) workspace.interrupted = true;
 						const login = codexLoginNeeded(workspace.agent, output.error);
 						if (login) {
 							workspace.needsCodexLogin = { at, hardwareKey: login === 'hardware-key' };

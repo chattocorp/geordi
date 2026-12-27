@@ -598,7 +598,9 @@ export function createWorkspaces(
 	) {
 		const { id } = workspace;
 		// What waited to start it goes first, but a retry takes up the failed turn before that.
-		if (!from && action !== 'retry' && waitsSince(workspace)) startWaiting(workspace);
+		// So does a question that has waited longer.
+		const first = action === 'retry' || !!questionNotice;
+		if (!from && !first && waitsSince(workspace)) startWaiting(workspace);
 		const origin = {
 			...(threadInput && { threadInput }),
 			...(teamPost && { teamPost }),
@@ -665,7 +667,7 @@ export function createWorkspaces(
 		// append applies the projection synchronously, including the briefing and attachments.
 		const pending = workspace.pendingMessages?.find((message) => message.deliveryId === deliveryId);
 		if (pending) deliver(workspace, pending, working);
-		if (!from && action === 'retry') startWaiting(workspace);
+		if (!from && first && isRunning(workspace)) startWaiting(workspace);
 		// Its input gave up the slots of the interrupted agents it had started.
 		fillSlots(id);
 	}
@@ -758,20 +760,19 @@ export function createWorkspaces(
 				)
 				.sort((a, b) => waitsAt(a)! - waitsAt(b)!);
 			if (!next) return;
-			if (waitsSince(next)) startWaiting(next);
+			// Whichever of the two has waited longest is what it is started for.
+			if (waitsAt(next) === waitsSince(next)) startWaiting(next);
 			else askParent(next);
 		}
 	}
 
 	/** Since when an idle agent waits to start: for its messages, or for what an agent of its asks. */
 	function waitsAt(workspace: Workspace) {
-		const since = waitsSince(workspace);
-		if (since || !workspace.team) return since;
-		const asked = unheardQuestion(workspace)?.asked;
-		// After a failed turn, only something new starts it.
-		const failed = workspace.lastTurn === 'failed' || workspace.lastTurn === 'stopped';
-		const ended = workspace.transcript.findLast((item) => item.kind === 'turn')?.at;
-		return asked && !(failed && ended && asked.at < ended) ? asked.seq : undefined;
+		const since = [
+			waitsSince(workspace),
+			workspace.team && unheardQuestion(workspace)?.asked.seq
+		].filter((seq) => seq !== undefined);
+		return since.length ? Math.min(...since) : undefined;
 	}
 
 	/** Whether a steering message came too late: one that began a turn has the settings of that turn. */
@@ -797,7 +798,7 @@ export function createWorkspaces(
 				child !== workspace &&
 				(isRunning(child) ||
 					goesOn(child) ||
-					(child.interrupted && (child.interruptedSeq ?? 0) > lastInput))
+					(child.interrupted && (child.failedSeq ?? 0) > lastInput))
 		);
 		return taken.length < limits.children;
 	}
@@ -821,8 +822,7 @@ export function createWorkspaces(
 				if (deliver(workspace, message, working)) working = true;
 			// A restart can fall between recording completion and what follows it.
 			carryOn(workspace);
-			if (workspace.lastTurn !== 'failed' && workspace.lastTurn !== 'stopped')
-				notifyQuestion(workspace);
+			notifyQuestion(workspace);
 		}
 		for (const id of running)
 			if (projection.get().get(id)?.status !== 'running')
@@ -1124,6 +1124,13 @@ export function createWorkspaces(
 
 	function stop(id: string) {
 		const workspace = find(id);
+		// A question it was to be started for goes to the person, or its agent would wait forever.
+		for (let next; (next = unheardQuestion(workspace));)
+			store.append({
+				type: 'workspace.questionForwarded',
+				stream: `workspace:${next.child.id}`,
+				data: { id: next.child.id, question: next.asked.id }
+			});
 		if (waitsSince(workspace)) {
 			// Take back what would start it later. From the end: each moves those after it.
 			const waiting = workspace.queuedTeam!.flatMap((queued, index) =>
@@ -1244,24 +1251,35 @@ export function createWorkspaces(
 		else askParent(parent);
 	}
 
-	/** The first request of an idle agent's own agents that it was not told of. */
+	/**
+	 * The oldest request of an idle agent's own agents that it was not told of. After a turn
+	 * that failed or was stopped, only a request made since then: nothing older starts it.
+	 */
 	function unheardQuestion(parent: Workspace) {
 		if (
 			parent.status !== 'idle' ||
 			parent.archivedAt ||
-			parent.queue.length ||
+			(parent.queue.length && !waitsSince(parent)) ||
 			held.has(parent.id) ||
 			archiving.has(parent.id)
 		)
 			return;
-		for (const child of childrenOf(parent.id)) {
-			if (child.status !== 'running') continue;
-			const asked = child.transcript.find(
-				(item) =>
-					item.kind === 'question' && item.open && item.route === 'parent' && !item.parentNotified
-			);
-			if (asked?.kind === 'question') return { child, asked };
-		}
+		const failed = parent.lastTurn === 'failed' || parent.lastTurn === 'stopped';
+		const after = failed ? (parent.failedSeq ?? 0) : 0;
+		return childrenOf(parent.id)
+			.filter(isRunning)
+			.flatMap((child) =>
+				child.transcript.flatMap((asked) =>
+					asked.kind === 'question' &&
+					asked.open &&
+					asked.route === 'parent' &&
+					!asked.parentNotified &&
+					asked.seq! > after
+						? [{ child, asked }]
+						: []
+				)
+			)
+			.sort((a, b) => a.asked.seq! - b.asked.seq!)[0];
 	}
 
 	function askParent(parent: Workspace) {

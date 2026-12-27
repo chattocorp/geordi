@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentEvent, ForgeMessage } from '@geordi/protocol';
 import { RESUME } from '@geordi/ui/actions';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { teamConversation } from '../components/workspace/team-conversation.ts';
 import type { Chat } from '../components/workspace/team-work.ts';
 import { EventStore, type GeordiEvent } from './events/index.ts';
@@ -277,6 +277,86 @@ describe('team messages at the limit of running agents', () => {
 			t.w.reconcile([t.lead, t.cleo, other]);
 			expect(t.told(t.ada)).toHaveLength(1);
 		}
+	});
+
+	const ask = (t: ReturnType<typeof team>, agent: string, id: string) =>
+		t.w.record(agent, {
+			kind: 'question',
+			id,
+			questions: [{ question: `Choose ${id}`, multiSelect: false, options: [] }]
+		});
+
+	it.each([interrupted, { kind: 'turn.failed', error: 'Stopped' } satisfies AgentEvent])(
+		'starts nobody for a question asked before a turn was cut off, even at the same time ($error)',
+		(end) => {
+			vi.useFakeTimers({ toFake: ['Date'] });
+			try {
+				const t = team();
+				t.post('Work', [t.ada]);
+				const other = t.delegate(t.ada);
+				ask(t, other, 'Q1');
+				t.end(t.ada, end);
+				const before = t.told(t.ada).length;
+				expect(t.w.get(t.ada).status).toBe('idle');
+				t.restart();
+				t.w.reconcile([other]);
+				expect(t.told(t.ada)).toEqual([]);
+				expect(before).toBe(1);
+				// What is asked from then on does, also where the older question is still open.
+				ask(t, other, 'Q2');
+				expect(t.sent.at(-1)).toMatchObject({ prompt: expect.stringContaining('request Q2') });
+			} finally {
+				vi.useRealTimers();
+			}
+		}
+	);
+
+	it('hands a question to the person when the agent it would start is stopped', () => {
+		const t = team();
+		t.fill();
+		const other = t.delegate(t.ada);
+		t.post('Review', [t.cleo]);
+		t.end(t.ada);
+		ask(t, other, 'Q');
+		t.post('More', [t.ada]);
+		t.w.agents.stop(t.lead, t.ada);
+		expect(t.w.forwardedQuestions(t.ada)).toMatchObject([{ id: 'Q', workspaceId: other }]);
+		expect(t.waiting()).toEqual([]);
+		t.restart();
+		t.w.reconcile([t.lead, t.ben, t.cleo, other]);
+		t.end(t.ben);
+		t.end(t.cleo);
+		expect(t.told(t.ada)).toEqual([]);
+		t.w.answer(other, 'Q', ['Yes']);
+		expect(t.sent.at(-1)).toMatchObject({ type: 'agent.answer', workspaceId: other });
+	});
+
+	it('goes by the oldest question or message of each agent', () => {
+		const t = team();
+		t.fill();
+		const first = t.delegate(t.ada);
+		const second = t.delegate(t.ada);
+		t.post('Review', [t.cleo]);
+		t.end(t.ada);
+		ask(t, second, 'Q1');
+		t.post('For Dan', [t.dan]);
+		ask(t, first, 'Q2');
+		t.post('For Ada', [t.ada]);
+		t.sent.length = 0;
+		t.end(t.ben);
+		// Ada's place is that of the first question, which she is told first.
+		expect(t.told(t.dan)).toEqual([]);
+		const prompts = t.sent.flatMap((m) =>
+			m.type === 'agent.message' && m.workspaceId === t.ada ? [m.prompt] : []
+		);
+		expect(prompts).toEqual([
+			expect.stringContaining('request Q1'),
+			expect.stringContaining('For Ada')
+		]);
+		t.end(t.cleo);
+		expect(t.told(t.dan)).toEqual(['For Dan']);
+		t.end(t.ada);
+		expect(t.sent.at(-1)).toMatchObject({ prompt: expect.stringContaining('request Q2') });
 	});
 
 	it('starts nobody elsewhere in the slot of an agent whose archiving may be refused', () => {

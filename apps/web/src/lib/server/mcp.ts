@@ -780,7 +780,7 @@ const tools = {
 		}
 	},
 	stop_agent: {
-		description: `Request a stop of the current turn of ${controlledTarget}. An idle agent stays idle, and messages waiting to start it are withdrawn. Returns its agent report immediately, which can still say running. Use wait_for_agent to confirm the turn ended.`,
+		description: `Request a stop of the current turn of ${controlledTarget}. An idle agent stays idle, and messages waiting to start it are withdrawn. Questions waiting to start it go to the person. Returns its agent report immediately, which can still say running. Use wait_for_agent to confirm the turn ended.`,
 		input: v.strictObject({ workspace_id: workspaceId }),
 		run: (agents: Agents, caller: string, input: { workspace_id: string }) => {
 			agents.stop(caller, input.workspace_id);
