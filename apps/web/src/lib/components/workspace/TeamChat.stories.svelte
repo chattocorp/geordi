@@ -1123,6 +1123,28 @@ function saveRoom(input: RoomInput) {
 			row: (name: string | RegExp) => within(title(name).closest<HTMLElement>('[data-checkout]')!)
 		};
 	}
+	/** Drops a tab of the main area on a part of an element, by how far across and down it is. */
+	async function dragTab(tab: HTMLElement, to: HTMLElement, x: number, y: number) {
+		const dataTransfer = new DataTransfer();
+		const rect = to.getBoundingClientRect();
+		await fireEvent.dragStart(tab, { dataTransfer });
+		await fireEvent.dragOver(to, {
+			dataTransfer,
+			clientX: rect.left + rect.width * x,
+			clientY: rect.top + rect.height * y
+		});
+		await fireEvent.drop(to, { dataTransfer });
+		await tick();
+	}
+	/** Puts the diff in front of the chat beside it, where the message box follows it. */
+	async function splitDiff(canvas: ReturnType<typeof within>) {
+		const main = within(canvas.getByRole('region', { name: 'Team chat' }));
+		const tab = main
+			.getAllByRole('tab', { selected: true })
+			.find((tab) => tab.dataset.pane === 'diff')!;
+		await dragTab(tab, document.getElementById(tab.getAttribute('aria-controls')!)!, 0.95, 0.5);
+		await expect(main.getByRole('tabpanel', { name: 'Team Chat' })).toBeVisible();
+	}
 	const { Story } = defineMeta({
 		parameters: { layout: 'fullscreen' },
 		title: 'Workspace/Team chat',
@@ -1632,6 +1654,7 @@ function saveRoom(input: RoomInput) {
 		).toBeVisible();
 		if (!narrow()) {
 			await userEvent.click(grace.getByRole('link', { name: 'Open combined diff' }));
+			await splitDiff(canvas);
 			await userEvent.type(
 				canvas.getByRole('combobox', { name: 'Message' }),
 				'Check the release branch'
@@ -2212,10 +2235,12 @@ function saveRoom(input: RoomInput) {
 					await tick();
 					await expect(comment).toHaveValue('Keep this check');
 					await userEvent.click(canvas.getByRole('button', { name: 'Add comment' }));
+					await userEvent.click(main.getByRole('button', { name: '1 comment' }));
 					await expect(
 						canvas.getByRole('button', { name: /Show comment on src\/rooms.ts, line 14/ })
 					).toBeVisible();
 					await userEvent.click(canvas.getByTitle('Remove comment'));
+					await userEvent.click(main.getByRole('tab', { name: /rooms.ts/ }));
 				}
 				const expand = await waitFor(
 					() => {
@@ -2383,12 +2408,81 @@ function saveRoom(input: RoomInput) {
 		await startComment(canvasElement, user, 3);
 		await user.type(await main.findByRole('textbox', { name: 'Comment' }), 'Which admins?');
 		await user.click(main.getByRole('button', { name: 'Add comment' }));
+		await expect(terminal).toHaveAttribute('aria-selected', 'true');
+		await user.click(main.getByRole('button', { name: '1 comment' }));
 		await waitFor(() => expect(main.getByRole('combobox', { name: 'Message' })).toHaveFocus());
+		await expect(main.queryByRole('button', { name: '1 comment' })).toBeNull();
 		await expect(
 			main.getByRole('button', { name: /Show comment on src\/permissions.ts, line 3/ })
 		).toBeVisible();
 		await expect(main.getByRole('tabpanel', { name: 'permissions.ts' })).toBeVisible();
 		await expect(terminal).toHaveAttribute('aria-selected', 'false');
+	}}
+/>
+
+<Story
+	name="Comments on a diff in front of the chat"
+	args={{
+		...rooms,
+		chat: {
+			...rooms.chat,
+			members: rooms.chat.members.map((m) =>
+				m.id === 'Grace' ? { ...m, status: 'idle', lastTurn: 'failed', failure: 'Offline' } : m
+			)
+		}
+	}}
+	beforeEach={() => {
+		send.mockClear();
+		localStorage.setItem(
+			'geordi:team-layout:Ada',
+			JSON.stringify({
+				main: singleGroup(['chat', 'diff']),
+				review: { worktree: 'Grace', branch: 'feat/room-permissions' },
+				diff: { path: 'src/permissions.ts' }
+			})
+		);
+	}}
+	play={async ({ canvas, canvasElement }) => {
+		const user = userEvent.setup();
+		const main = within(canvas.getByRole('region', { name: 'Team chat' }));
+		const editor = () => main.queryByRole('combobox', { name: 'Message' });
+		const diff = main.getByRole('tab', { name: 'permissions.ts' });
+		await user.type(editor()!, 'Before you push:');
+		await user.click(diff);
+		await expect(editor()).toBeNull();
+		await expect(main.queryByRole('button', { name: /comment/ })).toBeNull();
+		// A failure is still said here, and nothing else is.
+		await expect(main.getByText(/could not finish/)).toBeVisible();
+
+		await startComment(canvasElement, user, 3);
+		await user.type(await main.findByRole('textbox', { name: 'Comment' }), 'Which admins?');
+		await user.click(main.getByRole('button', { name: 'Add comment' }));
+		await expect(await main.findByText('Which admins?')).toBeVisible();
+		await expect(diff).toHaveAttribute('aria-selected', 'true');
+		await expect(editor()).toBeNull();
+
+		await user.click(main.getByRole('button', { name: '1 comment' }));
+		await waitFor(() => expect(editor()).toHaveFocus());
+		await expect(main.getByRole('tab', { name: 'Team Chat' })).toHaveAttribute(
+			'aria-selected',
+			'true'
+		);
+		await expect(editor()).toHaveTextContent('Before you push:');
+		const pill = main.getByRole('button', {
+			name: /Show comment on src\/permissions.ts, line 3/
+		});
+		await user.click(pill);
+		await expect(diff).toHaveAttribute('aria-selected', 'true');
+		await user.click(main.getByRole('button', { name: '1 comment' }));
+		await user.click(main.getByRole('button', { name: 'Send' }));
+		await expect(send).toHaveBeenCalledWith(
+			expect.stringContaining('Which admins?'),
+			['Grace'],
+			expect.objectContaining({ reference: expect.anything() })
+		);
+		await expect(send).toHaveBeenCalledWith('Before you push:', []);
+		await user.click(diff);
+		await expect(main.queryByRole('button', { name: /comment/ })).toBeNull();
 	}}
 />
 
@@ -2401,18 +2495,8 @@ function saveRoom(input: RoomInput) {
 		const editor = () => main.getByRole('combobox', { name: 'Message' });
 		const chat = 'Team Chat';
 		const file = 'permissions.ts';
-		const drag = async (name: string, to: HTMLElement, x: number, y: number) => {
-			const dataTransfer = new DataTransfer();
-			const rect = to.getBoundingClientRect();
-			await fireEvent.dragStart(main.getByRole('tab', { name }), { dataTransfer });
-			await fireEvent.dragOver(to, {
-				dataTransfer,
-				clientX: rect.left + rect.width * x,
-				clientY: rect.top + rect.height * y
-			});
-			await fireEvent.drop(to, { dataTransfer });
-			await tick();
-		};
+		const drag = (name: string, to: HTMLElement, x: number, y: number) =>
+			dragTab(main.getByRole('tab', { name }), to, x, y);
 
 		await userEvent.type(editor(), 'Check permissions');
 		const { title, row } = await showOutline(canvas);
@@ -3203,6 +3287,7 @@ function saveRoom(input: RoomInput) {
 			'/repos/client/pulls/4050'
 		);
 		await userEvent.click(row(name).getByRole('button', { name: 'Open combined diff' }));
+		await splitDiff(canvas);
 		await expect(canvas.getByTitle('Remove from message')).toHaveTextContent('client#4050');
 		await expect(canvas.getByRole('button', { name: '@Linus' })).toBeVisible();
 	}}
@@ -5244,21 +5329,23 @@ function saveRoom(input: RoomInput) {
 			await user.click(localChanges.getByRole('button', { name: /^Changes/ }));
 			await expect(localChanges.queryByText(/uncommitted files|unpushed commits/)).toBeNull();
 			await user.click(await localChanges.findByTitle('Modified: src/permissions.ts'));
+			await expect(editor).not.toBeVisible();
+			await user.click(canvas.getByRole('tab', { name: 'Team Chat' }));
 			await expect(recipient('Ada')).toBeVisible();
 			await expect(canvas.queryByTitle('Remove from message')).toBeNull();
 			await user.click(submit);
 			await expect(send).toHaveBeenLastCalledWith('Plan the next step', []);
-			await user.click(canvas.getByRole('tab', { name: 'Team Chat' }));
 			await expect(recipient('Ada')).toBeVisible();
 			await expect(canvas.queryByTitle('Remove from message')).toBeNull();
 			await user.click(canvas.getByRole('tab', { name: /permissions.ts/ }));
+			await splitDiff(canvas);
 			await expect(recipient('Grace')).toBeVisible();
-			await user.type(editor, 'Check permissions');
-			await user.click(canvas.getByRole('tab', { name: 'Team Chat' }));
+			// Splitting the panes draws the message box anew.
+			await user.type(canvas.getByRole('combobox', { name: 'Message' }), 'Check permissions');
 			await user.click(combined.getByRole('link', { name: 'Open combined diff' }));
 			await expect(recipient('Grace')).toBeVisible();
 			await expect(canvas.getByTitle('Remove from message')).toHaveTextContent('Grace');
-			await user.click(submit);
+			await user.click(canvas.getByRole('button', { name: 'Send' }));
 			await expect(send).toHaveBeenLastCalledWith(
 				expect.stringContaining('Check permissions'),
 				['Grace'],
@@ -5339,6 +5426,7 @@ function saveRoom(input: RoomInput) {
 			path: 'src/permissions.ts'
 		});
 		if (!toggle) {
+			await splitDiff(canvas);
 			await expect(recipient('Grace')).toBeVisible();
 			await expect(canvas.queryByRole('button', { name: '@Ada' })).toBeNull();
 			await user.type(
@@ -5568,6 +5656,8 @@ function saveRoom(input: RoomInput) {
 		if (toggle) await user.click(toggle);
 		await user.click(canvas.getByRole('tab', { name: 'Team Chat' }));
 		if (!toggle) {
+			const diffTab = canvas.getByRole('tab', { name: /rooms.ts/ }).parentElement!;
+			await user.click(within(diffTab).getByRole('button', { name: 'Close' }));
 			await expect(recipient('Ada')).toBeVisible();
 			await user.click(remote().getByRole('button', { name: 'Description' }));
 			await expect(remote().getByText('Roles now apply to a single room.')).toBeVisible();
