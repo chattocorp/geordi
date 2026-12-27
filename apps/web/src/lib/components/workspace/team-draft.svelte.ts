@@ -100,6 +100,8 @@ export function createTeamDraft(
 	id: string,
 	chat: () => Chat,
 	current: () => Selection & { local?: WorktreeChanges },
+	/** Whether the comparison is on screen beside the message box. */
+	beside: () => boolean,
 	onadd: () => void
 ) {
 	const legacy = untrack(() => chat().legacy);
@@ -156,12 +158,12 @@ export function createTeamDraft(
 			}))
 	);
 
-	// An empty composer follows the review. Once writing starts, even "no
+	// An empty composer follows the review beside it. Once writing starts, even "no
 	// comparison" is a choice. Keep it independent of the current sidebar.
 	const suggestion = $derived.by((): Context => {
 		if (comments.length) return { recipients: recipientIds(comments) };
 		const { item, scope } = current();
-		if (detached || !item) return {};
+		if (detached || !item || !beside()) return {};
 		const owner = ownerOf(chat(), item);
 		return { item, scope, recipients: owner && owner.id !== id ? [owner.id] : [] };
 	});

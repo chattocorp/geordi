@@ -245,6 +245,7 @@
 		untrack(() => id),
 		() => chat,
 		() => (diffVisible && item && ('number' in item || item.branch) ? { item, scope, local } : {}),
+		() => chatShown && diffShown,
 		// Reading goes on after a comment, unless the message box is already beside the diff.
 		() => {
 			if (chatShown) focusComposer();
@@ -605,6 +606,12 @@
 	 * conversation covers it. */
 	const chatShown = $derived(chatVisible && !inspected && (wide.current || !showSide));
 	const diffVisible = $derived(panes.some((pane) => pane.active === 'diff'));
+	/** Whether the person can see the diff. */
+	const diffShown = $derived(
+		groupsOf(main).some((pane) => pane.active === 'diff')
+			? wide.current || !showSide
+			: diffVisible && (wide.current ? !collapsed : showSide)
+	);
 	const outlineVisible = $derived(panes.some((pane) => pane.active === 'outline'));
 	const ribbonsVisible = $derived(outlineVisible && (wide.current ? !collapsed : showSide));
 	type Selection = Pick<Arrangement, 'review' | 'diff'>;

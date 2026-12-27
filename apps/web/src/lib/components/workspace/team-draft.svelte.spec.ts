@@ -36,6 +36,7 @@ it.each(['uncommitted', 'unpushed'] as const)(
 				id,
 				() => chat,
 				() => ({ item, scope }),
+				() => true,
 				() => {}
 			);
 		});

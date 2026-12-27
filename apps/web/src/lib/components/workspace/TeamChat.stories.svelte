@@ -1105,6 +1105,7 @@ function saveRoom(input: RoomInput) {
 			}
 		]
 	};
+	let finishUpload: (() => void) | undefined;
 	const narrow = () => !matchMedia('(min-width: 64rem)').matches;
 	/** Brings the Outline forward, which a narrow window keeps behind a button. */
 	/** Merged and closed pull requests are under a row that starts folded. */
@@ -1144,6 +1145,21 @@ function saveRoom(input: RoomInput) {
 			.find((tab) => tab.dataset.pane === 'diff')!;
 		await dragTab(tab, document.getElementById(tab.getAttribute('aria-controls')!)!, 0.95, 0.5);
 		await expect(main.getByRole('tabpanel', { name: 'Team Chat' })).toBeVisible();
+	}
+	/** Runs with a window of this width, where the test browser can change it. */
+	async function atWidth(run: (resize: (width: number) => Promise<void>) => Promise<void>) {
+		const browser = await import('vitest/browser').catch(() => undefined);
+		if (!browser?.page.viewport) return;
+		const { innerWidth, innerHeight } = window;
+		const resize = async (width: number) => {
+			await browser.page.viewport(width, 900);
+			await waitFor(() => expect(window.innerWidth).toBe(width));
+		};
+		try {
+			await run(resize);
+		} finally {
+			await browser.page.viewport(innerWidth, innerHeight);
+		}
 	}
 	const { Story } = defineMeta({
 		parameters: { layout: 'fullscreen' },
@@ -2483,6 +2499,113 @@ function saveRoom(input: RoomInput) {
 		await expect(send).toHaveBeenCalledWith('Before you push:', []);
 		await user.click(diff);
 		await expect(main.queryByRole('button', { name: /comment/ })).toBeNull();
+	}}
+/>
+
+<Story
+	name="Diff out of view in the sidebar"
+	args={rooms}
+	beforeEach={() => {
+		localStorage.setItem(
+			'geordi:team-layout:Ada',
+			JSON.stringify({
+				main: singleGroup(['chat'], { id: 'main' }),
+				side: { ...singleGroup(['outline', 'diff'], { id: 'side' }), active: 'diff' },
+				review: { worktree: 'Grace', branch: 'feat/room-permissions' },
+				diff: { path: 'src/permissions.ts' }
+			})
+		);
+	}}
+	play={async ({ canvas, canvasElement }) => {
+		const user = userEvent.setup();
+		const to = (name: string) => canvas.findByRole('button', { name: '@' + name });
+		const reference = () => canvas.queryByTitle('Remove from message');
+		const toggleSide = () =>
+			fireEvent.keyDown(window, {
+				key: 'b',
+				code: 'KeyB',
+				altKey: true,
+				[navigator.platform.includes('Mac') ? 'metaKey' : 'ctrlKey']: true
+			});
+		await atWidth(async (resize) => {
+			await resize(1400);
+			await expect(await to('Grace')).toBeVisible();
+			await expect(reference()).toHaveTextContent('Grace');
+
+			// Nothing is suggested from a diff that a collapsed sidebar or a narrow window hides.
+			await toggleSide();
+			await expect(await to('Ada')).toBeVisible();
+			await expect(reference()).toBeNull();
+			await toggleSide();
+			await expect(await to('Grace')).toBeVisible();
+			await resize(840);
+			await expect(await to('Ada')).toBeVisible();
+			await expect(reference()).toBeNull();
+			const editor = canvas.getByRole('combobox', { name: 'Message' });
+			await user.type(editor, 'Plan the next step');
+			await expect(await to('Ada')).toBeVisible();
+
+			// The diff itself still takes comments while it hides the chat.
+			await toggleSide();
+			await startComment(canvasElement, user, 3);
+			await user.type(await canvas.findByRole('textbox', { name: 'Comment' }), 'Which admins?');
+			await user.click(canvas.getByRole('button', { name: 'Add comment' }));
+			await expect(await canvas.findByText('Which admins?')).toBeVisible();
+			await user.click(canvas.getByRole('button', { name: '1 comment' }));
+			await waitFor(() => expect(editor).toHaveFocus());
+			await expect(canvas.getByRole('button', { name: /Recipient for Local/ })).toHaveTextContent(
+				'@Grace'
+			);
+		});
+	}}
+/>
+
+<Story
+	name="Image arrives while a diff is in front"
+	args={rooms}
+	beforeEach={() => {
+		localStorage.setItem(
+			'geordi:team-layout:Ada',
+			JSON.stringify({
+				main: singleGroup(['chat', 'diff']),
+				review: { worktree: 'Grace', branch: 'feat/room-permissions' },
+				diff: { path: 'src/permissions.ts' }
+			})
+		);
+		const original = window.fetch;
+		window.fetch = (input, init) =>
+			input === '/images'
+				? new Promise((done) => (finishUpload = () => done(Response.json({ id: 'image-1' }))))
+				: original(input, init);
+		return () => {
+			window.fetch = original;
+		};
+	}}
+	play={async ({ canvas }) => {
+		const user = userEvent.setup();
+		send.mockClear();
+		const chat = canvas.getByRole('tab', { name: 'Team Chat' });
+		const diff = canvas.getByRole('tab', { name: 'permissions.ts' });
+		const clipboard = new DataTransfer();
+		clipboard.items.add(new File(['png'], 'screen.png', { type: 'image/png' }));
+		canvas
+			.getByRole('combobox', { name: 'Message' })
+			.dispatchEvent(
+				new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true })
+			);
+		await expect(await canvas.findByText('Adding images…')).toBeVisible();
+		await waitFor(() => expect(finishUpload).toBeDefined());
+		await user.click(diff);
+		finishUpload!();
+		await waitFor(() =>
+			expect(sessionStorage.getItem('geordi:draft:team:Ada')).toContain('image-1')
+		);
+		await user.click(chat);
+		await expect(canvas.getByRole('img', { name: 'Attached image 1' })).toBeInTheDocument();
+		await expect(canvas.getByRole('button', { name: '@Ada' })).toBeVisible();
+		await expect(canvas.queryByTitle('Remove from message')).toBeNull();
+		await user.click(canvas.getByRole('button', { name: 'Send' }));
+		await expect(send).toHaveBeenCalledWith('', [], { images: ['image-1'] });
 	}}
 />
 
