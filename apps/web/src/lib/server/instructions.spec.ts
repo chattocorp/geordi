@@ -66,7 +66,7 @@ describe('instructionsFor', () => {
 		{ ...own, teamName: 'Developer', parent: { title: 'x' } }
 	])('has an agent start work in another repository without asking: %o', (session) => {
 		const request =
-			'you are explicitly asked to delegate it: start an agent in that repository yourself, without asking for permission first';
+			'When your task needs a change there, you are explicitly asked to delegate it: start an agent in that repository yourself, without asking for permission first';
 		const limit =
 			'This does not permit you to merge, deploy or do anything else that needs the person’s decision';
 		const reasons = 'never give Geordi’s own rules as the reason for a question';
