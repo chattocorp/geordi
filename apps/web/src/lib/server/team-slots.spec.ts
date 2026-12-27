@@ -251,6 +251,45 @@ describe('team messages at the limit of running agents', () => {
 		expect(t.w.get(t.ada).status).toBe('running');
 	});
 
+	it('tells an agent of a question once there is a slot, and only while it is open', () => {
+		for (const closed of [false, true]) {
+			const t = team();
+			t.fill();
+			const other = t.delegate(t.ada);
+			t.post('Review', [t.cleo]);
+			t.end(t.ada);
+			const heard = t.told(t.ada).length;
+			const questions = [{ question: 'Choose', multiSelect: false, options: [] }];
+			t.w.record(other, { kind: 'question', id: 'Q', questions });
+			expect(t.running().sort()).toEqual([t.ben, t.cleo, other].sort());
+			expect(() => t.delegate()).toThrow(refusal(/already running/));
+			// It is still to be told after a restart, which tells it nothing by itself.
+			t.restart();
+			t.w.reconcile([t.lead, t.ben, t.cleo, other]);
+			expect(t.told(t.ada)).toEqual([]);
+			if (closed) t.w.record(other, { kind: 'question.closed', id: 'Q' });
+			t.end(t.ben);
+			expect(t.told(t.ada)).toHaveLength(closed ? 0 : 1);
+			expect(heard).toBe(1);
+			if (closed) continue;
+			expect(t.sent.at(-1)).toMatchObject({ prompt: expect.stringContaining('request Q') });
+			t.end(t.ada);
+			t.w.reconcile([t.lead, t.cleo, other]);
+			expect(t.told(t.ada)).toHaveLength(1);
+		}
+	});
+
+	it('starts nobody elsewhere in the slot of an agent whose archiving may be refused', () => {
+		const t = team();
+		const [own] = t.post('Second PR', [t.ada], { worktree: 'own' }).sessions!;
+		t.post('Work', [t.ben]);
+		t.w.agents.send(t.lead, own, 'Follow-up', false);
+		const release = t.w.hold([own], 'being archived', [own]);
+		t.end(own);
+		expect(() => t.delegate()).toThrow(refusal(/already running/));
+		release();
+	});
+
 	it('does not let a new agent elsewhere overtake one that waits', () => {
 		const t = team();
 		t.fill();
@@ -275,7 +314,12 @@ describe('team messages at the limit of running agents', () => {
 		const t = team({ children: 0 });
 		const before = t.store.readAll().length;
 		expect(() => t.post('Work', [t.ada], { worktree: 'own' })).toThrow(refusal(/is 0/));
-		expect(() => t.w.agents.send(t.lead, t.ada, 'Work')).toThrow(refusal(/0 agents/));
+		const { settings } = t.w.get(t.ada);
+		for (const asked of [{}, { model: 'custom', effort: 'high' }])
+			expect(() => t.w.agents.send(t.lead, t.ada, 'Work', undefined, asked)).toThrow(
+				refusal(/0 agents/)
+			);
+		expect(t.w.get(t.ada).settings).toEqual(settings);
 		expect(t.store.readAll()).toHaveLength(before);
 	});
 

@@ -491,6 +491,8 @@ export function createWorkspaces(
 	const held = new Map<string, string>();
 	const archiving = new Set<string>();
 	const deferredCompletions = new Set<string>();
+	/** Until a daemon that connected is caught up with, which turns still run is not known. */
+	let reconciling = false;
 	function refuseHeld(id: string) {
 		const doing = held.get(id);
 		if (doing) error(409, `This workspace is ${doing}`);
@@ -743,20 +745,33 @@ export function createWorkspaces(
 	 * one. Called whenever one may have become free, so that while a message waits, there is none.
 	 */
 	function fillSlots(starterId: string) {
+		if (reconciling) return;
 		const starter = projection.get().get(starterId);
 		if (starter?.archivedAt || held.has(starterId)) return;
 		for (;;) {
 			const [next] = childrenOf(starterId)
 				.filter(
 					(child) =>
-						waitsSince(child) &&
+						waitsAt(child) &&
 						hasSlot(child, starterId) &&
 						![child.id, child.worktreeId, `repo:${child.repoId}`].some((id) => held.has(id))
 				)
-				.sort((a, b) => waitsSince(a)! - waitsSince(b)!);
+				.sort((a, b) => waitsAt(a)! - waitsAt(b)!);
 			if (!next) return;
-			startWaiting(next);
+			if (waitsSince(next)) startWaiting(next);
+			else askParent(next);
 		}
+	}
+
+	/** Since when an idle agent waits to start: for its messages, or for what an agent of its asks. */
+	function waitsAt(workspace: Workspace) {
+		const since = waitsSince(workspace);
+		if (since || !workspace.team) return since;
+		const asked = unheardQuestion(workspace)?.asked;
+		// After a failed turn, only something new starts it.
+		const failed = workspace.lastTurn === 'failed' || workspace.lastTurn === 'stopped';
+		const ended = workspace.transcript.findLast((item) => item.kind === 'turn')?.at;
+		return asked && !(failed && ended && asked.at < ended) ? asked.seq : undefined;
 	}
 
 	/** Whether a steering message came too late: one that began a turn has the settings of that turn. */
@@ -785,6 +800,45 @@ export function createWorkspaces(
 					(child.interrupted && (child.interruptedSeq ?? 0) > lastInput))
 		);
 		return taken.length < limits.children;
+	}
+
+	/** Resends what a daemon has not confirmed, and ends the turns it no longer has; see `reconcile`. */
+	function catchUp(running: string[]) {
+		const reported = new Set(running);
+		for (const workspace of projection.get().values()) {
+			if (workspace.archivedAt) continue;
+			let working = reported.has(workspace.id);
+			if (working)
+				for (const item of workspace.transcript)
+					if (item.kind === 'question' && item.delivery === 'pending' && item.answers)
+						dispatch({
+							type: 'agent.answer',
+							workspaceId: workspace.id,
+							questionId: item.id,
+							answers: item.answers
+						});
+			for (const message of workspace.pendingMessages ?? [])
+				if (deliver(workspace, message, working)) working = true;
+			// A restart can fall between recording completion and what follows it.
+			carryOn(workspace);
+			if (workspace.lastTurn !== 'failed' && workspace.lastTurn !== 'stopped')
+				notifyQuestion(workspace);
+		}
+		for (const id of running)
+			if (projection.get().get(id)?.status !== 'running')
+				dispatch({ type: 'agent.stop', workspaceId: id });
+		for (const workspace of projection.get().values())
+			if (
+				workspace.status === 'running' &&
+				!workspace.pendingMessages?.length &&
+				!reported.has(workspace.id)
+			)
+				record(workspace.id, {
+					kind: 'turn.failed',
+					error: stoppedUnexpectedly(workspace.agent),
+					detail: 'The daemon no longer had this turn. It may have restarted.',
+					interrupted: true
+				});
 	}
 
 	function slotFreed(workspace: Workspace, event: AgentEvent) {
@@ -1155,14 +1209,14 @@ export function createWorkspaces(
 	}
 
 	const isRunning = (workspace: Workspace) => workspace.status === 'running';
-	const runningOf = (parentId: string) => childrenOf(parentId).filter(isRunning).length;
 
 	/** Refuses to set another of a workspace's agents to work while too many already are. */
 	function ensureCapacity(parentId: string) {
-		if (runningOf(parentId) >= limits.children)
+		const children = childrenOf(parentId);
+		if (children.filter((w) => isRunning(w) || goesOn(w)).length >= limits.children)
 			error(429, `${limits.children} agents are already running; wait for one to finish`);
 		// Whoever waits has every slot that is not in use: a new agent must not overtake them.
-		if (childrenOf(parentId).some(waitsSince))
+		if (children.some(waitsAt))
 			error(429, 'Other agents are already waiting for a free slot; wait for one to finish');
 	}
 
@@ -1185,6 +1239,13 @@ export function createWorkspaces(
 	// A waiting parent's tool returns the request. Otherwise the child can wait for the
 	// parent's next free turn. Persist the wake-up with its receipt so a restart can retry it.
 	function notifyQuestion(parent: Workspace) {
+		// A teammate needs a slot for it, and is told once it is its turn for one.
+		if (parent.team && parent.parentId) fillSlots(parent.parentId);
+		else askParent(parent);
+	}
+
+	/** The first request of an idle agent's own agents that it was not told of. */
+	function unheardQuestion(parent: Workspace) {
 		if (
 			parent.status !== 'idle' ||
 			parent.archivedAt ||
@@ -1199,15 +1260,17 @@ export function createWorkspaces(
 				(item) =>
 					item.kind === 'question' && item.open && item.route === 'parent' && !item.parentNotified
 			);
-			if (asked?.kind !== 'question') continue;
-			say(parent, questionNotice(child, asked), child.id, {
-				questionNotice: {
-					id: child.id,
-					question: asked.id
-				}
-			});
-			return;
+			if (asked?.kind === 'question') return { child, asked };
 		}
+	}
+
+	function askParent(parent: Workspace) {
+		const unheard = unheardQuestion(parent);
+		if (!unheard) return;
+		const { child, asked } = unheard;
+		say(parent, questionNotice(child, asked), child.id, {
+			questionNotice: { id: child.id, question: asked.id }
+		});
 	}
 
 	/** A child's request, as its parent is told of it: whole, so that it can decide at once. */
@@ -1944,6 +2007,10 @@ export function createWorkspaces(
 			const teammates =
 				workspace.team && !external && find(callerId).team?.root === workspace.team.root;
 			if (workspace.team && teammates) ensurePairBudget(workspace.team.root, callerId, [workspace]);
+			const starter = starterOf(workspace);
+			// A teammate's message can wait, unless no slot will ever free.
+			if (starter && !isRunning(workspace) && (!teammates || limits.children < 1))
+				ensureCapacity(starter);
 			if (asked.model || asked.effort) {
 				if (!supervised) error(403, 'You can choose the model only of agents that report to you');
 				if (interrupt && workspace.status === 'running')
@@ -1959,7 +2026,6 @@ export function createWorkspaces(
 			}
 			const stream = `workspace:${workspace.id}` as const;
 			const data = { id: workspace.id, text, ...(workspace.team && { teamDirect: true }) };
-			const starter = starterOf(workspace);
 			if (teammates && limits.children > 0 && mustWait(workspace, starter))
 				return void store.append(
 					{
@@ -1970,7 +2036,6 @@ export function createWorkspaces(
 					{ actor: callerId }
 				);
 			if (workspace.status === 'idle') {
-				if (starter && (!teammates || limits.children < 1)) ensureCapacity(starter);
 				if (workspace.queue.length === 0) return say(workspace, text, callerId);
 				// messages are waiting (its last turn failed): this one joins them, and sets them off
 				store.append({ type: 'workspace.queued', stream, data }, { actor: callerId });
@@ -2857,45 +2922,16 @@ export function createWorkspaces(
 		 * were apart is not among them; it says so next.)
 		 */
 		reconcile(running: string[]) {
-			const reported = new Set(running);
-			for (const workspace of projection.get().values()) {
-				if (workspace.archivedAt) continue;
-				let working = reported.has(workspace.id);
-				if (working)
-					for (const item of workspace.transcript)
-						if (item.kind === 'question' && item.delivery === 'pending' && item.answers)
-							dispatch({
-								type: 'agent.answer',
-								workspaceId: workspace.id,
-								questionId: item.id,
-								answers: item.answers
-							});
-				for (const message of workspace.pendingMessages ?? [])
-					if (deliver(workspace, message, working)) working = true;
-				// A restart can fall between recording completion and what follows it.
-				carryOn(workspace);
-				if (workspace.lastTurn !== 'failed' && workspace.lastTurn !== 'stopped')
-					notifyQuestion(workspace);
+			reconciling = true;
+			try {
+				catchUp(running);
+			} finally {
+				reconciling = false;
 			}
-			for (const id of running)
-				if (projection.get().get(id)?.status !== 'running')
-					dispatch({ type: 'agent.stop', workspaceId: id });
-			for (const workspace of projection.get().values())
-				if (
-					workspace.status === 'running' &&
-					!workspace.pendingMessages?.length &&
-					!reported.has(workspace.id)
-				)
-					record(workspace.id, {
-						kind: 'turn.failed',
-						error: stoppedUnexpectedly(workspace.agent),
-						detail: 'The daemon no longer had this turn. It may have restarted.',
-						interrupted: true
-					});
 			// We may have gone away while a slot was free but its agent was held. Those of the
 			// turns that were lost are not free.
 			const starters = [...projection.get().values()].flatMap((workspace) =>
-				waitsSince(workspace) ? (starterOf(workspace) ?? []) : []
+				!workspace.archivedAt && waitsAt(workspace) ? (starterOf(workspace) ?? []) : []
 			);
 			for (const starter of new Set(starters)) fillSlots(starter);
 		}

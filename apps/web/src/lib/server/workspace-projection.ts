@@ -426,6 +426,8 @@ type Item =
 			delivery?: 'pending' | 'unconfirmed';
 			answers: string[] | null;
 			open: boolean;
+			/** Its place among all events: what waits for a slot goes in this order. */
+			seq?: number;
 			at: string;
 	  }
 	/** The agent compacted its context here (or tried to): a note, said in passing. */
@@ -1443,6 +1445,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 					...(event.data.toParent && { route: 'parent' }),
 					answers: null,
 					open: true,
+					seq,
 					at
 				});
 				if (!event.data.toParent && output.blocking !== false) workspace.asking = true;
