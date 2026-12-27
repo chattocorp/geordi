@@ -232,18 +232,24 @@
 	const repoNames = $derived(new Map(repos?.map((repo) => [repo.id, repo.name])));
 	const repoName = $derived(repoNames.get(repoId) ?? repoId);
 	let composer = $state<TeamComposer>();
-	function focusComposer() {
-		dismissActivity();
-		showSide = false;
-		// A terminal can hide the composer while a diff stays open in another pane.
-		if (!composer) selectTab('chat');
-		void tick().then(() => composer?.focus());
+	/** Leads to the message box, addressed to a member if one is given. */
+	function focusComposer(to?: string) {
+		selectTab('chat');
+		// The editor cannot take the focus until its tab shows.
+		void tick().then(() => {
+			if (to) composer?.ping(to);
+			composer?.focus();
+		});
 	}
 	const draft: TeamDraft = createTeamDraft(
 		untrack(() => id),
 		() => chat,
 		() => (diffVisible && item && ('number' in item || item.branch) ? { item, scope, local } : {}),
-		focusComposer
+		() => chatShown && diffShown,
+		// Reading goes on after a comment, unless the message box is already beside the diff.
+		() => {
+			if (chatShown) focusComposer();
+		}
 	);
 	const pending = $derived(draft.pending);
 	let feed = $state<TeamMessages>();
@@ -319,6 +325,10 @@
 		runProblem = message;
 	}
 
+	/** The sessions whose last turn failed or was cut off, and that wait to be told to carry on. */
+	const unfinished = $derived(
+		[...sessions].filter(([, m]) => !m.archived && m.lastTurn === 'failed' && m.status === 'idle')
+	);
 	const retrying = new SvelteSet<string>();
 	async function retry(key: string, prompt: string) {
 		if (!retrySession || retrying.has(key)) return;
@@ -592,7 +602,16 @@
 	});
 	const chatPane = $derived(panes.find((pane) => pane.tabs.includes('chat'))!);
 	const chatVisible = $derived(chatPane.active === 'chat');
+	/** Whether the person can see the chat: a narrow window shows one side, and an agent's
+	 * conversation covers it. */
+	const chatShown = $derived(chatVisible && !inspected && (wide.current || !showSide));
 	const diffVisible = $derived(panes.some((pane) => pane.active === 'diff'));
+	/** Whether the person can see the diff. */
+	const diffShown = $derived(
+		groupsOf(main).some((pane) => pane.active === 'diff')
+			? wide.current || !showSide
+			: diffVisible && (wide.current ? !collapsed : showSide)
+	);
 	const outlineVisible = $derived(panes.some((pane) => pane.active === 'outline'));
 	const ribbonsVisible = $derived(outlineVisible && (wide.current ? !collapsed : showSide));
 	type Selection = Pick<Arrangement, 'review' | 'diff'>;
@@ -1015,10 +1034,6 @@
 			report(problemOf(error, 'Could not remove this agent.'))
 		);
 	}
-	function ping(key: string) {
-		composer?.ping(key);
-		focusComposer();
-	}
 	let palette = $state(false);
 	let choose = $state<'terminal' | 'runDefault'>();
 	let focusedTab = $state('chat');
@@ -1168,10 +1183,7 @@
 				id: 'chat',
 				label: 'Team Chat',
 				icon: 'icon-[lucide--messages-square]',
-				run: () => {
-					selectTab('chat');
-					focusComposer();
-				}
+				run: () => focusComposer()
 			}
 		];
 		const copy = palette && (inspected ? overlayCopy : chatCopy).command();
@@ -1275,10 +1287,7 @@
 				label: 'Add agent…',
 				keywords: 'New conversation',
 				icon: 'icon-[lucide--user-plus]',
-				run: () => {
-					selectTab('chat');
-					void tick().then(() => composer?.ping(INVITEE));
-				}
+				run: () => focusComposer(INVITEE)
 			});
 		result.push(sideCommand, {
 			group: 'Windows',
@@ -1465,49 +1474,61 @@
 			label="New terminal"
 			onclick={() => openShell(at.workspaceId, undefined, true)}
 		/>
-	{:else if group.active === 'diff' && diff?.path}
-		<DiffViewedButton
-			comparison={review.comparison}
-			path={diff.path}
-			sections={review.groups}
-			view={review.view.current}
-			onopen={openDiff}
-		/>
+	{:else if group.active === 'diff'}
+		{#if draft.comments.length && !chatShown}
+			<button
+				type="button"
+				class="quiet-action px-2 text-sm whitespace-nowrap"
+				title="Go to your message in Team Chat"
+				onclick={() => focusComposer()}
+			>
+				<span class="icon-[lucide--message-square-text] size-4 shrink-0"></span>
+				{draft.comments.length}
+				{draft.comments.length === 1 ? 'comment' : 'comments'}
+			</button>
+		{/if}
+		{#if diff?.path}
+			<DiffViewedButton
+				comparison={review.comparison}
+				path={diff.path}
+				sections={review.groups}
+				view={review.view.current}
+				onopen={openDiff}
+			/>
+		{/if}
 	{/if}
 {/snippet}
 
 {#snippet notices()}
-	{#each sessions as [key, m] (key)}
-		{#if !m.archived && m.lastTurn === 'failed' && m.status === 'idle'}
-			<!-- why is said for teammates only: the lead's own error is in the conversation above -->
-			<TurnNotice
-				name={members.get(m.id)?.sessions ? `${m.name} (${roster.sessionLabel(m)})` : m.name}
-				interrupted={m.interrupted}
-				reason={key !== id ? m.failure : undefined}
-				busy={retrying.has(key)}
-				signIn={codexLogin && signInStep(m.needsCodexLogin, codexLogin.current)}
-				onsignin={codexLogin && (() => codexLogin.start(key))}
-				oncancelsignin={codexLogin?.cancel}
-				onretry={retrySession && ((prompt) => retry(key, prompt))}
-			>
-				{#if key !== id}
-					<a
-						class="quiet-action"
-						onclick={(event) => inspect(event, key)}
-						href={resolve(`/workspaces/[id]${activityQuery(m)}`, {
-							id
-						})}
-					>
-						View activity →
-					</a>
-				{/if}
-			</TurnNotice>
-		{/if}
+	{#each unfinished as [key, m] (key)}
+		<!-- why is said for teammates only: the lead's own error is in the conversation above -->
+		<TurnNotice
+			name={members.get(m.id)?.sessions ? `${m.name} (${roster.sessionLabel(m)})` : m.name}
+			interrupted={m.interrupted}
+			reason={key !== id ? m.failure : undefined}
+			busy={retrying.has(key)}
+			signIn={codexLogin && signInStep(m.needsCodexLogin, codexLogin.current)}
+			onsignin={codexLogin && (() => codexLogin.start(key))}
+			oncancelsignin={codexLogin?.cancel}
+			onretry={retrySession && ((prompt) => retry(key, prompt))}
+		>
+			{#if key !== id}
+				<a
+					class="quiet-action"
+					onclick={(event) => inspect(event, key)}
+					href={resolve(`/workspaces/[id]${activityQuery(m)}`, {
+						id
+					})}
+				>
+					View activity →
+				</a>
+			{/if}
+		</TurnNotice>
 	{/each}
 	{#if chat.legacy && workspace?.forwardedQuestions.length}
 		<ForwardedQuestions requests={workspace.forwardedQuestions} {onanswer} />
 	{/if}
-	{#if chat.legacy && workspace?.supervisor}
+	{#if chatVisible && chat.legacy && workspace?.supervisor}
 		<ConversationSupervisor
 			title={workspace.supervisor.title}
 			href={resolve('/workspaces/[id]', { id: workspace.supervisor.id })}
@@ -1631,11 +1652,30 @@
 			{chat}
 			{id}
 			{pending}
-			{ping}
+			ping={focusComposer}
 			{revisit}
 			{onanswer}
 			{questionTarget}
 		/>
+		<!-- Inside its tab: hidden with it on the others, it keeps the draft and what is uploading. -->
+		<div class="mx-auto w-full max-w-5xl px-5 pb-5">
+			<TeamComposer
+				bind:this={composer}
+				{id}
+				{draft}
+				{roster}
+				{controls}
+				harnesses={invitable}
+				{presets}
+				{leadSuggestion}
+				stop={threadActions?.stop}
+				{files}
+				{paths}
+				{send}
+				{showComment}
+				posted={() => feed?.toLatest()}
+			/>
+		</div>
 	{/if}
 {/snippet}
 
@@ -1766,28 +1806,13 @@
 						tools={paneTools}
 					>
 						{#snippet footer(group)}
-							{#if group.id === chatPane.id && group.active !== 'draft' && !terminalOf(group.active ?? '')}
-								<div data-pane="chat" class="mx-auto w-full max-w-5xl px-5 pb-5">
-									{#if !chatVisible && waiting}
+							<!-- What waits for the person is said on the tabs in front of the chat, too. -->
+							{#if !chatVisible && group.id === chatPane.id && group.active !== 'draft' && !terminalOf(group.active ?? '') && (waiting || unfinished.length || (chat.legacy && workspace?.forwardedQuestions.length))}
+								<div class="mx-auto w-full max-w-5xl px-5 py-2">
+									{#if waiting}
 										<QuestionLink worded workspaceHref={resolve('/workspaces/[id]', { id })} />
 									{/if}
-									{#if !chatVisible}{@render notices()}{/if}
-									<TeamComposer
-										bind:this={composer}
-										{id}
-										{draft}
-										{roster}
-										{controls}
-										harnesses={invitable}
-										{presets}
-										{leadSuggestion}
-										stop={threadActions?.stop}
-										{files}
-										{paths}
-										{send}
-										{showComment}
-										posted={() => feed?.toLatest()}
-									/>
+									{@render notices()}
 								</div>
 							{/if}
 						{/snippet}
