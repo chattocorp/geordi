@@ -1470,8 +1470,8 @@ export function createWorkspaces(
 			if (!fresh) error(400, 'A base is only for a new worktree');
 			refuseBranch(base);
 		}
-		if (fresh && (author !== root.id || mentions.length !== 1))
-			error(400, 'Only the lead can start a new worktree for one teammate');
+		if (fresh && (author !== root.id || mentions.length !== 1 || mentions[0] === from))
+			error(400, 'Only the lead can start a new worktree, for one other teammate');
 		if (author && target !== undefined && !mentions.length)
 			error(400, 'Choose a teammate for the worktree');
 		const owner = target === undefined || fresh ? undefined : projection.get().get(target);
@@ -1549,7 +1549,7 @@ export function createWorkspaces(
 			.filter((key) => !seat || key !== INVITEE)
 			.map((key) => {
 				const sessions = members.get(key);
-				if (!sessions || key === from) error(400, 'Choose another member of this team');
+				if (!sessions) error(400, 'Unknown team member. Use member IDs from read_chat.');
 				const member = sessions[0];
 				// A person can discuss another repository with the lead. Never start a
 				// session in a foreign checkout or move a supervised agent into the team.
@@ -1557,6 +1557,17 @@ export function createWorkspaces(
 					target === undefined || member.team?.delegated || owner?.team?.delegated
 						? member
 						: sessions.find((w) => w.worktreeId === target);
+				// Another active session of the sender may be on the wrong branch.
+				if (key === from && target === undefined && member.id !== key)
+					error(
+						400,
+						'Your original session is archived. Set worktree to a worktreeId from read_chat.'
+					);
+				if (session?.id === author)
+					error(
+						400,
+						'A session cannot message itself. To reach yourself in another worktree, set worktree to a worktreeId from read_chat.'
+					);
 				refuseHeld(member.id);
 				if (session) {
 					refuseHeld(session.id);
