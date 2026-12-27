@@ -532,7 +532,7 @@ const tools = {
 		}
 	},
 	send_message: {
-		description: (kind: CallerKind, agents: Agents, team: boolean) =>
+		description: (kind: CallerKind, agents: Agents) =>
 			[
 				`Send a follow-up to ${
 					kind === 'external'
@@ -542,8 +542,8 @@ const tools = {
 				kind === 'external'
 					? 'You may steer only your own direct or indirect descendants. Messages to other running agents are queued.'
 					: '',
-				team
-					? `A message to a teammate counts towards the ${agents.limits.pairDeliveries} your two sessions can exchange until the person next writes or answers a question.`
+				kind === 'repository'
+					? `Any two sessions of a team, including agents it started in other repositories, can exchange ${agents.limits.pairDeliveries} messages until the person next writes or answers a question.`
 					: '',
 				'Returns the current agent report immediately. Use wait_for_agent for the reply.'
 			]

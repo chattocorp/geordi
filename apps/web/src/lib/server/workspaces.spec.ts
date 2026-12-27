@@ -4566,6 +4566,23 @@ describe('team chat', () => {
 			replay.agents.postMessage(dev, 'Done', [lead]);
 		});
 
+		it('tells an agent in another repository to finish its turn instead', () => {
+			const { workspaces: w, createTeam, repos } = setup();
+			const [lead] = createTeam();
+			const path = mkdtempSync(join(tmpdir(), 'geordi-repo-'));
+			execFileSync('git', ['init', '-q', path]);
+			const child = w.agents.start(lead, {
+				repository: repos.register(path).id,
+				worktree: 'own',
+				prompt: 'Build'
+			}).id;
+			// the first prompt was one delivery
+			for (let i = 0; i < 49; i++) w.agents.send(child, lead, 'Progress');
+			expect(() => w.agents.send(child, lead, 'Again')).toThrow(
+				refusal(/No message was sent\. Finish your turn with a final reply/)
+			);
+		});
+
 		it('resets every pair of the team on each kind of input from the person', () => {
 			const { workspaces, createTeam, store, repos, dispatch, sent } = setup();
 			let w = workspaces;
@@ -4632,6 +4649,47 @@ describe('team chat', () => {
 			w.agents.answerQuestion(lead, dev, 'internal', ['Ask me later']);
 			w.postToTeam(other, 'New task', [peer]);
 			stillUsedUp();
+		});
+
+		it('keeps a reset for the pairs that stay when the session it was in is purged', () => {
+			const question = {
+				kind: 'question' as const,
+				id: 'choice',
+				questions: [{ question: 'Which rule?', multiSelect: false, options: [] }]
+			};
+			type Team = ReturnType<typeof createWorkspaces>;
+			const inputs: ((w: Team, id: string, input: number) => void)[] = [
+				(w, id) => w.steer(id, 'Please finish'),
+				(w, id, input) => w.replyInThread(id, input, 'Please finish', { queue: true }),
+				(w, id) => {
+					w.record(id, question);
+					w.answer(id, question.id, ['Collapse periods']);
+					w.record(id, { kind: 'answer.received', id: question.id });
+				}
+			];
+			for (const reset of inputs) {
+				const { workspaces: w, createTeam, store, repos, dispatch, sent } = setup();
+				const [lead, dev, reviewer] = createTeam('', ['Lead', 'Developer', 'Reviewer']);
+				w.agents.postMessage(lead, 'Review', [reviewer]);
+				const { input } = w.teamChat(lead)!.threads![0];
+				for (let i = 0; i < 50; i++) w.agents.postMessage(lead, 'Check', [dev]);
+				reset(w, reviewer, input);
+				// sent after the reset, but before the purge: these still count
+				for (let i = 0; i < 20; i++) w.agents.postMessage(lead, 'Check', [dev]);
+				while (w.get(reviewer).status === 'running') {
+					readsAll(w, sent, reviewer);
+					w.record(reviewer, { kind: 'turn.completed' });
+				}
+				w.removeMember(lead, reviewer, () => false);
+				w.purge([reviewer]);
+
+				const replay = createWorkspaces(store, repos, dispatch);
+				for (let i = 0; i < 30; i++) replay.agents.postMessage(lead, 'Check', [dev]);
+				for (const team of [replay, createWorkspaces(store, repos, dispatch)])
+					expect(() => team.agents.postMessage(lead, 'Again', [dev])).toThrow(
+						limitWith('Developer')
+					);
+			}
 		});
 	});
 

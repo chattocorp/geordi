@@ -19,7 +19,8 @@ Alternatives considered:
 - **Projections see only the record.** It must tell them what to let go of, and what the deleted events still mean to the state that stays. For workspaces, `workspace.purged` (in the one stream `purges`) records:
   - the IDs and titles of the purged workspaces;
   - the `seq` each was created at, so that what their agents said in other workspaces stays attributed to them on replay (it is read before replay);
-  - the worktree of any owner that stays, where a purged agent working alongside it was the one that last said where its worktree is.
+  - the worktree of any owner that stays, where a purged agent working alongside it was the one that last said where its worktree is;
+  - when the person last wrote to each team that stays, so that replay does not count messages from before it (FDR-029).
 - A workspace is purged with its **family**: every workspace in its worktree and every agent it started, all of which must be archived. Otherwise nothing is deleted.
 - Images sent to purged workspaces go with them. A blob goes once no remaining image uses it.
 - Git branches are not touched.

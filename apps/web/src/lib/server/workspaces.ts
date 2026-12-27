@@ -1039,11 +1039,15 @@ export function createWorkspaces(
 		const spent = recipients.filter(
 			({ id }) => projection.deliveriesBetween(root, from, id) >= PAIR_DELIVERY_LIMIT
 		);
-		if (spent.length)
-			error(
-				429,
-				`Message limit reached with ${spent.map((w) => w.team?.name).join(', ')}: ${PAIR_DELIVERY_LIMIT} messages between your two sessions since the person's last input. No message was sent. You can still message other teammates, or post a public update without mentions. The limit resets when the person writes or answers a question.`
-			);
+		if (!spent.length) return;
+		// an agent working in another repository has neither teammates to message nor the chat
+		const instead = find(from).team?.delegated
+			? 'Finish your turn with a final reply instead: the agent you report to is told of it.'
+			: 'You can still message other teammates, or post a public update without mentions.';
+		error(
+			429,
+			`Message limit reached with ${spent.map((w) => w.team?.name).join(', ')}: ${PAIR_DELIVERY_LIMIT} messages between your two sessions since the person's last input. No message was sent. ${instead} The limit resets when the person writes or answers a question.`
+		);
 	}
 
 	// A waiting parent's tool returns the request. Otherwise the child can wait for the
@@ -2581,6 +2585,13 @@ export function createWorkspaces(
 				const owner = family.has(id) ? undefined : projection.get().get(id);
 				return owner?.worktree ? [{ id, ...owner.worktree }] : [];
 			});
+			// the person's last word to a team that stays may be in what goes
+			const teamInputs = [
+				...new Set([...family.values()].flatMap(({ team }) => team?.root ?? []))
+			].flatMap((root) => {
+				const seq = family.has(root) ? undefined : projection.teamInput(root);
+				return seq === undefined ? [] : [{ root, seq }];
+			});
 			const images = imageStore.forget(projection.imagesOnlyIn(new Set(family.keys())));
 			const { freed, copy } = store.purge(
 				[
@@ -2600,7 +2611,8 @@ export function createWorkspaces(
 							senderTurns: projection.senderTurns(id),
 							born: projection.bornAt(id) ?? 0
 						})),
-						worktrees
+						worktrees,
+						...(teamInputs.length && { teamInputs })
 					}
 				},
 				{ actor }

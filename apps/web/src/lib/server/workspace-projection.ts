@@ -298,6 +298,8 @@ export type WorkspacesEvent =
 					senderTurns?: SenderTurn[];
 				}[];
 				worktrees: { id: string; path: string; branch: string }[];
+				/** The `seq` of the person's last input to each team that stays: it may be deleted. */
+				teamInputs?: { root: string; seq: number }[];
 			};
 	  };
 
@@ -703,10 +705,17 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 	// Deliveries per pair of sessions, in either direction, by team: the person's input
 	// resets the whole team. Replaying a single archived transcript must not change them.
 	const teamDeliveries = new Map<string, Map<string, number>>();
+	// The person's last input to each team. Known before replay where a purge deleted it.
+	const teamInputs = new Map<string, number>();
+	function resetDeliveries(root: string, seq: number) {
+		teamDeliveries.delete(root);
+		teamInputs.set(root, Math.max(seq, teamInputs.get(root) ?? 0));
+	}
 	const pairOf = (a: string, b: string) => [a, b].sort().join(' ');
 	const deliveriesBetween = (root: string, a: string, b: string) =>
 		teamDeliveries.get(root)?.get(pairOf(a, b)) ?? 0;
-	function countDelivery(root: string, from: string, to: string) {
+	function countDelivery(root: string, from: string, to: string, seq: number) {
+		if (seq < (teamInputs.get(root) ?? 0)) return;
 		const pairs = teamDeliveries.get(root) ?? new Map<string, number>();
 		teamDeliveries.set(root, pairs.set(pairOf(from, to), deliveriesBetween(root, from, to) + 1));
 	}
@@ -829,6 +838,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				checkouts.delete(id);
 				teamQuestions.delete(id);
 				teamDeliveries.delete(id);
+				teamInputs.delete(id);
 				handoffs.delete(id);
 				continuations.delete(id);
 				threads.remove(id);
@@ -885,10 +895,10 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				reference
 			} = event.data;
 			if (!restoring) {
-				if (actor === null) teamDeliveries.delete(workspace.id);
+				if (actor === null) resetDeliveries(workspace.id, seq);
 				else if (mentions.length)
 					for (const to of recipientSessions ?? mentions)
-						countDelivery(workspace.id, senderSession ?? actor, to);
+						countDelivery(workspace.id, senderSession ?? actor, to, seq);
 			}
 			(workspace.posts ??= []).push({
 				seq,
@@ -1060,11 +1070,11 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			!event.data.teamPost
 		) {
 			const { root } = workspace.team;
-			if (actor === null) teamDeliveries.delete(root);
+			if (actor === null) resetDeliveries(root, seq);
 			else {
 				const source = workspaces.get(actor);
 				if (source?.team?.root === root && isDirect(event.data.text, source, event.data.teamDirect))
-					countDelivery(root, actor, workspace.id);
+					countDelivery(root, actor, workspace.id, seq);
 			}
 		}
 		if (
@@ -1132,7 +1142,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			const question = questionById(workspace, event.data.question);
 			if (question && (question.open || !event.data.pending)) {
 				if (!restoring && workspace.team && actor === null)
-					teamDeliveries.delete(workspace.team.root);
+					resetDeliveries(workspace.team.root, seq);
 				replace(question, {
 					...question,
 					answers: event.data.answers,
@@ -1510,12 +1520,14 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 	const upcast = createUpcaster();
 	// Purged workspaces were workspaces from when they were born, which replay no longer sees.
 	for (const event of store.readStream('purges'))
-		if (event.type === 'workspace.purged')
+		if (event.type === 'workspace.purged') {
+			for (const { root, seq } of event.data.teamInputs ?? []) teamInputs.set(root, seq);
 			for (const { id, born: seq, parentId, title, senderTurns: history } of event.data
 				.workspaces) {
 				born.set(id, { seq, parentId, purgedTitle: title });
 				if (history) senderTurns.set(id, history);
 			}
+		}
 	const projection = store.project(
 		'workspaces',
 		() => new Map<string, Workspace>(),
@@ -1588,6 +1600,8 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		replyCandidates: (id: string) => replyCandidates.get(id) ?? [],
 		teamQuestions: (id: string) => teamQuestions.get(id)?.values(),
 		deliveriesBetween,
+		/** The `seq` of the person's last input to a team. */
+		teamInput: (root: string) => teamInputs.get(root),
 		threads,
 		continuations: (id: string) => continuations.get(id),
 		teamHandoffs: (id: string) => handoffs.get(id),
