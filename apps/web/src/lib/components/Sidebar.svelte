@@ -9,6 +9,7 @@
 	import { MERGED, type WorkspaceStanding } from '@geordi/ui/actions';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import RepoPicker from '#lib/components/workspace/RepoPicker.svelte';
+	import StatusIcon from '@geordi/ui/StatusIcon.svelte';
 	import Badge from '@geordi/ui/Badge.svelte';
 	import Button from '@geordi/ui/Button.svelte';
 	import ConnectionIndicator from './ConnectionIndicator.svelte';
@@ -33,6 +34,7 @@
 		moveSidebarWorkspace,
 		sidebarRows,
 		stackRails,
+		type Listed,
 		type RailSegment,
 		type WorkRow
 	} from '#lib/family.ts';
@@ -79,7 +81,7 @@
 					repoOrder,
 					order,
 					viewed
-				}).map(({ repoId, rows }) => ({ repoId, goals: goalsOf(rows) }))
+				}).map(({ repoId, rows }) => ({ repoId, rows, goals: goalsOf(rows) }))
 			: []
 	);
 	const motion = () => ({ duration: prefersReducedMotion.current ? 0 : 200, easing: cubicOut });
@@ -150,6 +152,46 @@
 		workspace.working ||
 		(nav?.workspaces ?? []).some((other) => other.parentId === workspace.id && working(other));
 
+	const progressOf = (workspace: Item) =>
+		pendingPullAction.get(workspace.id) ??
+		(workspace.actions.some((action) => pullActionPending(workspace.id, action))
+			? 'merge-pull'
+			: workspace.activeAction);
+
+	function attentionKind(workspace: Item, standing: WorkspaceStanding | null, busy: boolean) {
+		if (workspace.outcome === 'asking') return 'answer';
+		if (workspace.working || workspace.waiting || progressOf(workspace)) return;
+		if (workspace.outcome === 'failed' || workspace.outcome === 'interrupted') return 'inspect';
+		if (standing?.tone === 'danger') return 'problem';
+		if (busy) return;
+		if (workspace.reviewTree) return 'review';
+		if (standing?.tone === 'ok') return 'ready';
+	}
+
+	// Count the underlying workspaces once, before a goal's own PR is repeated under it.
+	function repoAttention(rows: Listed<Item>[]) {
+		let questions = 0,
+			problems = 0,
+			ready = 0;
+		for (const { item } of rows) {
+			if (item.snoozedUntil != null || beingArchived.has(item.id)) continue;
+			switch (attentionKind(item, item.standing, unfinished(item))) {
+				case 'answer':
+					questions++;
+					break;
+				case 'inspect':
+				case 'problem':
+					problems++;
+					break;
+				case 'review':
+				case 'ready':
+					ready++;
+					break;
+			}
+		}
+		return { questions, problems, ready };
+	}
+
 	function sidebarAttention(
 		workspace: Item,
 		standing: WorkspaceStanding | null,
@@ -157,7 +199,8 @@
 		href: string,
 		workHref: string
 	) {
-		if (workspace.outcome === 'failed' || workspace.outcome === 'interrupted')
+		const kind = attentionKind(workspace, standing, busy);
+		if (kind === 'inspect')
 			return {
 				label: 'Inspect',
 				title: workspace.outcome === 'failed' ? 'Turn failed' : 'Interrupted',
@@ -165,7 +208,7 @@
 				tone: 'tone-danger',
 				href
 			};
-		if (standing?.problem)
+		if (kind === 'problem' && standing?.problem)
 			return {
 				label: standing.problem,
 				title: standing.label,
@@ -173,8 +216,7 @@
 				tone: 'tone-danger',
 				href: workHref
 			};
-		if (busy || workspace.waiting) return;
-		if (workspace.reviewTree)
+		if (kind === 'review' && workspace.reviewTree)
 			return {
 				label: 'Review',
 				title: 'Review changes',
@@ -183,7 +225,7 @@
 				href: href + '?changes=' + encodeURIComponent(workspace.reviewTree)
 			};
 		// A team may have several PRs. Open the work instead of merging from here.
-		if (standing?.tone === 'ok' && workspace.teamOpenPulls)
+		if (kind === 'ready' && standing && workspace.teamOpenPulls)
 			return {
 				label: 'Ready',
 				title: standing.label,
@@ -487,7 +529,7 @@
 		<Outline {folds} class="-mx-2 scroll-fade px-2" watch={watchScrollEdges}>
 			<div aria-hidden="true"></div>
 			{#if nav}
-				{#each groups as { repoId, goals } (repoId)}
+				{#each groups as { repoId, rows, goals } (repoId)}
 					{@const key = groupKey(repoId)}
 					{@const isFolded = !folds.isOpen(key)}
 					{@const name = repoNames.get(repoId) ?? repoId}
@@ -539,6 +581,33 @@
 								<RepoIcon id={repoId} {name} />
 							{/snippet}
 							{#snippet actions()}
+								{#if isFolded}
+									{@const counts = repoAttention(rows)}
+									{#if counts.questions}
+										{@render tally(
+											counts.questions,
+											'accent',
+											'icon-[lucide--message-circle-question]',
+											'waiting for your answer'
+										)}
+									{/if}
+									{#if counts.problems}
+										{@render tally(
+											counts.problems,
+											'danger',
+											'icon-[lucide--circle-x]',
+											'with problems'
+										)}
+									{/if}
+									{#if counts.ready}
+										{@render tally(
+											counts.ready,
+											'ok',
+											'icon-[lucide--check]',
+											'ready for review or merge'
+										)}
+									{/if}
+								{/if}
 								{#if repoNames.has(repoId)}
 									<Button
 										variant="ghost"
@@ -849,10 +918,7 @@
 			working={shown.working}
 			locked={workspace.locked}
 			snoozed={workspace.snoozedUntil != null}
-			progress={pendingPullAction.get(workspace.id) ??
-				(workspace.actions.some((action) => pullActionPending(workspace.id, action))
-					? 'merge-pull'
-					: workspace.activeAction)}
+			progress={progressOf(workspace)}
 			standing={shown.standing}
 			actions={shown.actions}
 			fold={shown.fold}
@@ -872,4 +938,12 @@
 		<span class="truncate">{label}</span>
 	</a>
 	<!-- eslint-enable svelte/no-navigation-without-resolve -->
+{/snippet}
+
+{#snippet tally(count: number, tone: WorkspaceStanding['tone'], icon: string, reason: string)}
+	{@const label = count + (count === 1 ? ' workspace ' : ' workspaces ') + reason}
+	<span class="flex shrink-0 items-center text-xs font-medium tabular-nums" title={label}>
+		<StatusIcon {tone} {label}><span class={[icon, 'size-3.5']}></span></StatusIcon>
+		<span class="-ml-0.5 text-muted" aria-hidden="true">{count}</span>
+	</span>
 {/snippet}

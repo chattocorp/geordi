@@ -1044,6 +1044,25 @@
 		conflict.focus();
 		await waitFor(() => expect(conflict.clientWidth).toBeGreaterThanOrEqual(conflict.scrollWidth));
 		conflict.blur();
+		const repo = within(canvas.getByRole('group', { name: 'geordi' }));
+		await fireEvent.click(repo.getByRole('button', { name: 'Collapse geordi' }));
+		for (const name of [
+			'1 workspace waiting for your answer',
+			'2 workspaces with problems',
+			'1 workspace ready for review or merge'
+		])
+			await expect(repo.getByRole('img', { name })).toBeVisible();
+		const other = within(canvas.getByRole('group', { name: 'chatto' }));
+		await fireEvent.click(other.getByRole('button', { name: 'Collapse chatto' }));
+		await expect(
+			other.getByRole('img', { name: '2 workspaces ready for review or merge' })
+		).toBeVisible();
+		await expect(other.queryByRole('img', { name: /waiting for your answer/ })).toBeNull();
+		for (const name of ['geordi', 'chatto'])
+			await fireEvent.click(canvas.getByRole('button', { name: 'Expand ' + name }));
+		await expect(
+			canvas.queryByRole('img', { name: /workspaces? (ready for|with problems|waiting for)/ })
+		).toBeNull();
 	}}
 >
 	{@render frame(
@@ -1105,5 +1124,36 @@
 			]
 		},
 		'/workspaces/review'
+	)}
+</Story>
+
+<Story
+	name="Folded repository attention"
+	asChild
+	play={async ({ canvas }) => {
+		await fireEvent.click(canvas.getByRole('button', { name: 'Show snoozed workspaces' }));
+		await waitFor(() => expect(canvas.getByText('Deferred question')).toBeVisible());
+		await fireEvent.click(canvas.getByRole('button', { name: 'Collapse geordi' }));
+		await expect(canvas.getByRole('img', { name: '1 workspace with problems' })).toBeVisible();
+		await expect(
+			canvas.getByRole('img', { name: '1 workspace ready for review or merge' })
+		).toBeVisible();
+		await expect(canvas.queryByRole('img', { name: /waiting for your answer/ })).toBeNull();
+	}}
+>
+	{@render frame(
+		{
+			...nav,
+			repos: [repo('geordi', 'geordi', 3)],
+			workspaces: [
+				workspace('plan', 'Release', {
+					pull: pullOf('811', 'Release', 'release', 'main'),
+					standing: failing
+				}),
+				workspace('child', 'Release notes', { parentId: 'plan', reviewTree: 'child' }),
+				workspace('later', 'Deferred question', { outcome: 'asking', snoozedUntil: 'indefinitely' })
+			]
+		},
+		'/'
 	)}
 </Story>
