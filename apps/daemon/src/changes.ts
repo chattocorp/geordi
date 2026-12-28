@@ -100,7 +100,7 @@ const untracked = async (worktree: Worktree, ...paths: string[]) =>
  * the whole daemon otherwise).
  */
 function withFile<T>(
-	worktree: Worktree,
+	worktree: Pick<Worktree, 'path'>,
 	path: string,
 	read: (fd: number, stats: import('node:fs').Stats) => T | null
 ): T | null {
@@ -142,7 +142,7 @@ export function downloadChunk(worktree: Worktree, path: string, offset: number) 
 	});
 }
 
-function readBytes(worktree: Worktree, path: string, limit: number): Buffer | null {
+function readBytes(worktree: Pick<Worktree, 'path'>, path: string, limit: number): Buffer | null {
 	return withFile(worktree, path, (fd, opened) => {
 		if (opened.size > limit) return null;
 		// Read no more than it held when opened, and one byte to tell if it grew meanwhile (a
@@ -160,7 +160,7 @@ function asText(bytes: Buffer | null) {
 	return bytes && bytes.length <= MAX_FILE && !bytes.includes(0) ? bytes.toString('utf8') : null;
 }
 
-export function readText(worktree: Worktree, path: string) {
+export function readText(worktree: Pick<Worktree, 'path'>, path: string) {
 	return asText(readBytes(worktree, path, MAX_FILE));
 }
 

@@ -233,6 +233,7 @@ export function createUpcaster() {
 			case 'workspace.workArchived':
 			case 'workspace.issueLinked':
 			case 'workspace.issueUnlinked':
+			case 'workspace.scratchpadSaved':
 			case 'workspace.archived':
 			case 'workspace.snoozed':
 			case 'workspace.locked':

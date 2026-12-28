@@ -81,8 +81,14 @@ import {
 	writeTerminal
 } from './terminals.ts';
 import { editReleaseNote, releasePlan } from './releases.ts';
-import { readScratchpad, writeScratchpad } from './scratchpad.ts';
-import { archiveState, archiveWorktree, emptyTrash, hasCheckout } from './remove.ts';
+import { readScratchpad, writeScratchpad, restoreScratchpad } from './scratchpad.ts';
+import {
+	snapshotScratchpad,
+	archiveState,
+	archiveWorktree,
+	emptyTrash,
+	hasCheckout
+} from './remove.ts';
 import { setupNote } from './scripts.ts';
 import {
 	endLegacyTurns,
@@ -556,6 +562,7 @@ function answer(request: DaemonRequest, signal?: AbortSignal) {
 		case 'prepareWorktree':
 		case 'continueWorktree':
 		case 'updateWorktree':
+		case 'archiveScratchpad':
 		case 'archiveState':
 		case 'removeWorktree':
 		case 'editReleaseNote':
@@ -640,6 +647,7 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 	if (request.kind === 'repoIcon') return repoIcon(request.repoPath);
 	if (request.kind === 'branches') return branchesOf(request.repoPath);
 	if (request.kind === 'presets') return presetsAt(request.repoPath, request.base, request.fresh);
+	if (request.kind === 'archiveScratchpad') return snapshotScratchpad(worktreesDir, request);
 	if (request.kind === 'archiveState') return archiveState(worktreesDir, request);
 	if (request.kind === 'removeWorktree') {
 		const { worktreeId } = request;
@@ -727,6 +735,7 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 			if (problem) console.warn(`could not fetch ${repoPath}: ${problem}`);
 		}
 		const worktree = await ensureWorktree(worktreesDir, request, request.requireBranch);
+		if (request.restoreScratchpad) restoreScratchpad(worktree, request.restoreScratchpad);
 		if (worktree.created || worktree.restored) setUp(worktree, request);
 		watches.restart(worktreeId);
 		sendLive({ type: 'worktree.changed', worktreeId });

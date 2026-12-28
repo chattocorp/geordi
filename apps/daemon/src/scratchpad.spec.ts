@@ -11,7 +11,13 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { readScratchpad, scratchpadFor, writeScratchpad } from './scratchpad.ts';
+import {
+	archiveScratchpad,
+	restoreScratchpad,
+	readScratchpad,
+	scratchpadFor,
+	writeScratchpad
+} from './scratchpad.ts';
 
 const worktree = () => {
 	const path = realpathSync(mkdtempSync(join(tmpdir(), 'geordi-scratchpad-')));
@@ -69,4 +75,18 @@ it('shares the lead worktree’s scratch folder, but never one that leads elsewh
 	rmSync(join(lead, '.context'), { recursive: true });
 	symlinkSync(worktree().path, join(lead, '.context'));
 	expect(scratchpadFor(base, own, ref).extra).toBeUndefined();
+});
+
+it('restores archived Markdown once without overwriting newer notes', () => {
+	const tree = worktree();
+	expect(archiveScratchpad(tree.path)).toEqual({ text: null });
+	const notes = '# Decisions\n\n- [x] Reviewed\n';
+	restoreScratchpad(tree, notes);
+	restoreScratchpad(tree, notes);
+	expect(archiveScratchpad(tree.path)).toEqual({ text: notes });
+	writeScratchpad(tree, 'Newer');
+	expect(() => restoreScratchpad(tree, notes)).toThrow();
+	expect(readScratchpad(tree)).toBe('Newer');
+	writeFileSync(join(tree.path, '.context/scratchpad.md'), Buffer.from([0]));
+	expect(() => archiveScratchpad(tree.path)).toThrow(/Cannot read/);
 });

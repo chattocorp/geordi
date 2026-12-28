@@ -228,6 +228,11 @@ export type WorkspacesEvent =
 			stream: WorkspaceStream;
 			data: { id: string; before: string | null; parentId?: string | null };
 	  }
+	| {
+			type: 'workspace.scratchpadSaved';
+			stream: WorkspaceStream;
+			data: { id: string; text: string | null };
+	  }
 	/** The workspace is done with: out of the lists, its worktree gone, its history kept. */
 	| { type: 'workspace.archived'; stream: WorkspaceStream; data: { id: string } }
 	/** A person snoozed the workspace, or woke it. */
@@ -656,6 +661,8 @@ export type Workspace = {
 	childSenders?: Record<string, string>;
 	/** When the workspace was archived; `null` while it is in use. */
 	archivedAt: string | null;
+	/** Saved before removing the worktree, on the owner's stream only. */
+	savedScratchpad?: string;
 	/** The deadline a person set on this workspace. Supervisors can also snooze it. */
 	snoozedUntil: SnoozedUntil;
 	/** Whether a person locked it against archiving (FDR-015). */
@@ -1099,7 +1106,13 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			workspace.linkedIssues = workspace.linkedIssues?.filter((issue) => issue.url !== url);
 			return;
 		}
+		if (event.type === 'workspace.scratchpadSaved') {
+			if (event.data.text) workspace.savedScratchpad = event.data.text;
+			else delete workspace.savedScratchpad;
+			return;
+		}
 		if (event.type === 'workspace.restored') {
+			delete workspace.savedScratchpad;
 			if (!restoring) workspace.transcript = transcriptOf(workspace, seq);
 			workspace.archivedAt = null;
 			return;

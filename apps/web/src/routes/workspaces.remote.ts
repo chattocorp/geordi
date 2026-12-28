@@ -384,7 +384,11 @@ export const restoreWorkspace = command(v.string(), async (id) => {
 			{
 				kind: 'prepareWorktree',
 				...ref,
-				requireBranch: !!ref.branch
+				requireBranch: !!ref.branch,
+				restoreScratchpad:
+					id === (workspace.team?.root ?? ref.worktreeId)
+						? domain.archivedScratchpad(id)
+						: undefined
 			},
 			90_000
 		);
@@ -612,6 +616,7 @@ export const answerQuestion = command(
 export const editScratchpad = command(
 	v.object({ workspaceId: v.string(), text: v.pipe(v.string(), v.maxLength(200_000)) }),
 	async ({ workspaceId, text }) => {
+		if (workspaces().summary(workspaceId).archivedAt) error(409, 'This workspace is archived');
 		try {
 			await hub().request({ kind: 'writeScratchpad', ...workspaces().ref(workspaceId), text });
 		} catch (cause) {

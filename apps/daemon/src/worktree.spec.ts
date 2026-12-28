@@ -29,6 +29,7 @@ import {
 } from './changes.ts';
 import { turnFile, releaseTurnRefs } from './turn-blobs.ts';
 import { startTurnDiff } from './turn-diff.ts';
+import { writeScratchpad, readScratchpad } from './scratchpad.ts';
 import { archiveState, archiveWorktree, hasCheckout, removeWorktree } from './remove.ts';
 import {
 	branchesOf,
@@ -1182,6 +1183,24 @@ describe('status', () => {
 			expect(existsSync(worktree.path)).toBe(false);
 		}
 	);
+
+	it('refuses to delete notes changed during teardown even when Git is clean', async () => {
+		const { repoPath, base, worktree } = await workspace();
+		writeScratchpad(worktree, 'Original');
+		const request = {
+			repoPath,
+			worktreeId: 'abcdefgh-1',
+			kind: 'removeWorktree',
+			teardown: true,
+			savedScratchpad: 'Original'
+		} as const;
+		await expect(
+			archiveWorktree(base, request, async () => writeScratchpad(worktree, 'Later'), vi.fn())
+		).rejects.toThrow(/scratchpad changed/);
+		expect(readScratchpad(worktree)).toBe('Later');
+		await archiveWorktree(base, { ...request, savedScratchpad: 'Later' }, vi.fn(), vi.fn());
+		expect(existsSync(worktree.path)).toBe(false);
+	});
 
 	it('removes a clean worktree, keeps its branch, and refuses to discard work unless told to', async () => {
 		const { repoPath, base, worktree, git } = await workspace();

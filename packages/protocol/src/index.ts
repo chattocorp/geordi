@@ -19,7 +19,7 @@ import type { Sound } from './sounds.ts';
  * The daemon connects to the forge over a WebSocket; each frame is one JSON message.
  * Both sides authenticate before anything else is exchanged (see `./auth.ts`). See ADR-002.
  */
-export const PROTOCOL_VERSION = 56;
+export const PROTOCOL_VERSION = 57;
 export const ARCHIVE_CHANGED =
 	'The worktree has new uncommitted or untracked changes. Review them before archiving.';
 /** A first search can include a cold scan of a large checkout. */
@@ -735,6 +735,8 @@ export type DaemonRequest =
 	| ({
 			kind: 'removeWorktree';
 			reviewed?: string;
+			/** Final notes already saved by the forge. Refuse a later edit. */
+			savedScratchpad?: string | null;
 			teardown: boolean;
 			/** Delete remaining workspace files even when the registered checkout is gone. */
 			removingRepository?: boolean;
@@ -770,10 +772,12 @@ export type DaemonRequest =
 	 * workspace started without anything to do yet, or one whose worktree was removed
 	 * behind Geordi's back (which comes back from its branch). Answers where it is.
 	 */
-	| ({ kind: 'prepareWorktree'; requireBranch?: boolean } & WorktreeRef)
+	| ({ kind: 'prepareWorktree'; requireBranch?: boolean; restoreScratchpad?: string } & WorktreeRef)
 	/** What the worktree holds for the repository's next releases; `null` if it uses no release tool we know. */
 	| ({ kind: 'release' } & WorktreeRef)
 	| ({ kind: 'editReleaseNote'; path: string; original: string; body: string } & WorktreeRef)
+	/** Snapshot before deletion. A missing worktree can mean a retry after a lost reply. */
+	| ({ kind: 'archiveScratchpad' } & WorktreeRef)
 	/** What is in the workspace's scratchpad, `.context/scratchpad.md` (FDR-021). */
 	| ({ kind: 'scratchpad' } & WorktreeRef)
 	/** Writes the scratchpad: all of it. */
@@ -862,6 +866,7 @@ export type DaemonResults = {
 	cancelCodexLogin: null;
 	changes: Changes;
 	archiveState: string | null;
+	archiveScratchpad: { text: string | null } | null;
 	/** The branch the worktree was on, as with `changes`; `null` if it was not there or on none. */
 	removeWorktree: { branch: string | null };
 	prepareWorktree: { path: string; branch: string };

@@ -9,7 +9,7 @@ import {
 	type Upstream,
 	type UpstreamBranch
 } from '@geordi/protocol';
-import { navigation } from './views.ts';
+import { navigation, workspace } from './views.ts';
 import { expect, it, vi } from 'vitest';
 import {
 	archiveWorkspace,
@@ -44,6 +44,7 @@ vi.mock('./daemons.ts', async (original) => ({
 		send,
 		request,
 		background: () => [],
+		sessionModel: () => undefined,
 		operations: () => [],
 		harnesses: () => [],
 		connected: () => []
@@ -117,7 +118,7 @@ it('removes a repository with a shared worktree, preserving its conversations', 
 	domain.send(helper, 'Queued until later');
 	domain.record(helper, { kind: 'turn.failed', error: 'Stopped' });
 	const cleanup = Promise.withResolvers<{ branch: null }>();
-	request.mockImplementationOnce(async () => {
+	request.mockResolvedValueOnce({ text: 'Shared notes' }).mockImplementationOnce(async () => {
 		// A background result starts and finishes a turn after the initial stop check.
 		domain.record(helper, { kind: 'turn.started' });
 		domain.record(helper, { kind: 'turn.completed' });
@@ -140,6 +141,7 @@ it('removes a repository with a shared worktree, preserving its conversations', 
 	expect(send).toHaveBeenCalledWith({ type: 'terminal.close', terminalId: job });
 	expect(domain.list(repo.id)).toEqual([]);
 	expect(domain.summary(helper).archivedAt).toBeTruthy();
+	expect(domain.archivedScratchpad(helper)).toBe('Shared notes');
 });
 
 it('keeps the team together when a second checkout has an open PR, even after a clean preview', async () => {
@@ -188,6 +190,10 @@ it('keeps the team together when a second checkout has an open PR, even after a 
 	}));
 	request.mockImplementation(async ({ kind, worktreeId }) => {
 		if (kind === 'archiveState') return null;
+		if (kind === 'archiveScratchpad') {
+			expect(worktreeId).toBe(lead);
+			return { text: 'Lead notes' };
+		}
 		if (kind === 'changes')
 			return { branch: worktreeId, files: [], uncommitted: 0, unpushed: 0, landed: false };
 		if (kind === 'upstreamBranch')
@@ -238,6 +244,8 @@ it('keeps the team together when a second checkout has an open PR, even after a 
 	expect(row()?.actions).toMatchObject([{ id: 'archive' }]);
 	await archiveWorkspace(lead, {});
 	expect(removed).toEqual([tree, lead]);
+	for (const id of [lead, tree, review]) expect(domain.archivedScratchpad(id)).toBe('Lead notes');
+	expect(workspace(lead).read().archivedScratchpad).toBe('Lead notes');
 });
 
 it('only sends the reviewed version to the worktree that supplied it', async () => {
@@ -282,4 +290,35 @@ it('only sends the reviewed version to the worktree that supplied it', async () 
 		{ worktreeId: child, reviewed: 'first' },
 		{ worktreeId: lead, reviewed: 'later' }
 	]);
+});
+
+it('keeps the final scratchpad of a clean workspace even after a lost removal reply', async () => {
+	const domain = workspaces();
+	const id = domain.create({ repoId: repository().id, agent: 'codex', prompt: '' });
+	domain.record(id, { kind: 'worktree', path: '/wt/' + id, branch: id });
+	let gone = false;
+	const notes = '## Decisions\n\nKeep the original branch.\n';
+	request.mockImplementation(async ({ kind }) => {
+		if (kind === 'changes')
+			return { branch: id, files: [], uncommitted: 0, unpushed: 0, landed: false };
+		if (kind === 'archiveScratchpad') return gone ? null : { text: notes };
+		if (kind === 'removeWorktree') {
+			if (!gone) {
+				gone = true;
+				throw new Error('Lost reply');
+			}
+			return { branch: id };
+		}
+		return null;
+	});
+	const preview = await concernsAboutArchiving(id);
+	expect(preview.concerns).toEqual([]);
+	await expect(archiveWorkspace(id, preview.discard)).rejects.toMatchObject({ status: 422 });
+	expect(domain.archivedScratchpad(id)).toBeUndefined();
+	await archiveWorkspace(id, preview.discard);
+	expect(workspace(id).read().archivedScratchpad).toBe(notes);
+	expect(domain.summary(id)).not.toHaveProperty('savedScratchpad');
+	domain.restore(id);
+	domain.archive(id);
+	expect(domain.archivedScratchpad(id)).toBeUndefined();
 });

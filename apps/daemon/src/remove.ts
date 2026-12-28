@@ -5,6 +5,7 @@ import {
 	type WorktreeRef
 } from '@geordi/protocol';
 import { randomUUID } from 'node:crypto';
+import { archiveScratchpad } from './scratchpad.ts';
 import { git } from './git.ts';
 import { existsSync, lstatSync, mkdirSync, realpathSync, renameSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -91,7 +92,23 @@ async function disposable(repoPath: string, commonDir: string, path: string) {
 }
 
 type Removal = WorktreeRef &
-	Pick<Extract<DaemonRequest, { kind: 'removeWorktree' }>, 'reviewed' | 'removingRepository'>;
+	Pick<
+		Extract<DaemonRequest, { kind: 'removeWorktree' }>,
+		'reviewed' | 'removingRepository' | 'savedScratchpad'
+	>;
+
+export function snapshotScratchpad(baseDir: string, ref: WorktreeRef) {
+	const path = worktreePath(baseDir, ref);
+	checkParent(path);
+	return archiveScratchpad(path);
+}
+
+function checkScratchpad(baseDir: string, ref: Removal) {
+	if (ref.savedScratchpad === undefined) return;
+	const snapshot = snapshotScratchpad(baseDir, ref);
+	if (snapshot && snapshot.text !== ref.savedScratchpad)
+		throw new Error('The scratchpad changed. Archive again to keep the latest notes.');
+}
 
 export async function archiveState(baseDir: string, ref: WorktreeRef) {
 	const tree = await describe(baseDir, ref);
@@ -142,7 +159,10 @@ export async function removeWorktree(baseDir: string, ref: Removal, signal?: Abo
 	signal?.throwIfAborted();
 	if (!hasCheckout(ref.repoPath))
 		throw new Error('The checkout disappeared. Review the archive again.');
-	if (worktree) discard(baseDir, worktree.path);
+	if (worktree) {
+		checkScratchpad(baseDir, ref);
+		discard(baseDir, worktree.path);
+	}
 	await git(ref.repoPath, ['worktree', 'prune']);
 }
 
@@ -162,6 +182,7 @@ export async function archiveWorktree(
 		if (!hasCheckout(request.repoPath)) {
 			await stopSessions(path);
 			signal?.throwIfAborted();
+			checkScratchpad(baseDir, request);
 			if (entryExists(path)) discard(baseDir, path);
 			return null;
 		}

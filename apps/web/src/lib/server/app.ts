@@ -678,6 +678,16 @@ export async function concernsAboutArchiving(id: string) {
 	};
 }
 
+// Save the notes before deleting the only file. A retry after a lost removal reply
+// must leave the saved copy alone if the directory has already gone.
+async function saveArchiveNotes(ref: WorktreeRef) {
+	const root = workspaces().teamRoot(ref.worktreeId);
+	if (root && root !== ref.worktreeId) return;
+	const snapshot = await hub().request({ kind: 'archiveScratchpad', ...ref });
+	if (snapshot) workspaces().saveScratchpad(ref.worktreeId, snapshot.text);
+	return snapshot?.text ?? null;
+}
+
 /** Archives a workspace and the workspaces its agent started; see `createArchiver`. */
 export const archiveWorkspace = (
 	id: string,
@@ -692,8 +702,9 @@ export const archiveWorkspace = (
 		closeTerminals: (workspaceId) => terminals().closeAll(workspaceId),
 		// with the repository's teardown script first, which may take a while
 		removeWorktree: async (ref, reviewed, teardown) => {
+			const savedScratchpad = await saveArchiveNotes(ref);
 			const { branch } = await hub().request(
-				{ kind: 'removeWorktree', reviewed, teardown, ...ref },
+				{ kind: 'removeWorktree', reviewed, savedScratchpad, teardown, ...ref },
 				REMOVE_TIMEOUT_MS
 			);
 			workspaces().onBranch(ref.worktreeId, branch);
@@ -715,6 +726,7 @@ export async function removeRepository(id: string) {
 				{
 					kind: 'removeWorktree',
 					...domain.ref(owner),
+					savedScratchpad: await saveArchiveNotes(domain.ref(owner)),
 					teardown: true,
 					removingRepository: true
 				},
