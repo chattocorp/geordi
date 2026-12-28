@@ -2,6 +2,8 @@
 	import type { RepositoryItem, Why } from '@geordi/upstream';
 	import type { WorkspaceStanding } from '@geordi/ui/actions';
 
+	export type WorkspaceLink = { id: string; title: string; href: string };
+
 	type Sign = { label: string; icon: string; tone: WorkspaceStanding['tone'] };
 
 	/** Why an item is there, as its sign says it. */
@@ -51,19 +53,22 @@
 
 <script lang="ts">
 	import StatusIcon from '@geordi/ui/StatusIcon.svelte';
+	import { goto } from '$app/navigation';
 	import { relativeAge } from '#lib/format.ts';
+	import { contextMenu, openMenu, type MenuItem } from '#lib/ui/menu.svelte.ts';
 	import { fuzzySegments } from '#lib/fuzzy.ts';
 
 	/**
 	 * An issue or pull request in a repository's lists: what it is (or why it is there), its
-	 * title, and who opened it when. It opens at `href`: its page here. `workspace` is the workspace whose
-	 * pull request it is, `start` where to start one on an issue: each an action beside it.
+	 * title, and who opened it when. It opens at `href`: its page here. `workspaces` are
+	 * those that work on it, `start` is where to start one on an issue: one action beside it,
+	 * and what else there is in its context menu.
 	 */
 	let {
 		item,
 		href,
 		highlight = [],
-		workspace,
+		workspaces = [],
 		start,
 		now = Date.now()
 	}: {
@@ -71,16 +76,38 @@
 		href: string;
 		/** Where in its title a search found what was typed. */
 		highlight?: number[];
-		workspace?: string;
+		workspaces?: WorkspaceLink[];
 		start?: string;
 		now?: number;
 	} = $props();
 
 	const sign = $derived(signOf(item));
+	/* eslint-disable svelte/no-navigation-without-resolve -- resolved by the caller */
+	const choices = (): MenuItem[] => [
+		...workspaces.map(({ title, href }) => ({
+			label: title,
+			icon: 'icon-[lucide--panels-top-left]',
+			onselect: () => void goto(href)
+		})),
+		...(start
+			? [
+					'separator' as const,
+					{
+						label: 'Start another workspace',
+						icon: 'icon-[lucide--plus]',
+						onselect: () => void goto(start)
+					}
+				]
+			: [])
+	];
+	/* eslint-enable svelte/no-navigation-without-resolve */
 	const when = $derived(item.state === 'open' ? item.createdAt : item.updatedAt);
 </script>
 
-<li class="flex items-center gap-1">
+<li
+	class="flex items-center gap-1"
+	{@attach contextMenu(() => (workspaces.length && start ? choices() : []))}
+>
 	<!-- eslint-disable svelte/no-navigation-without-resolve -- resolved by the caller -->
 	<a {href} class="item min-w-0 flex-1 items-start gap-2 px-2 py-2 focus-visible:bg-hover">
 		<StatusIcon tone={sign.tone} label={sign.label}>
@@ -105,8 +132,17 @@
 			</span>
 		</span>
 	</a>
-	{#if workspace}
-		<a href={workspace} class="mr-2 indicator-action tone-accent hover:bg-current/20">
+	{#if workspaces.length > 1}
+		<button
+			type="button"
+			aria-haspopup="menu"
+			class="mr-2 indicator-action tone-accent hover:bg-current/20"
+			onclick={(event) => openMenu(event.currentTarget, choices())}
+		>
+			<span class="icon-[lucide--panels-top-left] size-4 shrink-0"></span>Open workspace…
+		</button>
+	{:else if workspaces.length}
+		<a href={workspaces[0].href} class="mr-2 indicator-action tone-accent hover:bg-current/20">
 			<span class="icon-[lucide--panels-top-left] size-4 shrink-0"></span>Open workspace
 		</a>
 	{:else if start}

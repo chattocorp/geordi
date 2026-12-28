@@ -1,8 +1,9 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
-	import { expect, within } from 'storybook/test';
+	import { expect, userEvent, within } from 'storybook/test';
 	import type { RepositoryThread } from '@geordi/upstream';
 	import RepositoryThreadView from './RepositoryThreadView.svelte';
+	import ContextMenu from '#lib/ui/ContextMenu.svelte';
 	const { Story } = defineMeta({
 		title: 'Geordi/Repository thread',
 		component: RepositoryThreadView
@@ -80,7 +81,14 @@
 
 <Story
 	name="A pull request"
-	args={{ thread: pull, forge: 'GitHub', workspace: '#w1', hrefOf, milestoneHref, now }}
+	args={{
+		thread: pull,
+		forge: 'GitHub',
+		workspaces: [{ id: 'w1', title: 'Terminal rows', href: '#w1' }],
+		hrefOf,
+		milestoneHref,
+		now
+	}}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText(/requested changes/)).toBeTruthy();
@@ -140,4 +148,36 @@
 		now
 	}}
 />
+<Story
+	name="An issue with several workspaces"
+	args={{
+		thread: {
+			...pull,
+			item: { ...pull.item, kind: 'issue', title: 'The last terminal row is hidden' },
+			pull: undefined
+		},
+		forge: 'GitHub',
+		workspaces: [
+			{ id: 'w1', title: 'Terminal rows', href: '#w1' },
+			{ id: 'w2', title: 'Measure after layout', href: '#w2' }
+		],
+		start: '/?issue=612',
+		hrefOf,
+		milestoneHref,
+		now
+	}}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole('button', { name: 'Open workspace…' }));
+		await expect(canvas.getAllByRole('menuitem')).toHaveLength(2);
+		await expect(
+			canvas.getByRole('link', { name: 'Start another workspace' }).getAttribute('href')
+		).toBe('/?issue=612');
+	}}
+>
+	{#snippet template(args)}
+		<RepositoryThreadView {...args} />
+		<ContextMenu />
+	{/snippet}
+</Story>
 <Story name="Loading" args={{ thread: undefined, forge: 'GitHub', hrefOf, milestoneHref }} />

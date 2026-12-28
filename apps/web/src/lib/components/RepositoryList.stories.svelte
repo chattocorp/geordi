@@ -20,7 +20,7 @@
 			...fields
 		}) satisfies RepositoryItem;
 	const common = {
-		workspaceOf: () => undefined,
+		workspacesOf: () => [],
 		hrefOf: (item: RepositoryItem) => `#${item.kind}-${item.number}`,
 		startFrom: () => '/',
 		now

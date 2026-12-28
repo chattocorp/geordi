@@ -86,7 +86,7 @@
 			bind:query
 			{pages}
 			onmore={() => {}}
-			workspaceOf={links.workspaceOf}
+			workspacesOf={links.workspacesOf}
 			hrefOf={links.hrefOf}
 			startFrom={links.startFrom}
 		/>

@@ -35,7 +35,6 @@ export function repositoryLinks(repoId: () => string) {
 			return workspaces;
 		},
 		workspacesOf,
-		workspaceOf: (item: Pick<RepositoryItem, 'kind' | 'number'>) => workspacesOf(item)[0]?.href,
 		/** Each item opens on a page of its own here, not on the forge. */
 		hrefOf: (item: Pick<RepositoryItem, 'kind' | 'number'>) =>
 			resolve('/repos/[id]/[kind=thread]/[number]', {

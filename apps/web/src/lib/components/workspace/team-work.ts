@@ -2,11 +2,15 @@ import { neutralFrame } from '@geordi/ui/outline';
 import { resolve } from '$app/paths';
 import { countChecks, type PullRequest } from '@geordi/protocol';
 import type { ThreadCheck } from '@geordi/upstream';
+import type { LinkedIssue } from '#lib/server/linked-issues.ts';
 import type { TeamReference } from '#lib/server/workspace-projection.ts';
 import type { WorkspaceLive } from '#lib/server/views.ts';
 import type { DiffScope } from './DiffWindow.svelte';
 
-export type Chat = NonNullable<WorkspaceLive['chat']>;
+export type Chat = Omit<NonNullable<WorkspaceLive['chat']>, 'issues'> & {
+	/** The view adds how they stand to the links. */
+	issues?: LinkedIssue[];
+};
 type LinkedPull = { summary: PullRequest; head?: string | null; checks?: ThreadCheck[] };
 export type LoadThread = (args: { id: string; kind: 'pull'; number: string; head?: string }) => {
 	current?: { pull?: LinkedPull } | { problem: string };

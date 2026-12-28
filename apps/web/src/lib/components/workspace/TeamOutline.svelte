@@ -66,6 +66,8 @@
 	import OutlineTeam from './OutlineTeam.svelte';
 	import OutlineWork from './OutlineWork.svelte';
 	import OutlineExtra from './OutlineExtra.svelte';
+	import OutlineIssues, { type IssueLinks } from './OutlineIssues.svelte';
+	import Button from '@geordi/ui/Button.svelte';
 
 	let {
 		id,
@@ -79,6 +81,9 @@
 		roster,
 		work,
 		unavailable = [],
+		issues = [],
+		issueLinks,
+		repoId,
 		runs,
 		inspect,
 		inspected,
@@ -100,6 +105,10 @@
 			work: Work;
 			/** Reported pull requests that could not be looked up. */
 			unavailable?: Chat['unavailablePulls'];
+			/** The issues the team works on. */
+			issues?: Chat['issues'];
+			issueLinks?: IssueLinks;
+			repoId: string;
 		} = $props();
 
 	const storageKey = untrack(() => storageKeyOf(id));
@@ -110,11 +119,18 @@
 		return outline?.jump(path);
 	}
 	export const following = (path: RowPath) => !!outline?.following(path);
+	let linking = $state(false);
+	/** Shows the field that links an issue, which takes the focus. */
+	export function linkIssue() {
+		folds.setOpen(workRow.at(-1)!, true);
+		linking = true;
+	}
 	/** The finished ones are folded into one row. */
 	const count = $derived(
 		work.all.length -
 			work.done.length +
 			work.extras.length +
+			issues.length +
 			unavailable.length +
 			Number(work.done.length > 0)
 	);
@@ -125,7 +141,8 @@
 	count: number,
 	children: Snippet,
 	attention: Attention | undefined,
-	rowKey = title
+	rowKey = title,
+	controls?: Snippet
 )}
 	<section aria-label={title}>
 		<OutlineNode {title} {rowKey} {count} class="h-full font-semibold text-ink">
@@ -142,9 +159,10 @@
 						{attention.label}
 					</button>
 				{/if}
+				{@render controls?.()}
 			{/snippet}
 			{@render children()}
-			{#if !count}<p class="px-2 py-1 text-muted">None yet</p>{/if}
+			{#if !count && !(controls && linking)}<p class="px-2 py-1 text-muted">None yet</p>{/if}
 		</OutlineNode>
 	</section>
 {/snippet}
@@ -186,7 +204,18 @@
 		</div>
 	{/each}
 {/snippet}
+{#snippet linkButton()}
+	{#if issueLinks}<Button
+			variant="ghost"
+			size="sm"
+			label="Link issue"
+			icon="icon-[lucide--plus]"
+			onclick={linkIssue}
+		/>{/if}
+{/snippet}
 {#snippet pieces()}
+	<!-- What the work is for, before the work. -->
+	<OutlineIssues {issues} {repoId} links={issueLinks} bind:adding={linking} />
 	{@render stack(work.rows)}
 	{#each work.extras as extra (extraRow(extra).at(-1))}
 		<OutlineExtra {extra} label={review.extraLabel(extra)} />
@@ -229,5 +258,5 @@
 		save={saveTodo}
 	/>
 	{@render group('Team', roster.members.size, team, teamAttention, teamRow.at(-1))}
-	{@render group('Work', count, pieces, workAttention, workRow.at(-1))}
+	{@render group('Work', count, pieces, workAttention, workRow.at(-1), linkButton)}
 </Outline>

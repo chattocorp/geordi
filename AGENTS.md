@@ -318,7 +318,8 @@ it, perhaps you.
   `TeamAgent` shows individual conversations over the chat. `ConversationPage` hosts
   archived chats and sessions restored without their team. `TeamOutline`
   is the sidebar's fixed first tab: Todo, Team and Work, whose rows (one for each
-  worktree or pull request, or for both together: `outlineWork`) hold changes, tasks, release notes, agents and next actions. Rows are addressed by the
+  worktree or pull request, or for both together: `outlineWork`; before them the linked
+  issues, `OutlineIssues`) hold changes, tasks, release notes, agents and next actions. Rows are addressed by the
   paths in `outline-rows.ts`: to lead to one, `jump` there.
   `TeamRun` follows a checkout independently of its row. The main and side areas use
   `Panes` and `#lib/layout.ts`. Tab arrangements are per-browser preferences.
