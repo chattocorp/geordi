@@ -42,11 +42,10 @@
 
 {#snippet pullRibbon(view: RibbonView)}{@render ribbon('pull', view)}{/snippet}
 {#snippet treeRibbon(view: RibbonView)}{@render ribbon('tree', view)}{/snippet}
-{#snippet ribbon(row: Row, { folded, stable }: RibbonView)}
+{#snippet ribbon(row: Row, { stable }: RibbonView)}
 	{@const { standing, actions } = groups[row]}
 	<WorkspaceActions
 		inline
-		{folded}
 		{stable}
 		{standing}
 		{actions}

@@ -207,8 +207,8 @@
 	const header = $derived(headerFor(checkouts, pull));
 </script>
 
-<!-- Expanding the node reveals more actions alongside the same status and next step. -->
-{#snippet headerActions(header: Header, open: boolean, lines?: { added: number; removed: number })}
+<!-- Only the children depend on the fold state. -->
+{#snippet headerActions(header: Header, lines?: { added: number; removed: number })}
 	{@const { trees, only, waiting, setup, ribbon, crew, item, detail, pr } = header}
 	{@const run = waiting && runs[waiting]}
 	{#if detail && detail.kind !== 'review' && detail.kind !== 'activity' && lines}
@@ -232,9 +232,8 @@
 				{detail.text}
 			</span>
 		{/if}
-		{#if ribbon && (!detail || detail.kind === 'ribbon' || (open && detail.kind !== 'review'))}
+		{#if ribbon && detail?.kind !== 'review'}
 			{@render ribbon.render({
-				folded: !open,
 				stable: detail?.kind === 'ribbon',
 				onopenchecks: pr && (() => void outline.jump([row.key, pullSectionKey(pr, 'checks')]))
 			})}
@@ -433,7 +432,6 @@
 {#snippet subtree(each: Checkout)}
 	{@const key = subtreeKey(each.tree)}
 	{@const name = checkoutLabel(each.tree)}
-	{@const open = isOpen(key)}
 	{@const nested = headerFor([each])}
 	<div data-checkout={each.tree}>
 		<OutlineNode
@@ -445,7 +443,7 @@
 			class="h-8 font-mono text-xs"
 		>
 			{#snippet actions()}
-				{@render headerActions(nested, open, each.local?.files ? each.local : undefined)}
+				{@render headerActions(nested, each.local?.files ? each.local : undefined)}
 			{/snippet}
 			{@render setupRow(each, nested)}
 			{#if each.local?.files}{@render localChanges(nested, each, each.local)}{/if}
@@ -530,7 +528,7 @@
 		{/snippet}
 		{#snippet summary()}{#if base}<span class="sr-only">Based on {keyOf(base)}</span>{/if}{/snippet}
 		{#snippet actions()}
-			{@render headerActions(header, open, lines)}
+			{@render headerActions(header, lines)}
 		{/snippet}
 
 		{#if checkout}

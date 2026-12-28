@@ -38,11 +38,10 @@
 	}
 </script>
 
-{#snippet ribbonContent({ folded, stable }: RibbonView)}
+{#snippet ribbonContent({ stable }: RibbonView)}
 	{#if restore}
 		<WorkspaceActions
 			inline
-			{folded}
 			{stable}
 			{standing}
 			actions={[action]}

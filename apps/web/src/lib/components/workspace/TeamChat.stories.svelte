@@ -447,7 +447,12 @@ function saveRoom(input: RoomInput) {
 						files: [],
 						uncommitted: pull ? 0 : tree.uncommitted,
 						unpushed: pull ? 0 : tree.unpushed,
-						incoming: pull === checking ? { branch: 'origin/main', commits: 1 } : null
+						incoming:
+							tree.id === 'tasks'
+								? { branch: 'origin/main', commits: 2 }
+								: pull === checking
+									? { branch: 'origin/main', commits: 1 }
+									: null
 					},
 					upstream: {
 						pull,
@@ -1322,7 +1327,7 @@ function saveRoom(input: RoomInput) {
 				pull: { ...main, number: '4061', title: 'Plan the rooms release', state: 'merged' }
 			},
 			{ tree: 'setup', branch: 'feat/room-search', crew: ['Iris'], local: { uncommitted: 2 } },
-			{ tree: 'tasks', branch: 'feat/room-topics', crew: ['Noor', 'Pip'], local: { unpushed: 1 } },
+			{ tree: 'tasks', branch: 'feat/room-topics', crew: ['Noor', 'Pip'], local: { unpushed: 5 } },
 			{
 				tree: 'ready',
 				branch: 'feat/private-room-names',
@@ -3560,8 +3565,8 @@ function saveRoom(input: RoomInput) {
 		const blocked = row(/Scoped role assignments/);
 		await userEvent.click(blocked.getByRole('button', { name: 'Fix errors' }));
 		await expect(run).toHaveBeenCalledWith('Grace', expect.objectContaining({ id: 'fix-checks' }));
-		// Folded, it offers only the next step.
-		await expect(blocked.queryByRole('button', { name: 'Address review' })).toBeNull();
+		// Secondary actions are available before expanding the row.
+		await expect(blocked.getByRole('button', { name: 'Address review' })).toBeVisible();
 		await expect(title(/Scoped role assignments/)).toHaveAttribute('aria-expanded', 'false');
 		// Its description is loaded and shown on request, beside the way to its page.
 		await userEvent.click(title(/Scoped role assignments/));
@@ -3963,21 +3968,22 @@ function saveRoom(input: RoomInput) {
 	play={async ({ args, canvas, userEvent }) => {
 		const { outline, title, row } = await showOutline(canvas);
 		const open = [/Optional private room names/, /Scoped role assignments/];
-		// Folded, only the next step: to go on where there are changes, else to put it away.
+		// The primary action stays last in both states.
 		const names = (name: RegExp) =>
 			within(row(name).getByRole('group', { name: 'Next steps' }))
 				.getAllByRole('button')
 				.map((button) => button.getAttribute('aria-label'));
-		await expect(open.map(names)).toEqual([['Archive'], ['Continue']]);
+		const folded = open.map(names);
+		await expect(folded).toEqual([
+			['Continue', 'Archive'],
+			['Archive', 'Continue']
+		]);
 		await unfoldDone(outline);
 		await userEvent.click(await outline.findByRole('button', { name: 'Dismiss' }));
 		await expect(args.dismissPull).toHaveBeenCalledWith(args.chat.pulls[2]);
 		await expect(args.archiveTree).not.toHaveBeenCalled();
 		for (const name of open) await userEvent.click(title(name));
-		await expect(open.map(names)).toEqual([
-			['Continue', 'Archive'],
-			['Archive', 'Continue']
-		]);
+		await expect(open.map(names)).toEqual(folded);
 		await expect(row(open[0]).getByRole('button', { name: 'Continue' })).toBeDisabled();
 		await userEvent.click(row(open[1]).getByRole('button', { name: 'Continue' }));
 		await expect(args.continuePull).toHaveBeenCalledWith({
@@ -7065,6 +7071,42 @@ function saveRoom(input: RoomInput) {
 </Story>
 
 <Story
+	name="Stable work headers"
+	args={{
+		...rooms,
+		...workStates,
+		chat: {
+			...workStates.chat,
+			members: workStates.chat.members.map((m) => ({ ...m, status: 'idle' as const }))
+		},
+		watchPullActions: (key) => pullControls(workStates.chat, key)
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const { title } = await showOutline(canvas);
+		for (const name of ['feat/room-topics', /Scoped role assignments/]) {
+			const toggle = title(name);
+			const header = toggle.closest<HTMLElement>('[data-outline-row]')!;
+			const actions = () =>
+				within(header)
+					.getAllByRole('button')
+					.slice(1)
+					.map((button) => button.getAttribute('aria-label'));
+			const before = actions();
+			if (typeof name === 'string')
+				await expect(before).toEqual(['Sync 2 incoming commits', 'Create PR']);
+			else await expect(before).toContain('Fix errors');
+			const height = header.offsetHeight;
+			await userEvent.click(toggle);
+			await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+			await expect(actions()).toEqual(before);
+			await expect(header.offsetHeight).toBe(height);
+			await userEvent.click(toggle);
+			await expect(actions()).toEqual(before);
+		}
+	}}
+/>
+
+<Story
 	name="Folded work"
 	args={{
 		scratchpad: { text: null, save: saveNotes },
@@ -7126,20 +7168,21 @@ function saveRoom(input: RoomInput) {
 				.queryAllByRole('button')
 				.map((button) => button.getAttribute('aria-label'))
 				.filter(Boolean);
-		// One thing to do each. What waits for the person comes first.
-		await waitFor(() => expect(next('feat/room-search')).toEqual(['Review setup']));
-		await expect(next('feat/room-topics')).toEqual(['Create PR']);
+		// The header keeps secondary actions alongside the next step.
+		await waitFor(() => expect(next('feat/room-search')).toEqual(['Create PR', 'Review setup']));
+		await expect(next('feat/room-topics')).toEqual(['Sync 2 incoming commits', 'Create PR']);
 		await expect(row('feat/room-topics').getByText('Pip is working')).toBeVisible();
 		await expect(row(/Scoped role assignments/).getByText('Checks failing')).toBeVisible();
 		await expect(next(/Optional private room names/)).toEqual(['Merge PR']);
 		await expect(next(/Scoped role assignments/)).toEqual([
 			'Checks failing · Show checks',
+			'Address review',
 			'Fix errors'
 		]);
 		await expect(next(/Edit roles in room settings/)).toEqual(['Ready for review']);
 		// The lead's own worktree is never archived.
 		await expect(next(/Plan the rooms release/)).toEqual(['Continue']);
-		await expect(next(/Keep rooms in order/)).toEqual(['Archive']);
+		await expect(next(/Keep rooms in order/)).toEqual(['Continue', 'Archive']);
 		// A published diff can be reviewed without a checkout.
 		for (const name of [/Translate room/, /Show who is typing/])
 			await expect(next(name)).toEqual(['Review changes']);

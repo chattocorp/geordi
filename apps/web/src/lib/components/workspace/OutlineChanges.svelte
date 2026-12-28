@@ -93,7 +93,6 @@
 	{/snippet}
 	{#snippet actions()}
 		{#if commit}{@render commit.render({
-				folded: false,
 				stable: true
 			})}{:else if !headerReview}<OutlineDiffButton {href} open={() => showDiff(item)} />{/if}
 	{/snippet}
