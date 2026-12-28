@@ -414,7 +414,7 @@ export const previewArchive = command(v.string(), concernsAboutArchiving);
 export const archiveWorkspace = command(
 	v.object({
 		workspaceId: v.string(),
-		discard: v.boolean(),
+		discard: v.record(v.string(), v.string()),
 		stopAgents: v.optional(v.boolean(), false)
 	}),
 	async ({ workspaceId, discard, stopAgents }) => {

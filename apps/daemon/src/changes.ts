@@ -5,6 +5,7 @@ import {
 	fstatSync,
 	lstatSync,
 	openSync,
+	readlinkSync,
 	readSync,
 	realpathSync
 } from 'node:fs';
@@ -369,6 +370,45 @@ async function withVersions(worktree: Worktree, base: string, files: FileChange[
 export async function uncommittedFiles(worktree: Worktree): Promise<string[]> {
 	const [modified, others] = await Promise.all([modifiedFiles(worktree), untracked(worktree)]);
 	return [...new Set([...modified, ...others])].sort();
+}
+
+/**
+ * Bind discard approval to both copies of a file. The index can change without
+ * touching the working file, and edits on disk can keep the same size and mtime.
+ * Only archive checks pay for reading the bytes. Never follow a symlink.
+ */
+export async function discardVersion(worktree: Worktree) {
+	const paths = await uncommittedFiles(worktree);
+	if (!paths.length) return null;
+	const head = headOf(worktree);
+	const [tip, index] = await Promise.all([
+		gitIn(worktree, 'rev-parse', '--verify', head),
+		gitIn(worktree, 'ls-files', '--stage', '-z')
+	]);
+	const hash = createHash('sha256').update(JSON.stringify([worktree.path, head, tip, index]));
+	const chunk = Buffer.allocUnsafe(64 * 1024);
+	for (const path of paths) {
+		const file = join(worktree.path, path);
+		const stat = lstatSync(file, { throwIfNoEntry: false });
+		hash.update(JSON.stringify([path, stat?.mode, stat?.size]));
+		if (!stat) continue; // deleted
+		if (stat.isSymbolicLink()) {
+			hash.update(readlinkSync(file, 'buffer'));
+			continue;
+		}
+		const read = withFile(worktree, path, (fd, opened) => {
+			if (opened.size !== stat.size || opened.ino !== stat.ino) return false;
+			for (let left = opened.size; left > 0;) {
+				const n = readSync(fd, chunk, 0, Math.min(left, chunk.length), null);
+				if (!n) return false;
+				hash.update(chunk.subarray(0, n));
+				left -= n;
+			}
+			return true;
+		});
+		if (!read) throw new Error(`Cannot verify changes in ${path}. Save them before archiving.`);
+	}
+	return hash.digest('hex');
 }
 
 async function modifiedFiles(worktree: Worktree) {

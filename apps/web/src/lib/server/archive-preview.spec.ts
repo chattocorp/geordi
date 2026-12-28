@@ -71,7 +71,7 @@ it('archives an idle workspace and closes its shell and task without confirmatio
 	terminals().opened(task, { job: 'web', command: 'pnpm dev' });
 
 	const preview = await concernsAboutArchiving(id);
-	expect(preview).toEqual({ concerns: [], discard: false, stopAgents: false });
+	expect(preview).toEqual({ concerns: [], discard: {}, stopAgents: false });
 	expect(request).not.toHaveBeenCalled();
 	await archiveWorkspace(id, preview.discard, null, preview.stopAgents);
 	expect(send).toHaveBeenCalledWith({ type: 'terminal.close', terminalId: shell });
@@ -84,7 +84,7 @@ it('mentions running processes when a busy agent needs confirmation', async () =
 	terminals().opened(id + ':shell');
 	expect(await concernsAboutArchiving(id)).toEqual({
 		concerns: ['Busy agents will be stopped.', 'Running processes will be stopped.'],
-		discard: false,
+		discard: {},
 		stopAgents: true
 	});
 });
@@ -132,8 +132,7 @@ it('removes a repository with a shared worktree, preserving its conversations', 
 		expect.objectContaining({
 			kind: 'removeWorktree',
 			worktreeId: id,
-			removingRepository: true,
-			force: true
+			removingRepository: true
 		}),
 		expect.any(Number)
 	);
@@ -188,6 +187,7 @@ it('keeps the team together when a second checkout has an open PR, even after a 
 		}
 	}));
 	request.mockImplementation(async ({ kind, worktreeId }) => {
+		if (kind === 'archiveState') return null;
 		if (kind === 'changes')
 			return { branch: worktreeId, files: [], uncommitted: 0, unpushed: 0, landed: false };
 		if (kind === 'upstreamBranch')
@@ -227,7 +227,7 @@ it('keeps the team together when a second checkout has an open PR, even after a 
 	expect(JSON.stringify(row())).not.toContain('private details');
 	domain.send(lead, 'Another task');
 	send.mockClear();
-	await expect(archiveWorkspace(lead, true, null, true)).rejects.toMatchObject(blocked);
+	await expect(archiveWorkspace(lead, {}, null, true)).rejects.toMatchObject(blocked);
 	expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'agent.stop' }));
 	expect(removed).toEqual([]);
 	for (const id of [lead, tree, dev.id, reviewer.id, review])
@@ -236,6 +236,50 @@ it('keeps the team together when a second checkout has an open PR, even after a 
 	state = 'merged';
 	await standings().look(tree, { fresh: true });
 	expect(row()?.actions).toMatchObject([{ id: 'archive' }]);
-	await archiveWorkspace(lead, false);
+	await archiveWorkspace(lead, {});
 	expect(removed).toEqual([tree, lead]);
+});
+
+it('only sends the reviewed version to the worktree that supplied it', async () => {
+	const domain = workspaces();
+	const lead = domain.create({ repoId: repository().id, agent: 'codex', prompt: 'Build' });
+	const child = domain.agents.start(lead, { worktree: 'own', prompt: 'Test' }).id;
+	for (const id of [child, lead]) {
+		domain.record(id, { kind: 'worktree', path: '/wt/' + id, branch: id });
+		for (const [message] of [...send.mock.calls])
+			if (message.type === 'agent.message' && message.workspaceId === id && message.deliveryId)
+				domain.record(id, { kind: 'message.received', id: message.deliveryId });
+		domain.record(id, { kind: 'turn.completed' });
+	}
+	const versions = new Map([[child, 'first']]);
+	const removals: unknown[] = [];
+	request.mockImplementation(async (request) => {
+		const { kind, worktreeId } = request;
+		if (kind === 'changes')
+			return {
+				branch: worktreeId,
+				files: [],
+				uncommitted: versions.has(worktreeId!) ? 1 : 0,
+				unpushed: 0,
+				landed: false
+			};
+		if (kind === 'archiveState') return versions.get(worktreeId!) ?? null;
+		if (kind === 'removeWorktree') {
+			removals.push(request);
+			return { branch: worktreeId };
+		}
+		return null;
+	});
+	const preview = await concernsAboutArchiving(lead);
+	expect(preview.discard).toEqual({ [child]: 'first' });
+	expect(preview.concerns).toContain('Uncommitted changes will be discarded.');
+	versions.set(lead, 'later');
+	await expect(archiveWorkspace(lead, preview.discard)).rejects.toMatchObject({ status: 412 });
+	expect(removals).toEqual([]);
+	const fresh = await concernsAboutArchiving(lead);
+	await archiveWorkspace(lead, fresh.discard);
+	expect(removals).toMatchObject([
+		{ worktreeId: child, reviewed: 'first' },
+		{ worktreeId: lead, reviewed: 'later' }
+	]);
 });

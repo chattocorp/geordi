@@ -1,8 +1,9 @@
 import { error } from '@sveltejs/kit';
-import type { WorktreeRef } from '@geordi/protocol';
+import { ARCHIVE_CHANGED, type WorktreeRef } from '@geordi/protocol';
 import type { createWorkspaces } from './workspaces.ts';
 
 type Parts = {
+	archiveState(ref: WorktreeRef): Promise<string | null>;
 	workspaces: ReturnType<typeof createWorkspaces>;
 	/** Refuse an open PR before anything in this team is stopped or removed. */
 	checkTeamWorktree(id: string): Promise<unknown>;
@@ -12,7 +13,11 @@ type Parts = {
 	 * Has a daemon remove a worktree; rejects if it has work that `discard` doesn't allow
 	 * losing. `teardown` runs the repository's teardown script first.
 	 */
-	removeWorktree(ref: WorktreeRef, discard: boolean, teardown: boolean): Promise<unknown>;
+	removeWorktree(
+		ref: WorktreeRef,
+		reviewed: string | undefined,
+		teardown: boolean
+	): Promise<unknown>;
 };
 
 /**
@@ -24,11 +29,12 @@ type Parts = {
  * Nothing is archived while any of them is locked (FDR-015) or still working, and none of them can be given
  * anything to do while it goes on: removing a worktree means waiting for a daemon, and an
  * agent must not start in a directory that is on its way out. A worktree with uncommitted
- * or untracked files stops the archiving there (422), unless `discard` is set; what was
+ * or untracked files stops the archiving there (422), unless the person approved that version; what was
  * archived before stays archived, and trying again carries on. Shells are only ended once
  * the worktree is gone: a refusal costs nobody their terminals.
  */
 export function createArchiver({
+	archiveState,
 	workspaces,
 	checkTeamWorktree,
 	closeTerminals,
@@ -36,7 +42,7 @@ export function createArchiver({
 }: Parts) {
 	return async function archive(
 		id: string,
-		discard: boolean,
+		discard: Record<string, string>,
 		actor: string | null = null,
 		stopAgents = false
 	) {
@@ -57,10 +63,17 @@ export function createArchiver({
 		);
 		try {
 			// A confirmation can be stale, and an agent can archive without a preview.
-			const trees = family.filter(
-				(w) => w.team && !w.archivedAt && w.worktree && w.id === w.worktreeId
-			);
-			if (trees.length) await Promise.all(trees.map((tree) => checkTeamWorktree(tree.id)));
+			const trees = family.filter((w) => !w.archivedAt && w.worktree && w.id === w.worktreeId);
+			await Promise.all(trees.filter((w) => w.team).map((tree) => checkTeamWorktree(tree.id)));
+			// Catch stale previews before stopping anyone or deleting a sibling. The daemon
+			// checks again on removal, since stopping agents and teardown can write files.
+			if (actor === null)
+				await Promise.all(
+					trees.map(async (tree) => {
+						const current = await archiveState(workspaces.ref(tree.id));
+						if (current && current !== discard[tree.id]) error(412, ARCHIVE_CHANGED);
+					})
+				);
 			if (busy) await workspaces.stopForArchive(ids);
 			for (const member of family) {
 				const workspace = workspaces.summary(member.id);
@@ -69,10 +82,18 @@ export function createArchiver({
 					try {
 						// The teardown runs what is in the worktree, as the person: only when they archive.
 						// An agent archiving the agents it started leaves it to the person (FDR-006).
-						await removeWorktree(workspaces.ref(workspace.id), discard, actor === null);
+						const ref = workspaces.ref(workspace.id);
+						await removeWorktree(
+							ref,
+							actor === null ? discard[ref.worktreeId] : undefined,
+							actor === null
+						);
 					} catch (problem) {
 						const reason = problem instanceof Error ? problem.message : String(problem);
-						error(422, workspace.id === id ? reason : `“${workspace.title}”: ${reason}`);
+						error(
+							actor === null && reason === ARCHIVE_CHANGED ? 412 : 422,
+							workspace.id === id ? reason : `“${workspace.title}”: ${reason}`
+						);
 					}
 				}
 				closeTerminals(workspace.id);

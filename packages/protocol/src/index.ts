@@ -19,7 +19,9 @@ import type { Sound } from './sounds.ts';
  * The daemon connects to the forge over a WebSocket; each frame is one JSON message.
  * Both sides authenticate before anything else is exchanged (see `./auth.ts`). See ADR-002.
  */
-export const PROTOCOL_VERSION = 55;
+export const PROTOCOL_VERSION = 56;
+export const ARCHIVE_CHANGED =
+	'The worktree has new uncommitted or untracked changes. Review them before archiving.';
 /** A first search can include a cold scan of a large checkout. */
 export const FILE_SEARCH_TIMEOUT_MS = 120_000;
 
@@ -722,15 +724,17 @@ export type DaemonRequest =
 	| { kind: 'cancelCodexLogin'; id: string }
 	/** What changed since the workspace branched off, and whether it is committed and pushed. */
 	| ({ kind: 'changes'; includePending?: boolean; worktreeHints?: WorktreeHint[] } & WorktreeRef)
+	/** A version of the work that archiving would discard, or null for a clean worktree. */
+	| ({ kind: 'archiveState' } & WorktreeRef)
 	/**
 	 * Removes the worktree (the branch stays). Refuses if it has uncommitted or untracked
-	 * files, unless `force` says to discard them. With `teardown`, runs the repository's
+	 * files, unless the reviewed version still matches. With `teardown`, runs the repository's
 	 * teardown script first, if a person agreed to it: give this `REMOVE_TIMEOUT_MS`. Only
 	 * for a person archiving: unasked, it would run what an agent wrote in the worktree.
 	 */
 	| ({
 			kind: 'removeWorktree';
-			force: boolean;
+			reviewed?: string;
 			teardown: boolean;
 			/** Delete remaining workspace files even when the registered checkout is gone. */
 			removingRepository?: boolean;
@@ -857,6 +861,7 @@ export type DaemonResults = {
 	startCodexLogin: null;
 	cancelCodexLogin: null;
 	changes: Changes;
+	archiveState: string | null;
 	/** The branch the worktree was on, as with `changes`; `null` if it was not there or on none. */
 	removeWorktree: { branch: string | null };
 	prepareWorktree: { path: string; branch: string };

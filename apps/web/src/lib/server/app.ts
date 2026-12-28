@@ -617,6 +617,11 @@ async function checkTeamWorktree(id: string) {
 	return known;
 }
 
+const archiveState = (ref: WorktreeRef) =>
+	hub()
+		.request({ kind: 'archiveState', ...ref })
+		.catch((cause) => error(503, reason(cause)));
+
 /** Check every workspace affected by the archive, including agents sharing a worktree. */
 export async function concernsAboutArchiving(id: string) {
 	const family = [id, ...workspaces().descendants(id)].map(workspaces().summary);
@@ -641,7 +646,10 @@ export async function concernsAboutArchiving(id: string) {
 			if (stopAgents) concerns.push('Busy agents will be stopped.');
 			return {
 				concerns,
-				discard: !!standing.changes?.uncommitted,
+				discard: standing.changes?.uncommitted
+					? await archiveState(workspaces().ref(workspace.id))
+					: null,
+				id: workspace.id,
 				stopAgents
 			};
 		})
@@ -663,7 +671,9 @@ export async function concernsAboutArchiving(id: string) {
 	}
 	return {
 		concerns,
-		discard: previews.some((preview) => preview.discard),
+		discard: Object.fromEntries(
+			previews.flatMap(({ id, discard }) => (discard ? [[id, discard] as const] : []))
+		),
 		stopAgents: previews.some((preview) => preview.stopAgents)
 	};
 }
@@ -671,18 +681,19 @@ export async function concernsAboutArchiving(id: string) {
 /** Archives a workspace and the workspaces its agent started; see `createArchiver`. */
 export const archiveWorkspace = (
 	id: string,
-	discard: boolean,
+	discard: Record<string, string>,
 	actor: string | null = null,
 	stopAgents = false
 ) =>
 	createArchiver({
+		archiveState,
 		workspaces: workspaces(),
 		checkTeamWorktree,
 		closeTerminals: (workspaceId) => terminals().closeAll(workspaceId),
 		// with the repository's teardown script first, which may take a while
-		removeWorktree: async (ref, force, teardown) => {
+		removeWorktree: async (ref, reviewed, teardown) => {
 			const { branch } = await hub().request(
-				{ kind: 'removeWorktree', force, teardown, ...ref },
+				{ kind: 'removeWorktree', reviewed, teardown, ...ref },
 				REMOVE_TIMEOUT_MS
 			);
 			workspaces().onBranch(ref.worktreeId, branch);
@@ -704,7 +715,6 @@ export async function removeRepository(id: string) {
 				{
 					kind: 'removeWorktree',
 					...domain.ref(owner),
-					force: true,
 					teardown: true,
 					removingRepository: true
 				},

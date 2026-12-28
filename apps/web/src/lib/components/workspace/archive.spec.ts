@@ -1,3 +1,4 @@
+import { error } from '@sveltejs/kit';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { archive, archiving } from './archive.svelte.ts';
 import { archiveWorkspace, previewArchive } from '../../../routes/workspaces.remote';
@@ -12,7 +13,7 @@ beforeEach(() => vi.clearAllMocks());
 it('checks once without opening a dialog and archives a clean workspace', async () => {
 	vi.mocked(previewArchive).mockResolvedValueOnce({
 		concerns: [],
-		discard: false,
+		discard: {},
 		stopAgents: false
 	});
 	const result = archive('w', 'Workspace');
@@ -21,16 +22,16 @@ it('checks once without opening a dialog and archives a clean workspace', async 
 	expect(await result).toBe(true);
 	expect(archiveWorkspace).toHaveBeenCalledExactlyOnceWith({
 		workspaceId: 'w',
-		discard: false,
+		discard: {},
 		stopAgents: false
 	});
 });
 
-it.each([
-	{ confirm: false, discard: true, stopAgents: false },
-	{ confirm: true, discard: true, stopAgents: false },
-	{ confirm: true, discard: false, stopAgents: false },
-	{ confirm: true, discard: false, stopAgents: true }
+it.each<{ confirm: boolean; discard: Record<string, string>; stopAgents: boolean }>([
+	{ confirm: false, discard: { w: 'version' }, stopAgents: false },
+	{ confirm: true, discard: { w: 'version' }, stopAgents: false },
+	{ confirm: true, discard: {}, stopAgents: false },
+	{ confirm: true, discard: {}, stopAgents: true }
 ])('handles confirmation with %o', async ({ confirm, discard, stopAgents }) => {
 	vi.mocked(previewArchive).mockResolvedValueOnce({
 		concerns: ['Unfinished work'],
@@ -52,7 +53,7 @@ it.each([
 
 it('starts a second clean archive while the first is pending', async () => {
 	const firstArchive = Promise.withResolvers<void>();
-	vi.mocked(previewArchive).mockResolvedValue({ concerns: [], discard: false, stopAgents: false });
+	vi.mocked(previewArchive).mockResolvedValue({ concerns: [], discard: {}, stopAgents: false });
 	vi.mocked<(input: Parameters<typeof archiveWorkspace>[0]) => Promise<void>>(
 		archiveWorkspace
 	).mockReturnValueOnce(firstArchive.promise);
@@ -65,11 +66,11 @@ it('starts a second clean archive while the first is pending', async () => {
 });
 
 it('keeps each confirmation until its own archive is answered', async () => {
-	const flagged = { concerns: ['Unfinished work'], discard: true, stopAgents: false };
+	const flagged = { concerns: ['Unfinished work'], discard: { w: 'version' }, stopAgents: false };
 	vi.mocked(previewArchive)
 		.mockResolvedValueOnce(flagged)
 		.mockResolvedValueOnce(flagged)
-		.mockResolvedValueOnce({ concerns: [], discard: false, stopAgents: false });
+		.mockResolvedValueOnce({ concerns: [], discard: {}, stopAgents: false });
 	const first = archive('first', 'First');
 	const second = archive('second', 'Second');
 	expect(await archive('clean', 'Clean')).toBe(true);
@@ -81,8 +82,32 @@ it('keeps each confirmation until its own archive is answered', async () => {
 	expect(await second).toBe(true);
 	expect(archiveWorkspace).toHaveBeenLastCalledWith({
 		workspaceId: 'second',
-		discard: true,
+		discard: { w: 'version' },
 		stopAgents: false
 	});
+	expect(archiving.asking).toBeNull();
+});
+
+it.each([false, true])('asks again after the preview goes stale (confirm: %s)', async (confirm) => {
+	const preview = { concerns: ['Uncommitted changes will be discarded.'], stopAgents: false };
+	vi.mocked(previewArchive)
+		.mockResolvedValueOnce({ ...preview, discard: { w: 'original' } })
+		.mockResolvedValueOnce({ ...preview, discard: { w: 'updated', sibling: 'new' } });
+	vi.mocked(archiveWorkspace).mockImplementationOnce(() => error(412, 'Changed'));
+	const result = archive('w', 'Workspace');
+	await vi.waitFor(() => expect(archiving.asking?.title).toBe('Workspace'));
+	archiving.asking!.answer(true);
+	await vi.waitFor(() => expect(archiving.asking?.concerns[0]).toMatch(/Files changed/));
+	expect(archiveWorkspace).toHaveBeenCalledTimes(1);
+	expect(archiving.asking?.busy).toBe(false);
+	archiving.asking!.answer(confirm);
+	expect(await result).toBe(confirm);
+	expect(archiveWorkspace).toHaveBeenCalledTimes(confirm ? 2 : 1);
+	if (confirm)
+		expect(archiveWorkspace).toHaveBeenLastCalledWith({
+			workspaceId: 'w',
+			discard: { w: 'updated', sibling: 'new' },
+			stopAgents: false
+		});
 	expect(archiving.asking).toBeNull();
 });

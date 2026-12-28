@@ -4827,11 +4827,12 @@ describe('team chat', () => {
 		const [root, peer] = createTeam();
 		w.agents.postMessage(peer, 'Published', []);
 		await createArchiver({
+			archiveState: async () => null,
 			checkTeamWorktree: vi.fn(),
 			workspaces: w,
 			closeTerminals: vi.fn(),
 			removeWorktree: async () => {}
-		})(root, false);
+		})(root, {});
 		const replay = createWorkspaces(store, repos, dispatch);
 		expect(replay.teamChat(root)?.members.map((m) => m.archived)).toEqual([true, true]);
 		expect(replay.teamChat(root)?.posts.at(-1)?.text).toBe('Published');

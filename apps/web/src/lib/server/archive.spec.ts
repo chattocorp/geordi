@@ -31,11 +31,13 @@ function setup() {
 	/** Worktrees a daemon was asked to remove, and ones it refuses to (they have work in them). */
 	const removed: string[] = [];
 	const dirty = new Set<string>();
+	const versions = new Map<string, string>();
 	const closed: string[] = [];
 	/** The worktrees whose teardown script was to run. */
 	const tornDown: string[] = [];
 	const archive = createArchiver({
 		checkTeamWorktree: vi.fn(),
+		archiveState: async ({ worktreeId }) => versions.get(worktreeId) ?? null,
 		workspaces,
 		closeTerminals: (id) => closed.push(id),
 		removeWorktree: async ({ worktreeId }, discard, teardown) => {
@@ -79,6 +81,7 @@ function setup() {
 		archive,
 		removed,
 		dirty,
+		versions,
 		closed,
 		tornDown,
 		lead,
@@ -100,7 +103,7 @@ describe('archiving', () => {
 		const reviewer = start(lead, 'shared', 'Review');
 		const other = workspaces.create({ repoId: repo.id, agent: 'claude', prompt: 'Unrelated' });
 
-		await archive(lead, false);
+		await archive(lead, {});
 
 		expect(workspaces.list(repo.id).map((workspace) => workspace.id)).toEqual([other]);
 		expect([...closed].sort()).toEqual([lead, child, grandchild, reviewer].sort());
@@ -114,14 +117,14 @@ describe('archiving', () => {
 		const child = start(lead, 'own', 'Build');
 		workspaces.lock(child, true);
 
-		await expect(archive(lead, false)).rejects.toEqual(refusal(/“Build” is locked/));
-		await expect(archive(child, false)).rejects.toEqual(refusal(/locked/));
+		await expect(archive(lead, {})).rejects.toEqual(refusal(/“Build” is locked/));
+		await expect(archive(child, {})).rejects.toEqual(refusal(/locked/));
 		expect(removed).toEqual([]);
 		expect(closed).toEqual([]);
 		expect(workspaces.get(lead).archivedAt).toBeNull();
 
 		workspaces.lock(child, false);
-		await archive(lead, false);
+		await archive(lead, {});
 		expect(workspaces.get(child).archivedAt).not.toBeNull();
 		expect(() => workspaces.lock(child, true)).toThrow();
 	});
@@ -138,11 +141,12 @@ describe('archiving', () => {
 		const removing = Promise.withResolvers<void>();
 		const archive = createArchiver({
 			checkTeamWorktree: vi.fn(),
+			archiveState: async () => null,
 			workspaces,
 			closeTerminals: () => {},
 			removeWorktree: () => removing.promise
 		});
-		const archiving = archive(lead, false);
+		const archiving = archive(lead, {});
 		expect(() => workspaces.lock(lead, true)).toThrow();
 		removing.resolve();
 		await archiving;
@@ -175,10 +179,10 @@ describe('archiving', () => {
 			prompt: 'Review compatibility'
 		});
 		const family = [local, child, reviewer, back, backReviewer];
-		await expect(archive(lead, false)).rejects.toEqual(refusal(/Stop the agent/));
+		await expect(archive(lead, {})).rejects.toEqual(refusal(/Stop the agent/));
 		while ([lead, ...family].some((id) => workspaces.get(id).status === 'running'))
 			for (const id of [lead, ...family]) finish(id);
-		await archive(lead, false);
+		await archive(lead, {});
 		const order = (id: string) => closed.indexOf(id);
 		for (const id of [lead, ...family]) expect(order(id)).toBeGreaterThanOrEqual(0);
 		expect(order(reviewer)).toBeLessThan(order(child));
@@ -194,16 +198,16 @@ describe('archiving', () => {
 		const { archive, tornDown, lead, start } = setup();
 		const child = start(lead, 'own', 'Build');
 		const other = start(lead, 'own', 'Build more');
-		await archive(child, false, lead);
+		await archive(child, {}, lead);
 		expect(tornDown).toEqual([]);
-		await archive(other, false);
+		await archive(other, {});
 		expect(tornDown).toEqual([other]);
 	});
 
 	it('leaves a shared worktree alone while a workspace that stays still works in it', async () => {
 		const { workspaces, archive, removed, lead, start } = setup();
 		const reviewer = start(lead, 'shared', 'Review');
-		await archive(reviewer, false);
+		await archive(reviewer, {});
 		expect(removed).toEqual([]);
 		expect(workspaces.get(lead).archivedAt).toBeNull();
 	});
@@ -213,7 +217,7 @@ describe('archiving', () => {
 		const parent = start(lead, 'shared', 'Pair');
 		const child = start(parent, 'shared', 'Check tests');
 
-		await archive(parent, false);
+		await archive(parent, {});
 		expect(closed).toEqual([child, parent]);
 		expect(removed).toEqual([]);
 		expect(workspaces.get(lead).archivedAt).toBeNull();
@@ -224,7 +228,7 @@ describe('archiving', () => {
 		const child = start(lead, 'own', 'Build');
 		workspaces.send(child, 'More');
 
-		await expect(archive(lead, false)).rejects.toEqual(refusal(/Stop the agent in “Build”/));
+		await expect(archive(lead, {})).rejects.toEqual(refusal(/Stop the agent in “Build”/));
 		expect(workspaces.list(repo.id)).toHaveLength(2);
 	});
 
@@ -234,10 +238,10 @@ describe('archiving', () => {
 		workspaces.send(lead, 'Continue');
 		workspaces.send(child, 'Continue');
 		workspaces.send(child, 'Later');
-		await expect(archive(lead, false, 'agent', true)).rejects.toEqual(refusal(/Stop the agent/));
+		await expect(archive(lead, {}, 'agent', true)).rejects.toEqual(refusal(/Stop the agent/));
 		expect(stops).toEqual([]);
-		const done = archive(lead, false, null, true);
-		expect(stops).toEqual([child, lead]);
+		const done = archive(lead, {}, null, true);
+		await vi.waitFor(() => expect(stops).toEqual([child, lead]));
 		workspaces.record(child, { kind: 'turn.completed' });
 		expect(workspaces.get(child).status).toBe('idle');
 		expect(closed).toEqual([]);
@@ -251,7 +255,7 @@ describe('archiving', () => {
 		workspaces.send(lead, 'Continue');
 		vi.useFakeTimers();
 		try {
-			const failed = expect(archive(lead, false, null, true)).rejects.toEqual(
+			const failed = expect(archive(lead, {}, null, true)).rejects.toEqual(
 				refusal(/still running/)
 			);
 			await vi.advanceTimersByTimeAsync(30_000);
@@ -259,7 +263,7 @@ describe('archiving', () => {
 			expect(closed).toEqual([]);
 			expect(removed).toEqual([]);
 			workspaces.record(lead, { kind: 'turn.failed', error: 'Stopped' });
-			await archive(lead, false);
+			await archive(lead, {});
 			expect(closed).toEqual([lead]);
 		} finally {
 			vi.useRealTimers();
@@ -271,17 +275,36 @@ describe('archiving', () => {
 		const child = start(lead, 'own', 'Build');
 		dirty.add(child);
 
-		await expect(archive(lead, false)).rejects.toEqual(refusal(/“Build”: .*uncommitted/));
+		await expect(archive(lead, {})).rejects.toEqual(refusal(/“Build”: .*uncommitted/));
 		expect(workspaces.list(repo.id)).toHaveLength(2);
 
-		await archive(lead, true);
+		await archive(lead, { [child]: 'approved' });
 		expect(workspaces.list(repo.id)).toEqual([]);
 	});
+
+	it.each(['same worktree', 'clean sibling'])(
+		'refuses the whole archive after a write in the %s',
+		async (target) => {
+			const { archive, versions, removed, closed, start, lead, workspaces } = setup();
+			const sibling = start(lead, 'own', 'Clean');
+			const reviewed = start(lead, 'own', 'Dirty');
+			const discard = { [reviewed]: 'first' };
+			versions.set(reviewed, 'first');
+			versions.set(target === 'clean sibling' ? sibling : reviewed, 'second');
+			await expect(archive(lead, discard)).rejects.toMatchObject({ status: 412 });
+			expect(removed).toEqual([]);
+			expect(closed).toEqual([]);
+			for (const id of [lead, reviewed, sibling])
+				expect(workspaces.summary(id).archivedAt).toBeNull();
+			await archive(lead, Object.fromEntries(versions));
+			expect(removed.sort()).toEqual([lead, sibling, reviewed].sort());
+		}
+	);
 
 	it('leaves the shells alone when it is refused', async () => {
 		const { archive, dirty, closed, lead } = setup();
 		dirty.add(lead);
-		await expect(archive(lead, false)).rejects.toMatchObject({ status: 422 });
+		await expect(archive(lead, {})).rejects.toMatchObject({ status: 422 });
 		expect(closed).toEqual([]);
 	});
 
@@ -290,6 +313,7 @@ describe('archiving', () => {
 		let sending: unknown;
 		const archive = createArchiver({
 			checkTeamWorktree: vi.fn(),
+			archiveState: async () => null,
 			workspaces,
 			closeTerminals: () => {},
 			// while the daemon is at it, someone says something
@@ -302,7 +326,7 @@ describe('archiving', () => {
 			}
 		});
 
-		await archive(lead, false);
+		await archive(lead, {});
 		expect(sending).toEqual(refusal(/being archived/));
 		expect(workspaces.get(lead)).toMatchObject({ status: 'idle', queue: [] });
 		expect(workspaces.get(lead).archivedAt).not.toBeNull();

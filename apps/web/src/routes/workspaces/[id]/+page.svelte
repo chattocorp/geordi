@@ -294,7 +294,7 @@
 						dismissPull={({ number: pullNumber, repoId }) =>
 							dismissPull({ workspaceId: workspace.id, pullNumber, repoId })}
 						archiveTree={(workspaceId) =>
-							archiveWorkspace({ workspaceId, discard: false, stopAgents: false })}
+							archiveWorkspace({ workspaceId, discard: {}, stopAgents: false })}
 						watchChanges={(key) => follow<WorktreeChanges>('worktreeChanges', key)}
 						id={workspace.id}
 						title={workspace.title}

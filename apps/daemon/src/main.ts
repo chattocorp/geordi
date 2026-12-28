@@ -82,7 +82,7 @@ import {
 } from './terminals.ts';
 import { editReleaseNote, releasePlan } from './releases.ts';
 import { readScratchpad, writeScratchpad } from './scratchpad.ts';
-import { archiveWorktree, emptyTrash, hasCheckout } from './remove.ts';
+import { archiveState, archiveWorktree, emptyTrash, hasCheckout } from './remove.ts';
 import { setupNote } from './scripts.ts';
 import {
 	endLegacyTurns,
@@ -556,6 +556,7 @@ function answer(request: DaemonRequest, signal?: AbortSignal) {
 		case 'prepareWorktree':
 		case 'continueWorktree':
 		case 'updateWorktree':
+		case 'archiveState':
 		case 'removeWorktree':
 		case 'editReleaseNote':
 		case 'writeScratchpad':
@@ -639,6 +640,7 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 	if (request.kind === 'repoIcon') return repoIcon(request.repoPath);
 	if (request.kind === 'branches') return branchesOf(request.repoPath);
 	if (request.kind === 'presets') return presetsAt(request.repoPath, request.base, request.fresh);
+	if (request.kind === 'archiveState') return archiveState(worktreesDir, request);
 	if (request.kind === 'removeWorktree') {
 		const { worktreeId } = request;
 		const branch = await archiveWorktree(
