@@ -15,7 +15,7 @@
 | [FDR-011](FDR-011-diagrams-and-svg.md)                    | Diagrams and SVG in agent output                                 | Active    | 2026-11-18    |
 | [FDR-012](FDR-012-projects.md)                            | Projects: workspaces for orchestrating, not tied to a repository | Withdrawn | 2026-11-30    |
 | [FDR-013](FDR-013-repository-issues-and-pull-requests.md) | Repository home page                                             | Accepted  | 2026-12-28    |
-| [FDR-014](FDR-014-purging-archived-workspaces.md)         | Deleting archived workspaces for good                            | Active    | 2026-11-22    |
+| [FDR-014](FDR-014-purging-archived-workspaces.md)         | Deleting archived workspaces for good                            | Active    | 2026-12-29    |
 | [FDR-015](FDR-015-locked-workspaces.md)                   | Locked workspaces                                                | Active    | 2026-11-25    |
 | [FDR-016](FDR-016-workspace-outline.md)                   | Workspace navigation and delegation                              | Active    | 2026-12-23    |
 | [FDR-017](FDR-017-private-files-out-of-agents-reach.md)   | Private files out of agents' reach                               | Active    | 2026-11-27    |
