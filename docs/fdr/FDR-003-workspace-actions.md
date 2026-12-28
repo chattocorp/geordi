@@ -1,7 +1,7 @@
 # FDR-003: Workspace actions
 
 **Status:** Active
-**Last reviewed:** 2026-12-22
+**Last reviewed:** 2026-12-28
 
 ## Overview
 
@@ -28,6 +28,8 @@ Each worktree and pull request in Outline (FDR-029) shows what could or should h
 - When the base branch has known commits that the workspace does not contain, the ribbon offers **Sync** beside its next step. Detection uses the base branch as last fetched (or the parent branch for a child workspace). The action is not offered for completed work or a failed turn.
 - Sync is done by Geordi itself where git can do it alone: no agent is at work in the workspace, the branches merge cleanly, and Git can preserve local edits. It fetches, then fast-forwards the branch, or makes a merge commit where the branch has commits of its own; it never rebases. In every other case it asks the agent to fetch, merge the base branch, preserve uncommitted work, resolve conflicts, and run checks; that message can be queued while the agent works.
 - Most actions say something to the workspace's agent: the message appears in the conversation like any other, and the agent does the work. If the agent is busy, the message waits its turn (FDR-001).
+- Outline shows a clock and **Queued** while an action waits. It cannot be requested twice. When the agent starts the action, the clock becomes a spinner.
+- Before a queued branch or pull request action reaches the agent, Geordi checks the branch, pull request and available actions again. If the target changed or the action no longer applies, Team Chat marks the request as skipped and the next message can go ahead. For example, **Fix errors** is skipped when checks are running again or have passed. If a fresh answer is unavailable, the request stays queued for another check. Ordinary messages and retries keep their existing delivery rules.
 - An action that has been asked for and is not done yet is shown as under way and can't be asked for twice.
 - Ready for review marks the open GitHub pull request ready through the upstream forge. A forge error appears in the workspace.
 - **Auto-merge** asks GitHub to merge the workspace pull request when its requirements pass. The action appears when GitHub allows it, the branch is published, and no fixes are pending. GitHub keeps the request through Geordi restarts. The ribbon shows **Checks running** while checks are pending. People with permission can select **Disable Auto-merge** while auto-merge is enabled.

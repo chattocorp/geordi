@@ -24,6 +24,7 @@
 		disabled?: boolean;
 		/** The actions already under way: asked of the agent and not done yet. */
 		pending?: WorkspaceAction['id'][];
+		queued?: WorkspaceAction['id'][];
 		/** The workspace with a question waiting for an answer. */
 		askingIn?: string;
 		/** Small, with only the next step: for showing many at once. */
@@ -44,6 +45,7 @@
 		unreachable = null,
 		disabled = false,
 		pending = [],
+		queued = [],
 		askingIn,
 		compact = false,
 		inline = false,
@@ -113,9 +115,11 @@
 		<ButtonGroup label="Actions" inset={inline && !filled} class={inline ? ribbonTone : undefined}>
 			{#each ordered as action (action.id)}
 				{@const next = action === primary}
+				{@const waiting = queued.includes(action.id)}
 				{@const count = action.incomingCommits}
-				{@const label =
-					count === undefined
+				{@const label = waiting
+					? action.label + ' queued'
+					: count === undefined
 						? action.label
 						: action.label + ' ' + count + ' incoming ' + (count === 1 ? 'commit' : 'commits')}
 				<Button
@@ -124,10 +128,11 @@
 					tone={standing?.tone === 'merged' ? 'merged' : 'ok'}
 					class={[
 						inline
-							? alone && !stable
+							? alone && !stable && !waiting
 								? 'px-0 whitespace-nowrap @max-md/outline:w-6 @md/outline:px-2.5'
 								: 'px-2 whitespace-nowrap first:pl-2.5 last:pr-2.5'
 							: '@max-md/titlebar:size-7 @max-md/titlebar:p-0',
+						waiting && 'disabled:opacity-100',
 						quiet && 'text-ink',
 						quietGroup && 'dark:bg-current/20 dark:hover:bg-current/30'
 					]}
@@ -136,12 +141,15 @@
 						(inline
 							? label + (next && standing && !sign ? ' · ' + standing.label : '')
 							: action.label)}
-					icon={action.icon}
-					disabled={disabled || !!action.unavailable}
-					busy={pending.includes(action.id)}
+					icon={waiting ? 'icon-[lucide--clock]' : action.icon}
+					disabled={waiting || disabled || !!action.unavailable}
+					busy={!waiting && pending.includes(action.id)}
 					onclick={() => onaction(action)}
 				>
-					{#if stable && next}
+					{#if waiting}
+						<span class="@max-md/outline:hidden">{action.label} queued</span>
+						<span class="@md/outline:hidden">Queued</span>
+					{:else if stable && next}
 						{action.label}
 					{:else if inline}
 						<!-- Only the next step has a name, and only where the title has room to spare. -->

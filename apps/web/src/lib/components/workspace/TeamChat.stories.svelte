@@ -3731,6 +3731,74 @@ function saveRoom(input: RoomInput) {
 />
 
 <Story
+	name="Skipped pull request action"
+	args={{
+		...review,
+		chat: {
+			...review.chat,
+			posts: [
+				...review.chat.posts,
+				{
+					seq: 5,
+					at,
+					author: null,
+					text: 'The checks on pull request #4050 are failing. Find out which and why, fix the cause, then commit and push.',
+					mentions: ['Linus'],
+					reference: { pull: '4050', worktreeId: 'Linus' },
+					skipped: true
+				}
+			]
+		}
+	}}
+	play={async ({ canvas }) => {
+		await waitFor(() => expect(canvas.getByText(/Skipped · This action/)).toBeVisible());
+	}}
+/>
+
+<Story
+	name="Queued pull request action"
+	args={{
+		...review,
+		chat: {
+			...review.chat,
+			members: review.chat.members.map((m) => (m.id === 'Grace' ? { ...m, status: 'running' } : m)),
+			posts: [
+				...review.chat.posts,
+				{
+					seq: 5,
+					at,
+					author: null,
+					text: 'The checks on pull request #4042 are failing. Find out which and why, fix the cause, then commit and push.',
+					mentions: ['Grace'],
+					reference: { pull: '4042', worktreeId: 'Grace' }
+				}
+			]
+		},
+		watchPullActions: (key) => {
+			const controls = pullControls(review.chat, key);
+			return {
+				...controls,
+				get current() {
+					const current = controls.current;
+					if (!current || current.id !== 'Grace') return current;
+					return { ...current, pending: ['fix-checks' as const], queued: ['fix-checks' as const] };
+				}
+			};
+		}
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const { title, row } = await showOutline(canvas);
+		const name = /Scoped role assignments/;
+		const queued = () => row(name).getByRole('button', { name: 'Fix errors queued' });
+		await expect(queued()).toBeDisabled();
+		await expect(queued()).not.toHaveAttribute('aria-busy', 'true');
+		await userEvent.click(title(name));
+		await expect(queued()).toBeDisabled();
+		await userEvent.click(title(name));
+	}}
+/>
+
+<Story
 	name="Pull request actions"
 	args={review}
 	play={async ({ canvas, userEvent }) => {

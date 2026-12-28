@@ -37,7 +37,7 @@ beforeEach(() => {
 	background.mockReturnValue([]);
 });
 
-function setup() {
+function setup(refreshAction?: (tree: string) => Promise<WorktreeStanding | undefined>) {
 	const store = new EventStore<GeordiEvent>(':memory:');
 	const repos = createRepos(store);
 	store.append({
@@ -47,7 +47,7 @@ function setup() {
 	});
 	const sent: ForgeMessage[] = [];
 	const dispatch = (message: ForgeMessage) => (sent.push(message), true);
-	domain = createWorkspaces(store, repos, dispatch);
+	domain = createWorkspaces(store, repos, dispatch, { refreshAction });
 	const lead = domain.create({
 		repoId: 'r',
 		agent: 'claude',
@@ -101,7 +101,13 @@ function setup() {
 		const { number, branch, revision } = ribbon;
 		return { standing, pull: { number, branch, revision } };
 	}
-	return { lead, dev, sent, checkout, replay: () => createWorkspaces(store, repos, dispatch) };
+	return {
+		lead,
+		dev,
+		sent,
+		checkout,
+		replay: () => createWorkspaces(store, repos, dispatch, { refreshAction })
+	};
 }
 
 it('addresses the PR creator on a shared checkout and stores one user post across replay', async () => {
@@ -152,6 +158,82 @@ it('posts immediately and queues only on the busy session that owns this checkou
 			.teamChat(lead)!
 			.posts.map((p) => p.text)
 	).toEqual(['Build', 'Address review']);
+});
+
+it.each(['pending', 'success', 'closed', 'other PR', 'other branch'] as const)(
+	'skips a queued repair after %s and delivers the following message',
+	async (change) => {
+		const refresh = vi.fn(async (tree: string) => trees.get(tree));
+		const { lead, sent, checkout, replay } = setup(refresh);
+		const { pull, standing } = checkout(lead);
+		domain.send(lead, 'Already working');
+		await requestWorkspaceAction(lead, 'Fix errors', 'fix-checks', pull);
+		await requestWorkspaceAction(lead, 'Fix errors', 'fix-checks', pull);
+		expect(views.pullActions(lead).read()?.queued).toEqual(['fix-checks']);
+		domain.send(lead, 'Next');
+		expect(domain.summary(lead).queue).toEqual(['Fix errors', 'Next']);
+		expect(refresh).not.toHaveBeenCalled();
+		const pr = standing.upstream!.pull!;
+		if (change === 'other PR') pr.number = '43';
+		else if (change === 'other branch') standing.changes!.branch = 'other';
+		else if (change === 'closed') pr.state = 'closed';
+		else pr.checks!.state = change;
+		domain = replay();
+		domain.record(lead, { kind: 'turn.completed' });
+		await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ prompt: 'Next' }));
+		expect(refresh).toHaveBeenCalledWith(lead);
+		expect(sent.filter((m) => m.type === 'agent.message')).toHaveLength(2);
+		expect(domain.summary(lead).queue).toEqual([]);
+		expect(replay().teamChat(lead)!.posts.at(-1)).toMatchObject({
+			skipped: true,
+			text: 'Fix errors'
+		});
+	}
+);
+
+it('delivers a repair once if checks still fail on the same PR', async () => {
+	const { lead, sent, checkout } = setup(async (tree) => trees.get(tree));
+	const { pull } = checkout(lead);
+	domain.send(lead, 'Build');
+	await requestWorkspaceAction(lead, 'Fix errors', 'fix-checks', pull);
+	domain.record(lead, { kind: 'turn.completed' });
+	await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ prompt: 'Fix errors' }));
+	expect(domain.summary(lead).activeAction).toEqual('fix-checks');
+	expect(views.pullActions(lead).read()?.queued).toBeUndefined();
+	expect(views.pullActions(lead).read()?.pending).toEqual(['fix-checks']);
+});
+
+it('keeps an unverifiable request until a fresh answer arrives', async () => {
+	vi.useFakeTimers();
+	try {
+		const refresh = vi.fn(async (tree: string) => trees.get(tree)).mockResolvedValueOnce(undefined);
+		const { lead, sent, checkout } = setup(refresh);
+		const { pull } = checkout(lead);
+		domain.send(lead, 'Build');
+		await requestWorkspaceAction(lead, 'Fix errors', 'fix-checks', pull);
+		domain.record(lead, { kind: 'turn.completed' });
+		await vi.advanceTimersByTimeAsync(1);
+		expect(domain.summary(lead).queue).toEqual(['Fix errors']);
+		expect(sent.at(-1)).toMatchObject({ prompt: 'Build' });
+		await vi.advanceTimersByTimeAsync(30_000);
+		expect(sent.at(-1)).toMatchObject({ prompt: 'Fix errors' });
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
+it('does not deliver an action withdrawn during its refresh', async () => {
+	const read = Promise.withResolvers<WorktreeStanding>();
+	const { lead, sent, checkout } = setup(() => read.promise);
+	const { pull, standing } = checkout(lead);
+	domain.send(lead, 'Build');
+	await requestWorkspaceAction(lead, 'Fix errors', 'fix-checks', pull);
+	domain.send(lead, 'Next');
+	domain.record(lead, { kind: 'turn.completed' });
+	domain.dequeue(lead, 0, 'Fix errors');
+	read.resolve(standing);
+	await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ prompt: 'Next' }));
+	expect(sent.filter((m) => m.type === 'agent.message')).toHaveLength(2);
 });
 
 it('retries only the failed session before the first Git report, even across checkouts', async () => {

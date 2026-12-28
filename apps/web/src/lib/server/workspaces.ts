@@ -1,5 +1,7 @@
 import { applyTodo, emptyTodos, type TodoChange } from '#lib/todo.ts';
 import { INVITEE, nextName, type Invitation } from '#lib/team-invite.ts';
+import { actionsFor } from '@geordi/ui/actions';
+import type { Standing } from './standings.ts';
 import type { Pill } from '@geordi/ui/pills';
 import { questionLabel } from '#lib/question-label.ts';
 import { copyText } from '#lib/copy-conversation.ts';
@@ -46,6 +48,7 @@ import {
 	type TeamReference,
 	type TeamPost,
 	type ActionId,
+	type ActionTarget,
 	type PendingMessage,
 	type Status,
 	type TranscriptEdit,
@@ -143,9 +146,11 @@ export function createWorkspaces(
 	repos: ReturnType<typeof createRepos>,
 	dispatch: Dispatch,
 	{
+		refreshAction,
 		limits = { depth: 3, children: 5 },
 		secret = randomBytes(32).toString('base64url')
 	}: {
+		refreshAction?: (tree: string) => Promise<Standing | undefined>;
 		limits?: Limits;
 		/** Signs agent API tokens. Must be the same after a restart, or running agents lose access. */
 		secret?: string;
@@ -279,6 +284,7 @@ export function createWorkspaces(
 			if (event.id === workspace.resumeId) return;
 		} else if (event.kind === 'turn.started') {
 			if (running) return;
+			checking.delete(id);
 		} else if (!running && (event.kind === 'tool.result' || event.kind === 'tool.update')) {
 			// A background command can finish after its turn (its input held until then, see
 			// `ToolInfos`). Complete its existing entry once.
@@ -632,10 +638,11 @@ export function createWorkspaces(
 		if (from === 'queued') {
 			images = workspace.attachments.queue[0];
 			pills = workspace.queuedPills?.[0] ?? [];
-			action = workspace.queuedActions?.[0] ?? undefined;
+			action = workspace.queuedActions?.[0]?.id;
 		}
 		const deliveryId = randomUUID();
 		const working = workspace.status === 'running';
+		checking.delete(id);
 		const message: GeordiEvent = {
 			type: 'workspace.message',
 			stream: `workspace:${id}`,
@@ -684,6 +691,7 @@ export function createWorkspaces(
 		action?: ActionId,
 		pills: Pill[] = [],
 		origin: {
+			target?: ActionTarget;
 			leadPost?: Pick<TeamPost, 'mentions' | 'reference'>;
 			teamPost?: number;
 			threadInput?: number;
@@ -716,10 +724,68 @@ export function createWorkspaces(
 		if (workspace.status === 'idle') sendNext(workspace, actor);
 	}
 
+	// Reserve the slot while checking. A withdrawal (even followed by an identical request)
+	// or a new turn must never deliver the old request after the asynchronous lookup.
+	const checking = new Map<string, symbol>();
+	function checkingAction(workspace: Workspace, actor: string | null) {
+		const { id, worktreeId } = workspace;
+		if (checking.has(id)) return true;
+		const queued = workspace.queuedActions?.[0];
+		const target = queued?.target;
+		if (!target || !queued || !refreshAction) return false;
+		const token = Symbol();
+		checking.set(id, token);
+		const starter = starterOf(workspace);
+		const current = () => {
+			if (checking.get(id) !== token) return false;
+			checking.delete(id);
+			if (archiving.has(id)) deferredCompletions.add(id);
+			return (
+				projection.get().get(id) === workspace &&
+				!workspace.archivedAt &&
+				workspace.status === 'idle' &&
+				!archiving.has(id)
+			);
+		};
+		const finish = (state?: Standing) => {
+			if (!current()) return;
+			if (workspace.queuedActions?.[0]?.seq === queued.seq) {
+				if (!state || held.has(id) || held.has(worktreeId)) {
+					// Keep the request on temporary outages. A new turn cancels this retry.
+					checking.set(id, token);
+					setTimeout(() => {
+						if (current() && workspace.queue.length) sendNext(workspace, actor);
+					}, 30_000).unref();
+					return;
+				}
+				if (
+					state.changes?.branch === target.branch &&
+					(state.upstream?.pull?.number ?? null) === target.number &&
+					actionsFor(state).some((a) => a.id === queued.id && a.prompt && !a.unavailable)
+				) {
+					say(workspace, workspace.queue[0], actor, { from: 'queued' });
+					if (isRunning(workspace)) startWaiting(workspace);
+					return;
+				}
+				store.append({
+					type: 'workspace.dequeued',
+					stream: `workspace:${id}`,
+					data: { id, index: 0, skipped: true }
+				});
+			}
+			if (workspace.queue.length) sendNext(workspace, actor);
+			else notifyQuestion(workspace);
+			if (starter) fillSlots(starter);
+		};
+		void refreshAction(worktreeId).then(finish, () => finish());
+		return true;
+	}
+
 	/** Sends the first message in the queue, and with it all that waited for a slot. */
 	function sendNext(workspace: Workspace, actor: string | null = null) {
 		if (waitsSince(workspace)) startWaiting(workspace);
-		else say(workspace, workspace.queue[0], actor, { from: 'queued' });
+		else if (!checkingAction(workspace, actor))
+			say(workspace, workspace.queue[0], actor, { from: 'queued' });
 	}
 
 	/**
@@ -736,6 +802,7 @@ export function createWorkspaces(
 				!workspace.queuedActions?.[0] &&
 				workspace.agent !== 'opencode';
 			if (isRunning(workspace) && !steers) return;
+			if (checkingAction(workspace, null)) return;
 			say(workspace, workspace.queue[0], null, { from: 'queued' });
 			// it could not be delivered, which failed the turn
 			if (!isRunning(workspace)) return;
@@ -754,6 +821,7 @@ export function createWorkspaces(
 			const [next] = childrenOf(starterId)
 				.filter(
 					(child) =>
+						!checking.has(child.id) &&
 						waitsAt(child) &&
 						hasSlot(child, starterId) &&
 						!archiving.has(child.id) &&
@@ -763,7 +831,7 @@ export function createWorkspaces(
 			if (!next) return;
 			// Whichever of the two has waited longest is what it is started for. But a turn that
 			// was cut off is taken up again before anything else is said.
-			if (next.queuedActions?.[0] === 'retry' || waitsAt(next) === waitsSince(next))
+			if (next.queuedActions?.[0]?.id === 'retry' || waitsAt(next) === waitsSince(next))
 				startWaiting(next);
 			else askParent(next);
 		}
@@ -800,6 +868,7 @@ export function createWorkspaces(
 			(child) =>
 				child !== workspace &&
 				(isRunning(child) ||
+					checking.has(child.id) ||
 					goesOn(child) ||
 					(child.interrupted && (child.failedSeq ?? 0) > lastInput))
 		);
@@ -866,8 +935,7 @@ export function createWorkspaces(
 	function carryOn(workspace: Workspace) {
 		if (workspace.lastTurn !== 'completed' || archiving.has(workspace.id)) return;
 		if (missedTurn(workspace)) record(workspace.id, { kind: 'turn.started' });
-		else if (workspace.queue.length && !waitsSince(workspace))
-			say(workspace, workspace.queue[0], null, { from: 'queued' });
+		else if (workspace.queue.length && !waitsSince(workspace)) sendNext(workspace);
 	}
 
 	/**
@@ -1431,6 +1499,7 @@ export function createWorkspaces(
 			images = [],
 			pills = [],
 			action,
+			target: actionTarget,
 			recruit,
 			queue,
 			reference,
@@ -1442,6 +1511,7 @@ export function createWorkspaces(
 			worktree?: string;
 			base?: string;
 			action?: ActionId;
+			target?: ActionTarget;
 			recruit?: Recruitment;
 			queue?: boolean;
 			reference?: TeamReference;
@@ -1670,6 +1740,7 @@ export function createWorkspaces(
 							id: member.id,
 							text: prompt,
 							teamPost: posted.seq,
+							...(actionTarget && { target: actionTarget }),
 							...(author && { teamDirect: false }),
 							...(action && { action }),
 							...(pills.length && { pills }),
@@ -1685,7 +1756,11 @@ export function createWorkspaces(
 				continue;
 			}
 			// A ribbon request is visible now, but waits its turn like any other action.
-			if (action) send(member.id, prompt, author, images, action, pills, { teamPost: posted.seq });
+			if (action)
+				send(member.id, prompt, author, images, action, pills, {
+					teamPost: posted.seq,
+					target: actionTarget
+				});
 			else say(member, prompt, author, { images, pills, teamPost: posted.seq });
 		}
 		return {
@@ -2359,6 +2434,7 @@ export function createWorkspaces(
 				pills?: Pill[];
 				reference?: TeamReference;
 				worktree?: string;
+				target?: ActionTarget;
 				action?: ActionId;
 			}
 		) => post(id, null, text, mentions, options),
@@ -2624,13 +2700,25 @@ export function createWorkspaces(
 			actor: string | null = null,
 			images?: string[]
 		) {
-			if (find(id).queue[index] !== text) return;
-			if (images && JSON.stringify(find(id).attachments.queue[index]) !== JSON.stringify(images))
+			const workspace = find(id);
+			if (workspace.queue[index] !== text) return;
+			if (images && JSON.stringify(workspace.attachments.queue[index]) !== JSON.stringify(images))
 				return;
 			store.append(
 				{ type: 'workspace.dequeued', stream: `workspace:${id}`, data: { id, index } },
 				{ actor }
 			);
+			if (
+				index === 0 &&
+				checking.delete(id) &&
+				!workspace.archivedAt &&
+				workspace.status === 'idle' &&
+				!archiving.has(id)
+			) {
+				if (workspace.queue.length) sendNext(workspace);
+				const starter = starterOf(workspace);
+				if (starter) fillSlots(starter);
+			}
 		},
 
 		/**

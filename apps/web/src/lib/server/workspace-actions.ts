@@ -48,17 +48,21 @@ export async function requestWorkspaceAction(
 		(session.archivedAt ||
 			session.status !== 'idle' ||
 			session.lastTurn !== 'failed' ||
-			session.queuedActions?.includes(action))
+			session.queuedActions?.some((q) => q?.id === action))
 	)
 		error(409, 'This turn is no longer waiting for a retry.');
 	// It takes a new Codex to use the new login, which would end what the old one has running.
 	if (action === 'retry' && session.needsCodexLogin && hub().background(id).length)
 		error(409, 'Stop its background tasks first, or wait for them to finish.');
 	const root = domain.teamRoot(id);
+	const targetOf = (ribbon?: Pick<PullActions, 'number' | 'branch'> | null) =>
+		ribbon && action !== 'retry' ? { branch: ribbon.branch, number: ribbon.number } : undefined;
 	if (!root && !(expected && domain.isLegacyOwner(id))) {
 		if (expected) error(409, 'This team is no longer available.');
 		if (action === 'merge-upstream' && (await tryUpdateWorkspace(id))) return;
-		return domain.send(id, prompt, null, [], action);
+		return domain.send(id, prompt, null, [], action, [], {
+			target: targetOf(views.pullActions(session.worktreeId).read())
+		});
 	}
 	const { worktreeId: tree, team } = session;
 	const member = team?.memberId ?? id;
@@ -91,7 +95,11 @@ export async function requestWorkspaceAction(
 			error(409, 'Sync is no longer available for this checkout.');
 		if (!ribbon?.number) {
 			const branch = standings().state(tree)?.changes?.branch;
-			return { recipient: member, reference: branch ? { worktree: tree, branch } : undefined };
+			return {
+				target: targetOf(ribbon),
+				recipient: member,
+				reference: branch ? { worktree: tree, branch } : undefined
+			};
 		}
 		const chat = domain.workspaceChat(root ?? id);
 		const pull =
@@ -101,6 +109,7 @@ export async function requestWorkspaceAction(
 			);
 		if (!pull?.recipientId) error(409, 'This pull request no longer has a unique worktree.');
 		return {
+			target: targetOf(ribbon),
 			// Retry resumes the failed turn, even when a teammate created the PR.
 			recipient: action === 'retry' ? member : pull.recipientId,
 			reference: {
@@ -121,11 +130,12 @@ export async function requestWorkspaceAction(
 	}
 	if (!root) {
 		if (!domain.isLegacyOwner(id)) error(409, 'This workspace changed. Try again.');
-		return domain.send(id, prompt, null, [], action);
+		return domain.send(id, prompt, null, [], action, [], { target: destination.target });
 	}
 	domain.postToTeam(root, prompt, [destination.recipient], {
 		worktree: tree,
 		reference: destination.reference,
+		target: destination.target,
 		action
 	});
 }

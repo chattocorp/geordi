@@ -68,6 +68,7 @@ export const images = lazy(() => createImages(store()));
 export const repos = lazy(() => createRepos(store()));
 export const workspaces = lazy(() =>
 	createWorkspaces(store(), repos(), (message) => hub().send(message), {
+		refreshAction: (id) => standings().forQueuedAction(id),
 		limits: { depth: GEORDI_AGENT_MAX_DEPTH, children: GEORDI_AGENT_MAX_CHILDREN },
 		secret: loadSecret(join(GEORDI_DATA_DIR, 'agent-api-secret'))
 	})
@@ -167,7 +168,14 @@ async function upstreamOf(
 		}
 	}
 	const [upstream, pulls] = await Promise.all([
-		branchStanding(worktreeId, branch, { fresh, includeChecks: watchers().isWatched(worktreeId) }),
+		branchStanding(worktreeId, branch, {
+			fresh,
+			includeChecks:
+				watchers().isWatched(worktreeId) ||
+				workspaces()
+					.sharing(worktreeId)
+					.some((w) => w.queuedActions?.some((q) => q?.id === 'fix-checks'))
+		}),
 		branchPulls(branch.remote, branches, { fresh })
 	]);
 	if (!upstream) return null;

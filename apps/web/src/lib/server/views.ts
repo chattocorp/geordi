@@ -650,9 +650,13 @@ const pullActions = (id: string) =>
 			const owner = agents.find((agent) => agent.id === id);
 			if (!owner) return null;
 			const working = agents.some((agent) => agent.status === 'running');
-			const pending = agents
-				.flatMap((agent) => [agent.activeAction, ...(agent.queuedActions ?? [])])
-				.filter((action) => action != null);
+			const queued = agents.flatMap(
+				(agent) => agent.queuedActions?.flatMap((q) => (q ? [q.id] : [])) ?? []
+			);
+			const pending = [
+				...agents.flatMap((agent) => (agent.activeAction ? [agent.activeAction] : [])),
+				...queued
+			];
 			const current = {
 				changes,
 				upstream,
@@ -671,6 +675,7 @@ const pullActions = (id: string) =>
 						(!working || !PUBLISHING.includes(action.id) || pending.includes(action.id))
 				),
 				pending,
+				...(queued.length && { queued }),
 				unreachable: state.upstreamProblem
 			};
 		},
