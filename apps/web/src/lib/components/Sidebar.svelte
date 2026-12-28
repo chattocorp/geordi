@@ -149,6 +149,50 @@
 	const working = (workspace: Item): boolean =>
 		workspace.working ||
 		(nav?.workspaces ?? []).some((other) => other.parentId === workspace.id && working(other));
+
+	function sidebarAttention(
+		workspace: Item,
+		standing: WorkspaceStanding | null,
+		busy: boolean,
+		href: string,
+		workHref: string
+	) {
+		if (workspace.outcome === 'failed' || workspace.outcome === 'interrupted')
+			return {
+				label: 'Inspect',
+				title: workspace.outcome === 'failed' ? 'Turn failed' : 'Interrupted',
+				icon: 'icon-[lucide--triangle-alert]',
+				tone: 'tone-danger',
+				href
+			};
+		if (standing?.problem)
+			return {
+				label: standing.problem,
+				title: standing.label,
+				icon: standing.icon,
+				tone: 'tone-danger',
+				href: workHref
+			};
+		if (busy || workspace.waiting) return;
+		if (workspace.reviewTree)
+			return {
+				label: 'Review',
+				title: 'Review changes',
+				icon: 'icon-[lucide--file-diff]',
+				tone: 'bg-current/12 text-ink',
+				href: href + '?changes=' + encodeURIComponent(workspace.reviewTree)
+			};
+		// A team may have several PRs. Open the work instead of merging from here.
+		if (standing?.tone === 'ok' && workspace.teamOpenPulls)
+			return {
+				label: 'Ready',
+				title: standing.label,
+				icon: 'icon-[lucide--check]',
+				tone: 'tone-ok',
+				href: workHref
+			};
+	}
+
 	/** The same for archiving, which would also end commands left running in the background. */
 	const unfinished = (workspace: Item): boolean =>
 		workspace.working ||
@@ -414,7 +458,7 @@
 </Dialog>
 
 <div class="flex min-h-0 min-w-0 flex-1 flex-col sheet-quiet select-none">
-	<nav class="flex min-h-0 flex-1 flex-col p-2" aria-label="Main">
+	<nav class="@container/sidebar flex min-h-0 flex-1 flex-col p-2" aria-label="Main">
 		<div
 			role="group"
 			aria-label="Workspace filters"
@@ -730,22 +774,37 @@
 		busy: boolean;
 	}
 )}
+	{@const href = resolve('/workspaces/[id]', { id: workspace.id })}
+	{@const workHref = shown.pull
+		? href +
+			'?work=' +
+			encodeURIComponent(shown.pull.number) +
+			(shown.pull.repoId ? '&repo=' + encodeURIComponent(shown.pull.repoId) : '')
+		: href + '?work=all'}
 	{#snippet pullNumber()}
-		{@const href = resolve('/workspaces/[id]', { id: workspace.id })}
 		{#if workspace.teamOpenPulls && workspace.teamOpenPulls > 1}
-			<Badge href={`${href}?work=all`} title="Show the team's work">
+			<Badge href={workHref} title="Show the team's work">
 				{workspace.teamOpenPulls} PRs
 			</Badge>
 		{:else if shown.pull}
-			<Badge
-				href={href +
-					'?work=' +
-					encodeURIComponent(shown.pull.number) +
-					(shown.pull.repoId ? '&repo=' + encodeURIComponent(shown.pull.repoId) : '')}
-				title="Show the pull request"
-			>
+			<Badge href={workHref} title="Show the pull request">
 				#{shown.pull.number}
 			</Badge>
+		{/if}
+	{/snippet}
+	{@const attention = sidebarAttention(workspace, shown.standing, shown.busy, href, workHref)}
+	{#snippet attentionLink()}
+		{#if attention}
+			<!-- eslint-disable svelte/no-navigation-without-resolve -- built from the resolved workspace URL -->
+			<a
+				href={attention.href}
+				title={attention.title}
+				aria-label={attention.title + ' — ' + shown.title}
+				class={['labelled indicator-action hover:bg-current/20', attention.tone]}
+			>
+				<span class={[attention.icon, 'size-4 shrink-0']}></span>{attention.label}
+			</a>
+			<!-- eslint-enable svelte/no-navigation-without-resolve -->
 		{/if}
 	{/snippet}
 	{@const current = path === `/workspaces/${workspace.id}`}
@@ -776,9 +835,11 @@
 		}}
 	>
 		<WorkspaceRow
+			sidebar
+			attention={attention ? attentionLink : undefined}
 			title={shown.title}
 			description={shown.description}
-			href={resolve('/workspaces/[id]', { id: workspace.id })}
+			{href}
 			icon={shown.icon}
 			beforeStanding={shown.pull || workspace.teamOpenPulls ? pullNumber : undefined}
 			{current}

@@ -768,6 +768,12 @@
 /* The same control is a circle at rest and a labelled pill on hover or keyboard focus. */
 @utility indicator-action {
 	@apply inline-flex h-6 w-6 shrink-0 items-center gap-1 overflow-hidden rounded-full px-1 text-xs font-medium whitespace-nowrap;
+	&.labelled {
+		@apply w-max px-2;
+		& > span {
+			@apply @max-xs/sidebar:hidden;
+		}
+	}
 	interpolate-size: allow-keywords;
 	@apply motion-safe:transition-[width,padding] motion-safe:duration-150;
 	@apply hover:w-max hover:px-2 focus-visible:w-max focus-visible:px-2 reveal:w-max reveal:px-2;

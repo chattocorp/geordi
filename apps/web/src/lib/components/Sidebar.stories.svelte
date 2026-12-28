@@ -42,6 +42,7 @@
 	};
 	const failing: WorkspaceStanding = {
 		label: 'Checks failing',
+		problem: 'Checks failed',
 		tone: 'danger',
 		icon: 'icon-[lucide--circle-x]'
 	};
@@ -303,9 +304,9 @@
 	};
 </script>
 
-{#snippet frame(nav: Navigation | undefined, path: string, lost = false)}
+{#snippet frame(nav: Navigation | undefined, path: string, lost = false, wide = false)}
 	<!-- as the layout holds it: in the frame, as tall as the window -->
-	<div class="flex h-dvh max-h-full w-64 bg-frame p-2">
+	<div class={['flex h-dvh max-h-full bg-frame p-2', wide ? 'w-96' : 'w-64']}>
 		<Sidebar
 			{nav}
 			{path}
@@ -332,7 +333,9 @@
 			'href',
 			'/workspaces/rooms?work=all'
 		);
-		await expect(canvas.getByRole('img', { name: '#4067 · Checks failing' })).toBeVisible();
+		await expect(
+			canvas.getByRole('link', { name: '#4067 · Checks failing — Rooms 2.0' })
+		).toBeVisible();
 		await expect(
 			canvas.getByRole('button', { name: 'Archive — Finished work' })
 		).toBeInTheDocument();
@@ -374,7 +377,9 @@
 				})
 			]
 		},
-		'/workspaces/cleanup'
+		'/workspaces/cleanup',
+		false,
+		true
 	)}
 	<ContextMenu />
 </Story>
@@ -499,7 +504,7 @@
 		await waitFor(() => expect(rails('Event Log → Audit Log')).toEqual(['start']));
 	}}
 >
-	{@render frame(goals, '/workspaces/backend')}
+	{@render frame(goals, '/workspaces/backend', false, true)}
 </Story>
 
 <Story
@@ -676,7 +681,8 @@
 			await expect(pill).toHaveStyle({ cursor: 'pointer' });
 			await expect(getComputedStyle(pill).backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
 			const diameter = pill.getBoundingClientRect().height;
-			await expect(pill.getBoundingClientRect().width).toBe(diameter);
+			if (label === 'Archive') await expect(pill.getBoundingClientRect().width).toBe(diameter);
+			else await expect(pill.getBoundingClientRect().width).toBeGreaterThan(diameter);
 			row.getByRole('link').focus();
 			await waitFor(() => expect(pill.clientWidth).toBeGreaterThanOrEqual(pill.scrollWidth));
 			pill.focus();
@@ -710,7 +716,7 @@
 		])
 			await expect(canvas.getByText(name)).toHaveStyle({ fontSize: '16px' });
 		await expect(
-			within(rowActions('Check build')).getByRole('img', { name: 'Checks failing' })
+			within(rowActions('Check build')).getByRole('link', { name: 'Checks failing — Check build' })
 		).toBeVisible();
 		await expect(within(rowActions('Write notes')).getByText('Merge PR')).toBeInTheDocument();
 		await expect(
@@ -1004,4 +1010,101 @@
 >
 	{@render frame(nav, '/')}
 	<ContextMenu />
+</Story>
+
+<Story
+	name="Needs attention"
+	asChild
+	globals={{ theme: 'dark' }}
+	play={async ({ canvas }) => {
+		const answer = canvas.getByRole('link', { name: 'Open agent question' });
+		await expect(answer).toHaveAttribute('href', '/workspaces/storage?question');
+		await expect(within(answer.closest('li')!).getByRole('img', { name: 'Working' })).toBeVisible();
+		await expect(
+			canvas.getByRole('link', { name: 'Checks failing — Live updates' })
+		).toHaveAttribute('href', '/workspaces/live?work=816');
+		await expect(
+			canvas.getByRole('link', { name: 'Review changes — Review toolbar' })
+		).toHaveAttribute('href', '/workspaces/review?changes=child');
+		await expect(
+			canvas.getByRole('link', { name: 'Ready to merge — Room search' })
+		).toHaveAttribute('href', '/workspaces/search?work=817');
+		await expect(canvas.getByRole('link', { name: 'Turn failed — Import history' })).toBeVisible();
+		await expect(canvas.getByText('Conflict')).toBeVisible();
+		// At the default width, keep room for the title beside the longest label.
+		await expect(canvas.queryByRole('link', { name: '#816' })).toBeNull();
+		await expect(canvas.getByText('Live updates').getBoundingClientRect().width).toBeGreaterThan(
+			48
+		);
+		await expect(
+			canvas
+				.getByRole('link', { name: 'Terminal shortcuts' })
+				.closest('li')!
+				.querySelector('.labelled')
+		).toBeNull();
+	}}
+>
+	{@render frame(
+		{
+			...nav,
+			repos: [repo('geordi', 'geordi', 7), repo('sample', 'chatto', 5)],
+			workspaces: [
+				workspace('storage', 'Storage format', {
+					outcome: 'asking',
+					working: true,
+					status: 'running'
+				}),
+				workspace('live', 'Live updates', {
+					teamOpenPulls: 1,
+					pull: pullOf('816', 'Live updates', 'live', 'main'),
+					standing: failing
+				}),
+				workspace('review', 'Review toolbar', { reviewTree: 'child' }),
+				workspace('terminal', 'Terminal shortcuts', {
+					working: true,
+					status: 'running',
+					outcome: null
+				}),
+				workspace('docs', 'Update quickstart', { standing: merged }),
+				workspace('history', 'Import history', { outcome: 'failed' }),
+				workspace('tests', 'Test coverage'),
+				workspace('search', 'Room search', {
+					repoId: 'sample',
+					teamOpenPulls: 1,
+					pull: pullOf('817', 'Room search', 'search', 'main'),
+					standing: ready
+				}),
+				workspace('topic', 'Room topics', {
+					repoId: 'sample',
+					teamOpenPulls: 1,
+					pull: pullOf('819', 'Room topics', 'topics', 'main'),
+					standing: {
+						label: 'Conflicts',
+						problem: 'Conflict',
+						tone: 'danger',
+						icon: 'icon-[lucide--git-merge-conflict]'
+					}
+				}),
+				workspace('checks', 'Mention picker', {
+					repoId: 'sample',
+					teamOpenPulls: 1,
+					pull: pullOf('820', 'Mention picker', 'mentions', 'main'),
+					standing: {
+						label: 'Checks running',
+						tone: 'neutral',
+						icon: 'icon-[lucide--circle-dashed]',
+						checks: null
+					}
+				}),
+				workspace('icons', 'Reaction icons', { repoId: 'sample', reviewTree: 'icons' }),
+				workspace('draft', 'Drafts on mobile', {
+					repoId: 'sample',
+					working: true,
+					status: 'running',
+					outcome: null
+				})
+			]
+		},
+		'/workspaces/review'
+	)}
 </Story>

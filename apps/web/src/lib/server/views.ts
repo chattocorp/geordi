@@ -1,6 +1,6 @@
 import { gitRun } from '#lib/worktree-run.ts';
 import { pendingFiles, teamWork } from './team-work.ts';
-import { teamStanding } from './team-standing.ts';
+import { reviewable, teamStanding } from './team-standing.ts';
 import { actionsFor, PUBLISHING, standingOf } from '@geordi/ui/actions';
 import { error } from '@sveltejs/kit';
 import { safeParse } from 'valibot';
@@ -161,6 +161,10 @@ export const navigation = () => {
 						members.some((m) => m.locked),
 						rest
 					);
+				const reviewTree =
+					!unfinished && (rest === 'completed' || rest === null) && !team?.teamOpenPulls
+						? trees.find((tree) => reviewable(standings().state(tree.id)))?.id
+						: undefined;
 				const parent = parentId && byId.get(parentId);
 				const parentRow = parent ? rowOf(parent) : null;
 				const snoozedUntil = effectiveSnooze(byId, id, now);
@@ -179,6 +183,7 @@ export const navigation = () => {
 					...(activeAction && { activeAction }),
 					...(waiting && { waiting: true }),
 					outcome: unfinished && rest === 'completed' ? null : rest,
+					...(reviewTree && { reviewTree }),
 					...(team && { teamOpenPulls: team.teamOpenPulls }),
 					...(team
 						? {

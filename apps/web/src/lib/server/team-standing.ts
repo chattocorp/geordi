@@ -27,6 +27,15 @@ type Row = {
 	actions: WorkspaceAction[];
 };
 
+/** A review link must open a checkout with actual changes, never a clean or landed branch. */
+export function reviewable(tree: WorktreeStanding | null | undefined) {
+	if (!tree || tree.checking || tree.upstreamProblem || !tree.changes?.files.length) return false;
+	const { changes, upstream } = tree;
+	if (upstream?.pull?.state === 'unknown') return false;
+	if (changes.uncommitted) return true;
+	return !changes.landed && !upstream?.pull;
+}
+
 /** One row per team. Keep checkout-specific actions on the Outline's rows. */
 export function teamStanding(
 	trees: ((WorktreeStanding & { repoId?: string }) | null)[],

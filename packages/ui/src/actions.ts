@@ -333,6 +333,8 @@ export const PUBLISHING: WorkspaceAction['id'][] = ['commit', 'create-pull', 'up
 
 /** Where a workspace stands, in a few words, with a tone for how that should feel. */
 export type WorkspaceStanding = {
+	/** Short label for a problem that needs attention in the sidebar. */
+	problem?: string;
 	label: string;
 	/**
 	 * `ok`: nothing in the way. `danger`: something is wrong. `accent`: something to do.
@@ -448,10 +450,16 @@ export function openPullStanding(
 	unpushed = false
 ): WorkspaceStanding {
 	if (pull.conflicts)
-		return { label: 'Conflicts', tone: 'danger', icon: 'icon-[lucide--git-merge-conflict]' };
+		return {
+			label: 'Conflicts',
+			problem: 'Conflict',
+			tone: 'danger',
+			icon: 'icon-[lucide--git-merge-conflict]'
+		};
 	if (pull.checks?.state === 'failure')
 		return {
 			label: 'Checks failing',
+			problem: 'Checks failed',
 			tone: 'danger',
 			icon: 'icon-[lucide--circle-x]',
 			checksFailed: true
@@ -459,6 +467,7 @@ export function openPullStanding(
 	if (pull.review === 'changes_requested')
 		return {
 			label: 'Changes requested',
+			problem: 'Feedback',
 			tone: 'danger',
 			icon: 'icon-[lucide--message-square-warning]'
 		};
@@ -486,6 +495,11 @@ export function openPullStanding(
 		return { label: 'Awaiting review', tone: 'neutral', icon: 'icon-[lucide--clock]' };
 	if (pull.blocked === 'behind') return todo('Behind base branch');
 	if (pull.blocked === 'rules')
-		return { label: 'Merge blocked', tone: 'danger', icon: 'icon-[lucide--shield-alert]' };
+		return {
+			label: 'Merge blocked',
+			problem: 'Blocked',
+			tone: 'danger',
+			icon: 'icon-[lucide--shield-alert]'
+		};
 	return { label: 'Ready to merge', tone: 'ok', icon: 'icon-[lucide--circle-check]' };
 }

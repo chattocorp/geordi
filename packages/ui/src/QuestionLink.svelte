@@ -2,11 +2,13 @@
 	let {
 		workspaceHref,
 		question,
+		labelled = false,
 		worded = false
 	}: {
 		workspaceHref: string;
 		/** Which question it leads to, where several can wait: the first one unless given. */
 		question?: number;
+		labelled?: boolean;
 		worded?: boolean;
 	} = $props();
 </script>
@@ -18,6 +20,7 @@
 	title="Open agent question"
 	class={[
 		'hover:bg-hover',
+		labelled && 'labelled',
 		worded
 			? 'inline-flex items-center gap-2 rounded-full px-2 py-1 text-accent-ink'
 			: 'indicator-action tone-accent'

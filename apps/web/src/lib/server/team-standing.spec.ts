@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { PullRequest } from '@geordi/protocol';
 import type { WorktreeStanding } from './standings.ts';
-import { teamStanding } from './team-standing.ts';
+import { reviewable, teamStanding } from './team-standing.ts';
 
 const pull = (number: string, rest: Partial<PullRequest> = {}): PullRequest => ({
 	number,
@@ -125,4 +125,17 @@ it('tells an interrupted agent, which waits to be resumed, from one that failed'
 		standing: { label: 'Interrupted', tone: 'neutral' },
 		actions: []
 	});
+});
+
+it('offers local review only for settled changes that have not landed', () => {
+	const local = tree(null);
+	expect(reviewable(local)).toBe(false);
+	local.changes!.files.push({ path: 'file', status: 'modified', added: 1, removed: 0 });
+	expect(reviewable(local)).toBe(true);
+	expect(reviewable({ ...local, checking: true })).toBe(false);
+	expect(reviewable({ ...local, upstreamProblem: 'Offline' })).toBe(false);
+	local.changes!.landed = true;
+	expect(reviewable(local)).toBe(false);
+	local.changes!.uncommitted = 1;
+	expect(reviewable(local)).toBe(true);
 });
