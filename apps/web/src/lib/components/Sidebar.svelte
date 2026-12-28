@@ -458,7 +458,7 @@
 </Dialog>
 
 <div class="flex min-h-0 min-w-0 flex-1 flex-col sheet-quiet select-none">
-	<nav class="@container/sidebar flex min-h-0 flex-1 flex-col p-2" aria-label="Main">
+	<nav class="flex min-h-0 flex-1 flex-col p-2" aria-label="Main">
 		<div
 			role="group"
 			aria-label="Workspace filters"
@@ -800,7 +800,7 @@
 				href={attention.href}
 				title={attention.title}
 				aria-label={attention.title + ' — ' + shown.title}
-				class={['labelled indicator-action hover:bg-current/20', attention.tone]}
+				class={['indicator-action hover:bg-current/20', attention.tone]}
 			>
 				<span class={[attention.icon, 'size-4 shrink-0']}></span>{attention.label}
 			</a>
@@ -835,7 +835,6 @@
 		}}
 	>
 		<WorkspaceRow
-			sidebar
 			attention={attention ? attentionLink : undefined}
 			title={shown.title}
 			description={shown.description}

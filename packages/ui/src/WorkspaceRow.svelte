@@ -18,7 +18,6 @@
 		beforeTitle,
 		beforeStanding,
 		attention,
-		sidebar = false,
 		size = 'base',
 		current = false,
 		leaving = false,
@@ -49,7 +48,6 @@
 		beforeStanding?: Snippet;
 		/** A link to work that needs the person, when no direct action is available. */
 		attention?: Snippet;
-		sidebar?: boolean;
 		size?: 'sm' | 'base';
 		current?: boolean;
 		leaving?: boolean;
@@ -113,7 +111,6 @@
 	data-outline-row
 	class={[
 		'group relative item pr-1',
-		sidebar && 'group/sidebar-row',
 		size === 'sm' ? 'text-xs' : 'text-base',
 		// on its way out: it shows, and there is nothing more to do with it
 		leaving && 'pointer-events-none',
@@ -159,11 +156,7 @@
 	{#if beforeStanding}
 		<span
 			data-row-extra
-			class={[
-				'flex h-6 shrink-0 items-center self-start',
-				'@max-xs/sidebar:group-has-[.labelled]/sidebar-row:hidden',
-				size === 'sm' ? 'mt-0.5' : 'mt-1'
-			]}
+			class={['flex h-6 shrink-0 items-center self-start', size === 'sm' ? 'mt-0.5' : 'mt-1']}
 		>
 			{@render beforeStanding()}
 		</span>
@@ -180,35 +173,24 @@
 		<!-- others can be at work while one waits for an answer: the question doesn't hide them -->
 		{#if (busyOnly || asking) && activity === 'working'}
 			<!-- makes room for the title while the question's link is open -->
-			<span class={['contents', asksByLink && !sidebar && 'reveal:hidden']}>
+			<span class={['contents', asksByLink && 'reveal:hidden']}>
 				<WorkspaceActivity {activity} />
 			</span>
 		{/if}
 		{#if busyOnly}
 			<!-- the spinner above is all it shows -->
 		{:else if asksByLink}
-			<QuestionLink
-				labelled={sidebar}
-				workspaceHref={typeof asking === 'string' ? asking : href!}
-			/>
+			<QuestionLink workspaceHref={typeof asking === 'string' ? asking : href!} />
 		{:else if asking}
 			<StatusIcon tone="accent" label="Waiting for your answer">
 				<span class="icon-[lucide--message-circle-question] size-4"></span>
 			</StatusIcon>
-		{:else if activity === 'working' && attention}
-			{@render attention()}
-		{:else if activity === 'working' && visibleStanding?.tone === 'danger'}
-			<StandingIcon standing={visibleStanding} />
 		{:else if activity}
 			<WorkspaceActivity {activity} />
 		{:else if primary && pillColor}
 			<button
 				type="button"
-				class={[
-					'indicator-action hover:bg-current/20',
-					sidebar && primary.id !== 'archive' && 'labelled',
-					pillColor
-				]}
+				class={['indicator-action hover:bg-current/20', pillColor]}
 				aria-label="{primary.label} — {title}"
 				title={visibleStanding?.label ?? primary.label}
 				onclick={() => activate(primary)}

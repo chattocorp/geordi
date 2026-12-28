@@ -40,6 +40,12 @@
 		tone: 'ok',
 		icon: 'icon-[lucide--circle-check]'
 	};
+	const conflictStanding: WorkspaceStanding = {
+		label: 'Conflicts',
+		problem: 'Conflict',
+		tone: 'danger',
+		icon: 'icon-[lucide--git-merge-conflict]'
+	};
 	const failing: WorkspaceStanding = {
 		label: 'Checks failing',
 		problem: 'Checks failed',
@@ -304,9 +310,9 @@
 	};
 </script>
 
-{#snippet frame(nav: Navigation | undefined, path: string, lost = false, wide = false)}
+{#snippet frame(nav: Navigation | undefined, path: string, lost = false)}
 	<!-- as the layout holds it: in the frame, as tall as the window -->
-	<div class={['flex h-dvh max-h-full bg-frame p-2', wide ? 'w-96' : 'w-64']}>
+	<div class="flex h-dvh max-h-full w-64 bg-frame p-2">
 		<Sidebar
 			{nav}
 			{path}
@@ -333,9 +339,9 @@
 			'href',
 			'/workspaces/rooms?work=all'
 		);
-		await expect(
-			canvas.getByRole('link', { name: '#4067 · Checks failing — Rooms 2.0' })
-		).toBeVisible();
+		const rooms = within(canvas.getByText('Rooms 2.0').closest('li')!);
+		await expect(rooms.getByRole('img', { name: 'Working' })).toBeVisible();
+		await expect(rooms.queryByText('Checks failed')).toBeNull();
 		await expect(
 			canvas.getByRole('button', { name: 'Archive — Finished work' })
 		).toBeInTheDocument();
@@ -377,9 +383,7 @@
 				})
 			]
 		},
-		'/workspaces/cleanup',
-		false,
-		true
+		'/workspaces/cleanup'
 	)}
 	<ContextMenu />
 </Story>
@@ -504,7 +508,7 @@
 		await waitFor(() => expect(rails('Event Log → Audit Log')).toEqual(['start']));
 	}}
 >
-	{@render frame(goals, '/workspaces/backend', false, true)}
+	{@render frame(goals, '/workspaces/backend')}
 </Story>
 
 <Story
@@ -681,8 +685,7 @@
 			await expect(pill).toHaveStyle({ cursor: 'pointer' });
 			await expect(getComputedStyle(pill).backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
 			const diameter = pill.getBoundingClientRect().height;
-			if (label === 'Archive') await expect(pill.getBoundingClientRect().width).toBe(diameter);
-			else await expect(pill.getBoundingClientRect().width).toBeGreaterThan(diameter);
+			await expect(pill.getBoundingClientRect().width).toBe(diameter);
 			row.getByRole('link').focus();
 			await waitFor(() => expect(pill.clientWidth).toBeGreaterThanOrEqual(pill.scrollWidth));
 			pill.focus();
@@ -1031,17 +1034,16 @@
 		).toHaveAttribute('href', '/workspaces/search?work=817');
 		await expect(canvas.getByRole('link', { name: 'Turn failed — Import history' })).toBeVisible();
 		await expect(canvas.getByText('Conflict')).toBeVisible();
-		// At the default width, keep room for the title beside the longest label.
-		await expect(canvas.queryByRole('link', { name: '#816' })).toBeNull();
-		await expect(canvas.getByText('Live updates').getBoundingClientRect().width).toBeGreaterThan(
-			48
-		);
-		await expect(
-			canvas
-				.getByRole('link', { name: 'Terminal shortcuts' })
-				.closest('li')!
-				.querySelector('.labelled')
-		).toBeNull();
+		await expect(canvas.getByRole('link', { name: '#816' })).toBeVisible();
+		const resolving = within(canvas.getByText('Terminal shortcuts').closest('li')!);
+		await expect(resolving.getByRole('img', { name: 'Working' })).toBeVisible();
+		await expect(resolving.queryByText('Conflict')).toBeNull();
+		const conflict = canvas.getByRole('link', { name: 'Conflicts — Room topics' });
+		const diameter = conflict.getBoundingClientRect().height;
+		await waitFor(() => expect(conflict.getBoundingClientRect().width).toBe(diameter));
+		conflict.focus();
+		await waitFor(() => expect(conflict.clientWidth).toBeGreaterThanOrEqual(conflict.scrollWidth));
+		conflict.blur();
 	}}
 >
 	{@render frame(
@@ -1061,6 +1063,8 @@
 				}),
 				workspace('review', 'Review toolbar', { reviewTree: 'child' }),
 				workspace('terminal', 'Terminal shortcuts', {
+					standing: conflictStanding,
+					activeAction: 'resolve-conflicts',
 					working: true,
 					status: 'running',
 					outcome: null
@@ -1078,12 +1082,7 @@
 					repoId: 'sample',
 					teamOpenPulls: 1,
 					pull: pullOf('819', 'Room topics', 'topics', 'main'),
-					standing: {
-						label: 'Conflicts',
-						problem: 'Conflict',
-						tone: 'danger',
-						icon: 'icon-[lucide--git-merge-conflict]'
-					}
+					standing: conflictStanding
 				}),
 				workspace('checks', 'Mention picker', {
 					repoId: 'sample',
