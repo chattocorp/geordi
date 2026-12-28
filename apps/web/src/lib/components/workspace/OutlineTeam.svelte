@@ -87,6 +87,7 @@
 	{@const key = memberRow(member.id).at(-1)!}
 	{@const setup = setupOf(member)}
 	{@const texts = textsOf(member)}
+	{@const asking = sessions.some((m) => m.asking)}
 	<OutlineNode
 		title={member.name}
 		rowKey={key}
@@ -101,6 +102,9 @@
 			</span>
 		{/snippet}
 		{#snippet summary()}
+			{#if !asking && sessions.some(isWorking)}<span class="ml-1 flex shrink-0">
+					<Spinner />
+				</span>{/if}
 			{#if !isOpen(key)}
 				<!-- The name comes first. Where what it runs on has no room beside it, that wraps out of
 				     sight and leaves the provider's mark. Unfolded, its rows say it. -->
@@ -114,12 +118,9 @@
 					{#if setup.brief}<span class="leading-6">{setup.brief}</span>{/if}
 				</span>
 			{/if}
-			<span class="ml-auto flex shrink-0 items-center">
-				{#if sessions.some((m) => m.asking)}<span class="item-meta text-accent-ink">
-						Needs input
-					</span>
-				{:else if sessions.some(isWorking)}<Spinner />{/if}
-			</span>
+			{#if asking}
+				<span class="ml-auto shrink-0 item-meta text-accent-ink">Needs input</span>
+			{/if}
 		{/snippet}
 
 		{#each texts as { section, title, text, hint } (section)}
@@ -172,9 +173,11 @@
 				{#snippet icon()}<span class="icon-[lucide--git-branch] size-4"></span>{/snippet}
 				{#snippet summary()}
 					{@const other = setupDifference(setupOf(m), setup)}
+					{#if sessions.length > 1 && isWorking(m)}<span class="ml-1 flex shrink-0">
+							<Spinner />
+						</span>{/if}
 					<span class="ml-auto flex max-w-1/2 shrink-0 items-center gap-1.5 pl-1">
 						{#if other}<span class="truncate text-sm" title={setupOf(m).full}>{other}</span>{/if}
-						{#if sessions.length > 1 && isWorking(m)}<Spinner />{/if}
 					</span>
 				{/snippet}
 			</OutlineItem>
