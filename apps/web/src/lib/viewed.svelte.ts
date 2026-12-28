@@ -28,14 +28,28 @@ export function isViewed(workspaceId: string, { path, version }: File, pull?: st
 	);
 }
 
-/** Look up the marks once for a whole comparison, including only current versions. */
-export function viewedPaths(workspaceId: string, files: File[], pull?: string) {
-	const marks = new SvelteMap(viewed.get(scopeOf(workspaceId, pull)));
-	return new SvelteSet(
-		files
-			.filter((file) => file.version && marks.get(file.path) === file.version)
-			.map((file) => file.path)
-	);
+export function hasViewedFiles(workspaceId: string, pull?: string) {
+	return viewed.get(scopeOf(workspaceId, pull)).length > 0;
+}
+
+/** Only current paths count. A stale mark identifies an update even if no current marks remain. */
+export function reviewProgress(workspaceId: string, files: File[], pull?: string) {
+	const versions = new SvelteMap(viewed.get(scopeOf(workspaceId, pull)));
+	const marks = new SvelteSet<string>();
+	const updated = new SvelteSet<string>();
+	let total = 0;
+	let unread: string | undefined;
+	for (const { path, version } of files) {
+		if (!version) continue;
+		total++;
+		if (versions.get(path) === version) marks.add(path);
+		else {
+			unread ??= path;
+			if (versions.has(path)) updated.add(path);
+		}
+	}
+	const next = updated.values().next().value ?? (marks.size ? unread : undefined);
+	return { marks, updated, total, next };
 }
 
 /** Marks the file, as it is now, as viewed, or takes the mark away. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isViewed, setViewed, viewedPaths } from './viewed.svelte.ts';
+import { isViewed, setViewed, reviewProgress } from './viewed.svelte.ts';
 
 describe('viewed marks', () => {
 	const file = { path: 'src/a.ts', version: 'one' };
@@ -25,9 +25,25 @@ describe('viewed marks', () => {
 		setViewed('review', file, true, '42');
 		setViewed('review', other, true, '42');
 		const files = [file, { ...other, version: 'two' }, { path: 'link' }];
-		expect([...viewedPaths('review', files, '42')]).toEqual([file.path]);
-		expect(viewedPaths('review', files, '43').size).toBe(0);
-		expect(viewedPaths('review', files).size).toBe(0);
+		expect([...reviewProgress('review', files, '42').marks]).toEqual([file.path]);
+		expect(reviewProgress('review', files, '43').marks.size).toBe(0);
+		expect(reviewProgress('review', files).marks.size).toBe(0);
+	});
+
+	it('resumes in file order, prioritizing changed versions over unread files', () => {
+		const other = { path: 'b', version: '1' };
+		const files = [{ path: 'link' }, other, file];
+		const progress = () => reviewProgress('resume', files);
+		expect(progress().next).toBeUndefined();
+		setViewed('resume', { ...file, version: 'old' }, true);
+		expect(progress().next).toBe(file.path);
+		expect(progress().updated.has(file.path)).toBe(true);
+		setViewed('resume', file, true);
+		expect(progress().next).toBe(other.path);
+		setViewed('resume', other, true);
+		expect(progress().next).toBeUndefined();
+		expect(progress().total).toBe(2);
+		expect(reviewProgress('resume', [{ path: 'new', version: '1' }]).next).toBeUndefined();
 	});
 
 	it('does not share versions across pull requests or workspace changes', () => {

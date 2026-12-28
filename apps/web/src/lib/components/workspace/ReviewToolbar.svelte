@@ -2,11 +2,9 @@
 	import type { Snippet } from 'svelte';
 	import Select from '#lib/ui/Select.svelte';
 	import Button from '@geordi/ui/Button.svelte';
-	import { bySection } from '@geordi/ui/sections';
-	import { fileTree, treeRows } from '@geordi/ui/tree';
 	import type { RepoSection } from '@geordi/protocol';
-	import { viewedPaths, setViewed } from '#lib/viewed.svelte.ts';
-	import { loadingFile, type Comparison } from './comparison.ts';
+	import { reviewProgress, setViewed } from '#lib/viewed.svelte.ts';
+	import { reviewOrder, loadingFile, type Comparison } from './comparison.ts';
 	let {
 		comparison,
 		context,
@@ -24,19 +22,10 @@
 	} = $props();
 
 	const { reviewId, number: pull, files = [] } = $derived(comparison);
-	// Follow the Changes pane's order, including files inside folded groups.
-	const ordered = $derived(
-		bySection(files, sections).flatMap(({ files }) =>
-			view === 'list'
-				? files
-				: treeRows(fileTree(files), new Set<string>()).flatMap((row) =>
-						row.kind === 'file' ? [row.file] : []
-					)
-		)
-	);
+	const ordered = $derived(reviewOrder(files, sections, view));
 	const current = $derived(ordered.findIndex((f) => f.path === path));
 	const file = $derived(current < 0 ? undefined : ordered[current]);
-	const marks = $derived(viewedPaths(reviewId, ordered, pull));
+	const { marks, updated } = $derived(reviewProgress(reviewId, ordered, pull));
 	const viewed = $derived(file && marks.has(file.path));
 	const options = $derived([
 		{ value: '', label: 'All changes' },
@@ -85,7 +74,11 @@
 						<span class={['truncate text-ink', path && 'code-dense']}>{path ?? 'All changes'}</span>
 					{/snippet}
 					{#snippet aside(option)}
-						{#if marks.has(option.value)}<span class="text-xs text-muted">Viewed</span>{/if}
+						{#if updated.has(option.value)}<span class="text-xs text-accent-ink">
+								Updated
+							</span>{:else if marks.has(option.value)}<span class="text-xs text-muted">
+								Viewed
+							</span>{/if}
 					{/snippet}
 				</Select>
 			{:else if path}

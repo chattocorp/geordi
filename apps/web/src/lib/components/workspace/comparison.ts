@@ -1,5 +1,7 @@
+import { bySection } from '@geordi/ui/sections';
+import { fileTree, treeRows } from '@geordi/ui/tree';
 import { resolve } from '$app/paths';
-import type { FileChange } from '@geordi/protocol';
+import type { FileChange, RepoSection } from '@geordi/protocol';
 import type { PullFile } from '@geordi/upstream';
 import { diffKey, diffsLoading, isViewed, setViewed } from '#lib/viewed.svelte.ts';
 import type { DiffScope } from './DiffWindow.svelte';
@@ -62,6 +64,17 @@ export function localComparison(
 		target: scope ? undefined : changes?.comparisonTarget,
 		error
 	};
+}
+
+// Follow the Changes pane's order, including files inside folded groups.
+export function reviewOrder(files: PullFile[], sections: RepoSection[], view: 'list' | 'tree') {
+	return bySection(files, sections).flatMap(({ files }) =>
+		view === 'list'
+			? files
+			: treeRows(fileTree(files), new Set<string>()).flatMap((row) =>
+					row.kind === 'file' ? [row.file] : []
+				)
+	);
 }
 
 export function loadingFile(review: Comparison, path: string) {

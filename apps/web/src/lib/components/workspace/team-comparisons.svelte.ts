@@ -3,7 +3,8 @@ import { untrack } from 'svelte';
 import type { RepoSection } from '@geordi/protocol';
 import { teamPullKey } from '#lib/review.ts';
 import type { WorktreeChanges } from '#lib/server/views.ts';
-import { localComparison, pullComparison, type LoadPull } from './comparison.ts';
+import { hasViewedFiles, reviewProgress } from '#lib/viewed.svelte.ts';
+import { reviewOrder, localComparison, pullComparison, type LoadPull } from './comparison.ts';
 import type { DiffScope } from './DiffWindow.svelte';
 import {
 	keyOf,
@@ -75,6 +76,26 @@ export function teamComparisons(
 		};
 	}
 
+	function pullWorkspace(item: Pull) {
+		return (
+			(item.repoId
+				? (item.worktreeId ??
+					chat()
+						.members.flatMap(sessionsOf)
+						.find((s) => s.repoId === item.repoId)?.worktreeId)
+				: id) ??
+			item.repoId ??
+			repoId
+		);
+	}
+
+	// A folded row only needs files when it has marks to check.
+	function started(item: TeamItem) {
+		return 'number' in item
+			? hasViewedFiles(pullWorkspace(item), item.number)
+			: hasViewedFiles(item.id);
+	}
+
 	function follow(
 		target: () => TeamItem | undefined,
 		part: () => DiffScope | undefined = () => undefined
@@ -122,24 +143,26 @@ export function teamComparisons(
 					watched.error?.message ?? local?.unavailable,
 					scope
 				);
-			const tree = item.repoId
-				? (item.worktreeId ??
-					chat()
-						.members.flatMap(sessionsOf)
-						.find((s) => s.repoId === item.repoId)?.worktreeId)
-				: id;
 			const files =
 				!result && !request?.error && previous?.repo === repo && previous.number === number
 					? { current: previous.result, loading: true }
 					: request;
-			return pullComparison(tree ?? repo, item.number, files, info?.pull?.base, info?.head);
+			return pullComparison(pullWorkspace(item), item.number, files, info?.pull?.base, info?.head);
 		});
 		const groups = $derived(
 			(watched.current?.id === watchedId ? watched.current?.sections : undefined) ??
 				(opened?.repoId ? undefined : sections())
 		);
+		const progress = $derived.by(() => {
+			const { reviewId, number, files, error, loading } = comparison;
+			if (!files || error || loading || !hasViewedFiles(reviewId, number)) return;
+			return reviewProgress(reviewId, reviewOrder(files, groups ?? [], view.current), number);
+		});
 		return {
 			view,
+			get progress() {
+				return progress;
+			},
 			folds: {
 				get current() {
 					return folded.current[key]?.folds ?? UNFOLDED;
@@ -164,6 +187,7 @@ export function teamComparisons(
 	}
 
 	return {
+		started,
 		details,
 		follow
 	};

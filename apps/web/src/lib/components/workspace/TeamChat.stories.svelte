@@ -6,6 +6,7 @@
 	import HarnessPicker from './HarnessPicker.svelte';
 	import ContextMeter from './ContextMeter.svelte';
 	import { PERMISSION_MODES, type CodexLogin, type Harness, type Preset } from '@geordi/protocol';
+	import { setViewed } from '#lib/viewed.svelte.ts';
 	import { addComment, draftComments, dropComments } from '#lib/review-draft.svelte.ts';
 	import ContextMenu from '#lib/ui/ContextMenu.svelte';
 	import ConversationPage from './ConversationPage.svelte';
@@ -2413,6 +2414,72 @@ function saveRoom(input: RoomInput) {
 				await userEvent.click(main.getByRole('tab', { name: 'Team Chat' }));
 			}
 		}
+	}}
+/>
+
+<Story
+	name="Review progress"
+	args={{
+		...rooms,
+		chat: {
+			...remote(rooms.chat),
+			work: remote(rooms.chat).work.map((tree) => ({ ...tree, files: 1 })),
+			pulls: [
+				{ ...rooms.chat.pulls[0], checks: 'success' },
+				{ ...rooms.chat.pulls[1], stats: { files: 2, additions: 3, deletions: 1 } },
+				{ ...rooms.chat.pulls[1], number: '4043', title: 'Invite guests by email' }
+			]
+		}
+	}}
+	beforeEach={() => {
+		revision = 1;
+		const source = { path: 'src/rooms.ts', version: 'rooms-1' };
+		const test = { path: 'tests/rooms.test.ts', version: 'test-1' };
+		const local = { path: 'src/permissions.ts', version: '1' };
+		setViewed('Grace', local, true);
+		setViewed('Ada', source, true, '4042');
+		setViewed('Ada', { ...source, version: 'rooms-0' }, true, '4050');
+		setViewed('Ada', test, true, '4050');
+		return () => {
+			setViewed('Grace', local, false);
+			for (const number of ['4042', '4050'])
+				for (const file of [source, test]) setViewed('Ada', file, false, number);
+			revision = 1;
+		};
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const { row, title } = await showOutline(canvas);
+		const local = row('Grace · rooms');
+		await expect(await local.findByRole('link', { name: 'Reviewed' })).toBeVisible();
+		revision = 2;
+		await expect(await local.findByRole('link', { name: 'Review updates' })).toBeVisible();
+		revision = 1;
+		const pr = row(/Optional private room names/);
+		await expect(await pr.findByRole('button', { name: 'Review updates' })).toBeVisible();
+		await userEvent.click(title(/Optional private room names/));
+		await expect(await pr.findByText('1 of 2 viewed')).toBeVisible();
+		await userEvent.click(pr.getByRole('button', { name: 'Review updates' }));
+		await expect(
+			await canvas.findByRole('button', { name: 'Choose file: src/rooms.ts' })
+		).toBeVisible();
+		if (narrow()) return;
+		await userEvent.click(title(/Optional private room names/));
+		await userEvent.click(
+			row(/Scoped role assignments/).getByRole('button', { name: 'Resume review' })
+		);
+		await expect(
+			await canvas.findByRole('button', { name: 'Choose file: tests/rooms.test.ts' })
+		).toBeVisible();
+		await userEvent.click(canvas.getByRole('button', { name: 'Viewed' }));
+		const reviewed = await row(/Scoped role assignments/).findByRole('button', {
+			name: 'Reviewed'
+		});
+		await userEvent.click(reviewed);
+		await expect(
+			await canvas.findByRole('button', { name: 'Choose file: All changes' })
+		).toBeVisible();
+		await userEvent.click(canvas.getByRole('checkbox', { name: 'Viewed: tests/rooms.test.ts' }));
+		await userEvent.click(pr.getByRole('button', { name: 'Review updates' }));
 	}}
 />
 

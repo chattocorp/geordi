@@ -6,7 +6,6 @@
 	import PictureIcon from '@geordi/ui/PictureIcon.svelte';
 	import { useOutline } from '@geordi/ui/outline';
 	import { bySection } from '@geordi/ui/sections';
-	import { viewedPaths } from '#lib/viewed.svelte.ts';
 	import Notice from '#lib/ui/Notice.svelte';
 	import { changesProps, sectionPicture } from './comparison.ts';
 	import type { Ribbon } from './TeamPullRibbon.svelte';
@@ -46,8 +45,7 @@
 	// already needs the files: they say which sections to show.
 	const review = untrack(() => comparisons.follow(() => item));
 	const comparison = $derived(review.comparison);
-	const markable = $derived(comparison.files?.filter((file) => file.version) ?? []);
-	const viewed = $derived(viewedPaths(comparison.reviewId, markable, comparison.number).size);
+	const progress = $derived(review.progress);
 	const unavailable = new SvelteSet<string>();
 	/** Folded, the row shows which sections changed; expanded, their headings do. While a new
 	 * revision loads, the last known ones stay, as the files do. */
@@ -67,14 +65,14 @@
 <OutlineNode
 	{rowKey}
 	title="Changes"
-	count={viewed ? 0 : files}
+	count={progress?.marks.size || progress?.updated.size ? 0 : files}
 	hint={label || undefined}
 	description={label}
 >
 	{#snippet summary()}
-		{#if viewed}
+		{#if progress && (progress.marks.size || progress.updated.size)}
 			<span class="ml-1 truncate item-meta text-muted tabular-nums">
-				{viewed} of {markable.length} viewed
+				{progress.marks.size} of {progress.total} viewed
 			</span>
 		{/if}
 		{#if icons.length}
@@ -108,7 +106,11 @@
 	{#snippet actions()}
 		{#if commit}{@render commit.render({
 				stable: true
-			})}{:else if !headerReview}<OutlineDiffButton {href} open={() => showDiff(item)} />{/if}
+			})}{:else if !headerReview}<OutlineDiffButton
+				{href}
+				follow={() => review}
+				open={(path) => showDiff(item, path)}
+			/>{/if}
 	{/snippet}
 	{#if review.comparison.warning}<Notice>{review.comparison.warning}</Notice>{/if}
 	<Changes

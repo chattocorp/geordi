@@ -38,6 +38,8 @@ The person reads what an agent changed and answers it the way people answer each
 
 ### Viewed files
 
+- In Outline, **Review** opens the combined diff. **Resume review** opens the first unread file you can mark, in the order shown in Changes. If a previously viewed file has changed, **Review updates** takes priority and opens the first such file. The file picker labels these files **Updated**.
+- When every file you can mark is viewed, **Reviewed** opens the combined diff again. This records your reading progress only. It has no effect on pull request approval.
 - Every changed file can be marked as viewed: with the checkbox on its row in Changes (faint until you point at the row or tick it), on its heading in the combined diff, or with the Viewed button in the review toolbar.
 - When you mark a file with the Viewed button in its diff tab, the tab opens the next unviewed file in Changes order. It goes back to the start of the list if needed and skips files that cannot be marked. The diff stays open when all eligible files have been viewed or when you clear a viewed mark.
 - A viewed file's row goes faint (`faint`), and its part of the combined diff folds away.
