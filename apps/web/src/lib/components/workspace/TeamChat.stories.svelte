@@ -7429,9 +7429,15 @@ function saveRoom(input: RoomInput) {
 		const pip = team.getByRole('button', { name: /^Pip/ });
 		await userEvent.click(pip);
 		const session = team.getByRole('link', { name: /room-permissions.*Working/ });
-		const activityRight = (row: HTMLElement) =>
-			within(row).getByRole('img', { name: 'Working' }).getBoundingClientRect().right;
-		await expect(activityRight(session)).toBeCloseTo(activityRight(pip));
+		// Who is at work shows right after the name.
+		for (const [row, name] of [
+			[pip, 'Pip'],
+			[session, /room-permissions/]
+		] as const) {
+			const working = within(row).getByRole('img', { name: 'Working' });
+			const gap = left(working) - within(row).getByText(name).getBoundingClientRect().right;
+			await expect(gap).toBeCloseTo(8);
+		}
 		const chevron = pip.querySelector('.disclosure-chevron')!;
 		const resting = getComputedStyle(chevron).color;
 		await userEvent.hover(pip);
