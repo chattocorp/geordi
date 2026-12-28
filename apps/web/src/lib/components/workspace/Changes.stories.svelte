@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { expect, fn, waitFor } from 'storybook/test';
+	import { expect, fn, waitFor, within } from 'storybook/test';
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import Panes from '#lib/ui/Panes.svelte';
 	import DiffView from '@geordi/ui/DiffView.svelte';
@@ -8,7 +8,7 @@
 	import Changes from '@geordi/ui/Changes.svelte';
 	import Select from '#lib/ui/Select.svelte';
 	import type { PullFile } from '@geordi/upstream';
-	import DiffViewedButton from './DiffViewedButton.svelte';
+	import ReviewToolbar from './ReviewToolbar.svelte';
 	import ReviewDiff from './ReviewDiff.svelte';
 	import { changesProps, pullComparison, localComparison } from './comparison.ts';
 	import { draftComments, dropComments } from '#lib/review-draft.svelte.ts';
@@ -125,7 +125,8 @@
 		}
 	]}
 	play={async ({ canvas, canvasElement, userEvent }) => {
-		const format = () => canvas.getByRole('button', { name: /format\.ts/ });
+		const list = within(canvas.getByRole('region', { name: 'Changes' }));
+		const format = () => list.getByRole('button', { name: /format\.ts/ });
 		await userEvent.click(format());
 		await expect(format()).toHaveAttribute('aria-current', 'true');
 		const diff = () => canvasElement.querySelector('diffs-container')?.shadowRoot;
@@ -151,14 +152,14 @@
 		await userEvent.click(canvas.getByRole('option', { name: /#41/ }));
 		await expect(format()).not.toHaveAttribute('aria-current');
 		await expect(canvas.getByRole('checkbox', { name: 'Viewed: src/format.ts' })).not.toBeChecked();
-		await userEvent.click(canvas.getByRole('button', { name: /format\.ts/ }));
+		await userEvent.click(list.getByRole('button', { name: /format\.ts/ }));
 		await waitFor(() => expect(diffText()).toContain('label.trim()'), { timeout: 5000 });
 		await expect(canvas.queryByText('Keep the original label.')).not.toBeInTheDocument();
 		const viewedButton = () => canvas.getByRole('button', { name: /^Viewed$/ });
 		await userEvent.click(viewedButton());
 		await waitFor(() => expect(diffText()).toContain('readLabels'), { timeout: 5000 });
 		await expect(format()).not.toHaveAttribute('aria-current');
-		await expect(canvas.getByRole('button', { name: /labels\.ts/ })).toHaveAttribute(
+		await expect(list.getByRole('button', { name: /labels\.ts/ })).toHaveAttribute(
 			'aria-current',
 			'true'
 		);
@@ -179,8 +180,8 @@
 	<div class="grid h-80 grid-cols-3 gap-2 bg-frame p-2">
 		<div class="col-span-2 sheet overflow-hidden">
 			{#if pickedPull && openedPath}
-				<div class="flex justify-end px-2">
-					<DiffViewedButton
+				<div class="px-2">
+					<ReviewToolbar
 						comparison={review}
 						path={openedPath}
 						onopen={(path) => (openedPath = path)}

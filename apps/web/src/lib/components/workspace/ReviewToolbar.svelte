@@ -1,0 +1,117 @@
+<script lang="ts">
+	import Select from '#lib/ui/Select.svelte';
+	import Button from '@geordi/ui/Button.svelte';
+	import { bySection } from '@geordi/ui/sections';
+	import { fileTree, treeRows } from '@geordi/ui/tree';
+	import type { RepoSection } from '@geordi/protocol';
+	import { viewedPaths, setViewed } from '#lib/viewed.svelte.ts';
+	import { loadingFile, type Comparison } from './comparison.ts';
+	let {
+		comparison,
+		path,
+		sections = [],
+		view = 'list',
+		onopen
+	}: {
+		comparison: Comparison;
+		path?: string;
+		sections?: RepoSection[];
+		view?: 'list' | 'tree';
+		onopen: (path?: string) => void;
+	} = $props();
+
+	const { reviewId, number: pull, files = [] } = $derived(comparison);
+	// Follow the Changes pane's order, including files inside folded groups.
+	const ordered = $derived(
+		bySection(files, sections).flatMap(({ files }) =>
+			view === 'list'
+				? files
+				: treeRows(fileTree(files), new Set<string>()).flatMap((row) =>
+						row.kind === 'file' ? [row.file] : []
+					)
+		)
+	);
+	const current = $derived(ordered.findIndex((f) => f.path === path));
+	const file = $derived(current < 0 ? undefined : ordered[current]);
+	const marks = $derived(viewedPaths(reviewId, ordered, pull));
+	const viewed = $derived(file && marks.has(file.path));
+	const options = $derived([
+		{ value: '', label: 'All changes' },
+		...ordered.map((f) => ({ value: f.path, label: f.path }))
+	]);
+
+	function toggleViewed() {
+		if (!file) return;
+		const mark = !viewed;
+		setViewed(reviewId, file, mark, pull);
+		if (!mark) return;
+		const remaining = [...ordered.slice(current + 1), ...ordered.slice(0, current)];
+		const next = remaining.find((candidate) => candidate.version && !marks.has(candidate.path));
+		if (next) onopen(next.path);
+	}
+</script>
+
+{#if ordered.length && !comparison.error && (!path || file)}
+	<div
+		class="flex h-10 shrink-0 items-center gap-1 px-2 text-sm text-muted"
+		role="group"
+		aria-label="Review files"
+	>
+		<div class="flex min-w-0 flex-1">
+			<Select
+				label="Choose file"
+				title={path ?? 'All changes'}
+				{options}
+				bind:value={() => path ?? '', (value) => onopen(value || undefined)}
+			>
+				{#snippet trigger()}
+					<span class={['truncate text-ink', path && 'code-dense']}>{path ?? 'All changes'}</span>
+				{/snippet}
+				{#snippet aside(option)}
+					{#if marks.has(option.value)}<span class="text-xs text-muted">Viewed</span>{/if}
+				{/snippet}
+			</Select>
+		</div>
+		{#if file}
+			<div class="tools">
+				<Button
+					variant="ghost"
+					size="sm"
+					label="Previous file"
+					icon="icon-[lucide--chevron-left]"
+					disabled={current === 0}
+					onclick={() => onopen(ordered[current - 1].path)}
+				/>
+				<span class="px-1 text-xs whitespace-nowrap tabular-nums" aria-live="polite">
+					{current + 1} of {ordered.length}
+				</span>
+				<Button
+					variant="ghost"
+					size="sm"
+					label="Next file"
+					icon="icon-[lucide--chevron-right]"
+					disabled={current === ordered.length - 1}
+					onclick={() => onopen(ordered[current + 1].path)}
+				/>
+			</div>
+			{#if file.version}
+				<Button
+					variant="ghost"
+					size="sm"
+					icon={viewed ? 'icon-[lucide--square-check-big]' : 'icon-[lucide--square]'}
+					label={viewed ? 'Mark as unviewed' : 'Mark viewed and go to the next unviewed file'}
+					aria-pressed={viewed}
+					disabled={loadingFile(comparison, file.path)}
+					onclick={toggleViewed}
+				>
+					Viewed
+				</Button>
+			{/if}
+		{:else}
+			<span class="pr-2 text-xs tabular-nums">
+				{ordered.length}
+				{ordered.length === 1 ? 'file' : 'files'}
+			</span>
+		{/if}
+	</div>
+{/if}

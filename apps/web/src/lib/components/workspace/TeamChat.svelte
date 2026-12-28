@@ -66,7 +66,7 @@
 	} from '#lib/layout.ts';
 	import QuestionLink from '@geordi/ui/QuestionLink.svelte';
 	import type { CodexLogin, RepoSection, TurnUsage } from '@geordi/protocol';
-	import DiffViewedButton from './DiffViewedButton.svelte';
+	import ReviewToolbar from './ReviewToolbar.svelte';
 	import TeamReview from './TeamReview.svelte';
 	import ReviewDiff from './ReviewDiff.svelte';
 	import type { LoadPull } from './comparison.ts';
@@ -1596,15 +1596,6 @@
 				{draft.comments.length === 1 ? 'comment' : 'comments'}
 			</button>
 		{/if}
-		{#if diff?.path}
-			<DiffViewedButton
-				comparison={review.comparison}
-				path={diff.path}
-				sections={review.groups}
-				view={review.view.current}
-				onopen={openDiff}
-			/>
-		{/if}
 	{/if}
 {/snippet}
 
@@ -1707,6 +1698,13 @@
 		/>
 	{:else if key === 'diff' && diff && item}
 		<div class="flex min-h-0 flex-1 flex-col" inert={pending}>
+			<ReviewToolbar
+				comparison={review.comparison}
+				path={diff.path}
+				sections={review.groups}
+				view={review.view.current}
+				onopen={openDiff}
+			/>
 			<ReviewDiff
 				{loadContext}
 				comparison={review.comparison}

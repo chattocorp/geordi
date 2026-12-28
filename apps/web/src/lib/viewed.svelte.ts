@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import { SvelteSet } from 'svelte/reactivity';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { perWorkspace } from './per-workspace.svelte.ts';
 
 /**
@@ -25,6 +25,16 @@ export function isViewed(workspaceId: string, { path, version }: File, pull?: st
 	return (
 		!!version &&
 		viewed.get(scopeOf(workspaceId, pull)).some(([p, seen]) => p === path && seen === version)
+	);
+}
+
+/** Look up the marks once for a whole comparison, including only current versions. */
+export function viewedPaths(workspaceId: string, files: File[], pull?: string) {
+	const marks = new SvelteMap(viewed.get(scopeOf(workspaceId, pull)));
+	return new SvelteSet(
+		files
+			.filter((file) => file.version && marks.get(file.path) === file.version)
+			.map((file) => file.path)
 	);
 }
 

@@ -2,7 +2,7 @@
 
 **Status:** Active
 
-**Last reviewed:** 2026-12-22
+**Last reviewed:** 2026-12-28
 
 ## Overview
 
@@ -27,9 +27,15 @@ The person reads what an agent changed and answers it the way people answer each
 - Once sent, the cards disappear from the diff. The comments now live in the conversation.
 - A draft survives reloading the page and switching workspaces, in this browser. If a commented line changes before the draft is sent, the card says so ("The lines have changed"). A comment whose lines are no longer in the pull request's diff is shown below that diff. The comment still goes out with its original quote.
 
+### Moving between files
+
+- In Team Chat the review toolbar stays above the diff as you scroll. Select the path or **All changes** to search the changed files and switch between a file and the combined diff. The list identifies viewed files.
+- Previous and Next follow the Changes list or tree order, including files inside folded groups. Neither marks a file. The position counts all files and the arrows stop at either end.
+- Once you mark a file, the Changes row in Outline shows how many files you have viewed out of those you can mark.
+
 ### Viewed files
 
-- Every changed file can be marked as viewed: with the checkbox on its row in Changes (faint until you point at the row or tick it), on its heading in the combined diff, or with the Viewed button in its diff tab's bar.
+- Every changed file can be marked as viewed: with the checkbox on its row in Changes (faint until you point at the row or tick it), on its heading in the combined diff, or with the Viewed button in the review toolbar.
 - When you mark a file with the Viewed button in its diff tab, the tab opens the next unviewed file in Changes order. It goes back to the start of the list if needed and skips files that cannot be marked. The diff stays open when all eligible files have been viewed or when you clear a viewed mark.
 - A viewed file's row goes faint (`faint`), and its part of the combined diff folds away.
 - Symbolic links, and files beyond the first few hundred of a branch, can't be marked. Nor can a file while its diff is loading again: what would be marked is not on screen yet.

@@ -2384,12 +2384,30 @@ function saveRoom(input: RoomInput) {
 					expect(root()?.querySelector('code')?.textContent).toContain('RoomInput =')
 				);
 				if (!combined && path === 'src/rooms.ts' && !narrow()) {
+					const toolbar = within(main.getByRole('group', { name: 'Review files' }));
+					const step = (name: string) => toolbar.getByRole('button', { name });
+					await expect(step('Previous file')).toBeDisabled();
+					await userEvent.click(step('Next file'));
+					await expect(toolbar.getByText('2 of 2')).toBeVisible();
+					await expect(step('Next file')).toBeDisabled();
+					await expect(
+						card.getByRole('checkbox', { name: 'Viewed: src/rooms.ts' })
+					).not.toBeChecked();
+					await userEvent.click(step('Previous file'));
+					await expect(toolbar.getByText('1 of 2')).toBeVisible();
 					await userEvent.click(main.getByRole('button', { name: 'Viewed' }));
 					await expect(main.getByRole('tab', { name: /rooms.test.ts/ })).toHaveAttribute(
 						'aria-selected',
 						'true'
 					);
 					await expect(canvas.getByRole('tabpanel', { name: 'Outline' })).toBeVisible();
+					await expect(card.getByText('1 of 2 viewed')).toBeVisible();
+					await userEvent.click(step('Choose file: tests/rooms.test.ts'));
+					await userEvent.click(canvas.getByRole('option', { name: 'All changes' }));
+					await expect(step('Choose file: All changes')).toBeVisible();
+					await userEvent.click(step('Choose file: All changes'));
+					await userEvent.click(canvas.getByRole('option', { name: /src\/rooms.ts Viewed/ }));
+					await expect(step('Viewed')).toHaveAttribute('aria-pressed', 'true');
 					await userEvent.click(card.getByRole('checkbox', { name: 'Viewed: src/rooms.ts' }));
 				}
 				await userEvent.click(main.getByRole('tab', { name: 'Team Chat' }));
