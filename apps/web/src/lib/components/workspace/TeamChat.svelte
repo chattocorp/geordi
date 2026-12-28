@@ -332,6 +332,32 @@
 	const inspected = $derived(inspectedId ? sessions.get(inspectedId) : undefined);
 	const owners = $derived(roster.owners);
 	let runs = $state<Record<string, TeamRun | undefined>>({});
+	// A new worktree can be used before its first agent turn.
+	const welcome = $derived.by(() => {
+		const lead = sessions.get(id);
+		if (
+			chat.legacy ||
+			pending ||
+			!lead ||
+			lead.status !== 'idle' ||
+			lead.lastTurn ||
+			transcript?.length ||
+			chat.posts.length ||
+			chat.handoffs?.length ||
+			chat.questions?.length ||
+			chat.waiting?.length
+		)
+			return;
+		const run = runs[id];
+		const tree = run?.live.current;
+		if (!run || !tree?.available || !tree.branch || run.live.error) return;
+		return {
+			name: lead.name,
+			branch: tree.branch,
+			base: tree.target ?? tree.base,
+			setup: run.runner.setupState
+		};
+	});
 	const starting = new SvelteMap<string, Promise<unknown>>();
 	const closing = new SvelteSet<string>();
 	let focusTerminal = $state<string>();
@@ -1866,35 +1892,70 @@
 			<Scratchpad bind:this={pad} text={scratchpad.text ?? ''} onsave={saveScratchpad} />
 		{/if}
 	{:else if key === 'chat'}
-		<TeamMessages
-			notices={chatVisible ? chatNotices : undefined}
-			{roster}
-			{links}
-			bind:this={feed}
-			{workspace}
-			{transcript}
-			{onstoptask}
-			onopensubagent={agentPane ? (child) => openAgent(id, { child }) : undefined}
-			onrun={shellFor(sessions.get(id))}
-			{shellFor}
-			onremove={(index, text, images) =>
-				threadActions?.remove({ workspaceId: id, index, text, images })}
-			openPost={selection && 'input' in selection && selection.fromChat
-				? assignment?.post
-				: undefined}
-			onthread={(input, trigger) => showActivity({ input, fromChat: true }, trigger)}
-			onagent={(session, trigger) => openAgent(session, undefined, trigger)}
-			onwithdraw={threadActions &&
-				(({ session, index, text, images }) =>
-					threadActions.remove({ workspaceId: session, index, text, images }))}
-			{chat}
-			{id}
-			{pending}
-			ping={focusComposer}
-			{revisit}
-			{onanswer}
-			{questionTarget}
-		/>
+		{#if welcome}
+			<div class="scroller flex min-h-0 flex-1 flex-col px-5">
+				<section class="m-auto max-w-md py-6 text-center">
+					<h2 class="title">{welcome.setup ? 'Your Git worktree' : 'Your worktree is ready'}</h2>
+					<p class="mt-2 text-sm text-muted">
+						<code class="code-dense wrap-anywhere text-ink">{welcome.branch}</code>
+						{#if welcome.base}
+							based on <code class="code-dense wrap-anywhere text-ink">{welcome.base}</code>{/if}
+					</p>
+					<p class="mt-5 text-pretty">
+						{#if welcome.setup === 'running'}Running the repository setup script…
+						{:else if welcome.setup === 'failed'}Setup failed.
+						{:else if welcome.setup === 'review'}Setup needs your approval.
+						{:else}Send {welcome.name} a task to get started.{/if}
+					</p>
+					<div class="mt-3 flex flex-wrap justify-center gap-2">
+						{#if welcome.setup}<Button size="sm" onclick={() => showOutline(outlined.treeRow(id))}>
+								Show setup
+							</Button>{/if}
+						{#if terminalNames(id)}<Button
+								size="sm"
+								icon="icon-[lucide--square-terminal]"
+								onclick={() => openShell(id)}
+							>
+								Open terminal
+							</Button>{/if}
+					</div>
+					<p class="mt-6 text-sm text-balance text-muted">
+						You can start another workspace in parallel. Agents keep working when you close this
+						window.
+					</p>
+				</section>
+			</div>
+		{:else}
+			<TeamMessages
+				notices={chatVisible ? chatNotices : undefined}
+				{roster}
+				{links}
+				bind:this={feed}
+				{workspace}
+				{transcript}
+				{onstoptask}
+				onopensubagent={agentPane ? (child) => openAgent(id, { child }) : undefined}
+				onrun={shellFor(sessions.get(id))}
+				{shellFor}
+				onremove={(index, text, images) =>
+					threadActions?.remove({ workspaceId: id, index, text, images })}
+				openPost={selection && 'input' in selection && selection.fromChat
+					? assignment?.post
+					: undefined}
+				onthread={(input, trigger) => showActivity({ input, fromChat: true }, trigger)}
+				onagent={(session, trigger) => openAgent(session, undefined, trigger)}
+				onwithdraw={threadActions &&
+					(({ session, index, text, images }) =>
+						threadActions.remove({ workspaceId: session, index, text, images }))}
+				{chat}
+				{id}
+				{pending}
+				ping={focusComposer}
+				{revisit}
+				{onanswer}
+				{questionTarget}
+			/>
+		{/if}
 		<!-- Inside its tab: hidden with it on the others, it keeps the draft and what is uploading. -->
 		<div bind:this={composerBox} class="mx-auto w-full max-w-5xl px-5 pb-5">
 			<TeamComposer

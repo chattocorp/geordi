@@ -377,7 +377,11 @@
 	>
 		{#snippet trigger()}
 			<span class={['truncate', effort && 'text-ink']}>
-				{effort ? effortName(effort) : defaultEffort}
+				{#if effort}{effortName(effort)}{:else if reportedEffort}{defaultEffort}{:else}Default<span
+						class="@max-xl/reply:hidden"
+					>
+						effort
+					</span>{/if}
 			</span>
 		{/snippet}
 	</Select>
