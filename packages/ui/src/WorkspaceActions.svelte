@@ -122,7 +122,7 @@
 					tone={standing?.tone === 'merged' ? 'merged' : 'ok'}
 					class={[
 						inline
-							? alone
+							? alone && !folded
 								? 'px-0 whitespace-nowrap @max-md/outline:w-6 @md/outline:px-2.5'
 								: 'px-2 whitespace-nowrap first:pl-2.5 last:pr-2.5'
 							: '@max-md/titlebar:size-7 @max-md/titlebar:p-0',
@@ -139,7 +139,9 @@
 					busy={pending.includes(action.id)}
 					onclick={() => onaction(action)}
 				>
-					{#if inline}
+					{#if folded}
+						{action.label}
+					{:else if inline}
 						<!-- Only the next step has a name, and only where the title has room to spare. -->
 						<span class={['hidden', next ? '@md/outline:inline' : '@2xl/outline:inline']}>
 							{action.label}

@@ -1658,6 +1658,11 @@
 			work={outlined}
 			unavailable={chat.unavailablePulls}
 			ribbonFor={actions?.ribbonFor}
+			answer={(session) => {
+				const question = questions.find((q) => q.workspaceId === session);
+				if (question) revealQuestion(question.seq);
+				else visitAgent(session);
+			}}
 			{folds}
 			{repositoryLink}
 			{extraLabel}

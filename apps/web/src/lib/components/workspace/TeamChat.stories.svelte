@@ -7059,7 +7059,30 @@ function saveRoom(input: RoomInput) {
 	/>
 </Story>
 
-<!-- Every state of a row under Work: only its colour, title and next step tell them apart. -->
+<Story
+	name="Folded work"
+	args={{
+		...rooms,
+		...workStates,
+		chat: {
+			...workStates.chat,
+			members: workStates.chat.members.map((m) =>
+				m.name === 'Noor' ? { ...m, status: 'running' as const, asking: true } : m
+			)
+		},
+		watchPullActions: (key) => pullControls(workStates.chat, key),
+		continuePull: fn(async () => {})
+	}}
+	play={async ({ canvas }) => {
+		const { row } = await showOutline(canvas);
+		const card = row('feat/room-topics');
+		await expect(card.getByText('Noor has a question')).toBeVisible();
+		await expect(card.getByRole('button', { name: 'Answer' })).toBeVisible();
+		await expect(card.queryByText('Pip is working')).toBeNull();
+		await expect(row(/Invite people by link/).getByText('Mira is working')).toBeVisible();
+	}}
+/>
+
 <Story
 	name="Outline work"
 	args={{
@@ -7080,17 +7103,21 @@ function saveRoom(input: RoomInput) {
 		// One thing to do each. What waits for the person comes first.
 		await waitFor(() => expect(next('feat/room-search')).toEqual(['Review setup']));
 		await expect(next('feat/room-topics')).toEqual(['Create PR']);
+		await expect(row('feat/room-topics').getByText('Pip is working')).toBeVisible();
+		await expect(row(/Scoped role assignments/).getByText('Checks failing')).toBeVisible();
 		await expect(next(/Optional private room names/)).toEqual(['Merge PR']);
 		await expect(next(/Scoped role assignments/)).toEqual(['Fix errors']);
 		await expect(next(/Edit roles in room settings/)).toEqual(['Ready for review']);
 		// The lead's own worktree is never archived.
 		await expect(next(/Plan the rooms release/)).toEqual(['Continue']);
 		await expect(next(/Keep rooms in order/)).toEqual(['Archive']);
-		// Nobody here can act for these. Two worktrees could be meant by the last.
-		for (const name of [/Translate room/, /Show who is typing/, /Check roles in the API/])
-			await expect(next(name)).toEqual([]);
+		// A published diff can be reviewed without a checkout.
+		for (const name of [/Translate room/, /Show who is typing/])
+			await expect(next(name)).toEqual(['Review changes']);
+		await expect(next(/Check roles in the API/)).toEqual([]);
 		await expect(title('Done')).toHaveTextContent(/^Done 2$/);
 		// Folded, worktrees and pull requests say how much changed. Unfolded, Changes does.
+		await expect(row(/Optional private room names/).getByText('Ready to merge')).toBeVisible();
 		await expect(row(/Optional private room names/).getByText('+54')).toBeVisible();
 		await expect(row(/Translate room/).getByText('+128')).toBeVisible();
 		const totals = () => row('feat/room-topics').queryAllByText('+54');

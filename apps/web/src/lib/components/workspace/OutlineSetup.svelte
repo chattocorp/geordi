@@ -67,10 +67,10 @@
 		{icon}
 		title={label}
 		aria-label={label}
-		class={['px-0 @max-md/outline:w-6 @md/outline:px-2.5', waiting]}
+		class={waiting}
 		onclick={show ?? runner.setUp}
 	>
-		<span class="hidden @md/outline:inline">{label}</span>
+		{show ? 'Show setup' : action}
 	</Button>
 {/snippet}
 

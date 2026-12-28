@@ -156,6 +156,9 @@
 		height: calc(var(--spacing) * 8);
 		font-size: inherit;
 	}
+	.outline-list :global(.outline-row:has(> [data-outline-detail])) {
+		height: auto;
+	}
 	.outline-list :global(.outline-row .disclosure-chevron) {
 		color: var(--color-faint);
 	}

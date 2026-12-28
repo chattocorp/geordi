@@ -3,7 +3,7 @@
 	import OutlineItem from '@geordi/ui/OutlineItem.svelte';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import DiffStat from '@geordi/ui/DiffStat.svelte';
-	import RunTools from '@geordi/ui/RunTools.svelte';
+	import RunTools, { runningTasks } from '@geordi/ui/RunTools.svelte';
 	import Loading from '@geordi/ui/Loading.svelte';
 	import Ring from '@geordi/ui/Ring.svelte';
 	import Button from '@geordi/ui/Button.svelte';
@@ -14,6 +14,7 @@
 	import { resolve } from '$app/paths';
 	import Markdown from '../Markdown.svelte';
 	import OutlineAgents from './OutlineAgents.svelte';
+	import OutlineDiffButton from './OutlineDiffButton.svelte';
 	import OutlineChanges from './OutlineChanges.svelte';
 	import OutlineCrew from './OutlineCrew.svelte';
 	import OutlineExtra from './OutlineExtra.svelte';
@@ -31,13 +32,17 @@
 	} from './outline-rows.ts';
 	import {
 		crewOf,
+		sessionId,
 		isActive,
 		isWorking,
 		keyOf,
 		pullColor,
 		type Pull,
+		type TeamItem,
+		type Member,
 		type TeamRoster
 	} from './team-work.ts';
+	import type { Ribbon } from './TeamPullRibbon.svelte';
 	import type { OutlineCheckouts, OutlineReview } from './TeamOutline.svelte';
 
 	type Checkout = TeamRoster['checkouts'][number];
@@ -60,6 +65,7 @@
 		activePath,
 		showDiff,
 		ribbonFor,
+		answer,
 		repositoryLink
 	}: OutlineReview &
 		OutlineCheckouts & {
@@ -115,6 +121,77 @@
 		if (local.uncommitted) return local.uncommitted + ' uncommitted';
 		if (local.unpushed) return local.unpushed + ' unpushed';
 	});
+	// Pick the message and action together so a busy sibling cannot mask a question.
+	function foldedDetail(
+		trees: Checkout[],
+		crew: Member[],
+		setup: ReturnType<typeof setupOf>,
+		ribbon: Ribbon | undefined,
+		item?: TeamItem,
+		pr?: Pull
+	) {
+		const question = crew.find((m) => m.asking);
+		if (question)
+			return {
+				kind: 'question',
+				session: sessionId(question),
+				text: question.name + ' has a question',
+				tone: 'text-accent-ink'
+			} as const;
+		if (setup === 'failed')
+			return { kind: 'setup', text: 'Setup failed', tone: 'text-danger' } as const;
+		if (setup === 'review')
+			return { kind: 'setup', text: 'Setup needs approval', tone: 'text-accent-ink' } as const;
+		const failed = crew.find((m) => m.status === 'idle' && m.lastTurn === 'failed');
+		if (failed)
+			return {
+				kind: 'failed',
+				session: sessionId(failed),
+				text: failed.name + ' stopped',
+				tone: 'text-danger'
+			} as const;
+		const state = ribbon?.standing ?? (pr && standing);
+		if (pr?.state === 'open' && pr.checks === 'failure' && !ribbon)
+			return { kind: 'checks', text: 'Checks failing', tone: 'text-danger' } as const;
+		if (state?.tone === 'danger' || (pr?.state === 'open' && pr.checks === 'failure'))
+			return {
+				kind: 'ribbon',
+				text: state?.tone === 'danger' ? state.label : 'Checks failing',
+				tone: 'text-danger'
+			} as const;
+		if (ribbon && (ribbon.keepVisible || state?.tone === 'ok' || (pr && pr.state !== 'open')))
+			return { kind: 'ribbon', text: state?.label ?? 'Branch status', tone: 'text-muted' } as const;
+		const worker = crew.find(isWorking);
+		if (worker)
+			return {
+				kind: ribbon?.primary === 'create-pull' ? 'ribbon' : 'activity',
+				text: worker.name + ' is working',
+				tone: 'text-muted'
+			} as const;
+		if (pr?.state === 'open' && pr.checks === 'pending' && !state)
+			return { kind: 'checks', text: 'Checks running', tone: 'text-muted' } as const;
+		const files = item && ('number' in item ? item.stats?.files : item.files);
+		if (files && (!ribbon || ribbon.primary === 'commit'))
+			return {
+				kind: 'review',
+				text: files + (files === 1 ? ' file changed' : ' files changed'),
+				tone: 'text-muted'
+			} as const;
+
+		if (state) return { kind: 'ribbon', text: state.label, tone: 'text-muted' } as const;
+		const tasks = runsOf(trees).flatMap(({ runner }) =>
+			runningTasks(runner.tasks, runner.jobState)
+		);
+		if (tasks.length)
+			return {
+				kind: 'activity',
+				text:
+					tasks.length === 1
+						? (tasks[0].label ?? tasks[0].name) + ' running'
+						: tasks.length + ' tasks running',
+				tone: 'text-muted'
+			} as const;
+	}
 </script>
 
 <!-- The end of every row's header: a worktree's, a pull request's, and that of a worktree in it. -->
@@ -127,10 +204,12 @@
 	{@const only = trees.length === 1 ? trees[0].tree : undefined}
 	{@const waiting = open ? undefined : trees.find(({ tree }) => setupWaits(setupOf(tree)))?.tree}
 	{@const run = waiting && runs[waiting]}
-	{@const setup = waiting && setupOf(waiting)}
+	{@const setup = waiting ? setupOf(waiting) : undefined}
 	{@const ribbon = ribbonFor?.({ pull, tree: only })}
-	{#if !open && lines}
-		<!-- Short of room, the title needs it more. Unfolded, Changes has the totals. -->
+	{@const crew = crewOf(trees.flatMap(({ agents }) => agents))}
+	{@const item = trees.length === 1 && trees[0].local?.files ? trees[0].local : pull}
+	{@const detail = open ? undefined : foldedDetail(trees, crew, setup, ribbon, item, pull)}
+	{#if detail && detail.kind !== 'review' && detail.kind !== 'activity' && lines}
 		<DiffStat
 			class="mx-1 font-mono item-meta @max-2xs/outline:hidden"
 			added={lines.added}
@@ -138,23 +217,59 @@
 		/>
 	{/if}
 	{#if !open && trees.length}
-		<OutlineCrew crew={crewOf(trees.flatMap(({ agents }) => agents))} runs={runsOf(trees)} />
+		<OutlineCrew {crew} runs={runsOf(trees)} />
 	{/if}
-	{#if waiting && run && setup}
-		<!-- With several worktrees, only the row of each says which one it is for. -->
-		{@render setupButton(
-			run.runner,
-			setup,
-			only ? undefined : () => void outline.jump([row.key, subtreeKey(waiting)])
-		)}
-	{:else if ribbon}
-		{@render ribbon({
-			folded: !open,
-			onopenchecks: pull && (() => void outline.jump([row.key, pullSectionKey(pull, 'checks')]))
-		})}
-	{:else if pull && standing}
-		<StandingIcon {standing} />
-	{/if}
+	<div
+		data-outline-detail={detail ? '' : undefined}
+		class={detail
+			? 'flex w-full min-w-0 flex-wrap items-center gap-x-1 pb-1 pl-8 text-xs'
+			: 'contents'}
+	>
+		{#if detail}
+			<span title={detail.text} class={['min-w-0 flex-1 truncate', detail.tone]}>
+				{detail.text}
+			</span>
+		{/if}
+		{#if detail?.kind === 'question'}
+			<Button size="xs" variant="primary" onclick={() => answer(detail.session)}>Answer</Button>
+		{:else if waiting && run && setup}
+			{@render setupButton(
+				run.runner,
+				setup,
+				only ? undefined : () => void outline.jump([row.key, subtreeKey(waiting)])
+			)}
+		{:else if detail?.kind === 'checks' && pull}
+			<Button
+				size="xs"
+				onclick={() => void outline.jump([row.key, pullSectionKey(pull, 'checks')])}
+			>
+				Inspect
+			</Button>
+		{:else if detail?.kind === 'failed'}
+			<Button size="xs" onclick={(event) => inspect(event, detail.session)}>Inspect</Button>
+		{:else if detail?.kind === 'activity' || detail?.kind === 'review'}
+			{#if lines}<DiffStat
+					class="mr-1 font-mono item-meta"
+					added={lines.added}
+					removed={lines.removed}
+				/>{/if}
+			{#if detail.kind === 'review' && item}
+				<OutlineDiffButton
+					open={() => showDiff(item)}
+					href={'number' in item
+						? undefined
+						: resolve(`/workspaces/[id]?changes=${encodeURIComponent(item.id)}`, { id })}
+				/>
+			{/if}
+		{:else if ribbon}
+			{@render ribbon.render({
+				folded: !open,
+				onopenchecks: pull && (() => void outline.jump([row.key, pullSectionKey(pull, 'checks')]))
+			})}
+		{:else if pull && standing}
+			<StandingIcon {standing} />
+		{/if}
+	</div>
 {/snippet}
 
 {#snippet agentRows({ tree, agents }: Checkout)}
@@ -312,7 +427,7 @@
 			count={0}
 			hint={[name, crewLabel([each])].filter(Boolean).join(' · ')}
 			description={crewLabel([each])}
-			class="h-full font-mono text-xs"
+			class="h-8 font-mono text-xs"
 		>
 			{#snippet actions()}
 				{@render headerActions([each], open, each.local?.files ? each.local : undefined)}
@@ -385,7 +500,7 @@
 			.filter(Boolean)
 			.join(' · ')}
 		description={crewLabel(checkouts)}
-		class={['h-full', !pull && 'font-mono text-xs text-ink'].filter(Boolean).join(' ')}
+		class={['h-8', !pull && 'font-mono text-xs text-ink'].filter(Boolean).join(' ')}
 	>
 		{#snippet beforeTitle()}
 			{#if pull}

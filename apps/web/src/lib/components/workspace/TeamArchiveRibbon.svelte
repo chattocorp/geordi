@@ -34,7 +34,9 @@
 		}
 	}
 	export function content(row: Row) {
-		return groups[row].actions.length ? { tree: treeRibbon, pull: pullRibbon }[row] : undefined;
+		return groups[row].actions.length
+			? { render: { tree: treeRibbon, pull: pullRibbon }[row], standing: groups[row].standing }
+			: undefined;
 	}
 </script>
 

@@ -17,6 +17,7 @@
 	import type TeamRun from './TeamRun.svelte';
 
 	export type OutlineReview = {
+		answer: (session: string) => void;
 		ribbonFor?: TeamActions['ribbonFor'];
 		/** To the pull request's own page. */
 		repositoryLink: Snippet<[Pull]>;

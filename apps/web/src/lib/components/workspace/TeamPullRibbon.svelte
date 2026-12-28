@@ -1,15 +1,21 @@
 <script module lang="ts">
+	import type { WorkspaceStanding, WorkspaceAction } from '@geordi/ui/actions';
 	import type { Snippet } from 'svelte';
 
 	/** What a row of the Outline says of itself to the actions in it. */
 	export type RibbonView = { folded: boolean; onopenchecks?: () => void };
-	export type Ribbon = Snippet<[RibbonView]>;
+	export type Ribbon = {
+		render: Snippet<[RibbonView]>;
+		standing?: WorkspaceStanding | null;
+		primary?: WorkspaceAction['id'];
+		keepVisible?: boolean;
+	};
 </script>
 
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { problemOf } from '#lib/problem.ts';
-	import { ARCHIVE, type WorkspaceAction } from '@geordi/ui/actions';
+	import { ARCHIVE } from '@geordi/ui/actions';
 	import WorkspaceActions from '@geordi/ui/WorkspaceActions.svelte';
 	import Notice from '#lib/ui/Notice.svelte';
 	import type { watchPullActions } from './review.svelte.ts';
@@ -112,7 +118,17 @@
 		return archive ||
 			outgoing ||
 			(ribbon && (ribbon.standing || ribbon.actions.length || ribbon.problem))
-			? ribbonContent
+			? {
+					render: ribbonContent,
+					standing: outgoing ?? ribbon?.standing,
+					primary: actions.find((a) => !a.aside)?.id,
+					keepVisible: !!(
+						archiveProblem ||
+						ribbon?.problem ||
+						ribbon?.unreachable ||
+						ribbon?.pending.length
+					)
+				}
 			: undefined;
 	}
 </script>

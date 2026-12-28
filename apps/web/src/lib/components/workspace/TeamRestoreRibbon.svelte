@@ -28,8 +28,13 @@
 			busy = false;
 		}
 	}
+	const standing = {
+		label: 'Worktree missing',
+		tone: 'danger',
+		icon: 'icon-[lucide--triangle-alert]'
+	} as const;
 	export function content() {
-		return ribbonContent;
+		return { render: ribbonContent, standing };
 	}
 </script>
 
@@ -38,11 +43,7 @@
 		<WorkspaceActions
 			inline
 			{folded}
-			standing={{
-				label: 'Worktree missing',
-				tone: 'danger',
-				icon: 'icon-[lucide--triangle-alert]'
-			}}
+			{standing}
 			actions={[action]}
 			pending={busy ? [action.id] : []}
 			disabled={busy}
