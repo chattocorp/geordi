@@ -34,12 +34,14 @@
 	 */
 	let {
 		tasks,
+		labelled = false,
 		shortcut,
 		stateOf,
 		runDefault,
 		stop
 	}: {
 		tasks: Task[];
+		labelled?: boolean;
 		/** Named in the run button's title: what else does. */
 		shortcut?: ShortcutId;
 		stateOf: StateOf;
@@ -54,10 +56,12 @@
 	const name = $derived(defaultsLabel(tasks));
 </script>
 
+{#snippet runLabel()}Run{/snippet}
 {#if defaults.length}
 	<Button
-		variant="ghost"
-		size="sm"
+		variant={labelled ? 'secondary' : 'ghost'}
+		size={labelled ? 'xs' : 'sm'}
+		children={labelled ? runLabel : undefined}
 		{icon}
 		label="Run {name}{shortcut ? ` (${hint(shortcut)})` : ''}"
 		aria-label="Run {name}"

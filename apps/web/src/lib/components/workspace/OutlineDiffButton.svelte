@@ -5,9 +5,9 @@
 </script>
 
 <Button
-	variant="ghost"
-	size="sm"
-	icon="icon-[lucide--git-compare]"
+	variant="secondary"
+	size="xs"
+	aria-label="Review changes"
 	label="Open combined diff"
 	{href}
 	onclick={(event) => {
@@ -16,4 +16,6 @@
 		event.preventDefault();
 		open();
 	}}
-/>
+>
+	Review
+</Button>

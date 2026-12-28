@@ -1730,7 +1730,7 @@ function saveRoom(input: RoomInput) {
 			row('Ada · rooms').getByRole('button', { name: 'Base branch: main' })
 		).toBeVisible();
 		if (!narrow()) {
-			await userEvent.click(grace.getByRole('link', { name: 'Open combined diff' }));
+			await userEvent.click(grace.getByRole('link', { name: 'Review changes' }));
 			await splitDiff(canvas);
 			await userEvent.type(
 				canvas.getByRole('combobox', { name: 'Message' }),
@@ -2140,7 +2140,7 @@ function saveRoom(input: RoomInput) {
 		const pull = outline.row(/Optional private room names/);
 		await userEvent.click(pull.getByRole('button', { name: /^Changes/ }));
 		const row = await pull.findByTitle('Modified: src/rooms.ts');
-		await userEvent.click(pull.getByRole('button', { name: 'Open combined diff' }));
+		await userEvent.click(pull.getByRole('button', { name: 'Review changes' }));
 		// Lazy viewers can mount out of order. Track the file whose context arrives late.
 		const viewer = () =>
 			canvasElement
@@ -2298,7 +2298,7 @@ function saveRoom(input: RoomInput) {
 				if (!combined) await userEvent.click(card.getByRole('button', { name: /^Changes/ }));
 				await userEvent.click(
 					combined
-						? card.getByRole(local ? 'link' : 'button', { name: 'Open combined diff' })
+						? card.getByRole(local ? 'link' : 'button', { name: 'Review changes' })
 						: await card.findByTitle('Modified: ' + path)
 				);
 				await expect(main.getAllByRole('tab')).toHaveLength(2);
@@ -3794,7 +3794,7 @@ function saveRoom(input: RoomInput) {
 			'href',
 			'/repos/client/pulls/4050'
 		);
-		await userEvent.click(row(name).getByRole('button', { name: 'Open combined diff' }));
+		await userEvent.click(row(name).getByRole('button', { name: 'Review changes' }));
 		await splitDiff(canvas);
 		await expect(canvas.getByTitle('Remove from message')).toHaveTextContent('client#4050');
 		await expect(canvas.getByRole('button', { name: '@Linus' })).toBeVisible();
@@ -3815,12 +3815,12 @@ function saveRoom(input: RoomInput) {
 			'/workspaces/Ada?agent=Grace'
 		);
 		await expect(trees.queryByRole('button', { name: /^Changes/ })).toBeNull();
-		await expect(canvas.queryByRole('button', { name: 'Open combined diff' })).toBeNull();
+		await expect(canvas.queryByRole('button', { name: 'Review changes' })).toBeNull();
 		research.work = [
 			{ ...rooms.chat.work[0], id: 'Ada', title: 'Check the room picker', branch: 'rooms' }
 		];
 		await tick();
-		await expect(trees.getByRole('link', { name: 'Open combined diff' })).toHaveAttribute(
+		await expect(trees.getByRole('link', { name: 'Review changes' })).toHaveAttribute(
 			'href',
 			'/workspaces/Ada?changes=Ada'
 		);
@@ -5798,7 +5798,7 @@ function saveRoom(input: RoomInput) {
 		};
 
 		// Chosen once, for every comparison here and in Outline.
-		await userEvent.click(row(pull).getByRole('button', { name: 'Open combined diff' }));
+		await userEvent.click(row(pull).getByRole('button', { name: 'Review changes' }));
 		await userEvent.click((await changes()).getByRole('radio', { name: 'As a tree' }));
 		await expect(JSON.parse(localStorage.getItem('geordi:changes-view')!)).toBe('tree');
 		await userEvent.click(canvas.getByRole('tab', { name: 'Outline' }));
@@ -5828,7 +5828,7 @@ function saveRoom(input: RoomInput) {
 			'aria-expanded',
 			'true'
 		);
-		await userEvent.click(row(tree).getByRole('link', { name: 'Open combined diff' }));
+		await userEvent.click(row(tree).getByRole('link', { name: 'Review changes' }));
 		const local = await changes();
 		await expect(local.getByRole('radio', { name: 'As a tree' })).toBeChecked();
 		await expect(local.getByRole('button', { name: 'src' })).toHaveAttribute(
@@ -5879,7 +5879,7 @@ function saveRoom(input: RoomInput) {
 			await expect(recipient('Grace')).toBeVisible();
 			// Splitting the panes draws the message box anew.
 			await user.type(canvas.getByRole('combobox', { name: 'Message' }), 'Check permissions');
-			await user.click(combined.getByRole('link', { name: 'Open combined diff' }));
+			await user.click(combined.getByRole('link', { name: 'Review changes' }));
 			await expect(recipient('Grace')).toBeVisible();
 			await expect(canvas.getByTitle('Remove from message')).toHaveTextContent('Grace');
 			await user.click(canvas.getByRole('button', { name: 'Send' }));
@@ -5949,7 +5949,7 @@ function saveRoom(input: RoomInput) {
 			await user.click(canvas.getByRole('tab', { name: 'Changes' }));
 		};
 		await user.click(localTree().getByRole('button', { name: 'Grace · rooms' }));
-		await user.click(localTree().getByRole('link', { name: 'Open combined diff' }));
+		await user.click(localTree().getByRole('link', { name: 'Review changes' }));
 		await waitFor(() =>
 			expect(canvas.getByRole('tab', { name: /Combined diff/, selected: true })).toBeVisible()
 		);
@@ -6016,7 +6016,7 @@ function saveRoom(input: RoomInput) {
 		}
 		await backToChanges();
 		await user.click(canvas.getByRole('tab', { name: 'Outline' }));
-		await user.click(combined().getByRole('link', { name: 'Open combined diff' }));
+		await user.click(combined().getByRole('link', { name: 'Review changes' }));
 		await backToChanges();
 		const changeScope = async (name: string) => {
 			await user.click(canvas.getByRole('button', { name: /Changes to show/ }));
@@ -6082,7 +6082,7 @@ function saveRoom(input: RoomInput) {
 		pushed = false;
 		await expect(combined().getByRole('button', { name: /^Changes/ })).toHaveTextContent('+54 −18');
 		await expect(remote().getByRole('button', { name: /^Changes/ })).toHaveTextContent('+128 −34');
-		await user.click(combined().getByRole('link', { name: 'Open combined diff' }));
+		await user.click(combined().getByRole('link', { name: 'Review changes' }));
 		await backToChanges();
 		await changeScope('Unpushed');
 		await backToChanges();
@@ -7154,10 +7154,13 @@ function saveRoom(input: RoomInput) {
 		await userEvent.keyboard('{ArrowRight}');
 		await expect(pr()).toHaveAttribute('aria-expanded', 'true');
 		await userEvent.keyboard('{ArrowRight}');
-		// The branch comes first, then who works on it.
-		await expect(outline.getByTitle('Linus · rooms')).toHaveFocus();
+		// Start with the files and checks. The agent and branch come last.
+		await expect(outline.getByRole('button', { name: /^Changes/ })).toHaveFocus();
 		await userEvent.keyboard('{ArrowDown}');
-		await expect(outline.getByRole('link', { name: 'Linus' })).toHaveFocus();
+		await expect(outline.getByRole('button', { name: /^Checks\b/, expanded: false })).toHaveFocus();
+		outline.getByRole('link', { name: 'Linus' }).focus();
+		await userEvent.keyboard('{ArrowDown}');
+		await expect(outline.getByTitle('Linus · rooms')).toHaveFocus();
 		await userEvent.keyboard('{ArrowLeft}');
 		await expect(pr()).toHaveFocus();
 		await userEvent.keyboard('optional');
@@ -7179,11 +7182,12 @@ function saveRoom(input: RoomInput) {
 		await expect(pulls.queryByRole('button', { name: 'Done' })).toBeNull();
 		pr.focus();
 		await userEvent.keyboard('{ArrowRight}');
-		for (const name of ['Description', 'Checks', 'Other checks', 'Changes']) {
+		for (const name of ['Changes', 'Checks', 'Other checks', 'Description']) {
 			await userEvent.keyboard('{ArrowDown}');
 			await expect(row(name)).toHaveFocus();
 			await expect(row(name)).toHaveAttribute('aria-expanded', 'false');
 		}
+		await userEvent.keyboard('{ArrowUp}{ArrowUp}{ArrowUp}');
 		// Enter folds too. The files are one level below their section.
 		await userEvent.keyboard('{Enter}');
 		await expect(row('Changes')).toHaveAttribute('aria-expanded', 'true');
@@ -7198,7 +7202,7 @@ function saveRoom(input: RoomInput) {
 		await expect(row('Changes')).toHaveFocus();
 		await userEvent.keyboard('{ArrowLeft}');
 		await expect(row('Changes')).toHaveAttribute('aria-expanded', 'false');
-		await userEvent.keyboard('{ArrowUp}{ArrowRight}{ArrowRight}');
+		await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowRight}{ArrowRight}');
 		await expect(pulls.getByRole('link', { name: /Sign desktop app/ })).toHaveFocus();
 		await userEvent.keyboard('{ArrowLeft}');
 		await expect(row('Other checks')).toHaveFocus();
@@ -7512,7 +7516,12 @@ function saveRoom(input: RoomInput) {
 		);
 		const pillSize = getComputedStyle(merge).fontSize;
 		const controls = within(tasks.parentElement!);
-		await userEvent.click(controls.getByRole('button', { name: 'Run Web server' }));
+		const runDefault = controls.getByRole('button', { name: 'Run Web server' });
+		await expect(runDefault).toHaveTextContent('Run');
+		await expect(
+			within(changes.parentElement!).getByRole('link', { name: 'Review changes' })
+		).toHaveTextContent('Review');
+		await userEvent.click(runDefault);
 		await expect(runTasks).toHaveBeenLastCalledWith(
 			expect.objectContaining({ workspaceId: 'Linus', tasks: ['web'] })
 		);
@@ -7521,7 +7530,7 @@ function saveRoom(input: RoomInput) {
 		await expect(tasks).toHaveAttribute('aria-expanded', 'false');
 		if (!toggle) {
 			await userEvent.click(
-				within(changes.parentElement!).getByRole('link', { name: 'Open combined diff' })
+				within(changes.parentElement!).getByRole('link', { name: 'Review changes' })
 			);
 			await expect(changes).toHaveAttribute('aria-expanded', 'false');
 			await expect(canvas.getByRole('tabpanel', { name: /Combined diff.*rooms/ })).toBeVisible();

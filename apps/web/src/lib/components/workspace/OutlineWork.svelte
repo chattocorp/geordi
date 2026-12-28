@@ -223,22 +223,37 @@
 	{@const run = runs[tree]}
 	{@const live = run?.live.current}
 	{@const release = releaseOf(run)}
-	{#if release && run}
-		{@const item = local ?? pull}
-		<!-- A note not pushed yet is only in the worktree's own diff. -->
-		<OutlineRelease {tree} {run} {release} onopen={item && ((path) => showDiff(item, path))} />
-	{/if}
 	{#if live?.available && run}
 		{@const { runner } = run}
 		{@const terminals = terminalTabs.get(tree) ?? []}
 		{@const terminalKey = treeSectionKey(tree, 'terminals')}
+		{#if runner.listed}
+			<OutlineNode rowKey={treeSectionKey(tree, 'tasks')} title="Tasks" count={runner.tasks.length}>
+				{#snippet actions()}
+					{#if runner.config?.problem}
+						<span class="truncate item-meta text-danger">Invalid configuration</span>
+					{:else}
+						<div class="tools">
+							<RunTools
+								labelled
+								tasks={runner.tasks}
+								stateOf={runner.jobState}
+								runDefault={runner.runDefault}
+								stop={runner.stop}
+							/>
+						</div>
+					{/if}
+				{/snippet}
+				<TaskList foldKey={storageKey + ':tasks:' + tree} {runner} />
+			</OutlineNode>
+		{/if}
 		<OutlineNode rowKey={terminalKey} title="Terminals" count={terminals.length}>
 			{#snippet actions()}
 				<Button
 					variant="ghost"
 					size="sm"
 					label="New terminal"
-					icon="icon-[lucide--square-terminal]"
+					icon="icon-[lucide--plus]"
 					disabled={!live.terminalsReady || !!run.live.error}
 					onclick={() => {
 						setOpen(terminalKey, true);
@@ -269,27 +284,13 @@
 				</p>
 			{/each}
 		</OutlineNode>
-		{#if runner.listed}
-			<OutlineNode rowKey={treeSectionKey(tree, 'tasks')} title="Tasks" count={runner.tasks.length}>
-				{#snippet actions()}
-					{#if runner.config?.problem}
-						<span class="truncate item-meta text-danger">Invalid configuration</span>
-					{:else}
-						<div class="tools">
-							<RunTools
-								tasks={runner.tasks}
-								stateOf={runner.jobState}
-								runDefault={runner.runDefault}
-								stop={runner.stop}
-							/>
-						</div>
-					{/if}
-				{/snippet}
-				<TaskList foldKey={storageKey + ':tasks:' + tree} {runner} />
-			</OutlineNode>
-		{/if}
 	{:else if !local?.files}
 		<p class="px-2 py-1 text-muted">{live ? 'Unavailable' : 'Waiting for checkout'}</p>
+	{/if}
+	{#if release && run}
+		{@const item = local ?? pull}
+		<!-- A note not pushed yet is only in the worktree's own diff. -->
+		<OutlineRelease {tree} {run} {release} onopen={item && ((path) => showDiff(item, path))} />
 	{/if}
 {/snippet}
 
@@ -317,14 +318,14 @@
 				{@render headerActions([each], open, each.local?.files ? each.local : undefined)}
 			{/snippet}
 			{@render setupRow(each)}
-			{@render agentRows(each)}
 			{#if each.local?.files}{@render localChanges(each, each.local)}{/if}
 			{@render workbench(each)}
+			{@render agentRows(each)}
 		</OutlineNode>
 	</div>
 {/snippet}
 
-{#snippet pullSections(pull: Pull, details: ReturnType<typeof comparisons.details>)}
+{#snippet description(pull: Pull, details: ReturnType<typeof comparisons.details>)}
 	<OutlineNode rowKey={pullSectionKey(pull, 'description')} title="Description" count={0}>
 		{#snippet actions()}{@render repositoryLink(pull)}{/snippet}
 		<div class="px-2 py-2 text-sm wrap-anywhere">
@@ -339,6 +340,9 @@
 			{/if}
 		</div>
 	</OutlineNode>
+{/snippet}
+
+{#snippet checkRows(pull: Pull, details: ReturnType<typeof comparisons.details>)}
 	{#each checks as list (list.id)}
 		<!-- Its summary counts the checks. -->
 		<OutlineNode
@@ -402,6 +406,33 @@
 		{#if checkout}
 			{@render setupRow(checkout)}
 		{/if}
+		{#if checkout && local}
+			{@render localChanges(checkout, local, differs)}
+		{:else if pull}
+			<OutlineChanges
+				rowKey={checkout
+					? treeSectionKey(checkout.tree, 'changes')
+					: pullSectionKey(pull, 'changes')}
+				item={pull}
+				files={pull.stats?.files ?? 0}
+				{lines}
+				{comparisons}
+				{showDiff}
+				activePath={activePath?.key === keyOf(pull) ? activePath.path : undefined}
+			/>
+		{/if}
+		{#if pull && details}
+			{@render checkRows(pull, details)}
+		{/if}
+		{#if checkout}{@render workbench(checkout)}{/if}
+		{#each extras as extra (extraRow(extra).at(-1))}
+			<OutlineExtra {extra} label={extraLabel(extra)} within />
+		{/each}
+		{#each checkout ? [] : checkouts as each (each.tree)}{@render subtree(each)}{/each}
+		{#if pull && details}
+			{@render description(pull, details)}
+		{/if}
+		{#if checkout}{@render agentRows(checkout)}{/if}
 		<!-- Several worktrees name their own branches: then this is only for where they all go. -->
 		{#if pull && (checkout || target)}
 			<OutlineItem
@@ -420,29 +451,5 @@
 		{:else if checkout}
 			{@render comparedWith(checkout)}
 		{/if}
-		{#if checkout}{@render agentRows(checkout)}{/if}
-		{#each extras as extra (extraRow(extra).at(-1))}
-			<OutlineExtra {extra} label={extraLabel(extra)} within />
-		{/each}
-		{#each checkout ? [] : checkouts as each (each.tree)}{@render subtree(each)}{/each}
-		{#if pull && details}
-			{@render pullSections(pull, details)}
-		{/if}
-		{#if checkout && local}
-			{@render localChanges(checkout, local, differs)}
-		{:else if pull}
-			<OutlineChanges
-				rowKey={checkout
-					? treeSectionKey(checkout.tree, 'changes')
-					: pullSectionKey(pull, 'changes')}
-				item={pull}
-				files={pull.stats?.files ?? 0}
-				{lines}
-				{comparisons}
-				{showDiff}
-				activePath={activePath?.key === keyOf(pull) ? activePath.path : undefined}
-			/>
-		{/if}
-		{#if checkout}{@render workbench(checkout)}{/if}
 	</OutlineNode>
 </div>
