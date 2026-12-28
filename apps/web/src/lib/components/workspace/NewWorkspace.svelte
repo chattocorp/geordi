@@ -12,7 +12,7 @@
 	import { draft } from '#lib/drafts.svelte.ts';
 	import { persisted } from '@geordi/ui/persisted';
 	import AddRepository from '../AddRepository.svelte';
-	import Button from '@geordi/ui/Button.svelte';
+	import FirstRepository, { installAgent } from './FirstRepository.svelte';
 	import MessageComposer from '#lib/components/MessageComposer.svelte';
 	import ComposerButton from '@geordi/ui/ComposerButton.svelte';
 	import RepoPicker from './RepoPicker.svelte';
@@ -58,15 +58,18 @@
 	// What was written and not sent yet is still there when one comes back, though: one
 	// draft for a new workspace, and one for each workspace to start a conversation in.
 	prompt.set('');
+	const draftKey = () =>
+		alongside ? `alongside:${alongside}` : issue ? `issue:${preferred}:${issue.url}` : 'new';
 	const written = draft(
-		() =>
-			alongside ? `alongside:${alongside}` : issue ? `issue:${preferred}:${issue.url}` : 'new',
+		draftKey,
 		() => prompt,
 		() => (issue ? `${issue.title}\n${issue.url}` : '')
 	);
 	// (Starting one goes to it, so the form is not reset: the draft is forgotten here.)
 	const form = createWorkspace.enhance(async ({ submit }) => {
-		if (await submit()) written.clear();
+		// Navigation can unmount this page before submit resolves.
+		const key = draftKey();
+		if (await submit()) written.clear(key);
 	});
 
 	/** The repository it begins in, as picked here, else as preferred. */
@@ -87,6 +90,10 @@
 
 	// `undefined` until loaded, `null` while no daemon is connected: nothing to choose from
 	const offered = follow<Navigation>('navigation');
+	const explain = $derived(!alongside && offered.current?.workspaces.length === 0);
+	let picker = $state<BranchPicker>();
+	const branch = $derived(picker?.selectedBranch());
+	const hasTask = $derived(!!prompt.value()?.trim() || written.images.length > 0);
 	const harnesses = $derived(offered.current?.harnesses);
 	// what each agent's usage limits leave, beside its models
 	const limits = follow<Limits>('limits');
@@ -157,10 +164,7 @@
 	<AddRepository bind:this={adding} onadded={added} />
 {/if}
 {#if !alongside && available.length === 0}
-	<div class="empty">
-		<p class="pb-4">Agents work in a repository. Add one first.</p>
-		<Button variant="primary" onclick={() => adding?.start()}>Add repository…</Button>
-	</div>
+	<FirstRepository add={() => adding?.start()} missingAgent={harnesses?.length === 0} />
 {:else}
 	<MessageComposer
 		allowEmpty
@@ -175,7 +179,11 @@
 		{label}
 		{focused}
 		rows={alongside ? undefined : 5}
-		placeholder={alongside ? 'What should the agent do?' : 'What should we work on?'}
+		placeholder={alongside
+			? 'What should the agent do?'
+			: explain && !written.images.length
+				? 'Write your first message, or leave this blank to create a workspace without starting the agent.'
+				: 'What should we work on?'}
 		field={prompt.as('text')}
 		onkeydown={(event) => {
 			// Enter starts the workspace, but not while there is no daemon to run it
@@ -208,7 +216,7 @@
 			{/if}
 		{/snippet}
 		{#snippet footer()}
-			<div class="flex min-w-0 flex-wrap items-center gap-1">
+			<div class={alongside ? 'flex min-w-0 flex-wrap items-center gap-1' : 'contents'}>
 				<!-- the repository to work in -->
 				{#if !alongside}
 					<RepoPicker
@@ -218,6 +226,9 @@
 						bind:value={() => repo.id, pick}
 					/>
 					<BranchPicker
+						bind:this={picker}
+						label="Start from"
+						showLabel
 						{listBranches}
 						repoId={repo.id}
 						bind:value={base}
@@ -236,6 +247,7 @@
 					</span>
 				{:else if harnesses?.length}
 					<HarnessPicker
+						creating={!alongside}
 						{harnesses}
 						choice={selection}
 						team={team.length > 0}
@@ -255,7 +267,7 @@
 					</span>
 				{:else if harnesses}
 					<span class="text-sm text-muted">
-						Install Claude Code, Codex, or OpenCode to start a workspace.
+						{installAgent}
 					</span>
 				{/if}
 			</div>
@@ -273,13 +285,20 @@
 				<ComposerButton
 					type="submit"
 					variant="primary"
-					icon="icon-[lucide--arrow-up]"
+					icon={hasTask ? 'icon-[lucide--arrow-up]' : 'icon-[lucide--plus]'}
 					class="ml-auto"
 					disabled={!chosen}
 				>
-					{prompt.value()?.trim() ? 'Make it so' : 'Start workspace'}
+					{hasTask ? 'Start workspace' : 'Create workspace'}
 				</ComposerButton>
 			{/if}
 		{/snippet}
 	</MessageComposer>
+	{#if explain}
+		<p class="mt-4 text-center text-sm text-balance text-muted">
+			Geordi will create a new branch {#if branch}
+				from <code class="code-dense wrap-anywhere">{branch}</code>{/if} and check it out in a separate
+			Git worktree.
+		</p>
+	{/if}
 {/if}

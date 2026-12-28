@@ -2,6 +2,7 @@
 	export type SelectOption<T extends string = string> = {
 		value: T;
 		label: string;
+		description?: string;
 		/** Other words to find it by, not shown. */
 		keywords?: string;
 		/** The heading it is listed under, with the options before it that have the same. */
@@ -19,6 +20,7 @@
 		/** What is being chosen; read out, not shown. */
 		label: string;
 		title?: string;
+		hint?: string;
 		/** A keyboard shortcut that opens and focuses this picker, given its button. */
 		shortcut?: (event: KeyboardEvent, button: HTMLElement) => boolean;
 		value?: T;
@@ -39,6 +41,7 @@
 	};
 	let {
 		label,
+		hint,
 		title,
 		value = $bindable(),
 		options,
@@ -84,11 +87,10 @@
 		const from = button.getBoundingClientRect();
 		const below = innerHeight - from.bottom;
 		const left = Math.max(8, Math.min(from.left, innerWidth - ROOM.width - 8));
+		const above = below < ROOM.height && from.top > below;
 		place =
-			`left: ${left}px; ` +
-			(below < ROOM.height && from.top > below
-				? `bottom: ${innerHeight - from.top + 6}px`
-				: `top: ${from.bottom + 6}px`);
+			`left: ${left}px; max-height: ${(above ? from.top : below) - 14}px; max-width: ${innerWidth - 16}px; ` +
+			(above ? `bottom: ${innerHeight - from.top + 6}px` : `top: ${from.bottom + 6}px`);
 		query = '';
 		active = Math.max(0, options.indexOf(selected));
 	}
@@ -180,7 +182,10 @@
 	{onbeforetoggle}
 	{ontoggle}
 	style="inset: auto; {place}"
-	class="m-0 w-72 flex-col card-float px-2 py-1 text-ink open:flex"
+	class={[
+		'm-0 flex-col card-float px-2 py-1 text-ink open:flex',
+		hint || options.some((option) => option.description) ? 'w-80' : 'w-72'
+	]}
 >
 	<label class="flex items-center gap-2 border-b border-line px-1 pt-1 pb-2 text-muted">
 		<span class="icon-[lucide--search] size-3.5 shrink-0"></span>
@@ -193,6 +198,7 @@
 			aria-label={label}
 			aria-expanded={open}
 			aria-controls="{id}-list"
+			aria-describedby={hint ? id + '-hint' : undefined}
 			aria-activedescendant={matches[active] ? `${id}-${active}` : undefined}
 			aria-autocomplete="list"
 			autocomplete="off"
@@ -201,6 +207,7 @@
 			class="w-full min-w-0 bg-transparent text-sm text-ink placeholder:text-faint focus-visible:outline-none"
 		/>
 	</label>
+	{#if hint}<p id="{id}-hint" class="px-2 pt-2 pb-1 text-xs text-pretty text-muted">{hint}</p>{/if}
 	<div id="{id}-list" role="listbox" aria-label={label} class="scroller max-h-72 py-1">
 		{#each matches as { item, indices }, index (item.value)}
 			<!-- headings while the list is in its order: a search orders it by match -->
@@ -213,17 +220,29 @@
 				id="{id}-{index}"
 				tabindex="-1"
 				aria-selected={item === selected}
+				aria-describedby={item.description ? id + '-' + index + '-description' : undefined}
 				onclick={() => choose(item)}
 				onpointermove={() => (active = index)}
 				class={['menu-item', index === active && 'item-picked']}
 			>
 				{@render icon?.(item)}
-				<span class="min-w-0 flex-1 truncate">
-					{#each fuzzySegments(item.label, indices) as segment, at (at)}
-						{#if segment.hit}<mark class="bg-transparent font-semibold text-accent-ink">
-								{segment.text}
-							</mark>{:else}{segment.text}{/if}
-					{/each}
+				<span class="min-w-0 flex-1">
+					<span class="block truncate">
+						{#each fuzzySegments(item.label, indices) as segment, at (at)}
+							{#if segment.hit}<mark class="bg-transparent font-semibold text-accent-ink">
+									{segment.text}
+								</mark>{:else}{segment.text}{/if}
+						{/each}
+					</span>
+					{#if item.description}
+						<span
+							id="{id}-{index}-description"
+							aria-hidden="true"
+							class="mt-0.5 block text-xs font-normal text-pretty wrap-anywhere whitespace-normal text-muted"
+						>
+							{item.description}
+						</span>
+					{/if}
 				</span>
 				{#if item === selected}<span class="icon-[lucide--check] size-3.5 shrink-0"></span>{/if}
 				<!-- last, so that what is aside lines up, whichever is chosen -->

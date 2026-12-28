@@ -14,11 +14,11 @@
 
 <!-- something on its way up comes first: it answers the shortcut at once -->
 {#if tasks.some((task) => stateOf(task.name) === 'starting')}
-	<ProgressIcon label="Job starting" class="size-3.5" />
+	<ProgressIcon label="Task starting" class="size-3.5" />
 {:else if running.length > 0}
 	<!-- something ready to be looked at, if anything is; else work going on -->
 	<RunningJob
-		label="Job running"
+		label="Task running"
 		listens={running.some((task) => (task.ports?.length ?? 1) > 0)}
 		class="size-3.5"
 	/>

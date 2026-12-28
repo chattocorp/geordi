@@ -1245,6 +1245,13 @@ function saveRoom(input: RoomInput) {
 			}
 		}
 	});
+	const firstChat = $state<ComponentProps<typeof TeamChat>['chat']>({
+		members: [{ ...members[0], status: 'idle' }],
+		posts: [],
+		work: [],
+		pulls: [],
+		pullDetails: {}
+	});
 	const leadQuestion = {
 		kind: 'question' as const,
 		teamSeq: 4,
@@ -7247,7 +7254,7 @@ function saveRoom(input: RoomInput) {
 			ctrlKey: !mac,
 			altKey: true
 		});
-		const palette = await within(document.body).findByPlaceholderText('Choose a checkout…');
+		const palette = await within(document.body).findByPlaceholderText('Choose a worktree…');
 		await waitFor(() => expect(palette).toBeVisible());
 		await expect(runTasks).not.toHaveBeenCalled();
 		await userEvent.keyboard('{Escape}');
@@ -8752,3 +8759,36 @@ function saveRoom(input: RoomInput) {
 		});
 	}}
 />
+
+<Story
+	name="First message in a new worktree"
+	asChild
+	beforeEach={() => {
+		firstChat.posts = [];
+	}}
+	play={async ({ canvas }) => {
+		await expect(await canvas.findByText('Your worktree is ready')).toBeVisible();
+		await expect(canvas.getByText('Send Ada your first message.')).toBeVisible();
+		await expect(
+			within(canvas.getByRole('region', { name: 'Team chat' })).getByRole('button', {
+				name: 'Open terminal'
+			})
+		).toBeEnabled();
+		await userEvent.type(
+			canvas.getByRole('combobox', { name: 'Message' }),
+			'Review the API{Enter}'
+		);
+		const log = within(await canvas.findByRole('log'));
+		await waitFor(() => expect(log.getByText('Review the API')).toBeVisible());
+		await expect(canvas.queryByText('Your worktree is ready')).toBeNull();
+	}}
+>
+	<TeamChat
+		{...rooms}
+		chat={firstChat}
+		{execution}
+		send={async (text) => {
+			firstChat.posts = [{ seq: 1, author: null, text, mentions: [], at }];
+		}}
+	/>
+</Story>

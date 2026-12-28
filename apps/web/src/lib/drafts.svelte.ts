@@ -71,6 +71,6 @@ export function draft(key: () => string, field: () => Field, initial = () => '')
 		set images(next: string[]) {
 			images = next;
 		},
-		clear: () => write(untrack(key), { text: '', images: [] })
+		clear: (savedKey = untrack(key)) => write(savedKey, { text: '', images: [] })
 	};
 }

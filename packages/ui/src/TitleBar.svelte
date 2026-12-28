@@ -36,7 +36,10 @@
 	class={['flex min-h-14 shrink-0 items-center gap-3 bg-frame px-5 select-none window-drag', extra]}
 >
 	{#snippet heading()}
-		{@render lead?.()?.()}
+		<!-- The sidebar can be docked on the server and hidden on the client.
+		     An explicit block lets hydration replace the whole lead. -->
+		{@const prefix = lead?.()}
+		{#if prefix}{@render prefix()}{/if}
 		{@render children?.()}
 	{/snippet}
 	{#if actions}

@@ -34,6 +34,18 @@
 	<Select label="Size" options={sizes} bind:value={size} />
 </Story>
 
+<Story name="With explanations" asChild>
+	<Select
+		label="Size"
+		hint="Choose a size for the preview."
+		options={[
+			{ value: 's', label: 'Small', description: 'Fits beside the editor.' },
+			{ value: 'm', label: 'Medium', description: 'Uses the full width of the preview pane.' }
+		]}
+		bind:value={size}
+	/>
+</Story>
+
 <!-- headings while the list is in its own order; a search lists by match -->
 <Story name="Grouped options" asChild>
 	<Select

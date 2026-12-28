@@ -404,7 +404,7 @@
 								{#if running}<Spinner label="Claude working" />
 								{:else}<AgentAvatar agent="claude" bare />{/if}
 							</span>
-							<span>Conversation</span>
+							<span>Team Chat</span>
 						{/if}
 					{/snippet}
 				</PaneTabs>

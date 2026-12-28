@@ -5,8 +5,8 @@ import Spinner from '@geordi/ui/Spinner.svelte';
 import Base from '../layouts/Base.astro';
 import { site } from '../site.ts';
 
-/** The ribbon at the top of a workspace: how the work stands, and the step that is next. */
-const ribbon = [
+/** Examples of pull request actions in Outline. */
+const actions = [
 	{
 		tone: 'bg-sunken text-muted',
 		icon: 'icon-[lucide--file-diff]',
@@ -41,16 +41,20 @@ const ribbon = [
 
 const steps = [
 	{
-		title: 'Install Claude Code, Codex, or OpenCode and sign in',
-		text: 'For GitHub, Geordi uses your gh CLI login.'
+		title: 'Set up your CLI',
+		text: 'Install Claude Code, Codex or OpenCode and sign in. If you use GitHub, run gh auth login too.'
 	},
 	{
-		title: 'Install the app',
-		text: 'Download it for your system and open it.'
+		title: 'Add a repository',
+		text: 'Open Geordi, click “Add repository…” and pick a local checkout. Each workspace gets a new branch in a separate Git worktree.'
 	},
 	{
-		title: 'Start your first workspace',
-		text: 'Add a repository, describe what you want done, pick an agent and press send.'
+		title: 'Try a small change',
+		text: 'Pick a base branch and a model. Type “After sign-in, take me back to the page I was on” and click “Start workspace”. To open the worktree first, leave the message blank and click “Create workspace”.'
+	},
+	{
+		title: 'Read the diff',
+		text: 'Click “Review” next to the branch in Outline. Ask for changes in Team Chat, or click “Create PR” to open a pull request.'
 	}
 ];
 ---
@@ -60,8 +64,8 @@ const steps = [
 		<div class="max-w-4xl pt-4 pb-10 sm:pt-10 sm:pb-14">
 			<h1 class="text-display font-semibold text-balance">A calmer way to run coding agents.</h1>
 			<p class="mt-6 max-w-2xl text-lede text-pretty text-muted sm:mt-8">
-				Run Claude Code, Codex, and OpenCode side by side, each task on a branch of its own. Review
-				what they did, and take it all the way to a merged pull request.
+				Run Claude Code, Codex, or OpenCode on your machine. Each workspace gets its own Git
+				worktree, so you can try a change on one branch while an agent works on another.
 			</p>
 			<div class="mt-8">
 				<ReleaseDownloads>
@@ -84,21 +88,21 @@ const steps = [
 			<div>
 				<h3 class="text-headline font-semibold text-balance">Quitting doesn't stop your agents</h3>
 				<p class="mt-4 text-pretty text-muted">
-					Agents run in a background process, not in the window. Quit Geordi or install an update in
-					the middle of a task and they keep working. Open it again and you're caught up.
+					You can quit Geordi halfway through a code review. The agent keeps running in the
+					background. Reopen the workspace to read its comments.
 				</p>
 			</div>
 		</article>
 
 		<article class="flex flex-col gap-8 sheet sheet-pad lg:col-span-7">
 			<div>
-				<h3 class="text-headline font-semibold text-balance">See where your pull request stands</h3>
+				<h3 class="text-headline font-semibold text-balance">Check on your pull requests</h3>
 				<p class="mt-4 text-pretty text-muted">
-					The sidebar shows how every workspace stands. Open one and the next step is a click away.
+					The sidebar flags failed checks, merge conflicts and pull requests ready to merge.
 				</p>
 			</div>
 			<ol class="mt-auto space-y-2">
-				{ribbon.map((state) => (
+				{actions.map((state) => (
 					<li
 						class:list={[
 							'flex h-9 w-fit items-center gap-2 rounded-full pr-1 pl-3 text-sm font-medium',
@@ -121,9 +125,10 @@ const steps = [
 					Run the same app in several workspaces
 				</h3>
 				<p class="mt-4 text-pretty text-muted">
-					Every workspace gets ports of its own. Name the ports your tasks listen on, start them on{' '}
-					<code class="code text-(--inline-code)">$GEORDI_PORT_&lt;NAME&gt;</code>, and you can open
-					two branches side by side.
+					Geordi assigns ports per worktree. Name a port{' '}
+					<code class="code text-(--inline-code)">web</code> in your task and pass{' '}
+					<code class="code text-(--inline-code)">$GEORDI_PORT_WEB</code> to your dev server instead
+					of hard-coding port 3000.
 				</p>
 				<p class="mt-4">
 					<a href={site.docs.configuration} class="text-link">
@@ -157,11 +162,10 @@ const steps = [
 
 		<article class="flex flex-col gap-8 sheet-quiet sheet-pad lg:col-span-5">
 			<div class="max-w-xl">
-				<h3 class="text-headline font-semibold text-balance">Agents can run agents</h3>
+				<h3 class="text-headline font-semibold text-balance">Get a second opinion</h3>
 				<p class="mt-4 text-pretty text-muted">
-					Ask Claude to have Codex review its work, or to split a job between a few helpers. Geordi
-					gives every agent tools to start, message and stop other agents. The helpers aren't hidden
-					away: each is a conversation of its own that you can read and step into.
+					Ask Claude Code to fix a bug and have Codex review the patch. You can open either
+					conversation from the Team section in Outline.
 				</p>
 			</div>
 			<div class="mt-auto">
@@ -182,8 +186,8 @@ const steps = [
 					</p>
 				</div>
 				<p class="mt-4 max-w-prose">
-					I've asked Codex to review the change, and another agent to look for other places that
-					send people to the home page. I'll let you know what they find.
+					Codex is reviewing the sign-in fix. I’ve asked another agent to look for other redirects
+					to the home page.
 				</p>
 			</div>
 		</article>
@@ -193,7 +197,7 @@ const steps = [
 		<div>
 			<h2 class="text-headline font-semibold text-balance">Try it</h2>
 			<p class="mt-4 max-w-xl text-pretty text-muted">
-				Expect a rough edge or two. For help, come to the{' '}
+				Need help? Ask in the{' '}
 				<a class="text-link" href={site.support}>
 					#geordi channel on Chatto HQ
 				</a>

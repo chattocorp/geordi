@@ -17,6 +17,7 @@
 		main,
 		title,
 		label = 'Branch',
+		showLabel = false,
 		icon = 'icon-[lucide--git-branch]',
 		without,
 		shortcut
@@ -30,8 +31,9 @@
 		/** What to call the branch work starts from until the repository says. */
 		main?: string;
 		title?: string;
-		/** What is being chosen; read out, not shown. */
+		/** What is being chosen. */
 		label?: string;
+		showLabel?: boolean;
 		/** The sign before the name. */
 		icon?: string;
 		/** A branch not to offer: a worktree's own, which it can't be compared with. */
@@ -63,6 +65,10 @@
 	const known = $derived(found?.repoId === repoId ? found : null);
 	const start = $derived(known ? known.start : main);
 	const selected = $derived(target ?? (value || start));
+	// Include the resolved default branch in the new workspace explanation.
+	export function selectedBranch() {
+		return selected;
+	}
 	const options = $derived([
 		...(start && start !== without ? [{ value: '', label: start }] : []),
 		...(known?.branches ?? [])
@@ -92,6 +98,7 @@
 	>
 		{#snippet trigger()}
 			{#if icon}<span class={[icon, 'size-3.5 shrink-0']}></span>{/if}
+			{#if showLabel}<span class="shrink-0">{label}</span>{/if}
 			<span class={['truncate text-ink', target && 'code-dense']}>{selected}</span>
 		{/snippet}
 	</Select>
