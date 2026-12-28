@@ -60,7 +60,8 @@ New workspaces you start in Geordi open in Team Chat. You can work with one lead
 - Fold **Team** to see a shortcut to the first open question or, if there are none, a stopped session. Fold **Work** to see a shortcut to failed checks, conflicts, failed setup or setup awaiting approval, in that order. Select the shortcut to go straight to the item. When another tab covers Outline, a dot on its tab shows the highest priority shortcut, with Team first. In the workspace list, a question takes priority over a failure, and a failure stays visible while agents work.
 - Outline lists every worktree of the team, including worktrees in other repositories, worktrees nobody has worked in yet and worktrees with nothing left in them. It also lists every pull request whose branch one of these worktrees is on or was on, and pull requests agents reported creating. A pull request an agent only links to does not appear. Nor does one Geordi has not looked up yet: each appears once, in its place.
 - Worktrees of another repository show its name before the branch. Changes appear under a worktree as files change.
-- **Work** has one row for each worktree and pull request, and a single one for a worktree with its pull request. Worktrees come first, in the order they were made, then pull requests nobody has checked out here, then unmanaged worktrees. The row of a worktree keeps its place and what is expanded in it when its pull request opens or merges.
+- **Work** starts with the issues the team works on, where any are linked (FDR-031). Use **+** beside it to link one.
+- After those, **Work** has one row for each worktree and pull request, and a single one for a worktree with its pull request. Worktrees come first, in the order they were made, then pull requests nobody has checked out here, then unmanaged worktrees. The row of a worktree keeps its place and what is expanded in it when its pull request opens or merges.
 - Outline indents a stacked open pull request beneath its base. Only a unique branch match in the same repository connects them. Changing the target or merging a pull request updates the stack.
 - A merged or closed pull request stays with its worktree while that is on its branch. After that, or without a worktree, it is in **Done**, the last row under **Work**. It starts folded and shows how many it holds. Its rows keep their details and offer **Dismiss**. A link to a finished pull request expands **Done**. Without finished pull requests, there is no such row.
 - Tasks, the terminal and ribbon actions such as Merge need a checkout. A pull request without one shows its description, checks and changes. It moves to **Done** once it is merged or closed.
@@ -212,4 +213,4 @@ Each teammate's row under Team ends with what it runs on: the provider's mark, t
 ## Related
 
 - **ADRs:** ADR-004, ADR-009, ADR-010, ADR-014, ADR-020
-- **FDRs:** FDR-002, FDR-003, FDR-006, FDR-010, FDR-016, FDR-020, FDR-023, FDR-024, FDR-026, FDR-027
+- **FDRs:** FDR-002, FDR-003, FDR-006, FDR-010, FDR-016, FDR-020, FDR-023, FDR-024, FDR-026, FDR-027, FDR-031

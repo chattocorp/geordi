@@ -1,8 +1,9 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
-	import { expect, within } from 'storybook/test';
+	import { expect, userEvent, within } from 'storybook/test';
 	import type { RepositoryItem } from '@geordi/upstream';
 	import RepositoryHome from './RepositoryHome.svelte';
+	import ContextMenu from '#lib/ui/ContextMenu.svelte';
 	const { Story } = defineMeta({ title: 'Geordi/Repository home', component: RepositoryHome });
 
 	const now = Date.parse('2026-12-02T12:00:00Z');
@@ -65,11 +66,17 @@
 			snoozedUntil: 'indefinitely' as const
 		}
 	];
+	/** One pull request's workspace, and the two that an issue is linked to. */
+	const worksOn: Record<string, { id: string; title: string; href: string }[]> = {
+		'609': [workspaces[0]],
+		'614': [workspaces[1]],
+		'613': [workspaces[1], workspaces[2]]
+	};
 	const common = {
 		workspaces,
 		newWorkspace: '/?repo=forge',
 		hrefOf: (item: RepositoryItem) => `#${item.kind}-${item.number}`,
-		workspaceOf: (item: RepositoryItem) => (item.number === '609' ? '#w1' : undefined),
+		workspacesOf: (item: RepositoryItem) => worksOn[item.number] ?? [],
 		startFrom: (issue: RepositoryItem) => `/?issue=${issue.number}`,
 		now
 	};
@@ -82,12 +89,37 @@
 		const canvas = within(canvasElement);
 		await expect(canvas.getByRole('img', { name: 'Review requested' })).toBeTruthy();
 		// the pull request a workspace made opens that workspace
-		await expect(canvas.getByRole('link', { name: 'Open workspace' }).getAttribute('href')).toBe(
-			'#w1'
-		);
-		await expect(canvas.getAllByRole('link', { name: 'Start workspace' })).toHaveLength(3);
+		const open = canvas.getAllByRole('link', { name: 'Open workspace' });
+		await expect(open.map((link) => link.getAttribute('href'))).toEqual(['#w1', '#w2']);
+		await expect(canvas.getAllByRole('link', { name: 'Start workspace' })).toHaveLength(1);
 	}}
 />
+<Story
+	name="Several workspaces on an issue"
+	args={{ ...common, home: { overview, looking: false } }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole('button', { name: 'Open workspace…' }));
+		const names = () => canvas.getAllByRole('menuitem').map((item) => item.textContent!.trim());
+		await expect(names()).toEqual([
+			'Tidy the settings page',
+			'Try a denser changes tree',
+			'Start another workspace'
+		]);
+		await userEvent.keyboard('{Escape}');
+		// Where one workspace opens at once, starting another is in the row's own menu.
+		await userEvent.pointer({
+			keys: '[MouseRight]',
+			target: canvas.getByText(/Archive asks twice/)
+		});
+		await expect(names()).toEqual(['Tidy the settings page', 'Start another workspace']);
+	}}
+>
+	{#snippet template(args)}
+		<RepositoryHome {...args} />
+		<ContextMenu />
+	{/snippet}
+</Story>
 <Story
 	name="Nothing needs you"
 	args={{

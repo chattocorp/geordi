@@ -103,6 +103,8 @@ export function instructionsFor(workspace: {
 			? ''
 			: 'Early on, use the `name_workspace` tool of the `geordi` MCP server to give this workspace a short name. You can name it only once, even across pull requests.',
 		'Your work is measured against a base, the same one the person sees your changes against: `$GEORDI_BASE_REF` names it as Git does (`origin/main`), and `$GEORDI_BASE_SHA` is the commit on it your work started from. Diff and review against those, never against a local branch that may have fallen behind.',
+		// an agent the team started in another repository cannot: the issues are the team's
+		workspace.teamName || !workspace.teamScratchpad ? LINKED_ISSUES : '',
 		'For a preview, call `list_tasks` on the Geordi MCP server: reuse a running task, or start one with `run_task`. For a task that finishes, such as a test run, use `wait_for_task` for the exit code and final output. If it is still running, wait again without polling `list_tasks`. When you finish, stop what you started with `stop_task` (dependents first), unless someone else uses it or the person wants it kept. Stop any server you started yourself, too.',
 		"This workspace has ports of its own: each port the repository's tasks name is in `$GEORDI_PORT_<NAME>`, and `$GEORDI_PORTS` spare ones start at `$GEORDI_PORT`. Listen on a spare one rather than a default like 3000 or 5173; if a command can't be moved, say so and run it as it is.",
 		`The repository can tell Geordi how it wants to be treated (how the project is run, the agents set up for its recurring roles, such as a reviewer, and how they work together as a team) in a \`${CONFIG_FILE}\` at its top level. Before creating or changing that file, call the \`geordi\` MCP server's \`configuration_reference\` tool; afterwards, \`check_configuration\`.`
@@ -113,6 +115,8 @@ export function instructionsFor(workspace: {
 
 const SCRATCHPAD =
 	'Read the scratchpad when the person points you to it, write it when they ask or for notes and todos they should see, and leave what they wrote unless asked. It is a rich text editor that saves Markdown. Use plain Markdown with one line per table cell. Avoid raw HTML (including comments), keep tasks separate from ordinary lists, and put fenced code blocks outside lists.';
+const LINKED_ISSUES =
+	'Link an issue with `link_issue` when this workspace’s work is meant to address it, not each one that is mentioned, and `unlink_issue` if that turns out wrong.';
 /** A workspace has one branch and at most its pull request (FDR-024). */
 const ONE_BRANCH =
 	'Keep to this one branch: renaming it is fine, switching to another is not. Geordi shows one branch and its pull request per worktree. When asked to start new work here after the pull request merged or closed, call `continue_workspace` before editing. Wait for other agents in this worktree to finish first. Read the files afresh and use the returned baseRef and baseSha in place of the old environment values.';

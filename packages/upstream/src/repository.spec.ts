@@ -169,6 +169,8 @@ describe('repositoryOverview', () => {
 		const origin = 'git@github.com:acme/widgets.git';
 		expect(numbers(await referenceItems(origin, 'Item'))).toEqual(['1', '2']);
 		expect(numbers(await referenceItems(origin, '2'))).toEqual(['2']);
+		expect(numbers(await referenceItems(origin, 'Item', 'issue'))).toEqual(['2']);
+		expect(numbers(await referenceItems(origin, '1', 'issue'))).toEqual([]);
 	});
 	it('says what needs the viewer, what waits on others, and their drafts', async () => {
 		const checks = (state: string) => ({ checks: { state, total: 1, failed: 0 } });

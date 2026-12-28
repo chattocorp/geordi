@@ -27,7 +27,7 @@
 	<RepositoryThreadView
 		thread={read}
 		forge={forgeName(home.current?.overview?.forge)}
-		workspace={links.workspaceOf({ kind: data.kind, number: data.number })}
+		workspaces={links.workspacesOf({ kind: data.kind, number: data.number })}
 		start={item?.kind === 'issue' && item.state === 'open' ? links.startFrom(item) : undefined}
 		hrefOf={links.hrefOf}
 		milestoneHref={links.milestoneHref}

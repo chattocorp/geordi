@@ -1,7 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import { renderMarkdown } from './markdown.ts';
 import { referenceLook } from '@geordi/ui/references';
-import { pullTitlesFor, workLinks, workspaceLinks } from './workspace-links.ts';
+import { pullTitlesFor, workLinks, workspaceLinks, workspacesOn } from './workspace-links.ts';
+
+it('finds every listed workspace that works on an issue, and the one of a pull request', () => {
+	const on = (kind: string, number: string, repoId = 'a') =>
+		workspacesOn(
+			[
+				{ id: '1', repoId: 'a', pull: { number: '7' }, issues: [{ repoId: 'a', number: '12' }] },
+				{ id: '2', repoId: 'b', pull: null, issues: [{ repoId: 'a', number: '12' }] },
+				{ id: '3', repoId: 'b', pull: { number: '12' }, issues: [{ repoId: 'b', number: '7' }] }
+			],
+			repoId,
+			{ kind, number }
+		).map(({ id }) => id);
+	expect(on('issue', '12')).toEqual(['1', '2']);
+	expect(on('issue', '7')).toEqual([]);
+	expect(on('issue', '7', 'b')).toEqual(['3']);
+	expect(on('pull', '7')).toEqual(['1']);
+	expect(on('pull', '12')).toEqual([]);
+});
 
 const listed = [
 	{ id: 'here', repoId: 'a', branch: 'geordi/here', pull: null },

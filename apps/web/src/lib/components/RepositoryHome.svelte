@@ -4,7 +4,7 @@
 	import WorkspaceRow from '@geordi/ui/WorkspaceRow.svelte';
 	import type { RepositoryItem } from '@geordi/upstream';
 	import type { WorkspaceStanding } from '@geordi/ui/actions';
-	import RepositoryItemRow from './RepositoryItemRow.svelte';
+	import RepositoryItemRow, { type WorkspaceLink } from './RepositoryItemRow.svelte';
 	import type { SnoozedUntil } from '#lib/snooze.ts';
 	import type { RepositoryHome } from '#lib/server/repository-home.ts';
 
@@ -27,7 +27,7 @@
 		home,
 		workspaces,
 		newWorkspace,
-		workspaceOf,
+		workspacesOf,
 		hrefOf,
 		startFrom,
 		onretry,
@@ -37,8 +37,8 @@
 		workspaces: Workspace[];
 		/** Where to start a workspace in the repository. */
 		newWorkspace: string;
-		/** The workspace whose pull request an item is, if any. */
-		workspaceOf: (item: RepositoryItem) => string | undefined;
+		/** The workspaces that work on an item. */
+		workspacesOf: (item: RepositoryItem) => WorkspaceLink[];
 		/** Where an item opens. */
 		hrefOf: (item: RepositoryItem) => string;
 		/** Where to start a workspace on an issue. */
@@ -77,7 +77,7 @@
 				{item}
 				href={hrefOf(item)}
 				{now}
-				workspace={workspaceOf(item)}
+				workspaces={workspacesOf(item)}
 				start={item.kind === 'issue' ? startFrom(item) : undefined}
 			/>
 		{/each}

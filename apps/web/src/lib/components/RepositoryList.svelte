@@ -3,7 +3,7 @@
 	import Loading from '@geordi/ui/Loading.svelte';
 	import Segmented from '@geordi/ui/Segmented.svelte';
 	import type { ListFilter, RepositoryItem, RepositoryList } from '@geordi/upstream';
-	import RepositoryItemRow from './RepositoryItemRow.svelte';
+	import RepositoryItemRow, { type WorkspaceLink } from './RepositoryItemRow.svelte';
 	import { fuzzyFilter } from '#lib/fuzzy.ts';
 
 	type Page = RepositoryList | { problem: string } | undefined;
@@ -27,7 +27,7 @@
 		pages,
 		onrefresh,
 		onmore,
-		workspaceOf,
+		workspacesOf,
 		hrefOf,
 		startFrom,
 		now = Date.now()
@@ -42,7 +42,7 @@
 		onrefresh?: () => void;
 		pages: Page[];
 		onmore: (after: string) => void;
-		workspaceOf: (item: RepositoryItem) => string | undefined;
+		workspacesOf: (item: RepositoryItem) => WorkspaceLink[];
 		/** Where an item opens. */
 		hrefOf: (item: RepositoryItem) => string;
 		startFrom: (issue: RepositoryItem) => string;
@@ -135,7 +135,7 @@
 					highlight={indices}
 					href={hrefOf(item)}
 					{now}
-					workspace={workspaceOf(item)}
+					workspaces={workspacesOf(item)}
 					start={item.kind === 'issue' && item.state === 'open' ? startFrom(item) : undefined}
 				/>
 			{/each}

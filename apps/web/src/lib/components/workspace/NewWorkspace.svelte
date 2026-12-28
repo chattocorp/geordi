@@ -194,7 +194,10 @@
 			<input {...fields.pills.as('hidden', '[]')} value={JSON.stringify(written.pills)} />
 			<input {...fields.repoId.as('hidden', repo?.id ?? '')} />
 			{#if alongside}<input {...fields.alongside.as('hidden', alongside)} />
-			{:else}<input {...fields.base.as('hidden', base)} />{/if}
+			{:else}
+				<input {...fields.base.as('hidden', base)} />
+				<input {...fields.issue.as('hidden', issue?.url ?? '')} />
+			{/if}
 			{#if chosen}
 				<input {...fields.agent.as('hidden', chosen.harness.agent)} />
 				<input {...fields.model.as('hidden', chosen.model?.id ?? '')} />

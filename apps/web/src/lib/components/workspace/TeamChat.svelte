@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { rowsAround } from '@geordi/ui/outline';
-	import { threadTitle, referenceLook, providePullTitles, pullTitles } from '@geordi/ui/references';
+	import { threadTitle, providePullTitles, pullTitles } from '@geordi/ui/references';
 	import { createReferenceMenu } from '#lib/ui/editor-references.svelte.ts';
 	import { workspaceReferences } from '#lib/references.svelte.ts';
 	import { INVITEE } from '#lib/team-invite.ts';
@@ -38,7 +38,6 @@
 	import type { TeamReference } from '#lib/server/workspace-projection.ts';
 	import ForwardedQuestions from './ForwardedQuestions.svelte';
 	import ConversationSupervisor from './ConversationSupervisor.svelte';
-	import TeamAvatar from '@geordi/ui/TeamAvatar.svelte';
 	import ReviewFeedback from './ReviewFeedback.svelte';
 	import TeamComposer from './TeamComposer.svelte';
 	import { tick, type ComponentProps, untrack, type Snippet } from 'svelte';
@@ -99,7 +98,7 @@
 	import type { Feedback } from './team-feedback.ts';
 	import { commentToShow } from '#lib/review-draft.svelte.ts';
 	import TeamOutline, { outlineFolds, type Attention } from './TeamOutline.svelte';
-	import { outlineWork, type RowPath } from './outline-rows.ts';
+	import { outlineWork, workRow, type RowPath } from './outline-rows.ts';
 	import { memberSetup } from './agent-setup.ts';
 	import TeamActions from './TeamActions.svelte';
 	import { conversationCopy, tabCopy } from './conversation-copy.svelte.ts';
@@ -112,6 +111,7 @@
 	import { withActivity, type Activity, type ActivityView } from './activity-location.ts';
 	import TeamThread, { type ThreadTarget, type WatchThread } from './TeamThread.svelte';
 	import TeamMessages from './TeamMessages.svelte';
+	import ReferenceMenu from './ReferenceMenu.svelte';
 	import Scratchpad from './Scratchpad.svelte';
 	const SIDE_LABELS = {
 		outline: 'Outline',
@@ -151,6 +151,7 @@
 		watchChanges,
 		watchPullActions,
 		saveTodo,
+		issueLinks,
 		continuePull,
 		dismissPull,
 		archiveTree,
@@ -205,6 +206,7 @@
 		loadContext?: ComponentProps<typeof ReviewDiff>['loadContext'];
 		watchPullActions?: ComponentProps<typeof TeamActions>['watchPullActions'];
 		saveTodo?: ComponentProps<typeof TeamOutline>['saveTodo'];
+		issueLinks?: ComponentProps<typeof TeamOutline>['issueLinks'];
 		continuePull?: ComponentProps<typeof TeamActions>['continuePull'];
 		dismissPull?: ComponentProps<typeof TeamActions>['dismissPull'];
 		archiveTree?: ComponentProps<typeof TeamActions>['archiveTree'];
@@ -1407,6 +1409,17 @@
 			label: 'Outline',
 			run: () => selectTab('outline')
 		});
+		if (issueLinks)
+			result.push({
+				group: 'Next steps',
+				id: 'link-issue',
+				label: 'Link issue…',
+				icon: 'icon-[lucide--circle-dot]',
+				run: async () => {
+					await showOutline(workRow);
+					outlinePane?.linkIssue();
+				}
+			});
 		if (scratchpad)
 			result.push({ group: 'Windows', id: 'scratchpad', label: 'Scratchpad', run: showScratchpad });
 		if (turn)
@@ -1768,6 +1781,9 @@
 			bind:this={outlinePane}
 			work={outlined}
 			unavailable={chat.unavailablePulls}
+			issues={chat.issues}
+			{issueLinks}
+			{repoId}
 			ribbonFor={actions?.ribbonFor}
 			{answer}
 			{teamAttention}
@@ -1898,39 +1914,13 @@
 	class="flex h-below-bar min-w-0 flex-col overflow-hidden md:h-dvh"
 >
 	{#if menu.box && menu.items.length}
-		<div
-			role="listbox"
-			aria-label="References"
-			tabindex="-1"
-			class="fixed z-50 max-h-56 w-80 max-w-full overflow-y-auto card-float p-1"
-			style:left={Math.max(0, Math.min(menu.box.left, window.innerWidth - 328)) + 'px'}
-			style:top={menu.box.bottom < window.innerHeight / 2 ? menu.box.bottom + 'px' : undefined}
-			style:bottom={menu.box.bottom >= window.innerHeight / 2
-				? window.innerHeight - menu.box.top + 'px'
-				: undefined}
-			onmousedown={(e) => e.preventDefault()}
-		>
-			{#each menu.items as entry, i (entry.href)}
-				{@const look = referenceLook(entry.text, entry.href, entry.title, titles)}
-				<div
-					role="option"
-					tabindex="-1"
-					aria-selected={i === menu.active}
-					class={['menu-item cursor-pointer', i === menu.active && 'item-picked']}
-					{@attach (node) => {
-						if (i === menu.active) node.scrollIntoView({ block: 'nearest' });
-					}}
-					onmousedown={() => menu.choose(entry)}
-				>
-					{#if look.icon}<span aria-hidden="true" class={['size-4 shrink-0', look.icon]}
-						></span>{:else}<TeamAvatar name={entry.text.slice(1)} inline />{/if}
-					<span class="truncate font-medium">{entry.text}</span>
-					{#if entry.description}<span class="truncate text-xs text-muted">
-							{entry.description}
-						</span>{/if}
-				</div>
-			{/each}
-		</div>
+		<ReferenceMenu
+			items={menu.items}
+			active={menu.active}
+			box={menu.box}
+			choose={menu.choose}
+			{titles}
+		/>
 	{/if}
 	<TitleBar>
 		<TeamHeading

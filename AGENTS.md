@@ -216,6 +216,11 @@ it, perhaps you.
   agent's report (`created_pulls`) are looked up there too (`reported`), once for all teams:
   until one is known, `teamWork` leaves it out. In memory only;
   `standingOf` puts it into an icon and words.
+- **Linked issues (FDR-031).** The upstream issues a team works on are events on its root
+  (`workspace.issueLinked`, `workspace.issueUnlinked`: address, number and repository). How
+  they stand is asked of the forge by `linked-issues.ts`, what is due together and within a
+  budget per forge, and never stored. `navigation` carries their numbers, for the pages of
+  the issues (`workspacesOn`).
 - **Repository home page (FDR-013).** `/repos/[id]`: the overview is the `repository` view,
   kept by `repository-home.ts` (every repository looked at in the background, the last
   answer shown at once, looked at again while followed);
@@ -314,7 +319,8 @@ it, perhaps you.
   `TeamAgent` shows individual conversations over the chat. `ConversationPage` hosts
   archived chats and sessions restored without their team. `TeamOutline`
   is the sidebar's fixed first tab: Todo, Team and Work, whose rows (one for each
-  worktree or pull request, or for both together: `outlineWork`) hold changes, tasks, release notes, agents and next actions. Rows are addressed by the
+  worktree or pull request, or for both together: `outlineWork`; before them the linked
+  issues, `OutlineIssues`) hold changes, tasks, release notes, agents and next actions. Rows are addressed by the
   paths in `outline-rows.ts`: to lead to one, `jump` there.
   `TeamRun` follows a checkout independently of its row. The main and side areas use
   `Panes` and `#lib/layout.ts`. Tab arrangements are per-browser preferences.

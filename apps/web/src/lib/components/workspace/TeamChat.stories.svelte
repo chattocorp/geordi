@@ -2,7 +2,7 @@
 	import { applyTodo, emptyTodos, type SaveTodo } from '#lib/todo.ts';
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { tick, type ComponentProps } from 'svelte';
-	import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test';
+	import { expect, fireEvent, fn, mocked, userEvent, waitFor, within } from 'storybook/test';
 	import HarnessPicker from './HarnessPicker.svelte';
 	import ContextMeter from './ContextMeter.svelte';
 	import { PERMISSION_MODES, type CodexLogin, type Harness, type Preset } from '@geordi/protocol';
@@ -7672,6 +7672,137 @@ function saveRoom(input: RoomInput) {
 		await userEvent.click(pulls.getByText('Changes'));
 		await expect(await pulls.findByTitle('Modified: src/rooms.ts')).toBeVisible();
 		await expect(pulls.getByText('Other checks')).toBeVisible();
+	}}
+/>
+<Story
+	name="Linked issues"
+	args={{
+		...rooms,
+		chat: {
+			...rooms.chat,
+			issues: [
+				{
+					url: 'https://github.com/acme/chatto/issues/633',
+					number: '633',
+					repoId: 'chatto',
+					title: 'Private rooms show their name to people who cannot join them',
+					state: 'open'
+				},
+				{
+					url: 'https://github.com/acme/chatto/issues/598',
+					number: '598',
+					repoId: 'chatto',
+					title: 'Say why a room cannot be renamed',
+					state: 'closed'
+				},
+				{ url: 'https://github.com/acme/chatto/issues/640', number: '640', repoId: 'chatto' },
+				{
+					url: 'https://github.com/acme/chatto/issues/999',
+					number: '999',
+					repoId: 'chatto',
+					unavailable: true
+				},
+				{
+					url: 'https://gitee.com/acme/chatto/issues/I6ABC1',
+					number: 'I6ABC1',
+					repoId: 'chatto',
+					title: 'Named with letters',
+					state: 'open'
+				}
+			]
+		},
+		issueLinks: {
+			find: fn(async () => [
+				{
+					text: '#633',
+					href: 'https://github.com/Acme/Chatto/issues/633',
+					description: 'Private rooms show their name to people who cannot join them'
+				},
+				{
+					text: '#641',
+					href: 'https://github.com/acme/chatto/issues/641',
+					description: 'Invite people to a room by link'
+				}
+			]),
+			link: fn(async (url: string) => {
+				if (url.includes('/pull/'))
+					throw new Error('This is a pull request. Only issues can be linked.');
+			}),
+			unlink: fn(async () => {})
+		}
+	}}
+	play={async ({ canvas, args, userEvent }) => {
+		const toggle = canvas.queryByRole('button', { name: 'Outline' });
+		if (toggle) await userEvent.click(toggle);
+		const work = within(canvas.getByRole('region', { name: 'Work' }));
+		const issue = work.getByRole('link', { name: /#633/ });
+		await expect(issue).toHaveAttribute('href', '/repos/chatto/issues/633');
+		await expect(within(issue).getByRole('img', { name: 'Open issue' })).toBeVisible();
+		await expect(work.getByRole('img', { name: 'Closed issue' })).toBeVisible();
+		// Not looked up yet, it has a number and a page. Without a page here, it leads to the forge.
+		await expect(work.getByRole('link', { name: '#640' })).toHaveAttribute(
+			'href',
+			'/repos/chatto/issues/640'
+		);
+		await expect(work.getByRole('link', { name: '#999 Unavailable' })).toHaveAttribute(
+			'href',
+			'https://github.com/acme/chatto/issues/999'
+		);
+		await expect(work.getByRole('link', { name: /#I6ABC1/ })).toHaveAttribute(
+			'href',
+			'https://gitee.com/acme/chatto/issues/I6ABC1'
+		);
+		await userEvent.click(work.getByRole('button', { name: 'Unlink #598' }));
+		await expect(args.issueLinks!.unlink).toHaveBeenCalledWith(
+			'https://github.com/acme/chatto/issues/598'
+		);
+
+		const add = work.getByRole('button', { name: 'Link issue' });
+		await userEvent.click(add);
+		const field = () => work.getByRole('combobox', { name: 'Link issue' });
+		await expect(field()).toHaveFocus();
+		// What is linked already is not offered.
+		await expect(await canvas.findByRole('option', { name: /#641/ })).toBeVisible();
+		await expect(canvas.getAllByRole('option')).toHaveLength(1);
+		await userEvent.keyboard('{Enter}');
+		await expect(args.issueLinks!.link).toHaveBeenLastCalledWith(
+			'https://github.com/acme/chatto/issues/641'
+		);
+		await waitFor(() => expect(work.queryByRole('combobox')).toBeNull());
+
+		// An address is linked as it is. A refusal says why, and leaves what was typed.
+		await userEvent.click(add);
+		await userEvent.type(field(), 'https://github.com/acme/chatto/pull/4050{Enter}');
+		await expect(await work.findByText(/Only issues can be linked/)).toBeVisible();
+		await expect(field()).toHaveValue('https://github.com/acme/chatto/pull/4050');
+		await userEvent.keyboard('{Escape}');
+		await expect(work.queryByRole('combobox')).toBeNull();
+		await expect(work.queryByText(/Only issues can be linked/)).toBeNull();
+
+		// After a refusal the field stays, but its list never lies over what comes next.
+		await userEvent.click(add);
+		await userEvent.type(field(), 'https://github.com/acme/chatto/pull/4050{Enter}');
+		await work.findByText(/Only issues can be linked/);
+		await userEvent.clear(field());
+		await userEvent.type(field(), 'Invite');
+		await expect(await canvas.findByRole('option', { name: /#641/ })).toBeVisible();
+		await userEvent.tab();
+		await waitFor(() => expect(canvas.queryByRole('option')).toBeNull());
+		await expect(field()).toHaveValue('Invite');
+		await userEvent.click(field());
+		await userEvent.keyboard('{Escape}');
+
+		// Whoever goes on while an issue is being linked keeps the focus.
+		const linking = Promise.withResolvers<void>();
+		mocked(args.issueLinks!.link).mockReturnValueOnce(linking.promise);
+		await userEvent.click(add);
+		await userEvent.type(field(), 'https://github.com/acme/chatto/issues/641{Enter}');
+		await userEvent.tab();
+		const next = document.activeElement;
+		await expect(next).not.toBe(field());
+		linking.resolve();
+		await waitFor(() => expect(work.queryByRole('combobox')).toBeNull());
+		await expect(next).toHaveFocus();
 	}}
 />
 <Story

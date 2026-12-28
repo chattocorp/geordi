@@ -13,7 +13,8 @@
 	import { relativeAge } from '#lib/format.ts';
 	import { fromForge } from '#lib/forge-markdown.ts';
 	import Markdown from './Markdown.svelte';
-	import { signOf } from './RepositoryItemRow.svelte';
+	import { openMenu } from '#lib/ui/menu.svelte.ts';
+	import { signOf, workspaceMenu, type WorkspaceLink } from './RepositoryItemRow.svelte';
 
 	/**
 	 * An issue or pull request inside Geordi (FDR-013). What it says comes first: its
@@ -21,14 +22,14 @@
 	 * on a narrow screen) are boxes of what the forge knows about it, each only where there is
 	 * something to say: whether it can be merged, its checks, reviewers and changes, what it
 	 * is linked to, who it is assigned to, its labels, milestone and participants.
-	 * `workspace` is the workspace whose pull request it is; `start` where to start one on an
+	 * `workspaces` are those that work on it; `start` where to start one on an
 	 * open issue; `hrefOf` where a linked issue or pull request opens. `thread` is
 	 * `undefined` while it is read.
 	 */
 	let {
 		thread,
 		forge,
-		workspace,
+		workspaces = [],
 		start,
 		hrefOf,
 		milestoneHref,
@@ -37,7 +38,7 @@
 		thread: RepositoryThread | { problem: string } | undefined;
 		/** What the forge is called, for the link to it. */
 		forge: string;
-		workspace?: string;
+		workspaces?: WorkspaceLink[];
 		start?: string;
 		hrefOf: (item: Pick<RepositoryItem, 'kind' | 'number'>) => string;
 		/** Where a milestone opens. */
@@ -199,7 +200,7 @@
 					{@render when(thread.closed.at)}
 				{/if}
 			</p>
-			<div class="flex shrink-0 items-center gap-2">
+			<div class="flex flex-wrap items-center gap-x-3 gap-y-2">
 				<!-- eslint-disable svelte/no-navigation-without-resolve -- upstream, or resolved by the caller -->
 				{#if item.url}
 					<a
@@ -211,10 +212,24 @@
 						On {forge}<span class="icon-[lucide--external-link] size-4"></span>
 					</a>
 				{/if}
-				{#if workspace}
-					<Button href={workspace} variant="soft" icon="icon-[lucide--panels-top-left]">
-						Open workspace
-					</Button>
+				{#if workspaces.length}
+					{#if start}
+						<a href={start} class="quiet-action">Start another workspace</a>
+					{/if}
+					{#if workspaces.length === 1}
+						<Button href={workspaces[0].href} variant="soft" icon="icon-[lucide--panels-top-left]">
+							Open workspace
+						</Button>
+					{:else}
+						<Button
+							variant="soft"
+							icon="icon-[lucide--panels-top-left]"
+							aria-haspopup="menu"
+							onclick={(event) => openMenu(event.currentTarget, workspaceMenu(workspaces))}
+						>
+							Open workspace…
+						</Button>
+					{/if}
 				{:else if start}
 					<Button href={start} variant="soft" icon="icon-[lucide--plus]">Start workspace</Button>
 				{/if}

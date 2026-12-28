@@ -23,6 +23,7 @@ import {
 	continueWorkspace as carryOn,
 	hub,
 	jobs,
+	linkedIssues,
 	repos,
 	prepareWorktree,
 	releasePurgedTurnRefs,
@@ -221,6 +222,8 @@ export const createWorkspace = form(
 		prompt: v.optional(words, ''),
 		/** The branch its worktree starts from; empty for where work in the repository starts. */
 		base: v.optional(v.pipe(v.string(), v.trim()), ''),
+		/** The URL of the issue it is started from (FDR-031), whatever became of it in the prompt. */
+		issue: v.optional(v.pipe(v.string(), v.maxLength(2000)), ''),
 		/**
 		 * A workspace to start this in instead, as another conversation in it, with an agent
 		 * working in its directory (FDR-002).
@@ -236,6 +239,7 @@ export const createWorkspace = form(
 		base,
 		preset: name,
 		presetLabel,
+		issue: from,
 		prompt,
 		pills,
 		...rest
@@ -259,6 +263,8 @@ export const createWorkspace = form(
 			...(base && { base })
 		});
 		if (configured.problem) error(400, configured.problem);
+		// Another repository may have been picked since: then it is not started from the issue.
+		const issue = from ? await linkedIssues().forNew(repoId, from) : undefined;
 		// Check the branch and provider list again before creating any sessions.
 		const current = hub().harnesses() ?? [];
 		if (!current.some((h) => h.agent === data.agent))
@@ -276,6 +282,7 @@ export const createWorkspace = form(
 			repoId,
 			settings,
 			...preset,
+			...(issue && { issue }),
 			...(base && { base })
 		});
 		// with nothing to do yet there is no turn to make its worktree for: it is made now, so
@@ -418,6 +425,18 @@ export const archiveWorkspace = command(
 export const changeTodo = command(
 	v.object({ workspaceId: v.string(), change: todoChange }),
 	({ workspaceId, change }) => workspaces().changeTodo(workspaceId, change)
+);
+
+const issueLink = v.object({ workspaceId: v.string(), url: v.pipe(v.string(), v.maxLength(2000)) });
+
+/** Links an issue to the workspace's team (FDR-031), by its URL. Linked already is fine. */
+export const linkIssue = command(issueLink, ({ workspaceId, url }) =>
+	linkedIssues().link(workspaceId, url, 'person')
+);
+
+/** Takes back a link to an issue. */
+export const unlinkIssue = command(issueLink, ({ workspaceId, url }) =>
+	linkedIssues().unlink(workspaceId, url, 'person')
 );
 
 /** Puts a finished pull request away. Its worktree stays (FDR-029). */

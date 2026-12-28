@@ -40,7 +40,7 @@
 	const kind = $derived(tab === 'issues' ? 'issue' : 'pull');
 
 	const links = repositoryLinks(() => data.id);
-	const { workspaceOf, hrefOf, startFrom } = links;
+	const { workspacesOf, hrefOf, startFrom } = links;
 
 	/**
 	 * The list's filter, what is typed into its search, and the pages shown so far: each tab
@@ -153,7 +153,7 @@
 		<RepositoryHome
 			home={home.current}
 			workspaces={links.workspaces}
-			{workspaceOf}
+			{workspacesOf}
 			{hrefOf}
 			newWorkspace={`${resolve('/')}?repo=${data.id}`}
 			{startFrom}
@@ -174,7 +174,7 @@
 				canRefresh={live.connected && !searching}
 				onrefresh={refreshList}
 				onmore={showMore}
-				{workspaceOf}
+				{workspacesOf}
 				{hrefOf}
 				{startFrom}
 			/>

@@ -7,6 +7,17 @@ import { findReferences } from '../routes/repos.remote';
 export const memberHref = (id: string, member: string) =>
 	'/workspaces/' + encodeURIComponent(id) + '?agent=' + encodeURIComponent(member);
 
+const referenceTo = (item: Awaited<ReturnType<typeof findReferences>>[number]) => ({
+	text: '#' + item.number,
+	title: threadTitle(item.kind, item.state, item.title),
+	description: item.title,
+	href: item.url
+});
+
+/** Searches the issues of a repository alone. */
+export const findIssues = (id: string) => async (text: string) =>
+	(await findReferences({ id, text, kind: 'issue' })).map(referenceTo);
+
 export function workspaceReferences(
 	repo: () => string | undefined,
 	team?: () => {
@@ -62,12 +73,9 @@ export function workspaceReferences(
 		async search(text) {
 			const id = repo();
 			if (!id || text.length > 200) return [];
-			const items = await findReferences({ id, text });
-			return items.map((item) => ({
-				text: '#' + item.number,
-				title: threadTitle(item.kind, item.state, item.title),
-				description: (item.kind === 'pull' ? 'PR' : 'Issue') + ' · ' + item.title,
-				href: item.url
+			return (await findReferences({ id, text })).map((item) => ({
+				...referenceTo(item),
+				description: (item.kind === 'pull' ? 'PR' : 'Issue') + ' · ' + item.title
 			}));
 		}
 	});

@@ -11,6 +11,7 @@ import {
 	hub,
 	jobs,
 	limits,
+	linkedIssues,
 	pullStats,
 	repos,
 	repositoryHomes,
@@ -189,6 +190,10 @@ export const navigation = () => {
 								actions: unfinished || activeAction ? [] : team.actions
 							}
 						: workspaceStanding(workspace, busy.length > 0)),
+					// for the pages of the issues it works on, also those of another repository (FDR-031)
+					...(workspace.linkedIssues?.length && {
+						issues: workspace.linkedIssues.map(({ repoId, number }) => ({ repoId, number }))
+					}),
 					// put aside for later, by itself or with what started it
 					...(snoozedUntil !== null && { snoozedUntil }),
 					// kept from archiving until a person unlocks it (FDR-015)
@@ -370,6 +375,7 @@ export const workspace = (id: string) => {
 				...(chat && {
 					chat: {
 						...withStats(teamWork(chat, standings()), workspace.repoId),
+						...(chat.issues && { issues: chat.issues.map(linkedIssues().describe) }),
 						...sessionModelsOf(chat.members)
 					}
 				}),
@@ -406,6 +412,9 @@ export const workspace = (id: string) => {
 						if (source === id || workspaces().teamRoot(source) === id) changed();
 					})
 				: undefined;
+			const stopIssues = isRoot
+				? linkedIssues().subscribe((team) => team === id && changed())
+				: undefined;
 			const stopStats = isRoot ? pullStats().subscribe(changed) : undefined;
 			const stopSession = hub().followSession((source) => {
 				if (workspaces().teamRoot(source) === id) changed();
@@ -422,6 +431,7 @@ export const workspace = (id: string) => {
 				transcripts.clear();
 				stopStandings?.();
 				stopStats?.();
+				stopIssues?.();
 				stopSession();
 				stopUsage();
 				notify = undefined;

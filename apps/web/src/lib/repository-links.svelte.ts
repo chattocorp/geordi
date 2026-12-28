@@ -2,10 +2,11 @@ import { resolve } from '$app/paths';
 import type { RepositoryItem, RepositoryMilestone } from '@geordi/upstream';
 import { follow } from '#lib/live.svelte.ts';
 import type { Navigation } from '#lib/server/views.ts';
+import { workspacesOn } from '#lib/workspace-links.ts';
 
 /**
  * Where what a repository's pages list leads (FDR-013): its workspaces (from the navigation
- * view), the workspace whose pull request an item is, an item's and a milestone's page here,
+ * view), the workspaces that work on an item, an item's and a milestone's page here,
  * and starting a workspace on an issue. Call it while a component is set up.
  */
 export function repositoryLinks(repoId: () => string) {
@@ -19,18 +20,21 @@ export function repositoryLinks(repoId: () => string) {
 				href: resolve('/workspaces/[id]', { id: workspace.id }),
 				working: workspace.working,
 				standing: workspace.standing,
-				snoozedUntil: workspace.snoozedUntil,
-				pull: workspace.pull?.number
+				snoozedUntil: workspace.snoozedUntil
 			}))
 	);
+	/** The workspace whose pull request an item is, or those an issue is linked to (FDR-031). */
+	const workspacesOf = (item: Pick<RepositoryItem, 'kind' | 'number'>) =>
+		workspacesOn(nav.current?.workspaces ?? [], repoId(), item).map(({ id, title }) => ({
+			id,
+			title,
+			href: resolve('/workspaces/[id]', { id })
+		}));
 	return {
 		get workspaces() {
 			return workspaces;
 		},
-		workspaceOf: (item: Pick<RepositoryItem, 'kind' | 'number'>) =>
-			item.kind === 'pull'
-				? workspaces.find((workspace) => workspace.pull === item.number)?.href
-				: undefined,
+		workspacesOf,
 		/** Each item opens on a page of its own here, not on the forge. */
 		hrefOf: (item: Pick<RepositoryItem, 'kind' | 'number'>) =>
 			resolve('/repos/[id]/[kind=thread]/[number]', {

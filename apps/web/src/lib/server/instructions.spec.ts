@@ -182,6 +182,14 @@ describe('instructionsFor', () => {
 		expect(text).not.toContain('`start_agent`');
 	});
 
+	it('has issues linked by those who can', () => {
+		expect(instructionsFor(own)).toContain('`link_issue`');
+		expect(instructionsFor({ ...own, teamName: 'Ada', teamScratchpad: true })).toContain(
+			'`link_issue`'
+		);
+		expect(instructionsFor({ ...own, teamScratchpad: true })).not.toContain('`link_issue`');
+	});
+
 	it('points a team at its one scratchpad, which the daemon names', () => {
 		expect(instructionsFor(own)).toContain('`.context/scratchpad.md` is shared with the person');
 		const team = instructionsFor({ ...own, teamName: 'Ada' });

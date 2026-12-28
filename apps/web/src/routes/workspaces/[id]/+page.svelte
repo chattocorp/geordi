@@ -56,10 +56,13 @@
 		postToTeam,
 		continuePull,
 		changeTodo,
+		linkIssue,
+		unlinkIssue,
 		dismissPull,
 		archiveWorkspace,
 		editScratchpad
 	} from '../../workspaces.remote';
+	import { findIssues } from '#lib/references.svelte.ts';
 
 	import NewWorkspace from '#lib/components/workspace/NewWorkspace.svelte';
 	import ConversationPage from '#lib/components/workspace/ConversationPage.svelte';
@@ -277,6 +280,11 @@
 						{watchPullActions}
 						continuePull={(target) => continuePull({ workspaceId: workspace.id, ...target })}
 						saveTodo={(change) => changeTodo({ workspaceId: workspace.id, change })}
+						issueLinks={{
+							find: findIssues(workspace.repoId),
+							link: (url) => linkIssue({ workspaceId: workspace.id, url }),
+							unlink: (url) => unlinkIssue({ workspaceId: workspace.id, url })
+						}}
 						dismissPull={({ number: pullNumber, repoId }) =>
 							dismissPull({ workspaceId: workspace.id, pullNumber, repoId })}
 						archiveTree={(workspaceId) =>
