@@ -2,6 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import type { Attachment } from 'svelte/attachments';
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { cubicOut } from 'svelte/easing';
 	import { prefersReducedMotion } from 'svelte/motion';
@@ -226,32 +227,52 @@
 	const attentionCount = $derived(
 		repositories.reduce((n, repo) => n + repo.counts.matches.size, 0)
 	);
+	// Use the same order for filtering and jumping, including folded matches.
+	const ordered = $derived(
+		repositories.map(({ repoId, goals, counts }) => ({
+			repoId,
+			counts,
+			items: goals.flatMap(({ goal, work }) => [
+				goal,
+				...work.flatMap(({ workspace }) => (workspace !== goal ? [workspace] : []))
+			])
+		}))
+	);
 	const groups = $derived(
 		!attentionFolds
 			? repositories
-			: repositories
+			: ordered
 					.filter(({ counts }) => counts.matches.size)
-					.map(({ repoId, goals, counts }) => ({
+					.map(({ repoId, items, counts }) => ({
 						repoId,
 						counts,
-						// Keep stack order but don't show unrelated parents or repeat a goal.
-						goals: goals
-							.flatMap(({ goal, work }) => [
-								goal,
-								...work.flatMap(({ workspace }) => (workspace !== goal ? [workspace] : []))
-							])
+						goals: items
 							.filter((item) => counts.matches.has(item.id))
 							.map((goal) => ({ goal, work: [] as WorkRow<Item>[] }))
 					}))
 	);
 
-	function sidebarAttention(
-		workspace: Item,
-		standing: WorkspaceStanding | null,
-		busy: boolean,
-		href: string,
-		workHref: string
-	) {
+	function pullQuery(pull?: { number: string; repoId?: string } | null) {
+		return pull
+			? '?work=' +
+					encodeURIComponent(pull.number) +
+					(pull.repoId ? '&repo=' + encodeURIComponent(pull.repoId) : '')
+			: '?work=all';
+	}
+
+	// Navigation only: the shortcut must never trigger a merge or send an agent a message.
+	export function nextAttention() {
+		const all = ordered.flatMap(({ items }) => items);
+		const at = all.findIndex((item) => item.id === viewed);
+		const next = [...all.slice(at + 1), ...all.slice(0, at + 1)].find(needsAttention);
+		if (!next) return;
+		const target = sidebarAttention(next, next.standing, unfinished(next));
+		const query = next.outcome === 'asking' ? '?question' : (target?.query ?? '');
+		const params = new URLSearchParams(query);
+		void goto(resolve(`/workspaces/[id]?${params}`, { id: next.id }));
+	}
+
+	function sidebarAttention(workspace: Item, standing: WorkspaceStanding | null, busy: boolean) {
 		const kind = attentionKind(workspace, standing, busy);
 		if (kind === 'inspect')
 			return {
@@ -259,15 +280,19 @@
 				title: workspace.outcome === 'failed' ? 'Turn failed' : 'Interrupted',
 				icon: 'icon-[lucide--triangle-alert]',
 				tone: 'tone-danger',
-				href
+				query:
+					workspace.failedSession && workspace.failedSession !== workspace.id
+						? '?agent=' + encodeURIComponent(workspace.failedSession)
+						: '?tab=chat'
 			};
+		const work = pullQuery(workspace.attentionPull ?? workspace.pull);
 		if (kind === 'problem' && standing?.problem)
 			return {
 				label: standing.problem,
 				title: standing.label,
 				icon: standing.icon,
 				tone: 'tone-danger',
-				href: workHref
+				query: standing.checksFailed ? work : work + '&section=pull'
 			};
 		if (kind === 'review' && workspace.reviewTree)
 			return {
@@ -275,16 +300,16 @@
 				title: 'Review changes',
 				icon: 'icon-[lucide--file-diff]',
 				tone: 'bg-current/12 text-ink',
-				href: href + '?changes=' + encodeURIComponent(workspace.reviewTree)
+				query: '?changes=' + encodeURIComponent(workspace.reviewTree) + '&resume'
 			};
 		// A team may have several PRs. Open the work instead of merging from here.
-		if (kind === 'ready' && standing && workspace.teamOpenPulls)
+		if (kind === 'ready' && standing && (workspace.teamOpenPulls || workspace.pull))
 			return {
 				label: 'Ready',
 				title: standing.label,
 				icon: 'icon-[lucide--check]',
 				tone: 'tone-ok',
-				href: workHref
+				query: work + '&section=pull'
 			};
 	}
 
@@ -571,7 +596,7 @@
 					aria-label="Needs attention · {attentionCount} {attentionCount === 1
 						? 'workspace'
 						: 'workspaces'}"
-					title={attentionFolds ? 'Show all workspaces' : 'Needs attention'}
+					title={`${attentionFolds ? 'Show all workspaces' : 'Needs attention'} · Next (${hint('nextAttention')})`}
 					aria-pressed={!!attentionFolds}
 					class="tabular-nums"
 					onclick={() => (attentionFolds = attentionFolds ? undefined : { current: [] })}
@@ -911,12 +936,7 @@
 	}
 )}
 	{@const href = resolve('/workspaces/[id]', { id: workspace.id })}
-	{@const workHref = shown.pull
-		? href +
-			'?work=' +
-			encodeURIComponent(shown.pull.number) +
-			(shown.pull.repoId ? '&repo=' + encodeURIComponent(shown.pull.repoId) : '')
-		: href + '?work=all'}
+	{@const workHref = href + pullQuery(shown.pull)}
 	{#snippet pullNumber()}
 		{#if workspace.teamOpenPulls && workspace.teamOpenPulls > 1}
 			<Badge href={workHref} title="Show the team's work">
@@ -928,12 +948,12 @@
 			</Badge>
 		{/if}
 	{/snippet}
-	{@const attention = sidebarAttention(workspace, shown.standing, shown.busy, href, workHref)}
+	{@const attention = sidebarAttention(workspace, shown.standing, shown.busy)}
 	{#snippet attentionLink()}
 		{#if attention}
 			<!-- eslint-disable svelte/no-navigation-without-resolve -- built from the resolved workspace URL -->
 			<a
-				href={attention.href}
+				href={href + attention.query}
 				title={attention.title}
 				aria-label={attention.title + ' — ' + shown.title}
 				class={['indicator-action hover:bg-current/20', attention.tone]}

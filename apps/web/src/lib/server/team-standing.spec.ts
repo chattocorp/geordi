@@ -47,6 +47,7 @@ it('counts open PRs once across current, earlier and linked branches', () => {
 	]) {
 		expect(teamStanding(trees, false)).toMatchObject({
 			teamOpenPulls: 2,
+			attentionPull: { number: '4066' },
 			pull: null,
 			actions: [],
 			standing: { label: '#4066 · Checks failing', tone: 'danger' }

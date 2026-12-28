@@ -178,3 +178,11 @@ it('runs a task or stops it, and opens one that only has a URL', () => {
 	tasks[3].run();
 	expect(runTask).toHaveBeenCalledWith('docs');
 });
+
+it('jumps to the next workspace needing attention without executing its action', () => {
+	const step = vi.fn();
+	expect(
+		runShortcut(key('Period', { key: '>', shiftKey: true }), globalCommands(everywhere({ step })))
+	).toBe(true);
+	expect(step).toHaveBeenCalledWith('attention');
+});

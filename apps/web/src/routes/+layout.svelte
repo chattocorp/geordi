@@ -2,7 +2,7 @@
 	import './layout.css';
 	import { sidebarMotion } from '#lib/ui/sidebar-motion.ts';
 	import favicon from '#lib/assets/favicon.svg';
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { innerWidth } from 'svelte/reactivity/window';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -107,7 +107,12 @@
 	let workspaceSidebar = $state<ReturnType<typeof Sidebar>>();
 
 	/** Goes to the workspace above (-1) or below (1) the one on screen, as the sidebar lists them. */
-	function stepWorkspace(step: 1 | -1 | 'unread') {
+	function stepWorkspace(step: 1 | -1 | 'unread' | 'attention') {
+		if (step === 'attention') {
+			if (!sidebar.current.open) toggleSidebar();
+			void tick().then(() => workspaceSidebar?.nextAttention());
+			return;
+		}
 		const all = nav.current;
 		if (!all) return;
 		const groups = sidebarRows(all.workspaces, all.repos, {

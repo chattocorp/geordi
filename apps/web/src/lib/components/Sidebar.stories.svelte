@@ -49,6 +49,7 @@
 	const failing: WorkspaceStanding = {
 		label: 'Checks failing',
 		problem: 'Checks failed',
+		checksFailed: true,
 		tone: 'danger',
 		icon: 'icon-[lucide--circle-x]'
 	};
@@ -1025,20 +1026,26 @@
 		await expect(within(answer.closest('li')!).getByRole('img', { name: 'Working' })).toBeVisible();
 		await expect(
 			canvas.getByRole('link', { name: 'Checks failing — Live updates' })
-		).toHaveAttribute('href', '/workspaces/live?work=816');
+		).toHaveAttribute('href', '/workspaces/live?work=816&repo=sample');
 		await expect(
 			canvas.getByRole('link', { name: 'Review changes — Review toolbar' })
-		).toHaveAttribute('href', '/workspaces/review?changes=child');
+		).toHaveAttribute('href', '/workspaces/review?changes=child&resume');
 		await expect(
 			canvas.getByRole('link', { name: 'Ready to merge — Room search' })
-		).toHaveAttribute('href', '/workspaces/search?work=817');
-		await expect(canvas.getByRole('link', { name: 'Turn failed — Import history' })).toBeVisible();
+		).toHaveAttribute('href', '/workspaces/search?work=817&section=pull');
+		await expect(
+			canvas.getByRole('link', { name: 'Turn failed — Import history' })
+		).toHaveAttribute('href', '/workspaces/history?agent=worker');
 		await expect(canvas.getByText('Conflict')).toBeVisible();
-		await expect(canvas.getByRole('link', { name: '#816' })).toBeVisible();
+		await expect(canvas.getByRole('link', { name: '2 PRs' })).toHaveAttribute(
+			'href',
+			'/workspaces/live?work=all'
+		);
 		const resolving = within(canvas.getByText('Terminal shortcuts').closest('li')!);
 		await expect(resolving.getByRole('img', { name: 'Working' })).toBeVisible();
 		await expect(resolving.queryByText('Conflict')).toBeNull();
 		const conflict = canvas.getByRole('link', { name: 'Conflicts — Room topics' });
+		await expect(conflict).toHaveAttribute('href', '/workspaces/topic?work=819&section=pull');
 		const diameter = conflict.getBoundingClientRect().height;
 		await waitFor(() => expect(conflict.getBoundingClientRect().width).toBe(diameter));
 		conflict.focus();
@@ -1086,8 +1093,8 @@
 					status: 'running'
 				}),
 				workspace('live', 'Live updates', {
-					teamOpenPulls: 1,
-					pull: pullOf('816', 'Live updates', 'live', 'main'),
+					teamOpenPulls: 2,
+					attentionPull: { number: '816', repoId: 'sample' },
 					standing: failing
 				}),
 				workspace('review', 'Review toolbar', { reviewTree: 'child' }),
@@ -1099,7 +1106,7 @@
 					outcome: null
 				}),
 				workspace('docs', 'Update quickstart', { standing: merged }),
-				workspace('history', 'Import history', { outcome: 'failed' }),
+				workspace('history', 'Import history', { outcome: 'failed', failedSession: 'worker' }),
 				workspace('tests', 'Test coverage'),
 				workspace('search', 'Room search', {
 					repoId: 'sample',

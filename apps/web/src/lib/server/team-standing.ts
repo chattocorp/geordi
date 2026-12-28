@@ -22,6 +22,8 @@ export function openTeamPulls(upstream: Upstream | null) {
 
 type Row = {
 	teamOpenPulls: number;
+	/** Which PR the status describes when the number badge represents several. */
+	attentionPull?: Pick<SidebarPull, 'number' | 'repoId'>;
 	pull: SidebarPull | null;
 	standing: WorkspaceStanding | null;
 	actions: WorkspaceAction[];
@@ -76,6 +78,7 @@ export function teamStanding(
 			pulls[0];
 		return {
 			teamOpenPulls: open.size,
+			...(open.size > 1 && { attentionPull: { number: pull.number, repoId: pull.repoId } }),
 			pull: open.size === 1 ? pull : null,
 			standing: {
 				...standing,

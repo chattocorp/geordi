@@ -165,6 +165,12 @@ export const navigation = () => {
 					!unfinished && (rest === 'completed' || rest === null) && !team?.teamOpenPulls
 						? trees.find((tree) => reviewable(standings().state(tree.id)))?.id
 						: undefined;
+				const failedSession =
+					rest === 'failed' || rest === 'interrupted'
+						? members
+								.filter((m) => m.lastTurn === 'failed')
+								.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]?.id
+						: undefined;
 				const parent = parentId && byId.get(parentId);
 				const parentRow = parent ? rowOf(parent) : null;
 				const snoozedUntil = effectiveSnooze(byId, id, now);
@@ -184,6 +190,8 @@ export const navigation = () => {
 					...(waiting && { waiting: true }),
 					outcome: unfinished && rest === 'completed' ? null : rest,
 					...(reviewTree && { reviewTree }),
+					...(failedSession && { failedSession }),
+					...(team?.attentionPull && { attentionPull: team.attentionPull }),
 					...(team && { teamOpenPulls: team.teamOpenPulls }),
 					...(team
 						? {
