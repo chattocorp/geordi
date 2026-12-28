@@ -133,14 +133,38 @@
 <!-- branches and pull requests of other workspaces lead to them -->
 <Story
 	name="Issue and pull request links"
-	args={{
-		text: 'Updated and pushed [PR #4217](https://github.com/acme/chatto/pull/4217).\n\nRemoval is scheduled for 0.8.0 in [#4394](https://github.com/acme/chatto/issues/4394).'
-	}}
+	asChild
 	play={async ({ canvas }) => {
-		for (const name of ['#4217', '#4394'])
-			await expect(await canvas.findByRole('link', { name })).toHaveClass('reference-pill');
+		// 451 leads to its workspace, and still shows the pull request's status
+		for (const [name, look] of [
+			['#451', 'tone-ok'],
+			['#452', 'tone-merged'],
+			['#453', 'tone-danger'],
+			['#454', 'bg-hover'],
+			['#394', 'bg-hover']
+		])
+			await waitFor(() =>
+				expect(canvas.getByRole('link', { name })).toHaveClass('reference-pill', look)
+			);
 	}}
-/>
+>
+	<WorkspaceLinksExample
+		text={[
+			'Open: [PR #451](https://github.com/hmans/geordi/pull/451)',
+			'Merged: [PR #452](https://github.com/hmans/geordi/pull/452)',
+			'Closed: [pull request #453](https://github.com/hmans/geordi/pull/453)',
+			'Status not known: [PR #454](https://github.com/hmans/geordi/pull/454)',
+			'Issue: [#394](https://github.com/hmans/geordi/issues/394)'
+		].join('\n\n')}
+		pulls={['open', 'merged', 'closed'].map((state, i) => ({
+			repoId: 'geordi',
+			number: String(451 + i),
+			url: `https://github.com/hmans/geordi/pull/${451 + i}`,
+			state,
+			title: 'Fix the login redirect'
+		}))}
+	/>
+</Story>
 
 <Story
 	name="Workspace links"
