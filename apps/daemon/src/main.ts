@@ -768,10 +768,12 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 		}
 		case 'scratchpad':
 			return { text: readScratchpad(worktree) };
-		case 'writeScratchpad':
-			writeScratchpad(worktree, request.text);
+		case 'writeScratchpad': {
+			const conflict = writeScratchpad(worktree, request.text, request.expected);
+			if (conflict) return conflict;
 			sendLive({ type: 'worktree.changed', worktreeId: request.worktreeId });
 			return null;
+		}
 		case 'config':
 			return (await configFor(worktree, request)).config;
 		case 'diff':

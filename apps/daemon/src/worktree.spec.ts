@@ -1186,7 +1186,7 @@ describe('status', () => {
 
 	it('refuses to delete notes changed during teardown even when Git is clean', async () => {
 		const { repoPath, base, worktree } = await workspace();
-		writeScratchpad(worktree, 'Original');
+		writeScratchpad(worktree, 'Original', null);
 		const request = {
 			repoPath,
 			worktreeId: 'abcdefgh-1',
@@ -1195,7 +1195,14 @@ describe('status', () => {
 			savedScratchpad: 'Original'
 		} as const;
 		await expect(
-			archiveWorktree(base, request, async () => writeScratchpad(worktree, 'Later'), vi.fn())
+			archiveWorktree(
+				base,
+				request,
+				async () => {
+					writeScratchpad(worktree, 'Later', 'Original');
+				},
+				vi.fn()
+			)
 		).rejects.toThrow(/scratchpad changed/);
 		expect(readScratchpad(worktree)).toBe('Later');
 		await archiveWorktree(base, { ...request, savedScratchpad: 'Later' }, vi.fn(), vi.fn());

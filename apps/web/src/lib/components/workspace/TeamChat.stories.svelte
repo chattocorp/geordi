@@ -1242,6 +1242,7 @@ function saveRoom(input: RoomInput) {
 					if (key.startsWith('geordi:outline:' + id)) localStorage.removeItem(key);
 				}
 				sessionStorage.removeItem('geordi:draft:team:' + id);
+				sessionStorage.removeItem('geordi:scratchpad-draft:' + id);
 			}
 		}
 	});
@@ -3279,6 +3280,73 @@ function saveRoom(input: RoomInput) {
 		scratchpad={firstNotes === undefined ? undefined : { text: firstNotes, save: saveNotes }}
 	/>
 </Story>
+
+<Story
+	name="Concurrent scratchpad edits"
+	asChild
+	beforeEach={() => {
+		notes = 'Review the invite flow.';
+		saveNotes.mockClear();
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const pad = () => canvas.findByRole('textbox', { name: 'Scratchpad' });
+		const editor = await pad();
+		await userEvent.click(editor);
+		window
+			.getSelection()
+			?.collapse(editor.lastElementChild!, editor.lastElementChild!.childNodes.length);
+		await userEvent.keyboard('{Enter}Check the email preview.');
+		notes = 'Review the invite flow.\n\nTest expired invitations.';
+		const warning = await canvas.findByRole('alert');
+		expect(warning).toHaveTextContent('Test expired invitations.');
+		expect(editor).toHaveTextContent('Check the email preview.');
+		await new Promise((resolve) => setTimeout(resolve, 900));
+		expect(saveNotes).not.toHaveBeenCalled();
+		await userEvent.click(
+			within(canvas.getByRole('region', { name: 'Scratchpad' })).getByRole('button', {
+				name: 'Close'
+			})
+		);
+		await userEvent.click(await canvas.findByRole('button', { name: 'Open scratchpad' }));
+		expect(await pad()).toHaveTextContent('Check the email preview.');
+		expect(await canvas.findByRole('alert')).toHaveTextContent('Test expired invitations.');
+		expect(saveNotes).not.toHaveBeenCalled();
+	}}
+>
+	<TeamChat {...rooms} scratchpad={{ text: notes, save: saveNotes }} />
+</Story>
+
+<Story
+	name="Scratchpad changed before the watcher caught up"
+	args={{
+		...rooms,
+		scratchpad: {
+			text: 'Initial notes',
+			save: fn(async (_value: string, expected: string | null) =>
+				expected === 'Initial notes' ? { conflict: 'New notes' } : null
+			)
+		}
+	}}
+	play={async ({ canvas, userEvent, args }) => {
+		const editor = await canvas.findByRole('textbox', { name: 'Scratchpad' });
+		await userEvent.click(editor);
+		window
+			.getSelection()
+			?.collapse(editor.lastElementChild!, editor.lastElementChild!.childNodes.length);
+		await userEvent.keyboard(' updated');
+		const warning = await canvas.findByRole('alert', {}, { timeout: 3000 });
+		expect(warning).toHaveTextContent('New notes');
+		expect(editor).toHaveTextContent('updated');
+		await userEvent.click(within(warning).getByRole('button', { name: 'Replace file' }));
+		await waitFor(() =>
+			expect(args.scratchpad!.save).toHaveBeenLastCalledWith(
+				expect.stringContaining('updated'),
+				'New notes'
+			)
+		);
+		expect(canvas.queryByRole('alert')).toBeNull();
+	}}
+/>
 
 <Story
 	name="Team scratchpad"

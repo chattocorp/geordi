@@ -236,7 +236,7 @@
 		agentNested?: () => boolean;
 		revealConversation?: () => void;
 		/** The lead's scratchpad, the team's notes (FDR-021): `null` text while there is no file. */
-		scratchpad?: { text: string | null; save: (text: string) => Promise<unknown> };
+		scratchpad?: { text: string | null; save: ComponentProps<typeof Scratchpad>['onsave'] };
 		files?: ComponentProps<typeof TeamComposer>['files'];
 		paths?: ComponentProps<typeof TeamComposer>['paths'];
 		send: Send;
@@ -773,9 +773,16 @@
 	}
 	// What this window wrote comes back from the file, perhaps after the tab closed.
 	const written = new SvelteSet<string>();
-	function saveScratchpad(text: string) {
+	async function saveScratchpad(text: string, expected: string | null) {
 		written.add(text);
-		return scratchpad!.save(text);
+		try {
+			const result = await scratchpad!.save(text, expected);
+			if (result) written.delete(text);
+			return result;
+		} catch (error) {
+			written.delete(text);
+			throw error;
+		}
 	}
 	let lastScratchpad: string | null | undefined;
 	$effect(() => {
@@ -1889,7 +1896,7 @@
 		{/if}
 	{:else if key === 'scratchpad'}
 		{#if scratchpad}
-			<Scratchpad bind:this={pad} text={scratchpad.text ?? ''} onsave={saveScratchpad} />
+			<Scratchpad bind:this={pad} workspaceId={id} text={scratchpad.text} onsave={saveScratchpad} />
 		{/if}
 	{:else if key === 'chat'}
 		{#if welcome}

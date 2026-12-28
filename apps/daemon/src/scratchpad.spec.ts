@@ -27,16 +27,16 @@ const worktree = () => {
 it('distinguishes a missing scratchpad from an empty file and reads what was written', () => {
 	const tree = worktree();
 	expect(readScratchpad(tree)).toBeNull();
-	writeScratchpad(tree, '');
+	writeScratchpad(tree, '', null);
 	expect(readScratchpad(tree)).toBe('');
-	writeScratchpad(tree, '- [ ] Try it\n');
+	writeScratchpad(tree, '- [ ] Try it\n', '');
 	expect(readScratchpad(tree)).toBe('- [ ] Try it\n');
 	// in a folder Git ignores
 	expect(readFileSync(join(tree.path, '.context/.gitignore'), 'utf8')).toBe('*\n');
 	// what the agent writes is read, and a shorter text leaves nothing of the longer one
 	writeFileSync(join(tree.path, '.context/scratchpad.md'), 'From the agent, and long');
 	expect(readScratchpad(tree)).toBe('From the agent, and long');
-	writeScratchpad(tree, 'Short');
+	writeScratchpad(tree, 'Short', 'From the agent, and long');
 	expect(readScratchpad(tree)).toBe('Short');
 });
 
@@ -46,12 +46,12 @@ it('never writes through a link, of the file or of its folder', () => {
 	writeFileSync(join(outside, 'target.md'), 'Untouched');
 	mkdirSync(join(tree.path, '.context'));
 	symlinkSync(join(outside, 'target.md'), join(tree.path, '.context/scratchpad.md'));
-	expect(() => writeScratchpad(tree, 'Mine')).toThrow();
+	expect(() => writeScratchpad(tree, 'Mine', null)).toThrow();
 	expect(readScratchpad(tree)).toBeNull();
 
 	rmSync(join(tree.path, '.context'), { recursive: true });
 	symlinkSync(outside, join(tree.path, '.context'));
-	expect(() => writeScratchpad(tree, 'Mine')).toThrow('not a file Geordi can write to');
+	expect(() => writeScratchpad(tree, 'Mine', null)).toThrow('not a file Geordi can write to');
 	expect(readFileSync(join(outside, 'target.md'), 'utf8')).toBe('Untouched');
 	expect(readdirSync(outside)).toEqual(['target.md']);
 });
@@ -84,9 +84,34 @@ it('restores archived Markdown once without overwriting newer notes', () => {
 	restoreScratchpad(tree, notes);
 	restoreScratchpad(tree, notes);
 	expect(archiveScratchpad(tree.path)).toEqual({ text: notes });
-	writeScratchpad(tree, 'Newer');
+	writeScratchpad(tree, 'Newer', notes);
 	expect(() => restoreScratchpad(tree, notes)).toThrow();
 	expect(readScratchpad(tree)).toBe('Newer');
 	writeFileSync(join(tree.path, '.context/scratchpad.md'), Buffer.from([0]));
 	expect(() => archiveScratchpad(tree.path)).toThrow(/Cannot read/);
+});
+
+it('rejects a stale autosave and checks the reviewed version again on resolution', () => {
+	const tree = worktree();
+	writeScratchpad(tree, 'Start', null);
+	expect(writeScratchpad(tree, 'Agent', 'Start')).toBeNull();
+	expect(writeScratchpad(tree, 'Draft', 'Start')).toEqual({ conflict: 'Agent' });
+	expect(readScratchpad(tree)).toBe('Agent');
+	writeFileSync(join(tree.path, '.context/scratchpad.md'), 'Other');
+	expect(writeScratchpad(tree, 'Draft', 'Agent')).toEqual({ conflict: 'Other' });
+	expect(readScratchpad(tree)).toBe('Other');
+	expect(writeScratchpad(tree, 'Draft', 'Other')).toBeNull();
+	expect(writeScratchpad(tree, 'Draft', 'Other')).toBeNull();
+	expect(readScratchpad(tree)).toBe('Draft');
+});
+
+it('distinguishes a new scratchpad, an empty file and a file deleted during autosave', () => {
+	const tree = worktree();
+	writeScratchpad(tree, '', null);
+	expect(writeScratchpad(tree, 'Mine', null)).toEqual({ conflict: '' });
+	expect(readScratchpad(tree)).toBe('');
+	rmSync(join(tree.path, '.context/scratchpad.md'));
+	expect(writeScratchpad(tree, 'Mine', '')).toEqual({ conflict: null });
+	expect(readScratchpad(tree)).toBeNull();
+	expect(writeScratchpad(tree, 'Mine', null)).toBeNull();
 });

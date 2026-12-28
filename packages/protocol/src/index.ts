@@ -19,7 +19,7 @@ import type { Sound } from './sounds.ts';
  * The daemon connects to the forge over a WebSocket; each frame is one JSON message.
  * Both sides authenticate before anything else is exchanged (see `./auth.ts`). See ADR-002.
  */
-export const PROTOCOL_VERSION = 57;
+export const PROTOCOL_VERSION = 58;
 export const ARCHIVE_CHANGED =
 	'The worktree has new uncommitted or untracked changes. Review them before archiving.';
 /** A first search can include a cold scan of a large checkout. */
@@ -780,8 +780,8 @@ export type DaemonRequest =
 	| ({ kind: 'archiveScratchpad' } & WorktreeRef)
 	/** What is in the workspace's scratchpad, `.context/scratchpad.md` (FDR-021). */
 	| ({ kind: 'scratchpad' } & WorktreeRef)
-	/** Writes the scratchpad: all of it. */
-	| ({ kind: 'writeScratchpad'; text: string } & WorktreeRef)
+	/** Writes the scratchpad only if the editor’s original text still matches the file. */
+	| ({ kind: 'writeScratchpad'; text: string; expected: string | null } & WorktreeRef)
 	/** What the repository's configuration says for this workspace. */
 	| ({ kind: 'config' } & WorktreeRef)
 	/**
@@ -881,7 +881,7 @@ export type DaemonResults = {
 	editReleaseNote: null;
 	/** The text of the scratchpad, or `null` if there is no readable file. */
 	scratchpad: { text: string | null };
-	writeScratchpad: null;
+	writeScratchpad: null | { conflict: string | null };
 	origin: RepoOrigin;
 	repoIcon: RepoIcon | null;
 	/** `start`: the branch work starts from unless another is named. */
