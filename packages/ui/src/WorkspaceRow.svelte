@@ -87,8 +87,10 @@
 
 	let submitting = $state<WorkspaceAction['id']>();
 	const activity = $derived(
-		working && !asking && !waiting ? 'working' : leaving ? 'archive' : (progress ?? submitting)
+		working && !waiting ? 'working' : leaving ? 'archive' : (progress ?? submitting)
 	);
+
+	const asksByLink = $derived(!busyOnly && (typeof asking === 'string' || (asking && !!href)));
 
 	async function activate(action: WorkspaceAction) {
 		submitting = action.id;
@@ -161,15 +163,20 @@
 		data-row-actions
 		class={[
 			'h-6 min-w-6 self-start',
-			snoozed ? 'flex shrink-0 items-center gap-1' : 'grid shrink-0 place-items-center',
+			snoozed || asking ? 'flex shrink-0 items-center gap-1' : 'grid shrink-0 place-items-center',
 			size === 'sm' ? 'mt-0.5' : 'mt-1'
 		]}
 	>
-		{#if busyOnly}
-			{#if activity === 'working'}
+		<!-- others can be at work while one waits for an answer: the question doesn't hide them -->
+		{#if (busyOnly || asking) && activity === 'working'}
+			<!-- makes room for the title while the question's link is open -->
+			<span class={['contents', asksByLink && 'reveal:hidden']}>
 				<WorkspaceActivity {activity} />
-			{/if}
-		{:else if typeof asking === 'string' || (asking && href)}
+			</span>
+		{/if}
+		{#if busyOnly}
+			<!-- the spinner above is all it shows -->
+		{:else if asksByLink}
 			<QuestionLink workspaceHref={typeof asking === 'string' ? asking : href!} />
 		{:else if asking}
 			<StatusIcon tone="accent" label="Waiting for your answer">
@@ -197,7 +204,8 @@
 				<span class="icon-[heroicons--lock-closed-solid] size-4"></span>
 			</StatusIcon>
 		{/if}
-		{#if snoozed}
+		<!-- a narrow row has no room for a third sign; its title stays faint -->
+		{#if snoozed && !(asking && activity === 'working')}
 			<StatusIcon tone="faint" label="Snoozed">
 				<span class="icon-[lucide--moon] size-4"></span>
 			</StatusIcon>

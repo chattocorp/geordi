@@ -2,6 +2,7 @@
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { expect, fn, waitFor, within } from 'storybook/test';
 	import { standingOf, actionsFor } from '@geordi/ui/actions';
+	import Badge from '@geordi/ui/Badge.svelte';
 	import WorkspaceRow from '@geordi/ui/WorkspaceRow.svelte';
 
 	const { Story } = defineMeta({ title: 'Geordi/Workspace row', component: WorkspaceRow });
@@ -239,6 +240,8 @@
 	play={async ({ canvasElement }) => {
 		const link = within(canvasElement).getByRole('link', { name: 'Open agent question' });
 		await expect(link).toHaveAttribute('href', '/workspaces/child?question');
+		// others are still at work
+		await expect(within(canvasElement).getByRole('img', { name: 'Working' })).toBeVisible();
 	}}
 >
 	<div class="w-64 sheet-quiet p-2">
@@ -248,6 +251,44 @@
 			working
 			asking="/workspaces/child"
 			fold={{ count: 2, folded: true, toggle: () => {} }}
+		/>
+	</div>
+</Story>
+
+<!-- As wide as a goal in the narrowest sidebar: the title stays and nothing overlaps, also
+     while the question's link is open. -->
+<Story
+	name="Question while others work in a narrow row"
+	asChild
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const link = canvas.getByRole('link', { name: 'Open agent question' });
+		await expect(canvas.getByRole('img', { name: 'Working' })).toBeVisible();
+		const closed = link.getBoundingClientRect().width;
+		// anywhere in the row opens it
+		canvas.getByRole('link', { name: 'Clean up the release' }).focus();
+		await waitFor(() => expect(link.getBoundingClientRect().width).toBeGreaterThan(closed));
+		await Promise.all(link.getAnimations({ subtree: true }).map(({ finished }) => finished));
+		const box = (element: Element) => element.getBoundingClientRect();
+		const row = canvasElement.querySelector('[data-outline-row]')!;
+		const title = box(canvas.getByText('Clean up the release'));
+		const badge = box(canvas.getByRole('link', { name: '#1234' }));
+		await expect(title.width).toBeGreaterThan(0);
+		await expect(badge.left).toBeGreaterThanOrEqual(title.right);
+		await expect(box(link).right).toBeLessThanOrEqual(box(row).right);
+	}}
+>
+	<div class="w-50">
+		{#snippet pull()}
+			<Badge href="#pull">#1234</Badge>
+		{/snippet}
+		<WorkspaceRow
+			title="Clean up the release"
+			href="/workspaces/cleanup"
+			beforeStanding={pull}
+			asking
+			working
+			snoozed
 		/>
 	</div>
 </Story>

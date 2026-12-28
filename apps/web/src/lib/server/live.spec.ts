@@ -32,7 +32,7 @@ vi.mock('./app.ts', () => ({
 	}),
 	hub: () => ({
 		background: (id: string) => background.get(id) ?? [],
-		harnesses: () => [],
+		harnesses: () => harnesses,
 		operations: () => [],
 		subscribe: () => () => {},
 		followOperations: () => () => {},
@@ -55,6 +55,7 @@ const watchState = vi.fn<() => { missing?: boolean; config?: object } | null>(()
 let standing: WorktreeStanding | null = null;
 const statsListeners = new Set<() => void>();
 const sessionListeners = new Set<(id: string) => void>();
+let harnesses: [] | null = [];
 const background = new Map<string, { type: string; id: string; label: string }[]>();
 const sessionModels = new Map<string, SessionModel>();
 
@@ -413,6 +414,54 @@ describe('live', () => {
 			stopNav();
 			background.clear();
 			standing = null;
+			store.close();
+		}
+	});
+
+	it('shows a team at work while one of its agents waits for an answer', () => {
+		const store = new EventStore<GeordiEvent>(':memory:');
+		const domain = createWorkspaces(store, createRepos(store), () => true);
+		vi.mocked(app.workspaces).mockReturnValue(domain);
+		store.append({
+			type: 'repo.registered',
+			stream: 'repo:r1',
+			data: { id: 'r1', name: 'r1', path: '/r1' }
+		});
+		for (const id of ['lead', 'reviewer'])
+			store.append({
+				type: 'workspace.created',
+				stream: `workspace:${id}`,
+				data: {
+					id,
+					repoId: 'r1',
+					title: id,
+					agent: 'codex',
+					team: { root: 'lead', name: id },
+					...(id !== 'lead' && { parentId: 'lead', worktreeId: 'lead' })
+				}
+			});
+		const row = () => views.navigation().read().workspaces[0];
+
+		for (const id of ['lead', 'reviewer']) domain.record(id, { kind: 'turn.started' });
+		domain.record('lead', { kind: 'question', id: 'q', questions: [] });
+		expect(row()).toMatchObject({ working: true, outcome: 'asking' });
+
+		domain.record('reviewer', { kind: 'turn.completed' });
+		expect(row()).toMatchObject({
+			working: false,
+			unfinished: true,
+			outcome: 'asking',
+			actions: []
+		});
+
+		// A message no daemon has taken yet is no work either.
+		domain.send('reviewer', 'Look again');
+		expect(row().working).toBe(true);
+		harnesses = null;
+		try {
+			expect(row()).toMatchObject({ working: false, unfinished: true, outcome: 'asking' });
+		} finally {
+			harnesses = [];
 			store.close();
 		}
 	});
