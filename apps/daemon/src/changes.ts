@@ -9,7 +9,7 @@ import {
 	realpathSync
 } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { lstat, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, sep } from 'node:path';
 import {
@@ -319,7 +319,7 @@ async function filesSince(
 		};
 	});
 
-	return withVersions(worktree, base, [...files, ...added]).sort((a, b) =>
+	return (await withVersions(worktree, base, [...files, ...added])).sort((a, b) =>
 		a.path.localeCompare(b.path)
 	);
 }
@@ -329,9 +329,9 @@ async function filesSince(
  * file it has seen from one that changed since (FDR-023): from what the file system says of
  * it (size, modification time, inode), never from reading it, and with the commit the
  * changes are compared with, as the files' old side is that commit's. A file that isn't a
- * regular one (a link, say) gets none, nor do files beyond the first few hundred.
+ * regular one (a link, say) gets none.
  */
-function withVersions(worktree: Worktree, base: string, files: FileChange[]): FileChange[] {
+async function withVersions(worktree: Worktree, base: string, files: FileChange[]) {
 	const version = (...parts: unknown[]) =>
 		createHash('sha1').update(parts.join('\0')).digest('hex').slice(0, 20);
 	let root: string;
@@ -340,19 +340,26 @@ function withVersions(worktree: Worktree, base: string, files: FileChange[]): Fi
 	} catch {
 		return files;
 	}
-	return files.map((file, index) => {
+	async function withVersion(file: FileChange): Promise<FileChange> {
 		if (file.status === 'deleted') return { ...file, version: version(base, 'deleted') };
-		if (index >= MAX_COUNTED) return file;
 		const { path } = file;
 		if (isAbsolute(path) || path.split(sep).some((part) => part === '..')) return file;
 		try {
-			const stat = lstatSync(join(root, path), { bigint: true });
+			const stat = await lstat(join(root, path), { bigint: true });
 			if (!stat.isFile()) return file;
 			return { ...file, version: version(base, stat.size, stat.mtimeNs, stat.ino) };
 		} catch {
 			return file;
 		}
-	});
+	}
+
+	// Bound concurrent metadata lookups so large reviews leave the daemon responsive.
+	const result: FileChange[] = [];
+	const batchSize = 64;
+	for (let i = 0; i < files.length; i += batchSize) {
+		result.push(...(await Promise.all(files.slice(i, i + batchSize).map(withVersion))));
+	}
+	return result;
 }
 
 /**
