@@ -5,9 +5,7 @@
 	let { open, onclick }: { open: boolean; onclick: () => void } = $props();
 </script>
 
-<div
-	class="fixed top-2 left-0 z-10 hidden h-10 items-center bg-frame pl-5 window-drag md:flex mac:pl-22"
->
+<div class="fixed top-2 left-0 z-10 flex h-10 items-center bg-frame pl-5 window-drag mac:pl-22">
 	<Button
 		variant="ghost"
 		icon={open ? 'icon-[lucide--panel-left-close]' : 'icon-[lucide--panel-left-open]'}

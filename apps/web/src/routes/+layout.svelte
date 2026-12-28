@@ -2,14 +2,15 @@
 	import './layout.css';
 	import { sidebarMotion } from '#lib/ui/sidebar-motion.ts';
 	import favicon from '#lib/assets/favicon.svg';
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { innerWidth } from 'svelte/reactivity/window';
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import ConnectionIndicator from '#lib/components/ConnectionIndicator.svelte';
 	import Logo from '#lib/components/Logo.svelte';
 	import RepoIcon from '#lib/components/RepoIcon.svelte';
+	import Dialog from '#lib/ui/Dialog.svelte';
 	import SidebarToggle from '#lib/components/SidebarToggle.svelte';
 	import Sidebar from '#lib/components/Sidebar.svelte';
 	import { initShowSnoozed, openSettings, sections } from '#lib/components/settings.svelte.ts';
@@ -89,19 +90,28 @@
 
 	// The sidebar can be hidden and made wider or narrower; both are remembered here.
 	const sidebar = persisted('geordi:nav', { open: true, width: 256 });
-	// Give the current workspace priority over repository navigation. A manual
-	// toggle in a compact window lasts until we leave that layout.
+	// Only the docked sidebar takes space and remembers its visibility.
 	const windowWidth = $derived(innerWidth.current ?? 1320);
-	const compact = $derived(!!viewed && windowWidth < 900 + 240);
-	let sidebarOpen = $derived(compact ? false : sidebar.current.open);
-	const visibleSidebar = sidebarMotion(() => sidebarOpen);
+	const compact = $derived(windowWidth < 768 || (!!viewed && windowWidth < 900 + 240));
+	const docked = $derived(!compact && sidebar.current.open);
+	const visibleSidebar = sidebarMotion(() => docked);
+	let overlay = $state(false);
+	const sidebarOpen = $derived(docked || overlay);
 	let repositoryPickerOpen = $state(false);
-	function toggleSidebar() {
+	function closeOverlay() {
+		overlay = false;
 		repositoryPickerOpen = false;
-		if (compact) sidebarOpen = !sidebarOpen;
-		else sidebar.current = { ...sidebar.current, open: !sidebarOpen };
 	}
-	setTitleBarLead(() => (sidebarOpen ? undefined : lead));
+	afterNavigate(closeOverlay);
+	function toggleSidebar() {
+		if (overlay) return closeOverlay();
+		if (compact) overlay = true;
+		else {
+			repositoryPickerOpen = false;
+			sidebar.current = { ...sidebar.current, open: !docked };
+		}
+	}
+	setTitleBarLead(() => (docked ? undefined : lead));
 	const maxWidth = $derived(
 		Math.max(240, Math.min(720, windowWidth - (viewed && !compact ? 900 : 600)))
 	);
@@ -171,8 +181,7 @@
 			viewed,
 			recency,
 			anyUnread: unread.size > 0,
-			sidebarOpen: sidebarOpen,
-			wide: (innerWidth.current ?? 0) >= 768,
+			sidebarOpen,
 			showSnoozed: !attentionFolds && showSnoozed.current,
 			focus: focus.current,
 			theme: theme.current,
@@ -184,8 +193,12 @@
 			openArchive: () => void goto(resolve('/archive')),
 			openSettings,
 			toggleSidebar,
-			filterRepositories: () => {
-				if (!sidebarOpen) toggleSidebar();
+			filterRepositories: async () => {
+				if (!sidebarOpen) {
+					toggleSidebar();
+					// Opening a modal dismisses existing popovers. Show the picker afterwards.
+					await tick();
+				}
 				repositoryPickerOpen = true;
 			},
 			toggleShowSnoozed: () => {
@@ -267,36 +280,39 @@
 	</a>
 {/snippet}
 
+{#snippet navigation()}
+	<div class="flex h-14 shrink-0 items-center pl-16 window-drag">
+		<span class="contents desktop:hidden">{@render logo()}</span>
+	</div>
+
+	<!-- a sheet like the ones beside it: what there is to work on, and the settings below -->
+	<div class="mb-2 ml-2 flex min-h-0 flex-1">
+		<Sidebar
+			{list}
+			bind:attentionFolds
+			{lost}
+			nav={nav.current}
+			path={page.url.pathname}
+			{folded}
+			bind:repoOrder={() => repoOrder.current, (next) => (repoOrder.current = next)}
+			bind:order={() => workspaceOrder.current, (next) => (workspaceOrder.current = next)}
+			{focus}
+			bind:showSnoozed={() => showSnoozed.current, (value) => (showSnoozed.current = value)}
+			bind:repositoryPickerOpen
+		/>
+	</div>
+{/snippet}
+
 <div class="flex min-h-dvh">
-	{#if sidebarOpen || visibleSidebar.current > 0}
+	{#if !compact && (docked || visibleSidebar.current > 0)}
 		{@const width = clampWidth(sidebar.current.width)}
 		<aside
 			class="sticky top-0 hidden h-dvh shrink-0 flex-col bg-frame md:flex"
 			style:width="{width}px"
 			style:margin-left="{(visibleSidebar.current - 1) * width}px"
-			inert={!sidebarOpen}
+			inert={!docked}
 		>
-			<div class="flex h-14 shrink-0 items-center pl-16 window-drag">
-				<span class="contents desktop:hidden">{@render logo()}</span>
-			</div>
-
-			<!-- a sheet like the ones beside it: what there is to work on, and the settings below -->
-			<div class="mb-2 ml-2 flex min-h-0 flex-1">
-				<Sidebar
-					{list}
-					bind:attentionFolds
-					{lost}
-					nav={nav.current}
-					path={page.url.pathname}
-					{folded}
-					bind:repoOrder={() => repoOrder.current, (next) => (repoOrder.current = next)}
-					bind:order={() => workspaceOrder.current, (next) => (workspaceOrder.current = next)}
-					{focus}
-					bind:showSnoozed={() => showSnoozed.current, (value) => (showSnoozed.current = value)}
-					bind:repositoryPickerOpen
-				/>
-			</div>
-
+			{@render navigation()}
 			<!-- A focusable separator is a widget (a splitter), which the a11y check doesn't know. -->
 			<!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
 			<div
@@ -315,7 +331,7 @@
 	{/if}
 
 	<div class="flex min-w-0 flex-1 flex-col">
-		<header class="flex h-14 items-center gap-4 bg-frame px-4 md:hidden">
+		<header class="flex h-14 items-center gap-4 bg-frame pr-4 pl-16 md:hidden">
 			{@render logo()}
 			<ConnectionIndicator {lost} />
 			<Button
@@ -333,7 +349,23 @@
 	After everything it lies over: the desktop app works out what the window is dragged by
 	(`window-drag`) in document order, so a bar that came later would take the toggle's clicks.
 -->
-<SidebarToggle open={sidebarOpen} onclick={toggleSidebar} />
+<SidebarToggle open={docked} onclick={toggleSidebar} />
+
+<Dialog
+	placement="left"
+	label="Workspace navigation"
+	bind:open={
+		() => compact && overlay,
+		(open) => {
+			if (!open) closeOverlay();
+		}
+	}
+>
+	<div class="flex h-dvh flex-col pr-2">
+		{@render navigation()}
+		<SidebarToggle open onclick={closeOverlay} />
+	</div>
+</Dialog>
 
 <ContextMenu />
 <CommandPalette

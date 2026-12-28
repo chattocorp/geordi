@@ -8,10 +8,18 @@
 		label: string;
 		/** Choose the initial focus when this dialog opens. */
 		onopen?: () => void;
+		placement?: 'center' | 'left';
 		class?: string;
 		children: Snippet;
 	};
-	let { open = $bindable(), label, onopen, class: extra, children }: Props = $props();
+	let {
+		open = $bindable(),
+		label,
+		onopen,
+		placement = 'center',
+		class: extra,
+		children
+	}: Props = $props();
 
 	let dialog: HTMLDialogElement;
 
@@ -34,6 +42,7 @@
 -->
 <dialog
 	bind:this={dialog}
+	data-placement={placement}
 	aria-label={label}
 	tabindex="-1"
 	onclose={() => {
@@ -42,8 +51,10 @@
 	}}
 	onclick={(event) => event.target === dialog && (open = false)}
 	class={[
-		'm-auto max-h-5/6 w-full overflow-hidden card-float p-0 text-ink outline-none backdrop:bg-bg/70',
-		'max-w-2xl',
+		'overflow-hidden p-0 text-ink outline-none',
+		placement === 'left'
+			? 'm-0 max-h-dvh w-80 max-w-11/12 bg-frame shadow-float backdrop:bg-frame/40'
+			: 'm-auto max-h-5/6 w-full max-w-2xl card-float backdrop:bg-bg/70',
 		extra
 	]}
 >
@@ -55,6 +66,16 @@
 	@media (prefers-reduced-motion: no-preference) {
 		dialog[open] {
 			animation: dialog-enter 160ms ease-out;
+		}
+
+		dialog[open][data-placement='left'] {
+			animation-name: slide-in;
+		}
+
+		@keyframes slide-in {
+			from {
+				translate: -100% 0;
+			}
 		}
 
 		@keyframes dialog-enter {
