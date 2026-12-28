@@ -33,7 +33,16 @@ type Pull = {
 };
 
 /** How the server pages statuses: at most `cap` each, with a `total`, or not at all (`unpaged`). */
-type Server = { cap?: number; total?: boolean; unpaged?: boolean; brokenAfter?: number };
+type Server = {
+	cap?: number;
+	total?: boolean;
+	unpaged?: boolean;
+	brokenAfter?: number;
+	/** Geordi has no token for it. */
+	anonymous?: boolean;
+	/** Called when a commit's statuses have been read to their end. */
+	onRead?: () => void;
+};
 
 /** `pulls`: the most recently updated first. `asked`: the requests it got. */
 async function setup(pulls: Pull[], server: Server = {}) {
@@ -41,7 +50,8 @@ async function setup(pulls: Pull[], server: Server = {}) {
 	vi.stubEnv('FORGES_GITHUB_ENABLED', 'true');
 	vi.stubEnv('FORGES_GITHUB_TOKEN', 'fixture');
 	vi.stubEnv('FORGES_FORGEJO_BASE_URL', 'https://forge.example.test');
-	vi.stubEnv('FORGES_FORGEJO_TOKEN', 'fixture');
+	vi.stubEnv('FORGES_FORGEJO_ENABLED', 'true');
+	vi.stubEnv('FORGES_FORGEJO_TOKEN', server.anonymous ? '' : 'fixture');
 	const asked: string[] = [];
 	const user = (login: string) => ({ id: 1, login });
 
@@ -111,6 +121,7 @@ async function setup(pulls: Pull[], server: Server = {}) {
 			const statuses = all
 				.map((status, i) => ({ id: i + 1, context: `check ${i + 1}`, status }))
 				.slice(start, start + size);
+			if (!statuses.length) server.onRead?.();
 			return Response.json(
 				{ statuses, total_count: statuses.length },
 				{ headers: server.total ? { 'x-total-count': String(all.length) } : {} }
@@ -133,7 +144,8 @@ async function setup(pulls: Pull[], server: Server = {}) {
 	return {
 		asked,
 		...(await import('./branch-standing.ts')),
-		...(await import('./repository.ts'))
+		...(await import('./repository.ts')),
+		...(await import('./thread.ts'))
 	};
 }
 
@@ -206,9 +218,9 @@ describe('branchStanding on Forgejo', () => {
 			const { branchStanding, asked } = await setup([{ number: 2, statuses }], server);
 			const { pull } = (await branchStanding('w', facts()))!;
 			expect(pull?.checks).toMatchObject({ state: 'failure', total: 21, failed: 1 });
-			// the total saves asking for an empty page (each is read in full, then for its counts)
+			// the total saves asking for an empty page
 			const reads = asked.filter((path) => path.includes('/status')).length;
-			expect(reads).toBe(server.total ? 4 : 6);
+			expect(reads).toBe(server.total ? 2 : 3);
 		}
 	);
 
@@ -226,6 +238,28 @@ describe('branchStanding on Forgejo', () => {
 		const read = new Set(asked.filter((path) => path.includes('/status')));
 		expect(read.size).toBe(pages);
 	});
+
+	it.each<[string, string[], string[], object | null]>([
+		['fails', ['success'], ['failure'], { state: 'success', failed: 0, counts: { failed: 0 } }],
+		['starts', [], ['pending'], null]
+	])(
+		'shows the checks of one moment when one %s right after they are read',
+		async (_, before, after, checks) => {
+			const pull: Pull = { number: 2, statuses: before };
+			const { branchStanding } = await setup([pull], { onRead: () => (pull.statuses = after) });
+			const look = async (now: number) =>
+				(await branchStanding('w', facts(), { fresh: true, includeChecks: true }, now))?.pull;
+			const first = await look(1000);
+			if (checks) expect(first?.checks).toMatchObject({ ...checks, items: [{ state: 'success' }] });
+			else expect(first?.checks).toBeNull();
+			// and the change at the next look, in the summary and one by one
+			expect((await look(2000))?.checks).toMatchObject({
+				state: after[0],
+				total: 1,
+				items: [{ state: after[0] }]
+			});
+		}
+	);
 
 	it('does not take what was pushed after the merge for merged', async () => {
 		const { branchStanding, branchPulls } = await setup([{ number: 2, state: 'merged' }]);
@@ -284,6 +318,24 @@ describe('branchStanding on Forgejo', () => {
 		]);
 	});
 
+	it("does not know the checks of another branch's pull request without credentials", async () => {
+		const pulls: Pull[] = [{ number: 2, statuses: ['failure'] }];
+		const { branchPulls } = await setup(pulls, { anonymous: true });
+		expect((await branchPulls(remote, [branch]))[0].checks?.state).toBe('unknown');
+	});
+
+	it("notices that another branch's pull request merged though it left the listing", async () => {
+		const pull: Pull = { number: 2, statuses: ['failure'] };
+		const pulls = [pull];
+		const { branchPulls } = await setup(pulls);
+		const look = async (now: number, fresh = false) =>
+			(await branchPulls(remote, [branch], { fresh }, now))[0].state;
+		expect(await look(1000)).toBe('open');
+		pull.state = 'merged';
+		pulls.unshift(...others(30));
+		expect(await look(2000, true)).toBe('merged');
+	});
+
 	it('looks again soon at a conflict, which may be Forgejo still checking', async () => {
 		const pull: Pull = { number: 2, mergeable: false };
 		const { branchStanding } = await setup([pull]);
@@ -299,6 +351,16 @@ describe('branchStanding on Forgejo', () => {
 });
 
 describe('a repository on Forgejo', () => {
+	it('shows a pull request with the checks of one moment', async () => {
+		const pull: Pull = { number: 2, statuses: ['success'] };
+		const { repositoryThread } = await setup([pull], {
+			onRead: () => (pull.statuses = ['failure'])
+		});
+		const { pull: shown } = await repositoryThread(remote, 'pull', '2');
+		expect(shown?.summary.checks?.state).toBe('success');
+		expect(shown?.checks).toMatchObject([{ state: 'success' }]);
+	});
+
 	it('says whose review is still wanted', async () => {
 		const { repositoryOverview } = await setup([
 			{ number: 3, reviews: [{ user: 'me', state: 'REQUEST_REVIEW' }] },

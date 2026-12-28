@@ -2,7 +2,7 @@ import type { ForgeProvider, ResolvedThreadRef, Thread } from 'forges';
 import type { PullRequest } from '@geordi/protocol';
 import { createReadAhead } from './ahead.ts';
 import { forges } from './registry.ts';
-import { graphqlOf, groupPullChecks } from './checks.ts';
+import { checksReadWith, graphqlOf, groupPullChecks } from './checks.ts';
 import { summarise } from './pulls.ts';
 import type { RepositoryItem } from './items.ts';
 
@@ -174,6 +174,8 @@ async function readThread(
 			: null,
 		kind === 'pull' && provider.can('threads.checks')
 			? quietly(async () => {
+					const known = checksReadWith(thread);
+					if (known) return { items: known };
 					const sha = thread.branches?.head.sha;
 					const page =
 						sha && graphqlOf(provider) && provider.can('checks.list')

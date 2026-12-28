@@ -45,7 +45,7 @@ catalogs:
 
 patchedDependencies:
   '@agentclientprotocol/codex-acp@2.8.0': a33d74f2f71bcc250810a173c1fe1af470e08cc9430eca181a9973faf0debf0b
-  forges@0.4.1: 64b47ff562aefa9e607c70fb0ea24d18ed01a75aa544c61dda6d74261c4e3ef9
+  forges@0.4.1: 94c27001a26eb7244b0f77b5ba6522995ec870c32f2a71d63f0a368583e6d8f7
 
 importers:
 
@@ -433,7 +433,7 @@ importers:
         version: link:../protocol
       forges:
         specifier: ^0.4.1
-        version: 0.4.1(patch_hash=64b47ff562aefa9e607c70fb0ea24d18ed01a75aa544c61dda6d74261c4e3ef9)
+        version: 0.4.1(patch_hash=94c27001a26eb7244b0f77b5ba6522995ec870c32f2a71d63f0a368583e6d8f7)
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -9453,7 +9453,7 @@ snapshots:
     dependencies:
       tiny-inflate: 1.0.3
 
-  forges@0.4.1(patch_hash=64b47ff562aefa9e607c70fb0ea24d18ed01a75aa544c61dda6d74261c4e3ef9): {}
+  forges@0.4.1(patch_hash=94c27001a26eb7244b0f77b5ba6522995ec870c32f2a71d63f0a368583e6d8f7): {}
 
   form-data-encoder@1.7.2: {}
 

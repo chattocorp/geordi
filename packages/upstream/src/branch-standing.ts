@@ -6,7 +6,7 @@ import {
 	type UpstreamBranch
 } from '@geordi/protocol';
 import type { ForgeProvider, Thread } from 'forges';
-import { graphqlOf, groupPullChecks, toPullCheck } from './checks.ts';
+import { checksReadWith, graphqlOf, groupPullChecks, toPullCheck } from './checks.ts';
 import { findBranchPull, findPull, isFor, pullRef, readThread } from './find-pull.ts';
 import { concernsOne, rollupCounts } from './pull-batch.ts';
 import { mergeUnknown, summarise, withKnownMergeability } from './pulls.ts';
@@ -124,7 +124,8 @@ async function checksFor(
 	)
 		return { counts };
 	try {
-		const page = await provider.checks.list(repo, sha);
+		const known = checksReadWith(pull);
+		const page = known ? { items: known } : await provider.checks.list(repo, sha);
 		if (
 			!page.cursor &&
 			!page.warnings?.some((warning) => warning.code === 'checks_unreadable') &&
@@ -436,16 +437,16 @@ export async function branchPulls(
 
 		const known = pulls.get(number);
 		if (known && !isDue(known, listed, fresh, now)) return known.pull;
+		const anonymous = provider.authKind === 'anonymous';
+		if (known && !listed && anonymous && now - known.at < FRESH_ANONYMOUS_MS) return known.pull;
 		// A listing says nothing of the checks and reviews that an open one still needs.
-		const enough = listed?.thread && (listed.state !== 'open' || provider.authKind === 'anonymous');
-		const thread = enough
-			? listed.thread
-			: listed || graphqlOf(provider)
-				? await readThread(provider, pullRef(repo, number))
-				: null;
-		if (!thread) return known?.pull ?? null;
+		const enough = listed && (listed.state !== 'open' || anonymous);
+		const thread = (enough && listed.thread) || (await readThread(provider, pullRef(repo, number)));
 		noteNumbered(repo, thread, listed?.stamp, now);
 		const pull = summarise(thread, { counts: rollupCounts(thread) });
+		// a listing does not say how the checks stand: that is not the same as there being none
+		if (thread === listed?.thread && pull.state === 'open')
+			pull.checks ??= { state: 'unknown', total: null, failed: null, url: null };
 		pulls.set(number, { at: now, stamp: listed?.stamp, pull });
 		return pull;
 	}

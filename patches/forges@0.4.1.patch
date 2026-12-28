@@ -1,5 +1,5 @@
 diff --git a/dist/definition-BQFdu9ti.mjs b/dist/definition-BQFdu9ti.mjs
-index 2d57552b7666a4a15ba8ecf1562928092f1aacb3..1ca1c6cd0ee932e7fd614491793ef8a27faec910 100644
+index 2d57552b7666a4a15ba8ecf1562928092f1aacb3..a7c7fe9b3d9c761bd7b2b722a342b067803dfae4 100644
 --- a/dist/definition-BQFdu9ti.mjs
 +++ b/dist/definition-BQFdu9ti.mjs
 @@ -340,6 +340,35 @@ function toNotification(origin, raw) {
@@ -78,7 +78,7 @@ index 2d57552b7666a4a15ba8ecf1562928092f1aacb3..1ca1c6cd0ee932e7fd614491793ef8a2
  /** Whether `user` has `login`, in any case; `true` when no login is wanted. Forgejo's issue search ignores `created_by` and `assigned_by`. */
  function sameLogin(user, login) {
  	return !login || user?.login.toLowerCase() === login.toLowerCase();
-@@ -1347,12 +1380,24 @@ function setupForgejo({ options, origin, fetcher: baseFetcher, baseUrl }, profil
+@@ -1347,12 +1380,32 @@ function setupForgejo({ options, origin, fetcher: baseFetcher, baseUrl }, profil
  		const { data } = await fetcher.json(threadPath(ref), { signal: options?.signal });
  		const result = toThread(ref, data);
  		if (ref.kind === "pull_request" && data.head?.sha) try {
@@ -86,13 +86,21 @@ index 2d57552b7666a4a15ba8ecf1562928092f1aacb3..1ca1c6cd0ee932e7fd614491793ef8a2
 -			result.checks = summariseChecks(checks.map((check) => check.state));
 +			const { checks, complete } = await statusChecks(ref.repo, data.head.sha, options?.signal);
 +			const states = checks.map((check) => check.state);
-+			result.checks = complete ? summariseChecks(states) : {
++			// `items` is what the summary was made of, so that both can be shown of the same moment
++			result.checks = complete ? {
++				...summariseChecks(states),
++				items: checks
++			} : {
 +				...summariseChecks([...states, "unknown"]),
-+				total: void 0
++				total: void 0,
++				items: []
 +			};
  		} catch (error) {
  			if (!(error instanceof ForgeError)) throw error;
-+			result.checks = { state: "unknown" };
++			result.checks = {
++				state: "unknown",
++				items: []
++			};
  			result.warnings = [...result.warnings ?? [], toWarning("checks_unreadable", error, ref.number)];
  		}
 +		if (ref.kind === "pull_request") try {
@@ -105,7 +113,7 @@ index 2d57552b7666a4a15ba8ecf1562928092f1aacb3..1ca1c6cd0ee932e7fd614491793ef8a2
  		return result;
  	}
  	const STATUS_STATES = {
-@@ -1362,9 +1407,39 @@ function setupForgejo({ options, origin, fetcher: baseFetcher, baseUrl }, profil
+@@ -1362,9 +1415,39 @@ function setupForgejo({ options, origin, fetcher: baseFetcher, baseUrl }, profil
  		neutral: "success",
  		unknown: "pending"
  	};
@@ -147,7 +155,7 @@ index 2d57552b7666a4a15ba8ecf1562928092f1aacb3..1ca1c6cd0ee932e7fd614491793ef8a2
  	}
  	function milestonesPage(repo, listOptions = {}) {
  		return list(`${repoPath(repo)}/milestones`, listOptions, (raw) => toMilestone(raw), { query: { state: listOptions.state ?? "open" } });
-@@ -1390,6 +1465,40 @@ function setupForgejo({ options, origin, fetcher: baseFetcher, baseUrl }, profil
+@@ -1390,6 +1473,40 @@ function setupForgejo({ options, origin, fetcher: baseFetcher, baseUrl }, profil
  			assets: []
  		} : data);
  	}
@@ -188,7 +196,7 @@ index 2d57552b7666a4a15ba8ecf1562928092f1aacb3..1ca1c6cd0ee932e7fd614491793ef8a2
  	async function listPage(repo, query = {}) {
  		const warnings = [];
  		if (query.kind === "discussion") return {
-@@ -1399,6 +1508,9 @@ function setupForgejo({ options, origin, fetcher: baseFetcher, baseUrl }, profil
+@@ -1399,6 +1516,9 @@ function setupForgejo({ options, origin, fetcher: baseFetcher, baseUrl }, profil
  				message: `${profile.forge} has no discussions`
  			}]
  		};
@@ -198,7 +206,7 @@ index 2d57552b7666a4a15ba8ecf1562928092f1aacb3..1ca1c6cd0ee932e7fd614491793ef8a2
  		const sort = query.sort ?? "created";
  		const direction = query.direction ?? "desc";
  		if (isFirstPage(query.cursor) && (sort !== "created" || direction !== "desc")) warnings.push({
-@@ -1764,7 +1876,7 @@ function setupForgejo({ options, origin, fetcher: baseFetcher, baseUrl }, profil
+@@ -1764,7 +1884,7 @@ function setupForgejo({ options, origin, fetcher: baseFetcher, baseUrl }, profil
  			unreadCount: verb(true, async (options) => (await fetcher.json("/notifications/new", { signal: options?.signal })).data.new)
  		},
  		checks: {
@@ -207,7 +215,7 @@ index 2d57552b7666a4a15ba8ecf1562928092f1aacb3..1ca1c6cd0ee932e7fd614491793ef8a2
  			report: verb(true, async (repo, sha, input, options) => toStatusCheck(repo, (await fetcher.json(`${repoPath(repo)}/statuses/${sha}`, {
  				method: "POST",
  				json: {
-@@ -1894,7 +2006,7 @@ function setupForgejo({ options, origin, fetcher: baseFetcher, baseUrl }, profil
+@@ -1894,7 +2014,7 @@ function setupForgejo({ options, origin, fetcher: baseFetcher, baseUrl }, profil
  			checks: perKind({ pull_request: true }, async (thread, options) => {
  				const ref = requireThread(thread, context);
  				const { data } = await fetcher.json(threadPath(ref), { signal: options?.signal });

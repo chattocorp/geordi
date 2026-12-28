@@ -210,11 +210,16 @@ describe('repositoryOverview', () => {
 	});
 
 	it('goes by the listing for who is asked, unless that cannot say', async () => {
-		const by = (number: string, state: string) =>
-			thread({ number, author: { login: 'ann' }, reviewers: [{ actor: { login: 'me' }, state }] });
+		const by = (number: string, state: string, stateRaw = 'requested') =>
+			thread({
+				number,
+				author: { login: 'ann' },
+				reviewers: [{ actor: { login: 'me' }, state, stateRaw }]
+			});
 		// read in full, 1 lacks a request that is too far down, 2 has been answered, 3 has not
 		const { repositoryOverview, detailed } = await withForge(
-			[by('1', 'pending'), by('2', 'unknown'), by('3', 'unknown')],
+			// 4 is of a forge that never says (GitLab): reading it would not tell more
+			[by('1', 'pending'), by('2', 'unknown'), by('3', 'unknown'), by('4', 'unknown', '')],
 			{ details: [by('1', 'approved'), by('2', 'approved'), by('3', 'pending')] }
 		);
 		const { needsYou } = await repositoryOverview('git@github.com:acme/widgets.git');

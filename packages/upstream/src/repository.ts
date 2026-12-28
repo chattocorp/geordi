@@ -164,13 +164,14 @@ export async function repositoryOverview(remote: string): Promise<RepositoryOver
 	const others = open.filter((thread) => !own.includes(thread) && !thread.isDraft);
 	/** Where the viewer stands as a reviewer, if they are one. */
 	const reviewOf = (thread: Thread) =>
-		thread.reviewers.find(({ isTeam, actor }) => !isTeam && same(actor.login, viewer))?.state;
+		thread.reviewers.find(({ isTeam, actor }) => !isTeam && same(actor.login, viewer));
 	// Reviews and conflicts come only with a pull request read in full: the viewer's own ones,
-	// and those whose listing cannot say whether the viewer has given their review (Forgejo).
-	const wanted = [
-		...own.filter((thread) => !thread.isDraft),
-		...others.filter((thread) => reviewOf(thread) === 'unknown')
-	];
+	// and those that asked for their review but whose listing cannot say if it was given (Forgejo).
+	const unsure = (thread: Thread) => {
+		const review = reviewOf(thread);
+		return review?.state === 'unknown' && review.stateRaw === 'requested';
+	};
+	const wanted = [...own.filter((thread) => !thread.isDraft), ...others.filter(unsure)];
 	const details =
 		wanted.length && provider.can('threads.getMany')
 			? await provider.threads.getMany(wanted.map((thread) => thread.ref))
@@ -188,9 +189,9 @@ export async function repositoryOverview(remote: string): Promise<RepositoryOver
 		(waits ? overview.waiting : overview.needsYou).push(...item(thread, why));
 	}
 	for (const thread of others) {
-		const listed = reviewOf(thread);
-		const review = listed === 'unknown' ? reviewOf(full.get(thread.ref.number) ?? thread) : listed;
-		if (review === 'pending') overview.needsYou.push(...item(thread, 'review-requested'));
+		const known = (unsure(thread) && full.get(thread.ref.number)) || thread;
+		if (reviewOf(known)?.state === 'pending')
+			overview.needsYou.push(...item(thread, 'review-requested'));
 	}
 	for (const thread of assigned?.items ?? [])
 		if (thread.state === 'open') overview.needsYou.push(...item(thread, 'assigned'));
