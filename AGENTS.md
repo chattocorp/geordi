@@ -215,10 +215,13 @@ it, perhaps you.
   that fails keeps what was known and says so (`upstreamProblem`). Pull requests known only from an
   agent's report (`created_pulls`) are looked up there too (`reported`), once for all teams:
   until one is known, `teamWork` leaves it out. In memory only;
-  `standingOf` puts it into an icon and words.
+  `standingOf` puts it into an icon and words. `lookups.ts` does the bookkeeping of what
+  teams want to know of, for these and for linked issues: who wants it, one read at a time,
+  the last answer kept, waits after failures. What to read, when and how much at once is up
+  to its users. Addresses of pull requests are recognised in `pull-url.ts`.
 - **Linked issues (FDR-031).** The upstream issues a team works on are events on its root
   (`workspace.issueLinked`, `workspace.issueUnlinked`: address, number and repository). How
-  they stand is asked of the forge by `linked-issues.ts`, what is due together and within a
+  they stand is asked of the forge by `linked-issues.ts` (with `lookups.ts`), what is due together and within a
   budget per forge, and never stored. `navigation` carries their numbers, for the pages of
   the issues (`workspacesOn`).
 - **Repository home page (FDR-013).** `/repos/[id]`: the overview is the `repository` view,

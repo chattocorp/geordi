@@ -28,7 +28,7 @@ import {
 import { archiveConcerns, type Standing } from '../archiving.ts';
 import { createArchiver } from './archive.ts';
 import { openTeamPulls } from './team-standing.ts';
-import { reportedPullUrl } from './team-work.ts';
+import { pullUrl } from './pull-url.ts';
 import { store } from './events/index.ts';
 import { loadSecret } from './secret.ts';
 import { createHub, daemonAdmission } from './daemons.ts';
@@ -266,7 +266,7 @@ export const standings = lazy(() => {
 				.pullReports()
 				.map(({ urls, ...team }) => ({
 					...team,
-					pulls: urls.flatMap((url) => reportedPullUrl(url) ?? [])
+					pulls: urls.flatMap((url) => pullUrl(url) ?? [])
 				})),
 		loadAddress: async (repoId) => {
 			if (!hub().connected().length) return undefined;
