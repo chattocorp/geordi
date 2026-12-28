@@ -3,6 +3,7 @@ import { ARCHIVE_CHANGED, type WorktreeRef } from '@geordi/protocol';
 import type { createWorkspaces } from './workspaces.ts';
 
 type Parts = {
+	checkTerminals(ids: string[]): Promise<void>;
 	archiveState(ref: WorktreeRef): Promise<string | null>;
 	workspaces: ReturnType<typeof createWorkspaces>;
 	/** Refuse an open PR before anything in this team is stopped or removed. */
@@ -34,6 +35,7 @@ type Parts = {
  * the worktree is gone: a refusal costs nobody their terminals.
  */
 export function createArchiver({
+	checkTerminals,
 	archiveState,
 	workspaces,
 	checkTeamWorktree,
@@ -74,6 +76,8 @@ export function createArchiver({
 						if (current && current !== discard[tree.id]) error(412, ARCHIVE_CHANGED);
 					})
 				);
+			// A command can start at an idle prompt while the archive dialog is open.
+			await checkTerminals(ids);
 			if (busy) await workspaces.stopForArchive(ids);
 			for (const member of family) {
 				const workspace = workspaces.summary(member.id);

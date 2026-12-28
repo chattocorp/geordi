@@ -36,6 +36,7 @@ function setup() {
 	/** The worktrees whose teardown script was to run. */
 	const tornDown: string[] = [];
 	const archive = createArchiver({
+		checkTerminals: vi.fn(),
 		checkTeamWorktree: vi.fn(),
 		archiveState: async ({ worktreeId }) => versions.get(worktreeId) ?? null,
 		workspaces,
@@ -140,6 +141,7 @@ describe('archiving', () => {
 		const { workspaces, lead } = setup();
 		const removing = Promise.withResolvers<void>();
 		const archive = createArchiver({
+			checkTerminals: vi.fn(),
 			checkTeamWorktree: vi.fn(),
 			archiveState: async () => null,
 			workspaces,
@@ -312,6 +314,7 @@ describe('archiving', () => {
 		const { workspaces, lead } = setup();
 		let sending: unknown;
 		const archive = createArchiver({
+			checkTerminals: vi.fn(),
 			checkTeamWorktree: vi.fn(),
 			archiveState: async () => null,
 			workspaces,

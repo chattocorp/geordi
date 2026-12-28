@@ -24,9 +24,9 @@ import {
 const { send, request, branchStanding } = vi.hoisted(() => ({
 	branchStanding: vi.fn<(worktreeId: string) => Promise<Upstream | null>>(),
 	send: vi.fn<(message: ForgeMessage) => boolean>(() => true),
-	request: vi.fn<(request: { kind: string; worktreeId?: string }) => Promise<unknown>>(
-		async () => true
-	)
+	request: vi.fn<
+		(request: { kind: string; worktreeId?: string; workspaceId?: string }) => Promise<unknown>
+	>(async () => true)
 }));
 
 vi.mock('@geordi/upstream', async (original) => ({
@@ -64,20 +64,84 @@ function repository() {
 	return repos().register(checkout);
 }
 
-it('archives an idle workspace and closes its shell and task without confirmation', async () => {
+it('archives an idle shell and a finished task without confirmation', async () => {
 	const id = workspaces().create({ repoId: repository().id, agent: 'codex', prompt: '' });
 	const shell = id + ':shell';
 	const task = id + ':' + JOB_TERMINAL + 'web';
 	terminals().opened(shell);
 	terminals().opened(task, { job: 'web', command: 'pnpm dev' });
 
+	terminals().ended(task, 0);
+	request.mockResolvedValueOnce(false).mockResolvedValueOnce(false);
 	const preview = await concernsAboutArchiving(id);
 	expect(preview).toEqual({ concerns: [], discard: {}, stopAgents: false });
-	expect(request).not.toHaveBeenCalled();
-	await archiveWorkspace(id, preview.discard, null, preview.stopAgents);
+	expect(request).toHaveBeenCalledExactlyOnceWith({ kind: 'terminalActivity', workspaceId: id });
+	await archiveWorkspace(id, preview.discard, null, preview.stopAgents, preview.stopProcesses);
 	expect(send).toHaveBeenCalledWith({ type: 'terminal.close', terminalId: shell });
 	expect(send).toHaveBeenCalledWith({ type: 'terminal.close', terminalId: task });
 	expect(workspaces().summary(id).archivedAt).not.toBeNull();
+});
+
+it('does not inspect processes when there are no terminals', async () => {
+	const id = workspaces().create({ repoId: repository().id, agent: 'codex', prompt: '' });
+	request.mockClear();
+	expect((await concernsAboutArchiving(id)).concerns).toEqual([]);
+	expect(request).not.toHaveBeenCalled();
+});
+
+it('warns about a running task in a clean, idle workspace before closing anything', async () => {
+	const id = workspaces().create({ repoId: repository().id, agent: 'codex', prompt: '' });
+	const task = id + ':' + JOB_TERMINAL + 'web';
+	terminals().opened(task, { job: 'web', command: 'pnpm dev' });
+	request.mockResolvedValueOnce(true);
+	const preview = await concernsAboutArchiving(id);
+	expect(preview).toEqual({
+		concerns: ['Running processes will be stopped.'],
+		stopProcesses: [id],
+		discard: {},
+		stopAgents: false
+	});
+	expect(send).not.toHaveBeenCalledWith({ type: 'terminal.close', terminalId: task });
+	expect(workspaces().summary(id).archivedAt).toBeNull();
+	await archiveWorkspace(id, preview.discard, null, preview.stopAgents, preview.stopProcesses);
+	expect(send).toHaveBeenCalledWith({ type: 'terminal.close', terminalId: task });
+});
+
+it('leaves a command started after the preview running until confirmed', async () => {
+	const id = workspaces().create({ repoId: repository().id, agent: 'codex', prompt: '' });
+	const shell = id + ':shell';
+	terminals().opened(shell);
+	request.mockResolvedValueOnce(false);
+	const preview = await concernsAboutArchiving(id);
+	expect(preview.concerns).toEqual([]);
+	request.mockResolvedValueOnce(true);
+	await expect(
+		archiveWorkspace(id, preview.discard, null, preview.stopAgents, preview.stopProcesses)
+	).rejects.toMatchObject({ status: 428 });
+	expect(terminals().running(id)).toEqual(['shell']);
+	expect(workspaces().summary(id).archivedAt).toBeNull();
+	const fresh = await concernsAboutArchiving(id);
+	expect(fresh.stopProcesses).toEqual([id]);
+	await archiveWorkspace(id, fresh.discard, null, fresh.stopAgents, fresh.stopProcesses);
+	expect(send).toHaveBeenCalledWith({ type: 'terminal.close', terminalId: shell });
+});
+
+it('refuses an agent archive that would stop a running command', async () => {
+	const id = workspaces().create({ repoId: repository().id, agent: 'codex', prompt: '' });
+	terminals().opened(id + ':shell');
+	request.mockResolvedValueOnce(true);
+	await expect(archiveWorkspace(id, {}, 'agent')).rejects.toMatchObject({ status: 409 });
+	expect(terminals().running(id)).toEqual(['shell']);
+	expect(workspaces().summary(id).archivedAt).toBeNull();
+});
+
+it('warns when the daemon cannot check an open shell', async () => {
+	const id = workspaces().create({ repoId: repository().id, agent: 'codex', prompt: '' });
+	terminals().opened(id + ':shell');
+	request.mockRejectedValueOnce(new Error('Cannot inspect processes'));
+	expect((await concernsAboutArchiving(id)).concerns).toEqual([
+		'Any running terminal processes will be stopped.'
+	]);
 });
 
 it('mentions running processes when a busy agent needs confirmation', async () => {
@@ -85,6 +149,7 @@ it('mentions running processes when a busy agent needs confirmation', async () =
 	terminals().opened(id + ':shell');
 	expect(await concernsAboutArchiving(id)).toEqual({
 		concerns: ['Busy agents will be stopped.', 'Running processes will be stopped.'],
+		stopProcesses: [id],
 		discard: {},
 		stopAgents: true
 	});
@@ -188,7 +253,8 @@ it('keeps the team together when a second checkout has an open PR, even after a 
 			checks: { state: 'pending', total: 4, failed: 0, url: null }
 		}
 	}));
-	request.mockImplementation(async ({ kind, worktreeId }) => {
+	request.mockImplementation(async ({ kind, worktreeId, workspaceId }) => {
+		if (kind === 'terminalActivity') return workspaceId === review;
 		if (kind === 'archiveState') return null;
 		if (kind === 'archiveScratchpad') {
 			expect(worktreeId).toBe(lead);
@@ -218,6 +284,11 @@ it('keeps the team together when a second checkout has an open PR, even after a 
 	const preview = await concernsAboutArchiving(lead);
 	expect(preview.concerns).toEqual([]);
 	expect(row()?.actions).toMatchObject([{ id: 'archive' }]);
+	terminals().opened(review + ':shell');
+	expect((await concernsAboutArchiving(lead)).concerns).toEqual([
+		'Running processes will be stopped.'
+	]);
+	terminals().exit(review + ':shell');
 	state = 'open';
 	// noticed since the preview, whose answer then no longer counts
 	await standings().look(tree, { fresh: true });

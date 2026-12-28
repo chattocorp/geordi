@@ -59,11 +59,11 @@
 		linkIssue,
 		unlinkIssue,
 		dismissPull,
-		archiveWorkspace,
 		editScratchpad
 	} from '../../workspaces.remote';
 	import { findIssues } from '#lib/references.svelte.ts';
 
+	import { archiveWithConfirmation } from '#lib/components/workspace/archive.svelte.ts';
 	import NewWorkspace from '#lib/components/workspace/NewWorkspace.svelte';
 	import ConversationPage from '#lib/components/workspace/ConversationPage.svelte';
 	import WaitingForView from '#lib/components/WaitingForView.svelte';
@@ -294,7 +294,13 @@
 						dismissPull={({ number: pullNumber, repoId }) =>
 							dismissPull({ workspaceId: workspace.id, pullNumber, repoId })}
 						archiveTree={(workspaceId) =>
-							archiveWorkspace({ workspaceId, discard: {}, stopAgents: false })}
+							archiveWithConfirmation(
+								workspaceId,
+								chat.members.flatMap(sessionsOf).find((member) => sessionId(member) === workspaceId)
+									?.title ??
+									workspace?.title ??
+									'Worktree'
+							)}
 						watchChanges={(key) => follow<WorktreeChanges>('worktreeChanges', key)}
 						id={workspace.id}
 						title={workspace.title}

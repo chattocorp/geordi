@@ -4839,6 +4839,7 @@ describe('team chat', () => {
 		const [root, peer] = createTeam();
 		w.agents.postMessage(peer, 'Published', []);
 		await createArchiver({
+			checkTerminals: vi.fn(),
 			archiveState: async () => null,
 			checkTeamWorktree: vi.fn(),
 			workspaces: w,

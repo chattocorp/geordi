@@ -622,6 +622,23 @@ const archiveState = (ref: WorktreeRef) =>
 		.request({ kind: 'archiveState', ...ref })
 		.catch((cause) => error(503, reason(cause)));
 
+// The daemon distinguishes an idle prompt from a command. An unavailable
+// process list needs the same confirmation as a running task.
+async function terminalActivity(ids: string[]) {
+	const open = ids.filter((id) => terminals().running(id).length);
+	const states = await Promise.all(
+		open.map((workspaceId) =>
+			hub()
+				.request({ kind: 'terminalActivity', workspaceId })
+				.catch(() => null)
+		)
+	);
+	return {
+		active: states.includes(true),
+		stopProcesses: open.filter((_, i) => states[i] !== false)
+	};
+}
+
 /** Check every workspace affected by the archive, including agents sharing a worktree. */
 export async function concernsAboutArchiving(id: string) {
 	const family = [id, ...workspaces().descendants(id)].map(workspaces().summary);
@@ -655,22 +672,13 @@ export async function concernsAboutArchiving(id: string) {
 		})
 	);
 	const concerns = [...new Set(previews.flatMap((preview) => preview.concerns))];
-	if (concerns.length) {
-		const activity = await Promise.all(
-			family
-				.filter((workspace) => terminals().running(workspace.id).length)
-				.map((workspace) =>
-					hub()
-						.request({ kind: 'terminalActivity', workspaceId: workspace.id })
-						.catch(() => null)
-				)
-		);
-		if (activity.includes(true)) concerns.push('Running processes will be stopped.');
-		else if (activity.includes(null))
-			concerns.push('Any running terminal processes will be stopped.');
-	}
+	// A running command can be the only reason to confirm a clean archive.
+	const { active, stopProcesses } = await terminalActivity(family.map((w) => w.id));
+	if (active) concerns.push('Running processes will be stopped.');
+	else if (stopProcesses.length) concerns.push('Any running terminal processes will be stopped.');
 	return {
 		concerns,
+		...(stopProcesses.length && { stopProcesses }),
 		discard: Object.fromEntries(
 			previews.flatMap(({ id, discard }) => (discard ? [[id, discard] as const] : []))
 		),
@@ -693,9 +701,15 @@ export const archiveWorkspace = (
 	id: string,
 	discard: Record<string, string>,
 	actor: string | null = null,
-	stopAgents = false
+	stopAgents = false,
+	stopProcesses: string[] = []
 ) =>
 	createArchiver({
+		async checkTerminals(ids) {
+			const pending = actor === null ? ids.filter((id) => !stopProcesses.includes(id)) : ids;
+			if ((await terminalActivity(pending)).stopProcesses.length)
+				error(actor === null ? 428 : 409, 'Check running terminal processes before archiving.');
+		},
 		archiveState,
 		workspaces: workspaces(),
 		checkTeamWorktree,

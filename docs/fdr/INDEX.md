@@ -2,7 +2,7 @@
 
 | #                                                         | Feature                                                          | Status    | Last reviewed |
 | --------------------------------------------------------- | ---------------------------------------------------------------- | --------- | ------------- |
-| [FDR-001](FDR-001-workspaces.md)                          | Workspaces                                                       | Active    | 2026-12-22    |
+| [FDR-001](FDR-001-workspaces.md)                          | Workspaces                                                       | Active    | 2026-12-28    |
 | [FDR-002](FDR-002-agents-starting-agents.md)              | Agents starting and supervising agents                           | Active    | 2026-12-26    |
 | [FDR-003](FDR-003-workspace-actions.md)                   | Workspace actions                                                | Active    | 2026-12-28    |
 | [FDR-004](FDR-004-model-and-effort.md)                    | Choosing the agent, its model and its effort                     | Active    | 2026-12-25    |

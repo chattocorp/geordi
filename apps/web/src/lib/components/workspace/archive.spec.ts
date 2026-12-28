@@ -1,6 +1,6 @@
 import { error } from '@sveltejs/kit';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { archive, archiving } from './archive.svelte.ts';
+import { archive, archiveWithConfirmation, archiving, beingArchived } from './archive.svelte.ts';
 import { archiveWorkspace, previewArchive } from '../../../routes/workspaces.remote';
 
 vi.mock('../../../routes/workspaces.remote', () => ({
@@ -110,4 +110,46 @@ it.each([false, true])('asks again after the preview goes stale (confirm: %s)', 
 			stopAgents: false
 		});
 	expect(archiving.asking).toBeNull();
+});
+
+it.each([archive, archiveWithConfirmation])(
+	'cancels a terminal-only warning without archiving via %s',
+	async (start) => {
+		const warning = 'Running processes will be stopped.';
+		vi.mocked(previewArchive).mockResolvedValueOnce({
+			concerns: [warning],
+			stopProcesses: ['terminal'],
+			discard: {},
+			stopAgents: false
+		});
+		const result = start('terminal', 'Build');
+		await vi.waitFor(() => expect(archiving.asking?.concerns).toEqual([warning]));
+		expect(archiveWorkspace).not.toHaveBeenCalled();
+		archiving.asking!.answer(false);
+		expect(await result).toBe(false);
+		expect(archiveWorkspace).not.toHaveBeenCalled();
+		expect(beingArchived.has('terminal')).toBe(false);
+		expect(archiving.asking).toBeNull();
+	}
+);
+
+it('asks about a newly running command without reporting a file change', async () => {
+	const preview = { discard: {}, stopAgents: false };
+	const warning = 'Running processes will be stopped.';
+	vi.mocked(previewArchive)
+		.mockResolvedValueOnce({ ...preview, concerns: ['Unmerged commits'] })
+		.mockResolvedValueOnce({ ...preview, concerns: [warning], stopProcesses: ['w'] });
+	vi.mocked(archiveWorkspace).mockImplementationOnce(() => error(428, 'Terminal activity'));
+	const result = archive('w', 'Build');
+	await vi.waitFor(() => expect(archiving.asking?.concerns).toEqual(['Unmerged commits']));
+	archiving.asking!.answer(true);
+	await vi.waitFor(() => expect(archiving.asking?.concerns).toEqual([warning]));
+	expect(archiveWorkspace).toHaveBeenCalledTimes(1);
+	archiving.asking!.answer(true);
+	expect(await result).toBe(true);
+	expect(archiveWorkspace).toHaveBeenLastCalledWith({
+		...preview,
+		workspaceId: 'w',
+		stopProcesses: ['w']
+	});
 });

@@ -419,10 +419,11 @@ export const archiveWorkspace = command(
 	v.object({
 		workspaceId: v.string(),
 		discard: v.record(v.string(), v.string()),
+		stopProcesses: v.optional(v.array(v.string())),
 		stopAgents: v.optional(v.boolean(), false)
 	}),
-	async ({ workspaceId, discard, stopAgents }) => {
-		await archive(workspaceId, discard, null, stopAgents);
+	async ({ workspaceId, discard, stopAgents, stopProcesses }) => {
+		await archive(workspaceId, discard, null, stopAgents, stopProcesses);
 	}
 );
 
