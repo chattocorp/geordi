@@ -13,9 +13,8 @@
 	import { relativeAge } from '#lib/format.ts';
 	import { fromForge } from '#lib/forge-markdown.ts';
 	import Markdown from './Markdown.svelte';
-	import { goto } from '$app/navigation';
 	import { openMenu } from '#lib/ui/menu.svelte.ts';
-	import { signOf, type WorkspaceLink } from './RepositoryItemRow.svelte';
+	import { signOf, workspaceMenu, type WorkspaceLink } from './RepositoryItemRow.svelte';
 
 	/**
 	 * An issue or pull request inside Geordi (FDR-013). What it says comes first: its
@@ -226,15 +225,7 @@
 							variant="soft"
 							icon="icon-[lucide--panels-top-left]"
 							aria-haspopup="menu"
-							onclick={(event) =>
-								openMenu(
-									event.currentTarget,
-									workspaces.map(({ title, href }) => ({
-										label: title,
-										icon: 'icon-[lucide--panels-top-left]',
-										onselect: () => void goto(href)
-									}))
-								)}
+							onclick={(event) => openMenu(event.currentTarget, workspaceMenu(workspaces))}
 						>
 							Open workspace…
 						</Button>

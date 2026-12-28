@@ -1,8 +1,19 @@
 <script lang="ts" module>
 	import type { RepositoryItem, Why } from '@geordi/upstream';
 	import type { WorkspaceStanding } from '@geordi/ui/actions';
+	import { goto } from '$app/navigation';
+	import { contextMenu, openMenu, type MenuItem } from '#lib/ui/menu.svelte.ts';
 
 	export type WorkspaceLink = { id: string; title: string; href: string };
+
+	/** The workspaces that work on an item, as a menu to open one from. */
+	export const workspaceMenu = (workspaces: WorkspaceLink[]): MenuItem[] =>
+		workspaces.map(({ title, href }) => ({
+			label: title,
+			icon: 'icon-[lucide--panels-top-left]',
+			// eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved by the caller
+			onselect: () => void goto(href)
+		}));
 
 	type Sign = { label: string; icon: string; tone: WorkspaceStanding['tone'] };
 
@@ -53,9 +64,7 @@
 
 <script lang="ts">
 	import StatusIcon from '@geordi/ui/StatusIcon.svelte';
-	import { goto } from '$app/navigation';
 	import { relativeAge } from '#lib/format.ts';
-	import { contextMenu, openMenu, type MenuItem } from '#lib/ui/menu.svelte.ts';
 	import { fuzzySegments } from '#lib/fuzzy.ts';
 
 	/**
@@ -84,11 +93,7 @@
 	const sign = $derived(signOf(item));
 	/* eslint-disable svelte/no-navigation-without-resolve -- resolved by the caller */
 	const choices = (): MenuItem[] => [
-		...workspaces.map(({ title, href }) => ({
-			label: title,
-			icon: 'icon-[lucide--panels-top-left]',
-			onselect: () => void goto(href)
-		})),
+		...workspaceMenu(workspaces),
 		...(start
 			? [
 					'separator' as const,
