@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -142,7 +142,12 @@ it.each(['false', 'sleep 100', 'exit 7'])(
 			'printf \'first:%s\\n\' "$marker"',
 			lastCommand
 		].join('\n');
-		const options = { cols: 80, rows: 24, env: { GEORDI_PORT: '39001' }, initialCommand };
+		const options = {
+			cols: 80,
+			rows: 24,
+			env: { HOME: directory, GEORDI_PORT: '39001' },
+			initialCommand
+		};
 		let output = '';
 		const exited = Promise.withResolvers<void>();
 		const open = () =>
@@ -155,6 +160,9 @@ it.each(['false', 'sleep 100', 'exit 7'])(
 				exited.resolve
 			);
 		try {
+			// A Bash process can look idle while it is still reading startup files.
+			// Use a private startup file and wait for its prompt before sending input.
+			writeFileSync(join(directory, '.bashrc'), 'PS1="geordi-ready> "\n');
 			open();
 			await expect.poll(() => output, SHELL).toContain('first:port=39001');
 			expect(
@@ -169,6 +177,7 @@ it.each(['false', 'sleep 100', 'exit 7'])(
 					await expect.poll(() => hasTerminalActivity('workspace')).toBe(true);
 					writeTerminal(id, '\x03');
 				}
+				await expect.poll(() => output, SHELL).toContain('geordi-ready> ');
 				await expect.poll(() => hasTerminalActivity('workspace')).toBe(false);
 				open(); // resizing an existing terminal must not repeat its block
 				writeTerminal(id, 'echo "next:$0:$PWD:$marker:${ENV-unset}"\r');
@@ -182,5 +191,7 @@ it.each(['false', 'sleep 100', 'exit 7'])(
 			vi.unstubAllEnvs();
 			rmSync(directory, { recursive: true, force: true });
 		}
-	}
+	},
+	// Allow each shell round trip its own deadline, plus process checks and teardown.
+	4 * SHELL.timeout
 );
