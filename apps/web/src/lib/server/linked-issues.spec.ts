@@ -161,7 +161,7 @@ describe('linking', () => {
 		const { store, issues, load, team, linked, link } = setup();
 		const lead = team();
 		load.mockResolvedValueOnce({ issue: null, pull: true, ...SOON });
-		await expect(issues.link(lead, issue(12), 'person')).rejects.toMatchObject({
+		await expect(issues.link(lead, issue(14), 'person')).rejects.toMatchObject({
 			status: 400,
 			body: { message: expect.stringMatching(/pull request/) }
 		});
@@ -257,6 +257,18 @@ describe('starting a workspace from an issue', () => {
 		expect(store.readType('workspace.issueLinked')).toHaveLength(1);
 	});
 
+	it('starts without it where it is a pull request after all', async () => {
+		const { store, issues, load, team, app } = setup();
+		load.mockResolvedValue({ issue: null, pull: true, ...SOON });
+		expect(await issues.forNew(app, issue(12))).toBeUndefined();
+		team({ issue: await issues.forNew(app, issue(12)) });
+		expect(store.readType('workspace.issueLinked')).toEqual([]);
+		expect(load).toHaveBeenCalledTimes(1);
+		// one that cannot be read is linked
+		load.mockResolvedValue({ issue: null, ...SOON });
+		expect(await issues.forNew(app, issue(13))).toMatchObject({ number: '13' });
+	});
+
 	it('starts without it where another repository was picked, or nobody can tell', async () => {
 		const { issues, team, site, app, addresses, linked } = setup();
 		expect(await issues.forNew(site, issue(12))).toBeUndefined();
@@ -327,6 +339,43 @@ describe('how linked issues stand', () => {
 		expect(load).toHaveBeenCalledTimes(2);
 	});
 
+	it('asks once, however often a missing issue or a pull request is linked', async () => {
+		const { issues, load, team } = setup();
+		const lead = team();
+		load.mockResolvedValue({ issue: null, ...ANONYMOUS });
+		for (let i = 0; i < 28; i++) await issues.link(lead, issue(12), 'person');
+		expect(load).toHaveBeenCalledTimes(1);
+		load.mockResolvedValue({ issue: null, pull: true, ...ANONYMOUS });
+		for (let i = 0; i < 3; i++)
+			await expect(issues.link(lead, issue(13), 'person')).rejects.toMatchObject({ status: 400 });
+		expect(load).toHaveBeenCalledTimes(2);
+	});
+
+	it('links without waiting long, and takes the answer when it comes', async () => {
+		const { issues, load, team, link, linked } = setup();
+		const lead = team();
+		const late = Promise.withResolvers<LookedUpIssue>();
+		load.mockReturnValueOnce(late.promise);
+		load.mockRejectedValue(new Error('offline'));
+		vi.useFakeTimers();
+		try {
+			const linking = issues.link(lead, issue(12), 'person');
+			await vi.advanceTimersByTimeAsync(5_000);
+			await linking;
+		} finally {
+			vi.useRealTimers();
+		}
+		expect(linked(lead)).toEqual([issue(12)]);
+		await issues.tick();
+		expect(load).toHaveBeenCalledTimes(1);
+		const told: string[] = [];
+		issues.subscribe((id) => told.push(id));
+		late.resolve({ issue: { title: 'Late', state: 'open' }, ...SOON });
+		await vi.waitFor(() => expect(issues.describe(link).title).toBe('Late'));
+		expect(told).toEqual([lead]);
+		expect(load).toHaveBeenCalledTimes(1);
+	});
+
 	it('asks anonymously no sooner after a pull request changed', async () => {
 		const { issues, load, clock, team } = setup();
 		load.mockResolvedValue({ issue: { title: 'Too slow', state: 'open' }, ...ANONYMOUS });
@@ -385,8 +434,6 @@ describe('how linked issues stand', () => {
 
 	it('keeps what was known when a lookup fails, and says so only where nothing is', async () => {
 		const { link, issues, load, clock, team } = setup();
-		// linking asks, and so does the first look
-		load.mockRejectedValueOnce(new Error('offline'));
 		load.mockRejectedValueOnce(new Error('offline'));
 		await issues.link(team(), issue(12), 'person');
 		await issues.tick();
@@ -404,7 +451,7 @@ describe('how linked issues stand', () => {
 		load.mockResolvedValue({ issue: null, ...SOON });
 		clock.now += 600_000;
 		await issues.tick();
-		expect(load).toHaveBeenCalledTimes(5);
+		expect(load).toHaveBeenCalledTimes(4);
 		expect(issues.describe(link)).toEqual(known);
 	});
 

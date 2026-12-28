@@ -1,4 +1,3 @@
-import { setTimeout as delay } from 'node:timers/promises';
 import { error } from '@sveltejs/kit';
 import type { IssueBudget, ItemAddress, LookedUpIssue } from '@geordi/upstream';
 import { retryAfter } from './standings.ts';
@@ -17,6 +16,7 @@ export type LinkedIssue = IssueLink & {
 
 type Known = {
 	url: string;
+	/** Who links it. None while it is only being checked, or no longer linked. */
 	teams: Set<string>;
 	at: number;
 	/** `undefined` until its forge answered; `null` if there is no such issue to read. */
@@ -24,7 +24,10 @@ type Known = {
 	refreshAfterMs: number;
 	staleAfterMs: number;
 	failures: number;
-	reading: boolean;
+	/** It is a pull request. */
+	pull?: boolean;
+	/** The read under way. */
+	reading?: Promise<void>;
 	/** Something happened in its repository that may have closed it. */
 	stale: boolean;
 };
@@ -66,7 +69,10 @@ export function createLinkedIssues(options: {
 	const known = new Map<string, Known>();
 	const listeners = new Set<(team: string) => void>();
 
-	/** The issue at `url`, in one of these repositories. Rejects with what to tell whoever named it. */
+	/**
+	 * The issue at `url`, in one of these repositories: one that may be linked. Rejects with
+	 * what to tell whoever named it.
+	 */
 	async function find(url: string, repoIds: string[]): Promise<IssueLink> {
 		const item = await locate(url.trim());
 		if (!item) error(400, 'This is not the URL of an issue on a forge Geordi knows.');
@@ -75,8 +81,9 @@ export function createLinkedIssues(options: {
 		let unsure = false;
 		for (const repoId of repoIds) {
 			const at = await address(repoId).catch(() => void (unsure = true));
-			if (at && at.replace(/\/$/, '').toLowerCase() === repoUrl)
-				return { url: item.url, number: item.number, repoId };
+			if (at?.replace(/\/$/, '').toLowerCase() !== repoUrl) continue;
+			if (await isPull(item.url)) error(400, PULL);
+			return { url: item.url, number: item.number, repoId };
 		}
 		if (unsure) error(503, 'Could not check which repository this issue is in. Try again.');
 		error(400, FOREIGN_ISSUE);
@@ -94,7 +101,7 @@ export function createLinkedIssues(options: {
 		return issue === null || failures > 1 ? { unavailable: true } : {};
 	}
 
-	function tell({ url, teams }: Known) {
+	function tell({ url }: Known, teams: Set<string>) {
 		for (const team of teams)
 			for (const listener of listeners)
 				try {
@@ -104,35 +111,37 @@ export function createLinkedIssues(options: {
 				}
 	}
 
-	/** Forgets what nobody links any more, and notes what is new. */
+	/** What is known of the issue at `url`: kept while it is linked, or until it is due again. */
+	function entryOf(url: string): Known {
+		const key = issueKey(url);
+		const entry = known.get(key) ?? {
+			url,
+			teams: new Set(),
+			at: 0,
+			refreshAfterMs: 0,
+			staleAfterMs: 0,
+			failures: 0,
+			stale: false
+		};
+		known.set(key, entry);
+		return entry;
+	}
+
+	/** Notes who links what, and forgets what nobody links any more. */
 	function note() {
-		const wanted = new Map<string, { url: string; teams: Set<string> }>();
+		const wanted = new Map<Known, Set<string>>();
 		for (const { team, urls } of workspaces.issueLinks())
 			for (const url of urls) {
-				const issue = wanted.get(issueKey(url)) ?? { url, teams: new Set() };
-				wanted.set(issueKey(url), issue);
-				issue.teams.add(team);
+				const entry = entryOf(url);
+				wanted.set(entry, (wanted.get(entry) ?? new Set()).add(team));
 			}
-		for (const [key, entry] of known)
-			if (!wanted.has(key)) {
-				known.delete(key);
-				// its repository may be gone, and with it the issue's page here
-				tell(entry);
-			}
-		for (const [key, { url, teams }] of wanted) {
-			const entry = known.get(key);
-			if (entry) entry.teams = teams;
-			else
-				known.set(key, {
-					url,
-					teams,
-					at: 0,
-					refreshAfterMs: 0,
-					staleAfterMs: 0,
-					failures: 0,
-					reading: false,
-					stale: false
-				});
+		for (const [key, entry] of known) {
+			const teams = wanted.get(entry) ?? new Set();
+			// The repository of an issue may be gone, or back, and with it the issue's page here.
+			const changed = entry.teams.symmetricDifference(teams);
+			entry.teams = teams;
+			tell(entry, changed);
+			if (!teams.size && isDue(entry)) known.delete(key);
 		}
 	}
 
@@ -150,11 +159,12 @@ export function createLinkedIssues(options: {
 		if (answer) {
 			// One that was there and cannot be read now has not become another.
 			if (answer.issue || !entry.issue) entry.issue = answer.issue;
+			entry.pull = answer.pull;
 			entry.refreshAfterMs = answer.refreshAfterMs;
 			entry.staleAfterMs = answer.staleAfterMs;
 			entry.failures = 0;
 		} else entry.failures++;
-		if (JSON.stringify(standing(entry)) !== before) tell(entry);
+		if (JSON.stringify(standing(entry)) !== before) tell(entry, entry.teams);
 	}
 
 	/** What is being asked of each forge, and when it was asked in the last hour. */
@@ -165,28 +175,24 @@ export function createLinkedIssues(options: {
 		if (perHour < Infinity) asked.starts = asked.starts.filter((at) => now() - at < HOUR_MS);
 		return asked;
 	}
-	async function ask(url: string, limit: IssueBudget) {
-		const asked = hostOf(limit);
-		asked.running++;
-		if (limit.perHour < Infinity) asked.starts.push(now());
-		try {
-			return await load(url);
-		} finally {
-			asked.running--;
-		}
-	}
 
-	async function read(entry: Known, limit: IssueBudget) {
-		entry.reading = true;
-		entry.stale = false;
-		try {
-			settle(entry, await ask(entry.url, limit));
-		} catch (cause) {
-			if (!entry.failures) warn(`${entry.url}: ${reason(cause)}`);
-			settle(entry, null);
-		} finally {
-			entry.reading = false;
-		}
+	/** Reads an issue, or waits for the read under way. Never rejects. */
+	function read(entry: Known, limit: IssueBudget) {
+		return (entry.reading ??= (async () => {
+			const asked = hostOf(limit);
+			asked.running++;
+			if (limit.perHour < Infinity) asked.starts.push(now());
+			entry.stale = false;
+			let answer: LookedUpIssue | null = null;
+			try {
+				answer = await load(entry.url);
+			} catch (cause) {
+				if (!entry.failures) warn(`${entry.url}: ${reason(cause)}`);
+			}
+			asked.running--;
+			entry.reading = undefined;
+			settle(entry, answer);
+		})());
 	}
 
 	/**
@@ -195,7 +201,9 @@ export function createLinkedIssues(options: {
 	 */
 	async function tick() {
 		note();
-		const due = [...known.values()].filter(isDue).sort((a, b) => a.at - b.at);
+		const due = [...known.values()]
+			.filter((entry) => entry.teams.size && isDue(entry))
+			.sort((a, b) => a.at - b.at);
 		const limits = await Promise.all(due.map(({ url }) => budget(url).catch(() => UNKNOWN)));
 		await Promise.all(
 			due.map((entry, i) => {
@@ -207,11 +215,19 @@ export function createLinkedIssues(options: {
 		);
 	}
 
-	/** What the forge says of an issue about to be linked; nothing if it does not say in time. */
-	async function check(url: string) {
-		if (known.get(issueKey(url))?.issue) return;
-		const answer = ask(url, await budget(url).catch(() => UNKNOWN)).catch(() => undefined);
-		return Promise.race([answer, delay(CHECK_WAIT_MS, undefined, { ref: false })]);
+	/**
+	 * Whether a pull request is at what reads as an issue's address: GitHub has both
+	 * under each other's. Asks at once if that is not known, but only waits so long.
+	 */
+	async function isPull(url: string) {
+		const limit = await budget(url).catch(() => UNKNOWN);
+		const entry = entryOf(url);
+		if (!entry.issue && (entry.reading || isDue(entry)))
+			await Promise.race([
+				read(entry, limit),
+				new Promise((resolve) => setTimeout(resolve, CHECK_WAIT_MS).unref())
+			]);
+		return !!entry.pull;
 	}
 
 	return {
@@ -221,13 +237,7 @@ export function createLinkedIssues(options: {
 		/** Links the issue at `url` to the team of a workspace, or of one of its sessions. */
 		async link(id: string, url: string, actor: string) {
 			const issue = await find(url, workspaces.issueRepos(id, actor));
-			// GitHub has issues and pull requests under each other's addresses.
-			const answer = await check(issue.url);
-			if (answer?.pull) error(400, PULL);
 			workspaces.linkIssue(id, issue, actor);
-			note();
-			const entry = known.get(issueKey(issue.url));
-			if (answer && entry) settle(entry, answer);
 			void tick();
 		},
 
@@ -246,7 +256,7 @@ export function createLinkedIssues(options: {
 				return await find(url, [repoId]);
 			} catch (cause) {
 				const problem = (cause as { body?: { message?: string } }).body?.message ?? reason(cause);
-				if (problem !== FOREIGN_ISSUE) warn(`${url}: ${problem}`);
+				if (problem !== FOREIGN_ISSUE && problem !== PULL) warn(`${url}: ${problem}`);
 				return undefined;
 			}
 		},

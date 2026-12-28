@@ -2,7 +2,7 @@
 	import { applyTodo, emptyTodos, type SaveTodo } from '#lib/todo.ts';
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { tick, type ComponentProps } from 'svelte';
-	import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test';
+	import { expect, fireEvent, fn, mocked, userEvent, waitFor, within } from 'storybook/test';
 	import HarnessPicker from './HarnessPicker.svelte';
 	import ContextMeter from './ContextMeter.svelte';
 	import { PERMISSION_MODES, type CodexLogin, type Harness, type Preset } from '@geordi/protocol';
@@ -7787,6 +7787,18 @@ function saveRoom(input: RoomInput) {
 		await expect(field()).toHaveValue('Invite');
 		await userEvent.click(field());
 		await userEvent.keyboard('{Escape}');
+
+		// Whoever goes on while an issue is being linked keeps the focus.
+		const linking = Promise.withResolvers<void>();
+		mocked(args.issueLinks!.link).mockReturnValueOnce(linking.promise);
+		await userEvent.click(add);
+		await userEvent.type(field(), 'https://github.com/acme/chatto/issues/641{Enter}');
+		await userEvent.tab();
+		const next = document.activeElement;
+		await expect(next).not.toBe(field());
+		linking.resolve();
+		await waitFor(() => expect(work.queryByRole('combobox')).toBeNull());
+		await expect(next).toHaveFocus();
 	}}
 />
 <Story

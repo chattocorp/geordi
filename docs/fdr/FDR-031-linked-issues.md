@@ -10,7 +10,7 @@ A workspace can be linked to the upstream issues its work is meant to address. T
 ## Behavior
 
 - A workspace can have several issues, and an issue several workspaces. A link belongs to the whole team, whichever of its sessions made it.
-- A workspace started from an issue with **Start workspace** is linked to it from the start, also when you rewrite the prompt. If you pick a repository without that issue before starting, the workspace starts without the link.
+- A workspace started from an issue with **Start workspace** is linked to it from the start, also when you rewrite the prompt. If you pick a repository without that issue before starting, or it turns out to be a pull request, the workspace starts without the link.
 - You and the agents can link and unlink issues at any time. Agents are told to link an issue when the work is meant to address it, not each one that is mentioned.
 - Mentioning an issue in a message (`#123`, or its address) never links it.
 - Only issues of repositories the team works in can be linked: its own, and those it started agents in. Pull requests, issues elsewhere and anything that is not an issue's address are refused, with the reason. GitHub has a pull request at the address of an issue, too, so the forge is asked before linking. If it does not answer in time, the issue is linked.

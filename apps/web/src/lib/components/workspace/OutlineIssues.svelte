@@ -19,11 +19,11 @@
 	import { useOutline } from '@geordi/ui/outline';
 	import { searchLater } from '@geordi/ui/references';
 	import { problemOf } from '#lib/problem.ts';
+	import { isThreadNumber } from '#lib/workspace-links.ts';
 	import Notice from '#lib/ui/Notice.svelte';
 	import { signOf } from '../RepositoryItemRow.svelte';
 	import ReferenceMenu from './ReferenceMenu.svelte';
 	import { workRow } from './outline-rows.ts';
-	import { isThreadNumber } from '#lib/workspace-links.ts';
 	import { pullLabel } from './team-work.ts';
 
 	/** The issues the team works on (FDR-031), and a field to link another. */
@@ -48,10 +48,13 @@
 	/** Which one is picked, by its address: the list may change beneath it. */
 	let picked = $state<string>();
 	let box = $state.raw<{ left: number; top: number; bottom: number }>();
+	let field = $state<HTMLInputElement>();
 	let busy = $state(false);
 	let problem = $state('');
-	/** An agent may link one while the list is open. */
-	// Forges write an issue's address in more than one way. The search is in this repository alone.
+	/**
+	 * What need not be offered, also once an agent links it while the list is open. By number,
+	 * as forges write an address in more than one way: the search is in this repository alone.
+	 */
 	const linked = $derived(
 		new Set(issues.filter((issue) => issue.repoId === repoId).map(({ number }) => '#' + number))
 	);
@@ -95,7 +98,8 @@
 		problem = '';
 		try {
 			await links.link(url);
-			toHeading();
+			// Whoever went on to something else meanwhile stays there.
+			if (document.activeElement === field) toHeading();
 			close();
 		} catch (error) {
 			problem = problemOf(error, 'Could not link this issue.');
@@ -174,6 +178,7 @@
 	<div class="item h-8 gap-0 px-1 text-base text-muted focus-within:item-active">
 		<span class="mx-1 icon-[lucide--circle-dot] size-4 shrink-0"></span>
 		<input
+			bind:this={field}
 			bind:value={text}
 			{@attach (node) => {
 				node.focus();
