@@ -71,7 +71,15 @@
 					bind:value={() => path ?? '', (value) => onopen(value || undefined)}
 				>
 					{#snippet trigger()}
-						<span class={['truncate text-ink', path && 'code-dense']}>{path ?? 'All changes'}</span>
+						{#if path}
+							<span class="truncate code-dense text-ink">
+								<span class="@max-2xl/review:hidden">
+									{path.slice(0, path.lastIndexOf('/') + 1)}
+								</span>{path.split('/').pop()}
+							</span>
+						{:else}
+							<span class="truncate text-ink">All changes</span>
+						{/if}
 					{/snippet}
 					{#snippet aside(option)}
 						{#if updated.has(option.value)}<span class="text-xs text-accent-ink">

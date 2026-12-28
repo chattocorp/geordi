@@ -72,7 +72,12 @@
 </script>
 
 <!-- Tabs scroll on their own; the actions beside them stay put, never over a tab. -->
-<div class="pane-bar" role="presentation" ondragover={drag?.overBar} ondrop={drag?.drop}>
+<div
+	class="@container/tabs pane-bar"
+	role="presentation"
+	ondragover={drag?.overBar}
+	ondrop={drag?.drop}
+>
 	{#if fold}
 		<div class="flex shrink-0 items-center pl-2">
 			<Button

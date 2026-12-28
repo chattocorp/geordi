@@ -68,65 +68,69 @@
 				: 'Reply to the agent')}
 >
 	{#snippet footer()}
-		{@render recipient?.()}
-		<!-- In narrow working composers, reserve the row for Stop, Queue, and Steer. -->
-		<div
-			class={[
-				'min-w-0 flex-wrap items-center gap-1',
-				running && !waiting ? 'hidden @lg:flex' : 'flex'
-			]}
-		>
-			{#if waiting}
-				<span class="text-xs text-muted" role="status">Waiting for daemon</span>
-			{:else}{@render options?.()}{/if}
-			{@render meter?.()}
-		</div>
-		<div class="ml-auto flex h-7 items-center gap-2">
-			<!-- how to send: said while writing, and where there is room for it -->
-			<p
-				class={[
-					'invisible hidden pr-1 text-xs whitespace-nowrap text-muted group-focus-within/composer:visible',
-					recipient ? '@6xl:block' : '@4xl:block'
-				]}
-			>
-				{running
-					? !canSteer
-						? 'Enter to queue'
-						: `Enter to steer, ${hint('queue')} to queue`
-					: 'Enter to send, Shift+Enter for a new line'}
-			</p>
-			{#if running}
-				<ComposerButton
-					class={secondaryAction}
-					icon="icon-[lucide--square]"
-					label={stopLabel}
-					onclick={onstop}
-				/>
-				<ComposerButton
-					{...queueButton}
-					class={canSteer ? [queueButton.class, secondaryAction] : queueButton.class}
-					variant={canSteer ? undefined : 'primary'}
-					icon="icon-[lucide--list-plus]"
-					label="Queue: send this when the agent is done"
+		<div class="flex w-full min-w-0 items-center gap-2">
+			<div class="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+				{@render recipient?.()}
+				<!-- In narrow working composers, reserve the row for Stop, Queue, and Steer. -->
+				<div
+					class={[
+						'@container/reply min-w-0 grow basis-60 items-center gap-1 empty:hidden',
+						running && !waiting ? 'hidden @lg:flex' : 'flex'
+					]}
 				>
-					Queue
-				</ComposerButton>
-				{#if canSteer}<ComposerButton
+					{#if waiting}
+						<span class="text-xs text-muted" role="status">Waiting for daemon</span>
+					{:else}{@render options?.()}{/if}
+					{@render meter?.()}
+				</div>
+			</div>
+			<div class="ml-auto flex h-7 shrink-0 items-center gap-2">
+				<!-- how to send: said while writing, and where there is room for it -->
+				<p
+					class={[
+						'invisible hidden pr-1 text-xs whitespace-nowrap text-muted group-focus-within/composer:visible',
+						recipient ? '@6xl:block' : '@4xl:block'
+					]}
+				>
+					{running
+						? !canSteer
+							? 'Enter to queue'
+							: `Enter to steer, ${hint('queue')} to queue`
+						: 'Enter to send, Shift+Enter for a new line'}
+				</p>
+				{#if running}
+					<ComposerButton
+						class={secondaryAction}
+						icon="icon-[lucide--square]"
+						label={stopLabel}
+						onclick={onstop}
+					/>
+					<ComposerButton
+						{...queueButton}
+						class={canSteer ? [queueButton.class, secondaryAction] : queueButton.class}
+						variant={canSteer ? undefined : 'primary'}
+						icon="icon-[lucide--list-plus]"
+						label="Queue: send this when the agent is done"
+					>
+						Queue
+					</ComposerButton>
+					{#if canSteer}<ComposerButton
+							{...sendButton}
+							variant="primary"
+							icon="icon-[lucide--corner-down-right]"
+							label="Steer: send to the working agent"
+						>
+							Steer
+						</ComposerButton>{/if}
+				{:else}
+					<ComposerButton
 						{...sendButton}
 						variant="primary"
-						icon="icon-[lucide--corner-down-right]"
-						label="Steer: send to the working agent"
-					>
-						Steer
-					</ComposerButton>{/if}
-			{:else}
-				<ComposerButton
-					{...sendButton}
-					variant="primary"
-					icon="icon-[lucide--arrow-up]"
-					label="Send"
-				/>
-			{/if}
+						icon="icon-[lucide--arrow-up]"
+						label="Send"
+					/>
+				{/if}
+			</div>
 		</div>
 	{/snippet}
 </Composer>

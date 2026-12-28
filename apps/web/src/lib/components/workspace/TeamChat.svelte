@@ -1595,7 +1595,7 @@
 				class="icon-[lucide--notebook-pen] size-4 shrink-0"
 				{@attach scratchpadCopy.menu}
 			></span>{/if}
-		{SIDE_LABELS[key as keyof typeof SIDE_LABELS]}
+		<span class="truncate">{SIDE_LABELS[key as keyof typeof SIDE_LABELS]}</span>
 		{#if key === 'outline' && !outlineVisible && outlineAttention}
 			<span
 				aria-hidden="true"
@@ -1607,8 +1607,8 @@
 				{scratchpadCopy.feedback}
 			</span>{/if}
 	{:else if key === 'chat'}
-		<span class="icon-[lucide--messages-square] size-4 shrink-0" {@attach chatCopy.menu}></span>Team
-		Chat
+		<span class="icon-[lucide--messages-square] size-4 shrink-0" {@attach chatCopy.menu}
+		></span><span class="truncate"><span class="@max-sm/tabs:sr-only">Team</span> Chat</span>
 		{#if chatCopy.feedback}<span role="status" class="text-xs">{chatCopy.feedback}</span>{/if}
 	{:else}
 		<span class="icon-[lucide--file-diff] size-4 shrink-0"></span>
@@ -1643,7 +1643,7 @@
 		{@const detail = target ? (branch ? branch + ' → ' + target : 'into ' + target) : branch}
 		{@const hint = detail ? source + ' · ' + detail : source}
 		<div
-			class="flex max-w-2/5 min-w-0 items-center gap-1 text-xs text-muted @max-xl/review:max-w-full @max-xl/review:basis-full"
+			class="flex max-w-2/5 min-w-0 items-center gap-1 text-xs text-muted @max-md/review:max-w-full @max-md/review:basis-full"
 			title={hint}
 		>
 			{#if scopes.choices.length > 1}
@@ -1657,7 +1657,7 @@
 				<span class="truncate px-2">{source}</span>
 			{/if}
 			{#if detail}
-				<span class="mr-2 truncate code-dense @xl/review:@max-2xl/review:hidden">{detail}</span>
+				<span class="mr-2 truncate code-dense @md/review:@max-2xl/review:hidden">{detail}</span>
 			{/if}
 		</div>
 	{/if}

@@ -6835,6 +6835,10 @@ function saveRoom(input: RoomInput) {
 		await expect(within(crew(pull)).getByText('+1')).not.toBeVisible();
 		await expect(title(pull)).toHaveAccessibleDescription(everyone);
 
+		pane.style.width = '300px';
+		await waitFor(() => expect(shown(pull)).toHaveLength(1));
+		await expect(title(pull)).toHaveAccessibleDescription(everyone);
+
 		// Pointed at or in focus, the row shows what it did before.
 		const width = title(pull).getBoundingClientRect().width;
 		await userEvent.hover(title(pull));

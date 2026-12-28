@@ -30,7 +30,7 @@ const permissionLabel = (mode: PermissionMode, agent: Harness['agent']) =>
 	})[mode];
 
 /** Short enough for two beside each other in a narrow pane: `Full → Sandbox`. */
-const permissionShort = (mode: PermissionMode, agent: Harness['agent']) =>
+export const permissionShort = (mode: PermissionMode, agent: Harness['agent']) =>
 	({
 		auto: agent === 'opencode' ? 'Config' : 'Auto',
 		sandboxed: 'Sandbox',
