@@ -12,6 +12,7 @@ export const beingArchived = new SvelteSet<string>();
 export type ArchiveQuestion = {
 	title: string;
 	concerns: string[];
+	scope?: Awaited<ReturnType<typeof previewArchive>>['scope'];
 	stopAgents: boolean;
 	busy: boolean;
 	answer(go: boolean): void;
@@ -45,15 +46,16 @@ export async function archiveWithConfirmation(
 	try {
 		let changed = false;
 		for (;;) {
-			const { concerns, ...approval } = await previewArchive(workspaceId);
+			const { concerns, scope, ...approval } = await previewArchive(workspaceId);
 			if (changed)
 				concerns.unshift(
 					'Files changed since the last confirmation. Review the changes before archiving.'
 				);
-			if (concerns.length) {
+			if (scope || concerns.length) {
 				const decision = Promise.withResolvers<boolean>();
 				questions.push({
 					title,
+					scope,
 					concerns,
 					stopAgents: approval.stopAgents,
 					busy: false,
@@ -64,7 +66,11 @@ export async function archiveWithConfirmation(
 				questions[0].busy = true;
 			}
 			try {
-				await archiveWorkspace({ workspaceId, ...approval });
+				await archiveWorkspace({
+					workspaceId,
+					...approval,
+					...(scope && { confirmedIds: scope.flatMap((repo) => repo.members.map((m) => m.id)) })
+				});
 				return true;
 			} catch (cause) {
 				if (!isHttpError(cause, 412) && !isHttpError(cause, 428)) throw cause;

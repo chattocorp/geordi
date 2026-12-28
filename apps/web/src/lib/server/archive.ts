@@ -21,6 +21,13 @@ type Parts = {
 	): Promise<unknown>;
 };
 
+// Preview and removal must follow the same worktree owners and delegated work.
+export function archiveFamily(workspaces: Parts['workspaces'], id: string) {
+	const family = [id, ...workspaces.descendants(id)].map(workspaces.summary);
+	const repositories = Map.groupBy(family, (w) => w.repoId);
+	return { family, repositories };
+}
+
 /**
  * Archives a workspace with its whole subtree, in every repository (FDR-016), and agents
  * sharing their worktrees. Each affected workspace
@@ -46,13 +53,22 @@ export function createArchiver({
 		id: string,
 		discard: Record<string, string>,
 		actor: string | null = null,
-		stopAgents = false
+		stopAgents = false,
+		confirmedIds: string[] = []
 	) {
 		// children before their parents, so a shared worktree goes with its last user
-		const family = [id, ...workspaces.descendants(id)].reverse().map(workspaces.summary);
+		const { family, repositories } = archiveFamily(workspaces, id);
+		family.reverse();
 		// a locked workspace stays, and so does everything archived with it (FDR-015)
 		const ids = family.map((workspace) => workspace.id);
 		workspaces.refuseLocked(ids);
+
+		// A delegation can arrive while the person is reading the question.
+		if (actor === null && (repositories.size > 1 || confirmedIds.length)) {
+			const confirmed = new Set(confirmedIds);
+			if (ids.some((id) => !confirmed.has(id)))
+				error(428, 'Review the workspaces in other repositories before archiving.');
+		}
 
 		const busy = family.find((workspace) => workspace.status === 'running');
 		if (busy && (!stopAgents || actor !== null))

@@ -393,3 +393,40 @@ it('keeps the final scratchpad of a clean workspace even after a lost removal re
 	domain.archive(id);
 	expect(domain.archivedScratchpad(id)).toBeUndefined();
 });
+
+it('lists a clean cross-repository subtree once per session and excludes unrelated work', async () => {
+	const domain = workspaces();
+	const source = repository();
+	const target = repository();
+	const lead = domain.create({ repoId: source.id, agent: 'codex', prompt: 'Update API' });
+	const child = domain.agents.start(lead, {
+		repository: target.id,
+		worktree: 'own',
+		prompt: 'Update client'
+	}).id;
+	const review = domain.agents.start(child, { worktree: 'shared', prompt: 'Review client' }).id;
+	const unrelated = domain.create({ repoId: target.id, agent: 'codex', prompt: '' });
+	for (const id of [review, child, lead]) {
+		for (const [message] of [...send.mock.calls])
+			if (message.type === 'agent.message' && message.workspaceId === id && message.deliveryId)
+				domain.record(id, { kind: 'message.received', id: message.deliveryId });
+		domain.record(id, { kind: 'turn.completed' });
+	}
+	expect((await concernsAboutArchiving(child)).scope).toBeUndefined();
+	const preview = await concernsAboutArchiving(lead);
+	expect(preview.concerns).toEqual([]);
+	expect(preview.scope).toEqual([
+		{ name: source.name, members: [{ id: lead, title: 'Update API', shared: false }] },
+		{
+			name: target.name,
+			members: [
+				{ id: child, title: 'Update client', shared: false },
+				{ id: review, title: 'Review client', shared: true }
+			]
+		}
+	]);
+	await expect(archiveWorkspace(lead, {})).rejects.toMatchObject({ status: 428 });
+	await archiveWorkspace(lead, {}, null, false, [], [lead, child, review]);
+	for (const id of [lead, child, review]) expect(domain.summary(id).archivedAt).not.toBeNull();
+	expect(domain.summary(unrelated).archivedAt).toBeNull();
+});

@@ -26,7 +26,7 @@ import {
 	GEORDI_LIVE_PORT
 } from '$app/env/private';
 import { archiveConcerns, type Standing } from '../archiving.ts';
-import { createArchiver } from './archive.ts';
+import { archiveFamily, createArchiver } from './archive.ts';
 import { openTeamPulls } from './team-standing.ts';
 import { pullUrl } from './pull-url.ts';
 import { store } from './events/index.ts';
@@ -641,7 +641,9 @@ async function terminalActivity(ids: string[]) {
 
 /** Check every workspace affected by the archive, including agents sharing a worktree. */
 export async function concernsAboutArchiving(id: string) {
-	const family = [id, ...workspaces().descendants(id)].map(workspaces().summary);
+	const { family, repositories } = archiveFamily(workspaces(), id);
+	const affected =
+		repositories.size > 1 ? Array.from(repositories.keys(), (id) => repos().get(id)) : undefined;
 	workspaces().refuseLocked(family.map((workspace) => workspace.id));
 	const previews = await Promise.all(
 		family.map(async (workspace) => {
@@ -678,6 +680,18 @@ export async function concernsAboutArchiving(id: string) {
 	else if (stopProcesses.length) concerns.push('Any running terminal processes will be stopped.');
 	return {
 		concerns,
+		...(affected && {
+			scope: affected.map((repo) => ({
+				name: affected.some((other) => other.id !== repo.id && other.name === repo.name)
+					? repo.path
+					: repo.name,
+				members: repositories.get(repo.id)!.map(({ id, title, worktreeId }) => ({
+					id,
+					title,
+					shared: id !== worktreeId
+				}))
+			}))
+		}),
 		...(stopProcesses.length && { stopProcesses }),
 		discard: Object.fromEntries(
 			previews.flatMap(({ id, discard }) => (discard ? [[id, discard] as const] : []))
@@ -702,7 +716,8 @@ export const archiveWorkspace = (
 	discard: Record<string, string>,
 	actor: string | null = null,
 	stopAgents = false,
-	stopProcesses: string[] = []
+	stopProcesses: string[] = [],
+	confirmedIds: string[] = []
 ) =>
 	createArchiver({
 		async checkTerminals(ids) {
@@ -723,7 +738,7 @@ export const archiveWorkspace = (
 			);
 			workspaces().onBranch(ref.worktreeId, branch);
 		}
-	})(id, discard, actor, stopAgents);
+	})(id, discard, actor, stopAgents, confirmedIds);
 
 /** Remove the registration only after its worktrees have been cleaned up by the daemon. */
 export async function removeRepository(id: string) {

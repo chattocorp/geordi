@@ -181,10 +181,18 @@ describe('archiving', () => {
 			prompt: 'Review compatibility'
 		});
 		const family = [local, child, reviewer, back, backReviewer];
-		await expect(archive(lead, {})).rejects.toEqual(refusal(/Stop the agent/));
+		const confirmed = [lead, ...family];
+		await expect(archive(lead, {}, null, false, confirmed)).rejects.toEqual(
+			refusal(/Stop the agent/)
+		);
 		while ([lead, ...family].some((id) => workspaces.get(id).status === 'running'))
 			for (const id of [lead, ...family]) finish(id);
-		await archive(lead, {});
+		await expect(archive(lead, {}, null, false, [lead, local, child])).rejects.toMatchObject({
+			status: 428
+		});
+		expect(closed).toEqual([]);
+		expect(removed).toEqual([]);
+		await archive(lead, {}, null, false, confirmed);
 		const order = (id: string) => closed.indexOf(id);
 		for (const id of [lead, ...family]) expect(order(id)).toBeGreaterThanOrEqual(0);
 		expect(order(reviewer)).toBeLessThan(order(child));

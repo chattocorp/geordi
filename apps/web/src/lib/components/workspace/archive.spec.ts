@@ -153,3 +153,32 @@ it('asks about a newly running command without reporting a file change', async (
 		stopProcesses: ['w']
 	});
 });
+
+it.each([false, true])(
+	'asks before archiving clean work across repositories (confirm: %s)',
+	async (confirm) => {
+		const scope = [
+			{ name: 'server', members: [{ id: 'a', title: 'Update API', shared: false }] },
+			{ name: 'client', members: [{ id: 'b', title: 'Update client', shared: false }] }
+		];
+		vi.mocked(previewArchive).mockResolvedValueOnce({
+			scope,
+			concerns: [],
+			discard: {},
+			stopAgents: false
+		});
+		const result = archive('a', 'Update API');
+		await vi.waitFor(() => expect(archiving.asking?.scope).toEqual(scope));
+		expect(archiveWorkspace).not.toHaveBeenCalled();
+		archiving.asking!.answer(confirm);
+		expect(await result).toBe(confirm);
+		if (confirm)
+			expect(archiveWorkspace).toHaveBeenCalledExactlyOnceWith({
+				workspaceId: 'a',
+				confirmedIds: ['a', 'b'],
+				discard: {},
+				stopAgents: false
+			});
+		else expect(archiveWorkspace).not.toHaveBeenCalled();
+	}
+);

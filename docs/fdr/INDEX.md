@@ -2,7 +2,7 @@
 
 | #                                                         | Feature                                                          | Status    | Last reviewed |
 | --------------------------------------------------------- | ---------------------------------------------------------------- | --------- | ------------- |
-| [FDR-001](FDR-001-workspaces.md)                          | Workspaces                                                       | Active    | 2026-12-28    |
+| [FDR-001](FDR-001-workspaces.md)                          | Workspaces                                                       | Active    | 2026-12-29    |
 | [FDR-002](FDR-002-agents-starting-agents.md)              | Agents starting and supervising agents                           | Active    | 2026-12-26    |
 | [FDR-003](FDR-003-workspace-actions.md)                   | Workspace actions                                                | Active    | 2026-12-28    |
 | [FDR-004](FDR-004-model-and-effort.md)                    | Choosing the agent, its model and its effort                     | Active    | 2026-12-25    |
@@ -17,7 +17,7 @@
 | [FDR-013](FDR-013-repository-issues-and-pull-requests.md) | Repository home page                                             | Accepted  | 2026-12-28    |
 | [FDR-014](FDR-014-purging-archived-workspaces.md)         | Deleting archived workspaces for good                            | Active    | 2026-12-29    |
 | [FDR-015](FDR-015-locked-workspaces.md)                   | Locked workspaces                                                | Active    | 2026-11-25    |
-| [FDR-016](FDR-016-workspace-outline.md)                   | Workspace navigation and delegation                              | Active    | 2026-12-23    |
+| [FDR-016](FDR-016-workspace-outline.md)                   | Workspace navigation and delegation                              | Active    | 2026-12-29    |
 | [FDR-017](FDR-017-private-files-out-of-agents-reach.md)   | Private files out of agents' reach                               | Active    | 2026-11-27    |
 | [FDR-018](FDR-018-merging-up.md)                          | Merging up the outline (deferred)                                | Planned   | 2026-11-27    |
 | [FDR-019](FDR-019-the-outline.md)                         | The outline                                                      | Retired   | 2026-12-03    |
