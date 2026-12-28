@@ -19,7 +19,7 @@ vi.mock('../../../routes/repos.remote', () => ({
 }));
 vi.mock('../../../routes/workspaces.remote', () => {
 	const field = (name: string) => {
-		let text = '';
+		let text = $state('');
 		return {
 			as: (type: string, value?: string) => ({
 				name,
@@ -51,6 +51,7 @@ vi.mock('../../../routes/workspaces.remote', () => {
 		listPresets: vi.fn()
 	};
 });
+const navigation = vi.hoisted(() => ({ first: false }));
 vi.mock('#lib/live.svelte.ts', () => {
 	const efforts = ['medium', 'high'];
 	const harnesses: Harness[] = [
@@ -69,7 +70,9 @@ vi.mock('#lib/live.svelte.ts', () => {
 					? {
 							harnesses,
 							repos: [{ id: 'site', name: 'Site' }],
-							workspaces: [{ id: 'colours', repoId: 'site', title: 'Soften the colours' }]
+							workspaces: navigation.first
+								? []
+								: [{ id: 'colours', repoId: 'site', title: 'Soften the colours' }]
 						}
 					: undefined
 		})
@@ -90,6 +93,7 @@ const sent = (name: string) =>
 let lookups: PromiseWithResolvers<{ presets: Preset[]; problem: null }>[];
 let app: ReturnType<typeof mount>;
 beforeEach(() => {
+	navigation.first = false;
 	localStorage.clear();
 	sessionStorage.clear();
 	lookups = [];
@@ -116,12 +120,12 @@ it.each([{}, { alongside: 'w' }])(
 		open(props);
 		await expect.element(page.getByText('Loading agents…')).toBeInTheDocument();
 		expect(button(/^(Model|Team lead|Permission mode): /).query()).toBeNull();
-		await expect.element(button(/^(Start workspace|Send)$/)).toBeDisabled();
+		await expect.element(button(/^(Create workspace|Send)$/)).toBeDisabled();
 		expect(sent('agent')).toBeUndefined();
 		answer([]);
 		await expect.element(button(/^Model: Opus$/)).toBeVisible();
 		expect(page.getByText('Loading agents…').query()).toBeNull();
-		await expect.element(button(/^(Start workspace|Send)$/)).toBeEnabled();
+		await expect.element(button(/^(Create workspace|Send)$/)).toBeEnabled();
 	}
 );
 
@@ -144,7 +148,7 @@ it('starts with the team, keeps a picked model, and has the team again on anothe
 	]);
 	expect(page.getByRole('list', { name: 'Team' }).query()).toBeNull();
 
-	await button(/^Branch: /).click();
+	await button(/^Start from: /).click();
 	await option(/^topic/).click();
 	await expect.element(page.getByText('Loading agents…')).toBeInTheDocument();
 	expect(sent('base')).toBe('topic');
@@ -153,7 +157,7 @@ it('starts with the team, keeps a picked model, and has the team again on anothe
 	expect(sent('preset')).toBe('lead');
 
 	// the model is remembered for where there is no team
-	await button(/^Branch: /).click();
+	await button(/^Start from: /).click();
 	await option(/^main/).click();
 	await expect.element(page.getByText('Loading agents…')).toBeInTheDocument();
 	answer([]);
@@ -193,4 +197,35 @@ it('says which issue it was opened from, whatever becomes of it in the prompt', 
 	unmount(app);
 	open();
 	expect(sent('issue')).toBe('');
+});
+
+it('starts the agent only when there is a task', async () => {
+	open();
+	answer([]);
+	await expect.element(button(/^Create workspace$/)).toBeEnabled();
+	await userEvent.click(document.querySelector('.cm-content')!);
+	await userEvent.keyboard('Explain this project');
+	await expect.element(button(/^Start workspace$/)).toBeEnabled();
+	await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}{Backspace}');
+	await expect.element(button(/^Create workspace$/)).toBeEnabled();
+});
+
+it('explains the resolved base only when there are no active workspaces', async () => {
+	navigation.first = true;
+	open();
+	answer([]);
+	const hint = page.getByText(/Geordi will create a new branch/);
+	await expect.element(hint).toHaveTextContent('new branch from main in a separate folder');
+	await button(/^Start from: /).click();
+	await option(/^topic/).click();
+	answer([]);
+	await expect.element(hint).toHaveTextContent('new branch from topic in a separate folder');
+});
+
+it('treats a restored image alone as a task', async () => {
+	sessionStorage.setItem('geordi:draft:new', JSON.stringify({ text: '', images: ['photo'] }));
+	open();
+	answer([]);
+	await expect.element(button(/^Start workspace$/)).toBeEnabled();
+	expect(page.getByText(/Geordi will create a new branch/).query()).toBeNull();
 });

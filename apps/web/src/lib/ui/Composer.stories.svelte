@@ -78,10 +78,10 @@
 				<ComposerButton
 					type="submit"
 					variant="primary"
-					icon="icon-[lucide--arrow-up]"
+					icon={prompt.trim() ? 'icon-[lucide--arrow-up]' : 'icon-[lucide--plus]'}
 					class="ml-auto"
 				>
-					{prompt.trim() ? 'Make it so' : 'Start workspace'}
+					{prompt.trim() ? 'Start workspace' : 'Create workspace'}
 				</ComposerButton>
 			{/snippet}
 		</Composer>
