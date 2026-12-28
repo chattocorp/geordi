@@ -774,6 +774,25 @@ describe('changes', () => {
 		});
 	});
 
+	it('versions every file in a large review even when line counting stops', async () => {
+		const repoPath = repo();
+		const base = realpathSync(mkdtempSync(join(tmpdir(), 'geordi-base-')));
+		const worktree = await ensureWorktree(base, { repoPath, worktreeId: 'abcdefgh-1' });
+		for (let i = 1; i <= 409; i++)
+			writeFileSync(join(worktree.path, String(i).padStart(3, '0') + '.txt'), 'new\n');
+
+		const files = await changes(worktree, { repoPath });
+		expect(files).toHaveLength(409);
+		expect(files.filter((file) => file.added !== null)).toHaveLength(200);
+		expect(files.every((file) => file.version)).toBe(true);
+
+		writeFileSync(join(worktree.path, '385.txt'), 'edited again\n');
+		const updated = await changes(worktree, { repoPath });
+		expect(updated[384].version).toBeTruthy();
+		expect(updated[384].version).not.toBe(files[384].version);
+		expect(updated[385].version).toBe(files[385].version);
+	});
+
 	it('tells no version of a link, only of a regular file', async () => {
 		const repoPath = repo();
 		const base = realpathSync(mkdtempSync(join(tmpdir(), 'geordi-base-')));

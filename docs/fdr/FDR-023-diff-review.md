@@ -43,7 +43,7 @@ The person reads what an agent changed and answers it the way people answer each
 - Every changed file can be marked as viewed: with the checkbox on its row in Changes (faint until you point at the row or tick it), on its heading in the combined diff, or with the Viewed button in the review toolbar.
 - When you mark a file with the Viewed button in its diff tab, the tab opens the next unviewed file in Changes order. It goes back to the start of the list if needed and skips files that cannot be marked. The diff stays open when all eligible files have been viewed or when you clear a viewed mark.
 - A viewed file's row goes faint (`faint`), and its part of the combined diff folds away.
-- Symbolic links, and files beyond the first few hundred of a branch, can't be marked. Nor can a file while its diff is loading again: what would be marked is not on screen yet.
+- Review marks are available regardless of how many files changed. Symbolic links cannot be marked. A file cannot be marked while its diff reloads because the new version is not yet on screen.
 - When the file changes again, or the branch its changes are compared with does, the mark goes away by itself, and the file reads as unread.
 - Each pull request keeps its own viewed marks in this browser. A pull request's marks follow its file diffs, so a change to an unrelated file can leave them in place.
 
