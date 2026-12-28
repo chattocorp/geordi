@@ -193,7 +193,7 @@ export type FileChange = {
 	removed: number | null;
 	/**
 	 * What the file holds now, as a hash (`deleted` for a deleted file): a new one means it
-	 * changed. Missing where it could not be told, and beyond the first few hundred files.
+	 * changed. Missing where it could not be told.
 	 */
 	version?: string;
 };

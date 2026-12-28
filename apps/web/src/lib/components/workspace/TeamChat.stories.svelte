@@ -1990,7 +1990,11 @@ function saveRoom(input: RoomInput) {
 		const { row } = await showOutline(canvas);
 		const preview = row('feat/room-topics');
 		const idle = row(/Invite people by link/);
-		await userEvent.click(idle.getByRole('button', { name: 'Play · Run Web server' }));
+		const play = idle.getByRole('button', { name: 'Play · Run Web server' });
+		const shortcuts = play.closest('[data-task-shortcut]')!;
+		await expect(shortcuts.previousElementSibling).toHaveAttribute('data-crew');
+		await expect(shortcuts.nextElementSibling).toBeNull();
+		await userEvent.click(play);
 		await expect(runTasks).toHaveBeenLastCalledWith(
 			expect.objectContaining({ workspaceId: 'running', tasks: ['web'] })
 		);
