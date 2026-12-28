@@ -224,7 +224,7 @@
 	<div
 		data-outline-detail={detail ? '' : undefined}
 		class={detail
-			? 'flex w-full min-w-0 flex-wrap items-center gap-x-1 pb-1 pl-8 text-xs'
+			? 'flex min-h-7 w-full min-w-0 flex-wrap items-center gap-x-1 pb-1 pl-8 text-xs'
 			: 'contents'}
 	>
 		{#if detail}

@@ -363,6 +363,8 @@
 				}),
 				workspace('rooms', 'Rooms 2.0', {
 					teamOpenPulls: 2,
+					working: true,
+					status: 'running',
 					standing: { ...failing, label: '#4067 · Checks failing' }
 				}),
 				workspace('done', 'Finished work', {

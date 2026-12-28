@@ -16,6 +16,8 @@
 	import type TeamActions from './TeamActions.svelte';
 	import type TeamRun from './TeamRun.svelte';
 
+	export type Attention = { label: string; tone: 'accent' | 'danger'; open: () => void };
+
 	export type OutlineReview = {
 		answer: (session: string) => void;
 		ribbonFor?: TeamActions['ribbonFor'];
@@ -68,6 +70,8 @@
 	let {
 		id,
 		folds,
+		teamAttention,
+		workAttention,
 		removeMember,
 		setupOf,
 		todos,
@@ -85,6 +89,8 @@
 		...review
 	}: OutlineReview &
 		OutlineCheckouts & {
+			teamAttention?: Attention;
+			workAttention?: Attention;
 			folds: ReturnType<typeof outlineFolds>;
 			removeMember?: (member: string) => void;
 			setupOf: ComponentProps<typeof OutlineTeam>['setupOf'];
@@ -114,9 +120,29 @@
 	);
 </script>
 
-{#snippet group(title: string, count: number, children: Snippet, rowKey = title)}
+{#snippet group(
+	title: string,
+	count: number,
+	children: Snippet,
+	attention: Attention | undefined,
+	rowKey = title
+)}
 	<section aria-label={title}>
 		<OutlineNode {title} {rowKey} {count} class="h-full font-semibold text-ink">
+			{#snippet actions()}
+				{#if attention && !folds.isOpen(rowKey)}
+					<button
+						type="button"
+						class={[
+							'inline-flex h-6 shrink-0 items-center rounded-full px-2 text-xs font-medium hover:bg-current/20',
+							attention.tone === 'accent' ? 'tone-accent' : 'tone-danger'
+						]}
+						onclick={attention.open}
+					>
+						{attention.label}
+					</button>
+				{/if}
+			{/snippet}
 			{@render children()}
 			{#if !count}<p class="px-2 py-1 text-muted">None yet</p>{/if}
 		</OutlineNode>
@@ -202,6 +228,6 @@
 		bind:hideCompleted={hideCompleted.current}
 		save={saveTodo}
 	/>
-	{@render group('Team', roster.members.size, team, teamRow.at(-1))}
-	{@render group('Work', count, pieces, workRow.at(-1))}
+	{@render group('Team', roster.members.size, team, teamAttention, teamRow.at(-1))}
+	{@render group('Work', count, pieces, workAttention, workRow.at(-1))}
 </Outline>

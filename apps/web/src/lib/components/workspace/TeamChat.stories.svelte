@@ -7067,6 +7067,7 @@ function saveRoom(input: RoomInput) {
 <Story
 	name="Folded work"
 	args={{
+		scratchpad: { text: null, save: saveNotes },
 		...rooms,
 		...workStates,
 		chat: {
@@ -7078,15 +7079,33 @@ function saveRoom(input: RoomInput) {
 		watchPullActions: (key) => pullControls(workStates.chat, key),
 		continuePull: fn(async () => {})
 	}}
-	play={async ({ canvas }) => {
-		const { row } = await showOutline(canvas);
+	play={async ({ canvas, userEvent }) => {
+		const { row, title } = await showOutline(canvas);
 		const card = row('feat/room-topics');
 		await expect(card.getByText('Noor has a question')).toBeVisible();
 		const answer = card.getByRole('button', { name: 'Answer' });
 		await expect(answer).toBeVisible();
 		await expect(getComputedStyle(answer).boxShadow).toBe('none');
 		await expect(card.queryByText('Pip is working')).toBeNull();
-		await expect(row(/Invite people by link/).getByText('Mira is working')).toBeVisible();
+		const activity = row(/Invite people by link/).getByText('Mira is working');
+		await expect(activity).toBeVisible();
+		const height = (element: HTMLElement) =>
+			element.closest('[data-outline-row]')!.getBoundingClientRect().height;
+		await expect(height(activity)).toBe(height(answer));
+		await expect(title('1 question')).toBeVisible();
+		await userEvent.click(title('Work'));
+		await expect(title('2 failed checks')).toBeVisible();
+		if (!narrow()) {
+			await userEvent.click(canvas.getByRole('button', { name: 'Open scratchpad' }));
+			const tab = canvas.getByRole('tab', { name: 'Outline' });
+			await expect(within(tab).getByTitle('1 question')).toBeVisible();
+			await userEvent.click(tab);
+			await expect(within(tab).queryByTitle('1 question')).toBeNull();
+		}
+		await userEvent.click(canvas.getByRole('button', { name: '2 failed checks' }));
+		await waitFor(() =>
+			expect(canvas.getByRole('button', { name: /^Checks\b/, expanded: true })).toHaveFocus()
+		);
 	}}
 />
 

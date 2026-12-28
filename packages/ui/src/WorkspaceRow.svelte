@@ -175,6 +175,8 @@
 			<StatusIcon tone="accent" label="Waiting for your answer">
 				<span class="icon-[lucide--message-circle-question] size-4"></span>
 			</StatusIcon>
+		{:else if activity === 'working' && visibleStanding?.tone === 'danger'}
+			<StandingIcon standing={visibleStanding} />
 		{:else if activity}
 			<WorkspaceActivity {activity} />
 		{:else if primary && pillColor}

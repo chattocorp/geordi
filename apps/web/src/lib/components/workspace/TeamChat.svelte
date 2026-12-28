@@ -95,7 +95,7 @@
 	import Split from '#lib/ui/Split.svelte';
 	import type { Feedback } from './team-feedback.ts';
 	import { commentToShow } from '#lib/review-draft.svelte.ts';
-	import TeamOutline, { outlineFolds } from './TeamOutline.svelte';
+	import TeamOutline, { outlineFolds, type Attention } from './TeamOutline.svelte';
 	import { outlineWork, type RowPath } from './outline-rows.ts';
 	import { memberSetup } from './agent-setup.ts';
 	import TeamActions from './TeamActions.svelte';
@@ -1070,6 +1070,66 @@
 			}
 		};
 	}
+	function answer(session: string) {
+		const question = questions.find((q) => q.workspaceId === session);
+		if (question) revealQuestion(question.seq);
+		else visitAgent(session);
+	}
+
+	const teamAttention = $derived.by((): Attention | undefined => {
+		const asking = [...sessions].filter(([, m]) => !m.archived && m.asking);
+		const session = waiting?.workspaceId ?? asking[0]?.[0];
+		const count = questions.length || asking.length;
+		if (session)
+			return {
+				tone: 'accent',
+				label: count === 1 ? '1 question' : count + ' questions',
+				open: () => answer(session)
+			};
+		const stopped = unfinished[0]?.[0];
+		if (stopped)
+			return {
+				tone: 'danger',
+				label: unfinished.length + ' stopped',
+				open: () => visitAgent(stopped)
+			};
+	});
+
+	const workAttention = $derived.by((): Attention | undefined => {
+		const pulls = roster.history.filter((p) => p.state === 'open');
+		const details = (p: Pull) => chat.pullDetails[teamPullKey(p.number, p.repoId)];
+		const failing = pulls.filter((p) => (details(p)?.checks?.state ?? p.checks) === 'failure');
+		const first = failing[0];
+		if (first) {
+			const failed = details(first)?.checks?.failed;
+			const label =
+				failing.length > 1
+					? failing.length + ' failing PRs'
+					: !failed
+						? 'Checks failing'
+						: failed === 1
+							? '1 failed check'
+							: failed + ' failed checks';
+			return { tone: 'danger', label, open: () => void showPull(first, 'checks') };
+		}
+		const conflict = pulls.find((p) => details(p)?.conflicts);
+		if (conflict)
+			return { tone: 'danger', label: 'Conflicts', open: () => void showPull(conflict) };
+		for (const state of ['failed', 'review']) {
+			const checkout = roster.checkouts.find(({ tree }) => {
+				const run = runs[tree];
+				return run?.live.current?.available && run.runner.setupState === state;
+			});
+			if (checkout)
+				return {
+					tone: state === 'failed' ? 'danger' : 'accent',
+					label: state === 'failed' ? 'Setup failed' : 'Review setup',
+					open: () => void showOutline(outlined.treeRow(checkout.tree))
+				};
+		}
+	});
+	const outlineAttention = $derived(teamAttention ?? workAttention);
+
 	function remove(member: string) {
 		report(null);
 		removeMember?.(member).catch((error) =>
@@ -1479,6 +1539,13 @@
 				{@attach scratchpadCopy.menu}
 			></span>{/if}
 		{SIDE_LABELS[key as keyof typeof SIDE_LABELS]}
+		{#if key === 'outline' && !outlineVisible && outlineAttention}
+			<span
+				aria-hidden="true"
+				title={outlineAttention.label}
+				class={['dot', outlineAttention.tone === 'danger' ? 'bg-danger' : 'bg-accent']}
+			></span>
+		{/if}
 		{#if key === 'scratchpad' && scratchpadCopy.feedback}<span role="status" class="text-xs">
 				{scratchpadCopy.feedback}
 			</span>{/if}
@@ -1658,11 +1725,9 @@
 			work={outlined}
 			unavailable={chat.unavailablePulls}
 			ribbonFor={actions?.ribbonFor}
-			answer={(session) => {
-				const question = questions.find((q) => q.workspaceId === session);
-				if (question) revealQuestion(question.seq);
-				else visitAgent(session);
-			}}
+			{answer}
+			{teamAttention}
+			{workAttention}
 			{folds}
 			{repositoryLink}
 			{extraLabel}
