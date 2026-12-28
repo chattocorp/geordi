@@ -1058,6 +1058,16 @@
 			other.getByRole('img', { name: '2 workspaces ready for review or merge' })
 		).toBeVisible();
 		await expect(other.queryByRole('img', { name: /waiting for your answer/ })).toBeNull();
+		const filter = canvas.getByRole('button', { name: /^Needs attention/ });
+		await expect(filter).toHaveTextContent('7');
+		await fireEvent.click(filter);
+		await expect(filter).toHaveAttribute('aria-pressed', 'true');
+		await waitFor(() => expect(canvas.getAllByRole('listitem')).toHaveLength(7));
+		await expect(canvas.getByText('Storage format')).toBeVisible();
+		await expect(canvas.queryByText('Terminal shortcuts')).toBeNull();
+		await expect(canvas.queryByText('Mention picker')).toBeNull();
+		await fireEvent.click(filter);
+		await expect(filter).toHaveAttribute('aria-pressed', 'false');
 		for (const name of ['geordi', 'chatto'])
 			await fireEvent.click(canvas.getByRole('button', { name: 'Expand ' + name }));
 		await expect(
@@ -1139,6 +1149,15 @@
 			canvas.getByRole('img', { name: '1 workspace ready for review or merge' })
 		).toBeVisible();
 		await expect(canvas.queryByRole('img', { name: /waiting for your answer/ })).toBeNull();
+		const filter = canvas.getByRole('button', { name: /^Needs attention/ });
+		await expect(filter).toHaveTextContent('2');
+		await fireEvent.click(filter);
+		await waitFor(() => expect(canvas.getAllByRole('listitem')).toHaveLength(2));
+		await expect(canvas.getByText('Release notes')).toBeVisible();
+		await expect(canvas.queryByText('Deferred question')).toBeNull();
+		await fireEvent.click(canvas.getByRole('button', { name: 'Show snoozed workspaces' }));
+		await expect(filter).toHaveAttribute('aria-pressed', 'false');
+		await expect(canvas.getByRole('button', { name: 'Expand geordi' })).toBeVisible();
 	}}
 >
 	{@render frame(
@@ -1155,5 +1174,33 @@
 			]
 		},
 		'/'
+	)}
+</Story>
+
+<Story
+	name="Nothing needs attention"
+	asChild
+	play={async ({ canvas }) => {
+		const filter = canvas.getByRole('button', { name: /^Needs attention/ });
+		await expect(filter).toHaveTextContent('0');
+		await fireEvent.click(filter);
+		await expect(canvas.getByText('Nothing needs your attention.')).toBeVisible();
+		await fireEvent.click(canvas.getByRole('button', { name: 'Show all workspaces' }));
+		await expect(canvas.getByText('Working on drafts')).toBeVisible();
+	}}
+>
+	{@render frame(
+		{
+			...nav,
+			workspaces: [
+				workspace('busy', 'Working on drafts', {
+					working: true,
+					outcome: null,
+					status: 'running',
+					standing: failing
+				})
+			]
+		},
+		'/workspaces/busy'
 	)}
 </Story>

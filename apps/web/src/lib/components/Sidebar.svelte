@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import type { Attachment } from 'svelte/attachments';
 	import { resolve } from '$app/paths';
 	import { cubicOut } from 'svelte/easing';
@@ -29,6 +30,7 @@
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import {
 		goalsOf,
+		lineOf,
 		groupKey,
 		moveSidebarRepo,
 		moveSidebarWorkspace,
@@ -72,20 +74,23 @@
 
 	const repoNames = $derived(new Map(nav?.repos.map((repo) => [repo.id, repo.name])));
 	const viewed = $derived(path.match(/^\/workspaces\/([^/]+)$/)?.[1] ?? null);
-	// each repository's goals, with the work under each (FDR-024)
-	const groups = $derived(
-		nav
-			? sidebarRows(nav.workspaces, nav.repos, {
-					showSnoozed,
-					focus: focus.current,
-					repoOrder,
-					order,
-					viewed
-				}).map(({ repoId, rows }) => ({ repoId, rows, goals: goalsOf(rows) }))
-			: []
-	);
+	// The temporary list starts unfolded. Its folds never change the normal sidebar.
+	let attentionFolds = $state<{ current: string[] }>();
+	const folds = $derived(rowFolds(attentionFolds ?? folded));
 	const motion = () => ({ duration: prefersReducedMotion.current ? 0 : 200, easing: cubicOut });
-	const folds = $derived(rowFolds(folded));
+
+	export function toggleSnoozed() {
+		showSnoozed = attentionFolds ? true : !showSnoozed;
+		attentionFolds = undefined;
+	}
+
+	// Keep previous/next workspace in the same list the person can see.
+	export function attentionOrder() {
+		if (!attentionFolds) return;
+		return groups.flatMap(({ repoId, goals }) =>
+			folds.isOpen(groupKey(repoId)) ? goals.map(({ goal }) => goal) : []
+		);
+	}
 
 	let hovered = $state<string>();
 	let focused = $state<string>();
@@ -168,29 +173,77 @@
 		if (standing?.tone === 'ok') return 'ready';
 	}
 
-	// Count the underlying workspaces once, before a goal's own PR is repeated under it.
+	// The count includes folded work. Walk up from busy sessions once instead of
+	// scanning the entire sidebar for descendants of every candidate.
+	const unfinishedIds = $derived.by(() => {
+		const all = nav?.workspaces ?? [];
+		const byId = new Map(all.map((item) => [item.id, item]));
+		return new Set(
+			all.flatMap((item) =>
+				item.working || item.unfinished ? lineOf(byId, item.id).map((parent) => parent.id) : []
+			)
+		);
+	});
+	const unfinished = (item: Item) => unfinishedIds.has(item.id);
+
+	function needsAttention(item: Item) {
+		if (item.snoozedUntil != null || beingArchived.has(item.id)) return;
+		return attentionKind(item, item.standing, unfinished(item));
+	}
+
 	function repoAttention(rows: Listed<Item>[]) {
 		let questions = 0,
 			problems = 0,
 			ready = 0;
+		const matches = new SvelteSet<string>();
 		for (const { item } of rows) {
-			if (item.snoozedUntil != null || beingArchived.has(item.id)) continue;
-			switch (attentionKind(item, item.standing, unfinished(item))) {
-				case 'answer':
-					questions++;
-					break;
-				case 'inspect':
-				case 'problem':
-					problems++;
-					break;
-				case 'review':
-				case 'ready':
-					ready++;
-					break;
-			}
+			const kind = needsAttention(item);
+			if (!kind) continue;
+			matches.add(item.id);
+			if (kind === 'answer') questions++;
+			else if (kind === 'inspect' || kind === 'problem') problems++;
+			else ready++;
 		}
-		return { questions, problems, ready };
+		return { questions, problems, ready, matches };
 	}
+
+	// Count each workspace once, before a goal's own PR is repeated under it.
+	const repositories = $derived(
+		nav
+			? sidebarRows(nav.workspaces, nav.repos, {
+					showSnoozed,
+					focus: focus.current,
+					repoOrder,
+					order,
+					viewed
+				}).map(({ repoId, rows }) => ({
+					repoId,
+					goals: goalsOf(rows),
+					counts: repoAttention(rows)
+				}))
+			: []
+	);
+	const attentionCount = $derived(
+		repositories.reduce((n, repo) => n + repo.counts.matches.size, 0)
+	);
+	const groups = $derived(
+		!attentionFolds
+			? repositories
+			: repositories
+					.filter(({ counts }) => counts.matches.size)
+					.map(({ repoId, goals, counts }) => ({
+						repoId,
+						counts,
+						// Keep stack order but don't show unrelated parents or repeat a goal.
+						goals: goals
+							.flatMap(({ goal, work }) => [
+								goal,
+								...work.flatMap(({ workspace }) => (workspace !== goal ? [workspace] : []))
+							])
+							.filter((item) => counts.matches.has(item.id))
+							.map((goal) => ({ goal, work: [] as WorkRow<Item>[] }))
+					}))
+	);
 
 	function sidebarAttention(
 		workspace: Item,
@@ -235,11 +288,6 @@
 			};
 	}
 
-	/** The same for archiving, which would also end commands left running in the background. */
-	const unfinished = (workspace: Item): boolean =>
-		workspace.working ||
-		!!workspace.unfinished ||
-		(nav?.workspaces ?? []).some((other) => other.parentId === workspace.id && unfinished(other));
 	/**
 	 * The workspace, of this one and what its agents started, whose agent waits for the
 	 * person's answer: a folded row stands for all of them, and must not hide a question.
@@ -417,7 +465,8 @@
 				icon: 'icon-[lucide--moon]',
 				children: snoozeOptions.map(({ id, label }) => ({
 					label,
-					onselect: () => snoozeAndNavigate(workspace, snoozeDeadline(id), !showSnoozed)
+					onselect: () =>
+						snoozeAndNavigate(workspace, snoozeDeadline(id), !showSnoozed || !!attentionFolds)
 				}))
 			},
 			...(workspace.snoozedUntil == null
@@ -426,7 +475,7 @@
 						{
 							label: 'Unsnooze',
 							icon: 'icon-[lucide--sun]',
-							onselect: () => snoozeAndNavigate(workspace, null, !showSnoozed)
+							onselect: () => snoozeAndNavigate(workspace, null, !showSnoozed || !!attentionFolds)
 						}
 					]),
 			{
@@ -517,11 +566,25 @@
 			<div class="tools">
 				<Button
 					variant="ghost"
+					size="xs"
+					icon="icon-[lucide--list-filter]"
+					aria-label="Needs attention · {attentionCount} {attentionCount === 1
+						? 'workspace'
+						: 'workspaces'}"
+					title={attentionFolds ? 'Show all workspaces' : 'Needs attention'}
+					aria-pressed={!!attentionFolds}
+					class="tabular-nums"
+					onclick={() => (attentionFolds = attentionFolds ? undefined : { current: [] })}
+				>
+					{attentionCount}
+				</Button>
+				<Button
+					variant="ghost"
 					icon="icon-[lucide--moon]"
 					label="Show snoozed workspaces"
 					title={`Show snoozed workspaces (${hint('showSnoozed')})`}
-					aria-pressed={showSnoozed}
-					onclick={() => (showSnoozed = !showSnoozed)}
+					aria-pressed={!attentionFolds && showSnoozed}
+					onclick={toggleSnoozed}
 				/>
 			</div>
 		</div>
@@ -529,7 +592,7 @@
 		<Outline {folds} class="-mx-2 scroll-fade px-2" watch={watchScrollEdges}>
 			<div aria-hidden="true"></div>
 			{#if nav}
-				{#each groups as { repoId, rows, goals } (repoId)}
+				{#each groups as { repoId, counts, goals } (repoId)}
 					{@const key = groupKey(repoId)}
 					{@const isFolded = !folds.isOpen(key)}
 					{@const name = repoNames.get(repoId) ?? repoId}
@@ -557,7 +620,7 @@
 							count={goals.length}
 							row={{
 								class: 'group relative flex h-7 items-center pr-1.5',
-								draggable: groups.length > 1,
+								draggable: !attentionFolds && groups.length > 1,
 								ondragstart: (event) => {
 									if (!event.dataTransfer || event.target !== event.currentTarget) return;
 									draggingRepo = repoId;
@@ -582,7 +645,6 @@
 							{/snippet}
 							{#snippet actions()}
 								{#if isFolded}
-									{@const counts = repoAttention(rows)}
 									{#if counts.questions}
 										{@render tally(
 											counts.questions,
@@ -621,9 +683,9 @@
 							{/snippet}
 						</OutlineNode>
 						{#if !isFolded}
-							{@const siblings = goals
-								.map(({ goal }) => goal)
-								.filter((goal) => !beingArchived.has(goal.id))}
+							{@const siblings = attentionFolds
+								? []
+								: goals.map(({ goal }) => goal).filter((goal) => !beingArchived.has(goal.id))}
 							<ul data-outline-children class="space-y-px">
 								{#each goals as { goal, work } (goal.id)}
 									{@const { rows, rails, trace, description } = stackRails(goal, work)}
@@ -727,7 +789,12 @@
 						{/if}
 					</div>
 				{/each}
-				{#if groups.length === 0 && nav.workspaces.length > 0}
+				{#if groups.length === 0 && attentionFolds}
+					<p class="px-2 py-1 text-sm text-muted">Nothing needs your attention.</p>
+					<Button variant="ghost" size="sm" onclick={() => (attentionFolds = undefined)}>
+						Show all workspaces
+					</Button>
+				{:else if groups.length === 0 && nav.workspaces.length > 0}
 					<p class="px-2 py-1 text-sm text-muted">No workspaces match these filters.</p>
 				{/if}
 			{/if}
@@ -891,7 +958,7 @@
 				return;
 			event.preventDefault();
 			event.stopPropagation();
-			void snoozeAndNavigate(workspace, 'indefinitely', !showSnoozed);
+			void snoozeAndNavigate(workspace, 'indefinitely', !showSnoozed || !!attentionFolds);
 		}}
 		ondblclick={(event) => {
 			// not on what the row has to click besides its link

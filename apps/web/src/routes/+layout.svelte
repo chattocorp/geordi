@@ -104,6 +104,7 @@
 	/** The repository the sidebar shows alone, if any: also all the previous and next workspace go to. */
 	const focus = persisted<string | null>('geordi:focus', null);
 	const showSnoozed = initShowSnoozed();
+	let workspaceSidebar = $state<ReturnType<typeof Sidebar>>();
 
 	/** Goes to the workspace above (-1) or below (1) the one on screen, as the sidebar lists them. */
 	function stepWorkspace(step: 1 | -1 | 'unread') {
@@ -117,16 +118,18 @@
 			viewed
 		});
 		// the goals, and the workspaces at work under each, as the sidebar shows them (FDR-024)
-		const order = groups.flatMap(({ repoId, rows }) =>
-			folded.current.includes(groupKey(repoId))
-				? []
-				: goalsOf(rows).flatMap(({ goal, work }) => [
-						goal,
-						...(folded.current.includes(goal.id)
-							? []
-							: work.flatMap(({ workspace }) => (workspace !== goal ? [workspace] : [])))
-					])
-		);
+		const order =
+			workspaceSidebar?.attentionOrder() ??
+			groups.flatMap(({ repoId, rows }) =>
+				folded.current.includes(groupKey(repoId))
+					? []
+					: goalsOf(rows).flatMap(({ goal, work }) => [
+							goal,
+							...(folded.current.includes(goal.id)
+								? []
+								: work.flatMap(({ workspace }) => (workspace !== goal ? [workspace] : [])))
+						])
+			);
 		const to =
 			step === 'unread' ? nextUnread(order, viewed, unread) : stepThrough(order, viewed, step);
 		if (to) void goto(resolve('/workspaces/[id]', { id: to.id }));
@@ -176,7 +179,10 @@
 				if (!sidebar.current.open) toggleSidebar();
 				repositoryPickerOpen = true;
 			},
-			toggleShowSnoozed: () => (showSnoozed.current = !showSnoozed.current),
+			toggleShowSnoozed: () => {
+				if (workspaceSidebar) workspaceSidebar.toggleSnoozed();
+				else showSnoozed.current = !showSnoozed.current;
+			},
 			setFocus: (repo) => {
 				focus.current = repo;
 				// showing a repository alone is only seen in the sidebar
@@ -268,6 +274,7 @@
 			<!-- a sheet like the ones beside it: what there is to work on, and the settings below -->
 			<div class="mb-2 ml-2 flex min-h-0 flex-1">
 				<Sidebar
+					bind:this={workspaceSidebar}
 					{lost}
 					nav={nav.current}
 					path={page.url.pathname}
