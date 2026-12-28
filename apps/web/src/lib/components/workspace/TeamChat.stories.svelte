@@ -2363,7 +2363,7 @@ function saveRoom(input: RoomInput) {
 					await tick();
 					await expect(comment).toHaveValue('Keep this check');
 					await userEvent.click(canvas.getByRole('button', { name: 'Add comment' }));
-					await userEvent.click(main.getByRole('button', { name: '1 comment' }));
+					await userEvent.click(main.getByRole('button', { name: 'Send feedback' }));
 					await expect(
 						canvas.getByRole('button', { name: /Show comment on src\/rooms.ts, line 14/ })
 					).toBeVisible();
@@ -2595,14 +2595,14 @@ function saveRoom(input: RoomInput) {
 		await user.type(await main.findByRole('textbox', { name: 'Comment' }), 'Which admins?');
 		await user.click(main.getByRole('button', { name: 'Add comment' }));
 		await expect(terminal).toHaveAttribute('aria-selected', 'true');
-		await user.click(main.getByRole('button', { name: '1 comment' }));
+		await user.click(main.getByRole('button', { name: 'Send feedback' }));
 		await waitFor(() => expect(main.getByRole('combobox', { name: 'Message' })).toHaveFocus());
-		await expect(main.queryByRole('button', { name: '1 comment' })).toBeNull();
+		await expect(main.queryByRole('button', { name: 'Send feedback' })).toBeNull();
 		await expect(
 			main.getByRole('button', { name: /Show comment on src\/permissions.ts, line 3/ })
 		).toBeVisible();
 		await expect(main.getByRole('tabpanel', { name: 'permissions.ts' })).toBeVisible();
-		await expect(terminal).toHaveAttribute('aria-selected', 'false');
+		await expect(terminal).toHaveAttribute('aria-selected', 'true');
 	}}
 />
 
@@ -2647,19 +2647,19 @@ function saveRoom(input: RoomInput) {
 		await expect(diff).toHaveAttribute('aria-selected', 'true');
 		await expect(editor()).toBeNull();
 
-		await user.click(main.getByRole('button', { name: '1 comment' }));
+		await expect(main.getByText('1 draft comment')).toBeVisible();
+		await user.click(main.getByRole('button', { name: 'Send feedback' }));
 		await waitFor(() => expect(editor()).toHaveFocus());
-		await expect(main.getByRole('tab', { name: 'Team Chat' })).toHaveAttribute(
-			'aria-selected',
-			'true'
-		);
+		await expect(diff).toHaveAttribute('aria-selected', 'true');
 		await expect(editor()).toHaveTextContent('Before you push:');
 		const pill = main.getByRole('button', {
 			name: /Show comment on src\/permissions.ts, line 3/
 		});
 		await user.click(pill);
+		await user.click(main.getByRole('button', { name: 'Hide composer' }));
+		await expect(editor()).toBeNull();
 		await expect(diff).toHaveAttribute('aria-selected', 'true');
-		await user.click(main.getByRole('button', { name: '1 comment' }));
+		await user.click(main.getByRole('button', { name: 'Send feedback' }));
 		await user.click(main.getByRole('button', { name: 'Send' }));
 		await expect(send).toHaveBeenCalledWith(
 			expect.stringContaining('Which admins?'),
@@ -2667,7 +2667,9 @@ function saveRoom(input: RoomInput) {
 			expect.objectContaining({ reference: expect.anything() })
 		);
 		await expect(send).toHaveBeenCalledWith('Before you push:', []);
-		await user.click(diff);
+		await expect(diff).toHaveAttribute('aria-selected', 'true');
+		await expect(editor()).toBeNull();
+		await expect(main.queryByText('1 draft comment')).toBeNull();
 		await expect(main.queryByRole('button', { name: /comment/ })).toBeNull();
 	}}
 />
@@ -3045,7 +3047,7 @@ function saveRoom(input: RoomInput) {
 			await user.type(await canvas.findByRole('textbox', { name: 'Comment' }), 'Which admins?');
 			await user.click(canvas.getByRole('button', { name: 'Add comment' }));
 			await expect(await canvas.findByText('Which admins?')).toBeVisible();
-			await user.click(canvas.getByRole('button', { name: '1 comment' }));
+			await user.click(canvas.getByRole('button', { name: 'Send feedback' }));
 			await waitFor(() => expect(editor).toHaveFocus());
 			await expect(canvas.getByRole('button', { name: /Recipient for Local/ })).toHaveTextContent(
 				'@Grace'

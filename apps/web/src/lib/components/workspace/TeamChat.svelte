@@ -39,6 +39,7 @@
 	import ForwardedQuestions from './ForwardedQuestions.svelte';
 	import ConversationSupervisor from './ConversationSupervisor.svelte';
 	import TeamAvatar from '@geordi/ui/TeamAvatar.svelte';
+	import ReviewFeedback from './ReviewFeedback.svelte';
 	import TeamComposer from './TeamComposer.svelte';
 	import { tick, type ComponentProps, untrack, type Snippet } from 'svelte';
 	import { signInStep } from '#lib/codex-login.ts';
@@ -240,6 +241,7 @@
 	const repoNames = $derived(new Map(repos?.map((repo) => [repo.id, repo.name])));
 	const repoName = $derived(repoNames.get(repoId) ?? repoId);
 	let composer = $state<TeamComposer>();
+	let composerBox = $state<HTMLDivElement>();
 	/** Leads to the message box, addressed to a member if one is given. */
 	function focusComposer(to?: string) {
 		selectTab('chat');
@@ -1630,19 +1632,6 @@
 			label="New terminal"
 			onclick={() => openShell(at.workspaceId, undefined, true)}
 		/>
-	{:else if group.active === 'diff'}
-		{#if draft.comments.length && !chatShown}
-			<button
-				type="button"
-				class="quiet-action px-2 text-sm whitespace-nowrap"
-				title="Go to your message in Team Chat"
-				onclick={() => focusComposer()}
-			>
-				<span class="icon-[lucide--message-square-text] size-4 shrink-0"></span>
-				{draft.comments.length}
-				{draft.comments.length === 1 ? 'comment' : 'comments'}
-			</button>
-		{/if}
 	{/if}
 {/snippet}
 
@@ -1763,6 +1752,14 @@
 				loadDiff={scope ? (args) => loadDiff({ ...args, scope }) : loadDiff}
 				discussion={draft.discussion}
 			/>
+			{#if diffShown && draft.comments.length && composerBox}
+				<ReviewFeedback
+					count={draft.comments.length}
+					{chatShown}
+					{composerBox}
+					focus={() => composer?.focus()}
+				/>
+			{/if}
 		</div>
 	{:else if key === 'outline' && outlineVisible}
 		<TeamOutline
@@ -1843,7 +1840,7 @@
 			{questionTarget}
 		/>
 		<!-- Inside its tab: hidden with it on the others, it keeps the draft and what is uploading. -->
-		<div class="mx-auto w-full max-w-5xl px-5 pb-5">
+		<div bind:this={composerBox} class="mx-auto w-full max-w-5xl px-5 pb-5">
 			<TeamComposer
 				bind:this={composer}
 				{id}

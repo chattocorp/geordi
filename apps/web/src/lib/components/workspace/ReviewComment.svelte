@@ -90,6 +90,7 @@
 					{#if changed}<p class="mt-1 text-sm text-muted">The lines have changed.</p>{/if}
 				</div>
 				<div class="-mt-1 -mr-1 tools shrink-0">
+					<span class="mr-1 self-center text-xs text-muted">Draft</span>
 					<Button
 						size="sm"
 						variant="ghost"
