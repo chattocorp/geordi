@@ -7,17 +7,18 @@
 	import TeamAvatar from '@geordi/ui/TeamAvatar.svelte';
 	import { isActive, isWorking, sessionId, type Member } from './team-work.ts';
 	import type TeamRun from './TeamRun.svelte';
+	import OutlineTask from './OutlineTask.svelte';
 
-	/**
-	 * In a folded row: whether a task runs, and who works there. It only shows. What can be done
-	 * with tasks and terminals is in the unfolded row.
-	 */
 	let {
 		crew,
+		terminal,
+		reveal,
 		runs
 	}: {
 		/** Those at work first. */
 		crew: Member[];
+		terminal?: () => void;
+		reveal?: () => void;
 		/** What runs in its worktrees. */
 		runs: TeamRun[];
 	} = $props();
@@ -34,7 +35,9 @@
 {/snippet}
 
 <div class="ml-1 flex shrink-0 items-center">
-	{#if busy}
+	{#if terminal && reveal && runs[0]?.live.current?.available}
+		<OutlineTask run={runs[0]} {terminal} {reveal} />
+	{:else if busy}
 		<span role="img" aria-label="Task running" class="grid size-6 place-items-center">
 			<span class={['size-3.5', runningIcon(busy.tasks, busy.jobState)]}></span>
 		</span>

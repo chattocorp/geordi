@@ -196,6 +196,27 @@
 				{:else}<JobMark {state} listens={task.ports.length > 0} />{/if}
 			</span>
 			<span class="pointer-events-none min-w-0 truncate pr-1 text-ink">{label}</span>
+			{#if outline && task.command && !(inline && state === 'running')}
+				<span
+					aria-hidden="true"
+					class={[
+						'pointer-events-none shrink-0 text-xs font-medium',
+						typeof state === 'object' && state.ended !== 0
+							? 'text-danger'
+							: live(state)
+								? 'text-accent-ink'
+								: 'text-muted'
+					]}
+				>
+					{state === 'starting'
+						? 'Starting'
+						: state === 'running'
+							? 'Running'
+							: typeof state === 'object' && state.ended !== 0
+								? 'Retry'
+								: 'Run'}
+				</span>
+			{/if}
 			<!-- what follows the name: first its URL; then, for a task that runs or ran, what can be
 				done with it and its ports; for the rest, these show where one points at it -->
 			{#if inline}
@@ -204,9 +225,13 @@
 					aria-label="Open {label}"
 					title="Open {inline}"
 					onclick={() => run(task.name)}
-					class="relative grid size-6 shrink-0 place-items-center rounded-control hover:bg-hover"
+					class={[
+						'relative inline-flex h-6 shrink-0 items-center justify-center gap-1 rounded-full hover:bg-hover',
+						outline && state === 'running' ? 'tone-accent px-2 text-xs font-medium' : 'w-6'
+					]}
 				>
 					{@render linkIcon(task, true)}
+					{#if outline && state === 'running'}Preview{/if}
 				</button>
 			{/if}
 			<!-- what can be done with it (its output, running or from the last run; stopping it) -->

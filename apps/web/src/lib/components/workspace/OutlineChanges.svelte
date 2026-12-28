@@ -2,13 +2,14 @@
 	import { untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import Changes from '@geordi/ui/Changes.svelte';
-	import DiffStat from '@geordi/ui/DiffStat.svelte';
+
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import PictureIcon from '@geordi/ui/PictureIcon.svelte';
 	import { useOutline } from '@geordi/ui/outline';
 	import { bySection } from '@geordi/ui/sections';
 	import Notice from '#lib/ui/Notice.svelte';
 	import { changesProps, sectionPicture } from './comparison.ts';
+	import type { Ribbon } from './TeamPullRibbon.svelte';
 	import OutlineDiffButton from './OutlineDiffButton.svelte';
 	import type { TeamComparisons } from './team-comparisons.svelte.ts';
 	import type { TeamItem } from './team-work.ts';
@@ -18,7 +19,8 @@
 		rowKey,
 		item,
 		files,
-		lines,
+		headerReview,
+		commit,
 		differs,
 		comparisons,
 		showDiff,
@@ -28,7 +30,8 @@
 		rowKey: string;
 		item: TeamItem;
 		files: number;
-		lines?: { added: number; removed: number };
+		headerReview: boolean;
+		commit?: Ribbon;
 		/** What is not in the pull request yet. */
 		differs?: string;
 		comparisons: TeamComparisons;
@@ -86,18 +89,12 @@
 		{/if}
 		<span class="ml-auto flex shrink-0 items-center gap-2 pl-1">
 			{#if differs}<span class="item-meta text-muted">{differs}</span>{/if}
-			{#if lines}
-				<!-- Short of room, what is not published is the news. Each file has its own counts. -->
-				<DiffStat
-					class={['font-mono item-meta', differs && '@max-sm/outline:hidden']}
-					added={lines.added}
-					removed={lines.removed}
-				/>
-			{/if}
 		</span>
 	{/snippet}
 	{#snippet actions()}
-		<OutlineDiffButton {href} open={() => showDiff(item)} />
+		{#if commit}{@render commit.render({
+				stable: true
+			})}{:else if !headerReview}<OutlineDiffButton {href} open={() => showDiff(item)} />{/if}
 	{/snippet}
 	{#if review.comparison.warning}<Notice>{review.comparison.warning}</Notice>{/if}
 	<Changes

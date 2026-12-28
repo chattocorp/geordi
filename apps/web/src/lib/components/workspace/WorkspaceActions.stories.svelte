@@ -663,17 +663,19 @@
 		await expect(getComputedStyle(button('Archive')).backgroundColor).not.toBe(
 			getComputedStyle(button('Continue')).backgroundColor
 		);
-		for (const section of canvas.getAllByRole('region', { name: 'Folded' })) {
-			const folded = within(section);
-			const buttons = folded.getAllByRole('group', { name: 'Actions' });
-			for (const group of buttons)
-				await expect(within(group).getAllByRole('button')).toHaveLength(1);
+		for (const section of canvas.getAllByRole('region', { name: 'Status line' })) {
+			const line = within(section);
+			const buttons = line.getAllByRole('group', { name: 'Actions' });
+			await expect(
+				within(buttons[2]).getByRole('button', { name: 'Sync 2 incoming commits' })
+			).toBeVisible();
+			await expect(within(buttons[2]).getByRole('button', { name: 'Merge PR' })).toBeVisible();
 			// Its colour stands for a sign, which its tooltip puts into words.
-			const fix = folded.getByRole('button', { name: 'Resolve conflicts' });
+			const fix = line.getByRole('button', { name: 'Resolve conflicts' });
 			await expect(fix.title).toBe('Resolve conflicts · Conflicts');
 			// Only checks at work are shown beside it.
-			await expect(folded.queryByRole('img', { name: 'Conflicts' })).toBeNull();
-			await expect(folded.getAllByRole('img', { name: /Checks/ })).not.toHaveLength(0);
+			await expect(line.queryByRole('img', { name: 'Conflicts' })).toBeNull();
+			await expect(line.getAllByRole('img', { name: /Checks/ })).not.toHaveLength(0);
 		}
 	}}
 >
@@ -719,16 +721,16 @@
 			{/each}
 		</Outline>
 	</section>
-	<!-- Folded, they offer the next step alone, in the colour of how things stand. -->
+	<!-- Status lines keep the next action labelled at either width. -->
 	{#each ['w-144', 'w-80'] as width (width)}
-		<section aria-label="Folded" class={[width, 'mt-2 sheet-quiet p-2']}>
+		<section aria-label="Status line" class={[width, 'mt-2 sheet-quiet p-2']}>
 			<Outline class="space-y-1">
 				{#each rows as row (row.title)}
 					<OutlineNode rowKey={row.title} count={0} title={row.title}>
 						{#snippet actions()}
 							<WorkspaceActions
 								inline
-								folded
+								stable
 								standing={row.standing}
 								actions={row.actions}
 								{onaction}

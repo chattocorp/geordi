@@ -156,8 +156,16 @@
 		height: calc(var(--spacing) * 8);
 		font-size: inherit;
 	}
+	.outline-list :global(.outline-row:has(> [data-outline-detail])) {
+		height: auto;
+	}
 	.outline-list :global(.outline-row .disclosure-chevron) {
 		color: var(--color-faint);
+	}
+
+	/* Keep action pills flat on the row, including links and grouped buttons. */
+	.outline-list :global(:is(button, a).rounded-full) {
+		box-shadow: none;
 	}
 
 	/* Focus the whole row when its label has focus. Tabbed actions keep their own ring. */

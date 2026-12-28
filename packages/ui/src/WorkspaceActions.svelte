@@ -30,8 +30,8 @@
 		compact?: boolean;
 		/** Actions beside an outline title. Keep labels where the row has room. */
 		inline?: boolean;
-		/** The outline row is folded: only the next step. The rest waits inside. */
-		folded?: boolean;
+		/** Keep the primary action labelled and aligned at the end of the status line. */
+		stable?: boolean;
 		onopenpull?(): void;
 		/** Shows the checks: makes an inline standing that is about them a button. */
 		onopenchecks?(): void;
@@ -47,7 +47,7 @@
 		askingIn,
 		compact = false,
 		inline = false,
-		folded = false,
+		stable = false,
 		onopenpull,
 		onopenchecks,
 		onaction
@@ -56,9 +56,9 @@
 	const primary = $derived(actions.find((action) => !action.aside));
 	// Compact ribbons show the next step. Full ribbons lead with Sync whenever it is available.
 	const ordered = $derived.by(() => {
-		if (compact || folded) return primary ? [primary] : [];
+		if (compact) return primary ? [primary] : [];
 		// Keep Continue left of Archive even when local edits make it the primary action.
-		if (actions[0]?.id === 'continue') return actions;
+		if (!stable && actions[0]?.id === 'continue') return actions;
 		const sync = actions.find((action) => action.id === 'merge-upstream');
 		return [
 			...(sync ? [sync] : []),
@@ -97,9 +97,11 @@
 			? 'bg-sunken text-muted dark:bg-frame dark:text-prose'
 			: tones[standing?.tone ?? 'neutral']
 	);
-	/** In a folded row the next step has the colour of how things stand, which says enough,
+	/** On a status line the next step has the colour of how things stand, which says enough,
 	 * except of checks at work. */
-	const sign = $derived(folded && primary && standing?.checks === undefined ? null : standing);
+	const sign = $derived(
+		stable && primary && standing?.checks === undefined && !standing?.checksFailed ? null : standing
+	);
 	/** With no name and no number, a lone action is a circle. */
 	const alone = $derived(ordered.length === 1 && ordered[0].incomingCommits === undefined);
 	const filled = $derived(standing?.tone === 'ok' || standing?.tone === 'merged');
@@ -122,7 +124,7 @@
 					tone={standing?.tone === 'merged' ? 'merged' : 'ok'}
 					class={[
 						inline
-							? alone
+							? alone && !stable
 								? 'px-0 whitespace-nowrap @max-md/outline:w-6 @md/outline:px-2.5'
 								: 'px-2 whitespace-nowrap first:pl-2.5 last:pr-2.5'
 							: '@max-md/titlebar:size-7 @max-md/titlebar:p-0',
@@ -139,7 +141,9 @@
 					busy={pending.includes(action.id)}
 					onclick={() => onaction(action)}
 				>
-					{#if inline}
+					{#if stable && next}
+						{action.label}
+					{:else if inline}
 						<!-- Only the next step has a name, and only where the title has room to spare. -->
 						<span class={['hidden', next ? '@md/outline:inline' : '@2xl/outline:inline']}>
 							{action.label}

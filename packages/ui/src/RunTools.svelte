@@ -34,12 +34,14 @@
 	 */
 	let {
 		tasks,
+		labelled = false,
 		shortcut,
 		stateOf,
 		runDefault,
 		stop
 	}: {
 		tasks: Task[];
+		labelled?: boolean;
 		/** Named in the run button's title: what else does. */
 		shortcut?: ShortcutId;
 		stateOf: StateOf;
@@ -52,12 +54,18 @@
 	const running = $derived(runningTasks(tasks, stateOf));
 	const icon = $derived(running.length ? runningIcon(tasks, stateOf) : 'icon-[lucide--play]');
 	const name = $derived(defaultsLabel(tasks));
+	// Outline already offers the running default's preview on its worktree and task rows.
+	const previewAvailable = $derived(
+		labelled && defaults.length === 1 && defaults[0].href && stateOf(defaults[0].name) === 'running'
+	);
 </script>
 
-{#if defaults.length}
+{#snippet runLabel()}Run{/snippet}
+{#if defaults.length && !previewAvailable}
 	<Button
-		variant="ghost"
-		size="sm"
+		variant={labelled ? 'secondary' : 'ghost'}
+		size={labelled ? 'xs' : 'sm'}
+		children={labelled ? runLabel : undefined}
 		{icon}
 		label="Run {name}{shortcut ? ` (${hint(shortcut)})` : ''}"
 		aria-label="Run {name}"
