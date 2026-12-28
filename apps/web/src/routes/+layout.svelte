@@ -89,15 +89,22 @@
 
 	// The sidebar can be hidden and made wider or narrower; both are remembered here.
 	const sidebar = persisted('geordi:nav', { open: true, width: 256 });
-	const visibleSidebar = sidebarMotion(() => sidebar.current.open);
+	// Give the current workspace priority over repository navigation. A manual
+	// toggle in a compact window lasts until we leave that layout.
+	const windowWidth = $derived(innerWidth.current ?? 1320);
+	const compact = $derived(!!viewed && windowWidth < 900 + 240);
+	let sidebarOpen = $derived(compact ? false : sidebar.current.open);
+	const visibleSidebar = sidebarMotion(() => sidebarOpen);
 	let repositoryPickerOpen = $state(false);
 	function toggleSidebar() {
 		repositoryPickerOpen = false;
-		sidebar.current = { ...sidebar.current, open: !sidebar.current.open };
+		if (compact) sidebarOpen = !sidebarOpen;
+		else sidebar.current = { ...sidebar.current, open: !sidebarOpen };
 	}
-	setTitleBarLead(() => (sidebar.current.open ? undefined : lead));
-	// Leave room for the conversation and its tools in smaller windows.
-	const maxWidth = $derived(Math.max(240, Math.min(720, (innerWidth.current ?? 1320) - 600)));
+	setTitleBarLead(() => (sidebarOpen ? undefined : lead));
+	const maxWidth = $derived(
+		Math.max(240, Math.min(720, windowWidth - (viewed && !compact ? 900 : 600)))
+	);
 	const clampWidth = (width: number) => Math.round(Math.min(maxWidth, Math.max(240, width)));
 	/** What the sidebar has folded away: also what the previous and next workspace skip. */
 	const folded = persisted<string[]>('geordi:folded', []);
@@ -164,7 +171,7 @@
 			viewed,
 			recency,
 			anyUnread: unread.size > 0,
-			sidebarOpen: sidebar.current.open,
+			sidebarOpen: sidebarOpen,
 			wide: (innerWidth.current ?? 0) >= 768,
 			showSnoozed: !attentionFolds && showSnoozed.current,
 			focus: focus.current,
@@ -178,7 +185,7 @@
 			openSettings,
 			toggleSidebar,
 			filterRepositories: () => {
-				if (!sidebar.current.open) toggleSidebar();
+				if (!sidebarOpen) toggleSidebar();
 				repositoryPickerOpen = true;
 			},
 			toggleShowSnoozed: () => {
@@ -188,7 +195,7 @@
 			setFocus: (repo) => {
 				focus.current = repo;
 				// showing a repository alone is only seen in the sidebar
-				if (repo && !sidebar.current.open) toggleSidebar();
+				if (repo && !sidebarOpen) toggleSidebar();
 			},
 			setTheme: (next) => (theme.current = next)
 		})
@@ -261,13 +268,13 @@
 {/snippet}
 
 <div class="flex min-h-dvh">
-	{#if sidebar.current.open || visibleSidebar.current > 0}
+	{#if sidebarOpen || visibleSidebar.current > 0}
 		{@const width = clampWidth(sidebar.current.width)}
 		<aside
 			class="sticky top-0 hidden h-dvh shrink-0 flex-col bg-frame md:flex"
 			style:width="{width}px"
 			style:margin-left="{(visibleSidebar.current - 1) * width}px"
-			inert={!sidebar.current.open}
+			inert={!sidebarOpen}
 		>
 			<div class="flex h-14 shrink-0 items-center pl-16 window-drag">
 				<span class="contents desktop:hidden">{@render logo()}</span>
@@ -326,7 +333,7 @@
 	After everything it lies over: the desktop app works out what the window is dragged by
 	(`window-drag`) in document order, so a bar that came later would take the toggle's clicks.
 -->
-<SidebarToggle open={sidebar.current.open} onclick={toggleSidebar} />
+<SidebarToggle open={sidebarOpen} onclick={toggleSidebar} />
 
 <ContextMenu />
 <CommandPalette

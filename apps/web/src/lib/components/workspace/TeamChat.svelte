@@ -25,7 +25,7 @@
 	import { jobOf } from './task-runner.svelte.ts';
 	import { problemOf } from '#lib/problem.ts';
 	import JobMark from '@geordi/ui/JobMark.svelte';
-	import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity';
+	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { persisted } from '@geordi/ui/persisted';
 	import { teamPullKey, teamPullRef } from '#lib/review.ts';
 	import {
@@ -272,7 +272,9 @@
 	const folds = outlineFolds(untrack(() => id));
 	let showSide = $state(false);
 	let collapsed = $state(false);
-	const wide = new MediaQuery('(min-width: 64rem)');
+	// The measured split excludes the two 8px outer margins.
+	let width = $state(0);
+	const wide = $derived(width >= 480 + 8 + 296);
 	type Arrangement = {
 		main: Layout;
 		/** The sidebar: the Outline, and what was put beside or below it. */
@@ -618,16 +620,16 @@
 	const chatVisible = $derived(chatPane.active === 'chat');
 	/** Whether the person can see the chat: a narrow window shows one side, and an agent's
 	 * conversation covers it. */
-	const chatShown = $derived(chatVisible && !inspected && (wide.current || !showSide));
+	const chatShown = $derived(chatVisible && !inspected && (wide || !showSide));
 	const diffVisible = $derived(panes.some((pane) => pane.active === 'diff'));
 	/** Whether the person can see the diff. */
 	const diffShown = $derived(
 		groupsOf(main).some((pane) => pane.active === 'diff')
-			? wide.current || !showSide
-			: diffVisible && (wide.current ? !collapsed : showSide)
+			? wide || !showSide
+			: diffVisible && (wide ? !collapsed : showSide)
 	);
 	const outlineVisible = $derived(panes.some((pane) => pane.active === 'outline'));
-	const ribbonsVisible = $derived(outlineVisible && (wide.current ? !collapsed : showSide));
+	const ribbonsVisible = $derived(outlineVisible && (wide ? !collapsed : showSide));
 	type Selection = Pick<Arrangement, 'review' | 'diff'>;
 	/** Brings a tab to the front where it is, or opens it where it belongs. */
 	function reveal(tab: string, selection: Selection = saved) {
@@ -652,7 +654,7 @@
 		}
 		const side = reveal(tab, selection);
 		if (side) collapsed = false;
-		showSide = side && !wide.current;
+		showSide = side && !wide;
 		focusedTab = tab;
 		focusedTree = undefined;
 	}
@@ -972,14 +974,15 @@
 		if (draft.sameComparison(comment)) openDiff(comment.path);
 		else showDiff(comment.item, comment.path, comment.scope);
 	}
-	let width = $state(0);
 	const mainTitle = $derived(chatVisible ? 'Team Chat' : diffVisible ? 'Diff' : 'Terminal');
 	const sideTitle = $derived(
 		SIDE_LABELS[groupsOf(sideLayout)[0]?.active as keyof typeof SIDE_LABELS] ?? 'Outline'
 	);
 	const splits = persisted<{ team?: number }>('geordi:team-splits', {});
-	// Keep the initial sidebar at 352px plus its half of the gap until resized.
-	const share = $derived(splits.current.team ?? (width ? 1 - 356 / width : 0.7));
+	// Let the default Outline give up space before squeezing the editor.
+	// An explicit split is still remembered at its original proportion.
+	const outlineWidth = $derived(Math.max(296, Math.min(352, width - 524)));
+	const share = $derived(splits.current.team ?? (wide ? 1 - outlineWidth / (width - 8) : 0.7));
 	function showActivity(view: View, trigger?: HTMLElement) {
 		focusedTree = undefined;
 		focusedTab = 'chat';
@@ -1004,7 +1007,7 @@
 		focusedTab = 'chat';
 		const previous = overlay;
 		dismissActivity();
-		if (previous?.fromSide && !wide.current) showSide = true;
+		if (previous?.fromSide && !wide) showSide = true;
 		void tick().then(() =>
 			previous?.back.find((node) => node.isConnected)?.focus({ preventScroll: true })
 		);
@@ -1203,8 +1206,8 @@
 		return terminalOf(focusedTab)?.workspaceId ?? sources.get(focusedTab)?.tree ?? id;
 	}
 	const sideCommand = $derived(
-		sidebarCommand(wide.current ? !collapsed : showSide, () => {
-			if (wide.current) collapsed = !collapsed;
+		sidebarCommand(wide ? !collapsed : showSide, () => {
+			if (wide) collapsed = !collapsed;
 			else showSide = !showSide;
 		})
 	);
@@ -1961,9 +1964,11 @@
 			{usage}
 			label={chat.legacy ? 'Workspace tokens' : 'Team tokens'}
 		/>
-		<button class="quiet-action max-w-1/2 lg:hidden" onclick={() => (showSide = !showSide)}>
-			<span class="truncate">{showSide ? mainTitle : sideTitle}</span>
-		</button>
+		{#if !wide}
+			<button class="quiet-action max-w-1/2" onclick={() => (showSide = !showSide)}>
+				<span class="truncate">{showSide ? mainTitle : sideTitle}</span>
+			</button>
+		{/if}
 	</TitleBar>
 	{#if archiveProblems[id] || runProblem}
 		<div class="mx-2 mb-2 flex items-center gap-2">
@@ -2064,10 +2069,10 @@
 		<Split
 			dir="row"
 			a={mainPane}
-			min={wide.current ? [320, 260] : [0, 0]}
+			min={wide ? [320, 260] : [0, 0]}
 			minRatio={0.5}
-			collapsed={wide.current && collapsed}
-			only={wide.current ? null : showSide ? 'b' : 'a'}
+			collapsed={wide && collapsed}
+			only={wide ? null : showSide ? 'b' : 'a'}
 			bind:ratio={() => share, (team) => (splits.current = { ...splits.current, team })}
 		>
 			{#snippet b()}
@@ -2103,7 +2108,7 @@
 							{/snippet}
 							{#snippet footer(group)}
 								<!-- A narrow window shows the sidebar instead of the chat. -->
-								{#if !wide.current && group.id === groupsOf(sideLayout).at(-1)?.id}
+								{#if !wide && group.id === groupsOf(sideLayout).at(-1)?.id}
 									{@render waitingLine(everything)}
 								{/if}
 							{/snippet}

@@ -1173,7 +1173,7 @@ function saveRoom(input: RoomInput) {
 		});
 		return waitingLines(canvasElement);
 	}
-	const narrow = () => !matchMedia('(min-width: 64rem)').matches;
+	const narrow = () => window.innerWidth < 800;
 	/** Brings the Outline forward, which a narrow window keeps behind a button. */
 	/** Merged and closed pull requests are under a row that starts folded. */
 	async function unfoldDone(list: ReturnType<typeof within>) {
@@ -2836,7 +2836,7 @@ function saveRoom(input: RoomInput) {
 			let lines = await expectLines(canvasElement, 0, 1);
 			await expect(main).toContainElement(lines.failures[0] as HTMLElement);
 
-			await resize(840);
+			await resize(760);
 			await expectLines(canvasElement, 0, 1);
 			await user.click(canvas.getByRole('button', { name: 'Outline' }));
 			lines = await expectLines(canvasElement, 1, 1);
@@ -3105,7 +3105,7 @@ function saveRoom(input: RoomInput) {
 			await expect(reference()).toBeNull();
 			await toggleSide();
 			await expect(await to('Grace')).toBeVisible();
-			await resize(840);
+			await resize(760);
 			await expect(await to('Ada')).toBeVisible();
 			await expect(reference()).toBeNull();
 			const editor = canvas.getByRole('combobox', { name: 'Message' });
@@ -3297,7 +3297,7 @@ function saveRoom(input: RoomInput) {
 		await import('vitest/browser')
 			.then(({ page }) => page.viewport(1400, 900))
 			.catch(() => undefined);
-		if (!matchMedia('(min-width: 64rem)').matches) return;
+		if (window.innerWidth < 800) return;
 		localStorage.removeItem('geordi:team-layout:Ada');
 		const main = within(canvas.getByRole('region', { name: 'Team chat' }));
 		await main.findByRole('tabpanel', { name: 'Team Chat' });
@@ -6629,7 +6629,7 @@ function saveRoom(input: RoomInput) {
 	play={async ({ canvas }) => {
 		const user = userEvent.setup();
 		await atWidth(async (resize) => {
-			await resize(840);
+			await resize(760);
 			const { title } = await showOutline(canvas);
 			await user.click(title('Linus · rooms'));
 			await user.click(canvas.getByRole('button', { name: /^Agents/ }));
@@ -8672,6 +8672,23 @@ function saveRoom(input: RoomInput) {
 		}}
 	/>
 </Story>
+
+<Story
+	name="Workspace at desktop minimum width"
+	args={{ ...rooms }}
+	play={async ({ canvas }) => {
+		await atWidth(async (resize) => {
+			for (const width of [1024, 840, 760, 840]) {
+				await resize(width);
+				await waitFor(() => {
+					expect(canvas.getByRole('region', { name: 'Team chat' })).toBeVisible();
+					if (width === 760) expect(canvas.getByRole('button', { name: 'Outline' })).toBeVisible();
+					else expect(canvas.getByRole('tabpanel', { name: 'Outline' })).toBeVisible();
+				});
+			}
+		});
+	}}
+/>
 
 <Story
 	name="Review from sidebar"
