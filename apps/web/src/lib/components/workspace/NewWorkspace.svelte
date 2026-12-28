@@ -216,7 +216,7 @@
 			{/if}
 		{/snippet}
 		{#snippet footer()}
-			<div class="flex min-w-0 flex-wrap items-center gap-1">
+			<div class={alongside ? 'flex min-w-0 flex-wrap items-center gap-1' : 'contents'}>
 				<!-- the repository to work in -->
 				{#if !alongside}
 					<RepoPicker
@@ -247,6 +247,7 @@
 					</span>
 				{:else if harnesses?.length}
 					<HarnessPicker
+						creating={!alongside}
 						{harnesses}
 						choice={selection}
 						team={team.length > 0}

@@ -129,6 +129,7 @@
 		presets?: Preset[];
 		/** Whether picking one of them picks a team's lead: a model then works without the team. */
 		team?: boolean;
+		creating?: boolean;
 		/** The repository's agent a workspace was started as: named before its model. */
 		startedAs?: string;
 		confirmProvider?: boolean;
@@ -141,6 +142,7 @@
 		limits = {},
 		presets = [],
 		team = false,
+		creating = false,
 		startedAs,
 		confirmProvider = false,
 		onchange
@@ -180,6 +182,7 @@
 		offeredPresets.map((one): SelectOption => ({
 			value: PRESET + one.name,
 			label: one.label,
+			description: one.description,
 			keywords: `${one.name} ${agentName[one.agent]} ${one.model ?? ''}`,
 			group: team ? 'Team lead' : 'Agents'
 		}))
@@ -194,8 +197,10 @@
 			const all =
 				agent === harness.agent && model && !models.includes(model) ? [...models, model] : models;
 			const byName = Object.groupBy(all, (item) => item.name);
+			const group = agentName[agent];
 			const entries = all.map((model) => ({
 				value: agent + SEPARATOR + model.id,
+				group,
 				label: (byName[model.name]?.length ?? 0) > 1 ? `${model.name} (${model.id})` : model.name,
 				keywords: `${agentName[agent]} ${model.id}`
 			}));
@@ -203,6 +208,7 @@
 				return [
 					{
 						value: agent + SEPARATOR,
+						group,
 						label: agent === 'opencode' ? defaultModel : agentName[agent]
 					},
 					...entries
@@ -210,11 +216,17 @@
 			return entries;
 		})
 	);
-	const options = $derived(
-		presetOptions.length
-			? [...presetOptions, ...modelOptions.map((option) => ({ ...option, group: 'Models' }))]
-			: modelOptions
-	);
+	const options = $derived([...presetOptions, ...modelOptions]);
+
+	const permissions = $derived({
+		auto:
+			harness.agent === 'opencode'
+				? 'Use your OpenCode permission rules. Geordi declines approval requests.'
+				: `${agentName[harness.agent]} reviews actions. Geordi declines manual approval requests.`,
+		sandboxed:
+			'No approval needed, even outside the worktree. Selected private folders and mounted drives are blocked.',
+		'full-access': 'Run commands as your user without approval or sandbox restrictions.'
+	} satisfies Record<PermissionMode, string>);
 
 	/** A model by a name we don't know (a specific version, say), for each agent to try. */
 	const named = (typed: string): SelectOption[] =>
@@ -300,6 +312,11 @@
 
 <Select
 	label={team && preset ? 'Team lead' : 'Model'}
+	hint={team
+		? 'Choose a repository role to lead the team, or a model to work with a single agent.'
+		: creating
+			? 'Geordi saves your model, effort and permissions in this browser.'
+			: undefined}
 	shortcut={modelShortcut}
 	{options}
 	create={named}
@@ -350,6 +367,7 @@
 {#if efforts.length}
 	<Select
 		label="Reasoning effort"
+		hint={`Default uses ${agentName[harness.agent]}’s setting. Higher effort can take longer and use more tokens.`}
 		shortcut={effortShortcut}
 		options={[
 			{ value: '', label: defaultEffort },
@@ -359,7 +377,7 @@
 	>
 		{#snippet trigger()}
 			<span class={['truncate', effort && 'text-ink']}>
-				{effort ? effortName(effort) : reportedEffort ? defaultEffort : 'Effort'}
+				{effort ? effortName(effort) : defaultEffort}
 			</span>
 		{/snippet}
 	</Select>
@@ -373,13 +391,18 @@
 	options={(['auto', 'sandboxed', 'full-access'] satisfies PermissionMode[])
 		.map((value): SelectOption<PermissionMode> => ({
 			value,
-			label: permissionName(value, harness.agent)
+			label: permissionName(value, harness.agent),
+			description: permissions[value]
 		}))
 		.filter((option) => permissionModes.includes(option.value) || option.value === permissionMode)
 		.map((option) =>
 			permissionModes.includes(option.value)
 				? option
-				: { ...option, label: `${option.label} · unavailable` }
+				: {
+						...option,
+						label: `${option.label} · unavailable`,
+						description: 'Choose an available mode to run this agent.'
+					}
 		)}
 	bind:value={
 		() => permissionMode,

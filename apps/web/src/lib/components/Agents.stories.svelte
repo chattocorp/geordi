@@ -311,7 +311,8 @@
 	play={async ({ canvas, userEvent }) => {
 		await userEvent.click(canvas.getByRole('button', { name: /^Team lead: / }));
 		expect(await canvas.findByText('Team lead')).toBeVisible();
-		expect(canvas.getByText('Models')).toBeVisible();
+		expect(canvas.getByText('Claude Code', { selector: 'p' })).toBeVisible();
+		expect(canvas.getByText(/Choose a repository role/)).toBeVisible();
 		await userEvent.click(canvas.getByRole('option', { name: /^Claude Code Sonnet/ }));
 		expect(canvas.getByRole('button', { name: 'Model: Sonnet' })).toBeVisible();
 		expect(canvas.getByRole('button', { name: /^Reasoning effort/ })).toBeVisible();
@@ -358,7 +359,7 @@
 		await userEvent.click(permissions);
 		await expect(
 			canvas.getByRole('option', { name: 'Full Permissions (Sandboxed)' })
-		).toBeVisible();
+		).toHaveAccessibleDescription(/outside the worktree/);
 	}}
 >
 	<div class="max-w-md">
