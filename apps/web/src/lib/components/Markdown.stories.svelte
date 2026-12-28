@@ -132,6 +132,17 @@
 
 <!-- branches and pull requests of other workspaces lead to them -->
 <Story
+	name="Issue and pull request links"
+	args={{
+		text: 'Updated and pushed [PR #4217](https://github.com/acme/chatto/pull/4217).\n\nRemoval is scheduled for 0.8.0 in [#4394](https://github.com/acme/chatto/issues/4394).'
+	}}
+	play={async ({ canvas }) => {
+		for (const name of ['#4217', '#4394'])
+			await expect(await canvas.findByRole('link', { name })).toHaveClass('reference-pill');
+	}}
+/>
+
+<Story
 	name="Workspace links"
 	asChild
 	play={async ({ canvasElement }) => {

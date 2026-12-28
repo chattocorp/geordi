@@ -233,6 +233,13 @@ function documentLink(href: string, documentPath: string) {
 	return diffLink(encodeURI(directory).replaceAll('#', '%23').replaceAll('?', '%3F') + href);
 }
 
+/** `PR #42` as `#42`, where the link leads to that number: the pill's icon says what it is. */
+function threadNumber(label: string, href: string) {
+	const number = /^(?:PR|MR|pull request|merge request|issue) #?(\d+)$/i.exec(label.trim())?.[1];
+	const linked = /\/(?:pulls?|merge_requests|issues)\/(\d+)(?=[/?#]|$)/.exec(href)?.[1];
+	if (number && number === linked) return `#${number}`;
+}
+
 function markPull(token: Token, pull: WorkPull, options: Options, compact = true) {
 	token.attrSet('data-work-pull', pull.key);
 	if (compact) {
@@ -271,7 +278,11 @@ md.core.ruler.after('linkify', 'workspace_links', (state) => {
 			if (token.type === 'link_open') {
 				inLink = true;
 				const href = String(token.attrGet('href') ?? '');
-				const name = block.children[index + 1]?.content ?? '';
+				const label = block.children[index + 1];
+				const plain = label?.type === 'text' && block.children[index + 2]?.type === 'link_close';
+				const short = plain ? threadNumber(label.content, href) : undefined;
+				if (short) label.content = short;
+				const name = label?.content ?? '';
 				if (isReference(name, href)) {
 					token.attrSet(
 						'class',
@@ -285,9 +296,7 @@ md.core.ruler.after('linkify', 'workspace_links', (state) => {
 				if (pull) {
 					punctuation = href.slice(url.length);
 					token.attrSet('href', url);
-					const label = block.children[index + 1];
-					const plain = label?.type === 'text' && block.children[index + 2]?.type === 'link_close';
-					if (plain && (token.info === 'auto' || label.content === href))
+					if (plain && (short || token.info === 'auto' || label.content === href))
 						label.content = pull.label;
 					markPull(token, pull, options, plain && label.content === pull.label);
 					continue;
