@@ -233,10 +233,14 @@ function documentLink(href: string, documentPath: string) {
 	return diffLink(encodeURI(directory).replaceAll('#', '%23').replaceAll('?', '%3F') + href);
 }
 
+/** An issue's or pull request's address, on a forge or in Geordi: only its path counts. */
+const THREAD_ADDRESS =
+	/^(?:https?:\/\/|\/repos\/)[^?#]*\/(?:pulls?|pull-requests|merge_requests|issues)\/(\d+)(?=[/?#]|$)/i;
+
 /** `PR #42` as `#42`, where the link leads to that number: the pill's icon says what it is. */
 function threadNumber(label: string, href: string) {
 	const number = /^(?:PR|MR|pull request|merge request|issue) #?(\d+)$/i.exec(label.trim())?.[1];
-	const linked = /\/(?:pulls?|merge_requests|issues)\/(\d+)(?=[/?#]|$)/.exec(href)?.[1];
+	const linked = THREAD_ADDRESS.exec(href)?.[1];
 	if (number && number === linked) return `#${number}`;
 }
 
