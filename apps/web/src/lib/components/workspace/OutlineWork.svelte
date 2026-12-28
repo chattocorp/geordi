@@ -222,6 +222,7 @@
 		<OutlineCrew
 			{crew}
 			runs={runsOf(trees)}
+			terminal={only ? () => openShell(only) : undefined}
 			reveal={only
 				? () =>
 						void outline.jump([

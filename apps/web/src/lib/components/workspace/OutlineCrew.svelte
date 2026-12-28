@@ -11,11 +11,13 @@
 
 	let {
 		crew,
+		terminal,
 		reveal,
 		runs
 	}: {
 		/** Those at work first. */
 		crew: Member[];
+		terminal?: () => void;
 		reveal?: () => void;
 		/** What runs in its worktrees. */
 		runs: TeamRun[];
@@ -33,8 +35,8 @@
 {/snippet}
 
 <div class="ml-1 flex shrink-0 items-center">
-	{#if reveal && runs[0]?.live.current?.available && runs[0].runner.tasks.length}
-		<OutlineTask runner={runs[0].runner} {reveal} />
+	{#if terminal && reveal && runs[0]?.live.current?.available}
+		<OutlineTask run={runs[0]} {terminal} {reveal} />
 	{:else if busy}
 		<span role="img" aria-label="Task running" class="grid size-6 place-items-center">
 			<span class={['size-3.5', runningIcon(busy.tasks, busy.jobState)]}></span>

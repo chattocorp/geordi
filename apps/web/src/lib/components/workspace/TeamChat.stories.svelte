@@ -1970,7 +1970,8 @@ function saveRoom(input: RoomInput) {
 				return {
 					current: {
 						...run,
-						startingJobs: id === 'ready' ? ['web'] : [],
+						startingJobs: id === 'setup' ? ['web'] : [],
+						terminals: id === 'ready' ? ['run-web'] : run.terminals,
 						finished: id === 'failing' ? { 'run-check': 1 } : run.finished,
 						config: {
 							...run.config!,
@@ -1985,28 +1986,28 @@ function saveRoom(input: RoomInput) {
 		watchPullActions: (key) => pullControls(workStates.chat, key)
 	}}
 	play={async ({ canvas, userEvent }) => {
-		const { row, title } = await showOutline(canvas);
+		const { row } = await showOutline(canvas);
 		const preview = row('feat/room-topics');
-		await expect(preview.getByRole('button', { name: 'Preview Web server' })).toBeVisible();
-		await expect(preview.getByRole('button', { name: 'Show output of Web server' })).toBeVisible();
-		await expect(row(/Optional private room names/).getByText('Starting')).toBeInTheDocument();
+		const idle = row(/Invite people by link/);
+		await userEvent.click(idle.getByRole('button', { name: 'Play · Run Web server' }));
+		await expect(runTasks).toHaveBeenLastCalledWith(
+			expect.objectContaining({ workspaceId: 'running', tasks: ['web'] })
+		);
+		await expect(
+			row('feat/room-search').getByRole('button', { name: 'Stop starting tasks' })
+		).toBeVisible();
 		await expect(
 			row(/Scoped role assignments/).getByRole('button', { name: 'Failed · Show output of Check' })
 		).toBeVisible();
-		const idle = row(/Invite people by link/);
-		await userEvent.click(idle.getByRole('button', { name: 'Show tasks' }));
-		await waitFor(() =>
-			expect(idle.getByRole('button', { name: /^Tasks/, expanded: true })).toHaveFocus()
-		);
-		await expect(idle.getByRole('button', { name: 'Open Web server' })).toBeVisible();
-		await userEvent.click(title(/Invite people by link/));
 		await userEvent.click(preview.getByRole('button', { name: 'Preview Web server' }));
 		await expect(runTasks).toHaveBeenLastCalledWith(
 			expect.objectContaining({ workspaceId: 'tasks', tasks: ['web'] })
 		);
-		await userEvent.click(preview.getByRole('button', { name: 'Show output of Web server' }));
-		await waitFor(() =>
-			expect(canvas.getByRole('tab', { name: /Web server/, selected: true })).toBeVisible()
+		await userEvent.click(preview.getByRole('button', { name: 'Stop all tasks' }));
+		await expect(stopJob).toHaveBeenLastCalledWith({ workspaceId: 'tasks', job: 'web' });
+		await userEvent.click(idle.getByRole('button', { name: 'Open terminal' }));
+		await expect(startTerminal).toHaveBeenLastCalledWith(
+			expect.objectContaining({ workspaceId: 'running' })
 		);
 	}}
 />
@@ -2025,25 +2026,15 @@ function saveRoom(input: RoomInput) {
 			}
 		}
 	}}
-	play={async ({ canvas }) => {
+	play={async ({ canvas, userEvent }) => {
 		const { row } = await showOutline(canvas);
-		const sign = async (name: string | RegExp) =>
-			(await row(name).findByRole('img', { name: 'Task running' })).firstElementChild;
-		expect(await sign('Ada · rooms')).toHaveClass(
-			'icon-[lucide--refresh-cw]',
-			'text-running',
-			'motion-safe:animate-checks-spin'
-		);
-		expect(await sign(/Optional private room names/)).toHaveClass(
-			'icon-[lucide--play]',
-			'text-running'
-		);
+		const card = row(/Optional private room names/);
+		await userEvent.click(card.getByRole('button', { name: 'Stop all tasks' }));
+		for (const job of ['web', 'check'])
+			await expect(stopJob).toHaveBeenCalledWith({ workspaceId: 'Linus', job });
 		const idle = row('feat/room-permissions');
-		expect(idle.queryByRole('img', { name: 'Task running' })).toBeNull();
-		await expect(idle.getByRole('button', { name: 'Show tasks' })).toBeVisible();
-		// Opening the list does not start commands.
-		for (const each of [row('Ada · rooms'), idle])
-			expect(each.queryByRole('button', { name: /^(Run |Stop )/ })).toBeNull();
+		await expect(idle.getByRole('button', { name: 'Play · Run Web server' })).toBeVisible();
+		await expect(idle.getByRole('button', { name: 'Open terminal' })).toBeVisible();
 	}}
 />
 <Story
@@ -2075,6 +2066,9 @@ function saveRoom(input: RoomInput) {
 		for (const name of ['feat/room-permissions', /Optional private room names/])
 			await userEvent.click(title(name));
 		await expect(row('feat/room-permissions').queryByRole('button', { name: /^Tasks/ })).toBeNull();
+		await expect(
+			row('feat/room-permissions').getByRole('button', { name: 'Open terminal' })
+		).toBeVisible();
 		await expect(
 			row(/Optional private room names/).getByRole('button', { name: /^Tasks/ })
 		).toBeVisible();
@@ -6648,7 +6642,8 @@ function saveRoom(input: RoomInput) {
 		title(pull).focus();
 		await userEvent.tab();
 		await expect(crew(pull)).toBeVisible();
-		await expect(row(pull).queryByRole('button', { name: /terminal|^Run |^Stop / })).toBeNull();
+		await expect(row(pull).getByRole('button', { name: 'Stop all tasks' })).toBeVisible();
+		await expect(row(pull).getByRole('button', { name: 'Open terminal' })).toBeVisible();
 		await expect(title(pull).getBoundingClientRect().width).toBe(width);
 		pane.style.width = '';
 
@@ -7147,7 +7142,8 @@ function saveRoom(input: RoomInput) {
 			const before = actions();
 			if (typeof name === 'string')
 				await expect(before).toEqual([
-					'Running · Show output of Web server',
+					'Stop all tasks',
+					'Open terminal',
 					'Sync 2 incoming commits',
 					'Create PR'
 				]);
