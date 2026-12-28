@@ -45,7 +45,7 @@ catalogs:
 
 patchedDependencies:
   '@agentclientprotocol/codex-acp@2.8.0': a33d74f2f71bcc250810a173c1fe1af470e08cc9430eca181a9973faf0debf0b
-  forges@0.3.2: 7e8333916e967f1736f1ad82f2bc8e43adc7e328265274fe364949451e5ea1d4
+  forges@0.4.1: cd3eec0c2ff4bfd84533be16bee87b7d05940da27fd22c01d8a741024d9654e9
 
 importers:
 
@@ -432,8 +432,8 @@ importers:
         specifier: workspace:*
         version: link:../protocol
       forges:
-        specifier: ^0.3.2
-        version: 0.3.2(patch_hash=7e8333916e967f1736f1ad82f2bc8e43adc7e328265274fe364949451e5ea1d4)
+        specifier: ^0.4.1
+        version: 0.4.1(patch_hash=cd3eec0c2ff4bfd84533be16bee87b7d05940da27fd22c01d8a741024d9654e9)
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -3751,8 +3751,8 @@ packages:
     resolution: {integrity: sha512-Wp1zXWPVUPBmfoa3Cqc9ctaKuzKAV6uLstRqlR56kSjplf5uAce+qeyYym7F+PHbGTk+tCEdkCW6RD7DX/gBZw==}
     engines: {node: '>=20'}
 
-  forges@0.3.2:
-    resolution: {integrity: sha512-x6epJowWXC8yOQThyxmvgPL4duk8iB9/smsmEU0gKuq7M6CGgzcljoA1KDyIlhrYwTZP8HtMNMQXIPm931OiyA==}
+  forges@0.4.1:
+    resolution: {integrity: sha512-FFvFo0gSAGpR/MWs/Rr7p0a4sp+quMk2Ysbe4sbCbS7FVtTjzyjWynMIVV43V/AlLbQRZmynnaiOHF/7yEM23w==}
     engines: {node: '>=22.18'}
 
   form-data-encoder@1.7.2:
@@ -9453,7 +9453,7 @@ snapshots:
     dependencies:
       tiny-inflate: 1.0.3
 
-  forges@0.3.2(patch_hash=7e8333916e967f1736f1ad82f2bc8e43adc7e328265274fe364949451e5ea1d4): {}
+  forges@0.4.1(patch_hash=cd3eec0c2ff4bfd84533be16bee87b7d05940da27fd22c01d8a741024d9654e9): {}
 
   form-data-encoder@1.7.2: {}
 

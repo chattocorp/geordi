@@ -160,11 +160,20 @@ export async function repositoryOverview(remote: string): Promise<RepositoryOver
 	}
 
 	const own = open.filter((thread) => same(thread.author?.login, viewer));
-	// Reviews and conflicts come only with a pull request read in full: the viewer's own ones.
-	const ready = own.filter((thread) => !thread.isDraft);
+	const asksViewer = (thread: Thread) =>
+		thread.reviewers.some(
+			(reviewer) =>
+				!reviewer.isTeam && reviewer.state === 'pending' && same(reviewer.actor.login, viewer)
+		);
+	const asking = open.filter(
+		(thread) => !own.includes(thread) && !thread.isDraft && asksViewer(thread)
+	);
+	// Reviews and conflicts come only with a pull request read in full: the viewer's own ones,
+	// and those that ask for a review, since Forgejo lists who has already given one too.
+	const wanted = [...own.filter((thread) => !thread.isDraft), ...asking];
 	const details =
-		ready.length && provider.can('threads.getMany')
-			? await provider.threads.getMany(ready.map((thread) => thread.ref))
+		wanted.length && provider.can('threads.getMany')
+			? await provider.threads.getMany(wanted.map((thread) => thread.ref))
 			: [];
 	const full = new Map(
 		details.flatMap((result) => (result.ok ? [[result.thread.ref.number, result.thread]] : []))
@@ -178,14 +187,9 @@ export async function repositoryOverview(remote: string): Promise<RepositoryOver
 		const waits = why === 'checks-running' || why === 'awaiting-review';
 		(waits ? overview.waiting : overview.needsYou).push(...item(thread, why));
 	}
-	for (const thread of open) {
-		if (same(thread.author?.login, viewer) || thread.isDraft) continue;
-		const asked = thread.reviewers.some(
-			(reviewer) =>
-				!reviewer.isTeam && reviewer.state === 'pending' && same(reviewer.actor.login, viewer)
-		);
-		if (asked) overview.needsYou.push(...item(thread, 'review-requested'));
-	}
+	for (const thread of asking)
+		if (asksViewer(full.get(thread.ref.number) ?? thread))
+			overview.needsYou.push(...item(thread, 'review-requested'));
 	for (const thread of assigned?.items ?? [])
 		if (thread.state === 'open') overview.needsYou.push(...item(thread, 'assigned'));
 	overview.needsYou.sort((a, b) => URGENCY.indexOf(a.why!) - URGENCY.indexOf(b.why!));

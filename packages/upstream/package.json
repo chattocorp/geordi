@@ -7,11 +7,12 @@
 	},
 	"scripts": {
 		"check": "tsc",
-		"test": "vitest --run"
+		"test": "vitest --run",
+		"test:forgejo": "vitest --run --config vitest.integration.config.ts"
 	},
 	"dependencies": {
 		"@geordi/protocol": "workspace:*",
-		"forges": "^0.3.2"
+		"forges": "^0.4.1"
 	},
 	"devDependencies": {
 		"@types/node": "catalog:",

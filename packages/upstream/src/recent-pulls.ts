@@ -8,8 +8,11 @@ export type Repo = Parameters<ForgeProvider['threads']['list']>[0];
 export type ListedPull = {
 	number: string;
 	state: Thread['state'];
-	/** The branch it is from, if that is the repository's own: a fork may have one of the same name. */
-	branch: string | null;
+	/**
+	 * The branch it is from, if that is the repository's own: a fork may have one of the same
+	 * name. `undefined` where the forge's listing does not say.
+	 */
+	branch: string | null | undefined;
 	/** Another one whenever the pull request changed, or its checks as a whole. */
 	stamp: string;
 	/** The pull request itself, where the forge lists it. */
@@ -22,7 +25,7 @@ export type Listing = {
 	/** The forge's validator for the listing, where it has one. */
 	etag?: string;
 	pulls: ListedPull[];
-	/** The listing holds all of the repository's pull requests: one not in it does not exist. */
+	/** The listing holds all of the repository's pull requests, with their branches: one not in it does not exist. */
 	complete: boolean;
 };
 
@@ -35,12 +38,12 @@ const UNREADABLE_MS = 5 * 60_000;
 
 const same = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowerCase();
 
-/** The branch a pull request is from, if it is one of this very repository. */
-export function ownBranch(thread: Thread, repo: Repo): string | null {
+/** The branch a pull request is from, if it is one of this very repository. `undefined`: not said. */
+export function ownBranch(thread: Thread, repo: Repo): string | null | undefined {
 	const head = thread.branches?.head;
-	const ours =
-		!head?.repo || (same(head.repo.owner, repo.owner) && same(head.repo.name, repo.name));
-	return ours ? (head?.ref ?? null) : null;
+	if (!head) return undefined;
+	const ours = !head.repo || (same(head.repo.owner, repo.owner) && same(head.repo.name, repo.name));
+	return ours ? head.ref : null;
 }
 
 const fromGitHub = (pull: RecentPull, repo: Repo): ListedPull => ({
@@ -122,7 +125,8 @@ export function createRecentPulls(
 			.page();
 		if (page.notModified && known) return { ...known, at: now };
 		const pulls = page.items.map((thread) => fromThread(thread, repo));
-		return { at: now, etag: page.etag, pulls, complete: !page.cursor };
+		const complete = !page.cursor && pulls.every((pull) => pull.branch !== undefined);
+		return { at: now, etag: page.etag, pulls, complete };
 	}
 
 	/** The listing, at most `maxAge` old (longer where asking again is not cheap). */

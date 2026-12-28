@@ -78,8 +78,8 @@ export async function pullFiles(
  * Whether an open pull request conflicts with its base. `forges` does not say, so we read
  * the forge's own answer, which comes with the full pull request: GitHub's `mergeable_state`
  * (`mergeable` is false for other reasons too), GitLab's `has_conflicts`, and Gitea's and
- * Forgejo's `mergeable`. `undefined` where there is no telling (GitHub works it out lazily,
- * and says on a later ask).
+ * Forgejo's `mergeable` (false for every draft too). `undefined` where there is no telling
+ * (GitHub works it out lazily, and says on a later ask).
  */
 export function conflictsOf(thread: Thread): boolean | undefined {
 	if (thread.state !== 'open' || !thread.raw || typeof thread.raw !== 'object') return;
@@ -89,7 +89,8 @@ export function conflictsOf(thread: Thread): boolean | undefined {
 	if (typeof raw.has_conflicts === 'boolean') return raw.has_conflicts;
 	if (raw.mergeable === 'CONFLICTING') return true;
 	if (raw.mergeable === 'MERGEABLE') return false;
-	if (typeof raw.mergeable === 'boolean') return !raw.mergeable;
+	if (typeof raw.mergeable === 'boolean')
+		return !raw.mergeable && thread.isDraft ? undefined : !raw.mergeable;
 }
 
 /**
@@ -105,11 +106,13 @@ function mergeStateOf(thread: Thread): string | undefined {
 /**
  * Whether the forge is still working out if an open pull request can be merged: GitHub's
  * `mergeable` (GraphQL) or `mergeable_state` (REST) is `unknown`, and so is the
- * `mergeStateStatus` that `mergeStateOf` reads. It says on a later ask.
+ * `mergeStateStatus` that `mergeStateOf` reads. Forgejo and Gitea say `mergeable: false`
+ * for that moment, as they do for a conflict. They say on a later ask.
  */
 export function mergeUnknown(thread: Thread): boolean {
 	if (thread.state !== 'open' || !thread.raw || typeof thread.raw !== 'object') return false;
 	const raw = thread.raw as Record<string, unknown>;
+	if (raw.mergeable === false && raw.mergeable_state === undefined) return !!conflictsOf(thread);
 	return [raw.mergeable, raw.mergeable_state, raw.mergeStateStatus].some(
 		(value) => typeof value === 'string' && value.toLowerCase() === 'unknown'
 	);
