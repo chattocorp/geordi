@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import Select from '#lib/ui/Select.svelte';
 	import Button from '@geordi/ui/Button.svelte';
 	import { bySection } from '@geordi/ui/sections';
@@ -8,12 +9,14 @@
 	import { loadingFile, type Comparison } from './comparison.ts';
 	let {
 		comparison,
+		context,
 		path,
 		sections = [],
 		view = 'list',
 		onopen
 	}: {
 		comparison: Comparison;
+		context?: Snippet;
 		path?: string;
 		sections?: RepoSection[];
 		view?: 'list' | 'tree';
@@ -51,26 +54,43 @@
 	}
 </script>
 
-{#if ordered.length && !comparison.error && (!path || file)}
+{#if context || ordered.length}
 	<div
-		class="flex h-10 shrink-0 items-center gap-1 px-2 text-sm text-muted"
+		class="@container/review flex min-h-10 shrink-0 flex-wrap items-center gap-x-1 px-2 py-1 text-sm text-muted"
 		role="group"
 		aria-label="Review files"
 	>
-		<div class="flex min-w-0 flex-1">
-			<Select
-				label="Choose file"
-				title={path ?? 'All changes'}
-				{options}
-				bind:value={() => path ?? '', (value) => onopen(value || undefined)}
+		{@render context?.()}
+		{#if path}
+			<Button
+				size="sm"
+				variant="ghost"
+				label="All changes"
+				aria-label="All changes"
+				icon="icon-[lucide--files]"
+				onclick={() => onopen()}
 			>
-				{#snippet trigger()}
-					<span class={['truncate text-ink', path && 'code-dense']}>{path ?? 'All changes'}</span>
-				{/snippet}
-				{#snippet aside(option)}
-					{#if marks.has(option.value)}<span class="text-xs text-muted">Viewed</span>{/if}
-				{/snippet}
-			</Select>
+				<span class="@max-xl/review:hidden">All changes</span>
+			</Button>
+		{/if}
+		<div class="flex min-w-0 flex-1">
+			{#if ordered.length && !comparison.error && (!path || file)}
+				<Select
+					label="Choose file"
+					title={path ?? 'All changes'}
+					{options}
+					bind:value={() => path ?? '', (value) => onopen(value || undefined)}
+				>
+					{#snippet trigger()}
+						<span class={['truncate text-ink', path && 'code-dense']}>{path ?? 'All changes'}</span>
+					{/snippet}
+					{#snippet aside(option)}
+						{#if marks.has(option.value)}<span class="text-xs text-muted">Viewed</span>{/if}
+					{/snippet}
+				</Select>
+			{:else if path}
+				<span class="truncate code-dense" title={path}>{path}</span>
+			{/if}
 		</div>
 		{#if file}
 			<div class="tools">
@@ -104,10 +124,10 @@
 					disabled={loadingFile(comparison, file.path)}
 					onclick={toggleViewed}
 				>
-					Viewed
+					<span class="@max-sm/review:hidden">Viewed</span>
 				</Button>
 			{/if}
-		{:else}
+		{:else if comparison.files && !comparison.error}
 			<span class="pr-2 text-xs tabular-nums">
 				{ordered.length}
 				{ordered.length === 1 ? 'file' : 'files'}

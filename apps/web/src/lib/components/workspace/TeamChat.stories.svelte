@@ -2417,6 +2417,46 @@ function saveRoom(input: RoomInput) {
 />
 
 <Story
+	name="Review comparisons"
+	args={rooms}
+	beforeEach={() => {
+		localStorage.setItem(
+			'geordi:team-layout:Ada',
+			JSON.stringify({
+				main: { ...singleGroup(['chat', 'diff']), active: 'diff' },
+				review: { pull: '4050' },
+				diff: {}
+			})
+		);
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const main = within(canvas.getByRole('region', { name: 'Team chat' }));
+		const choose = async (label: string) => {
+			await userEvent.click(main.getByRole('button', { name: /^Compare changes/ }));
+			await userEvent.click(await canvas.findByRole('option', { name: label }));
+		};
+		await userEvent.click(await main.findByRole('button', { name: 'Open diff for src/rooms.ts' }));
+		await expect(main.getByRole('button', { name: 'Choose file: src/rooms.ts' })).toBeVisible();
+		await userEvent.click(main.getByRole('button', { name: 'All changes' }));
+		await expect(main.getByRole('button', { name: 'Choose file: All changes' })).toBeVisible();
+		await choose('Worktree');
+		await expect(
+			await main.findByRole('button', { name: 'Open diff for src/room-name.ts' })
+		).toBeVisible();
+		await choose('Uncommitted');
+		await expect(
+			main.getByRole('tab', { name: /Uncommitted changes/, selected: true })
+		).toBeVisible();
+		await choose('Unpushed');
+		await expect(main.getByRole('tab', { name: /Unpushed commits/, selected: true })).toBeVisible();
+		await choose('PR #4050');
+		await expect(
+			await main.findByRole('button', { name: 'Open diff for src/rooms.ts' })
+		).toBeVisible();
+	}}
+/>
+
+<Story
 	name="Restored diff without the old Work tab"
 	args={rooms}
 	beforeEach={() => {

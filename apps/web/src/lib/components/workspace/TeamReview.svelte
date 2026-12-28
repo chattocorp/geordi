@@ -6,7 +6,6 @@
 	import TeamChanges from './TeamChanges.svelte';
 	import {
 		keyOf,
-		pendingScopes,
 		pullLabel,
 		scopeTitle,
 		type TeamItem,
@@ -22,7 +21,8 @@
 		work,
 		activePath,
 		switchComparison,
-		openDiff
+		openDiff,
+		picker
 	}: {
 		review: TeamComparison;
 		repositoryLink: Snippet<[Pull]>;
@@ -32,6 +32,7 @@
 		activePath?: string;
 		switchComparison: (item: TeamItem, scope?: DiffScope) => void;
 		openDiff: (path?: string) => void;
+		picker?: Snippet;
 	} = $props();
 
 	const title = $derived(
@@ -40,7 +41,7 @@
 				? 'Local changes'
 				: (review.pull?.title ?? item.title))
 	);
-	const { item: parent, trees: related } = $derived(work.forItem(item));
+	const { item: parent } = $derived(work.forItem(item));
 	const entries = $derived(work.entries);
 	const options = $derived(
 		entries.map(({ item: entry, key }) => ({
@@ -57,45 +58,7 @@
 		const next = entries.find((entry) => entry.key === key)?.item;
 		if (next) switchComparison(next);
 	}
-	// Use the Changes toolbar to switch comparisons, including on narrow sidebars.
-	const scopeKey = (entry: TeamItem, part?: DiffScope) => keyOf(entry) + ':' + (part ?? '');
-	function choice(entry: TeamItem, label: string, part?: DiffScope) {
-		return { value: scopeKey(entry, part), label, entry, part };
-	}
-	const scopes = $derived.by(() => {
-		const choices = [
-			choice(
-				parent,
-				'number' in parent ? 'PR ' + pullLabel(parent.number, parent.repoId) : 'All changes'
-			)
-		];
-		for (const work of related) {
-			const prefix = related.length > 1 ? work.name + ' · ' : '';
-			if ('number' in parent) choices.push(choice(work, prefix + 'Worktree'));
-			for (const part of pendingScopes) {
-				if (work[part] || (scope === part && keyOf(work) === keyOf(item)))
-					choices.push(
-						choice(work, prefix + (part === 'unpushed' ? 'Unpushed' : 'Uncommitted'), part)
-					);
-			}
-		}
-		return choices;
-	});
-	function switchScope(value: string) {
-		if (value === scopeKey(item, scope)) return;
-		const next = scopes.find((choice) => choice.value === value);
-		if (!next) return;
-		switchComparison(next.entry, next.part);
-	}
 </script>
-
-{#snippet picker()}
-	<Select
-		label="Changes to show"
-		options={scopes}
-		bind:value={() => scopeKey(item, scope), switchScope}
-	/>
-{/snippet}
 
 <div class="flex items-center gap-2 px-2">
 	<div class="flex min-w-0 flex-1 items-center">
@@ -118,9 +81,4 @@
 	{/if}
 </div>
 
-<TeamChanges
-	{review}
-	picker={scopes.length > 1 ? picker : undefined}
-	{activePath}
-	open={openDiff}
-/>
+<TeamChanges {review} {picker} {activePath} open={openDiff} />

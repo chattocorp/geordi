@@ -29,6 +29,8 @@ The person reads what an agent changed and answers it the way people answer each
 
 ### Moving between files
 
+- The toolbar shows which changes you are reviewing and the branch and target when known. It offers the same comparisons as the Changes pane. Switching between the pull request, worktree, uncommitted changes and unpushed commits opens the combined diff because a file can be absent from the new comparison.
+- **Open file** in a combined diff opens just that file. **All changes** returns to the combined diff. Neither action changes viewed marks.
 - In Team Chat the review toolbar stays above the diff as you scroll. Select the path or **All changes** to search the changed files and switch between a file and the combined diff. The list identifies viewed files.
 - Previous and Next follow the Changes list or tree order, including files inside folded groups. Neither marks a file. The position counts all files and the arrows stop at either end.
 - Once you mark a file, the Changes row in Outline shows how many files you have viewed out of those you can mark.

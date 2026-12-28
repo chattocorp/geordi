@@ -66,6 +66,7 @@
 	} from '#lib/layout.ts';
 	import QuestionLink from '@geordi/ui/QuestionLink.svelte';
 	import type { CodexLogin, RepoSection, TurnUsage } from '@geordi/protocol';
+	import Select from '#lib/ui/Select.svelte';
 	import ReviewToolbar from './ReviewToolbar.svelte';
 	import TeamReview from './TeamReview.svelte';
 	import ReviewDiff from './ReviewDiff.svelte';
@@ -77,6 +78,7 @@
 		workDestination,
 		keyOf,
 		groupWork,
+		reviewScopes,
 		matches,
 		referenceFor,
 		resolveReference,
@@ -682,6 +684,12 @@
 			: work.selected
 	);
 	const number = $derived(item && 'number' in item ? item.number : undefined);
+	const scopes = $derived(item && reviewScopes(work, item, scope));
+	function switchScope(value: string) {
+		if (value === scopes?.value) return;
+		const next = scopes?.choices.find((choice) => choice.value === value);
+		if (next) showDiff(next.entry, undefined, next.part);
+	}
 	const showingChanges = $derived(diffVisible && panes.some((pane) => pane.active === 'changes'));
 	let pad = $state<Scratchpad>();
 	const scratchpadCopy = tabCopy(() => {
@@ -1567,6 +1575,45 @@
 	{/if}
 {/snippet}
 
+{#snippet picker()}
+	{#if scopes}
+		<Select
+			label="Changes to show"
+			options={scopes.choices}
+			bind:value={() => scopes?.value, switchScope}
+		/>
+	{/if}
+{/snippet}
+
+{#snippet comparisonContext()}
+	{#if item && scopes}
+		{@const branch = 'id' in item ? item.branch : review.comparison.branch}
+		{@const target = review.comparison.target}
+		{@const source =
+			scopes.choices.find((choice) => choice.value === scopes.value)?.label ?? 'Worktree'}
+		{@const detail = target ? (branch ? branch + ' → ' + target : 'into ' + target) : branch}
+		{@const hint = detail ? source + ' · ' + detail : source}
+		<div
+			class="flex max-w-2/5 min-w-0 items-center gap-1 text-xs text-muted @max-xl/review:max-w-full @max-xl/review:basis-full"
+			title={hint}
+		>
+			{#if scopes.choices.length > 1}
+				<Select
+					label="Compare changes"
+					title={hint}
+					options={scopes.choices}
+					bind:value={() => scopes?.value, switchScope}
+				/>
+			{:else}
+				<span class="truncate px-2">{source}</span>
+			{/if}
+			{#if detail}
+				<span class="mr-2 truncate code-dense @xl/review:@max-2xl/review:hidden">{detail}</span>
+			{/if}
+		</div>
+	{/if}
+{/snippet}
+
 {#snippet paneTools(group: Group)}
 	{@const at = terminalOf(group.active ?? '')}
 	{@const snapshot = snapshots.get(group.active ?? '')}
@@ -1699,6 +1746,7 @@
 	{:else if key === 'diff' && diff && item}
 		<div class="flex min-h-0 flex-1 flex-col" inert={pending}>
 			<ReviewToolbar
+				context={comparisonContext}
 				comparison={review.comparison}
 				path={diff.path}
 				sections={review.groups}
@@ -1706,6 +1754,7 @@
 				onopen={openDiff}
 			/>
 			<ReviewDiff
+				onopen={openDiff}
 				{loadContext}
 				comparison={review.comparison}
 				sections={review.groups}
@@ -1748,6 +1797,7 @@
 	{:else if key === 'changes'}
 		{#if item && panes.some((pane) => pane.active === 'changes')}
 			<TeamReview
+				picker={scopes && scopes.choices.length > 1 ? picker : undefined}
 				{review}
 				{scope}
 				{item}

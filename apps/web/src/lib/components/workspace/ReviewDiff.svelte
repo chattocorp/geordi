@@ -18,6 +18,7 @@
 		sections,
 		path,
 		scrolls,
+		onopen,
 		loadDiff,
 		loadContext,
 		ontools,
@@ -27,6 +28,7 @@
 		sections?: RepoSection[];
 		path?: string;
 		scrolls?: Map<string, number>;
+		onopen?: (path: string) => void;
 		loadDiff: LoadDiff;
 		loadContext?: LoadContext;
 		ontools?: OnTools;
@@ -113,6 +115,7 @@
 					{/if}
 					{#each group.files as file (file.path)}
 						<DiffSection
+							{onopen}
 							path={file.path}
 							added={file.added}
 							removed={file.removed}
