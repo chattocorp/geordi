@@ -296,8 +296,8 @@
 	{#if explain}
 		<p class="mt-4 text-center text-sm text-balance text-muted">
 			Geordi will create a new branch {#if branch}
-				from <code class="code-dense wrap-anywhere">{branch}</code>{/if} in a separate folder. Your checkout
-			stays as it is.
+				from <code class="code-dense wrap-anywhere">{branch}</code>{/if} and check it out in a separate
+			Git worktree.
 		</p>
 	{/if}
 {/if}

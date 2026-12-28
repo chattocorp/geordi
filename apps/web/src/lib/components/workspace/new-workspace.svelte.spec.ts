@@ -215,11 +215,15 @@ it('explains the resolved base only when there are no active workspaces', async 
 	open();
 	answer([]);
 	const hint = page.getByText(/Geordi will create a new branch/);
-	await expect.element(hint).toHaveTextContent('new branch from main in a separate folder');
+	await expect
+		.element(hint)
+		.toHaveTextContent('new branch from main and check it out in a separate Git worktree');
 	await button(/^Start from: /).click();
 	await option(/^topic/).click();
 	answer([]);
-	await expect.element(hint).toHaveTextContent('new branch from topic in a separate folder');
+	await expect
+		.element(hint)
+		.toHaveTextContent('new branch from topic and check it out in a separate Git worktree');
 });
 
 it('treats a restored image alone as a task', async () => {
