@@ -1,5 +1,5 @@
 diff --git a/dist/definition-BQFdu9ti.mjs b/dist/definition-BQFdu9ti.mjs
-index 2d57552b7666a4a15ba8ecf1562928092f1aacb3..8760383653f09514b82be6b19abf2231d35941f2 100644
+index 2d57552b7666a4a15ba8ecf1562928092f1aacb3..1ca1c6cd0ee932e7fd614491793ef8a27faec910 100644
 --- a/dist/definition-BQFdu9ti.mjs
 +++ b/dist/definition-BQFdu9ti.mjs
 @@ -340,6 +340,35 @@ function toNotification(origin, raw) {
@@ -38,7 +38,19 @@ index 2d57552b7666a4a15ba8ecf1562928092f1aacb3..8760383653f09514b82be6b19abf2231
  function toThread(ref, raw) {
  	const origin = {
  		forge: ref.forge,
-@@ -386,7 +415,7 @@ function toThread(ref, raw) {
+@@ -363,9 +392,10 @@ function toThread(ref, raw) {
+ 		assignees: (raw.assignees ?? []).flatMap((user) => toActor(origin, user) ?? []),
+ 		reviewers: (raw.requested_reviewers ?? []).flatMap((user) => {
+ 			const actor = toActor(origin, user);
++			// everyone who was asked, also those who have answered: only their reviews tell
+ 			return actor ? [{
+ 				actor,
+-				state: "pending",
++				state: "unknown",
+ 				stateRaw: "requested"
+ 			}] : [];
+ 		}),
+@@ -386,7 +416,7 @@ function toThread(ref, raw) {
  		milestone: toMilestone(raw.milestone),
  		branches: raw.head && raw.base ? {
  			head: {
@@ -47,7 +59,7 @@ index 2d57552b7666a4a15ba8ecf1562928092f1aacb3..8760383653f09514b82be6b19abf2231
  				sha: raw.head.sha,
  				repo: raw.head.repo ? toRepoRef(origin, raw.head.repo) : void 0
  			},
-@@ -539,7 +568,8 @@ function statusState(status) {
+@@ -539,7 +569,8 @@ function statusState(status) {
  		case "failure":
  		case "error": return "failure";
  		case "pending": return "pending";
@@ -57,8 +69,30 @@ index 2d57552b7666a4a15ba8ecf1562928092f1aacb3..8760383653f09514b82be6b19abf2231
  		default: return "unknown";
  	}
  }
-@@ -1353,6 +1383,13 @@ function setupForgejo({ options, origin, fetcher: baseFetcher, baseUrl }, profil
+@@ -1044,6 +1075,8 @@ const GITEA_LOCK_REASONS = {
+ };
+ /** Timelines send no usable count, so only a full page of an explicit size shows that another follows. */
+ const TIMELINE_PAGE_SIZE = 50;
++/** How many pages of a commit's statuses are read at most. */
++const MAX_STATUS_PAGES = 20;
+ /** Whether `user` has `login`, in any case; `true` when no login is wanted. Forgejo's issue search ignores `created_by` and `assigned_by`. */
+ function sameLogin(user, login) {
+ 	return !login || user?.login.toLowerCase() === login.toLowerCase();
+@@ -1347,12 +1380,24 @@ function setupForgejo({ options, origin, fetcher: baseFetcher, baseUrl }, profil
+ 		const { data } = await fetcher.json(threadPath(ref), { signal: options?.signal });
+ 		const result = toThread(ref, data);
+ 		if (ref.kind === "pull_request" && data.head?.sha) try {
+-			const checks = await statusChecks(ref.repo, data.head.sha, options?.signal);
+-			result.checks = summariseChecks(checks.map((check) => check.state));
++			const { checks, complete } = await statusChecks(ref.repo, data.head.sha, options?.signal);
++			const states = checks.map((check) => check.state);
++			result.checks = complete ? summariseChecks(states) : {
++				...summariseChecks([...states, "unknown"]),
++				total: void 0
++			};
+ 		} catch (error) {
  			if (!(error instanceof ForgeError)) throw error;
++			result.checks = { state: "unknown" };
  			result.warnings = [...result.warnings ?? [], toWarning("checks_unreadable", error, ref.number)];
  		}
 +		if (ref.kind === "pull_request") try {
@@ -71,28 +105,49 @@ index 2d57552b7666a4a15ba8ecf1562928092f1aacb3..8760383653f09514b82be6b19abf2231
  		return result;
  	}
  	const STATUS_STATES = {
-@@ -1363,8 +1400,18 @@ function setupForgejo({ options, origin, fetcher: baseFetcher, baseUrl }, profil
+@@ -1362,9 +1407,39 @@ function setupForgejo({ options, origin, fetcher: baseFetcher, baseUrl }, profil
+ 		neutral: "success",
  		unknown: "pending"
  	};
++	/**
++	* A commit's statuses, and whether these are all of them. They come in pages, whose size the server may
++	* cap at any number without saying so: only an empty page, or the total where there is one, is the end.
++	*/
  	async function statusChecks(repo, sha, signal) {
 -		const { data } = await fetcher.json(`${repoPath(repo)}/commits/${sha}/status`, { signal });
 -		return toStatusChecks(repo, data);
-+		const checks = [];
-+		// It comes in pages without saying so: 30 to a page by default, 50 at most.
-+		for (let page = 1, size = 30;; page++) {
-+			const { data } = await fetcher.json(`${repoPath(repo)}/commits/${sha}/status`, {
++		const checks = /* @__PURE__ */ new Map();
++		const read = (complete) => ({ checks: [...checks.values()], complete });
++		for (let page = 1; page <= MAX_STATUS_PAGES; page++) {
++			const { data, response } = await fetcher.json(`${repoPath(repo)}/commits/${sha}/status`, {
 +				query: { limit: 50, page },
 +				signal
 +			});
-+			const read = toStatusChecks(repo, data);
-+			checks.push(...read);
-+			if (read.length < size) return checks;
-+			size = read.length;
++			const total = Number(response.headers.get("x-total-count") ?? NaN);
++			const before = checks.size;
++			const items = toStatusChecks(repo, data);
++			for (const check of items) checks.set(check.ref.id, check);
++			if (checks.size >= total) return read(true);
++			if (!items.length) return read(!(checks.size < total));
++			// the same page again: the server does not page, and may be holding some back
++			if (checks.size === before) break;
 +		}
++		return read(false);
++	}
++	/** Statuses as a listing, which warns if some are missing. */
++	async function statusChecksPage(repo, sha, signal) {
++		const { checks, complete } = await statusChecks(repo, sha, signal);
++		return {
++			items: checks,
++			...complete ? {} : { warnings: [{
++				code: "checks_unreadable",
++				message: `${profile.forge} did not list every status of ${sha}`
++			}] }
++		};
  	}
  	function milestonesPage(repo, listOptions = {}) {
  		return list(`${repoPath(repo)}/milestones`, listOptions, (raw) => toMilestone(raw), { query: { state: listOptions.state ?? "open" } });
-@@ -1390,6 +1437,40 @@ function setupForgejo({ options, origin, fetcher: baseFetcher, baseUrl }, profil
+@@ -1390,6 +1465,40 @@ function setupForgejo({ options, origin, fetcher: baseFetcher, baseUrl }, profil
  			assets: []
  		} : data);
  	}
@@ -133,7 +188,7 @@ index 2d57552b7666a4a15ba8ecf1562928092f1aacb3..8760383653f09514b82be6b19abf2231
  	async function listPage(repo, query = {}) {
  		const warnings = [];
  		if (query.kind === "discussion") return {
-@@ -1399,6 +1480,9 @@ function setupForgejo({ options, origin, fetcher: baseFetcher, baseUrl }, profil
+@@ -1399,6 +1508,9 @@ function setupForgejo({ options, origin, fetcher: baseFetcher, baseUrl }, profil
  				message: `${profile.forge} has no discussions`
  			}]
  		};
@@ -143,6 +198,24 @@ index 2d57552b7666a4a15ba8ecf1562928092f1aacb3..8760383653f09514b82be6b19abf2231
  		const sort = query.sort ?? "created";
  		const direction = query.direction ?? "desc";
  		if (isFirstPage(query.cursor) && (sort !== "created" || direction !== "desc")) warnings.push({
+@@ -1764,7 +1876,7 @@ function setupForgejo({ options, origin, fetcher: baseFetcher, baseUrl }, profil
+ 			unreadCount: verb(true, async (options) => (await fetcher.json("/notifications/new", { signal: options?.signal })).data.new)
+ 		},
+ 		checks: {
+-			list: verb(true, async (repo, sha, options) => ({ items: await statusChecks(repo, sha, options?.signal) })),
++			list: verb(true, (repo, sha, options) => statusChecksPage(repo, sha, options?.signal)),
+ 			report: verb(true, async (repo, sha, input, options) => toStatusCheck(repo, (await fetcher.json(`${repoPath(repo)}/statuses/${sha}`, {
+ 				method: "POST",
+ 				json: {
+@@ -1894,7 +2006,7 @@ function setupForgejo({ options, origin, fetcher: baseFetcher, baseUrl }, profil
+ 			checks: perKind({ pull_request: true }, async (thread, options) => {
+ 				const ref = requireThread(thread, context);
+ 				const { data } = await fetcher.json(threadPath(ref), { signal: options?.signal });
+-				return { items: data.head?.sha ? await statusChecks(ref.repo, data.head.sha, options?.signal) : [] };
++				return data.head?.sha ? statusChecksPage(ref.repo, data.head.sha, options?.signal) : { items: [] };
+ 			}),
+ 			reviewsPage: verb(true, async (thread, listOptions = {}) => {
+ 				const ref = requirePull(thread, "reviewed");
 diff --git a/dist/graphql-DxRA9BGO.mjs b/dist/graphql-DxRA9BGO.mjs
 index 8a735b6ff4ceb28ed3eca79efa6113419309d097..9f90cdcc20cc67849f4f66f095b168022b03178a 100644
 --- a/dist/graphql-DxRA9BGO.mjs

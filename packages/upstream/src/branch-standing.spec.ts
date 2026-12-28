@@ -255,6 +255,52 @@ describe('archiveStanding', () => {
 });
 
 describe('branchStanding', () => {
+	it('finds none where pull requests are not from branches (SourceHut), and does not fail', async () => {
+		vi.resetModules();
+		const patch = {
+			ref: { kind: 'pull_request', number: '7' },
+			title: 'A patch from the mailing list',
+			state: 'merged',
+			reviewers: [],
+			raw: null
+		};
+		const provider = {
+			forge: 'sourcehut',
+			authKind: 'token',
+			baseUrl: 'https://git.sr.ht',
+			can: (verb: string) => verb === 'threads.list',
+			urlFor: () => undefined,
+			threads: {
+				list: () => ({
+					page: async () => ({ items: [patch], cursor: { token: 'more' } }),
+					async *[Symbol.asyncIterator]() {
+						yield patch;
+					}
+				})
+			}
+		};
+		vi.doMock('./registry.ts', () => ({
+			limits: { read: (_host: string, work: () => unknown) => work(), paused: () => false },
+			forges: async () => ({
+				parseUrl: () => ({ provider, repo: { owner: '~acme', name: 'widgets' } })
+			})
+		}));
+		try {
+			const { branchStanding, branchPulls } = await import('./branch-standing.ts');
+			// as asked before a team is archived: a failure here would refuse that
+			for (const fresh of [false, true])
+				expect(await branchStanding('w', facts(), { fresh })).toMatchObject({
+					forge: 'sourcehut',
+					pushed: true,
+					pull: null
+				});
+			expect(await branchPulls(remote, [branch], { fresh: true })).toEqual([]);
+		} finally {
+			vi.doUnmock('./registry.ts');
+			vi.resetModules();
+		}
+	});
+
 	it('follows a branch through the listing, reading its pull request only when it changed', async () => {
 		const { branchStanding, pollPulls, github, asked, changes } = await setup();
 		const none = await branchStanding('w', facts(), {}, 1000);

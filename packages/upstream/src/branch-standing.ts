@@ -436,9 +436,13 @@ export async function branchPulls(
 
 		const known = pulls.get(number);
 		if (known && !isDue(known, listed, fresh, now)) return known.pull;
-		const thread =
-			listed?.thread ??
-			(graphqlOf(provider) ? await readThread(provider, pullRef(repo, number)) : null);
+		// A listing says nothing of the checks and reviews that an open one still needs.
+		const enough = listed?.thread && (listed.state !== 'open' || provider.authKind === 'anonymous');
+		const thread = enough
+			? listed.thread
+			: listed || graphqlOf(provider)
+				? await readThread(provider, pullRef(repo, number))
+				: null;
 		if (!thread) return known?.pull ?? null;
 		noteNumbered(repo, thread, listed?.stamp, now);
 		const pull = summarise(thread, { counts: rollupCounts(thread) });

@@ -129,6 +129,21 @@ export function withKnownMergeability(read: PullRequest, known: PullRequest | nu
 	return { ...(conflicts !== undefined && { conflicts }), ...(blocked && { blocked }), ...read };
 }
 
+/**
+ * The last commit that a merged pull request took in. Local branches at that commit are
+ * deleted without another look, so it must never be a later one. Forgejo and Gitea report
+ * the tip of the branch, with what was pushed since the merge, until the branch is deleted:
+ * from then on, the pull request's own ref, which a push does not move.
+ */
+function mergedHeadOf(thread: Thread): string | undefined {
+	if (thread.state !== 'merged') return undefined;
+	const { forge } = thread.ref;
+	const { head } = (thread.raw ?? {}) as { head?: { ref?: string } };
+	if ((forge === 'forgejo' || forge === 'gitea') && !head?.ref?.startsWith('refs/pull/'))
+		return undefined;
+	return thread.branches?.head.sha;
+}
+
 export type GitHubPull = {
 	autoMergeRequest?: { enabledAt: string } | null;
 	viewerCanEnableAutoMerge?: boolean;
@@ -167,6 +182,7 @@ export function summarise(
 		checks?.state === 'pending' &&
 		(mergeState === 'clean' || mergeState === 'unstable' || mergeState === 'has_hooks');
 	const raw = thread.raw as GitHubPull | null;
+	const mergedHead = mergedHeadOf(thread);
 	return {
 		number: thread.ref.number,
 		...(stats && {
@@ -192,8 +208,7 @@ export function summarise(
 		base: thread.branches?.base.ref ?? null,
 		headSha: thread.branches?.head.sha,
 		baseSha: thread.branches?.base.sha,
-		...(thread.state === 'merged' &&
-			thread.branches?.head.sha && { mergedHead: thread.branches.head.sha }),
+		...(mergedHead && { mergedHead }),
 		...(thread.state === 'merged' &&
 			thread.mergedAt && { mergedAt: new Date(thread.mergedAt).toISOString() }),
 		...(otherChecks?.length && { otherChecks }),

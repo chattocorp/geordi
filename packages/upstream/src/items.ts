@@ -9,6 +9,7 @@ export type Why =
 	| 'assigned'
 	| 'ready'
 	| 'checks-running'
+	| 'checks-unknown'
 	| 'awaiting-review';
 
 /** An issue or pull request, as a repository's pages list it. */

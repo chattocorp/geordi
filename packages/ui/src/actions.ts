@@ -501,5 +501,7 @@ export function openPullStanding(
 			tone: 'danger',
 			icon: 'icon-[lucide--shield-alert]'
 		};
+	if (pull.checks?.state === 'unknown')
+		return { label: 'Checks unknown', tone: 'neutral', icon: 'icon-[lucide--circle-help]' };
 	return { label: 'Ready to merge', tone: 'ok', icon: 'icon-[lucide--circle-check]' };
 }

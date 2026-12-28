@@ -103,6 +103,7 @@ describe('repositoryOverview', () => {
 		vi.resetModules();
 		const listed: ThreadQuery[] = [];
 		const searched: string[] = [];
+		const detailed: string[] = [];
 		const provider = {
 			baseUrl: 'https://api.github.com',
 			authKind: anonymous ? 'anonymous' : 'token',
@@ -141,11 +142,13 @@ describe('repositoryOverview', () => {
 					if (!found) throw new Error('Not found');
 					return found;
 				},
-				getMany: async (refs: Thread['ref'][]) =>
-					refs.map((ref) => ({
+				getMany: async (refs: Thread['ref'][]) => {
+					detailed.push(...refs.map((ref) => ref.number));
+					return refs.map((ref) => ({
 						ok: true,
 						thread: details.find((t) => t.ref.number === ref.number)
-					}))
+					}));
+				}
 			}
 		};
 		vi.doMock('./registry.ts', () => ({
@@ -155,7 +158,7 @@ describe('repositoryOverview', () => {
 			})
 		}));
 		const module = await import('./repository.ts');
-		return { ...module, listed, searched };
+		return { ...module, listed, searched, detailed };
 	}
 
 	const numbers = (items: { number: string; why?: string }[]) =>
@@ -204,6 +207,27 @@ describe('repositoryOverview', () => {
 		// what is assigned is already there: not again among the newest
 		expect(numbers(overview.newIssues)).toEqual(['10']);
 		expect(overview.openPulls).toEqual([]);
+	});
+
+	it('goes by the listing for who is asked, unless that cannot say', async () => {
+		const by = (number: string, state: string) =>
+			thread({ number, author: { login: 'ann' }, reviewers: [{ actor: { login: 'me' }, state }] });
+		// read in full, 1 lacks a request that is too far down, 2 has been answered, 3 has not
+		const { repositoryOverview, detailed } = await withForge(
+			[by('1', 'pending'), by('2', 'unknown'), by('3', 'unknown')],
+			{ details: [by('1', 'approved'), by('2', 'approved'), by('3', 'pending')] }
+		);
+		const { needsYou } = await repositoryOverview('git@github.com:acme/widgets.git');
+		expect(numbers(needsYou)).toEqual(['1:review-requested', '3:review-requested']);
+		expect(detailed).toEqual(['2', '3']);
+	});
+
+	it('does not call a pull request ready whose checks are unknown', async () => {
+		const { repositoryOverview } = await withForge([
+			thread({ number: '1', checks: { state: 'unknown' } })
+		]);
+		const { needsYou, waiting } = await repositoryOverview('git@github.com:acme/widgets.git');
+		expect([numbers(needsYou), numbers(waiting)]).toEqual([[], ['1:checks-unknown']]);
 	});
 
 	it('lists the open pull requests where it cannot tell whose they are', async () => {

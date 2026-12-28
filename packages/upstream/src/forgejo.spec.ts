@@ -32,8 +32,11 @@ type Pull = {
 	statuses?: string[];
 };
 
+/** How the server pages statuses: at most `cap` each, with a `total`, or not at all (`unpaged`). */
+type Server = { cap?: number; total?: boolean; unpaged?: boolean; brokenAfter?: number };
+
 /** `pulls`: the most recently updated first. `asked`: the requests it got. */
-async function setup(pulls: Pull[]) {
+async function setup(pulls: Pull[], server: Server = {}) {
 	vi.resetModules();
 	vi.stubEnv('FORGES_GITHUB_ENABLED', 'true');
 	vi.stubEnv('FORGES_GITHUB_TOKEN', 'fixture');
@@ -102,10 +105,16 @@ async function setup(pulls: Pull[]) {
 		const [, sha] = /^acme\/widgets\/commits\/sha(\d+)\/status$/.exec(path) ?? [];
 		if (sha) {
 			const all = pulls.find((pull) => pull.number === Number(sha))?.statuses ?? [];
-			const statuses = paged(
-				all.map((status, i) => ({ id: i + 1, context: `check ${i + 1}`, status }))
+			if (page > (server.brokenAfter ?? Infinity)) return new Response('', { status: 500 });
+			const size = Math.min(limit, server.cap ?? limit);
+			const start = server.unpaged ? 0 : (page - 1) * size;
+			const statuses = all
+				.map((status, i) => ({ id: i + 1, context: `check ${i + 1}`, status }))
+				.slice(start, start + size);
+			return Response.json(
+				{ statuses, total_count: statuses.length },
+				{ headers: server.total ? { 'x-total-count': String(all.length) } : {} }
 			);
-			return Response.json({ statuses, total_count: statuses.length });
 		}
 		const [, number, rest] = /^acme\/widgets\/pulls\/(\d+)(\/reviews)?$/.exec(path) ?? [];
 		const pull = pulls.find((pull) => pull.number === Number(number));
@@ -190,6 +199,42 @@ describe('branchStanding on Forgejo', () => {
 		expect(pull?.checks).toMatchObject({ state: 'failure', total: 55, failed: 1 });
 	});
 
+	it.each([{ cap: 20 }, { cap: 20, total: true }])(
+		'sees a failed check on a server with small pages (%o)',
+		async (server) => {
+			const statuses = [...Array(20).fill('success'), 'failure'];
+			const { branchStanding, asked } = await setup([{ number: 2, statuses }], server);
+			const { pull } = (await branchStanding('w', facts()))!;
+			expect(pull?.checks).toMatchObject({ state: 'failure', total: 21, failed: 1 });
+			// the total saves asking for an empty page (each is read in full, then for its counts)
+			const reads = asked.filter((path) => path.includes('/status')).length;
+			expect(reads).toBe(server.total ? 4 : 6);
+		}
+	);
+
+	it.each<[string, number, Server, number]>([
+		['repeats its first page', 60, { unpaged: true }, 2],
+		['repeats a small first page', 25, { unpaged: true, cap: 20, total: true }, 2],
+		['has more than are read', 30, { cap: 1 }, 20],
+		['fails at a later page', 60, { brokenAfter: 1 }, 2]
+	])('does not call checks passed when the server %s', async (_, count, server, pages) => {
+		const pull: Pull = { number: 2, statuses: Array(count).fill('success') };
+		const { branchStanding, asked } = await setup([pull], server);
+		const standing = await branchStanding('w', facts(), { includeChecks: true });
+		expect(standing?.pull?.checks).toMatchObject({ state: 'unknown', total: null });
+		expect(standing?.pull?.checks).not.toHaveProperty('counts');
+		const read = new Set(asked.filter((path) => path.includes('/status')));
+		expect(read.size).toBe(pages);
+	});
+
+	it('does not take what was pushed after the merge for merged', async () => {
+		const { branchStanding, branchPulls } = await setup([{ number: 2, state: 'merged' }]);
+		const { pull } = (await branchStanding('w', facts()))!;
+		expect(pull).toMatchObject({ number: '2', state: 'merged' });
+		expect(pull).not.toHaveProperty('mergedHead');
+		expect((await branchPulls(remote, [branch]))[0]).not.toHaveProperty('mergedHead');
+	});
+
 	it.each<[string, Review[], string | null]>([
 		['nobody', [], null],
 		['asked', [{ user: 'ann', state: 'REQUEST_REVIEW' }], 'pending'],
@@ -231,6 +276,14 @@ describe('branchStanding on Forgejo', () => {
 		expect((await branchStanding('w', facts()))?.pull?.review).toBe(review);
 	});
 
+	it("reads the checks and reviews of another branch's open pull request", async () => {
+		const reviews = [{ user: 'ann', state: 'APPROVED' }];
+		const { branchPulls } = await setup([{ number: 2, reviews, statuses: ['failure'] }]);
+		expect(await branchPulls(remote, [branch])).toMatchObject([
+			{ number: '2', review: 'approved', checks: { state: 'failure' } }
+		]);
+	});
+
 	it('looks again soon at a conflict, which may be Forgejo still checking', async () => {
 		const pull: Pull = { number: 2, mergeable: false };
 		const { branchStanding } = await setup([pull]);
@@ -242,26 +295,6 @@ describe('branchStanding on Forgejo', () => {
 	it('does not say that a draft conflicts', async () => {
 		const { branchStanding } = await setup([{ number: 2, draft: true }]);
 		expect((await branchStanding('w', facts()))?.pull).not.toHaveProperty('conflicts');
-	});
-});
-
-describe('findPull', () => {
-	it('does not take a listing without branches for there being no pull request', async () => {
-		const { findPull } = await import('./find-pull.ts');
-		const thread = { ref: { number: '2' }, state: 'open' };
-		const provider = {
-			forge: 'other',
-			can: () => false,
-			threads: {
-				async *list() {
-					yield thread;
-				}
-			}
-		};
-		const repo = { owner: 'acme', name: 'widgets' };
-		await expect(findPull(provider as never, repo as never, branch)).rejects.toThrow(
-			'does not say which branches'
-		);
 	});
 });
 

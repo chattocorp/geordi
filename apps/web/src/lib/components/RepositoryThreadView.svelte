@@ -133,6 +133,8 @@
 			return say('icon-[lucide--circle-dashed]', 'text-muted', 'Checks running');
 		if (summary.review === 'pending')
 			return say('icon-[lucide--clock]', 'text-muted', 'Waiting for review');
+		if (summary.checks?.state === 'unknown')
+			return say('icon-[lucide--circle-help]', 'text-muted', 'Checks unknown');
 		return say('icon-[lucide--git-merge]', 'text-ok', 'Ready to merge');
 	}
 

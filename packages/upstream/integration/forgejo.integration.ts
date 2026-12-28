@@ -183,13 +183,23 @@ it('merges it, at the commit that was reviewed only', async () => {
 	// It refuses to merge while it checks for conflicts after the push
 	const merged = await vi.waitFor(() => mergePull(facts(), number, async () => null), 20_000);
 	expect(merged).toBe('merged');
-	expect(await look()).toMatchObject({ number, state: 'merged', mergedHead: head });
+	const pull = await look();
+	expect(pull).toMatchObject({ number, state: 'merged' });
+	// the branch is still there: what Forgejo reports as the head is whatever is pushed to it
+	expect(pull).not.toHaveProperty('mergedHead');
+}, 60_000);
+
+it('does not take what is pushed after the merge for merged', async () => {
+	const later = await commit(dev, REPO, branch, 'three.txt', 'three');
+	const pull = await look({ sha: later });
+	expect(pull).toMatchObject({ state: 'merged', headSha: later });
+	expect(pull).not.toHaveProperty('mergedHead');
 });
 
 it('still finds it once its branch is deleted', async () => {
 	await dev.api('DELETE', `${REPO}/branches/${encodeURIComponent(branch)}`);
 	expect(await look({ sha: null })).toMatchObject({ state: 'merged', mergedHead: head });
 	expect(await branchPulls(facts().remote, [branch], { fresh: true })).toMatchObject([
-		{ branch, state: 'merged' }
+		{ branch, state: 'merged', mergedHead: head }
 	]);
 });

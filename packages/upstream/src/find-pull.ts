@@ -48,8 +48,7 @@ export async function findBranchPull(
  * `forges` has no way to ask for a branch's pull request. Signed in to GitHub, we ask its
  * GraphQL API (one request for every branch asked about at once); elsewhere we search where
  * the forge's search understands `head:<branch>` (GitHub without credentials), and otherwise
- * go through the repository's recent pull requests. Throws where those do not say which
- * branches they are from: that is not the same as there being none.
+ * go through the repository's recent pull requests.
  */
 export async function findPull(
 	provider: ForgeProvider,
@@ -84,7 +83,6 @@ export async function findPull(
 
 	let searched = 0;
 	let closed: Thread | undefined;
-	let unsaid = false;
 	const recent = provider.threads.list(repo, { kind: 'pull_request', state: 'all', ...order });
 	for await (const thread of recent) {
 		if (isFor(thread, repo, branch)) {
@@ -92,11 +90,7 @@ export async function findPull(
 			if (thread.state === 'open') return get(thread.ref);
 			closed ??= thread;
 		}
-		unsaid ||= !thread.branches;
 		if (++searched >= SEARCH_LIMIT) break;
 	}
-	if (closed) return get(closed.ref);
-	if (unsaid)
-		throw new Error(`${provider.forge} does not say which branches its pull requests are from`);
-	return null;
+	return closed ? get(closed.ref) : null;
 }
