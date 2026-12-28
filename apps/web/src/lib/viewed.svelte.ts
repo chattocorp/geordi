@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import { SvelteSet } from 'svelte/reactivity';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { perWorkspace } from './per-workspace.svelte.ts';
 
 /**
@@ -26,6 +26,30 @@ export function isViewed(workspaceId: string, { path, version }: File, pull?: st
 		!!version &&
 		viewed.get(scopeOf(workspaceId, pull)).some(([p, seen]) => p === path && seen === version)
 	);
+}
+
+export function hasViewedFiles(workspaceId: string, pull?: string) {
+	return viewed.get(scopeOf(workspaceId, pull)).length > 0;
+}
+
+/** Only current paths count. A stale mark identifies an update even if no current marks remain. */
+export function reviewProgress(workspaceId: string, files: File[], pull?: string) {
+	const versions = new SvelteMap(viewed.get(scopeOf(workspaceId, pull)));
+	const marks = new SvelteSet<string>();
+	const updated = new SvelteSet<string>();
+	let total = 0;
+	let unread: string | undefined;
+	for (const { path, version } of files) {
+		if (!version) continue;
+		total++;
+		if (versions.get(path) === version) marks.add(path);
+		else {
+			unread ??= path;
+			if (versions.has(path)) updated.add(path);
+		}
+	}
+	const next = updated.values().next().value ?? (marks.size ? unread : undefined);
+	return { marks, updated, total, next };
 }
 
 /** Marks the file, as it is now, as viewed, or takes the mark away. */

@@ -305,6 +305,33 @@ export function resolveReference(chat: Chat, ref: TeamReference) {
 
 export const pendingScopes = ['uncommitted', 'unpushed'] as const;
 
+// The Changes pane and the diff toolbar always offer the same comparisons.
+export function reviewScopes(work: Work, item: TeamItem, scope?: DiffScope) {
+	const { item: parent, trees: related } = work.forItem(item);
+	const scopeKey = (entry: TeamItem, part?: DiffScope) => keyOf(entry) + ':' + (part ?? '');
+	function choice(entry: TeamItem, label: string, part?: DiffScope) {
+		return { value: scopeKey(entry, part), label, entry, part };
+	}
+
+	const choices = [
+		choice(
+			parent,
+			'number' in parent ? 'PR ' + pullLabel(parent.number, parent.repoId) : 'Worktree'
+		)
+	];
+	for (const work of related) {
+		const prefix = related.length > 1 ? work.name + ' · ' : '';
+		if ('number' in parent) choices.push(choice(work, prefix + 'Worktree'));
+		for (const part of pendingScopes) {
+			if (work[part] || (scope === part && keyOf(work) === keyOf(item)))
+				choices.push(
+					choice(work, prefix + (part === 'unpushed' ? 'Unpushed' : 'Uncommitted'), part)
+				);
+		}
+	}
+	return { choices, value: scopeKey(item, scope) };
+}
+
 export function scopeTitle(scope?: DiffScope) {
 	if (scope === 'unpushed') return 'Unpushed commits';
 	if (scope === 'uncommitted') return 'Uncommitted changes';

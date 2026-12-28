@@ -2,7 +2,6 @@
 	import { untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import Changes from '@geordi/ui/Changes.svelte';
-
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import PictureIcon from '@geordi/ui/PictureIcon.svelte';
 	import { useOutline } from '@geordi/ui/outline';
@@ -45,6 +44,8 @@
 	// The row is there only while its worktree or pull request is expanded. Folded, it
 	// already needs the files: they say which sections to show.
 	const review = untrack(() => comparisons.follow(() => item));
+	const comparison = $derived(review.comparison);
+	const progress = $derived(review.progress);
 	const unavailable = new SvelteSet<string>();
 	/** Folded, the row shows which sections changed; expanded, their headings do. While a new
 	 * revision loads, the last known ones stay, as the files do. */
@@ -61,8 +62,19 @@
 	const label = $derived(icons.map(({ title }) => title).join(', '));
 </script>
 
-<OutlineNode {rowKey} title="Changes" count={files} hint={label || undefined} description={label}>
+<OutlineNode
+	{rowKey}
+	title="Changes"
+	count={progress?.marks.size || progress?.updated.size ? 0 : files}
+	hint={label || undefined}
+	description={label}
+>
 	{#snippet summary()}
+		{#if progress && (progress.marks.size || progress.updated.size)}
+			<span class="ml-1 truncate item-meta text-muted tabular-nums">
+				{progress.marks.size} of {progress.total} viewed
+			</span>
+		{/if}
 		{#if icons.length}
 			<!-- They take the room that is left. Those that don't fit wrap out of sight, whole:
 			     the row's tooltip names all of them. The empty first item lets even the first icon
@@ -94,11 +106,15 @@
 	{#snippet actions()}
 		{#if commit}{@render commit.render({
 				stable: true
-			})}{:else if !headerReview}<OutlineDiffButton {href} open={() => showDiff(item)} />{/if}
+			})}{:else if !headerReview}<OutlineDiffButton
+				{href}
+				follow={() => review}
+				open={(path) => showDiff(item, path)}
+			/>{/if}
 	{/snippet}
 	{#if review.comparison.warning}<Notice>{review.comparison.warning}</Notice>{/if}
 	<Changes
-		{...changesProps(review.comparison)}
+		{...changesProps(comparison)}
 		{activePath}
 		sections={review.groups}
 		onopen={(path) => showDiff(item, path)}

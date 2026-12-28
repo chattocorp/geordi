@@ -48,6 +48,7 @@ export type SenderDetails = { agent: Agent } & Pick<AgentSettings, 'model' | 'ef
 type SenderTurn = { seq: number; details: SenderDetails };
 
 export type ActionId = WorkspaceAction['id'];
+export type ActionTarget = { branch: string; number: string | null };
 type WorkspaceStream = `workspace:${string}`;
 
 /** A path anchors an addressed diff comment. A comparison alone is shared discussion. */
@@ -56,6 +57,7 @@ export type TeamReference = { path?: string } & (
 	| { worktree: string; branch: string; scope?: 'uncommitted' | 'unpushed' }
 );
 export type TeamPost = {
+	skipped?: true;
 	reference?: TeamReference;
 	seq: number;
 	at: string;
@@ -158,6 +160,7 @@ export type WorkspacesEvent =
 			type: 'workspace.queued';
 			stream: WorkspaceStream;
 			data: {
+				target?: ActionTarget;
 				id: string;
 				text: string;
 				action?: ActionId;
@@ -268,7 +271,11 @@ export type WorkspacesEvent =
 			data: { id: string; text: string | null };
 	  }
 	/** A waiting message was taken back; `index` is its place in the queue at the time. */
-	| { type: 'workspace.dequeued'; stream: WorkspaceStream; data: { id: string; index: number } }
+	| {
+			type: 'workspace.dequeued';
+			stream: WorkspaceStream;
+			data: { id: string; index: number; skipped?: true };
+	  }
 	/** Whatever the daemon reports, stored verbatim. */
 	| {
 			type: 'workspace.output';
@@ -540,7 +547,7 @@ export type Workspace = {
 	archivedPulls?: string[];
 	activeAction?: ActionId;
 	queuedPills?: Pill[][];
-	queuedActions?: (ActionId | null)[];
+	queuedActions?: ({ id: ActionId; seq: number; target?: ActionTarget } | null)[];
 	queuedTeam?: {
 		leadPost?: Pick<TeamPost, 'mentions' | 'reference'>;
 		direct?: boolean;
@@ -1125,7 +1132,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				(workspace.queuedActions ??= Array(workspace.queue.length).fill(null)).splice(
 					place,
 					0,
-					action ?? null
+					action ? { id: action, seq, target: event.data.target } : null
 				);
 			if (pills || workspace.queuedPills)
 				(workspace.queuedPills ??= Array.from({ length: workspace.queue.length }, () => [])).splice(
@@ -1142,7 +1149,11 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			return;
 		}
 		if (event.type === 'workspace.dequeued') {
-			workspace.queuedTeam?.splice(event.data.index, 1);
+			const queued = workspace.queuedTeam?.splice(event.data.index, 1)[0];
+			if (event.data.skipped && queued?.post && workspace.team) {
+				const post = workspaces.get(workspace.team.root)?.posts?.find((p) => p.seq === queued.post);
+				if (post) post.skipped = true;
+			}
 			workspace.queuedActions?.splice(event.data.index, 1);
 			workspace.queuedPills?.splice(event.data.index, 1);
 			workspace.queue.splice(event.data.index, 1);
@@ -1243,7 +1254,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 						...(event.data.images?.length && { images: event.data.images })
 					});
 				}
-				workspace.activeAction = workspace.queuedActions?.shift() ?? undefined;
+				workspace.activeAction = workspace.queuedActions?.shift()?.id;
 				workspace.queuedPills?.shift();
 				workspace.queue.shift();
 				workspace.attachments.queue.shift();

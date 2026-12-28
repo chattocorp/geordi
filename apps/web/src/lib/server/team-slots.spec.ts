@@ -12,11 +12,10 @@ import { createRepos } from './repos.ts';
 import { createWorkspaces } from './workspaces.ts';
 
 /** A lead at work, and teammates of whom only two may run at a time. */
-function team({
-	lead: agent = 'claude' as const,
-	mate = 'claude' as 'claude' | 'opencode',
-	children = 2
-} = {}) {
+function team(
+	{ lead: agent = 'claude' as const, mate = 'claude' as 'claude' | 'opencode', children = 2 } = {},
+	refreshAction?: NonNullable<Parameters<typeof createWorkspaces>[3]>['refreshAction']
+) {
 	const path = mkdtempSync(join(tmpdir(), 'geordi-slots-'));
 	execFileSync('git', ['init', '-q', path]);
 	const store = new EventStore<GeordiEvent>(
@@ -27,6 +26,7 @@ function team({
 	/** Another forge over the same log, as after a restart. */
 	const open = () =>
 		createWorkspaces(store, createRepos(store), (message) => (sent.push(message), true), {
+			refreshAction,
 			limits: { depth: 3, children }
 		});
 	let w = open();
@@ -439,6 +439,26 @@ describe('team messages at the limit of running agents', () => {
 			);
 		expect(t.w.get(t.ada).settings).toEqual(settings);
 		expect(t.store.readAll()).toHaveLength(before);
+	});
+
+	it('releases the reserved slot when an action is obsolete before a teammate can start', async () => {
+		const checked = Promise.withResolvers<{ changes: null; upstream: null }>();
+		const refresh = vi.fn(() => checked.promise);
+		const t = team({}, refresh);
+		t.fill();
+		t.w.postToTeam(t.lead, 'Fix errors', [t.cleo], {
+			action: 'fix-checks',
+			target: { branch: 'rooms', number: '42' }
+		});
+		t.post('Next', [t.dan]);
+		expect(refresh).not.toHaveBeenCalled();
+		t.end(t.ada);
+		expect(refresh).toHaveBeenCalledTimes(1);
+		expect(t.running()).toEqual([t.ben]);
+		checked.resolve({ changes: null, upstream: null });
+		await vi.waitFor(() => expect(t.running()).toEqual([t.ben, t.dan]));
+		expect(t.told(t.cleo)).toEqual([]);
+		expect(t.waiting()).toEqual([]);
 	});
 
 	it('starts the longest waiting first, and never more than the limit', () => {

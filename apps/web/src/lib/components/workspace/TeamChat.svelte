@@ -39,6 +39,7 @@
 	import ForwardedQuestions from './ForwardedQuestions.svelte';
 	import ConversationSupervisor from './ConversationSupervisor.svelte';
 	import TeamAvatar from '@geordi/ui/TeamAvatar.svelte';
+	import ReviewFeedback from './ReviewFeedback.svelte';
 	import TeamComposer from './TeamComposer.svelte';
 	import { tick, type ComponentProps, untrack, type Snippet } from 'svelte';
 	import { signInStep } from '#lib/codex-login.ts';
@@ -66,7 +67,8 @@
 	} from '#lib/layout.ts';
 	import QuestionLink from '@geordi/ui/QuestionLink.svelte';
 	import type { CodexLogin, RepoSection, TurnUsage } from '@geordi/protocol';
-	import DiffViewedButton from './DiffViewedButton.svelte';
+	import Select from '#lib/ui/Select.svelte';
+	import ReviewToolbar from './ReviewToolbar.svelte';
 	import TeamReview from './TeamReview.svelte';
 	import ReviewDiff from './ReviewDiff.svelte';
 	import type { LoadPull } from './comparison.ts';
@@ -77,6 +79,7 @@
 		workDestination,
 		keyOf,
 		groupWork,
+		reviewScopes,
 		matches,
 		referenceFor,
 		resolveReference,
@@ -238,6 +241,7 @@
 	const repoNames = $derived(new Map(repos?.map((repo) => [repo.id, repo.name])));
 	const repoName = $derived(repoNames.get(repoId) ?? repoId);
 	let composer = $state<TeamComposer>();
+	let composerBox = $state<HTMLDivElement>();
 	/** Leads to the message box, addressed to a member if one is given. */
 	function focusComposer(to?: string) {
 		selectTab('chat');
@@ -682,6 +686,12 @@
 			: work.selected
 	);
 	const number = $derived(item && 'number' in item ? item.number : undefined);
+	const scopes = $derived(item && reviewScopes(work, item, scope));
+	function switchScope(value: string) {
+		if (value === scopes?.value) return;
+		const next = scopes?.choices.find((choice) => choice.value === value);
+		if (next) showDiff(next.entry, undefined, next.part);
+	}
 	const showingChanges = $derived(diffVisible && panes.some((pane) => pane.active === 'changes'));
 	let pad = $state<Scratchpad>();
 	const scratchpadCopy = tabCopy(() => {
@@ -1567,6 +1577,45 @@
 	{/if}
 {/snippet}
 
+{#snippet picker()}
+	{#if scopes}
+		<Select
+			label="Changes to show"
+			options={scopes.choices}
+			bind:value={() => scopes?.value, switchScope}
+		/>
+	{/if}
+{/snippet}
+
+{#snippet comparisonContext()}
+	{#if item && scopes}
+		{@const branch = 'id' in item ? item.branch : review.comparison.branch}
+		{@const target = review.comparison.target}
+		{@const source =
+			scopes.choices.find((choice) => choice.value === scopes.value)?.label ?? 'Worktree'}
+		{@const detail = target ? (branch ? branch + ' → ' + target : 'into ' + target) : branch}
+		{@const hint = detail ? source + ' · ' + detail : source}
+		<div
+			class="flex max-w-2/5 min-w-0 items-center gap-1 text-xs text-muted @max-xl/review:max-w-full @max-xl/review:basis-full"
+			title={hint}
+		>
+			{#if scopes.choices.length > 1}
+				<Select
+					label="Compare changes"
+					title={hint}
+					options={scopes.choices}
+					bind:value={() => scopes?.value, switchScope}
+				/>
+			{:else}
+				<span class="truncate px-2">{source}</span>
+			{/if}
+			{#if detail}
+				<span class="mr-2 truncate code-dense @xl/review:@max-2xl/review:hidden">{detail}</span>
+			{/if}
+		</div>
+	{/if}
+{/snippet}
+
 {#snippet paneTools(group: Group)}
 	{@const at = terminalOf(group.active ?? '')}
 	{@const snapshot = snapshots.get(group.active ?? '')}
@@ -1583,28 +1632,6 @@
 			label="New terminal"
 			onclick={() => openShell(at.workspaceId, undefined, true)}
 		/>
-	{:else if group.active === 'diff'}
-		{#if draft.comments.length && !chatShown}
-			<button
-				type="button"
-				class="quiet-action px-2 text-sm whitespace-nowrap"
-				title="Go to your message in Team Chat"
-				onclick={() => focusComposer()}
-			>
-				<span class="icon-[lucide--message-square-text] size-4 shrink-0"></span>
-				{draft.comments.length}
-				{draft.comments.length === 1 ? 'comment' : 'comments'}
-			</button>
-		{/if}
-		{#if diff?.path}
-			<DiffViewedButton
-				comparison={review.comparison}
-				path={diff.path}
-				sections={review.groups}
-				view={review.view.current}
-				onopen={openDiff}
-			/>
-		{/if}
 	{/if}
 {/snippet}
 
@@ -1707,7 +1734,16 @@
 		/>
 	{:else if key === 'diff' && diff && item}
 		<div class="flex min-h-0 flex-1 flex-col" inert={pending}>
+			<ReviewToolbar
+				context={comparisonContext}
+				comparison={review.comparison}
+				path={diff.path}
+				sections={review.groups}
+				view={review.view.current}
+				onopen={openDiff}
+			/>
 			<ReviewDiff
+				onopen={openDiff}
 				{loadContext}
 				comparison={review.comparison}
 				sections={review.groups}
@@ -1716,6 +1752,14 @@
 				loadDiff={scope ? (args) => loadDiff({ ...args, scope }) : loadDiff}
 				discussion={draft.discussion}
 			/>
+			{#if diffShown && draft.comments.length && composerBox}
+				<ReviewFeedback
+					count={draft.comments.length}
+					{chatShown}
+					{composerBox}
+					focus={() => composer?.focus()}
+				/>
+			{/if}
 		</div>
 	{:else if key === 'outline' && outlineVisible}
 		<TeamOutline
@@ -1750,6 +1794,7 @@
 	{:else if key === 'changes'}
 		{#if item && panes.some((pane) => pane.active === 'changes')}
 			<TeamReview
+				picker={scopes && scopes.choices.length > 1 ? picker : undefined}
 				{review}
 				{scope}
 				{item}
@@ -1795,7 +1840,7 @@
 			{questionTarget}
 		/>
 		<!-- Inside its tab: hidden with it on the others, it keeps the draft and what is uploading. -->
-		<div class="mx-auto w-full max-w-5xl px-5 pb-5">
+		<div bind:this={composerBox} class="mx-auto w-full max-w-5xl px-5 pb-5">
 			<TeamComposer
 				bind:this={composer}
 				{id}

@@ -2,7 +2,7 @@
 
 **Status:** Active
 
-**Last reviewed:** 2026-12-22
+**Last reviewed:** 2026-12-28
 
 ## Overview
 
@@ -21,15 +21,26 @@ The person reads what an agent changed and answers it the way people answer each
 - In a diff (a file's tab, or the combined diff in Changes), hovering a line shows a small button in the gutter. Clicking it, or selecting a range of lines, opens a comment box under the last line of the range.
 - Comments can go on added, removed and unchanged lines. A range can include both old and new lines.
 - Cmd/Ctrl+Enter adds the comment and Escape discards it. Added comments show under their lines as quiet cards. Each card can be edited or removed.
+- In Team Chat each unsent card says **Draft**. A bar below the diff counts draft comments across files and comparisons. **Send feedback** focuses the message box beside the review or shows it below the diff if chat is hidden. You can check recipients, add instructions and send, or hide the box and keep reading. Sending keeps the review open.
 - Added comments are a draft. They appear in the composer as one attachment, "3 comments", next to any images. The list identifies each comment's pull request. Selecting a comment opens its file's diff with the comment in view, even after you switch between Workspace changes and the pull request.
 - The draft goes out with the next message the person sends, through the composer as usual: before the agent's turn, steering a working agent, or queued (FDR-001). The message can also consist of the comments alone.
 - The agent receives each comment as Markdown with the file and line range, the quoted lines, and the comment. Comments on pull requests also include the pull request number and source branch when available.
 - Once sent, the cards disappear from the diff. The comments now live in the conversation.
 - A draft survives reloading the page and switching workspaces, in this browser. If a commented line changes before the draft is sent, the card says so ("The lines have changed"). A comment whose lines are no longer in the pull request's diff is shown below that diff. The comment still goes out with its original quote.
 
+### Moving between files
+
+- The toolbar shows which changes you are reviewing and the branch and target when known. It offers the same comparisons as the Changes pane. Switching between the pull request, worktree, uncommitted changes and unpushed commits opens the combined diff because a file can be absent from the new comparison.
+- **Open file** in a combined diff opens just that file. **All changes** returns to the combined diff. Neither action changes viewed marks.
+- In Team Chat the review toolbar stays above the diff as you scroll. Select the path or **All changes** to search the changed files and switch between a file and the combined diff. The list identifies viewed files.
+- Previous and Next follow the Changes list or tree order, including files inside folded groups. Neither marks a file. The position counts all files and the arrows stop at either end.
+- Once you mark a file, the Changes row in Outline shows how many files you have viewed out of those you can mark.
+
 ### Viewed files
 
-- Every changed file can be marked as viewed: with the checkbox on its row in Changes (faint until you point at the row or tick it), on its heading in the combined diff, or with the Viewed button in its diff tab's bar.
+- In Outline, **Review** opens the combined diff. **Resume review** opens the first unread file you can mark, in the order shown in Changes. If a previously viewed file has changed, **Review updates** takes priority and opens the first such file. The file picker labels these files **Updated**.
+- When every file you can mark is viewed, **Reviewed** opens the combined diff again. This records your reading progress only. It has no effect on pull request approval.
+- Every changed file can be marked as viewed: with the checkbox on its row in Changes (faint until you point at the row or tick it), on its heading in the combined diff, or with the Viewed button in the review toolbar.
 - When you mark a file with the Viewed button in its diff tab, the tab opens the next unviewed file in Changes order. It goes back to the start of the list if needed and skips files that cannot be marked. The diff stays open when all eligible files have been viewed or when you clear a viewed mark.
 - A viewed file's row goes faint (`faint`), and its part of the combined diff folds away.
 - Symbolic links, and files beyond the first few hundred of a branch, can't be marked. Nor can a file while its diff is loading again: what would be marked is not on screen yet.

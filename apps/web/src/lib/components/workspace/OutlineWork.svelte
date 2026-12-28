@@ -272,7 +272,8 @@
 				/>{/if}
 			{#if detail.kind === 'review' && item}
 				<OutlineDiffButton
-					open={() => showDiff(item)}
+					follow={() => comparisons.follow(() => (comparisons.started(item) ? item : undefined))}
+					open={(path) => showDiff(item, path)}
 					href={'number' in item
 						? undefined
 						: resolve(`/workspaces/[id]?changes=${encodeURIComponent(item.id)}`, { id })}

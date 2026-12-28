@@ -721,6 +721,32 @@ export function createStandings(options: {
 			return [...pulls.values()];
 		},
 
+		/** Re-read both sides after the turn. Cached answers during outages are for display only. */
+		async forQueuedAction(worktreeId: string): Promise<Standing | undefined> {
+			const before = locals.get(worktreeId);
+			await lookLocal(worktreeId);
+			// The turn-end notification may have scheduled another read behind ours.
+			if (reading.has(worktreeId)) await reading.get(worktreeId);
+			const local = locals.get(worktreeId);
+			if (!local || local === before) return;
+			if (local.missing) return { changes: null, upstream: null };
+			if (!local.changes) return;
+			const stamp = remotes.get(worktreeId)?.stamp;
+			await lookUpstream(worktreeId, { fresh: true });
+			const remote = remotes.get(worktreeId);
+			if (
+				!remote?.answered ||
+				remote.failures ||
+				looks.has(worktreeId) ||
+				(stamp !== undefined && remote.stamp === stamp) ||
+				local !== locals.get(worktreeId) ||
+				remote.upstream?.pull?.state === 'unknown' ||
+				upstreamOf(worktreeId) !== remote.upstream
+			)
+				return;
+			return { changes: local.changes, upstream: remote.upstream };
+		},
+
 		/**
 		 * How a worktree stands, sure enough to remove it. Reads local Git first, so that a
 		 * newly discovered checkout or earlier branch is included in the decision, even on

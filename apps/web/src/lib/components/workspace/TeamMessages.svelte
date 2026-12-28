@@ -309,6 +309,9 @@
 							<span class="sr-only">You</span>
 							{#each recipients as name, i (i)}<Badge tone="accent">@{name}</Badge>{/each}
 							<Markdown text={post.text} preserveLineBreaks {pullRepo} {footer} />
+							{#if post.skipped}<p class="mt-1 text-xs text-muted">
+									Skipped · This action was no longer needed.
+								</p>{/if}
 						</UserMessage>
 					</article>
 				{:else if !handoff(post)}

@@ -74,6 +74,22 @@ function setup(ids: string[], { busy = [] as string[], open = [] as string[] } =
 }
 
 describe('standings', () => {
+	it('requires fresh local and upstream answers to validate a queued action', async () => {
+		const { standings, state } = setup(['a']);
+		state.upstream = upstream();
+		expect(await standings.forQueuedAction('a')).toMatchObject({
+			changes: { branch: 'geordi/w' },
+			upstream: { branch: 'geordi/w' }
+		});
+		expect(state.asked).toEqual(['a', 'a upstream!']);
+		expect(await standings.forQueuedAction('a')).toBeUndefined();
+		state.offline = 'Offline';
+		expect(await standings.forQueuedAction('a')).toBeUndefined();
+		state.offline = null;
+		state.local = { changes: null, unavailable: 'No daemon', missing: false };
+		expect(await standings.forQueuedAction('a')).toBeUndefined();
+	});
+
 	it('checks the latest known branches before archiving a team and refuses a stale answer', async () => {
 		const { standings, state } = setup(['a']);
 		state.local.changes = changes({ branches: ['old'], extraBranches: ['linked'] });

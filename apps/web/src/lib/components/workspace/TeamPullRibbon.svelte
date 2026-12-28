@@ -141,6 +141,7 @@
 			{onopenchecks}
 			standing={outgoing ?? ribbon?.standing ?? null}
 			{actions}
+			queued={ribbon?.queued}
 			pending={archiving ? ['archive'] : ribbon?.pending}
 			disabled={archiving || ribbon?.disabled}
 			unreachable={ribbon?.unreachable}

@@ -6,6 +6,7 @@
 	import HarnessPicker from './HarnessPicker.svelte';
 	import ContextMeter from './ContextMeter.svelte';
 	import { PERMISSION_MODES, type CodexLogin, type Harness, type Preset } from '@geordi/protocol';
+	import { setViewed } from '#lib/viewed.svelte.ts';
 	import { addComment, draftComments, dropComments } from '#lib/review-draft.svelte.ts';
 	import ContextMenu from '#lib/ui/ContextMenu.svelte';
 	import ConversationPage from './ConversationPage.svelte';
@@ -2363,7 +2364,7 @@ function saveRoom(input: RoomInput) {
 					await tick();
 					await expect(comment).toHaveValue('Keep this check');
 					await userEvent.click(canvas.getByRole('button', { name: 'Add comment' }));
-					await userEvent.click(main.getByRole('button', { name: '1 comment' }));
+					await userEvent.click(main.getByRole('button', { name: 'Send feedback' }));
 					await expect(
 						canvas.getByRole('button', { name: /Show comment on src\/rooms.ts, line 14/ })
 					).toBeVisible();
@@ -2384,17 +2385,141 @@ function saveRoom(input: RoomInput) {
 					expect(root()?.querySelector('code')?.textContent).toContain('RoomInput =')
 				);
 				if (!combined && path === 'src/rooms.ts' && !narrow()) {
+					const toolbar = within(main.getByRole('group', { name: 'Review files' }));
+					const step = (name: string) => toolbar.getByRole('button', { name });
+					await expect(step('Previous file')).toBeDisabled();
+					await userEvent.click(step('Next file'));
+					await expect(toolbar.getByText('2 of 2')).toBeVisible();
+					await expect(step('Next file')).toBeDisabled();
+					await expect(
+						card.getByRole('checkbox', { name: 'Viewed: src/rooms.ts' })
+					).not.toBeChecked();
+					await userEvent.click(step('Previous file'));
+					await expect(toolbar.getByText('1 of 2')).toBeVisible();
 					await userEvent.click(main.getByRole('button', { name: 'Viewed' }));
 					await expect(main.getByRole('tab', { name: /rooms.test.ts/ })).toHaveAttribute(
 						'aria-selected',
 						'true'
 					);
 					await expect(canvas.getByRole('tabpanel', { name: 'Outline' })).toBeVisible();
+					await expect(card.getByText('1 of 2 viewed')).toBeVisible();
+					await userEvent.click(step('Choose file: tests/rooms.test.ts'));
+					await userEvent.click(canvas.getByRole('option', { name: 'All changes' }));
+					await expect(step('Choose file: All changes')).toBeVisible();
+					await userEvent.click(step('Choose file: All changes'));
+					await userEvent.click(canvas.getByRole('option', { name: /src\/rooms.ts Viewed/ }));
+					await expect(step('Viewed')).toHaveAttribute('aria-pressed', 'true');
 					await userEvent.click(card.getByRole('checkbox', { name: 'Viewed: src/rooms.ts' }));
 				}
 				await userEvent.click(main.getByRole('tab', { name: 'Team Chat' }));
 			}
 		}
+	}}
+/>
+
+<Story
+	name="Review progress"
+	args={{
+		...rooms,
+		chat: {
+			...remote(rooms.chat),
+			work: remote(rooms.chat).work.map((tree) => ({ ...tree, files: 1 })),
+			pulls: [
+				{ ...rooms.chat.pulls[0], checks: 'success' },
+				{ ...rooms.chat.pulls[1], stats: { files: 2, additions: 3, deletions: 1 } },
+				{ ...rooms.chat.pulls[1], number: '4043', title: 'Invite guests by email' }
+			]
+		}
+	}}
+	beforeEach={() => {
+		revision = 1;
+		const source = { path: 'src/rooms.ts', version: 'rooms-1' };
+		const test = { path: 'tests/rooms.test.ts', version: 'test-1' };
+		const local = { path: 'src/permissions.ts', version: '1' };
+		setViewed('Grace', local, true);
+		setViewed('Ada', source, true, '4042');
+		setViewed('Ada', { ...source, version: 'rooms-0' }, true, '4050');
+		setViewed('Ada', test, true, '4050');
+		return () => {
+			setViewed('Grace', local, false);
+			for (const number of ['4042', '4050'])
+				for (const file of [source, test]) setViewed('Ada', file, false, number);
+			revision = 1;
+		};
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const { row, title } = await showOutline(canvas);
+		const local = row('Grace · rooms');
+		await expect(await local.findByRole('link', { name: 'Reviewed' })).toBeVisible();
+		revision = 2;
+		await expect(await local.findByRole('link', { name: 'Review updates' })).toBeVisible();
+		revision = 1;
+		const pr = row(/Optional private room names/);
+		await expect(await pr.findByRole('button', { name: 'Review updates' })).toBeVisible();
+		await userEvent.click(title(/Optional private room names/));
+		await expect(await pr.findByText('1 of 2 viewed')).toBeVisible();
+		await userEvent.click(pr.getByRole('button', { name: 'Review updates' }));
+		await expect(
+			await canvas.findByRole('button', { name: 'Choose file: src/rooms.ts' })
+		).toBeVisible();
+		if (narrow()) return;
+		await userEvent.click(title(/Optional private room names/));
+		await userEvent.click(
+			row(/Scoped role assignments/).getByRole('button', { name: 'Resume review' })
+		);
+		await expect(
+			await canvas.findByRole('button', { name: 'Choose file: tests/rooms.test.ts' })
+		).toBeVisible();
+		await userEvent.click(canvas.getByRole('button', { name: 'Viewed' }));
+		const reviewed = await row(/Scoped role assignments/).findByRole('button', {
+			name: 'Reviewed'
+		});
+		await userEvent.click(reviewed);
+		await expect(
+			await canvas.findByRole('button', { name: 'Choose file: All changes' })
+		).toBeVisible();
+		await userEvent.click(canvas.getByRole('checkbox', { name: 'Viewed: tests/rooms.test.ts' }));
+		await userEvent.click(pr.getByRole('button', { name: 'Review updates' }));
+	}}
+/>
+
+<Story
+	name="Review comparisons"
+	args={rooms}
+	beforeEach={() => {
+		localStorage.setItem(
+			'geordi:team-layout:Ada',
+			JSON.stringify({
+				main: { ...singleGroup(['chat', 'diff']), active: 'diff' },
+				review: { pull: '4050' },
+				diff: {}
+			})
+		);
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const main = within(canvas.getByRole('region', { name: 'Team chat' }));
+		const choose = async (label: string) => {
+			await userEvent.click(main.getByRole('button', { name: /^Compare changes/ }));
+			await userEvent.click(await canvas.findByRole('option', { name: label }));
+		};
+		await userEvent.click(await main.findByRole('button', { name: 'Open diff for src/rooms.ts' }));
+		await expect(main.getByRole('button', { name: 'Choose file: src/rooms.ts' })).toBeVisible();
+		await userEvent.click(main.getByRole('button', { name: 'All changes' }));
+		await expect(main.getByRole('button', { name: 'Choose file: All changes' })).toBeVisible();
+		await choose('Worktree');
+		await expect(
+			await main.findByRole('button', { name: 'Open diff for src/room-name.ts' })
+		).toBeVisible();
+		await choose('Uncommitted');
+		await expect(
+			main.getByRole('tab', { name: /Uncommitted changes/, selected: true })
+		).toBeVisible();
+		await choose('Unpushed');
+		await expect(main.getByRole('tab', { name: /Unpushed commits/, selected: true })).toBeVisible();
+		await choose('PR #4050');
+		await expect(
+			await main.findByRole('button', { name: 'Open diff for src/rooms.ts' })
+		).toBeVisible();
 	}}
 />
 
@@ -2537,14 +2662,14 @@ function saveRoom(input: RoomInput) {
 		await user.type(await main.findByRole('textbox', { name: 'Comment' }), 'Which admins?');
 		await user.click(main.getByRole('button', { name: 'Add comment' }));
 		await expect(terminal).toHaveAttribute('aria-selected', 'true');
-		await user.click(main.getByRole('button', { name: '1 comment' }));
+		await user.click(main.getByRole('button', { name: 'Send feedback' }));
 		await waitFor(() => expect(main.getByRole('combobox', { name: 'Message' })).toHaveFocus());
-		await expect(main.queryByRole('button', { name: '1 comment' })).toBeNull();
+		await expect(main.queryByRole('button', { name: 'Send feedback' })).toBeNull();
 		await expect(
 			main.getByRole('button', { name: /Show comment on src\/permissions.ts, line 3/ })
 		).toBeVisible();
 		await expect(main.getByRole('tabpanel', { name: 'permissions.ts' })).toBeVisible();
-		await expect(terminal).toHaveAttribute('aria-selected', 'false');
+		await expect(terminal).toHaveAttribute('aria-selected', 'true');
 	}}
 />
 
@@ -2589,19 +2714,19 @@ function saveRoom(input: RoomInput) {
 		await expect(diff).toHaveAttribute('aria-selected', 'true');
 		await expect(editor()).toBeNull();
 
-		await user.click(main.getByRole('button', { name: '1 comment' }));
+		await expect(main.getByText('1 draft comment')).toBeVisible();
+		await user.click(main.getByRole('button', { name: 'Send feedback' }));
 		await waitFor(() => expect(editor()).toHaveFocus());
-		await expect(main.getByRole('tab', { name: 'Team Chat' })).toHaveAttribute(
-			'aria-selected',
-			'true'
-		);
+		await expect(diff).toHaveAttribute('aria-selected', 'true');
 		await expect(editor()).toHaveTextContent('Before you push:');
 		const pill = main.getByRole('button', {
 			name: /Show comment on src\/permissions.ts, line 3/
 		});
 		await user.click(pill);
+		await user.click(main.getByRole('button', { name: 'Hide composer' }));
+		await expect(editor()).toBeNull();
 		await expect(diff).toHaveAttribute('aria-selected', 'true');
-		await user.click(main.getByRole('button', { name: '1 comment' }));
+		await user.click(main.getByRole('button', { name: 'Send feedback' }));
 		await user.click(main.getByRole('button', { name: 'Send' }));
 		await expect(send).toHaveBeenCalledWith(
 			expect.stringContaining('Which admins?'),
@@ -2609,7 +2734,9 @@ function saveRoom(input: RoomInput) {
 			expect.objectContaining({ reference: expect.anything() })
 		);
 		await expect(send).toHaveBeenCalledWith('Before you push:', []);
-		await user.click(diff);
+		await expect(diff).toHaveAttribute('aria-selected', 'true');
+		await expect(editor()).toBeNull();
+		await expect(main.queryByText('1 draft comment')).toBeNull();
 		await expect(main.queryByRole('button', { name: /comment/ })).toBeNull();
 	}}
 />
@@ -2987,7 +3114,7 @@ function saveRoom(input: RoomInput) {
 			await user.type(await canvas.findByRole('textbox', { name: 'Comment' }), 'Which admins?');
 			await user.click(canvas.getByRole('button', { name: 'Add comment' }));
 			await expect(await canvas.findByText('Which admins?')).toBeVisible();
-			await user.click(canvas.getByRole('button', { name: '1 comment' }));
+			await user.click(canvas.getByRole('button', { name: 'Send feedback' }));
 			await waitFor(() => expect(editor).toHaveFocus());
 			await expect(canvas.getByRole('button', { name: /Recipient for Local/ })).toHaveTextContent(
 				'@Grace'
@@ -3600,6 +3727,74 @@ function saveRoom(input: RoomInput) {
 		await expect(checks).toHaveAttribute('aria-expanded', 'false');
 		await userEvent.click(checks);
 		await expect(pull.getAllByRole('listitem')).toHaveLength(5);
+	}}
+/>
+
+<Story
+	name="Skipped pull request action"
+	args={{
+		...review,
+		chat: {
+			...review.chat,
+			posts: [
+				...review.chat.posts,
+				{
+					seq: 5,
+					at,
+					author: null,
+					text: 'The checks on pull request #4050 are failing. Find out which and why, fix the cause, then commit and push.',
+					mentions: ['Linus'],
+					reference: { pull: '4050', worktreeId: 'Linus' },
+					skipped: true
+				}
+			]
+		}
+	}}
+	play={async ({ canvas }) => {
+		await waitFor(() => expect(canvas.getByText(/Skipped · This action/)).toBeVisible());
+	}}
+/>
+
+<Story
+	name="Queued pull request action"
+	args={{
+		...review,
+		chat: {
+			...review.chat,
+			members: review.chat.members.map((m) => (m.id === 'Grace' ? { ...m, status: 'running' } : m)),
+			posts: [
+				...review.chat.posts,
+				{
+					seq: 5,
+					at,
+					author: null,
+					text: 'The checks on pull request #4042 are failing. Find out which and why, fix the cause, then commit and push.',
+					mentions: ['Grace'],
+					reference: { pull: '4042', worktreeId: 'Grace' }
+				}
+			]
+		},
+		watchPullActions: (key) => {
+			const controls = pullControls(review.chat, key);
+			return {
+				...controls,
+				get current() {
+					const current = controls.current;
+					if (!current || current.id !== 'Grace') return current;
+					return { ...current, pending: ['fix-checks' as const], queued: ['fix-checks' as const] };
+				}
+			};
+		}
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const { title, row } = await showOutline(canvas);
+		const name = /Scoped role assignments/;
+		const queued = () => row(name).getByRole('button', { name: 'Fix errors queued' });
+		await expect(queued()).toBeDisabled();
+		await expect(queued()).not.toHaveAttribute('aria-busy', 'true');
+		await userEvent.click(title(name));
+		await expect(queued()).toBeDisabled();
+		await userEvent.click(title(name));
 	}}
 />
 
