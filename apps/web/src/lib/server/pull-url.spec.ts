@@ -23,3 +23,9 @@ it('takes nothing else for a pull request', () => {
 		expect(pullUrl(link)).toBeUndefined();
 	expect(pullUrlsIn('https://github.com/acme/app/pull/new and #12')).toEqual([]);
 });
+
+it('takes a number of up to ten digits that ends there', () => {
+	const pulls = 'https://github.com/acme/app/pull/';
+	expect(pullUrlsIn(`${pulls}1234567890`)).toMatchObject([{ number: '1234567890' }]);
+	expect(pullUrlsIn(`${pulls}12345678901 ${pulls}12abc`)).toEqual([]);
+});
