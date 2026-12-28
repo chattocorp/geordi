@@ -12,7 +12,7 @@
 	import { draft } from '#lib/drafts.svelte.ts';
 	import { persisted } from '@geordi/ui/persisted';
 	import AddRepository from '../AddRepository.svelte';
-	import Button from '@geordi/ui/Button.svelte';
+	import FirstRepository, { installAgent } from './FirstRepository.svelte';
 	import MessageComposer from '#lib/components/MessageComposer.svelte';
 	import ComposerButton from '@geordi/ui/ComposerButton.svelte';
 	import RepoPicker from './RepoPicker.svelte';
@@ -157,10 +157,7 @@
 	<AddRepository bind:this={adding} onadded={added} />
 {/if}
 {#if !alongside && available.length === 0}
-	<div class="empty">
-		<p class="pb-4">Agents work in a repository. Add one first.</p>
-		<Button variant="primary" onclick={() => adding?.start()}>Add repository…</Button>
-	</div>
+	<FirstRepository add={() => adding?.start()} missingAgent={harnesses?.length === 0} />
 {:else}
 	<MessageComposer
 		allowEmpty
@@ -255,7 +252,7 @@
 					</span>
 				{:else if harnesses}
 					<span class="text-sm text-muted">
-						Install Claude Code, Codex, or OpenCode to start a workspace.
+						{installAgent}
 					</span>
 				{/if}
 			</div>
