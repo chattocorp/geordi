@@ -138,17 +138,17 @@ export const navigation = () => {
 					(w) => w.status === 'running' || (w.team && subagentCount(w.id) > 0)
 				);
 				const rest = outcome(members);
-				const working = busy.length > 0;
+				// Not one waiting for the person's answer, or for a daemon to take its message.
+				const atWork = busy.filter((w) => !w.asking && !(w.pendingDelivery && !harnesses));
+				const working = atWork.length > 0;
 				// Its result wakes the agent: not the end of the work yet, though nobody is at it.
-				const unfinished = working || members.some((w) => w.team && backgroundCount(w.id) > 0);
-				const waiting = working && !harnesses && busy.every((w) => w.pendingDelivery);
+				const unfinished =
+					busy.length > 0 || members.some((w) => w.team && backgroundCount(w.id) > 0);
+				const waiting = busy.length > 0 && !harnesses && busy.every((w) => w.pendingDelivery);
 				const trees = workspace.team ? members.filter((w) => w.worktreeId === w.id) : [workspace];
 				const activeAction =
 					trees.map((tree) => operations.get(tree.worktreeId)).find(Boolean) ??
-					busy.find(
-						(member) =>
-							!member.asking && !(member.pendingDelivery && !harnesses) && member.activeAction
-					)?.activeAction;
+					atWork.find((member) => member.activeAction)?.activeAction;
 				const team =
 					workspace.team &&
 					teamStanding(
@@ -188,7 +188,7 @@ export const navigation = () => {
 								// Archive would end the command the agent still waits for.
 								actions: unfinished || activeAction ? [] : team.actions
 							}
-						: workspaceStanding(workspace, working)),
+						: workspaceStanding(workspace, busy.length > 0)),
 					// put aside for later, by itself or with what started it
 					...(snoozedUntil !== null && { snoozedUntil }),
 					// kept from archiving until a person unlocks it (FDR-015)
