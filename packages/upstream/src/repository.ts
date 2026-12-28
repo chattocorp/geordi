@@ -388,34 +388,45 @@ export async function checkForge(origin: RepoOrigin): Promise<ForgeDiagnostic> {
 	}
 }
 
-/** Mixed issue and pull request suggestions, including closed work by number. */
-export async function referenceItems(remote: string, text: string) {
+/** Issue and pull request suggestions (or only of one `kind`), including closed work by number. */
+export async function referenceItems(
+	remote: string,
+	text: string,
+	kind?: RepositoryItem['kind']
+): Promise<RepositoryItem[]> {
 	const { provider, repo } = await located(remote);
+	const kinds = kind ? [kind] : (['issue', 'pull'] as const);
+	const threadKind = (each: RepositoryItem['kind']) =>
+		each === 'pull' ? ('pull_request' as const) : ('issue' as const);
+	const ofKind = (item: RepositoryItem) => !kind || item.kind === kind;
 	if (/^\d{1,10}$/.test(text)) {
 		// Some forges number issues and pulls separately.
 		const results = await Promise.allSettled(
-			(['issue', 'pull_request'] as const).map((kind) =>
+			kinds.map((each) =>
 				provider.threads.get({
 					forge: repo.forge,
 					instance: repo.instance,
 					repo,
-					kind,
+					kind: threadKind(each),
 					number: text
 				})
 			)
 		);
-		return results.flatMap((result) =>
-			result.status === 'fulfilled' ? (itemOf(provider, result.value) ?? []) : []
-		);
+		return results
+			.flatMap((result) =>
+				result.status === 'fulfilled' ? (itemOf(provider, result.value) ?? []) : []
+			)
+			.filter(ofKind);
 	}
 	if (text && provider.can('search.threads')) {
-		const page = await provider.search.threads({ repo, text, perPage: 12 }).page();
-		return page.items.flatMap((thread) => itemOf(provider, thread) ?? []);
+		const page = await provider.search
+			.threads({ repo, text, perPage: 12, ...(kind && { kind: threadKind(kind) }) })
+			.page();
+		return page.items.flatMap((thread) => itemOf(provider, thread) ?? []).filter(ofKind);
 	}
-	const pages = await Promise.all([
-		repositoryList(remote, 'pull', 'open'),
-		repositoryList(remote, 'issue', 'open')
-	]);
+	const pages = await Promise.all(
+		[...kinds].reverse().map((each) => repositoryList(remote, each, 'open'))
+	);
 	return pages.flatMap((page) =>
 		page.items.filter((item) => item.title.toLowerCase().includes(text.toLowerCase())).slice(0, 6)
 	);

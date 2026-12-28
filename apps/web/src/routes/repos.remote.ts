@@ -145,9 +145,14 @@ export const refreshRepository = command(v.string(), async (id) => {
 });
 
 export const findReferences = query(
-	v.object({ id: v.string(), text: v.pipe(v.string(), v.maxLength(200)) }),
-	async ({ id, text }) => {
+	v.object({
+		id: v.string(),
+		text: v.pipe(v.string(), v.maxLength(200)),
+		/** Only issues, or only pull requests. */
+		kind: v.optional(v.picklist(['issue', 'pull']))
+	}),
+	async ({ id, text, kind }) => {
 		const { url } = await originOf(id);
-		return url ? referenceItems(url, text) : [];
+		return url ? referenceItems(url, text, kind) : [];
 	}
 );

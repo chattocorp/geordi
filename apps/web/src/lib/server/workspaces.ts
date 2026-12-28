@@ -49,6 +49,7 @@ import {
 	type TeamPost,
 	type ActionId,
 	type ActionTarget,
+	type IssueLink,
 	type PendingMessage,
 	type Status,
 	type TranscriptEdit,
@@ -61,6 +62,7 @@ import type { createRepos } from './repos.ts';
 import { errorText, pageOf, turnBlobIndex, turnsOf } from './turns.ts';
 
 export type {
+	IssueLink,
 	SubagentItem,
 	TranscriptEdit,
 	TranscriptFollower,
@@ -116,6 +118,9 @@ export type Limits = {
 /** Sends a message to a daemon; returns false if none is connected. */
 export type Dispatch = (message: ForgeMessage) => boolean;
 
+/** Said of an issue in a repository the team does not work in. */
+export const FOREIGN_ISSUE = 'This issue is not in a repository this workspace works in.';
+
 /** What a workspace is called until it is told what to do, or named. */
 export const UNTITLED = 'New workspace';
 
@@ -139,7 +144,12 @@ type NewWorkspace = {
 	prompt: string;
 	pills?: Pill[];
 	images?: string[];
+	/** The issue it is started from: linked to it from the start (FDR-031). */
+	issue?: IssueLink;
 };
+
+/** What an issue is known by: forges take its address in any case. */
+const issueKey = (url: string) => url.toLowerCase();
 
 export function createWorkspaces(
 	store: EventStore<GeordiEvent>,
@@ -1082,6 +1092,7 @@ export function createWorkspaces(
 			role,
 			invitedName,
 			teammate,
+			issue,
 			...workspace
 		}: NewWorkspace & {
 			role?: string;
@@ -1112,7 +1123,7 @@ export function createWorkspaces(
 				prompt: ''
 			}));
 			imageStore.resolve(images);
-			const id = create({ ...seats[roster.indexOf(lead)], teamChat: true }, actor);
+			const id = create({ ...seats[roster.indexOf(lead)], teamChat: true, issue }, actor);
 			for (const seat of seats)
 				if (seat.preset.name !== lead.name) create({ ...seat, parentId: id, worktreeId: id });
 			if (prompt || images.length) post(id, null, prompt, [], { images, pills });
@@ -1152,19 +1163,30 @@ export function createWorkspaces(
 				? { root, name, ...(role && { description: role }) }
 				: undefined;
 		store.append(
-			{
-				type: 'workspace.created',
-				stream: `workspace:${id}`,
-				data: {
-					id,
-					title,
-					repoId,
-					...(!rest.worktreeId && { worktreeParent: repoId }),
-					...(team && { team }),
-					...rest,
-					...(Object.keys(chosen).length > 0 && { settings: chosen })
-				}
-			},
+			[
+				{
+					type: 'workspace.created',
+					stream: `workspace:${id}`,
+					data: {
+						id,
+						title,
+						repoId,
+						...(!rest.worktreeId && { worktreeParent: repoId }),
+						...(team && { team }),
+						...rest,
+						...(Object.keys(chosen).length > 0 && { settings: chosen })
+					}
+				},
+				...(issue
+					? [
+							{
+								type: 'workspace.issueLinked' as const,
+								stream: `workspace:${id}` as const,
+								data: { id, ...issue }
+							}
+						]
+					: [])
+			],
 			{ actor }
 		);
 		// whoever starts it may name it; otherwise its agent does (`titleFromAgent`, `name_workspace`)
@@ -1797,10 +1819,18 @@ export function createWorkspaces(
 	 */
 	const agents = {
 		listTodos(caller: string) {
-			return todoRoot(caller).todos ?? emptyTodos;
+			return activeRoot(caller).todos ?? emptyTodos;
 		},
 		changeTodo(caller: string, change: TodoChange) {
-			return changeTodo(todoRoot(caller).id, change, caller);
+			return changeTodo(activeRoot(caller).id, change, caller);
+		},
+		/** The issues a visible workspace's team works on, in the repositories the caller may see. */
+		linkedIssues(callerId: string, id?: string): IssueLink[] {
+			const workspace = findFor(callerId, id ?? callerId);
+			// an agent in another repository works for the team, but the issues are the team's
+			if (workspace.team?.delegated) return [];
+			const root = projection.get().get(workspace.team?.root ?? workspace.worktreeId);
+			return (root?.linkedIssues ?? []).filter((issue) => reaches(callerId, issue.repoId));
 		},
 		isLead: (id: string) => chatMember(projection.get().get(id))?.root === id,
 		addAgent(
@@ -2223,7 +2253,8 @@ export function createWorkspaces(
 		return !!w && !w.team && !w.archivedAt && w.worktreeId === id;
 	}
 
-	function todoRoot(caller: string) {
+	/** The workspace that a team's shared things are recorded on: its todos, its linked issues. */
+	function activeRoot(caller: string) {
 		const member = find(caller);
 		if (member.archivedAt || member.team?.delegated) error(409, 'No active workspace');
 		const root = find(member.team?.root ?? member.worktreeId);
@@ -2245,6 +2276,41 @@ export function createWorkspaces(
 			{ actor }
 		);
 		return { ...root.todos!, id: change.id };
+	}
+
+	/** The repositories a team works in: its own first, then those of its sessions. */
+	function reposOf(root: Workspace) {
+		const members = [...projection.get().values()].filter((w) => w.team?.root === root.id);
+		return [...new Set([root, ...members].map((w) => w.repoId))];
+	}
+
+	/** Links an issue to the team of a workspace, or of one of its sessions (FDR-031). */
+	function linkIssue(id: string, { url, number, repoId }: IssueLink, actor: string) {
+		const root = activeRoot(id);
+		if (!reposOf(root).includes(repoId)) error(409, FOREIGN_ISSUE);
+		if (root.linkedIssues?.some((issue) => issueKey(issue.url) === issueKey(url))) return;
+		store.append(
+			{
+				type: 'workspace.issueLinked',
+				stream: `workspace:${root.id}`,
+				data: { id: root.id, url, number, repoId }
+			},
+			{ actor }
+		);
+	}
+
+	function unlinkIssue(id: string, url: string, actor: string) {
+		const root = activeRoot(id);
+		const linked = root.linkedIssues?.find((issue) => issueKey(issue.url) === issueKey(url));
+		if (!linked) return;
+		store.append(
+			{
+				type: 'workspace.issueUnlinked',
+				stream: `workspace:${root.id}`,
+				data: { id: root.id, url: linked.url }
+			},
+			{ actor }
+		);
 	}
 
 	function chatView(
@@ -2363,6 +2429,7 @@ export function createWorkspaces(
 			posts: posts?.slice() ?? [],
 			...(root.todos && { todos: root.todos }),
 			...(root.archivedPulls && { archivedPulls: root.archivedPulls.slice() }),
+			...(root.linkedIssues?.length && { issues: root.linkedIssues.slice() }),
 			// Only teamWork needs these. The live view sends transcript edits separately.
 			replyCandidates: projection.replyCandidates(id),
 			homeRepoId: root.repoId,
@@ -2439,6 +2506,17 @@ export function createWorkspaces(
 			}
 		) => post(id, null, text, mentions, options),
 		changeTodo,
+		linkIssue,
+		unlinkIssue,
+		/** The repositories whose issues can be linked to a workspace's team. */
+		issueRepos: (id: string) => reposOf(activeRoot(id)),
+		/** The issues linked to each workspace in use. */
+		issueLinks: () =>
+			[...projection.get().values()].flatMap(({ id, archivedAt, linkedIssues }) =>
+				!archivedAt && linkedIssues?.length
+					? [{ team: id, urls: linkedIssues.map(({ url }) => url) }]
+					: []
+			),
 		teamRoot: (id: string) => projection.get().get(id)?.team?.root,
 		worktreeHints: projection.worktreeHints,
 		isLegacyOwner,
@@ -2454,9 +2532,7 @@ export function createWorkspaces(
 				if (root.archivedAt || (root.team?.root !== root.id && !isLegacyOwner(root.id))) return [];
 				const urls = (root.posts ?? []).flatMap((p) => (p.author && p.createdPulls) || []);
 				if (!urls.length) return [];
-				const members = all.filter((w) => w.team?.root === root.id);
-				const repoIds = [...new Set([root, ...members].map((w) => w.repoId))];
-				return [{ team: root.id, repoIds, urls: [...new Set(urls)] }];
+				return [{ team: root.id, repoIds: reposOf(root), urls: [...new Set(urls)] }];
 			});
 		},
 		parentOf: (id: string) => projection.get().get(id)?.parentId,

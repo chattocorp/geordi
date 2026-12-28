@@ -22,6 +22,7 @@ import { actionsFor, standingOf } from '@geordi/ui/actions';
 import type { createJobs } from './jobs.ts';
 import { isExternal } from './agent-access.ts';
 import type { createWorkspaces } from './workspaces.ts';
+import type { LinkedIssue } from './linked-issues.ts';
 
 /**
  * Geordi's agent API (ADR-004, FDR-002) as a Model Context Protocol server: the tools that
@@ -29,7 +30,12 @@ import type { createWorkspaces } from './workspaces.ts';
  */
 
 /** What the tools work with: the agents API, and archiving (which needs a daemon). */
-type Agents = ReturnType<typeof createWorkspaces>['agents'] & {
+type Agents = Omit<ReturnType<typeof createWorkspaces>['agents'], 'linkedIssues'> & {
+	/** The issues linked to a workspace's team, as far as its forge has said how they stand. */
+	linkedIssues(caller: string, id?: string): LinkedIssue[];
+	/** Links an issue to the caller's team, or takes the link away (FDR-031). */
+	linkIssue(caller: string, url: string): Promise<void>;
+	unlinkIssue(caller: string, url: string): Promise<void>;
 	jobs: Pick<ReturnType<typeof createJobs>, 'list' | 'run' | 'wait' | 'stop'>;
 	/** Archives a workspace on the caller's behalf. Never discards uncommitted work. */
 	archive(caller: string, id: string): Promise<void>;
@@ -207,6 +213,15 @@ const startLocation = {
 	external:
 		'Supply repository from list_repositories. The agent gets a new worktree and branch from the repository base, or from base if you pass one.'
 };
+
+const issueInput = v.strictObject({
+	url: v.pipe(
+		v.string(),
+		v.minLength(1),
+		v.maxLength(2000),
+		v.description('The full URL of the issue on its forge.')
+	)
+});
 
 const taskInput = v.strictObject({
 	name: v.pipe(v.string(), v.description('Task name from list_tasks.'))
@@ -435,6 +450,24 @@ const tools = {
 		input: todoInputs.remove,
 		run: (agents: Agents, caller: string, input: v.InferOutput<typeof todoInputs.remove>) =>
 			agents.changeTodo(caller, { kind: 'remove', ...input })
+	},
+	link_issue: {
+		description:
+			'Link an issue this workspace’s work is meant to address, by its full URL, so that the person sees what the work is for and finds this workspace from the issue. It must be in a repository the workspace works in. Do not link pull requests or issues that are only mentioned. Changes nothing on the issue itself, nor if it is linked already. Returns the linked issues.',
+		input: issueInput,
+		run: async (agents: Agents, caller: string, input: { url: string }) => {
+			await agents.linkIssue(caller, input.url);
+			return agents.linkedIssues(caller);
+		}
+	},
+	unlink_issue: {
+		description:
+			'Take back a link to an issue this workspace’s work does not address after all, by its URL. Keep the link when the issue is done. Returns the issues still linked.',
+		input: issueInput,
+		run: async (agents: Agents, caller: string, input: { url: string }) => {
+			await agents.unlinkIssue(caller, input.url);
+			return agents.linkedIssues(caller);
+		}
 	},
 	name_workspace: {
 		description:
@@ -716,7 +749,7 @@ const tools = {
 	},
 	workspace_status: {
 		description: (kind: CallerKind) =>
-			`Read Git changes, pull request, checks and suggested next steps for a visible repository worktree. ${kind === 'repository' ? 'Omit workspace_id for your own worktree.' : 'Supply the repository workspace ID as workspace_id.'} snoozedUntil is a Unix timestamp in milliseconds, "indefinitely", or null. Upstream data can be absent or come from the last successful refresh, with no age bound. A step with a prompt can be sent to the workspace agent. Other steps are available to the person.`,
+			`Read Git changes, pull request, checks, linked issues and suggested next steps for a visible repository worktree. ${kind === 'repository' ? 'Omit workspace_id for your own worktree.' : 'Supply the repository workspace ID as workspace_id.'} snoozedUntil is a Unix timestamp in milliseconds, "indefinitely", or null. Upstream data can be absent or come from the last successful refresh, with no age bound. A step with a prompt can be sent to the workspace agent. Other steps are available to the person.`,
 		input: v.strictObject({
 			workspace_id: v.optional(workspaceId)
 		}),
@@ -769,6 +802,7 @@ const tools = {
 						conflicts: pull.conflicts ?? null
 					}
 				},
+				issues: agents.linkedIssues(caller, workspace.id),
 				next: actionsFor(state)
 					.filter((action) => !workspace.team || action.id !== 'archive')
 					.map(({ id, label, prompt }) => ({
@@ -819,6 +853,8 @@ const workspaceTools = new Set([
 	'check_todo',
 	'move_todo',
 	'remove_todo',
+	'link_issue',
+	'unlink_issue',
 	'name_workspace'
 ]);
 const available = (kind: CallerKind, name: string, team: boolean, lead: boolean) =>

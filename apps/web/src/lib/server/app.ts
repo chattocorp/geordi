@@ -34,6 +34,7 @@ import { loadSecret } from './secret.ts';
 import { createHub, daemonAdmission } from './daemons.ts';
 import { createJobs } from './jobs.ts';
 import { createLimits } from './limits.ts';
+import { createLinkedIssues } from './linked-issues.ts';
 import { createPullStats } from './pull-stats.ts';
 import { lazy } from './lazy.ts';
 import { createRepos } from './repos.ts';
@@ -43,7 +44,9 @@ import {
 	archiveStanding,
 	branchPulls,
 	branchStanding,
+	itemAddress,
 	knownPull,
+	lookUpIssue,
 	numberedPull,
 	onPullsChanged,
 	pollPulls,
@@ -204,6 +207,31 @@ async function upstreamOf(
 	};
 }
 
+/** Where a repository is on its forge; `null` if on none we know. */
+async function repositoryAddress(repoId: string): Promise<string | null> {
+	const { url, problem } = await hub().request({
+		kind: 'origin',
+		repoPath: repos().get(repoId).path
+	});
+	if (problem) throw new Error(problem);
+	return url ? (webUrl(await repositoryUrl(url)) ?? null) : null;
+}
+
+/** The issues teams work on, and how they stand (`createLinkedIssues`), asked about in the background. */
+export const linkedIssues = lazy(() => {
+	const issues = createLinkedIssues({
+		workspaces: workspaces(),
+		locate: itemAddress,
+		address: repositoryAddress,
+		load: lookUpIssue,
+		warn: (problem) => console.warn(`[upstream] could not ask about issue ${problem}`)
+	});
+	setInterval(() => void issues.tick(), UPSTREAM_TICK_MS).unref();
+	onPullsChanged(issues.pullsChanged);
+	void issues.tick();
+	return issues;
+});
+
 /**
  * How every worktree in use stands (see `createStandings`): asked about in the background,
  * the stalest first, for as long as the forge runs.
@@ -240,12 +268,7 @@ export const standings = lazy(() => {
 				})),
 		loadAddress: async (repoId) => {
 			if (!hub().connected().length) return undefined;
-			const { url, problem } = await hub().request({
-				kind: 'origin',
-				repoPath: repos().get(repoId).path
-			});
-			if (problem) throw new Error(problem);
-			return url ? webUrl(await repositoryUrl(url)) : null;
+			return repositoryAddress(repoId);
 		},
 		loadPull: async (origin, number) => {
 			const { pull, refreshAfterMs } = await numberedPull(origin, number);

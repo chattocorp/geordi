@@ -30,6 +30,13 @@ vi.mock('./app.ts', () => ({
 			return () => statsListeners.delete(notify);
 		}
 	}),
+	linkedIssues: () => ({
+		describe: (issue: object) => ({ ...issue, ...lookedUp }),
+		subscribe: (notify: (team: string) => void) => {
+			issueListeners.add(notify);
+			return () => issueListeners.delete(notify);
+		}
+	}),
 	hub: () => ({
 		background: (id: string) => background.get(id) ?? [],
 		harnesses: () => harnesses,
@@ -54,6 +61,8 @@ vi.mock('./app.ts', () => ({
 const watchState = vi.fn<() => { missing?: boolean; config?: object } | null>(() => null);
 let standing: WorktreeStanding | null = null;
 const statsListeners = new Set<() => void>();
+const issueListeners = new Set<(team: string) => void>();
+let lookedUp = {};
 const sessionListeners = new Set<(id: string) => void>();
 let harnesses: [] | null = [];
 const background = new Map<string, { type: string; id: string; label: string }[]>();
@@ -277,6 +286,57 @@ describe('live', () => {
 		expect(first?.items[0].checked).toBe(false);
 		expect(view.read().chat?.todos?.items[0]).toMatchObject({ id, checked: true });
 		expect(views.navigation().read().workspaces[0]).not.toHaveProperty('todos');
+		store.close();
+	});
+
+	it('shows linked issues as they are looked up, and their numbers in navigation (FDR-031)', () => {
+		const store = new EventStore<GeordiEvent>(':memory:');
+		const domain = createWorkspaces(store, createRepos(store), () => true);
+		vi.mocked(app.workspaces).mockReturnValue(domain);
+		store.append({
+			type: 'workspace.created',
+			stream: 'workspace:lead',
+			data: {
+				id: 'lead',
+				repoId: 'server',
+				title: 'Release',
+				agent: 'claude',
+				team: { root: 'lead', name: 'Ada' }
+			}
+		});
+		const view = workspace('lead');
+		const row = () => views.navigation().read().workspaces[0];
+		expect(view.read().chat).not.toHaveProperty('issues');
+		expect(row()).not.toHaveProperty('issues');
+		const link = { url: 'https://forge.test/a/b/issues/12', number: '12', repoId: 'server' };
+		const [linked] = store.append({
+			type: 'workspace.issueLinked',
+			stream: 'workspace:lead',
+			data: { id: 'lead', ...link }
+		});
+		expect(view.affects(linked)).toBe(true);
+		expect(view.read().chat!.issues).toEqual([link]);
+		expect(row().issues).toEqual([{ repoId: 'server', number: '12' }]);
+
+		const changed = vi.fn();
+		const stop = view.also(changed);
+		lookedUp = { title: 'Slow', state: 'open' };
+		for (const listener of issueListeners) listener('another');
+		expect(changed).not.toHaveBeenCalled();
+		for (const listener of issueListeners) listener('lead');
+		expect(changed).toHaveBeenCalledOnce();
+		expect(view.read().chat!.issues).toEqual([{ ...link, title: 'Slow', state: 'open' }]);
+		stop();
+		expect(issueListeners.size).toBe(0);
+		lookedUp = {};
+
+		store.append({
+			type: 'workspace.issueUnlinked',
+			stream: 'workspace:lead',
+			data: { id: 'lead', url: link.url }
+		});
+		expect(view.read().chat).not.toHaveProperty('issues');
+		expect(row()).not.toHaveProperty('issues');
 		store.close();
 	});
 

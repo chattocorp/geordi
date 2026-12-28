@@ -116,7 +116,8 @@ function readBudget(limit: number, now: () => number) {
 }
 
 /** How long to wait after so many failures in a row. */
-const retryAfter = (failures: number) => Math.min(RETRY_MS * 2 ** (failures - 1), MAX_RETRY_MS);
+export const retryAfter = (failures: number) =>
+	Math.min(RETRY_MS * 2 ** (failures - 1), MAX_RETRY_MS);
 
 const reportKey = (origin: string, number: string) => `${origin.toLowerCase()}#${number}`;
 

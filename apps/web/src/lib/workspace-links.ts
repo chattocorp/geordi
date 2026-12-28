@@ -105,6 +105,26 @@ export function workspaceLinks(
 	};
 }
 
+/**
+ * The listed workspaces that work on an item of a repository: the one whose pull request it
+ * is, or all that an issue is linked to, also from another repository (FDR-031).
+ */
+export function workspacesOn<
+	W extends Pick<Listed, 'repoId'> & {
+		pull: { number: string } | null;
+		issues?: { repoId: string; number: string }[];
+	}
+>(workspaces: readonly W[], repoId: string, { kind, number }: { kind: string; number: string }) {
+	if (kind !== 'pull')
+		return workspaces.filter((workspace) =>
+			workspace.issues?.some((issue) => issue.repoId === repoId && issue.number === number)
+		);
+	const own = workspaces.find(
+		(workspace) => workspace.repoId === repoId && workspace.pull?.number === number
+	);
+	return own ? [own] : [];
+}
+
 const KEY = Symbol('workspace links');
 
 /** For everything below: a getter, read when markdown is rendered. */

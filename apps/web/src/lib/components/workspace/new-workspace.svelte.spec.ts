@@ -38,7 +38,8 @@ vi.mock('../../../routes/workspaces.remote', () => {
 	};
 	const fields = Object.fromEntries(
 		[
-			...['prompt', 'images', 'pills', 'repoId', 'alongside', 'base', 'agent', 'model'],
+			...['prompt', 'images', 'pills', 'repoId', 'alongside', 'base', 'issue'],
+			...['agent', 'model'],
 			...['effort', 'permissionMode', 'preset', 'presetLabel']
 		].map((name) => [name, field(name)])
 	);
@@ -100,7 +101,7 @@ beforeEach(() => {
 });
 afterEach(() => unmount(app));
 
-function open(props: { alongside?: string } = {}) {
+function open(props: { alongside?: string; issue?: { title: string; url: string } } = {}) {
 	app = mount(NewWorkspace, {
 		target: document.body,
 		props: { repos: [{ id: 'site', name: 'site' }], ...props }
@@ -177,4 +178,19 @@ it('links workspaces and upstream issues in the first prompt', async () => {
 	expect(document.querySelector<HTMLTextAreaElement>('textarea[name="prompt"]')?.value).toContain(
 		'[$Soften the colours](/workspaces/colours) and [#37](https://example.com/site/issues/37 "Open issue · Improve colours")'
 	);
+});
+
+it('says which issue it was opened from, whatever becomes of it in the prompt', async () => {
+	const url = 'https://example.com/site/issues/37';
+	open({ issue: { title: 'Improve colours', url } });
+	expect(sent('issue')).toBe(url);
+	await userEvent.click(document.querySelector('.cm-content')!);
+	await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Something else');
+	expect(document.querySelector<HTMLTextAreaElement>('textarea[name="prompt"]')?.value).toMatch(
+		/^Something else\s*$/
+	);
+	expect(sent('issue')).toBe(url);
+	unmount(app);
+	open();
+	expect(sent('issue')).toBe('');
 });

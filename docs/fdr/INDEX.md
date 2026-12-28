@@ -14,7 +14,7 @@
 | [FDR-010](FDR-010-native-subagents.md)                    | Native subagents in a conversation                               | Active    | 2026-11-18    |
 | [FDR-011](FDR-011-diagrams-and-svg.md)                    | Diagrams and SVG in agent output                                 | Active    | 2026-11-18    |
 | [FDR-012](FDR-012-projects.md)                            | Projects: workspaces for orchestrating, not tied to a repository | Withdrawn | 2026-11-30    |
-| [FDR-013](FDR-013-repository-issues-and-pull-requests.md) | Repository home page                                             | Accepted  | 2026-12-18    |
+| [FDR-013](FDR-013-repository-issues-and-pull-requests.md) | Repository home page                                             | Accepted  | 2026-12-28    |
 | [FDR-014](FDR-014-purging-archived-workspaces.md)         | Deleting archived workspaces for good                            | Active    | 2026-11-22    |
 | [FDR-015](FDR-015-locked-workspaces.md)                   | Locked workspaces                                                | Active    | 2026-11-25    |
 | [FDR-016](FDR-016-workspace-outline.md)                   | Workspace navigation and delegation                              | Active    | 2026-12-23    |
@@ -31,3 +31,4 @@
 | [FDR-028](FDR-028-copy-conversation.md)                   | Copy conversation                                                | Active    | 2026-12-21    |
 | [FDR-029](FDR-029-team-chat.md)                           | Team chat                                                        | Active    | 2026-12-28    |
 | [FDR-030](FDR-030-signing-in-to-codex-again.md)           | Signing in to Codex again                                        | Active    | 2026-12-23    |
+| [FDR-031](FDR-031-linked-issues.md)                       | Linked issues                                                    | Active    | 2026-12-28    |

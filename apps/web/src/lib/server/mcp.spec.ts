@@ -14,6 +14,7 @@ import {
 import { error } from '@sveltejs/kit';
 import { describe, expect, it, vi } from 'vitest';
 import { EventStore, type GeordiEvent } from './events/index.ts';
+import { createLinkedIssues } from './linked-issues.ts';
 import { handleMcp } from './mcp.ts';
 import { createRepos } from './repos.ts';
 import { createWorkspaces } from './workspaces.ts';
@@ -83,8 +84,22 @@ function setup() {
 	const standings = new Map<string, { changes: Changes; upstream: Upstream | null }>();
 	/** Archiving needs a daemon in real life; here it just happens, and is noted. */
 	const archived: string[] = [];
+	const issues = createLinkedIssues({
+		workspaces,
+		locate: async (url) => {
+			const [, repoUrl, number] = /^(https:\/\/forge\.test\/\w+)\/issues\/(\d+)$/.exec(url) ?? [];
+			return repoUrl ? { kind: 'issue', number, url, repoUrl } : null;
+		},
+		/** Each repository is at its name there. */
+		address: async (repoId) => `https://forge.test/${repos.get(repoId).id.replace(/\W/g, '')}`,
+		load: async () => ({ issue: { title: 'Slow', state: 'open' }, refreshAfterMs: 60_000 })
+	});
 	const agents = {
 		...workspaces.agents,
+		linkedIssues: (actor: string, id?: string) =>
+			workspaces.agents.linkedIssues(actor, id).map(issues.describe),
+		linkIssue: (actor: string, url: string) => issues.link(actor, url, actor),
+		unlinkIssue: (actor: string, url: string) => issues.unlink(actor, url, actor),
 		jobs: {
 			list: vi.fn(async () => ({
 				tasks: config.current.tasks.map((task) => ({ ...task, running: false })),
@@ -556,6 +571,8 @@ describe('the agent API as an MCP server', () => {
 			'check_todo',
 			'move_todo',
 			'remove_todo',
+			'link_issue',
+			'unlink_issue',
 			'name_workspace',
 			'continue_workspace',
 			'set_base',
@@ -616,6 +633,8 @@ describe('the agent API as an MCP server', () => {
 			'check_todo',
 			'move_todo',
 			'remove_todo',
+			'link_issue',
+			'unlink_issue',
 			'continue_workspace'
 		]) {
 			expect(clientTools).not.toHaveProperty(name);
@@ -1467,6 +1486,66 @@ it('serves the team tool catalogue and posts a public answer', async () => {
 		sessionId: second.sessions[0]
 	});
 	expect(await callAs(caller)('read_chat')).toHaveProperty('error');
+});
+
+it('lets a team link the issues it works on, and shows them to who may see them (FDR-031)', async () => {
+	const { workspaces, repos, agents, callAs, standings, call: classic } = setup();
+	const repoId = repos.list()[0].id;
+	const url = (repo: string, number: number) =>
+		`https://forge.test/${repo.replace(/\W/g, '')}/issues/${number}`;
+	const lead = workspaces.create({
+		repoId,
+		agent: 'claude',
+		teamChat: true,
+		prompt: '',
+		roster: ['Ada', 'Linus'].map((label) => ({
+			name: label.toLowerCase(),
+			label,
+			agent: 'claude',
+			description: label
+		}))
+	});
+	const member = workspaces.teamChat(lead)!.members[1].id;
+	standings.set(lead, { changes: { files: [] } as unknown as Changes, upstream: null });
+	expect(await callAs(member)('link_issue', { url: url(repoId, 12) })).toMatchObject([
+		{ url: url(repoId, 12), number: '12', repoId }
+	]);
+	expect(await callAs(lead)('link_issue', { issue: 12 })).toMatchObject({
+		error: expect.stringMatching(/Unknown parameter issue|Missing parameter url/)
+	});
+	expect((await callAs(lead)('link_issue', { url: '#12' })).error).toMatch(/not the URL/);
+	expect((await callAs(lead)('link_issue', { url: url('other', 1) })).error).toMatch(
+		/not in a repository/
+	);
+
+	// an agent of the team in another repository brings in that one's issues, but links none itself
+	const siteRepo = repos.register(gitRepository()).id;
+	const child = await callAs(lead)('start_agent', {
+		prompt: 'Update the site',
+		repository: siteRepo,
+		agent: 'claude'
+	});
+	expect((await callAs(child.id)('link_issue', { url: url(siteRepo, 3) })).error).toBeTruthy();
+	expect(await callAs(lead)('link_issue', { url: url(siteRepo, 3) })).toHaveLength(2);
+	expect((await callAs(member)('workspace_status')).issues).toMatchObject([
+		{ number: '12', title: 'Slow', state: 'open' },
+		{ number: '3', repoId: siteRepo }
+	]);
+
+	// a client sees those of the repositories it was granted, and changes none
+	const token = workspaces.access.issue('Client', [repoId]);
+	const client = callAs(agents.authenticate(token)!);
+	expect((await client('workspace_status', { workspace_id: lead })).issues).toMatchObject([
+		{ number: '12' }
+	]);
+	expect((await client('link_issue', { url: url(repoId, 1) })).error).toMatch(/Unknown tool/);
+	expect((await client('unlink_issue', { url: url(repoId, 12) })).error).toMatch(/Unknown tool/);
+
+	expect(await callAs(lead)('unlink_issue', { url: url(repoId, 12) })).toMatchObject([
+		{ number: '3' }
+	]);
+	// a classic workspace has issues of its own
+	expect(await classic('link_issue', { url: url(repoId, 5) })).toMatchObject([{ number: '5' }]);
 });
 
 it('shares a nested Todo outline across team sessions and replays edits in order', async () => {

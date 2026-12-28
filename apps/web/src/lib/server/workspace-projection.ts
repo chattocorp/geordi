@@ -82,6 +82,13 @@ type TeamMember = {
 	/** The first workspace is the stable member ID. Older sessions are already primary. */
 	memberId?: string;
 };
+/** An issue a team works on (FDR-031). What it is called and how it stands is asked of its forge. */
+export type IssueLink = {
+	/** As its forge writes it: what it is known by. */
+	url: string;
+	number: string;
+	repoId: string;
+};
 export type WorkspacesEvent =
 	| {
 			type: 'workspace.posted';
@@ -238,6 +245,13 @@ export type WorkspacesEvent =
 			type: 'workspace.workArchived';
 			stream: WorkspaceStream;
 			data: { id: string; pull: string; repoId?: string };
+	  }
+	/** The team works on an issue, or does not after all (FDR-031). On the team root. */
+	| { type: 'workspace.issueLinked'; stream: WorkspaceStream; data: { id: string } & IssueLink }
+	| {
+			type: 'workspace.issueUnlinked';
+			stream: WorkspaceStream;
+			data: { id: string; url: string };
 	  }
 	| {
 			type: 'workspace.questionForwarded';
@@ -545,6 +559,8 @@ export type Workspace = {
 	todos?: TodoList;
 	/** Team pull request keys (`teamPullKey`) that were dismissed. */
 	archivedPulls?: string[];
+	/** The issues it works on (FDR-031), in the order they were linked. */
+	linkedIssues?: IssueLink[];
 	activeAction?: ActionId;
 	queuedPills?: Pill[][];
 	queuedActions?: ({ id: ActionId; seq: number; target?: ActionTarget } | null)[];
@@ -1071,6 +1087,16 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		}
 		if (event.type === 'workspace.workArchived') {
 			(workspace.archivedPulls ??= []).push(teamPullKey(event.data.pull, event.data.repoId));
+			return;
+		}
+		if (event.type === 'workspace.issueLinked') {
+			const { url, number, repoId } = event.data;
+			(workspace.linkedIssues ??= []).push({ url, number, repoId });
+			return;
+		}
+		if (event.type === 'workspace.issueUnlinked') {
+			const { url } = event.data;
+			workspace.linkedIssues = workspace.linkedIssues?.filter((issue) => issue.url !== url);
 			return;
 		}
 		if (event.type === 'workspace.restored') {

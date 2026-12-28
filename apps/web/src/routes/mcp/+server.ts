@@ -5,6 +5,7 @@ import {
 	continueWorkspace,
 	hub,
 	jobs,
+	linkedIssues,
 	repos,
 	standings,
 	workspaces
@@ -37,6 +38,10 @@ export const POST: RequestHandler = async ({ request }) => {
 	const agents = {
 		...workspaces().agents,
 		jobs: jobs(),
+		linkedIssues: (actor: string, id?: string) =>
+			workspaces().agents.linkedIssues(actor, id).map(linkedIssues().describe),
+		linkIssue: (actor: string, url: string) => linkedIssues().link(actor, url, actor),
+		unlinkIssue: (actor: string, url: string) => linkedIssues().unlink(actor, url, actor),
 		archive: (actor: string, id: string) => archiveWorkspace(id, false, actor),
 		configuration: (id: string) =>
 			hub()
