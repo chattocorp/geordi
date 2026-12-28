@@ -4,21 +4,18 @@ A self-hostable code forge and agent orchestrator. Geordi is in early developmen
 
 ## Features
 
-- 🌳 **Workspaces.** One conversation with one agent, in its own Git worktree on its own
-  branch. Run as many side by side as you like.
-- 🤖 **Claude Code, Codex, and OpenCode.** Pick the agent, its model and how hard it thinks, per workspace.
-- 💬 **Talk while it works.** Steer an agent mid-turn or queue your next message. Agents
-  can ask you questions, too.
-- 🧑‍🤝‍🧑 **Control agents through MCP.** Ask your workspace agent to start other agents,
-  send them instructions, and collect their replies. Geordi gives it access to these
-  tools through the Model Context Protocol (MCP).
+- 🌳 **Workspaces.** Each workspace starts on its own branch in a separate Git worktree.
+  Run several workspaces in parallel without switching branches in your checkout.
+- 🤖 **Claude Code, Codex, and OpenCode.** Choose a model, reasoning effort and permission mode.
+- 💬 **Team Chat.** Work with a lead agent, invite teammates and follow their conversations.
+  Send feedback while an agent works or queue a message for its next turn.
+- 🧑‍🤝‍🧑 **Delegate through MCP.** Ask the lead to split work across the team or start a
+  workspace in another repository. Geordi provides these tools through the Model Context Protocol (MCP).
 - 👀 **Live changes.** Diffs update as the agent writes.
 - 🖥️ **Terminals built in.** Open shells right next to the conversation.
-- 🚦 **Pull requests at a glance.** The sidebar shows how each workspace's PR and checks
-  stand, and one click takes you to the next step: create the PR, fix the checks, resolve
-  conflicts, merge, archive.
-- ▶️ **Run your project.** Start your project's jobs from a workspace, each workspace on
-  ports of its own.
+- 🚦 **Pull requests at a glance.** Find workspaces that need attention in the sidebar.
+  Review changes, fix failing checks and merge pull requests from **Outline**.
+- ▶️ **Run your project.** Start repository tasks with dedicated ports for each worktree.
 - 📦 **Release notes in view.** See the change notes a workspace adds and the versions
   they lead to.
 - 🔁 **Survives restarts.** Agents keep working when you quit the app.
@@ -55,7 +52,7 @@ Geordi runs the agent CLIs you already use: sign in to
 [Claude Code](https://docs.anthropic.com/en/docs/claude-code),
 [Codex](https://github.com/openai/codex), or [OpenCode](https://opencode.ai) first.
 For OpenCode, run `opencode auth login`, then open the workspace model picker.
-Select **OpenCode** to use your configured model, or search the models reported by `opencode models`. For models with reasoning variants, the **Effort** menu lists the available levels. Leave it on **Default effort** to use OpenCode’s setting. Once OpenCode opens the session, the workspace shows the model and reasoning level it reports for your defaults. You can also enter a `provider/model` ID.
+Select **OpenCode** to use your configured model, or search the models reported by `opencode models`. For models with reasoning variants, the **Reasoning effort** menu lists the available levels. Leave it on **Default effort** to use OpenCode’s setting. Once OpenCode opens the session, the workspace shows the model and reasoning level it reports for your defaults. You can also enter a `provider/model` ID.
 Messages sent during an OpenCode turn wait in the workspace queue. For GitHub, Geordi uses the GitHub CLI's
 login.
 
@@ -64,10 +61,21 @@ http://localhost:7717. See [Self-hosting](docs/self-hosting.md).
 
 ## Getting started
 
-1. Register a repository on the home page.
-2. Open it and start a workspace: describe the work, pick an agent, and send.
-3. The agent works in its own worktree, on a new branch. Follow its changes, talk to it,
-   and use the ribbon at the top to take the work to a pull request and merge it.
+1. In **New workspace**, select **Add repository…** and choose a local Git repository.
+   Use **Start from** to choose the base branch.
+2. Choose a model or a team lead configured by the repository. Write your first message
+   and select **Start workspace**. To explore the worktree before starting the agent,
+   leave the message blank and select **Create workspace**.
+3. Continue the conversation with your lead agent in **Team Chat**. Open **Outline → Team** to
+   see who is working. Select a teammate to follow their conversation. Each agent
+   session runs in a specific worktree. Teammates can share a worktree or use their own.
+4. In **Outline → Todo**, track what remains to be done. To run a configured command
+   or open a preview, expand the worktree under **Work** and open **Tasks**.
+5. Under **Work**, select **Review** to open the diff or expand **Changes** to pick a file.
+   Mark files **Viewed** as you go and send feedback through **Team Chat**.
+6. For a repository with pull request support, select **Create PR** on the worktree
+   when it’s available. Follow checks on the pull request in **Outline** and select
+   **Merge PR** when you’re ready.
 
 ## Safety
 
@@ -87,13 +95,15 @@ automatically, and Codex runs in its sandbox with automatic review. For OpenCode
 ## Configuring a repository
 
 A `.geordi.yml` at the top of a repository says what to run and where to look at it.
-Workspaces get a **Tasks** tab for it, and ports of their own:
+Expand the worktree under **Outline → Work** to find **Tasks**. Select **Play** on the
+worktree to run the default tasks.
 
 ```yaml
 tasks:
   web:
     command: pnpm dev --port $PORT
-    url: http://localhost:$PORT/
+    ports: [http]
+    url: http://localhost:{http}/
     default: true
 ```
 

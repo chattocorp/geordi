@@ -182,7 +182,7 @@
 		placeholder={alongside
 			? 'What should the agent do?'
 			: explain && !written.images.length
-				? 'Describe a task, or leave this blank to create a workspace without starting the agent.'
+				? 'Write your first message, or leave this blank to create a workspace without starting the agent.'
 				: 'What should we work on?'}
 		field={prompt.as('text')}
 		onkeydown={(event) => {

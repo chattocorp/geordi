@@ -29,33 +29,32 @@ Before you open a pull request: `pnpm check && pnpm lint && pnpm test && sweet d
 
 ## Working on Geordi in Geordi
 
-In a Geordi workspace, use the workspace's jobs instead of `pnpm dev`, which uses fixed
-ports. The setup script installs dependencies when the worktree is made.
+In a Geordi workspace, expand the worktree under **Outline → Work** and open **Tasks**.
+Use these tasks instead of `pnpm dev`, which uses fixed ports. The setup script installs dependencies when the worktree is made.
 
-- **Open → Geordi** starts an isolated copy: the **Web server** and **Agent daemon** jobs,
+- **Geordi** starts an isolated copy: the **Web server** and **Agent daemon** tasks,
   on the workspace's ports. Its data (worktrees, agent turns, approvals, ports) stays in
-  the worktree's `.data/`, apart from the installed app's `~/.geordi`. It starts empty:
-  register a repository in it to begin.
-- **Open → Storybook** shows the components.
-- **Run → Tests** runs `pnpm test` in the workspace. On macOS, use this job when the
+  the worktree's `.data/`, apart from the installed app's `~/.geordi`. It starts with two sample repositories.
+- **Storybook** shows the components.
+- **Tests** runs `pnpm test` in the workspace. On macOS, use this task when the
   agent runs in a sandbox. The daemon tests need `ps` and must start their own sandbox.
 - The web server reloads frontend changes; the daemon restarts when its source changes.
-  Use the **Run** menu to stop and start jobs, for example to test reconnecting.
+  Use **Tasks** to stop and start services, for example to test reconnecting.
 - Stop test agents before you discard a test copy: agent turns can outlive their daemon,
   as they do in the installed app.
 
 ## The desktop app
 
-- **Run → Electron dev app** (or `pnpm desktop:dev`) builds and launches a separate
+- **Desktop → Electron dev app** (or `pnpm desktop:dev`) builds and launches a separate
   **Geordi Dev**, with its data, logs and build in `.data/desktop/`, on the workspace's
-  ports. It is a production build without hot reload: start the job again after a change.
+  ports. It is a production build without hot reload: start the task again after a change.
 - `pnpm desktop:package` builds the app into `apps/desktop/dist/` without touching the
   installed one.
 - On macOS, `pnpm desktop:dmg` builds a drag-to-install disk image for your Mac in
   `apps/desktop/dist/`.
 - On macOS, run `pnpm desktop:install` from the repository root to build the full app,
   replace `/Applications/Geordi.app`, and open it. Restarting Geordi ends its terminals
-  and jobs. The installer writes to `apps/desktop/dist/install.log`.
+  and tasks. The installer writes to `apps/desktop/dist/install.log`.
 
 ## Release notes
 

@@ -7254,7 +7254,7 @@ function saveRoom(input: RoomInput) {
 			ctrlKey: !mac,
 			altKey: true
 		});
-		const palette = await within(document.body).findByPlaceholderText('Choose a checkout…');
+		const palette = await within(document.body).findByPlaceholderText('Choose a worktree…');
 		await waitFor(() => expect(palette).toBeVisible());
 		await expect(runTasks).not.toHaveBeenCalled();
 		await userEvent.keyboard('{Escape}');
@@ -8768,7 +8768,7 @@ function saveRoom(input: RoomInput) {
 	}}
 	play={async ({ canvas }) => {
 		await expect(await canvas.findByText('Your worktree is ready')).toBeVisible();
-		await expect(canvas.getByText('Send Ada a task to get started.')).toBeVisible();
+		await expect(canvas.getByText('Send Ada your first message.')).toBeVisible();
 		await expect(
 			within(canvas.getByRole('region', { name: 'Team chat' })).getByRole('button', {
 				name: 'Open terminal'

@@ -16,7 +16,7 @@ try {
 		colorScheme: 'dark'
 	});
 	await page.goto(`http://127.0.0.1:${server.address.port}/og`);
-	await page.locator('[data-demo] textarea:enabled').waitFor();
+	await page.locator('[data-demo]').getByRole('textbox').waitFor();
 	await page.evaluate(() => document.fonts.ready);
 	await page.locator('#card').screenshot({ path: process.argv[2] ?? 'src/assets/og.png' });
 } finally {

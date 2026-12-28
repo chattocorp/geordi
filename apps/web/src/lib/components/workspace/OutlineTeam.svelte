@@ -49,7 +49,8 @@
 		const roles = config?.presets ?? [];
 		// A model picked instead of the repository's roles is not told how they work together.
 		const leads = member === id && !roster.legacy && (!!preset || !roles.length);
-		const hint = 'As in the repository now. A session is told when it starts or resumes.';
+		const hint =
+			'Current repository instructions. The agent receives them when its session starts or resumes.';
 		const texts = [
 			{ section: 'role' as const, title: 'Role', text: description },
 			{

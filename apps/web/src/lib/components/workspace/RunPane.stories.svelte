@@ -145,7 +145,7 @@
 	play={async ({ canvas, userEvent }) => {
 		// what is starting shows on the tab, ahead of what runs
 		await expect(
-			within(canvas.getByRole('tab', { name: /Tasks/ })).getByRole('img', { name: 'Job starting' })
+			within(canvas.getByRole('tab', { name: /Tasks/ })).getByRole('img', { name: 'Task starting' })
 		).toBeVisible();
 		// in the tab, running the default tasks and stopping what runs; then one list in
 		// configuration order, the defaults first; at rest, a row is its mark, its name and its URL,
@@ -280,7 +280,7 @@
 		await expect(daemon.querySelector('[class~="icon-[lucide--play]"]')).toBeNull();
 
 		const gold = 'rgb(247, 183, 51)';
-		for (const mark of canvas.getAllByRole('img', { name: /^(Job running|Running)$/ })) {
+		for (const mark of canvas.getAllByRole('img', { name: /^(Task running|Running)$/ })) {
 			await expect(mark).toHaveStyle({ color: gold });
 		}
 		const taskLink = canvas.getByRole('button', { name: 'Open Storybook' });

@@ -1795,7 +1795,7 @@
 				version={live.version ?? 0}
 				ontools={toolsIn(key)}
 			/>
-		{:else}<Notice>Checkout unavailable</Notice>{/if}
+		{:else}<Notice>Worktree unavailable</Notice>{/if}
 	{:else if key === 'turn' && turn}<TurnWindow
 			{turn}
 			label={turn.label}
@@ -1905,7 +1905,7 @@
 						{#if welcome.setup === 'running'}Running the repository setup script…
 						{:else if welcome.setup === 'failed'}Setup failed.
 						{:else if welcome.setup === 'review'}Setup needs your approval.
-						{:else}Send {welcome.name} a task to get started.{/if}
+						{:else}Send {welcome.name} your first message.{/if}
 					</p>
 					<div class="mt-3 flex flex-wrap justify-center gap-2">
 						{#if welcome.setup}<Button size="sm" onclick={() => showOutline(outlined.treeRow(id))}>
@@ -2227,6 +2227,6 @@
 <CommandPalette
 	bind:open={palette}
 	label="Go to or do in this workspace"
-	placeholder={choose ? 'Choose a checkout…' : 'Conversations, terminals, tasks, files…'}
+	placeholder={choose ? 'Choose a worktree…' : 'Conversations, terminals, tasks, files…'}
 	items={palette ? commands : []}
 />

@@ -60,11 +60,11 @@ test('open changed files and the combined diff, and inspect pull request #412', 
 	await expect(pull.getByText('Sign-in redirect tests')).toBeVisible();
 });
 
-test('stop and start a job in the Tasks tab', async (t) => {
+test('stop and start a task in the Tasks tab', async (t) => {
 	const demo = await openDemo(t, true);
 	await expect(demo.getByRole('textbox')).toBeEnabled();
 	const run = demo.getByRole('tabpanel', { name: 'Tasks' }).getByRole('list', { name: 'Tasks' });
-	const mark = demo.getByRole('tab', { name: /Tasks/ }).getByRole('img', { name: 'Job running' });
+	const mark = demo.getByRole('tab', { name: /Tasks/ }).getByRole('img', { name: 'Task running' });
 	await expect(mark).toBeVisible();
 	// stopping shows where one points at (or focuses) what runs
 	await run.getByRole('button', { name: 'Run Dev server' }).focus();
@@ -102,7 +102,7 @@ test('phone title bars contain the pull request and next action', async (t) => {
 
 test('the conversation, changed files, and what runs are readable without JavaScript', async (t) => {
 	const demo = await openDemo(t, false);
-	const chat = demo.getByRole('tabpanel', { name: 'Conversation' });
+	const chat = demo.getByRole('tabpanel', { name: 'Team Chat' });
 	await expect(chat.getByText(/After signing in, people land on the home page/)).toBeVisible();
 	await expect(chat.getByText(/People now return to the page they asked for/)).toBeVisible();
 	await expect(
