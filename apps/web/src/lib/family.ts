@@ -289,6 +289,19 @@ export type WorkRow<T> = {
 /** A goal: a workspace no other started, with the work done for it, as rows. */
 export type Goal<T> = { goal: T; work: WorkRow<T>[] };
 
+/** Keyboard and attention order. A goal with its own PR still counts only once. */
+export function goalOrder<T extends { id: string }>(
+	goals: Goal<T>[],
+	folded: readonly string[] = []
+): T[] {
+	return goals.flatMap(({ goal, work }) => [
+		goal,
+		...(folded.includes(goal.id)
+			? []
+			: work.flatMap(({ workspace }) => (workspace === goal ? [] : [workspace])))
+	]);
+}
+
 type GoalItem = { id: string; repoId: string; pull?: SidebarPull | null };
 
 /**

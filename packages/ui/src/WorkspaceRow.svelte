@@ -17,6 +17,7 @@
 		icon,
 		beforeTitle,
 		beforeStanding,
+		attention,
 		size = 'base',
 		current = false,
 		leaving = false,
@@ -45,6 +46,8 @@
 		beforeTitle?: Snippet;
 		/** What sits at the row's end, before its standing (a pull request's number, in the sidebar). */
 		beforeStanding?: Snippet;
+		/** A link to work that needs the person, when no direct action is available. */
+		attention?: Snippet;
 		size?: 'sm' | 'base';
 		current?: boolean;
 		leaving?: boolean;
@@ -182,8 +185,6 @@
 			<StatusIcon tone="accent" label="Waiting for your answer">
 				<span class="icon-[lucide--message-circle-question] size-4"></span>
 			</StatusIcon>
-		{:else if activity === 'working' && visibleStanding?.tone === 'danger'}
-			<StandingIcon standing={visibleStanding} />
 		{:else if activity}
 			<WorkspaceActivity {activity} />
 		{:else if primary && pillColor}
@@ -197,6 +198,8 @@
 				<span class={[primary.icon, 'size-4 shrink-0']}></span>
 				{primary.label}
 			</button>
+		{:else if attention}
+			{@render attention()}
 		{:else if visibleStanding?.activity}
 			<WorkspaceActivity activity={visibleStanding.activity} />
 		{:else if visibleStanding}

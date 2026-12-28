@@ -49,7 +49,8 @@ export function reviewProgress(workspaceId: string, files: File[], pull?: string
 		}
 	}
 	const next = updated.values().next().value ?? (marks.size ? unread : undefined);
-	return { marks, updated, total, next };
+	// The Outline resumes only a started review. The sidebar can also start one.
+	return { marks, updated, total, next, firstUnread: next ?? unread };
 }
 
 /** Marks the file, as it is now, as viewed, or takes the mark away. */

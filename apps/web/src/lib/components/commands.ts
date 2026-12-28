@@ -23,7 +23,7 @@ export type Everywhere = {
 
 	newWorkspace(choosing?: boolean): void;
 	open(workspace: string): void;
-	step(to: 1 | -1 | 'unread'): void;
+	step(to: 1 | -1 | 'unread' | 'attention'): void;
 	addRepository(): void;
 	openArchive(): void;
 	openSettings(section?: Section): void;
@@ -74,6 +74,14 @@ export function globalCommands(at: Everywhere): Command[] {
 			shortcut: 'nextWorkspace',
 			repeats: true,
 			run: () => at.step(1)
+		},
+		{
+			id: 'next-attention',
+			label: 'Next workspace needing attention',
+			group: general,
+			icon: 'icon-[lucide--list-filter]',
+			shortcut: 'nextAttention',
+			run: () => at.step('attention')
 		},
 		{
 			id: 'next-unread',

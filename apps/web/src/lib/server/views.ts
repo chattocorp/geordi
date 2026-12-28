@@ -1,6 +1,6 @@
 import { gitRun } from '#lib/worktree-run.ts';
 import { pendingFiles, teamWork } from './team-work.ts';
-import { teamStanding } from './team-standing.ts';
+import { reviewable, teamStanding } from './team-standing.ts';
 import { actionsFor, PUBLISHING, standingOf } from '@geordi/ui/actions';
 import { error } from '@sveltejs/kit';
 import { safeParse } from 'valibot';
@@ -138,7 +138,7 @@ export const navigation = () => {
 				const busy = members.filter(
 					(w) => w.status === 'running' || (w.team && subagentCount(w.id) > 0)
 				);
-				const rest = outcome(members);
+				const { rest, failed } = outcome(members);
 				// Not one waiting for the person's answer, or for a daemon to take its message.
 				const atWork = busy.filter((w) => !w.asking && !(w.pendingDelivery && !harnesses));
 				const working = atWork.length > 0;
@@ -162,6 +162,10 @@ export const navigation = () => {
 						members.some((m) => m.locked),
 						rest
 					);
+				const reviewTree =
+					!unfinished && (rest === 'completed' || rest === null) && !team?.teamOpenPulls
+						? trees.find((tree) => reviewable(standings().state(tree.id)))?.id
+						: undefined;
 				const parent = parentId && byId.get(parentId);
 				const parentRow = parent ? rowOf(parent) : null;
 				const snoozedUntil = effectiveSnooze(byId, id, now);
@@ -180,6 +184,9 @@ export const navigation = () => {
 					...(activeAction && { activeAction }),
 					...(waiting && { waiting: true }),
 					outcome: unfinished && rest === 'completed' ? null : rest,
+					...(reviewTree && { reviewTree }),
+					...(failed && { failedSession: failed.id }),
+					...(team?.attentionPull && { attentionPull: team.attentionPull }),
 					...(team && { teamOpenPulls: team.teamOpenPulls }),
 					...(team
 						? {

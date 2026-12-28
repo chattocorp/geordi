@@ -22,10 +22,21 @@ export function openTeamPulls(upstream: Upstream | null) {
 
 type Row = {
 	teamOpenPulls: number;
+	/** Which PR the status describes when the number badge represents several. */
+	attentionPull?: Pick<SidebarPull, 'number' | 'repoId'>;
 	pull: SidebarPull | null;
 	standing: WorkspaceStanding | null;
 	actions: WorkspaceAction[];
 };
+
+/** A review link must open a checkout with actual changes, never a clean or landed branch. */
+export function reviewable(tree: WorktreeStanding | null | undefined) {
+	if (!tree || tree.checking || tree.upstreamProblem || !tree.changes?.files.length) return false;
+	const { changes, upstream } = tree;
+	if (upstream?.pull?.state === 'unknown') return false;
+	if (changes.uncommitted) return true;
+	return !changes.landed && !upstream?.pull;
+}
 
 /** One row per team. Keep checkout-specific actions on the Outline's rows. */
 export function teamStanding(
@@ -67,6 +78,7 @@ export function teamStanding(
 			pulls[0];
 		return {
 			teamOpenPulls: open.size,
+			...(open.size > 1 && { attentionPull: { number: pull.number, repoId: pull.repoId } }),
 			pull: open.size === 1 ? pull : null,
 			standing: {
 				...standing,

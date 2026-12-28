@@ -35,6 +35,7 @@ describe('viewed marks', () => {
 		const files = [{ path: 'link' }, other, file];
 		const progress = () => reviewProgress('resume', files);
 		expect(progress().next).toBeUndefined();
+		expect(progress().firstUnread).toBe(other.path);
 		setViewed('resume', { ...file, version: 'old' }, true);
 		expect(progress().next).toBe(file.path);
 		expect(progress().updated.has(file.path)).toBe(true);
@@ -43,7 +44,10 @@ describe('viewed marks', () => {
 		setViewed('resume', other, true);
 		expect(progress().next).toBeUndefined();
 		expect(progress().total).toBe(2);
-		expect(reviewProgress('resume', [{ path: 'new', version: '1' }]).next).toBeUndefined();
+		expect(progress().firstUnread).toBeUndefined();
+		const fresh = reviewProgress('resume', [{ path: 'new', version: '1' }]);
+		expect(fresh.next).toBeUndefined();
+		expect(fresh.firstUnread).toBe('new');
 	});
 
 	it('does not share versions across pull requests or workspace changes', () => {

@@ -6,7 +6,7 @@
 	import { RETRY } from '@geordi/ui/actions';
 	import type { CodexLogin } from '@geordi/protocol';
 	import { page } from '$app/state';
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { untrack } from 'svelte';
 	import { getPullContext, getPullFiles, getRepositoryThread } from '../../repos.remote';
@@ -97,6 +97,11 @@
 		});
 	});
 
+	// Repeating a sidebar link is a fresh request even if only the selected tab changed.
+	let repeat = $state(0);
+	afterNavigate(({ from, to }) => {
+		if (from?.url.href === to?.url.href) repeat++;
+	});
 	const location = $derived(page.shallow?.url ?? page.url);
 	const activity = $derived(readActivity(location.search));
 	const activitySearch = $derived(withActivity('', activity));
@@ -210,6 +215,7 @@
 						bind:this={team}
 						{navigateActivity}
 						workSearch={withActivity(location.search)}
+						workRequest={repeat}
 						navigateChanges={(tree) => {
 							const query = tree ? (`?changes=${encodeURIComponent(tree)}` as const) : '';
 							step(() =>

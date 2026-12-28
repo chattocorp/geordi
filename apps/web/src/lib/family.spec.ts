@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	goalOrder,
 	goalsOf,
 	stackRails,
 	type SidebarPull,
@@ -258,6 +259,15 @@ describe('goalsOf', () => {
 			goal.id,
 			work.map(({ pull, workspace }) => `${pull ? `#${pull.number}` : 'draft'}@${workspace.id}`)
 		]);
+
+	it('visits the goal once and skips its stack only when folded', () => {
+		const goal = item('plan', null, pull('14', 'base', 'main'));
+		const child = item('backend', 'plan', pull('16', 'backend', 'base'));
+		const other = item('docs', null);
+		const goals = goalsOf(nested([goal, child, other]));
+		expect(goalOrder(goals)).toEqual([goal, child, other]);
+		expect(goalOrder(goals, ['plan'])).toEqual([goal, other]);
+	});
 
 	it('lists a goal’s workspaces flat under it, as their pull requests, a stack bottom first', () => {
 		expect(

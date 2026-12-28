@@ -44,15 +44,18 @@ const waits = (member: Member) => !!member.queuedTeam?.some((queued) => queued.w
  * that ended last did, or with a question for the person, which goes before everything
  * else. `null` while any of them is still busy, or before any turn ended.
  */
-export function outcome(members: Member[]): Rest | null {
-	if (members.some((member) => member.asking)) return 'asking';
+export function outcome<T extends Member>(members: T[]): { rest: Rest | null; failed?: T } {
+	if (members.some((member) => member.asking)) return { rest: 'asking' };
 	// An interrupted agent keeps its slot, so what waits for one waits for the person, too.
 	const cutOff = members.some((member) => member.interrupted);
-	if (members.some((m) => (cutOff && waits(m) ? m.status === 'running' : busy(m)))) return null;
-	const last = members
-		.filter((member) => member.lastTurn)
-		.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-	return last?.interrupted ? 'interrupted' : (last?.lastTurn ?? null);
+	if (members.some((m) => (cutOff && waits(m) ? m.status === 'running' : busy(m))))
+		return { rest: null };
+	let last: T | undefined;
+	for (const member of members) {
+		if (member.lastTurn && (!last || member.updatedAt > last.updatedAt)) last = member;
+	}
+	const rest = last?.interrupted ? 'interrupted' : (last?.lastTurn ?? null);
+	return rest === 'failed' || rest === 'interrupted' ? { rest, failed: last } : { rest };
 }
 
 /** A workspace as the sidebar lists it, with what notifying needs to know of it. */

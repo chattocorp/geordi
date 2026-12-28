@@ -8672,3 +8672,45 @@ function saveRoom(input: RoomInput) {
 		}}
 	/>
 </Story>
+
+<Story
+	name="Review from sidebar"
+	globals={{ theme: 'dark' }}
+	args={{
+		...rooms,
+		workSearch: '?changes=Grace&resume',
+		watchChanges: (key) => {
+			const watched = rooms.watchChanges(key);
+			return {
+				get current() {
+					const view = watched.current;
+					if (view?.id !== 'Grace') return view;
+					return {
+						...view,
+						files: [
+							{
+								path: 'src/access.ts',
+								status: 'modified' as const,
+								added: 3,
+								removed: 1,
+								version: '1'
+							},
+							...(view.files ?? [])
+						]
+					};
+				}
+			};
+		}
+	}}
+	beforeEach={() => {
+		const seen = { path: 'src/access.ts', version: '1' };
+		setViewed('Grace', seen, true);
+		return () => setViewed('Grace', seen, false);
+	}}
+	play={async ({ canvas }) => {
+		await expect(
+			await canvas.findByRole('button', { name: 'Choose file: src/permissions.ts' })
+		).toBeVisible();
+		await expect(canvas.getByText('2 of 2')).toBeVisible();
+	}}
+/>

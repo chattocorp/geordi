@@ -164,6 +164,7 @@
 		navigateActivity,
 		navigateChanges,
 		workSearch = '',
+		workRequest = 0,
 		alongside,
 		threadActions,
 		watchThread,
@@ -216,6 +217,7 @@
 		watchThread?: WatchThread;
 		alongside?: Snippet;
 		workSearch?: string;
+		workRequest?: number;
 		navigateChanges?: (tree?: string) => void;
 		/** Puts what is open over the chat in the address: a step of its own, or in place. */
 		navigateActivity?: (activity?: Activity, replace?: boolean) => void;
@@ -907,16 +909,41 @@
 	// The forge may report the requested PR after the first workspace view.
 	// Only a new URL or a change of destination should move the person's focus.
 	let linkedDiff = false;
+	let resumeTree = $state<string>();
+	// Follow the sidebar request once, as soon as the checkout arrives. Later
+	// edits and viewed marks must not move the reader to a different file.
+	$effect.pre(() => {
+		if (!resumeTree) return;
+		if (
+			!diffVisible ||
+			diff?.path ||
+			scope ||
+			!item ||
+			!('id' in item) ||
+			item.id !== resumeTree ||
+			review.comparison.error
+		) {
+			resumeTree = undefined;
+			return;
+		}
+		if (!review.comparison.files) return;
+		const path = review.firstUnread;
+		resumeTree = undefined;
+		if (path) untrack(() => openDiff(path));
+	});
 	const destination = $derived(workDestination(chat, id, repoId, workSearch));
 	const destinationKey = $derived(
 		destination && destination !== 'all' ? keyOf(destination) : destination
 	);
 	$effect(() => {
 		// Read first: another address with the same destination is a new request.
+		void workRequest;
 		const search = workSearch;
+		const params = new URLSearchParams(search);
+		resumeTree = undefined;
 		const key = destinationKey;
 		if (!key) {
-			if (linkedDiff && !search) untrack(() => selectTab('chat'));
+			if ((linkedDiff && !search) || params.get('tab') === 'chat') untrack(() => selectTab('chat'));
 			linkedDiff = false;
 			return;
 		}
@@ -926,11 +953,15 @@
 			if (target !== 'all' && 'id' in target) {
 				linkedDiff = true;
 				showDiff(target);
+				if (params.has('resume')) resumeTree = target.id;
 				return;
 			}
 			linkedDiff = false;
 			selectTab('chat');
-			void showPull(target === 'all' ? undefined : target, 'checks');
+			void showPull(
+				target === 'all' ? undefined : target,
+				params.get('section') === 'pull' ? undefined : 'checks'
+			);
 		});
 	});
 	function openDiff(path?: string) {

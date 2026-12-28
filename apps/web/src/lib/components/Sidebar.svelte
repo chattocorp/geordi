@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
+	import { pullQuery, type sidebarList } from '#lib/sidebar-attention.ts';
 	import { resolve } from '$app/paths';
 	import { cubicOut } from 'svelte/easing';
 	import { prefersReducedMotion } from 'svelte/motion';
@@ -9,6 +10,7 @@
 	import { MERGED, type WorkspaceStanding } from '@geordi/ui/actions';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import RepoPicker from '#lib/components/workspace/RepoPicker.svelte';
+	import StatusIcon from '@geordi/ui/StatusIcon.svelte';
 	import Badge from '@geordi/ui/Badge.svelte';
 	import Button from '@geordi/ui/Button.svelte';
 	import ConnectionIndicator from './ConnectionIndicator.svelte';
@@ -22,16 +24,14 @@
 		snoozeAndNavigate
 	} from '#lib/components/workspace/afar.svelte.ts';
 	import { beingArchived } from '#lib/components/workspace/archive.svelte.ts';
-	import { pendingPullAction, pullActionPending } from '#lib/components/workspace/review.svelte.ts';
+	import { progressOf, pullActionPending } from '#lib/components/workspace/review.svelte.ts';
 	import { rowFolds } from '@geordi/ui/persisted';
 	import Outline from '@geordi/ui/Outline.svelte';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import {
-		goalsOf,
 		groupKey,
 		moveSidebarRepo,
 		moveSidebarWorkspace,
-		sidebarRows,
 		stackRails,
 		type RailSegment,
 		type WorkRow
@@ -46,6 +46,8 @@
 
 	let {
 		nav,
+		list,
+		attentionFolds = $bindable(),
 		path,
 		folded,
 		repoOrder = $bindable(),
@@ -56,6 +58,8 @@
 		lost = false
 	}: {
 		nav: Navigation | undefined;
+		list: ReturnType<typeof sidebarList>;
+		attentionFolds?: { current: string[] };
 		path: string;
 		folded: { current: string[] };
 		repoOrder: string[];
@@ -69,21 +73,14 @@
 	type Item = Navigation['workspaces'][number];
 
 	const repoNames = $derived(new Map(nav?.repos.map((repo) => [repo.id, repo.name])));
-	const viewed = $derived(path.match(/^\/workspaces\/([^/]+)$/)?.[1] ?? null);
-	// each repository's goals, with the work under each (FDR-024)
-	const groups = $derived(
-		nav
-			? sidebarRows(nav.workspaces, nav.repos, {
-					showSnoozed,
-					focus: focus.current,
-					repoOrder,
-					order,
-					viewed
-				}).map(({ repoId, rows }) => ({ repoId, goals: goalsOf(rows) }))
-			: []
-	);
+	// The temporary list starts unfolded. Its folds never change the normal sidebar.
+	const folds = $derived(rowFolds(attentionFolds ?? folded));
 	const motion = () => ({ duration: prefersReducedMotion.current ? 0 : 200, easing: cubicOut });
-	const folds = $derived(rowFolds(folded));
+
+	function toggleSnoozed() {
+		showSnoozed = attentionFolds ? true : !showSnoozed;
+		attentionFolds = undefined;
+	}
 
 	let hovered = $state<string>();
 	let focused = $state<string>();
@@ -145,26 +142,8 @@
 		return { id: target.id, after: event.clientY > top + height / 2 };
 	}
 
-	/** Whether an agent is at work in this workspace, or in any its agent started. */
-	const working = (workspace: Item): boolean =>
-		workspace.working ||
-		(nav?.workspaces ?? []).some((other) => other.parentId === workspace.id && working(other));
-	/** The same for archiving, which would also end commands left running in the background. */
-	const unfinished = (workspace: Item): boolean =>
-		workspace.working ||
-		!!workspace.unfinished ||
-		(nav?.workspaces ?? []).some((other) => other.parentId === workspace.id && unfinished(other));
-	/**
-	 * The workspace, of this one and what its agents started, whose agent waits for the
-	 * person's answer: a folded row stands for all of them, and must not hide a question.
-	 */
-	const asker = (workspace: Item): Item | undefined =>
-		workspace.outcome === 'asking'
-			? workspace
-			: (nav?.workspaces ?? [])
-					.filter((other) => other.parentId === workspace.id)
-					.map(asker)
-					.find((found) => found);
+	const groups = $derived(list.groups(!!attentionFolds));
+	const attentionCount = $derived(list.count);
 
 	/**
 	 * How a goal stands (FDR-024): with a pull request of its own, as that stands, like any
@@ -248,7 +227,7 @@
 		const href = resolve('/workspaces/[id]', { id: workspace.id });
 		const running = workspace.status === 'running';
 		// what its agent started counts too: none of them may be working
-		const busy = unfinished(workspace);
+		const busy = list.unfinished.has(workspace.id);
 		// the menu has these already, below
 		const next = workspace.actions.filter(({ id }) => id !== 'continue' && id !== 'archive');
 		const index = siblings.findIndex(({ id }) => id === workspace.id);
@@ -331,7 +310,8 @@
 				icon: 'icon-[lucide--moon]',
 				children: snoozeOptions.map(({ id, label }) => ({
 					label,
-					onselect: () => snoozeAndNavigate(workspace, snoozeDeadline(id), !showSnoozed)
+					onselect: () =>
+						snoozeAndNavigate(workspace, snoozeDeadline(id), !showSnoozed || !!attentionFolds)
 				}))
 			},
 			...(workspace.snoozedUntil == null
@@ -340,7 +320,7 @@
 						{
 							label: 'Unsnooze',
 							icon: 'icon-[lucide--sun]',
-							onselect: () => snoozeAndNavigate(workspace, null, !showSnoozed)
+							onselect: () => snoozeAndNavigate(workspace, null, !showSnoozed || !!attentionFolds)
 						}
 					]),
 			{
@@ -431,11 +411,25 @@
 			<div class="tools">
 				<Button
 					variant="ghost"
+					size="xs"
+					icon="icon-[lucide--list-filter]"
+					aria-label="Needs attention · {attentionCount} {attentionCount === 1
+						? 'workspace'
+						: 'workspaces'}"
+					title={`${attentionFolds ? 'Show all workspaces' : 'Needs attention'} · Next (${hint('nextAttention')})`}
+					aria-pressed={!!attentionFolds}
+					class="tabular-nums"
+					onclick={() => (attentionFolds = attentionFolds ? undefined : { current: [] })}
+				>
+					{attentionCount || ''}
+				</Button>
+				<Button
+					variant="ghost"
 					icon="icon-[lucide--moon]"
 					label="Show snoozed workspaces"
 					title={`Show snoozed workspaces (${hint('showSnoozed')})`}
-					aria-pressed={showSnoozed}
-					onclick={() => (showSnoozed = !showSnoozed)}
+					aria-pressed={!attentionFolds && showSnoozed}
+					onclick={toggleSnoozed}
 				/>
 			</div>
 		</div>
@@ -443,7 +437,7 @@
 		<Outline {folds} class="-mx-2 scroll-fade px-2" watch={watchScrollEdges}>
 			<div aria-hidden="true"></div>
 			{#if nav}
-				{#each groups as { repoId, goals } (repoId)}
+				{#each groups as { repoId, counts, goals } (repoId)}
 					{@const key = groupKey(repoId)}
 					{@const isFolded = !folds.isOpen(key)}
 					{@const name = repoNames.get(repoId) ?? repoId}
@@ -471,7 +465,7 @@
 							count={goals.length}
 							row={{
 								class: 'group relative flex h-7 items-center pr-1.5',
-								draggable: groups.length > 1,
+								draggable: !attentionFolds && groups.length > 1,
 								ondragstart: (event) => {
 									if (!event.dataTransfer || event.target !== event.currentTarget) return;
 									draggingRepo = repoId;
@@ -495,6 +489,32 @@
 								<RepoIcon id={repoId} {name} />
 							{/snippet}
 							{#snippet actions()}
+								{#if isFolded}
+									{#if counts.questions}
+										{@render tally(
+											counts.questions,
+											'accent',
+											'icon-[lucide--message-circle-question]',
+											'waiting for your answer'
+										)}
+									{/if}
+									{#if counts.problems}
+										{@render tally(
+											counts.problems,
+											'danger',
+											'icon-[lucide--circle-x]',
+											'with problems'
+										)}
+									{/if}
+									{#if counts.ready}
+										{@render tally(
+											counts.ready,
+											'ok',
+											'icon-[lucide--check]',
+											'ready for review or merge'
+										)}
+									{/if}
+								{/if}
 								{#if repoNames.has(repoId)}
 									<Button
 										variant="ghost"
@@ -508,9 +528,9 @@
 							{/snippet}
 						</OutlineNode>
 						{#if !isFolded}
-							{@const siblings = goals
-								.map(({ goal }) => goal)
-								.filter((goal) => !beingArchived.has(goal.id))}
+							{@const siblings = attentionFolds
+								? []
+								: goals.map(({ goal }) => goal).filter((goal) => !beingArchived.has(goal.id))}
 							<ul data-outline-children class="space-y-px">
 								{#each goals as { goal, work } (goal.id)}
 									{@const { rows, rails, trace, description } = stackRails(goal, work)}
@@ -614,7 +634,12 @@
 						{/if}
 					</div>
 				{/each}
-				{#if groups.length === 0 && nav.workspaces.length > 0}
+				{#if groups.length === 0 && attentionFolds}
+					<p class="px-2 py-1 text-sm text-muted">Nothing needs your attention.</p>
+					<Button variant="ghost" size="sm" onclick={() => (attentionFolds = undefined)}>
+						Show all workspaces
+					</Button>
+				{:else if groups.length === 0 && nav.workspaces.length > 0}
 					<p class="px-2 py-1 text-sm text-muted">No workspaces match these filters.</p>
 				{/if}
 			{/if}
@@ -678,7 +703,7 @@
 	isFolded: boolean,
 	description?: string
 )}
-	{@const asking = isFolded ? asker(goal) : goal.outcome === 'asking' && goal}
+	{@const asking = isFolded ? list.asking.get(goal.id) : goal.outcome === 'asking' && goal}
 	{#snippet icon()}
 		<RepoIcon id={goal.repoId!} name={repoNames.get(goal.repoId!) ?? ''} small />
 	{/snippet}
@@ -689,10 +714,10 @@
 		description,
 		fold: count ? folds.fold(goal.id, count) : undefined,
 		asking: asking ? resolve('/workspaces/[id]', { id: asking.id }) : false,
-		working: goal.working || (isFolded && working(goal)),
+		working: goal.working || (isFolded && list.working.has(goal.id)),
 		standing: work.length ? goalStanding(goal, work) : goal.standing,
 		actions: goal.actions,
-		busy: unfinished(goal)
+		busy: list.unfinished.has(goal.id)
 	})}
 {/snippet}
 
@@ -711,7 +736,7 @@
 		working: workspace.working,
 		standing: workspace.standing,
 		actions: workspace.actions,
-		busy: unfinished(workspace)
+		busy: list.unfinished.has(workspace.id)
 	})}
 {/snippet}
 
@@ -730,22 +755,32 @@
 		busy: boolean;
 	}
 )}
+	{@const href = resolve('/workspaces/[id]', { id: workspace.id })}
+	{@const workHref = href + pullQuery(shown.pull)}
 	{#snippet pullNumber()}
-		{@const href = resolve('/workspaces/[id]', { id: workspace.id })}
 		{#if workspace.teamOpenPulls && workspace.teamOpenPulls > 1}
-			<Badge href={`${href}?work=all`} title="Show the team's work">
+			<Badge href={workHref} title="Show the team's work">
 				{workspace.teamOpenPulls} PRs
 			</Badge>
 		{:else if shown.pull}
-			<Badge
-				href={href +
-					'?work=' +
-					encodeURIComponent(shown.pull.number) +
-					(shown.pull.repoId ? '&repo=' + encodeURIComponent(shown.pull.repoId) : '')}
-				title="Show the pull request"
-			>
+			<Badge href={workHref} title="Show the pull request">
 				#{shown.pull.number}
 			</Badge>
+		{/if}
+	{/snippet}
+	{@const attention = list.targets.get(workspace.id)}
+	{#snippet attentionLink()}
+		{#if attention && attention.kind !== 'questions'}
+			<!-- eslint-disable svelte/no-navigation-without-resolve -- built from the resolved workspace URL -->
+			<a
+				href={href + attention.query}
+				title={attention.title}
+				aria-label={attention.title + ' — ' + shown.title}
+				class={['indicator-action hover:bg-current/20', attention.tone]}
+			>
+				<span class={[attention.icon, 'size-4 shrink-0']}></span>{attention.label}
+			</a>
+			<!-- eslint-enable svelte/no-navigation-without-resolve -->
 		{/if}
 	{/snippet}
 	{@const current = path === `/workspaces/${workspace.id}`}
@@ -763,7 +798,7 @@
 				return;
 			event.preventDefault();
 			event.stopPropagation();
-			void snoozeAndNavigate(workspace, 'indefinitely', !showSnoozed);
+			void snoozeAndNavigate(workspace, 'indefinitely', !showSnoozed || !!attentionFolds);
 		}}
 		ondblclick={(event) => {
 			// not on what the row has to click besides its link
@@ -776,9 +811,10 @@
 		}}
 	>
 		<WorkspaceRow
+			attention={attention ? attentionLink : undefined}
 			title={shown.title}
 			description={shown.description}
-			href={resolve('/workspaces/[id]', { id: workspace.id })}
+			{href}
 			icon={shown.icon}
 			beforeStanding={shown.pull || workspace.teamOpenPulls ? pullNumber : undefined}
 			{current}
@@ -789,10 +825,7 @@
 			working={shown.working}
 			locked={workspace.locked}
 			snoozed={workspace.snoozedUntil != null}
-			progress={pendingPullAction.get(workspace.id) ??
-				(workspace.actions.some((action) => pullActionPending(workspace.id, action))
-					? 'merge-pull'
-					: workspace.activeAction)}
+			progress={progressOf(workspace)}
 			standing={shown.standing}
 			actions={shown.actions}
 			fold={shown.fold}
@@ -812,4 +845,12 @@
 		<span class="truncate">{label}</span>
 	</a>
 	<!-- eslint-enable svelte/no-navigation-without-resolve -->
+{/snippet}
+
+{#snippet tally(count: number, tone: WorkspaceStanding['tone'], icon: string, reason: string)}
+	{@const label = count + (count === 1 ? ' workspace ' : ' workspaces ') + reason}
+	<span class="flex shrink-0 items-center text-xs font-medium tabular-nums" title={label}>
+		<StatusIcon {tone} {label}><span class={[icon, 'size-3.5']}></span></StatusIcon>
+		<span class="-ml-0.5 text-muted" aria-hidden="true">{count}</span>
+	</span>
 {/snippet}

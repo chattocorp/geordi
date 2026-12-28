@@ -4,6 +4,7 @@
 	import type { WorkspaceStanding } from '@geordi/ui/actions';
 	import type { Navigation } from '#lib/server/views.ts';
 	import ContextMenu from '#lib/ui/ContextMenu.svelte';
+	import { sidebarList } from '#lib/sidebar-attention.ts';
 	import Sidebar from './Sidebar.svelte';
 
 	const { Story } = defineMeta({
@@ -40,8 +41,16 @@
 		tone: 'ok',
 		icon: 'icon-[lucide--circle-check]'
 	};
+	const conflictStanding: WorkspaceStanding = {
+		label: 'Conflicts',
+		problem: 'Conflict',
+		tone: 'danger',
+		icon: 'icon-[lucide--git-merge-conflict]'
+	};
 	const failing: WorkspaceStanding = {
 		label: 'Checks failing',
+		problem: 'Checks failed',
+		checksFailed: true,
 		tone: 'danger',
 		icon: 'icon-[lucide--circle-x]'
 	};
@@ -308,6 +317,13 @@
 	<div class="flex h-dvh max-h-full w-64 bg-frame p-2">
 		<Sidebar
 			{nav}
+			list={sidebarList(nav, {
+				showSnoozed: filters.showSnoozed,
+				focus: focus.current,
+				repoOrder: repoOrder.current,
+				order: order.current,
+				viewed: path.split('/')[2]
+			})}
 			{path}
 			{folded}
 			bind:repoOrder={repoOrder.current}
@@ -332,7 +348,9 @@
 			'href',
 			'/workspaces/rooms?work=all'
 		);
-		await expect(canvas.getByRole('img', { name: '#4067 · Checks failing' })).toBeVisible();
+		const rooms = within(canvas.getByText('Rooms 2.0').closest('li')!);
+		await expect(rooms.getByRole('img', { name: 'Working' })).toBeVisible();
+		await expect(rooms.queryByText('Checks failed')).toBeNull();
 		await expect(
 			canvas.getByRole('button', { name: 'Archive — Finished work' })
 		).toBeInTheDocument();
@@ -710,7 +728,7 @@
 		])
 			await expect(canvas.getByText(name)).toHaveStyle({ fontSize: '16px' });
 		await expect(
-			within(rowActions('Check build')).getByRole('img', { name: 'Checks failing' })
+			within(rowActions('Check build')).getByRole('link', { name: 'Checks failing — Check build' })
 		).toBeVisible();
 		await expect(within(rowActions('Write notes')).getByText('Merge PR')).toBeInTheDocument();
 		await expect(
@@ -1004,4 +1022,200 @@
 >
 	{@render frame(nav, '/')}
 	<ContextMenu />
+</Story>
+
+<Story
+	name="Needs attention"
+	asChild
+	globals={{ theme: 'dark' }}
+	play={async ({ canvas }) => {
+		const answer = canvas.getByRole('link', { name: 'Open agent question' });
+		await expect(answer).toHaveAttribute('href', '/workspaces/storage?question');
+		await expect(within(answer.closest('li')!).getByRole('img', { name: 'Working' })).toBeVisible();
+		await expect(
+			canvas.getByRole('link', { name: 'Checks failing — Live updates' })
+		).toHaveAttribute('href', '/workspaces/live?work=816&repo=sample');
+		await expect(
+			canvas.getByRole('link', { name: 'Review changes — Review toolbar' })
+		).toHaveAttribute('href', '/workspaces/review?changes=child&resume');
+		await expect(
+			canvas.getByRole('link', { name: 'Ready to merge — Room search' })
+		).toHaveAttribute('href', '/workspaces/search?work=817&section=pull');
+		await expect(
+			canvas.getByRole('link', { name: 'Turn failed — Import history' })
+		).toHaveAttribute('href', '/workspaces/history?agent=worker');
+		await expect(canvas.getByText('Conflict')).toBeVisible();
+		await expect(canvas.getByRole('link', { name: '2 PRs' })).toHaveAttribute(
+			'href',
+			'/workspaces/live?work=all'
+		);
+		const resolving = within(canvas.getByText('Terminal shortcuts').closest('li')!);
+		await expect(resolving.getByRole('img', { name: 'Working' })).toBeVisible();
+		await expect(resolving.queryByText('Conflict')).toBeNull();
+		const conflict = canvas.getByRole('link', { name: 'Conflicts — Room topics' });
+		await expect(conflict).toHaveAttribute('href', '/workspaces/topic?work=819&section=pull');
+		const diameter = conflict.getBoundingClientRect().height;
+		await waitFor(() => expect(conflict.getBoundingClientRect().width).toBe(diameter));
+		conflict.focus();
+		await waitFor(() => expect(conflict.clientWidth).toBeGreaterThanOrEqual(conflict.scrollWidth));
+		conflict.blur();
+		const repo = within(canvas.getByRole('group', { name: 'geordi' }));
+		await fireEvent.click(repo.getByRole('button', { name: 'Collapse geordi' }));
+		for (const name of [
+			'1 workspace waiting for your answer',
+			'2 workspaces with problems',
+			'1 workspace ready for review or merge'
+		])
+			await expect(repo.getByRole('img', { name })).toBeVisible();
+		const other = within(canvas.getByRole('group', { name: 'chatto' }));
+		await fireEvent.click(other.getByRole('button', { name: 'Collapse chatto' }));
+		await expect(
+			other.getByRole('img', { name: '2 workspaces ready for review or merge' })
+		).toBeVisible();
+		await expect(other.queryByRole('img', { name: /waiting for your answer/ })).toBeNull();
+		const filter = canvas.getByRole('button', { name: /^Needs attention/ });
+		await expect(filter).toHaveTextContent('7');
+		await fireEvent.click(filter);
+		await expect(filter).toHaveAttribute('aria-pressed', 'true');
+		await waitFor(() => expect(canvas.getAllByRole('listitem')).toHaveLength(7));
+		await expect(canvas.getByText('Storage format')).toBeVisible();
+		await expect(canvas.queryByText('Terminal shortcuts')).toBeNull();
+		await expect(canvas.queryByText('Mention picker')).toBeNull();
+		await fireEvent.click(filter);
+		await expect(filter).toHaveAttribute('aria-pressed', 'false');
+		for (const name of ['geordi', 'chatto'])
+			await fireEvent.click(canvas.getByRole('button', { name: 'Expand ' + name }));
+		await expect(
+			canvas.queryByRole('img', { name: /workspaces? (ready for|with problems|waiting for)/ })
+		).toBeNull();
+	}}
+>
+	{@render frame(
+		{
+			...nav,
+			repos: [repo('geordi', 'geordi', 7), repo('sample', 'chatto', 5)],
+			workspaces: [
+				workspace('storage', 'Storage format', {
+					outcome: 'asking',
+					working: true,
+					status: 'running'
+				}),
+				workspace('live', 'Live updates', {
+					teamOpenPulls: 2,
+					attentionPull: { number: '816', repoId: 'sample' },
+					standing: failing
+				}),
+				workspace('review', 'Review toolbar', { reviewTree: 'child' }),
+				workspace('terminal', 'Terminal shortcuts', {
+					standing: conflictStanding,
+					activeAction: 'resolve-conflicts',
+					working: true,
+					status: 'running',
+					outcome: null
+				}),
+				workspace('docs', 'Update quickstart', { standing: merged }),
+				workspace('history', 'Import history', { outcome: 'failed', failedSession: 'worker' }),
+				workspace('tests', 'Test coverage'),
+				workspace('search', 'Room search', {
+					repoId: 'sample',
+					teamOpenPulls: 1,
+					pull: pullOf('817', 'Room search', 'search', 'main'),
+					standing: ready
+				}),
+				workspace('topic', 'Room topics', {
+					repoId: 'sample',
+					teamOpenPulls: 1,
+					pull: pullOf('819', 'Room topics', 'topics', 'main'),
+					standing: conflictStanding
+				}),
+				workspace('checks', 'Mention picker', {
+					repoId: 'sample',
+					teamOpenPulls: 1,
+					pull: pullOf('820', 'Mention picker', 'mentions', 'main'),
+					standing: {
+						label: 'Checks running',
+						tone: 'neutral',
+						icon: 'icon-[lucide--circle-dashed]',
+						checks: null
+					}
+				}),
+				workspace('icons', 'Reaction icons', { repoId: 'sample', reviewTree: 'icons' }),
+				workspace('draft', 'Drafts on mobile', {
+					repoId: 'sample',
+					working: true,
+					status: 'running',
+					outcome: null
+				})
+			]
+		},
+		'/workspaces/review'
+	)}
+</Story>
+
+<Story
+	name="Folded repository attention"
+	asChild
+	play={async ({ canvas }) => {
+		await fireEvent.click(canvas.getByRole('button', { name: 'Show snoozed workspaces' }));
+		await waitFor(() => expect(canvas.getByText('Deferred question')).toBeVisible());
+		await fireEvent.click(canvas.getByRole('button', { name: 'Collapse geordi' }));
+		await expect(canvas.getByRole('img', { name: '1 workspace with problems' })).toBeVisible();
+		await expect(
+			canvas.getByRole('img', { name: '1 workspace ready for review or merge' })
+		).toBeVisible();
+		await expect(canvas.queryByRole('img', { name: /waiting for your answer/ })).toBeNull();
+		const filter = canvas.getByRole('button', { name: /^Needs attention/ });
+		await expect(filter).toHaveTextContent('2');
+		await fireEvent.click(filter);
+		await waitFor(() => expect(canvas.getAllByRole('listitem')).toHaveLength(2));
+		await expect(canvas.getByText('Release notes')).toBeVisible();
+		await expect(canvas.queryByText('Deferred question')).toBeNull();
+		await fireEvent.click(canvas.getByRole('button', { name: 'Show snoozed workspaces' }));
+		await expect(filter).toHaveAttribute('aria-pressed', 'false');
+		await expect(canvas.getByRole('button', { name: 'Expand geordi' })).toBeVisible();
+	}}
+>
+	{@render frame(
+		{
+			...nav,
+			repos: [repo('geordi', 'geordi', 3)],
+			workspaces: [
+				workspace('plan', 'Release', {
+					pull: pullOf('811', 'Release', 'release', 'main'),
+					standing: failing
+				}),
+				workspace('child', 'Release notes', { parentId: 'plan', reviewTree: 'child' }),
+				workspace('later', 'Deferred question', { outcome: 'asking', snoozedUntil: 'indefinitely' })
+			]
+		},
+		'/'
+	)}
+</Story>
+
+<Story
+	name="Nothing needs attention"
+	asChild
+	play={async ({ canvas }) => {
+		const filter = canvas.getByRole('button', { name: /^Needs attention/ });
+		await expect(filter).toHaveAttribute('aria-label', 'Needs attention · 0 workspaces');
+		await fireEvent.click(filter);
+		await expect(canvas.getByText('Nothing needs your attention.')).toBeVisible();
+		await fireEvent.click(canvas.getByRole('button', { name: 'Show all workspaces' }));
+		await expect(canvas.getByText('Working on drafts')).toBeVisible();
+	}}
+>
+	{@render frame(
+		{
+			...nav,
+			workspaces: [
+				workspace('busy', 'Working on drafts', {
+					working: true,
+					outcome: null,
+					status: 'running',
+					standing: failing
+				})
+			]
+		},
+		'/workspaces/busy'
+	)}
 </Story>
