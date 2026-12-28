@@ -5,6 +5,12 @@
 	import Badge from '@geordi/ui/Badge.svelte';
 	import WorkspaceRow from '@geordi/ui/WorkspaceRow.svelte';
 
+	/** Another test can leave the mouse over the story, and a row under it opens its controls. */
+	function ignorePointer(canvas: HTMLElement) {
+		canvas.style.pointerEvents = 'none';
+		return () => canvas.style.removeProperty('pointer-events');
+	}
+
 	const { Story } = defineMeta({ title: 'Geordi/Workspace row', component: WorkspaceRow });
 
 	const checking = {
@@ -241,7 +247,11 @@
 		const link = within(canvasElement).getByRole('link', { name: 'Open agent question' });
 		await expect(link).toHaveAttribute('href', '/workspaces/child?question');
 		// others are still at work
-		await expect(within(canvasElement).getByRole('img', { name: 'Working' })).toBeVisible();
+		const restore = ignorePointer(canvasElement);
+		await waitFor(() =>
+			expect(within(canvasElement).getByRole('img', { name: 'Working' })).toBeVisible()
+		);
+		restore();
 	}}
 >
 	<div class="w-64 sheet-quiet p-2">
@@ -263,7 +273,8 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const link = canvas.getByRole('link', { name: 'Open agent question' });
-		await expect(canvas.getByRole('img', { name: 'Working' })).toBeVisible();
+		const restore = ignorePointer(canvasElement);
+		await waitFor(() => expect(canvas.getByRole('img', { name: 'Working' })).toBeVisible());
 		const closed = link.getBoundingClientRect().width;
 		// anywhere in the row opens it
 		canvas.getByRole('link', { name: 'Clean up the release' }).focus();
@@ -276,6 +287,7 @@
 		await expect(title.width).toBeGreaterThan(0);
 		await expect(badge.left).toBeGreaterThanOrEqual(title.right);
 		await expect(box(link).right).toBeLessThanOrEqual(box(row).right);
+		restore();
 	}}
 >
 	<div class="w-50">
