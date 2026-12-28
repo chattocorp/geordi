@@ -218,8 +218,9 @@ it, perhaps you.
   `standingOf` puts it into an icon and words.
 - **Linked issues (FDR-031).** The upstream issues a team works on are events on its root
   (`workspace.issueLinked`, `workspace.issueUnlinked`: address, number and repository). How
-  they stand is asked of the forge by `linked-issues.ts`, all that is due at once, and never
-  stored. `navigation` carries their numbers, for the pages of the issues (`workspacesOn`).
+  they stand is asked of the forge by `linked-issues.ts`, what is due together and within a
+  budget per forge, and never stored. `navigation` carries their numbers, for the pages of
+  the issues (`workspacesOn`).
 - **Repository home page (FDR-013).** `/repos/[id]`: the overview is the `repository` view,
   kept by `repository-home.ts` (every repository looked at in the background, the last
   answer shown at once, looked at again while followed);

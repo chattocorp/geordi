@@ -7697,6 +7697,13 @@ function saveRoom(input: RoomInput) {
 					number: '999',
 					repoId: 'chatto',
 					unavailable: true
+				},
+				{
+					url: 'https://gitee.com/acme/chatto/issues/I6ABC1',
+					number: 'I6ABC1',
+					repoId: 'chatto',
+					title: 'Named with letters',
+					state: 'open'
 				}
 			]
 		},
@@ -7704,7 +7711,7 @@ function saveRoom(input: RoomInput) {
 			find: fn(async () => [
 				{
 					text: '#633',
-					href: 'https://github.com/acme/chatto/issues/633',
+					href: 'https://github.com/Acme/Chatto/issues/633',
 					description: 'Private rooms show their name to people who cannot join them'
 				},
 				{
@@ -7737,6 +7744,10 @@ function saveRoom(input: RoomInput) {
 			'href',
 			'https://github.com/acme/chatto/issues/999'
 		);
+		await expect(work.getByRole('link', { name: /#I6ABC1/ })).toHaveAttribute(
+			'href',
+			'https://gitee.com/acme/chatto/issues/I6ABC1'
+		);
 		await userEvent.click(work.getByRole('button', { name: 'Unlink #598' }));
 		await expect(args.issueLinks!.unlink).toHaveBeenCalledWith(
 			'https://github.com/acme/chatto/issues/598'
@@ -7763,6 +7774,19 @@ function saveRoom(input: RoomInput) {
 		await userEvent.keyboard('{Escape}');
 		await expect(work.queryByRole('combobox')).toBeNull();
 		await expect(work.queryByText(/Only issues can be linked/)).toBeNull();
+
+		// After a refusal the field stays, but its list never lies over what comes next.
+		await userEvent.click(add);
+		await userEvent.type(field(), 'https://github.com/acme/chatto/pull/4050{Enter}');
+		await work.findByText(/Only issues can be linked/);
+		await userEvent.clear(field());
+		await userEvent.type(field(), 'Invite');
+		await expect(await canvas.findByRole('option', { name: /#641/ })).toBeVisible();
+		await userEvent.tab();
+		await waitFor(() => expect(canvas.queryByRole('option')).toBeNull());
+		await expect(field()).toHaveValue('Invite');
+		await userEvent.click(field());
+		await userEvent.keyboard('{Escape}');
 	}}
 />
 <Story

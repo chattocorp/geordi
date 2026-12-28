@@ -15,7 +15,14 @@ export {
 	type NumberedPull
 } from './branch-standing.ts';
 export { knownPull, markReady, mergePull, setAutoMerge, settledPull } from './acting.ts';
-export { itemAddress, lookUpIssue, type ItemAddress, type LookedUpIssue } from './linked-issues.ts';
+export {
+	issueBudget,
+	itemAddress,
+	lookUpIssue,
+	type IssueBudget,
+	type ItemAddress,
+	type LookedUpIssue
+} from './linked-issues.ts';
 export { withoutCredentials } from './urls.ts';
 export {
 	checkForge,

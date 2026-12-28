@@ -105,6 +105,9 @@ export function workspaceLinks(
 	};
 }
 
+/** Whether an issue or pull request of this number can have a page here (FDR-013). */
+export const isThreadNumber = (number: string) => /^\d{1,10}$/.test(number);
+
 /**
  * The listed workspaces that work on an item of a repository: the one whose pull request it
  * is, or all that an issue is linked to, also from another repository (FDR-031).

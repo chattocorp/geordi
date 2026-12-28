@@ -13,11 +13,11 @@ A workspace can be linked to the upstream issues its work is meant to address. T
 - A workspace started from an issue with **Start workspace** is linked to it from the start, also when you rewrite the prompt. If you pick a repository without that issue before starting, the workspace starts without the link.
 - You and the agents can link and unlink issues at any time. Agents are told to link an issue when the work is meant to address it, not each one that is mentioned.
 - Mentioning an issue in a message (`#123`, or its address) never links it.
-- Only issues of repositories the team works in can be linked: its own, and those it started agents in. Pull requests, issues elsewhere and anything that is not an issue's address are refused, with the reason.
+- Only issues of repositories the team works in can be linked: its own, and those it started agents in. Pull requests, issues elsewhere and anything that is not an issue's address are refused, with the reason. GitHub has a pull request at the address of an issue, too, so the forge is asked before linking. If it does not answer in time, the issue is linked.
 - Linked issues are the first rows under **Work** in Outline, in the order they were linked, each with its state, number and title. Select one to open its page in Geordi. Without any, nothing is shown.
 - Use **+** beside **Work**, or **Link issue…** in the command palette, to link one. Type a number, words of its title, or paste its address. Before you type, the newest open issues are offered. Issues linked already are not. A refusal is shown under the field and keeps what you typed.
 - Hover over an issue’s row and use **×** to unlink it. On a touch screen the × is always there.
-- Linked issues show their title and whether they are open or closed. Until the forge has answered, an issue shows as its number and link. If the forge cannot be asked, what was last known stays. An issue it could never read says **Unavailable** and leads to its address on the forge.
+- Linked issues show their title and whether they are open or closed. Until the forge has answered, an issue shows as its number and link. If the forge cannot be asked, what was last known stays. An issue it could never read says **Unavailable** and leads to its address on the forge. So does one of a repository you removed from Geordi, until you add that again. You can still unlink it.
 - An issue's page and the repository's lists lead to the workspaces linked to it, also to those of another repository. Archived workspaces do not count. With one, **Open workspace** goes straight there. With several, **Open workspace…** lists them.
 - You can always start another workspace on an open issue: beside **Open workspace** on the issue’s page, and in the context menu of its row in a list.
 - Links stay when an issue is closed.
@@ -39,9 +39,9 @@ A workspace can be linked to the upstream issues its work is meant to address. T
 
 ### 3. Look seldom, and together
 
-**Decision:** All linked issues that are due are read together about every ten minutes (hourly without credentials), and sooner when a pull request of their repository changed.
+**Decision:** Linked issues are read about every ten minutes, and sooner when a pull request of their repository changed. Without credentials it is once an hour, whatever happens. GitHub answers for many with one request. Where each issue is a request of its own, two are read at a time, and without credentials at most 20 an hour.
 **Why:** No listing says when an issue changes, and the request budget is shared with pull requests. Most issues are closed by merging one.
-**Tradeoff:** An issue closed by hand can show as open for some minutes.
+**Tradeoff:** An issue closed by hand can show as open for some minutes, without credentials for an hour or, with many linked issues, longer.
 
 ### 4. The issue itself is never touched
 
@@ -69,7 +69,7 @@ A workspace can be linked to the upstream issues its work is meant to address. T
 
 ## Gates
 
-- Agents of the team can link and unlink. An agent the team started in another repository cannot, as with todos.
+- Agents of the team can link and unlink, in repositories they can reach at that moment. An agent the team started in another repository cannot, as with todos.
 - External clients can read the links of workspaces they may see, for issues in repositories they were granted. They cannot change them.
 
 ## Related

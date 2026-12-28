@@ -15,14 +15,16 @@ export function pullRef(repo: Repo, number: string): ResolvedThreadRef {
 	return { forge: repo.forge, instance: repo.instance, repo, kind: 'pull_request', number };
 }
 
+/** Whether the forge answers for many issues and pull requests with one request. */
+export const readsTogether = (provider: ForgeProvider) =>
+	provider.forge === 'github' &&
+	provider.authKind !== 'anonymous' &&
+	provider.can('threads.getMany');
+
 /** A pull request in full, with its checks and reviews: batched with others where the forge can. */
 export async function readThread(provider: ForgeProvider, ref: Thread['ref']) {
 	return (
-		(provider.forge === 'github' &&
-		provider.authKind !== 'anonymous' &&
-		provider.can('threads.getMany')
-			? await readPull(provider, ref)
-			: null) ?? provider.threads.get(ref)
+		(readsTogether(provider) ? await readPull(provider, ref) : null) ?? provider.threads.get(ref)
 	);
 }
 

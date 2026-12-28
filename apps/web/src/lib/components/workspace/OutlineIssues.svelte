@@ -23,6 +23,7 @@
 	import { signOf } from '../RepositoryItemRow.svelte';
 	import ReferenceMenu from './ReferenceMenu.svelte';
 	import { workRow } from './outline-rows.ts';
+	import { isThreadNumber } from '#lib/workspace-links.ts';
 	import { pullLabel } from './team-work.ts';
 
 	/** The issues the team works on (FDR-031), and a field to link another. */
@@ -44,24 +45,30 @@
 	const outline = useOutline();
 	let text = $state('');
 	let found = $state.raw<Reference[]>([]);
-	let active = $state(0);
+	/** Which one is picked, by its address: the list may change beneath it. */
+	let picked = $state<string>();
 	let box = $state.raw<{ left: number; top: number; bottom: number }>();
 	let busy = $state(false);
 	let problem = $state('');
 	/** An agent may link one while the list is open. */
-	const offered = $derived(found.filter(({ href }) => !issues.some(({ url }) => url === href)));
+	// Forges write an issue's address in more than one way. The search is in this repository alone.
+	const linked = $derived(
+		new Set(issues.filter((issue) => issue.repoId === repoId).map(({ number }) => '#' + number))
+	);
+	const offered = $derived(found.filter((issue) => !linked.has(issue.text)));
+	const active = $derived(offered.findIndex(({ href }) => href === picked));
 
 	let cancel: (() => void) | undefined;
 	onDestroy(() => cancel?.());
 	function search(field: HTMLInputElement) {
 		cancel?.();
 		found = [];
-		active = 0;
 		box = field.getBoundingClientRect();
 		const query = text.trim().replace(/^#/, '');
 		if (!links || isUrl(query) || query.length > 200) return;
 		cancel = searchLater({ local: () => [], search: links.find }, query, (items) => {
 			found = items;
+			picked = offered[0]?.href;
 		});
 	}
 	const isUrl = (text: string) => /^https?:\/\//i.test(text);
@@ -73,6 +80,12 @@
 		text = '';
 		found = [];
 		problem = '';
+	}
+	function blur() {
+		// The list lies over everything, so it never outlasts the field's focus.
+		cancel?.();
+		found = [];
+		if (!busy && !problem) close();
 	}
 	async function link(url: string) {
 		if (!links || busy) return;
@@ -109,7 +122,9 @@
 			const url = isUrl(text.trim()) ? text.trim() : offered[active]?.href;
 			if (url) void link(url);
 		} else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && offered.length)
-			active = (active + offered.length + (event.key === 'ArrowDown' ? 1 : -1)) % offered.length;
+			picked = offered.at(
+				event.key === 'ArrowDown' ? (active + 1) % offered.length : Math.max(active, 0) - 1
+			)?.href;
 		else return;
 		event.preventDefault();
 		event.stopPropagation();
@@ -118,14 +133,15 @@
 
 {#each issues as { url, number, repoId: other, title, state, unavailable } (url)}
 	{@const name = pullLabel(number, other === repoId ? undefined : other)}
-	<!-- Geordi has no page to show for what the forge does not give. -->
+	<!-- Geordi has no page for what the forge does not give, nor for a number with letters in it. -->
+	{@const external = unavailable || !isThreadNumber(number)}
 	<OutlineItem
 		label={name}
 		title={title ? name + ' · ' + title : url}
-		href={unavailable
+		href={external
 			? url
 			: resolve('/repos/[id]/[kind=thread]/[number]', { id: other, kind: 'issues', number })}
-		external={unavailable}
+		{external}
 		class="shrink-0"
 	>
 		{#snippet icon()}
@@ -167,7 +183,7 @@
 			aria-label="Link issue"
 			aria-expanded={offered.length > 0}
 			aria-controls="{id}-found"
-			aria-activedescendant={offered.length ? `${id}-found-${active}` : undefined}
+			aria-activedescendant={active >= 0 ? `${id}-found-${active}` : undefined}
 			aria-autocomplete="list"
 			autocomplete="off"
 			spellcheck="false"
@@ -176,7 +192,7 @@
 			onfocus={(event) => search(event.currentTarget)}
 			oninput={(event) => search(event.currentTarget)}
 			onkeydown={keydown}
-			onblur={() => !busy && !problem && close()}
+			onblur={blur}
 			class="h-8 min-w-0 flex-1 bg-transparent px-1 text-ink outline-none placeholder:text-faint"
 		/>
 	</div>

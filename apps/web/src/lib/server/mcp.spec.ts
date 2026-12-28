@@ -92,7 +92,12 @@ function setup() {
 		},
 		/** Each repository is at its name there. */
 		address: async (repoId) => `https://forge.test/${repos.get(repoId).id.replace(/\W/g, '')}`,
-		load: async () => ({ issue: { title: 'Slow', state: 'open' }, refreshAfterMs: 60_000 })
+		load: async () => ({
+			issue: { title: 'Slow', state: 'open' },
+			refreshAfterMs: 60_000,
+			staleAfterMs: 60_000
+		}),
+		budget: async () => ({ host: 'forge.test', atOnce: Infinity, perHour: Infinity })
 	});
 	const agents = {
 		...workspaces.agents,

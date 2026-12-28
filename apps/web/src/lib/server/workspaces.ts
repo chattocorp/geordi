@@ -149,7 +149,7 @@ type NewWorkspace = {
 };
 
 /** What an issue is known by: forges take its address in any case. */
-const issueKey = (url: string) => url.toLowerCase();
+export const issueKey = (url: string) => url.toLowerCase();
 
 export function createWorkspaces(
 	store: EventStore<GeordiEvent>,
@@ -2284,10 +2284,24 @@ export function createWorkspaces(
 		return [...new Set([root, ...members].map((w) => w.repoId))];
 	}
 
+	const isRegistered = (repoId: string) => repos.list().some(({ id }) => id === repoId);
+
+	/**
+	 * The repositories whose issues `actor` can link to a workspace's team: none that was
+	 * removed, and for an agent only those it still reaches.
+	 */
+	function issueRepos(id: string, actor: string) {
+		if (actor !== 'person') findFor(actor, id);
+		return reposOf(activeRoot(id)).filter(
+			(repoId) => isRegistered(repoId) && (actor === 'person' || reaches(actor, repoId))
+		);
+	}
+
 	/** Links an issue to the team of a workspace, or of one of its sessions (FDR-031). */
 	function linkIssue(id: string, { url, number, repoId }: IssueLink, actor: string) {
+		// Asking its forge took a while: access or the repository may be gone since.
+		if (!issueRepos(id, actor).includes(repoId)) error(409, FOREIGN_ISSUE);
 		const root = activeRoot(id);
-		if (!reposOf(root).includes(repoId)) error(409, FOREIGN_ISSUE);
 		if (root.linkedIssues?.some((issue) => issueKey(issue.url) === issueKey(url))) return;
 		store.append(
 			{
@@ -2300,9 +2314,11 @@ export function createWorkspaces(
 	}
 
 	function unlinkIssue(id: string, url: string, actor: string) {
+		if (actor !== 'person') findFor(actor, id);
 		const root = activeRoot(id);
 		const linked = root.linkedIssues?.find((issue) => issueKey(issue.url) === issueKey(url));
-		if (!linked) return;
+		// What an agent is not shown is not there for it. A person can take back any link.
+		if (!linked || (actor !== 'person' && !reaches(actor, linked.repoId))) return;
 		store.append(
 			{
 				type: 'workspace.issueUnlinked',
@@ -2508,15 +2524,24 @@ export function createWorkspaces(
 		changeTodo,
 		linkIssue,
 		unlinkIssue,
-		/** The repositories whose issues can be linked to a workspace's team. */
-		issueRepos: (id: string) => reposOf(activeRoot(id)),
-		/** The issues linked to each workspace in use. */
-		issueLinks: () =>
-			[...projection.get().values()].flatMap(({ id, archivedAt, linkedIssues }) =>
+		issueRepos,
+		isRegistered,
+		/** The issues linked to each workspace in use, but for those of removed repositories. */
+		issueLinks: () => {
+			const registered = new Set(repos.list().map(({ id }) => id));
+			return [...projection.get().values()].flatMap(({ id, archivedAt, linkedIssues }) =>
 				!archivedAt && linkedIssues?.length
-					? [{ team: id, urls: linkedIssues.map(({ url }) => url) }]
+					? [
+							{
+								team: id,
+								urls: linkedIssues
+									.filter(({ repoId }) => registered.has(repoId))
+									.map(({ url }) => url)
+							}
+						]
 					: []
-			),
+			);
+		},
 		teamRoot: (id: string) => projection.get().get(id)?.team?.root,
 		worktreeHints: projection.worktreeHints,
 		isLegacyOwner,

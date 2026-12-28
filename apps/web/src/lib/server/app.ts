@@ -44,6 +44,7 @@ import {
 	archiveStanding,
 	branchPulls,
 	branchStanding,
+	issueBudget,
 	itemAddress,
 	knownPull,
 	lookUpIssue,
@@ -224,6 +225,7 @@ export const linkedIssues = lazy(() => {
 		locate: itemAddress,
 		address: repositoryAddress,
 		load: lookUpIssue,
+		budget: issueBudget,
 		warn: (problem) => console.warn(`[upstream] could not ask about issue ${problem}`)
 	});
 	setInterval(() => void issues.tick(), UPSTREAM_TICK_MS).unref();

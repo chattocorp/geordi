@@ -47,6 +47,21 @@ export async function readPull(
 	throw new Error(result.warning.message);
 }
 
+/**
+ * An issue or pull request, `null` if the forge says there is none. Unlike `readPull`, a
+ * request that failed as a whole rejects: nothing has to be asked again to tell the two apart.
+ */
+export async function readTogether(
+	provider: ForgeProvider,
+	ref: ResolvedThreadRef
+): Promise<Thread | null> {
+	const result = await getMany(provider, threadKey(ref), ref);
+	if (result.ok) return result.thread;
+	const { code, message } = result.warning;
+	if (code === 'thread_unreadable' && /could not resolve|not found/i.test(message)) return null;
+	throw new Error(message);
+}
+
 /** A pull request for a branch, as GitHub names it: from any repository, a fork's too. */
 export type BranchPull = {
 	number: number;

@@ -1,13 +1,17 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { error } from '@sveltejs/kit';
-import type { ItemAddress, LookedUpIssue } from '@geordi/upstream';
+import type { IssueBudget, ItemAddress, LookedUpIssue } from '@geordi/upstream';
 import { retryAfter } from './standings.ts';
-import { FOREIGN_ISSUE, type createWorkspaces, type IssueLink } from './workspaces.ts';
+import { FOREIGN_ISSUE, issueKey, type createWorkspaces, type IssueLink } from './workspaces.ts';
 
 /** An issue a team works on, with how it stands where its forge has said. */
 export type LinkedIssue = IssueLink & {
 	title?: string;
 	state?: 'open' | 'closed';
-	/** Its forge was asked and could not say, not even earlier. Absent while it is yet to be asked. */
+	/**
+	 * Its forge was asked and could not say, not even earlier, or its repository is no longer
+	 * in Geordi. Absent while it is yet to be asked.
+	 */
 	unavailable?: true;
 };
 
@@ -18,14 +22,19 @@ type Known = {
 	/** `undefined` until its forge answered; `null` if there is no such issue to read. */
 	issue?: LookedUpIssue['issue'];
 	refreshAfterMs: number;
+	staleAfterMs: number;
 	failures: number;
 	reading: boolean;
 	/** Something happened in its repository that may have closed it. */
 	stale: boolean;
 };
 
-/** What is due sooner because something happened there still waits a tenth of its time. */
-const STALE_FACTOR = 0.1;
+const HOUR_MS = 60 * 60_000;
+/** How long linking waits for the forge to say that this is an issue. */
+const CHECK_WAIT_MS = 5_000;
+/** Of a forge that cannot be told. Reading then says why. */
+const UNKNOWN: IssueBudget = { host: '', atOnce: 1, perHour: Infinity };
+const PULL = 'This is a pull request. Only issues can be linked.';
 
 const reason = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
 
@@ -39,7 +48,7 @@ const reason = (cause: unknown) => (cause instanceof Error ? cause.message : Str
 export function createLinkedIssues(options: {
 	workspaces: Pick<
 		ReturnType<typeof createWorkspaces>,
-		'issueRepos' | 'issueLinks' | 'linkIssue' | 'unlinkIssue'
+		'issueRepos' | 'isRegistered' | 'issueLinks' | 'linkIssue' | 'unlinkIssue'
 	>;
 	/** What a URL leads to on its forge; `null` if to no issue or pull request we know of. */
 	locate: (url: string) => Promise<ItemAddress | null>;
@@ -47,10 +56,13 @@ export function createLinkedIssues(options: {
 	address: (repoId: string) => Promise<string | null>;
 	/** Reads an issue. Rejects if its forge could not be asked. */
 	load: (url: string) => Promise<LookedUpIssue>;
+	/** How much may be asked of its forge. */
+	budget: (url: string) => Promise<IssueBudget>;
 	warn?: (problem: string) => void;
 	now?: () => number;
 }) {
-	const { workspaces, locate, address, load, warn = () => {}, now = Date.now } = options;
+	const { workspaces, locate, address, load, budget, warn = () => {}, now = Date.now } = options;
+	/** By `issueKey`: forges write the same address in more than one case. */
 	const known = new Map<string, Known>();
 	const listeners = new Set<(team: string) => void>();
 
@@ -58,7 +70,7 @@ export function createLinkedIssues(options: {
 	async function find(url: string, repoIds: string[]): Promise<IssueLink> {
 		const item = await locate(url.trim());
 		if (!item) error(400, 'This is not the URL of an issue on a forge Geordi knows.');
-		if (item.kind === 'pull') error(400, 'This is a pull request. Only issues can be linked.');
+		if (item.kind === 'pull') error(400, PULL);
 		const repoUrl = item.repoUrl.toLowerCase();
 		let unsure = false;
 		for (const repoId of repoIds) {
@@ -72,29 +84,51 @@ export function createLinkedIssues(options: {
 
 	/** What the pages and agents are shown of a linked issue. */
 	function describe(link: IssueLink): LinkedIssue {
-		const entry = known.get(link.url);
-		if (entry?.issue) return { ...link, ...entry.issue };
+		if (!workspaces.isRegistered(link.repoId)) return { ...link, unavailable: true };
+		const entry = known.get(issueKey(link.url));
+		return { ...link, ...(entry && standing(entry)) };
+	}
+	function standing({ issue, failures }: Known): Omit<LinkedIssue, keyof IssueLink> {
+		if (issue) return issue;
 		// once may be a hiccup; twice is worth saying
-		return entry?.issue === null || (entry?.failures ?? 0) > 1
-			? { ...link, unavailable: true }
-			: link;
+		return issue === null || failures > 1 ? { unavailable: true } : {};
+	}
+
+	function tell({ url, teams }: Known) {
+		for (const team of teams)
+			for (const listener of listeners)
+				try {
+					listener(team);
+				} catch (cause) {
+					warn(`${url}: ${reason(cause)}`);
+				}
 	}
 
 	/** Forgets what nobody links any more, and notes what is new. */
 	function note() {
-		const wanted = new Map<string, Set<string>>();
+		const wanted = new Map<string, { url: string; teams: Set<string> }>();
 		for (const { team, urls } of workspaces.issueLinks())
-			for (const url of urls) wanted.set(url, (wanted.get(url) ?? new Set()).add(team));
-		for (const url of known.keys()) if (!wanted.has(url)) known.delete(url);
-		for (const [url, teams] of wanted) {
-			const entry = known.get(url);
+			for (const url of urls) {
+				const issue = wanted.get(issueKey(url)) ?? { url, teams: new Set() };
+				wanted.set(issueKey(url), issue);
+				issue.teams.add(team);
+			}
+		for (const [key, entry] of known)
+			if (!wanted.has(key)) {
+				known.delete(key);
+				// its repository may be gone, and with it the issue's page here
+				tell(entry);
+			}
+		for (const [key, { url, teams }] of wanted) {
+			const entry = known.get(key);
 			if (entry) entry.teams = teams;
 			else
-				known.set(url, {
+				known.set(key, {
 					url,
 					teams,
-					at: -Infinity,
+					at: 0,
 					refreshAfterMs: 0,
+					staleAfterMs: 0,
 					failures: 0,
 					reading: false,
 					stale: false
@@ -104,37 +138,80 @@ export function createLinkedIssues(options: {
 
 	function isDue(entry: Known) {
 		if (entry.reading) return false;
-		const wait = entry.failures
-			? retryAfter(entry.failures)
-			: entry.refreshAfterMs * (entry.stale ? STALE_FACTOR : 1);
-		return now() - entry.at >= wait;
+		// A merged pull request closes an issue. It does not bring a missing one about.
+		const next = entry.stale && entry.issue ? entry.staleAfterMs : entry.refreshAfterMs;
+		return now() - entry.at >= (entry.failures ? retryAfter(entry.failures) : next);
 	}
 
-	async function read(entry: Known) {
-		const before = JSON.stringify(describe({ url: entry.url, number: '', repoId: '' }));
+	/** Notes what is now known of an issue, and tells its teams if that is news. */
+	function settle(entry: Known, answer: LookedUpIssue | null) {
+		const before = JSON.stringify(standing(entry));
+		entry.at = now();
+		if (answer) {
+			// One that was there and cannot be read now has not become another.
+			if (answer.issue || !entry.issue) entry.issue = answer.issue;
+			entry.refreshAfterMs = answer.refreshAfterMs;
+			entry.staleAfterMs = answer.staleAfterMs;
+			entry.failures = 0;
+		} else entry.failures++;
+		if (JSON.stringify(standing(entry)) !== before) tell(entry);
+	}
+
+	/** What is being asked of each forge, and when it was asked in the last hour. */
+	const hosts = new Map<string, { running: number; starts: number[] }>();
+	function hostOf({ host, perHour }: IssueBudget) {
+		const asked = hosts.get(host) ?? { running: 0, starts: [] };
+		hosts.set(host, asked);
+		if (perHour < Infinity) asked.starts = asked.starts.filter((at) => now() - at < HOUR_MS);
+		return asked;
+	}
+	async function ask(url: string, limit: IssueBudget) {
+		const asked = hostOf(limit);
+		asked.running++;
+		if (limit.perHour < Infinity) asked.starts.push(now());
+		try {
+			return await load(url);
+		} finally {
+			asked.running--;
+		}
+	}
+
+	async function read(entry: Known, limit: IssueBudget) {
 		entry.reading = true;
 		entry.stale = false;
 		try {
-			const { issue, refreshAfterMs } = await load(entry.url);
-			// One that was there and cannot be read now has not become another.
-			if (issue || !entry.issue) entry.issue = issue;
-			entry.refreshAfterMs = refreshAfterMs;
-			// It may just have been opened: asked for again soon, like what could not be asked.
-			entry.failures = issue ? 0 : entry.failures + 1;
+			settle(entry, await ask(entry.url, limit));
 		} catch (cause) {
-			entry.failures++;
-			if (entry.failures === 1) warn(`${entry.url}: ${reason(cause)}`);
+			if (!entry.failures) warn(`${entry.url}: ${reason(cause)}`);
+			settle(entry, null);
+		} finally {
+			entry.reading = false;
 		}
-		entry.reading = false;
-		entry.at = now();
-		if (JSON.stringify(describe({ url: entry.url, number: '', repoId: '' })) === before) return;
-		for (const team of entry.teams) for (const listener of listeners) listener(team);
 	}
 
-	/** Reads what is due, all at once: a forge that can answers for many with one request. */
+	/**
+	 * Reads what is due, the longest waiting first. A forge that can answers for many with one
+	 * request; of others no more is asked than leaves room for everything else.
+	 */
 	async function tick() {
 		note();
-		await Promise.all([...known.values()].filter(isDue).map(read));
+		const due = [...known.values()].filter(isDue).sort((a, b) => a.at - b.at);
+		const limits = await Promise.all(due.map(({ url }) => budget(url).catch(() => UNKNOWN)));
+		await Promise.all(
+			due.map((entry, i) => {
+				const { running, starts } = hostOf(limits[i]);
+				if (running >= limits[i].atOnce || starts.length >= limits[i].perHour) return;
+				// another tick may have come to it meanwhile
+				if (isDue(entry)) return read(entry, limits[i]);
+			})
+		);
+	}
+
+	/** What the forge says of an issue about to be linked; nothing if it does not say in time. */
+	async function check(url: string) {
+		if (known.get(issueKey(url))?.issue) return;
+		const answer = ask(url, await budget(url).catch(() => UNKNOWN)).catch(() => undefined);
+		return Promise.race([answer, delay(CHECK_WAIT_MS, undefined, { ref: false })]);
 	}
 
 	return {
@@ -143,8 +220,14 @@ export function createLinkedIssues(options: {
 
 		/** Links the issue at `url` to the team of a workspace, or of one of its sessions. */
 		async link(id: string, url: string, actor: string) {
-			const issue = await find(url, workspaces.issueRepos(id));
+			const issue = await find(url, workspaces.issueRepos(id, actor));
+			// GitHub has issues and pull requests under each other's addresses.
+			const answer = await check(issue.url);
+			if (answer?.pull) error(400, PULL);
 			workspaces.linkIssue(id, issue, actor);
+			note();
+			const entry = known.get(issueKey(issue.url));
+			if (answer && entry) settle(entry, answer);
 			void tick();
 		},
 
