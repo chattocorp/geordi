@@ -2,4 +2,4 @@
 type: feature
 ---
 
-Open reviews and inspect problems from the sidebar. While an agent works, its spinner stays visible even if the pull request still has conflicts or failed checks.
+Use **Needs attention** in the sidebar to find workspaces waiting for an answer, a fix, review or merge. Folded repositories show counts. Choose **Next workspace needing attention** in the command palette to jump to the question, problem, unread file or pull request.

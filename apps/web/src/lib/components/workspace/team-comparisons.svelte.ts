@@ -155,13 +155,16 @@ export function teamComparisons(
 		);
 		const progress = $derived.by(() => {
 			const { reviewId, number, files, error, loading } = comparison;
-			if (!files || error || loading || !hasViewedFiles(reviewId, number)) return;
+			if (!files || error || loading) return;
 			return reviewProgress(reviewId, reviewOrder(files, groups ?? [], view.current), number);
 		});
 		return {
 			view,
+			get firstUnread() {
+				return progress?.firstUnread;
+			},
 			get progress() {
-				return progress;
+				return hasViewedFiles(comparison.reviewId, comparison.number) ? progress : undefined;
 			},
 			folds: {
 				get current() {

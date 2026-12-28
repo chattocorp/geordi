@@ -27,7 +27,7 @@ describe('busy', () => {
 describe('outcome', () => {
 	it('is a question for the person as soon as an agent asks one, though it is at work', () => {
 		const asking = member({ status: 'running', lastTurn: null, asking: true });
-		expect(outcome([member(), asking])).toBe('asking');
+		expect(outcome([member(), asking]).rest).toBe('asking');
 		// which is theirs to hear of, whoever else waits for the agent
 		const before = new Map([['child', null]]);
 		const now = [
@@ -38,25 +38,28 @@ describe('outcome', () => {
 	});
 
 	it('is null while anyone is busy, or before any turn', () => {
-		expect(outcome([member(), member({ status: 'running', lastTurn: null })])).toBeNull();
-		expect(outcome([member({ lastTurn: null })])).toBeNull();
+		expect(outcome([member(), member({ status: 'running', lastTurn: null })]).rest).toBeNull();
+		expect(outcome([member({ lastTurn: null })]).rest).toBeNull();
 	});
 
 	it('is not at rest while a message waits for a free agent, unless that waits for the person', () => {
 		const waiting = member({ lastTurn: null, queue: ['next'], queuedTeam: [{ waiting: {} }] });
-		expect(outcome([member(), waiting])).toBeNull();
+		expect(outcome([member(), waiting]).rest).toBeNull();
 		const cutOff = member({ lastTurn: 'failed', interrupted: true });
-		expect(outcome([cutOff, waiting])).toBe('interrupted');
+		expect(outcome([cutOff, waiting]).rest).toBe('interrupted');
 	});
 
 	it('is how the turn that ended last ended', () => {
 		const early = member({ lastTurn: 'failed', updatedAt: '2026-11-16T09:00:00Z' });
-		expect(outcome([early, member()])).toBe('completed');
-		expect(outcome([member({ updatedAt: '2026-11-16T08:00:00Z' }), early])).toBe('failed');
+		expect(outcome([early, member()]).rest).toBe('completed');
+		expect(outcome([member({ updatedAt: '2026-11-16T08:00:00Z' }), early])).toEqual({
+			rest: 'failed',
+			failed: early
+		});
 	});
 
 	it('tells of an interrupted turn, which waits to be resumed', () => {
-		expect(outcome([member({ lastTurn: 'failed', interrupted: true })])).toBe('interrupted');
+		expect(outcome([member({ lastTurn: 'failed', interrupted: true })]).rest).toBe('interrupted');
 		const now = [{ id: 'a', parentId: null, outcome: 'interrupted' as const }];
 		expect(cameToRest(new Map([['a', null]]), now)).toEqual(now);
 	});

@@ -1,8 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { SvelteSet } from 'svelte/reactivity';
 	import type { Attachment } from 'svelte/attachments';
-	import { goto } from '$app/navigation';
+	import { pullQuery, type sidebarList } from '#lib/sidebar-attention.ts';
 	import { resolve } from '$app/paths';
 	import { cubicOut } from 'svelte/easing';
 	import { prefersReducedMotion } from 'svelte/motion';
@@ -25,19 +24,15 @@
 		snoozeAndNavigate
 	} from '#lib/components/workspace/afar.svelte.ts';
 	import { beingArchived } from '#lib/components/workspace/archive.svelte.ts';
-	import { pendingPullAction, pullActionPending } from '#lib/components/workspace/review.svelte.ts';
+	import { progressOf, pullActionPending } from '#lib/components/workspace/review.svelte.ts';
 	import { rowFolds } from '@geordi/ui/persisted';
 	import Outline from '@geordi/ui/Outline.svelte';
 	import OutlineNode from '@geordi/ui/OutlineNode.svelte';
 	import {
-		goalsOf,
-		lineOf,
 		groupKey,
 		moveSidebarRepo,
 		moveSidebarWorkspace,
-		sidebarRows,
 		stackRails,
-		type Listed,
 		type RailSegment,
 		type WorkRow
 	} from '#lib/family.ts';
@@ -51,6 +46,8 @@
 
 	let {
 		nav,
+		list,
+		attentionFolds = $bindable(),
 		path,
 		folded,
 		repoOrder = $bindable(),
@@ -61,6 +58,8 @@
 		lost = false
 	}: {
 		nav: Navigation | undefined;
+		list: ReturnType<typeof sidebarList>;
+		attentionFolds?: { current: string[] };
 		path: string;
 		folded: { current: string[] };
 		repoOrder: string[];
@@ -74,23 +73,13 @@
 	type Item = Navigation['workspaces'][number];
 
 	const repoNames = $derived(new Map(nav?.repos.map((repo) => [repo.id, repo.name])));
-	const viewed = $derived(path.match(/^\/workspaces\/([^/]+)$/)?.[1] ?? null);
 	// The temporary list starts unfolded. Its folds never change the normal sidebar.
-	let attentionFolds = $state<{ current: string[] }>();
 	const folds = $derived(rowFolds(attentionFolds ?? folded));
 	const motion = () => ({ duration: prefersReducedMotion.current ? 0 : 200, easing: cubicOut });
 
-	export function toggleSnoozed() {
+	function toggleSnoozed() {
 		showSnoozed = attentionFolds ? true : !showSnoozed;
 		attentionFolds = undefined;
-	}
-
-	// Keep previous/next workspace in the same list the person can see.
-	export function attentionOrder() {
-		if (!attentionFolds) return;
-		return groups.flatMap(({ repoId, goals }) =>
-			folds.isOpen(groupKey(repoId)) ? goals.map(({ goal }) => goal) : []
-		);
 	}
 
 	let hovered = $state<string>();
@@ -153,177 +142,8 @@
 		return { id: target.id, after: event.clientY > top + height / 2 };
 	}
 
-	/** Whether an agent is at work in this workspace, or in any its agent started. */
-	const working = (workspace: Item): boolean =>
-		workspace.working ||
-		(nav?.workspaces ?? []).some((other) => other.parentId === workspace.id && working(other));
-
-	const progressOf = (workspace: Item) =>
-		pendingPullAction.get(workspace.id) ??
-		(workspace.actions.some((action) => pullActionPending(workspace.id, action))
-			? 'merge-pull'
-			: workspace.activeAction);
-
-	function attentionKind(workspace: Item, standing: WorkspaceStanding | null, busy: boolean) {
-		if (workspace.outcome === 'asking') return 'answer';
-		if (workspace.working || workspace.waiting || progressOf(workspace)) return;
-		if (workspace.outcome === 'failed' || workspace.outcome === 'interrupted') return 'inspect';
-		if (standing?.tone === 'danger') return 'problem';
-		if (busy) return;
-		if (workspace.reviewTree) return 'review';
-		if (standing?.tone === 'ok') return 'ready';
-	}
-
-	// The count includes folded work. Walk up from busy sessions once instead of
-	// scanning the entire sidebar for descendants of every candidate.
-	const unfinishedIds = $derived.by(() => {
-		const all = nav?.workspaces ?? [];
-		const byId = new Map(all.map((item) => [item.id, item]));
-		return new Set(
-			all.flatMap((item) =>
-				item.working || item.unfinished ? lineOf(byId, item.id).map((parent) => parent.id) : []
-			)
-		);
-	});
-	const unfinished = (item: Item) => unfinishedIds.has(item.id);
-
-	function needsAttention(item: Item) {
-		if (item.snoozedUntil != null || beingArchived.has(item.id)) return;
-		return attentionKind(item, item.standing, unfinished(item));
-	}
-
-	function repoAttention(rows: Listed<Item>[]) {
-		let questions = 0,
-			problems = 0,
-			ready = 0;
-		const matches = new SvelteSet<string>();
-		for (const { item } of rows) {
-			const kind = needsAttention(item);
-			if (!kind) continue;
-			matches.add(item.id);
-			if (kind === 'answer') questions++;
-			else if (kind === 'inspect' || kind === 'problem') problems++;
-			else ready++;
-		}
-		return { questions, problems, ready, matches };
-	}
-
-	// Count each workspace once, before a goal's own PR is repeated under it.
-	const repositories = $derived(
-		nav
-			? sidebarRows(nav.workspaces, nav.repos, {
-					showSnoozed,
-					focus: focus.current,
-					repoOrder,
-					order,
-					viewed
-				}).map(({ repoId, rows }) => ({
-					repoId,
-					goals: goalsOf(rows),
-					counts: repoAttention(rows)
-				}))
-			: []
-	);
-	const attentionCount = $derived(
-		repositories.reduce((n, repo) => n + repo.counts.matches.size, 0)
-	);
-	// Use the same order for filtering and jumping, including folded matches.
-	const ordered = $derived(
-		repositories.map(({ repoId, goals, counts }) => ({
-			repoId,
-			counts,
-			items: goals.flatMap(({ goal, work }) => [
-				goal,
-				...work.flatMap(({ workspace }) => (workspace !== goal ? [workspace] : []))
-			])
-		}))
-	);
-	const groups = $derived(
-		!attentionFolds
-			? repositories
-			: ordered
-					.filter(({ counts }) => counts.matches.size)
-					.map(({ repoId, items, counts }) => ({
-						repoId,
-						counts,
-						goals: items
-							.filter((item) => counts.matches.has(item.id))
-							.map((goal) => ({ goal, work: [] as WorkRow<Item>[] }))
-					}))
-	);
-
-	function pullQuery(pull?: { number: string; repoId?: string } | null) {
-		return pull
-			? '?work=' +
-					encodeURIComponent(pull.number) +
-					(pull.repoId ? '&repo=' + encodeURIComponent(pull.repoId) : '')
-			: '?work=all';
-	}
-
-	// Navigation only: the shortcut must never trigger a merge or send an agent a message.
-	export function nextAttention() {
-		const all = ordered.flatMap(({ items }) => items);
-		const at = all.findIndex((item) => item.id === viewed);
-		const next = [...all.slice(at + 1), ...all.slice(0, at + 1)].find(needsAttention);
-		if (!next) return;
-		const target = sidebarAttention(next, next.standing, unfinished(next));
-		const query = next.outcome === 'asking' ? '?question' : (target?.query ?? '');
-		const params = new URLSearchParams(query);
-		void goto(resolve(`/workspaces/[id]?${params}`, { id: next.id }));
-	}
-
-	function sidebarAttention(workspace: Item, standing: WorkspaceStanding | null, busy: boolean) {
-		const kind = attentionKind(workspace, standing, busy);
-		if (kind === 'inspect')
-			return {
-				label: 'Inspect',
-				title: workspace.outcome === 'failed' ? 'Turn failed' : 'Interrupted',
-				icon: 'icon-[lucide--triangle-alert]',
-				tone: 'tone-danger',
-				query:
-					workspace.failedSession && workspace.failedSession !== workspace.id
-						? '?agent=' + encodeURIComponent(workspace.failedSession)
-						: '?tab=chat'
-			};
-		const work = pullQuery(workspace.attentionPull ?? workspace.pull);
-		if (kind === 'problem' && standing?.problem)
-			return {
-				label: standing.problem,
-				title: standing.label,
-				icon: standing.icon,
-				tone: 'tone-danger',
-				query: standing.checksFailed ? work : work + '&section=pull'
-			};
-		if (kind === 'review' && workspace.reviewTree)
-			return {
-				label: 'Review',
-				title: 'Review changes',
-				icon: 'icon-[lucide--file-diff]',
-				tone: 'bg-current/12 text-ink',
-				query: '?changes=' + encodeURIComponent(workspace.reviewTree) + '&resume'
-			};
-		// A team may have several PRs. Open the work instead of merging from here.
-		if (kind === 'ready' && standing && (workspace.teamOpenPulls || workspace.pull))
-			return {
-				label: 'Ready',
-				title: standing.label,
-				icon: 'icon-[lucide--check]',
-				tone: 'tone-ok',
-				query: work + '&section=pull'
-			};
-	}
-
-	/**
-	 * The workspace, of this one and what its agents started, whose agent waits for the
-	 * person's answer: a folded row stands for all of them, and must not hide a question.
-	 */
-	const asker = (workspace: Item): Item | undefined =>
-		workspace.outcome === 'asking'
-			? workspace
-			: (nav?.workspaces ?? [])
-					.filter((other) => other.parentId === workspace.id)
-					.map(asker)
-					.find((found) => found);
+	const groups = $derived(list.groups(!!attentionFolds));
+	const attentionCount = $derived(list.count);
 
 	/**
 	 * How a goal stands (FDR-024): with a pull request of its own, as that stands, like any
@@ -407,7 +227,7 @@
 		const href = resolve('/workspaces/[id]', { id: workspace.id });
 		const running = workspace.status === 'running';
 		// what its agent started counts too: none of them may be working
-		const busy = unfinished(workspace);
+		const busy = list.unfinished.has(workspace.id);
 		// the menu has these already, below
 		const next = workspace.actions.filter(({ id }) => id !== 'continue' && id !== 'archive');
 		const index = siblings.findIndex(({ id }) => id === workspace.id);
@@ -601,7 +421,7 @@
 					class="tabular-nums"
 					onclick={() => (attentionFolds = attentionFolds ? undefined : { current: [] })}
 				>
-					{attentionCount}
+					{attentionCount || ''}
 				</Button>
 				<Button
 					variant="ghost"
@@ -883,7 +703,7 @@
 	isFolded: boolean,
 	description?: string
 )}
-	{@const asking = isFolded ? asker(goal) : goal.outcome === 'asking' && goal}
+	{@const asking = isFolded ? list.asking.get(goal.id) : goal.outcome === 'asking' && goal}
 	{#snippet icon()}
 		<RepoIcon id={goal.repoId!} name={repoNames.get(goal.repoId!) ?? ''} small />
 	{/snippet}
@@ -894,10 +714,10 @@
 		description,
 		fold: count ? folds.fold(goal.id, count) : undefined,
 		asking: asking ? resolve('/workspaces/[id]', { id: asking.id }) : false,
-		working: goal.working || (isFolded && working(goal)),
+		working: goal.working || (isFolded && list.working.has(goal.id)),
 		standing: work.length ? goalStanding(goal, work) : goal.standing,
 		actions: goal.actions,
-		busy: unfinished(goal)
+		busy: list.unfinished.has(goal.id)
 	})}
 {/snippet}
 
@@ -916,7 +736,7 @@
 		working: workspace.working,
 		standing: workspace.standing,
 		actions: workspace.actions,
-		busy: unfinished(workspace)
+		busy: list.unfinished.has(workspace.id)
 	})}
 {/snippet}
 
@@ -948,9 +768,9 @@
 			</Badge>
 		{/if}
 	{/snippet}
-	{@const attention = sidebarAttention(workspace, shown.standing, shown.busy)}
+	{@const attention = list.targets.get(workspace.id)}
 	{#snippet attentionLink()}
-		{#if attention}
+		{#if attention && attention.kind !== 'questions'}
 			<!-- eslint-disable svelte/no-navigation-without-resolve -- built from the resolved workspace URL -->
 			<a
 				href={href + attention.query}

@@ -71,7 +71,7 @@
 	import ReviewToolbar from './ReviewToolbar.svelte';
 	import TeamReview from './TeamReview.svelte';
 	import ReviewDiff from './ReviewDiff.svelte';
-	import { reviewOrder, type LoadPull } from './comparison.ts';
+	import type { LoadPull } from './comparison.ts';
 	import { teamComparisons, type WatchChanges } from './team-comparisons.svelte.ts';
 	import type { DiffScope, LoadDiff } from './DiffWindow.svelte';
 	import {
@@ -163,6 +163,7 @@
 		navigateActivity,
 		navigateChanges,
 		workSearch = '',
+		workRequest = 0,
 		alongside,
 		threadActions,
 		watchThread,
@@ -214,6 +215,7 @@
 		watchThread?: WatchThread;
 		alongside?: Snippet;
 		workSearch?: string;
+		workRequest?: number;
 		navigateChanges?: (tree?: string) => void;
 		/** Puts what is open over the chat in the address: a step of its own, or in place. */
 		navigateActivity?: (activity?: Activity, replace?: boolean) => void;
@@ -923,11 +925,7 @@
 			return;
 		}
 		if (!review.comparison.files) return;
-		const path = review.progress
-			? review.progress.next
-			: reviewOrder(review.comparison.files, review.groups ?? [], review.view.current).find(
-					(file) => file.version
-				)?.path;
+		const path = review.firstUnread;
 		resumeTree = undefined;
 		if (path) untrack(() => openDiff(path));
 	});
@@ -937,6 +935,7 @@
 	);
 	$effect(() => {
 		// Read first: another address with the same destination is a new request.
+		void workRequest;
 		const search = workSearch;
 		const params = new URLSearchParams(search);
 		resumeTree = undefined;

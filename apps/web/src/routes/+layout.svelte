@@ -2,7 +2,7 @@
 	import './layout.css';
 	import { sidebarMotion } from '#lib/ui/sidebar-motion.ts';
 	import favicon from '#lib/assets/favicon.svg';
-	import { tick, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	import { innerWidth } from 'svelte/reactivity/window';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -19,11 +19,13 @@
 	import AddRepository from '#lib/components/AddRepository.svelte';
 	import { theme } from '#lib/theme.svelte.ts';
 	import { daemon } from '#lib/daemon.svelte.ts';
-	import { goalsOf, groupKey, nextUnread, sidebarRows, stepThrough } from '#lib/family.ts';
+	import { nextUnread, stepThrough } from '#lib/family.ts';
+	import { sidebarList } from '#lib/sidebar-attention.ts';
+	import { progressOf } from '#lib/components/workspace/review.svelte.ts';
 	import { pressed } from '@geordi/ui/keys';
 	import { ask, badge, isLooking, seen, unread, watch } from '#lib/notifications.svelte.ts';
 	import { persisted } from '@geordi/ui/persisted';
-	import { archiving } from '#lib/components/workspace/archive.svelte.ts';
+	import { archiving, beingArchived } from '#lib/components/workspace/archive.svelte.ts';
 	import { releaseReview } from '#lib/components/workspace/release-review.svelte.ts';
 	import ReleaseConfirm from '#lib/components/workspace/ReleaseConfirm.svelte';
 	import ArchiveConfirm from '#lib/components/workspace/ArchiveConfirm.svelte';
@@ -104,40 +106,35 @@
 	/** The repository the sidebar shows alone, if any: also all the previous and next workspace go to. */
 	const focus = persisted<string | null>('geordi:focus', null);
 	const showSnoozed = initShowSnoozed();
-	let workspaceSidebar = $state<ReturnType<typeof Sidebar>>();
+	let attentionFolds = $state<{ current: string[] }>();
+	const list = $derived(
+		sidebarList(
+			nav.current,
+			{
+				showSnoozed: showSnoozed.current,
+				focus: focus.current,
+				order: workspaceOrder.current,
+				repoOrder: repoOrder.current,
+				viewed
+			},
+			(item) => beingArchived.has(item.id) || !!progressOf(item)
+		)
+	);
 
-	/** Goes to the workspace above (-1) or below (1) the one on screen, as the sidebar lists them. */
 	function stepWorkspace(step: 1 | -1 | 'unread' | 'attention') {
 		if (step === 'attention') {
-			if (!sidebar.current.open) toggleSidebar();
-			void tick().then(() => workspaceSidebar?.nextAttention());
+			const next = list.nextAttention();
+			if (next)
+				void goto(resolve(`/workspaces/[id]?${new URLSearchParams(next.query)}`, { id: next.id }));
 			return;
 		}
-		const all = nav.current;
-		if (!all) return;
-		const groups = sidebarRows(all.workspaces, all.repos, {
-			showSnoozed: showSnoozed.current,
-			focus: focus.current,
-			order: workspaceOrder.current,
-			repoOrder: repoOrder.current,
-			viewed
-		});
-		// the goals, and the workspaces at work under each, as the sidebar shows them (FDR-024)
-		const order =
-			workspaceSidebar?.attentionOrder() ??
-			groups.flatMap(({ repoId, rows }) =>
-				folded.current.includes(groupKey(repoId))
-					? []
-					: goalsOf(rows).flatMap(({ goal, work }) => [
-							goal,
-							...(folded.current.includes(goal.id)
-								? []
-								: work.flatMap(({ workspace }) => (workspace !== goal ? [workspace] : [])))
-						])
-			);
+		const filter = step === 'unread' ? undefined : attentionFolds;
+		const order = list.order(filter?.current ?? folded.current, !!filter);
 		const to =
 			step === 'unread' ? nextUnread(order, viewed, unread) : stepThrough(order, viewed, step);
-		if (to) void goto(resolve('/workspaces/[id]', { id: to.id }));
+		if (!to) return;
+		if (step === 'unread') attentionFolds = undefined;
+		void goto(resolve('/workspaces/[id]', { id: to.id }));
 	}
 
 	/** Begins a workspace, on the start page; `choosing` its repository first. */
@@ -169,7 +166,7 @@
 			anyUnread: unread.size > 0,
 			sidebarOpen: sidebar.current.open,
 			wide: (innerWidth.current ?? 0) >= 768,
-			showSnoozed: showSnoozed.current,
+			showSnoozed: !attentionFolds && showSnoozed.current,
 			focus: focus.current,
 			theme: theme.current,
 			sections,
@@ -185,8 +182,8 @@
 				repositoryPickerOpen = true;
 			},
 			toggleShowSnoozed: () => {
-				if (workspaceSidebar) workspaceSidebar.toggleSnoozed();
-				else showSnoozed.current = !showSnoozed.current;
+				showSnoozed.current = attentionFolds ? true : !showSnoozed.current;
+				attentionFolds = undefined;
 			},
 			setFocus: (repo) => {
 				focus.current = repo;
@@ -279,7 +276,8 @@
 			<!-- a sheet like the ones beside it: what there is to work on, and the settings below -->
 			<div class="mb-2 ml-2 flex min-h-0 flex-1">
 				<Sidebar
-					bind:this={workspaceSidebar}
+					{list}
+					bind:attentionFolds
 					{lost}
 					nav={nav.current}
 					path={page.url.pathname}

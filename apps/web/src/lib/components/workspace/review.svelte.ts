@@ -1,7 +1,7 @@
 import { SvelteMap } from 'svelte/reactivity';
 import { problemOf } from '#lib/problem.ts';
 import { follow } from '#lib/live.svelte.ts';
-import type { PullActions } from '#lib/server/views.ts';
+import type { Navigation, PullActions } from '#lib/server/views.ts';
 import type { WorkspaceAction } from '@geordi/ui/actions';
 import { enableWithReview, mergeWithReview } from './release-review.svelte.ts';
 import { markReady, say, setAutoMerge, updateWorkspace } from '../../../routes/workspaces.remote';
@@ -17,6 +17,12 @@ export function pullActionPending(workspaceId: string, action: WorkspaceAction) 
 			(action.id === 'merge-pull' && mergedPull.get(workspaceId) === action.pullNumber))
 	);
 }
+export const progressOf = (workspace: Navigation['workspaces'][number]) =>
+	pendingPullAction.get(workspace.id) ??
+	(workspace.actions.some((action) => pullActionPending(workspace.id, action))
+		? 'merge-pull'
+		: workspace.activeAction);
+
 export const reviewProblems = $state<Record<string, string | undefined>>({});
 
 /** Follow only the checkout behind the displayed row, including work queued there. */

@@ -137,7 +137,7 @@ export const navigation = () => {
 				const busy = members.filter(
 					(w) => w.status === 'running' || (w.team && subagentCount(w.id) > 0)
 				);
-				const rest = outcome(members);
+				const { rest, failed } = outcome(members);
 				// Not one waiting for the person's answer, or for a daemon to take its message.
 				const atWork = busy.filter((w) => !w.asking && !(w.pendingDelivery && !harnesses));
 				const working = atWork.length > 0;
@@ -165,12 +165,6 @@ export const navigation = () => {
 					!unfinished && (rest === 'completed' || rest === null) && !team?.teamOpenPulls
 						? trees.find((tree) => reviewable(standings().state(tree.id)))?.id
 						: undefined;
-				const failedSession =
-					rest === 'failed' || rest === 'interrupted'
-						? members
-								.filter((m) => m.lastTurn === 'failed')
-								.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]?.id
-						: undefined;
 				const parent = parentId && byId.get(parentId);
 				const parentRow = parent ? rowOf(parent) : null;
 				const snoozedUntil = effectiveSnooze(byId, id, now);
@@ -190,7 +184,7 @@ export const navigation = () => {
 					...(waiting && { waiting: true }),
 					outcome: unfinished && rest === 'completed' ? null : rest,
 					...(reviewTree && { reviewTree }),
-					...(failedSession && { failedSession }),
+					...(failed && { failedSession: failed.id }),
 					...(team?.attentionPull && { attentionPull: team.attentionPull }),
 					...(team && { teamOpenPulls: team.teamOpenPulls }),
 					...(team

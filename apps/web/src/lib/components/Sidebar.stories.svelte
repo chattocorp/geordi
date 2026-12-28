@@ -4,6 +4,7 @@
 	import type { WorkspaceStanding } from '@geordi/ui/actions';
 	import type { Navigation } from '#lib/server/views.ts';
 	import ContextMenu from '#lib/ui/ContextMenu.svelte';
+	import { sidebarList } from '#lib/sidebar-attention.ts';
 	import Sidebar from './Sidebar.svelte';
 
 	const { Story } = defineMeta({
@@ -316,6 +317,13 @@
 	<div class="flex h-dvh max-h-full w-64 bg-frame p-2">
 		<Sidebar
 			{nav}
+			list={sidebarList(nav, {
+				showSnoozed: filters.showSnoozed,
+				focus: focus.current,
+				repoOrder: repoOrder.current,
+				order: order.current,
+				viewed: path.split('/')[2]
+			})}
 			{path}
 			{folded}
 			bind:repoOrder={repoOrder.current}
@@ -1189,7 +1197,7 @@
 	asChild
 	play={async ({ canvas }) => {
 		const filter = canvas.getByRole('button', { name: /^Needs attention/ });
-		await expect(filter).toHaveTextContent('0');
+		await expect(filter).toHaveAttribute('aria-label', 'Needs attention · 0 workspaces');
 		await fireEvent.click(filter);
 		await expect(canvas.getByText('Nothing needs your attention.')).toBeVisible();
 		await fireEvent.click(canvas.getByRole('button', { name: 'Show all workspaces' }));
