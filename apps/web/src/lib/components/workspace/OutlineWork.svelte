@@ -211,7 +211,8 @@
 {#snippet headerActions(header: Header, lines?: { added: number; removed: number })}
 	{@const { trees, only, waiting, setup, ribbon, crew, item, detail, pr } = header}
 	{@const run = waiting && runs[waiting]}
-	{#if detail && detail.kind !== 'review' && detail.kind !== 'activity' && lines}
+	{@const statsBelow = detail?.kind === 'activity' || detail?.kind === 'review'}
+	{#if detail && !statsBelow && lines}
 		<DiffStat
 			class="mx-1 font-mono item-meta @max-2xs/outline:sr-only"
 			added={lines.added}
@@ -244,6 +245,9 @@
 				{detail.text}
 			</span>
 		{/if}
+		{#if lines && statsBelow}
+			<DiffStat class="mr-1 font-mono item-meta" added={lines.added} removed={lines.removed} />
+		{/if}
 		{#if ribbon && detail?.kind !== 'review'}
 			{@render ribbon.render({
 				stable: detail?.kind === 'ribbon',
@@ -264,22 +268,15 @@
 			</Button>
 		{:else if detail?.kind === 'failed'}
 			<Button size="xs" onclick={(event) => inspect(event, detail.session)}>Inspect</Button>
-		{:else if detail?.kind === 'activity' || detail?.kind === 'review'}
-			{#if lines}<DiffStat
-					class="mr-1 font-mono item-meta"
-					added={lines.added}
-					removed={lines.removed}
-				/>{/if}
-			{#if detail.kind === 'review' && item}
-				<OutlineDiffButton
-					follow={() => comparisons.follow(() => (comparisons.started(item) ? item : undefined))}
-					open={(path) => showDiff(item, path)}
-					href={'number' in item
-						? undefined
-						: resolve(`/workspaces/[id]?changes=${encodeURIComponent(item.id)}`, { id })}
-				/>
-			{/if}
-		{:else if !ribbon && pr && standing}
+		{:else if detail?.kind === 'review' && item}
+			<OutlineDiffButton
+				follow={() => comparisons.follow(() => (comparisons.started(item) ? item : undefined))}
+				open={(path) => showDiff(item, path)}
+				href={'number' in item
+					? undefined
+					: resolve(`/workspaces/[id]?changes=${encodeURIComponent(item.id)}`, { id })}
+			/>
+		{:else if !ribbon && pr && standing && !statsBelow}
 			<StandingIcon {standing} />
 		{/if}
 	</div>

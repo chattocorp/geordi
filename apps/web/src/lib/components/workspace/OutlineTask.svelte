@@ -24,7 +24,7 @@
 	const describe = (label: string) => ({ label, 'aria-label': label });
 </script>
 
-<span data-task-shortcut class="mr-1 inline-flex shrink-0 items-center gap-1 text-muted">
+<span data-task-shortcut class="inline-flex shrink-0 items-center gap-1 text-ink">
 	{#if live.length}
 		<Button
 			size="xs"
@@ -40,6 +40,7 @@
 	{:else if defaults}
 		<Button
 			size="xs"
+			variant="soft"
 			icon="icon-[lucide--play]"
 			{...describe(`Play · Run ${defaultsLabel(tasks)}`)}
 			onclick={runner.runDefault}
@@ -47,7 +48,13 @@
 			<span class="@max-xl/outline:hidden">Play</span>
 		</Button>
 	{:else if tasks.length}
-		<Button size="xs" icon="icon-[lucide--list-video]" {...describe('Show tasks')} onclick={reveal}>
+		<Button
+			size="xs"
+			variant="soft"
+			icon="icon-[lucide--list-video]"
+			{...describe('Show tasks')}
+			onclick={reveal}
+		>
 			<span class="@max-xl/outline:hidden">Tasks</span>
 		</Button>
 	{/if}
@@ -79,6 +86,7 @@
 	{/if}
 	<Button
 		size="xs"
+		variant="soft"
 		icon="icon-[lucide--square-terminal]"
 		{...describe('Open terminal')}
 		disabled={!run.live.current?.terminalsReady || !!run.live.error}

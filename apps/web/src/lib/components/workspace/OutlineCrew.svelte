@@ -35,13 +35,6 @@
 {/snippet}
 
 <div class="ml-1 flex shrink-0 items-center">
-	{#if terminal && reveal && runs[0]?.live.current?.available}
-		<OutlineTask run={runs[0]} {terminal} {reveal} />
-	{:else if busy}
-		<span role="img" aria-label="Task running" class="grid size-6 place-items-center">
-			<span class={['size-3.5', runningIcon(busy.tasks, busy.jobState)]}></span>
-		</span>
-	{/if}
 	{#if crew.length}
 		<span aria-hidden="true" data-crew class="flex items-center gap-1 pr-1">
 			{#each crew.slice(0, 3) as session, i (sessionId(session))}
@@ -52,6 +45,13 @@
 			{#if crew.length > 3}
 				<span class="item-meta text-muted @max-md/outline:hidden">+{crew.length - 3}</span>
 			{/if}
+		</span>
+	{/if}
+	{#if terminal && reveal && runs[0]?.live.current?.available}
+		<OutlineTask run={runs[0]} {terminal} {reveal} />
+	{:else if busy}
+		<span role="img" aria-label="Task running" class="grid size-6 place-items-center">
+			<span class={['size-3.5', runningIcon(busy.tasks, busy.jobState)]}></span>
 		</span>
 	{/if}
 </div>
