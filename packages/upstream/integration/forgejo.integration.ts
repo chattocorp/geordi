@@ -171,9 +171,18 @@ it('merges it, at the commit that was reviewed only', async () => {
 	await expect(merging).rejects.toThrow();
 	expect(reviewed).toMatchObject([{ number, branch: 'main' }]);
 	expect(await look()).toMatchObject({ state: 'open', headSha: head });
-	// Forgejo refuses while it checks for conflicts after the push
-	await vi.waitFor(async () => expect((await look())?.conflicts).toBe(false), 20_000);
-	expect(await mergePull(facts(), number, async () => null)).toBe('merged');
+	// Forgejo takes in a push a moment later. Merged before that, it keeps the commit from before
+	// the push as the pull request's head, which shows once the branch is deleted.
+	await vi.waitFor(
+		async () =>
+			expect(
+				JSON.stringify(await dev.api('GET', `${REPO}/git/refs/pull/${number}/head`))
+			).toContain(head),
+		20_000
+	);
+	// It refuses to merge while it checks for conflicts after the push
+	const merged = await vi.waitFor(() => mergePull(facts(), number, async () => null), 20_000);
+	expect(merged).toBe('merged');
 	expect(await look()).toMatchObject({ number, state: 'merged', mergedHead: head });
 });
 
