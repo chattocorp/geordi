@@ -163,6 +163,11 @@
 		color: var(--color-faint);
 	}
 
+	/* Keep action pills flat on the row, including links and grouped buttons. */
+	.outline-list :global(:is(button, a).rounded-full) {
+		box-shadow: none;
+	}
+
 	/* Focus the whole row when its label has focus. Tabbed actions keep their own ring. */
 	.outline-list :global(.outline-row:is(:focus-visible, :has(> :first-child:focus-visible))) {
 		outline: 1px solid var(--color-muted);

@@ -7082,7 +7082,9 @@ function saveRoom(input: RoomInput) {
 		const { row } = await showOutline(canvas);
 		const card = row('feat/room-topics');
 		await expect(card.getByText('Noor has a question')).toBeVisible();
-		await expect(card.getByRole('button', { name: 'Answer' })).toBeVisible();
+		const answer = card.getByRole('button', { name: 'Answer' });
+		await expect(answer).toBeVisible();
+		await expect(getComputedStyle(answer).boxShadow).toBe('none');
 		await expect(card.queryByText('Pip is working')).toBeNull();
 		await expect(row(/Invite people by link/).getByText('Mira is working')).toBeVisible();
 	}}
@@ -7560,9 +7562,12 @@ function saveRoom(input: RoomInput) {
 		const controls = within(tasks.parentElement!);
 		const runDefault = controls.getByRole('button', { name: 'Run Web server' });
 		await expect(runDefault).toHaveTextContent('Run');
-		await expect(
-			within(changes.parentElement!).getByRole('link', { name: 'Review changes' })
-		).toHaveTextContent('Review');
+		const reviewChanges = within(changes.parentElement!).getByRole('link', {
+			name: 'Review changes'
+		});
+		await expect(reviewChanges).toHaveTextContent('Review');
+		for (const pill of [merge, runDefault, reviewChanges])
+			await expect(getComputedStyle(pill).boxShadow).toBe('none');
 		await userEvent.click(runDefault);
 		await expect(runTasks).toHaveBeenLastCalledWith(
 			expect.objectContaining({ workspaceId: 'Linus', tasks: ['web'] })
@@ -7571,9 +7576,7 @@ function saveRoom(input: RoomInput) {
 		await expect(stopJob).toHaveBeenLastCalledWith({ workspaceId: 'Linus', job: 'web' });
 		await expect(tasks).toHaveAttribute('aria-expanded', 'false');
 		if (!toggle) {
-			await userEvent.click(
-				within(changes.parentElement!).getByRole('link', { name: 'Review changes' })
-			);
+			await userEvent.click(reviewChanges);
 			await expect(changes).toHaveAttribute('aria-expanded', 'false');
 			await expect(canvas.getByRole('tabpanel', { name: /Combined diff.*rooms/ })).toBeVisible();
 		}
