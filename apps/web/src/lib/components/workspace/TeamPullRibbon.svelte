@@ -3,7 +3,7 @@
 	import type { Snippet } from 'svelte';
 
 	/** What a row of the Outline says of itself to the actions in it. */
-	export type RibbonView = { folded: boolean; onopenchecks?: () => void };
+	export type RibbonView = { folded: boolean; stable?: boolean; onopenchecks?: () => void };
 	export type Ribbon = {
 		render: Snippet<[RibbonView]>;
 		standing?: WorkspaceStanding | null;
@@ -133,11 +133,12 @@
 	}
 </script>
 
-{#snippet ribbonContent({ folded, onopenchecks }: RibbonView)}
+{#snippet ribbonContent({ folded, stable, onopenchecks }: RibbonView)}
 	{#if ribbon || outgoing || archive}
 		<WorkspaceActions
 			inline
 			{folded}
+			{stable}
 			{onopenchecks}
 			standing={outgoing ?? ribbon?.standing ?? null}
 			{actions}

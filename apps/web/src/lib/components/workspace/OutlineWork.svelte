@@ -122,7 +122,7 @@
 		if (local.unpushed) return local.unpushed + ' unpushed';
 	});
 	// Pick the message and action together so a busy sibling cannot mask a question.
-	function foldedDetail(
+	function workDetail(
 		trees: Checkout[],
 		crew: Member[],
 		setup: ReturnType<typeof setupOf>,
@@ -192,31 +192,33 @@
 				tone: 'text-muted'
 			} as const;
 	}
+
+	function headerFor(trees: Checkout[], pr?: Pull) {
+		const only = trees.length === 1 ? trees[0].tree : undefined;
+		const waiting = trees.find(({ tree }) => setupWaits(setupOf(tree)))?.tree;
+		const setup = waiting ? setupOf(waiting) : undefined;
+		const ribbon = ribbonFor?.({ pull: pr, tree: only });
+		const crew = crewOf(trees.flatMap(({ agents }) => agents));
+		const item = trees.length === 1 && trees[0].local?.files ? trees[0].local : pr;
+		const detail = workDetail(trees, crew, setup, ribbon, item, pr);
+		return { trees, only, waiting, setup, ribbon, crew, item, detail, pr } as const;
+	}
+	type Header = ReturnType<typeof headerFor>;
+	const header = $derived(headerFor(checkouts, pull));
 </script>
 
-<!-- The end of every row's header: a worktree's, a pull request's, and that of a worktree in it. -->
-{#snippet headerActions(
-	trees: Checkout[],
-	open: boolean,
-	lines?: { added: number; removed: number },
-	pull?: Pull
-)}
-	{@const only = trees.length === 1 ? trees[0].tree : undefined}
-	{@const waiting = open ? undefined : trees.find(({ tree }) => setupWaits(setupOf(tree)))?.tree}
+<!-- Expanding the node reveals more actions alongside the same status and next step. -->
+{#snippet headerActions(header: Header, open: boolean, lines?: { added: number; removed: number })}
+	{@const { trees, only, waiting, setup, ribbon, crew, item, detail, pr } = header}
 	{@const run = waiting && runs[waiting]}
-	{@const setup = waiting ? setupOf(waiting) : undefined}
-	{@const ribbon = ribbonFor?.({ pull, tree: only })}
-	{@const crew = crewOf(trees.flatMap(({ agents }) => agents))}
-	{@const item = trees.length === 1 && trees[0].local?.files ? trees[0].local : pull}
-	{@const detail = open ? undefined : foldedDetail(trees, crew, setup, ribbon, item, pull)}
 	{#if detail && detail.kind !== 'review' && detail.kind !== 'activity' && lines}
 		<DiffStat
-			class="mx-1 font-mono item-meta @max-2xs/outline:hidden"
+			class="mx-1 font-mono item-meta @max-2xs/outline:sr-only"
 			added={lines.added}
 			removed={lines.removed}
 		/>
 	{/if}
-	{#if !open && trees.length}
+	{#if trees.length}
 		<OutlineCrew {crew} runs={runsOf(trees)} />
 	{/if}
 	<div
@@ -230,19 +232,23 @@
 				{detail.text}
 			</span>
 		{/if}
+		{#if ribbon && (!detail || detail.kind === 'ribbon' || (open && detail.kind !== 'review'))}
+			{@render ribbon.render({
+				folded: !open,
+				stable: detail?.kind === 'ribbon',
+				onopenchecks: pr && (() => void outline.jump([row.key, pullSectionKey(pr, 'checks')]))
+			})}
+		{/if}
 		{#if detail?.kind === 'question'}
 			<Button size="xs" variant="primary" onclick={() => answer(detail.session)}>Answer</Button>
-		{:else if waiting && run && setup}
+		{:else if waiting && run && (setup === 'review' || setup === 'failed')}
 			{@render setupButton(
 				run.runner,
 				setup,
 				only ? undefined : () => void outline.jump([row.key, subtreeKey(waiting)])
 			)}
-		{:else if detail?.kind === 'checks' && pull}
-			<Button
-				size="xs"
-				onclick={() => void outline.jump([row.key, pullSectionKey(pull, 'checks')])}
-			>
+		{:else if detail?.kind === 'checks' && pr}
+			<Button size="xs" onclick={() => void outline.jump([row.key, pullSectionKey(pr, 'checks')])}>
 				Inspect
 			</Button>
 		{:else if detail?.kind === 'failed'}
@@ -261,12 +267,7 @@
 						: resolve(`/workspaces/[id]?changes=${encodeURIComponent(item.id)}`, { id })}
 				/>
 			{/if}
-		{:else if ribbon}
-			{@render ribbon.render({
-				folded: !open,
-				onopenchecks: pull && (() => void outline.jump([row.key, pullSectionKey(pull, 'checks')]))
-			})}
-		{:else if pull && standing}
+		{:else if !ribbon && pr && standing}
 			<StandingIcon {standing} />
 		{/if}
 	</div>
@@ -319,12 +320,18 @@
 	{/if}
 {/snippet}
 
-{#snippet localChanges({ tree }: Checkout, item: NonNullable<Checkout['local']>, differs?: string)}
+{#snippet localChanges(
+	header: Header,
+	{ tree }: Checkout,
+	item: NonNullable<Checkout['local']>,
+	differs?: string
+)}
 	<OutlineChanges
 		rowKey={treeSectionKey(tree, 'changes')}
 		{item}
 		files={item.files}
-		lines={item}
+		headerReview={header.detail?.kind === 'review'}
+		commit={header.detail?.kind === 'review' ? header.ribbon : undefined}
 		{differs}
 		{comparisons}
 		{showDiff}
@@ -409,10 +416,17 @@
 	{/if}
 {/snippet}
 
-{#snippet setupRow({ tree }: Checkout)}
+{#snippet setupRow({ tree }: Checkout, header: Header)}
 	{@const setup = setupOf(tree)}
 	{@const run = runs[tree]}
-	{#if setup && run}<OutlineSetup runner={run.runner} {setup} />{/if}
+	{#if setup && run}
+		{#if header.detail?.kind === 'setup'}
+			{#if setup === 'failed'}<OutlineItem
+					label="Setup output"
+					onclick={() => run.runner.show('setup')}
+				/>{/if}
+		{:else}<OutlineSetup runner={run.runner} {setup} />{/if}
+	{/if}
 {/snippet}
 
 <!-- One of several worktrees on the pull request, with only what is its own. -->
@@ -420,6 +434,7 @@
 	{@const key = subtreeKey(each.tree)}
 	{@const name = checkoutLabel(each.tree)}
 	{@const open = isOpen(key)}
+	{@const nested = headerFor([each])}
 	<div data-checkout={each.tree}>
 		<OutlineNode
 			rowKey={key}
@@ -430,10 +445,10 @@
 			class="h-8 font-mono text-xs"
 		>
 			{#snippet actions()}
-				{@render headerActions([each], open, each.local?.files ? each.local : undefined)}
+				{@render headerActions(nested, open, each.local?.files ? each.local : undefined)}
 			{/snippet}
-			{@render setupRow(each)}
-			{#if each.local?.files}{@render localChanges(each, each.local)}{/if}
+			{@render setupRow(each, nested)}
+			{#if each.local?.files}{@render localChanges(nested, each, each.local)}{/if}
 			{@render workbench(each)}
 			{@render agentRows(each)}
 		</OutlineNode>
@@ -507,22 +522,22 @@
 				<span class="-ml-1">
 					<PullStatus item={pull} label={pull.draft ? 'Draft' : pull.state} />
 				</span>
-				<!-- Short of room, a folded row is for its title. -->
-				<span class={['shrink-0 text-muted', !open && '@max-md/outline:sr-only']}>
+				<!-- Reserve the same space for the title in both states. -->
+				<span class="shrink-0 text-muted @max-md/outline:sr-only">
 					{keyOf(pull)}
 				</span>
 			{/if}
 		{/snippet}
 		{#snippet summary()}{#if base}<span class="sr-only">Based on {keyOf(base)}</span>{/if}{/snippet}
 		{#snippet actions()}
-			{@render headerActions(checkouts, open, lines, pull)}
+			{@render headerActions(header, open, lines)}
 		{/snippet}
 
 		{#if checkout}
-			{@render setupRow(checkout)}
+			{@render setupRow(checkout, header)}
 		{/if}
 		{#if checkout && local}
-			{@render localChanges(checkout, local, differs)}
+			{@render localChanges(header, checkout, local, differs)}
 		{:else if pull}
 			<OutlineChanges
 				rowKey={checkout
@@ -530,7 +545,8 @@
 					: pullSectionKey(pull, 'changes')}
 				item={pull}
 				files={pull.stats?.files ?? 0}
-				{lines}
+				headerReview={header.detail?.kind === 'review'}
+				commit={header.detail?.kind === 'review' ? header.ribbon : undefined}
 				{comparisons}
 				{showDiff}
 				activePath={activePath?.key === keyOf(pull) ? activePath.path : undefined}

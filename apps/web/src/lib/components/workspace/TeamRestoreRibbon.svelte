@@ -38,11 +38,12 @@
 	}
 </script>
 
-{#snippet ribbonContent({ folded }: RibbonView)}
+{#snippet ribbonContent({ folded, stable }: RibbonView)}
 	{#if restore}
 		<WorkspaceActions
 			inline
 			{folded}
+			{stable}
 			{standing}
 			actions={[action]}
 			pending={busy ? [action.id] : []}
