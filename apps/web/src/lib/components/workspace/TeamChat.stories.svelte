@@ -8733,5 +8733,22 @@ function saveRoom(input: RoomInput) {
 			await canvas.findByRole('button', { name: 'Choose file: src/permissions.ts' })
 		).toBeVisible();
 		await expect(canvas.getByText('2 of 2')).toBeVisible();
+		await atWidth(async (resize) => {
+			const user = userEvent.setup();
+			const go = async (name: string) => user.click(await canvas.findByRole('button', { name }));
+			await resize(390);
+			await go('Outline');
+			await go('Team Chat');
+			await expect(canvas.getByRole('tabpanel', { name: /Chat/ })).toBeVisible();
+			await go('Outline');
+			await go('Diff');
+			await expect(
+				await canvas.findByRole('button', { name: 'Choose file: src/permissions.ts' })
+			).toBeVisible();
+			await expect(canvas.getByText('2 of 2')).toBeVisible();
+			await resize(840);
+			await expect(await canvas.findByRole('tab', { name: 'Outline' })).toBeVisible();
+			await expect(canvas.queryByRole('button', { name: 'Outline' })).toBeNull();
+		});
 	}}
 />

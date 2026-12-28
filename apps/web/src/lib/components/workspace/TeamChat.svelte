@@ -974,7 +974,13 @@
 		if (draft.sameComparison(comment)) openDiff(comment.path);
 		else showDiff(comment.item, comment.path, comment.scope);
 	}
-	const mainTitle = $derived(chatVisible ? 'Team Chat' : diffVisible ? 'Diff' : 'Terminal');
+	// The visible pane already has tabs. Offer only destinations on the other side.
+	const hiddenLayout = $derived(showSide ? main : sideLayout);
+	const returnToOther = $derived(
+		groupsOf(hiddenLayout).some(
+			({ active }) => active && !['chat', 'outline', 'diff'].includes(active)
+		)
+	);
 	const sideTitle = $derived(
 		SIDE_LABELS[groupsOf(sideLayout)[0]?.active as keyof typeof SIDE_LABELS] ?? 'Outline'
 	);
@@ -1965,9 +1971,47 @@
 			label={chat.legacy ? 'Workspace tokens' : 'Team tokens'}
 		/>
 		{#if !wide}
-			<button class="quiet-action max-w-1/2" onclick={() => (showSide = !showSide)}>
-				<span class="truncate">{showSide ? mainTitle : sideTitle}</span>
-			</button>
+			<div class="tools shrink-0">
+				{#if returnToOther || (showSide && inspected)}
+					<Button
+						variant="ghost"
+						size="sm"
+						icon="icon-[lucide--arrow-left]"
+						label="Return to previous pane"
+						onclick={() => (showSide = !showSide)}
+					/>
+				{/if}
+				{#if showSide}
+					<Button
+						variant="ghost"
+						size="sm"
+						icon="icon-[lucide--messages-square]"
+						aria-label="Team Chat"
+						onclick={() => selectTab('chat')}
+					>
+						Chat
+					</Button>
+				{:else}
+					<Button
+						variant="ghost"
+						size="sm"
+						icon="icon-[lucide--list-tree]"
+						onclick={() => selectTab('outline')}
+					>
+						Outline
+					</Button>
+				{/if}
+				{#if tabsOf(hiddenLayout).includes('diff')}
+					<Button
+						variant="ghost"
+						size="sm"
+						icon="icon-[lucide--file-diff]"
+						onclick={() => selectTab('diff')}
+					>
+						Diff
+					</Button>
+				{/if}
+			</div>
 		{/if}
 	</TitleBar>
 	{#if archiveProblems[id] || runProblem}
