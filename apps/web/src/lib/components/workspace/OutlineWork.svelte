@@ -219,7 +219,18 @@
 		/>
 	{/if}
 	{#if trees.length}
-		<OutlineCrew {crew} runs={runsOf(trees)} />
+		<OutlineCrew
+			{crew}
+			runs={runsOf(trees)}
+			reveal={only
+				? () =>
+						void outline.jump([
+							row.key,
+							...(checkouts.length > 1 ? [subtreeKey(only)] : []),
+							treeSectionKey(only, 'tasks')
+						])
+				: undefined}
+		/>
 	{/if}
 	<div
 		data-outline-detail={detail ? '' : undefined}

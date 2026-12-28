@@ -1959,6 +1959,58 @@ function saveRoom(input: RoomInput) {
 	}}
 />
 <Story
+	name="Task shortcuts"
+	args={{
+		...rooms,
+		...workStates,
+		execution: {
+			...workStates.execution,
+			watch(id) {
+				const run = workStates.execution.watch(id).current!;
+				return {
+					current: {
+						...run,
+						startingJobs: id === 'ready' ? ['web'] : [],
+						finished: id === 'failing' ? { 'run-check': 1 } : run.finished,
+						config: {
+							...run.config!,
+							tasks: run.config!.tasks.map((t) =>
+								t.name === 'web' ? { ...t, href: 'http://localhost:20001/' } : t
+							)
+						}
+					}
+				};
+			}
+		},
+		watchPullActions: (key) => pullControls(workStates.chat, key)
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const { row, title } = await showOutline(canvas);
+		const preview = row('feat/room-topics');
+		await expect(preview.getByRole('button', { name: 'Preview Web server' })).toBeVisible();
+		await expect(preview.getByRole('button', { name: 'Show output of Web server' })).toBeVisible();
+		await expect(row(/Optional private room names/).getByText('Starting')).toBeInTheDocument();
+		await expect(
+			row(/Scoped role assignments/).getByRole('button', { name: 'Failed · Show output of Check' })
+		).toBeVisible();
+		const idle = row(/Invite people by link/);
+		await userEvent.click(idle.getByRole('button', { name: 'Show tasks' }));
+		await waitFor(() =>
+			expect(idle.getByRole('button', { name: /^Tasks/, expanded: true })).toHaveFocus()
+		);
+		await expect(idle.getByRole('button', { name: 'Open Web server' })).toBeVisible();
+		await userEvent.click(title(/Invite people by link/));
+		await userEvent.click(preview.getByRole('button', { name: 'Preview Web server' }));
+		await expect(runTasks).toHaveBeenLastCalledWith(
+			expect.objectContaining({ workspaceId: 'tasks', tasks: ['web'] })
+		);
+		await userEvent.click(preview.getByRole('button', { name: 'Show output of Web server' }));
+		await waitFor(() =>
+			expect(canvas.getByRole('tab', { name: /Web server/, selected: true })).toBeVisible()
+		);
+	}}
+/>
+<Story
 	name="Task status on folded worktrees"
 	globals={{ theme: 'dark' }}
 	args={{
@@ -1988,7 +2040,8 @@ function saveRoom(input: RoomInput) {
 		);
 		const idle = row('feat/room-permissions');
 		expect(idle.queryByRole('img', { name: 'Task running' })).toBeNull();
-		// The sign only says so. What to do about it is under Tasks.
+		await expect(idle.getByRole('button', { name: 'Show tasks' })).toBeVisible();
+		// Opening the list does not start commands.
 		for (const each of [row('Ada · rooms'), idle])
 			expect(each.queryByRole('button', { name: /^(Run |Stop )/ })).toBeNull();
 	}}
@@ -7093,7 +7146,11 @@ function saveRoom(input: RoomInput) {
 					.map((button) => button.getAttribute('aria-label'));
 			const before = actions();
 			if (typeof name === 'string')
-				await expect(before).toEqual(['Sync 2 incoming commits', 'Create PR']);
+				await expect(before).toEqual([
+					'Running · Show output of Web server',
+					'Sync 2 incoming commits',
+					'Create PR'
+				]);
 			else await expect(before).toContain('Fix errors');
 			const height = header.offsetHeight;
 			await userEvent.click(toggle);
@@ -7166,6 +7223,7 @@ function saveRoom(input: RoomInput) {
 		const next = (name: string | RegExp) =>
 			within(title(name).closest<HTMLElement>('.item')!)
 				.queryAllByRole('button')
+				.filter((button) => !button.closest('[data-task-shortcut]'))
 				.map((button) => button.getAttribute('aria-label'))
 				.filter(Boolean);
 		// The header keeps secondary actions alongside the next step.

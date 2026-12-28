@@ -54,10 +54,14 @@
 	const running = $derived(runningTasks(tasks, stateOf));
 	const icon = $derived(running.length ? runningIcon(tasks, stateOf) : 'icon-[lucide--play]');
 	const name = $derived(defaultsLabel(tasks));
+	// Outline already offers the running default's preview on its worktree and task rows.
+	const previewAvailable = $derived(
+		labelled && defaults.length === 1 && defaults[0].href && stateOf(defaults[0].name) === 'running'
+	);
 </script>
 
 {#snippet runLabel()}Run{/snippet}
-{#if defaults.length}
+{#if defaults.length && !previewAvailable}
 	<Button
 		variant={labelled ? 'secondary' : 'ghost'}
 		size={labelled ? 'xs' : 'sm'}
