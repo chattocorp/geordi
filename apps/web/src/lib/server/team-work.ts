@@ -1,5 +1,6 @@
 import { teamPullSummary, teamPullKey } from '../review.ts';
 import type { Changes, FileChange, PullRequest } from '@geordi/protocol';
+import { pullUrl } from './pull-url.ts';
 import type { Standing, Standings } from './standings.ts';
 import { UNTITLED, type createWorkspaces } from './workspaces.ts';
 type Team = NonNullable<ReturnType<ReturnType<typeof createWorkspaces>['teamChat']>>;
@@ -22,13 +23,6 @@ function totals(files: FileChange[]) {
 function nominate(owners: Map<string, string | null>, number: string, id: string) {
 	const previous = owners.get(number);
 	owners.set(number, previous === undefined || previous === id ? id : null);
-}
-
-export function reportedPullUrl(link: string) {
-	const match = /^(https?:\/\/[^?#]+?)\/(?:pull|pulls|-\/merge_requests)\/(\d{1,10})\b/.exec(link);
-	if (!match) return;
-	const [url, origin, number] = match;
-	return { url, origin, number };
 }
 
 type Known = Pick<Standings, 'address' | 'reported'> & {
@@ -194,7 +188,7 @@ export function teamWork({ replyCandidates, homeRepoId, ...chat }: Team, known: 
 	/** Reported pull requests that could not be looked up, or are in no repository of the team. */
 	const unavailable = new Map<string, { number: string; url: string; repoId?: string }>();
 	function linkPull(link: string, mention = false) {
-		const match = reportedPullUrl(link);
+		const match = pullUrl(link);
 		if (!match) return;
 		const { url, origin, number } = match;
 		// Never look up a foreign URL by its number in a repository of the team.

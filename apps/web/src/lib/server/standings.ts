@@ -1,5 +1,7 @@
 import { CI_REFRESH_MS, type Changes, type PullRequest, type Upstream } from '@geordi/protocol';
 import { isPauseError, type NumberedPull } from '@geordi/upstream';
+import { RETRY_MS, createLookups, reason, retryAfter, shownOf } from './lookups.ts';
+import { pullUrlsIn } from './pull-url.ts';
 
 /** What a daemon says of a worktree's files and branch. */
 export type Local = {
@@ -63,8 +65,6 @@ const LOCAL_FALLBACK_MS = 60_000;
 const BUSY_LOCAL_MS = 15_000;
 /** How much less often a worktree with an agent at work, which nobody has open, is looked at upstream. */
 const BUSY_FACTOR = 3;
-/** How soon to ask again about what nobody could say anything of. */
-const RETRY_MS = 20_000;
 /** How many worktrees' local Git is asked about at a time: a full status is expensive. */
 const AT_ONCE = 3;
 /** How many first looks upstream run at a time. A daemon answers those that arrive together with few requests. */
@@ -76,13 +76,6 @@ const PULL_BATCH = 20;
 const REPORTS_AT_ONCE = 60;
 /** How often a repository's address is asked for again: its `origin` hardly ever moves. */
 const ADDRESS_MS = 5 * 60_000;
-/** The longest wait before asking again about what keeps failing. */
-const MAX_RETRY_MS = 10 * 60_000;
-
-/** A pull request's address, as forges write them: its repository's, and its number. */
-const PULL_URL =
-	/(https?:\/\/[^\s"'<>()]+?)\/(?:pull|pulls|-\/merge_requests|pull-requests)\/(\d+)/g;
-
 /** How long an answer from the forge is good for when archiving. */
 const CHECKED_MS = 30_000;
 /** How long archiving waits for the forge before it says so. */
@@ -115,13 +108,7 @@ function readBudget(limit: number, now: () => number) {
 	};
 }
 
-/** How long to wait after so many failures in a row. */
-export const retryAfter = (failures: number) =>
-	Math.min(RETRY_MS * 2 ** (failures - 1), MAX_RETRY_MS);
-
 const reportKey = (origin: string, number: string) => `${origin.toLowerCase()}#${number}`;
-
-const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Whether two answers say the same, whenever they were given. */
 const sameUpstream = (a: Upstream | null, b: Upstream | null) =>
@@ -255,25 +242,19 @@ export function createStandings(options: {
 		{ at: number; url?: string | null; failures: number; asking: boolean }
 	>();
 	/** Reported pull requests, by address: read once for every team and viewer. */
-	const reported = new Map<
-		string,
+	const reported = createLookups<
 		{
 			origin: string;
 			number: string;
-			teams: Set<string>;
-			at: number;
-			/** `undefined` until the forge answered; `null` if there is none to read. */
-			pull?: ReportedPull | null;
 			/** What a worktree's standing said, where one knows it: it is then not read here. */
 			source?: object;
-			/** Another one whenever a standing was taken over: a read begun before that is out of date. */
-			revision: number;
-			refreshAfterMs: number;
-			failures: number;
-			reading: boolean;
-			stale: boolean;
-		}
-	>();
+		},
+		ReportedPull
+	>({
+		tell: (_, teams) => teams.forEach(tell),
+		warn: ({ origin, number }, problem) => warn(reportKey(origin, number), problem),
+		now
+	});
 	/** The last check of each worktree before archiving it. */
 	const checks = new Map<string, Check>();
 	let watched = '';
@@ -551,73 +532,38 @@ export function createStandings(options: {
 
 	/** Notes which reported pull requests are wanted, and what worktrees know of them. */
 	function noteReports(teams: Reports[]) {
-		const wanted = new Map<string, Set<string>>();
+		reported.want(
+			teams.flatMap(({ team, repoIds, pulls }) => {
+				const origins = new Set(repoIds.map((repoId) => address(repoId)?.toLowerCase()));
+				return pulls
+					.filter(({ origin }) => origins.has(origin.toLowerCase()))
+					.map(({ origin, number }) => ({
+						team,
+						entry: reported.entryOf(reportKey(origin, number), { origin, number }, FRESH_MS)
+					}));
+			})
+		);
 		const known = standingPulls();
-		for (const { team, repoIds, pulls } of teams) {
-			const origins = new Set(repoIds.map((repoId) => address(repoId)?.toLowerCase()));
-			for (const { origin, number } of pulls) {
-				if (!origins.has(origin.toLowerCase())) continue;
-				const key = reportKey(origin, number);
-				const asking = wanted.get(key) ?? new Set();
-				wanted.set(key, asking.add(team));
-				if (!reported.has(key))
-					reported.set(key, {
-						origin,
-						number,
-						teams: asking,
-						at: -Infinity,
-						revision: 0,
-						refreshAfterMs: FRESH_MS,
-						failures: 0,
-						reading: false,
-						stale: false
-					});
-			}
-		}
-		for (const [key, entry] of reported) {
-			const teams = wanted.get(key);
-			if (!teams) {
-				reported.delete(key);
+		for (const [key, entry] of reported.entries) {
+			if (!entry.teams.size) {
+				reported.entries.delete(key);
 				continue;
 			}
-			entry.teams = teams;
 			const standing = known.get(key);
 			// Kept for when the worktree is archived: it must not have to be read again to stay.
-			if (standing && entry.source !== standing.source) {
-				Object.assign(entry, { pull: standing.pull, at: now(), failures: 0, stale: false });
-				entry.revision++;
-				for (const team of teams) tell(team);
-			}
+			if (standing && entry.source !== standing.source) reported.supply(entry, standing.pull);
 			entry.source = standing?.source;
 		}
 	}
 
-	/** Reads a reported pull request. What was known stands if the forge cannot be asked. */
-	async function readReport(entry: NonNullable<ReturnType<typeof reported.get>>) {
-		if (!loadPull) return;
-		const before = reportedPull(entry.origin, entry.number);
-		const { revision } = entry;
-		entry.reading = true;
-		entry.stale = false;
-		const answer = await loadPull(entry.origin, entry.number).catch((error) => ({ error }));
-		entry.reading = false;
-		// a worktree's standing said so meanwhile, and counts, even if that is gone again
-		if (entry.revision !== revision) return;
-		entry.at = now();
-		if ('error' in answer) {
-			entry.failures++;
-			if (entry.failures === 1) warn(reportKey(entry.origin, entry.number), reason(answer.error));
-		} else {
-			const { refreshAfterMs } = answer;
-			// a state nobody can make sense of says no more than no answer
-			const pull = answer.pull?.state === 'unknown' ? null : answer.pull;
-			const same = !!pull && JSON.stringify(pull) === JSON.stringify(entry.pull);
-			// One that was there and cannot be read now has not become another.
-			if (!same && (pull || !entry.pull)) entry.pull = pull;
-			Object.assign(entry, { refreshAfterMs, failures: pull ? 0 : entry.failures + 1 });
-		}
-		if (reportedPull(entry.origin, entry.number) !== before)
-			for (const team of entry.teams) tell(team);
+	async function loadReport(
+		load: NonNullable<typeof loadPull>,
+		{ origin, number }: { origin: string; number: string }
+	) {
+		const { pull, refreshAfterMs } = await load(origin, number);
+		// a state nobody can make sense of says no more than no answer
+		const value = pull?.state === 'unknown' ? null : pull;
+		return { value, refreshAfterMs, failed: !value };
 	}
 
 	/**
@@ -627,30 +573,32 @@ export function createStandings(options: {
 	 */
 	async function lookReports() {
 		const teams = reports();
-		if (!teams.length && !reported.size) return;
+		if (!teams.length && !reported.entries.size) return;
 		noteReports(teams);
 		// asked for anew: a later tick may have noted more while this one waited
 		if (await lookAddresses(teams)) noteReports(reports());
-		const time = now();
-		const due = [...reported.values()].reverse().filter((entry) => {
-			if (entry.source || entry.reading) return false;
-			if (entry.stale) return true;
-			if (entry.failures) return time - entry.at >= retryAfter(entry.failures);
-			return !entry.pull || time - entry.at >= entry.refreshAfterMs;
-		});
-		const running = [...reported.values()].filter((entry) => entry.reading).length;
+		if (!loadPull) return;
+		const all = [...reported.entries.values()];
+		const due = all
+			.reverse()
+			.filter(
+				(entry) =>
+					!entry.source &&
+					!entry.reading &&
+					(entry.stale || reported.isDue(entry, entry.value ? entry.refreshAfterMs : 0))
+			);
+		const running = all.filter((entry) => entry.reading).length;
 		await Promise.all(
 			due
-				.sort((a, b) => Number(!!a.pull) - Number(!!b.pull))
+				.sort((a, b) => Number(!!a.value) - Number(!!b.value))
 				.slice(0, Math.max(0, REPORTS_AT_ONCE - running))
-				.map(readReport)
+				.map((entry) => reported.read(entry, () => loadReport(loadPull, entry)))
 		);
 	}
 
 	function reportedPull(origin: string, number: string): ReportedPull | null | undefined {
-		const entry = reported.get(reportKey(origin, number));
-		// once may be a hiccup; twice is worth saying
-		return entry?.pull === undefined && (entry?.failures ?? 0) > 1 ? null : entry?.pull;
+		const entry = reported.entries.get(reportKey(origin, number));
+		return entry && shownOf(entry);
 	}
 
 	/** Looks at a worktree now, locally and upstream: see `look`. */
@@ -715,7 +663,7 @@ export function createStandings(options: {
 				for (const pull of (remote ? remote.others : earlier.get(worktreeId)) ?? [])
 					add(repoId, pull);
 			}
-			for (const { origin, pull } of reported.values()) {
+			for (const { origin, value: pull } of reported.entries.values()) {
 				const repoId = ids.get(origin.toLowerCase());
 				if (repoId && pull) add(repoId, pull);
 			}
@@ -826,8 +774,8 @@ export function createStandings(options: {
 			if (!upstream?.repoUrl || upstream.pull?.state === 'open') return;
 			const seen = named.get(worktreeId) ?? new Set<string>();
 			const before = seen.size;
-			for (const [, url, number] of output.matchAll(PULL_URL))
-				if (url.toLowerCase() === upstream.repoUrl.toLowerCase()) seen.add(number);
+			for (const { origin, number } of pullUrlsIn(output))
+				if (origin.toLowerCase() === upstream.repoUrl.toLowerCase()) seen.add(number);
 			if (seen.size === before) return;
 			named.set(worktreeId, seen);
 			void look(worktreeId, { fresh: true });
@@ -848,11 +796,11 @@ export function createStandings(options: {
 				else void lookUpstream(id);
 			}
 			// looked at with the next tick
-			for (const entry of reported.values())
+			for (const entry of reported.entries.values())
 				if (
 					entry.origin.toLowerCase() === repoUrl.toLowerCase() &&
-					entry.pull?.branch &&
-					changed.has(entry.pull.branch)
+					entry.value?.branch &&
+					changed.has(entry.value.branch)
 				)
 					entry.stale = true;
 		},
