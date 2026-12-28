@@ -1,9 +1,15 @@
 <script lang="ts">
 	// For stories: Markdown as a conversation shows it, with workspaces to link to
 	import Markdown from './Markdown.svelte';
-	import { setWorkspaceLinks, workspaceLinks } from '#lib/workspace-links.ts';
+	import { providePullTitles } from '@geordi/ui/references';
+	import {
+		pullTitlesFor,
+		setWorkspaceLinks,
+		workspaceLinks,
+		type ReferencePull
+	} from '#lib/workspace-links.ts';
 
-	let { text }: { text: string } = $props();
+	let { text, pulls = [] }: { text: string; pulls?: ReferencePull[] } = $props();
 
 	const links = workspaceLinks(
 		[
@@ -18,6 +24,8 @@
 		'here'
 	);
 	setWorkspaceLinks(() => links);
+	const titles = $derived(pullTitlesFor(pulls));
+	providePullTitles(() => titles);
 </script>
 
 <Markdown {text} />

@@ -118,6 +118,37 @@ describe('pull requests in team messages', () => {
 		expect(inlinePulls).toEqual(new Set(['42']));
 	});
 
+	it('shows a link named by its kind and number as a pill with the number', () => {
+		const pill = (text: string) => />([^<]*)<\/a>/.exec(render(text))?.[1];
+		for (const name of ['PR #42', 'PR 42', 'pull request #42']) {
+			const html = render(`[${name}](${url})`);
+			expect(html).toContain('class="reference-pill whitespace-nowrap"');
+			expect(html).toContain('data-work-pull="42"');
+			expect(pill(`[${name}](${url})`)).toBe('#42');
+		}
+		expect(pill(`[MR #42](${client})`)).toBe('client#42');
+		// not of this team: another workspace's, an unknown one, an issue
+		expect(render('[PR #7](https://github.com/o/b/pull/7)')).toContain(
+			'data-pull-url="https://github.com/o/b/pull/7"'
+		);
+		expect(pill('[PR #9](https://github.com/o/c/pull/9)')).toBe('#9');
+		expect(pill('[issue #9](https://github.com/o/c/issues/9)')).toBe('#9');
+		expect(pill('[PR #9](https://bitbucket.org/o/c/pull-requests/9)')).toBe('#9');
+		expect(pill('[PR #9](/repos/c/pulls/9)')).toBe('#9');
+		// what says something else, or leads elsewhere, stays as written
+		for (const text of [
+			`[PR #41](${url})`,
+			`[the fix](${url})`,
+			'[PR #42](https://x.test/42)',
+			'[PR #42](https://github.com/o/a/issues?q=/pull/42)'
+		]) {
+			expect(render(text)).not.toContain('reference-pill');
+		}
+		expect(renderMarkdown('[Issue #42](docs/issues/42/details.md)', { root: '/w' })).toContain(
+			'>Issue #42</button>'
+		);
+	});
+
 	it('keeps formatted labels and differentiates identical numbers across repositories', () => {
 		const address = client + '/diffs#note';
 		const html = render('[**Client fix**](' + address + ') and client#42. See #42.');
