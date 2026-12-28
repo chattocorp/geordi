@@ -1,6 +1,12 @@
 <script lang="ts" module>
 	import { availablePresets } from '#lib/available-presets.ts';
-	import { effortName, permissionIcons, permissionName, presetSetup } from './agent-setup.ts';
+	import {
+		effortName,
+		permissionIcons,
+		permissionName,
+		permissionShort,
+		presetSetup
+	} from './agent-setup.ts';
 	import {
 		MODEL_SETTING,
 		defaultPermissionMode,
@@ -312,7 +318,7 @@
 			</span>
 		{:else if startedAs}
 			<!-- who it is, then what it runs on now: that may have been changed since -->
-			<span class="shrink-0 text-ink">{startedAs}</span>
+			<span class="shrink-0 text-ink @max-sm/reply:hidden">{startedAs}</span>
 			<span class="truncate">{modelLabel}</span>
 		{:else}
 			<span class="truncate text-ink">{modelLabel}</span>
@@ -352,9 +358,9 @@
 		bind:value={() => effort ?? '', (level) => set(harness.agent, { effort: level || undefined })}
 	>
 		{#snippet trigger()}
-			{#if effort}<span class="text-ink">{effortName(effort)}</span>{:else}{reportedEffort
-					? defaultEffort
-					: 'Effort'}{/if}
+			<span class={['truncate', effort && 'text-ink']}>
+				{effort ? effortName(effort) : reportedEffort ? defaultEffort : 'Effort'}
+			</span>
 		{/snippet}
 	</Select>
 {:else if reportedEffort}
@@ -363,6 +369,7 @@
 
 <Select
 	label="Permission mode"
+	title={permissionName(permissionMode, harness.agent)}
 	options={(['auto', 'sandboxed', 'full-access'] satisfies PermissionMode[])
 		.map((value): SelectOption<PermissionMode> => ({
 			value,
@@ -379,6 +386,19 @@
 		(value) => set(harness.agent, { permissionMode: value }, { keepPreset: true })
 	}
 >
+	{#snippet trigger()}
+		<span aria-hidden="true" class={['size-4 shrink-0', permissionIcons[permissionMode]]}></span>
+		{#if permissionModes.includes(permissionMode)}
+			<span class="truncate @max-xl/reply:hidden">
+				{permissionName(permissionMode, harness.agent)}
+			</span>
+			<span class="hidden truncate @max-xl/reply:inline @max-2xs/reply:sr-only">
+				{permissionShort(permissionMode, harness.agent)}
+			</span>
+		{:else}
+			<span class="truncate">{permissionName(permissionMode, harness.agent)} · unavailable</span>
+		{/if}
+	{/snippet}
 	{#snippet icon(option)}
 		<span aria-hidden="true" class={['size-4 shrink-0', permissionIcons[option.value]]}></span>
 	{/snippet}

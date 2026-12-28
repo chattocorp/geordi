@@ -38,7 +38,12 @@
 	{#if crew.length}
 		<span aria-hidden="true" data-crew class="flex items-center gap-1 pr-1">
 			{#each crew.slice(0, 3) as session, i (sessionId(session))}
-				<span class={[i > (busy ? 0 : 1) && '@max-md/outline:hidden']}>
+				<span
+					class={[
+						i > (busy ? 0 : 1) && '@max-md/outline:hidden',
+						i > 0 && '@max-xs/outline:hidden'
+					]}
+				>
 					{@render face(session)}
 				</span>
 			{/each}

@@ -63,7 +63,6 @@ const everywhere = (at: Partial<Everywhere> = {}): Everywhere =>
 			recency: [],
 			anyUnread: false,
 			sidebarOpen: true,
-			wide: true,
 			showSnoozed: false,
 			focus: null,
 			theme: 'system',

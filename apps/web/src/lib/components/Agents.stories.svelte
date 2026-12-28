@@ -9,6 +9,7 @@
 	import { expect, userEvent, within } from 'storybook/test';
 	import WorkspaceTeam from './workspace/WorkspaceTeam.svelte';
 	import { availablePresets } from '#lib/available-presets.ts';
+	import ReplyComposer from '@geordi/ui/ReplyComposer.svelte';
 	import Composer from '@geordi/ui/Composer.svelte';
 	import ComposerButton from '@geordi/ui/ComposerButton.svelte';
 	import Providers from './Providers.svelte';
@@ -340,4 +341,38 @@
 	}}
 >
 	{@render creation(presets.slice(2))}
+</Story>
+
+<Story
+	name="Compact reply"
+	asChild
+	play={async ({ canvas }) => {
+		const permissions = canvas.getByRole('button', {
+			name: 'Permission mode: Full Permissions (Sandboxed)'
+		});
+		const send = canvas.getByRole('button', { name: 'Send' });
+		await expect(canvas.getByText('Sandbox')).toBeVisible();
+		await expect(
+			Math.abs(permissions.getBoundingClientRect().top - send.getBoundingClientRect().top)
+		).toBeLessThan(4);
+		await userEvent.click(permissions);
+		await expect(
+			canvas.getByRole('option', { name: 'Full Permissions (Sandboxed)' })
+		).toBeVisible();
+	}}
+>
+	<div class="max-w-md">
+		<ReplyComposer form={{ onsubmit: (event) => event.preventDefault() }} onstop={() => {}}>
+			{#snippet options()}
+				<HarnessPicker
+					{harnesses}
+					choice={{
+						agent: 'claude',
+						settings: { claude: { model: 'opus', effort: 'high', permissionMode: 'sandboxed' } }
+					}}
+					onchange={() => {}}
+				/>
+			{/snippet}
+		</ReplyComposer>
+	</div>
 </Story>

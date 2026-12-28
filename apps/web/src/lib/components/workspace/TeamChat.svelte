@@ -25,7 +25,7 @@
 	import { jobOf } from './task-runner.svelte.ts';
 	import { problemOf } from '#lib/problem.ts';
 	import JobMark from '@geordi/ui/JobMark.svelte';
-	import { MediaQuery, SvelteMap, SvelteSet } from 'svelte/reactivity';
+	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { persisted } from '@geordi/ui/persisted';
 	import { teamPullKey, teamPullRef } from '#lib/review.ts';
 	import {
@@ -272,7 +272,9 @@
 	const folds = outlineFolds(untrack(() => id));
 	let showSide = $state(false);
 	let collapsed = $state(false);
-	const wide = new MediaQuery('(min-width: 64rem)');
+	// The measured split excludes the two 8px outer margins.
+	let width = $state(0);
+	const wide = $derived(width >= 480 + 8 + 296);
 	type Arrangement = {
 		main: Layout;
 		/** The sidebar: the Outline, and what was put beside or below it. */
@@ -618,16 +620,16 @@
 	const chatVisible = $derived(chatPane.active === 'chat');
 	/** Whether the person can see the chat: a narrow window shows one side, and an agent's
 	 * conversation covers it. */
-	const chatShown = $derived(chatVisible && !inspected && (wide.current || !showSide));
+	const chatShown = $derived(chatVisible && !inspected && (wide || !showSide));
 	const diffVisible = $derived(panes.some((pane) => pane.active === 'diff'));
 	/** Whether the person can see the diff. */
 	const diffShown = $derived(
 		groupsOf(main).some((pane) => pane.active === 'diff')
-			? wide.current || !showSide
-			: diffVisible && (wide.current ? !collapsed : showSide)
+			? wide || !showSide
+			: diffVisible && (wide ? !collapsed : showSide)
 	);
 	const outlineVisible = $derived(panes.some((pane) => pane.active === 'outline'));
-	const ribbonsVisible = $derived(outlineVisible && (wide.current ? !collapsed : showSide));
+	const ribbonsVisible = $derived(outlineVisible && (wide ? !collapsed : showSide));
 	type Selection = Pick<Arrangement, 'review' | 'diff'>;
 	/** Brings a tab to the front where it is, or opens it where it belongs. */
 	function reveal(tab: string, selection: Selection = saved) {
@@ -652,7 +654,7 @@
 		}
 		const side = reveal(tab, selection);
 		if (side) collapsed = false;
-		showSide = side && !wide.current;
+		showSide = side && !wide;
 		focusedTab = tab;
 		focusedTree = undefined;
 	}
@@ -972,14 +974,21 @@
 		if (draft.sameComparison(comment)) openDiff(comment.path);
 		else showDiff(comment.item, comment.path, comment.scope);
 	}
-	let width = $state(0);
-	const mainTitle = $derived(chatVisible ? 'Team Chat' : diffVisible ? 'Diff' : 'Terminal');
+	// The visible pane already has tabs. Offer only destinations on the other side.
+	const hiddenLayout = $derived(showSide ? main : sideLayout);
+	const returnToOther = $derived(
+		groupsOf(hiddenLayout).some(
+			({ active }) => active && !['chat', 'outline', 'diff'].includes(active)
+		)
+	);
 	const sideTitle = $derived(
 		SIDE_LABELS[groupsOf(sideLayout)[0]?.active as keyof typeof SIDE_LABELS] ?? 'Outline'
 	);
 	const splits = persisted<{ team?: number }>('geordi:team-splits', {});
-	// Keep the initial sidebar at 352px plus its half of the gap until resized.
-	const share = $derived(splits.current.team ?? (width ? 1 - 356 / width : 0.7));
+	// Let the default Outline give up space before squeezing the editor.
+	// An explicit split is still remembered at its original proportion.
+	const outlineWidth = $derived(Math.max(296, Math.min(352, width - 524)));
+	const share = $derived(splits.current.team ?? (wide ? 1 - outlineWidth / (width - 8) : 0.7));
 	function showActivity(view: View, trigger?: HTMLElement) {
 		focusedTree = undefined;
 		focusedTab = 'chat';
@@ -1004,7 +1013,7 @@
 		focusedTab = 'chat';
 		const previous = overlay;
 		dismissActivity();
-		if (previous?.fromSide && !wide.current) showSide = true;
+		if (previous?.fromSide && !wide) showSide = true;
 		void tick().then(() =>
 			previous?.back.find((node) => node.isConnected)?.focus({ preventScroll: true })
 		);
@@ -1203,8 +1212,8 @@
 		return terminalOf(focusedTab)?.workspaceId ?? sources.get(focusedTab)?.tree ?? id;
 	}
 	const sideCommand = $derived(
-		sidebarCommand(wide.current ? !collapsed : showSide, () => {
-			if (wide.current) collapsed = !collapsed;
+		sidebarCommand(wide ? !collapsed : showSide, () => {
+			if (wide) collapsed = !collapsed;
 			else showSide = !showSide;
 		})
 	);
@@ -1592,7 +1601,7 @@
 				class="icon-[lucide--notebook-pen] size-4 shrink-0"
 				{@attach scratchpadCopy.menu}
 			></span>{/if}
-		{SIDE_LABELS[key as keyof typeof SIDE_LABELS]}
+		<span class="truncate">{SIDE_LABELS[key as keyof typeof SIDE_LABELS]}</span>
 		{#if key === 'outline' && !outlineVisible && outlineAttention}
 			<span
 				aria-hidden="true"
@@ -1604,8 +1613,8 @@
 				{scratchpadCopy.feedback}
 			</span>{/if}
 	{:else if key === 'chat'}
-		<span class="icon-[lucide--messages-square] size-4 shrink-0" {@attach chatCopy.menu}></span>Team
-		Chat
+		<span class="icon-[lucide--messages-square] size-4 shrink-0" {@attach chatCopy.menu}
+		></span><span class="truncate"><span class="@max-sm/tabs:sr-only">Team</span> Chat</span>
 		{#if chatCopy.feedback}<span role="status" class="text-xs">{chatCopy.feedback}</span>{/if}
 	{:else}
 		<span class="icon-[lucide--file-diff] size-4 shrink-0"></span>
@@ -1640,7 +1649,7 @@
 		{@const detail = target ? (branch ? branch + ' → ' + target : 'into ' + target) : branch}
 		{@const hint = detail ? source + ' · ' + detail : source}
 		<div
-			class="flex max-w-2/5 min-w-0 items-center gap-1 text-xs text-muted @max-xl/review:max-w-full @max-xl/review:basis-full"
+			class="flex max-w-2/5 min-w-0 items-center gap-1 text-xs text-muted @max-md/review:max-w-full @max-md/review:basis-full"
 			title={hint}
 		>
 			{#if scopes.choices.length > 1}
@@ -1654,7 +1663,7 @@
 				<span class="truncate px-2">{source}</span>
 			{/if}
 			{#if detail}
-				<span class="mr-2 truncate code-dense @xl/review:@max-2xl/review:hidden">{detail}</span>
+				<span class="mr-2 truncate code-dense @md/review:@max-2xl/review:hidden">{detail}</span>
 			{/if}
 		</div>
 	{/if}
@@ -1961,9 +1970,49 @@
 			{usage}
 			label={chat.legacy ? 'Workspace tokens' : 'Team tokens'}
 		/>
-		<button class="quiet-action max-w-1/2 lg:hidden" onclick={() => (showSide = !showSide)}>
-			<span class="truncate">{showSide ? mainTitle : sideTitle}</span>
-		</button>
+		{#if !wide}
+			<div class="tools shrink-0">
+				{#if returnToOther || (showSide && inspected)}
+					<Button
+						variant="ghost"
+						size="sm"
+						icon="icon-[lucide--arrow-left]"
+						label="Return to previous pane"
+						onclick={() => (showSide = !showSide)}
+					/>
+				{/if}
+				{#if showSide}
+					<Button
+						variant="ghost"
+						size="sm"
+						icon="icon-[lucide--messages-square]"
+						aria-label="Team Chat"
+						onclick={() => selectTab('chat')}
+					>
+						Chat
+					</Button>
+				{:else}
+					<Button
+						variant="ghost"
+						size="sm"
+						icon="icon-[lucide--list-tree]"
+						onclick={() => selectTab('outline')}
+					>
+						Outline
+					</Button>
+				{/if}
+				{#if tabsOf(hiddenLayout).includes('diff')}
+					<Button
+						variant="ghost"
+						size="sm"
+						icon="icon-[lucide--file-diff]"
+						onclick={() => selectTab('diff')}
+					>
+						Diff
+					</Button>
+				{/if}
+			</div>
+		{/if}
 	</TitleBar>
 	{#if archiveProblems[id] || runProblem}
 		<div class="mx-2 mb-2 flex items-center gap-2">
@@ -2064,10 +2113,10 @@
 		<Split
 			dir="row"
 			a={mainPane}
-			min={wide.current ? [320, 260] : [0, 0]}
+			min={wide ? [320, 260] : [0, 0]}
 			minRatio={0.5}
-			collapsed={wide.current && collapsed}
-			only={wide.current ? null : showSide ? 'b' : 'a'}
+			collapsed={wide && collapsed}
+			only={wide ? null : showSide ? 'b' : 'a'}
 			bind:ratio={() => share, (team) => (splits.current = { ...splits.current, team })}
 		>
 			{#snippet b()}
@@ -2103,7 +2152,7 @@
 							{/snippet}
 							{#snippet footer(group)}
 								<!-- A narrow window shows the sidebar instead of the chat. -->
-								{#if !wide.current && group.id === groupsOf(sideLayout).at(-1)?.id}
+								{#if !wide && group.id === groupsOf(sideLayout).at(-1)?.id}
 									{@render waitingLine(everything)}
 								{/if}
 							{/snippet}

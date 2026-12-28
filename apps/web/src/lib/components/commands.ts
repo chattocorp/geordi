@@ -12,8 +12,6 @@ export type Everywhere = {
 	recency: string[];
 	anyUnread: boolean;
 	sidebarOpen: boolean;
-	/** Whether the window is wide enough to show the sidebar. */
-	wide: boolean;
 	/** Whether the sidebar includes snoozed workspaces. */
 	showSnoozed: boolean;
 	/** The repository the sidebar shows alone, if any. */
@@ -148,7 +146,6 @@ export function globalCommands(at: Everywhere): Command[] {
 			group: sidebar,
 			icon: 'icon-[lucide--filter]',
 			shortcut: 'repositoryFilter',
-			unlisted: !at.wide,
 			run: at.filterRepositories
 		},
 		{

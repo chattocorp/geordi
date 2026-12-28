@@ -7,6 +7,7 @@
 	const { Story } = defineMeta({ title: 'UI/Dialog', component: Dialog });
 
 	let open = $state(false);
+	let drawer = $state(false);
 </script>
 
 <Story
@@ -25,5 +26,24 @@
 			<p class="text-muted">Escape, or a click beside it, closes it.</p>
 			<Button variant="primary" onclick={() => (open = false)}>Done</Button>
 		</div>
+	</Dialog>
+</Story>
+
+<Story
+	name="Left overlay"
+	asChild
+	play={async ({ canvas }) => {
+		const trigger = canvas.getByRole('button', { name: 'Show navigation' });
+		await userEvent.click(trigger);
+		const panel = canvas.getByRole<HTMLDialogElement>('dialog', { name: 'Navigation' });
+		await waitFor(() => expect(panel.getBoundingClientRect().left).toBe(0));
+		// Synthetic key events do not invoke the browser’s native Escape action.
+		panel.requestClose();
+		await waitFor(() => expect(trigger).toHaveFocus());
+	}}
+>
+	<Button onclick={() => (drawer = true)}>Show navigation</Button>
+	<Dialog bind:open={drawer} label="Navigation" placement="left">
+		<div class="h-dvh p-2"><Button onclick={() => (drawer = false)}>Close navigation</Button></div>
 	</Dialog>
 </Story>
