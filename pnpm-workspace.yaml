@@ -26,7 +26,7 @@ catalog:
   '@vitest/browser-playwright': ^4.1.12
 patchedDependencies:
   '@agentclientprotocol/codex-acp@2.8.0': patches/@agentclientprotocol__codex-acp@2.8.0.patch
-  forges@0.3.2: patches/forges@0.3.2.patch
+  forges@0.4.1: patches/forges@0.4.1.patch
 # The agents' own programs (some 300 MB each): Geordi runs the ones people have installed.
 ignoredOptionalDependencies:
   - '@anthropic-ai/claude-agent-sdk-*'

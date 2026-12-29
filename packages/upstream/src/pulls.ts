@@ -78,8 +78,8 @@ export async function pullFiles(
  * Whether an open pull request conflicts with its base. `forges` does not say, so we read
  * the forge's own answer, which comes with the full pull request: GitHub's `mergeable_state`
  * (`mergeable` is false for other reasons too), GitLab's `has_conflicts`, and Gitea's and
- * Forgejo's `mergeable`. `undefined` where there is no telling (GitHub works it out lazily,
- * and says on a later ask).
+ * Forgejo's `mergeable` (false for every draft too). `undefined` where there is no telling
+ * (GitHub works it out lazily, and says on a later ask).
  */
 export function conflictsOf(thread: Thread): boolean | undefined {
 	if (thread.state !== 'open' || !thread.raw || typeof thread.raw !== 'object') return;
@@ -89,7 +89,8 @@ export function conflictsOf(thread: Thread): boolean | undefined {
 	if (typeof raw.has_conflicts === 'boolean') return raw.has_conflicts;
 	if (raw.mergeable === 'CONFLICTING') return true;
 	if (raw.mergeable === 'MERGEABLE') return false;
-	if (typeof raw.mergeable === 'boolean') return !raw.mergeable;
+	if (typeof raw.mergeable === 'boolean')
+		return !raw.mergeable && thread.isDraft ? undefined : !raw.mergeable;
 }
 
 /**
@@ -105,11 +106,13 @@ function mergeStateOf(thread: Thread): string | undefined {
 /**
  * Whether the forge is still working out if an open pull request can be merged: GitHub's
  * `mergeable` (GraphQL) or `mergeable_state` (REST) is `unknown`, and so is the
- * `mergeStateStatus` that `mergeStateOf` reads. It says on a later ask.
+ * `mergeStateStatus` that `mergeStateOf` reads. Forgejo and Gitea say `mergeable: false`
+ * for that moment, as they do for a conflict. They say on a later ask.
  */
 export function mergeUnknown(thread: Thread): boolean {
 	if (thread.state !== 'open' || !thread.raw || typeof thread.raw !== 'object') return false;
 	const raw = thread.raw as Record<string, unknown>;
+	if (raw.mergeable === false && raw.mergeable_state === undefined) return !!conflictsOf(thread);
 	return [raw.mergeable, raw.mergeable_state, raw.mergeStateStatus].some(
 		(value) => typeof value === 'string' && value.toLowerCase() === 'unknown'
 	);
@@ -124,6 +127,21 @@ export function withKnownMergeability(read: PullRequest, known: PullRequest | nu
 	if (known?.number !== read.number) return read;
 	const { conflicts, blocked } = known;
 	return { ...(conflicts !== undefined && { conflicts }), ...(blocked && { blocked }), ...read };
+}
+
+/**
+ * The last commit that a merged pull request took in. Local branches at that commit are
+ * deleted without another look, so it must never be a later one. Forgejo and Gitea report
+ * the tip of the branch, with what was pushed since the merge, until the branch is deleted:
+ * from then on, the pull request's own ref, which a push does not move.
+ */
+function mergedHeadOf(thread: Thread): string | undefined {
+	if (thread.state !== 'merged') return undefined;
+	const { forge } = thread.ref;
+	const { head } = (thread.raw ?? {}) as { head?: { ref?: string } };
+	if ((forge === 'forgejo' || forge === 'gitea') && !head?.ref?.startsWith('refs/pull/'))
+		return undefined;
+	return thread.branches?.head.sha;
 }
 
 export type GitHubPull = {
@@ -164,6 +182,7 @@ export function summarise(
 		checks?.state === 'pending' &&
 		(mergeState === 'clean' || mergeState === 'unstable' || mergeState === 'has_hooks');
 	const raw = thread.raw as GitHubPull | null;
+	const mergedHead = mergedHeadOf(thread);
 	return {
 		number: thread.ref.number,
 		...(stats && {
@@ -189,8 +208,7 @@ export function summarise(
 		base: thread.branches?.base.ref ?? null,
 		headSha: thread.branches?.head.sha,
 		baseSha: thread.branches?.base.sha,
-		...(thread.state === 'merged' &&
-			thread.branches?.head.sha && { mergedHead: thread.branches.head.sha }),
+		...(mergedHead && { mergedHead }),
 		...(thread.state === 'merged' &&
 			thread.mergedAt && { mergedAt: new Date(thread.mergedAt).toISOString() }),
 		...(otherChecks?.length && { otherChecks }),

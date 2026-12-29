@@ -37,6 +37,16 @@ jobs:
           git config --global user.email 'ci@example.invalid'
       - run: pnpm test
 
+  forgejo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/install
+      - name: Follow and merge a pull request on a real Forgejo
+        run: pnpm --filter @geordi/upstream test:forgejo
+
   windows-session-recovery:
     runs-on: windows-2025
     steps:

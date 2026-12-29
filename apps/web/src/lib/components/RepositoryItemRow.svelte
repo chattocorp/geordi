@@ -38,6 +38,11 @@
 			icon: 'icon-[lucide--circle-dashed]',
 			tone: 'neutral'
 		},
+		'checks-unknown': {
+			label: 'Checks unknown',
+			icon: 'icon-[lucide--circle-help]',
+			tone: 'neutral'
+		},
 		'awaiting-review': {
 			label: 'Waiting for review',
 			icon: 'icon-[lucide--clock]',

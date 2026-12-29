@@ -99,6 +99,7 @@ function whyOfOwn(thread: Thread): Why {
 	if (pull.checks?.state === 'failure') return 'checks-failing';
 	if (pull.conflicts) return 'conflicts';
 	if (pull.checks?.state === 'pending') return 'checks-running';
+	if (pull.checks?.state === 'unknown') return 'checks-unknown';
 	if (pull.review === 'pending') return 'awaiting-review';
 	return 'ready';
 }
@@ -160,11 +161,20 @@ export async function repositoryOverview(remote: string): Promise<RepositoryOver
 	}
 
 	const own = open.filter((thread) => same(thread.author?.login, viewer));
-	// Reviews and conflicts come only with a pull request read in full: the viewer's own ones.
-	const ready = own.filter((thread) => !thread.isDraft);
+	const others = open.filter((thread) => !own.includes(thread) && !thread.isDraft);
+	/** Where the viewer stands as a reviewer, if they are one. */
+	const reviewOf = (thread: Thread) =>
+		thread.reviewers.find(({ isTeam, actor }) => !isTeam && same(actor.login, viewer));
+	// Reviews and conflicts come only with a pull request read in full: the viewer's own ones,
+	// and those that asked for their review but whose listing cannot say if it was given (Forgejo).
+	const unsure = (thread: Thread) => {
+		const review = reviewOf(thread);
+		return review?.state === 'unknown' && review.stateRaw === 'requested';
+	};
+	const wanted = [...own.filter((thread) => !thread.isDraft), ...others.filter(unsure)];
 	const details =
-		ready.length && provider.can('threads.getMany')
-			? await provider.threads.getMany(ready.map((thread) => thread.ref))
+		wanted.length && provider.can('threads.getMany')
+			? await provider.threads.getMany(wanted.map((thread) => thread.ref))
 			: [];
 	const full = new Map(
 		details.flatMap((result) => (result.ok ? [[result.thread.ref.number, result.thread]] : []))
@@ -175,16 +185,13 @@ export async function repositoryOverview(remote: string): Promise<RepositoryOver
 			continue;
 		}
 		const why = whyOfOwn(full.get(thread.ref.number) ?? thread);
-		const waits = why === 'checks-running' || why === 'awaiting-review';
+		const waits = why === 'checks-running' || why === 'checks-unknown' || why === 'awaiting-review';
 		(waits ? overview.waiting : overview.needsYou).push(...item(thread, why));
 	}
-	for (const thread of open) {
-		if (same(thread.author?.login, viewer) || thread.isDraft) continue;
-		const asked = thread.reviewers.some(
-			(reviewer) =>
-				!reviewer.isTeam && reviewer.state === 'pending' && same(reviewer.actor.login, viewer)
-		);
-		if (asked) overview.needsYou.push(...item(thread, 'review-requested'));
+	for (const thread of others) {
+		const known = (unsure(thread) && full.get(thread.ref.number)) || thread;
+		if (reviewOf(known)?.state === 'pending')
+			overview.needsYou.push(...item(thread, 'review-requested'));
 	}
 	for (const thread of assigned?.items ?? [])
 		if (thread.state === 'open') overview.needsYou.push(...item(thread, 'assigned'));

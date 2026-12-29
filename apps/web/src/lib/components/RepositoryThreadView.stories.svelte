@@ -180,4 +180,31 @@
 		<ContextMenu />
 	{/snippet}
 </Story>
+<Story
+	name="Checks unknown"
+	args={{
+		thread: {
+			...pull,
+			pull: {
+				...pull.pull!,
+				reviewers: [],
+				summary: {
+					...pull.pull!.summary,
+					checks: { state: 'unknown', total: null, failed: null, url: null },
+					otherChecks: undefined,
+					review: null
+				}
+			}
+		},
+		forge: 'Forgejo',
+		hrefOf,
+		milestoneHref,
+		now
+	}}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(canvas.getByText('Checks unknown')).toBeVisible();
+		await expect(canvas.queryByText('Ready to merge')).toBeNull();
+	}}
+/>
 <Story name="Loading" args={{ thread: undefined, forge: 'GitHub', hrefOf, milestoneHref }} />

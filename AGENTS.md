@@ -36,6 +36,8 @@ Run from the repository root:
 - `pnpm test`: run all tests
 - `pnpm --filter @geordi/web <script>`: run a script in one package
 - `pnpm --filter @geordi/web storybook`: the design system, on http://localhost:6006
+- `pnpm --filter @geordi/upstream test:forgejo`: test pull requests against a real Forgejo in a
+  container (needs Docker; not part of `pnpm test`)
 - `pnpm cli`: build the npm package into `apps/cli/stage` and run it
 - `pnpm desktop`: build the desktop app and run it from `apps/desktop/stage`
 - `pnpm desktop:dev`: run an isolated Electron app on the workspace ports

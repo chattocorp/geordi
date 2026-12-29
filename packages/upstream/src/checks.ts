@@ -23,6 +23,14 @@ export function toPullCheck(check: Check): PullCheck {
 	};
 }
 
+/**
+ * The checks that a pull request's summary was made of, where it was read with them: our
+ * patch of `forges` keeps them for Forgejo and Gitea (none if it could not read them all).
+ * Asked for again, they could have changed, and say something else than the summary does.
+ */
+export const checksReadWith = (pull: Thread): Check[] | undefined =>
+	(pull.checks as { items?: Check[] } | undefined)?.items;
+
 type Contexts = {
 	totalCount: number;
 	nodes: { id: string }[];

@@ -351,6 +351,14 @@ describe('standingOf', () => {
 		);
 	});
 
+	it('does not call a pull request ready whose checks the forge did not fully tell of', () => {
+		const checks = { state: 'unknown' as const, total: null, failed: 0, url: null };
+		expect(standingOf({ changes, upstream: upstream({ checks }) })).toMatchObject({
+			label: 'Checks unknown',
+			tone: 'neutral'
+		});
+	});
+
 	it('says when a pull request is ready, merged or closed', () => {
 		expect(standingOf({ changes, upstream: upstream({}) })).toMatchObject({
 			label: 'Ready to merge',
