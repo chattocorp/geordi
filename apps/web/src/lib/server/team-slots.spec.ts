@@ -82,11 +82,14 @@ function team(
 			w
 				.teamChat(lead)!
 				.members.flatMap((m) => (m.status === 'running' && m.id !== lead ? m.id : [])),
+		acknowledge(id?: string) {
+			for (const m of [...sent])
+				if (m.type === 'agent.message' && (!id || m.workspaceId === id) && m.deliveryId)
+					w.record(m.workspaceId, { kind: 'message.received', id: m.deliveryId });
+		},
 		/** Ends a turn whose agent has read all it was told. */
 		end(id: string, event: AgentEvent = { kind: 'turn.completed' }) {
-			for (const m of [...sent])
-				if (m.type === 'agent.message' && m.workspaceId === id && m.deliveryId)
-					w.record(id, { kind: 'message.received', id: m.deliveryId });
+			self.acknowledge(id);
 			w.record(id, event);
 		},
 		waiting: () => w.teamChat(lead)!.waiting?.map((item) => [item.session, item.index]) ?? [],
@@ -583,6 +586,24 @@ describe('team messages at the limit of running agents', () => {
 		).toThrow(refusal(/2 agents are already running/));
 	});
 
+	it('defers a completed turn during an archive and continues once if cancelled', () => {
+		const t = team({ mate: 'opencode' });
+		t.fill();
+		t.post('One', [t.cleo]);
+		t.post('Two', [t.cleo]);
+		t.post('Later', [t.dan]);
+		t.end(t.ada);
+		const release = t.w.hold([t.cleo], 'being archived', [t.cleo]);
+		t.end(t.cleo);
+		expect(t.told(t.cleo)).toEqual(['One']);
+		expect(t.told(t.dan)).toEqual([]);
+		release();
+		expect(t.told(t.cleo)).toEqual(['One', 'Two']);
+		expect(t.told(t.dan)).toEqual([]);
+		t.end(t.cleo);
+		expect(t.told(t.dan)).toEqual(['Later']);
+	});
+
 	it('gives OpenCode, which can’t be steered, one message a turn', () => {
 		const t = team({ mate: 'opencode' });
 		t.fill();
@@ -657,6 +678,48 @@ describe('team messages at the limit of running agents', () => {
 });
 
 describe('restarts while team messages wait', () => {
+	it('keeps the next turn in its slot when the previous completion is replayed', () => {
+		const t = team({ mate: 'opencode' });
+		t.fill();
+		t.post('One', [t.cleo]);
+		t.post('Two', [t.cleo]);
+		t.post('Later', [t.dan]);
+		t.end(t.ada);
+		t.acknowledge(t.cleo);
+		t.w.record(t.cleo, { kind: 'turn.completed' }, 'cli/1');
+		expect(t.told(t.cleo)).toEqual(['One', 'Two']);
+		t.restart();
+		t.w.reconcile([t.lead, t.ben, t.cleo]);
+		t.w.record(t.cleo, { kind: 'turn.completed' }, 'cli/1');
+		expect(t.told(t.cleo)).toEqual(['Two']);
+		expect(t.running()).toEqual([t.ben, t.cleo]);
+		expect(t.told(t.dan)).toEqual([]);
+		t.end(t.cleo);
+		expect(t.told(t.dan)).toEqual(['Later']);
+	});
+
+	it('fills only the completed slot when the daemon lost the other turn', () => {
+		const t = team();
+		t.fill();
+		t.post('First', [t.cleo]);
+		t.post('Second', [t.dan]);
+		t.acknowledge();
+		t.store.append({
+			type: 'workspace.output',
+			stream: `workspace:${t.ada}`,
+			data: { id: t.ada, event: { kind: 'turn.completed' }, cursor: 'cli/1' }
+		});
+		t.restart();
+		t.w.reconcile([t.lead]);
+		expect(t.running()).toEqual([t.cleo]);
+		expect(t.told(t.cleo)).toEqual(['First']);
+		expect(t.waiting()).toEqual([[t.dan, 0]]);
+		t.w.reconcile([t.lead, t.cleo]);
+		expect(t.told(t.dan)).toEqual([]);
+		t.end(t.cleo);
+		expect(t.told(t.dan)).toEqual(['Second']);
+	});
+
 	it('delivers each once, when a slot frees after the restart', () => {
 		const t = team();
 		t.fill();

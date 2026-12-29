@@ -22,11 +22,12 @@ import { effectiveSnooze } from '#lib/family.ts';
 import { createAgentAccess, isExternal } from './agent-access.ts';
 import { createPreferences } from './preferences.ts';
 import { createImages } from './images.ts';
+import { createWorkspaceScheduler } from './workspace-scheduling.ts';
+import { createTurnLifecycle, acceptsOutput, isRunning } from './workspace-lifecycle.ts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { error } from '@sveltejs/kit';
 import {
 	BRANCH_NAME,
-	stoppedUnexpectedly,
 	type Agent,
 	type AgentEvent,
 	type AgentSettings,
@@ -44,7 +45,6 @@ import {
 	createWorkspaceProjection,
 	memberId,
 	questionById,
-	toolById,
 	waitsSince,
 	type TeamReference,
 	type TeamPost,
@@ -195,6 +195,39 @@ export function createWorkspaces(
 		refuseBranch
 	);
 
+	/** Workspaces that must not start a turn right now, and what is being done to them; see `hold`. */
+	const held = new Map<string, string>();
+	const archiving = new Set<string>();
+	const deferredCompletions = new Set<string>();
+
+	// Reserve the slot while checking. A withdrawal (even followed by an identical request)
+	// or a new turn must never deliver the old request after the asynchronous lookup.
+	const checking = new Map<string, symbol>();
+
+	const { carryOn, catchUp } = createTurnLifecycle(projection, {
+		archiving,
+		record,
+		sendNext,
+		resendAnswers: questions.resendAnswers,
+		deliver,
+		notifyQuestion,
+		dispatch
+	});
+	const { fillSlots, slotFreed, mustWait, ensureCapacity, reconcile } = createWorkspaceScheduler(
+		projection,
+		{
+			limits,
+			childrenOf,
+			held,
+			archiving,
+			checking,
+			questionSeq: (workspace) => unheardQuestion(workspace)?.asked.seq,
+			startWaiting,
+			askParent,
+			catchUp
+		}
+	);
+
 	/** What a daemon needs to find the worktree a workspace works in. */
 	function ref(id: string): WorktreeRef {
 		const { repoId, worktreeId } = find(id);
@@ -235,25 +268,8 @@ export function createWorkspaces(
 			const known = projection.get().get(workspace.worktreeId)?.worktree;
 			if (known?.path === event.path && known.branch === event.branch) return;
 		}
-		const running = workspace.status === 'running';
-		// how to resume it is news at any time, and so is where its worktree is
-		if (event.kind === 'resume') {
-			if (event.id === workspace.resumeId) return;
-		} else if (event.kind === 'turn.started') {
-			if (running) return;
-			checking.delete(id);
-		} else if (!running && (event.kind === 'tool.result' || event.kind === 'tool.update')) {
-			// A background command can finish after its turn (its input held until then, see
-			// `ToolInfos`). Complete its existing entry once.
-			if (toolById(workspace, event.id)?.output !== null) return;
-		} else if (
-			event.kind !== 'subagent' &&
-			event.kind !== 'worktree' &&
-			event.kind !== 'message.received' &&
-			event.kind !== 'answer.received' &&
-			!running
-		)
-			return;
+		if (!acceptsOutput(workspace, event)) return;
+		if (event.kind === 'turn.started') checking.delete(id);
 		const parent =
 			event.kind === 'question' && event.blocking !== false && workspace.parentId
 				? projection.get().get(workspace.parentId)
@@ -427,12 +443,6 @@ export function createWorkspaces(
 		);
 	}
 
-	/** Workspaces that must not start a turn right now, and what is being done to them; see `hold`. */
-	const held = new Map<string, string>();
-	const archiving = new Set<string>();
-	const deferredCompletions = new Set<string>();
-	/** Until a daemon that connected is caught up with, which turns still run is not known. */
-	let reconciling = false;
 	function refuseHeld(id: string) {
 		const doing = held.get(id);
 		if (doing) error(409, `This workspace is ${doing}`);
@@ -625,9 +635,6 @@ export function createWorkspaces(
 		if (workspace.status === 'idle') sendNext(workspace, actor);
 	}
 
-	// Reserve the slot while checking. A withdrawal (even followed by an identical request)
-	// or a new turn must never deliver the old request after the asynchronous lookup.
-	const checking = new Map<string, symbol>();
 	function checkingAction(workspace: Workspace, actor: string | null) {
 		const { id, worktreeId } = workspace;
 		if (checking.has(id)) return true;
@@ -708,127 +715,6 @@ export function createWorkspaces(
 			// it could not be delivered, which failed the turn
 			if (!isRunning(workspace)) return;
 		}
-	}
-
-	/**
-	 * Starts agents whose messages wait for a slot, the longest waiting first, while there is
-	 * one. Called whenever one may have become free, so that while a message waits, there is none.
-	 */
-	function fillSlots(starterId: string) {
-		if (reconciling) return;
-		const starter = projection.get().get(starterId);
-		if (starter?.archivedAt || held.has(starterId)) return;
-		for (;;) {
-			const [next] = childrenOf(starterId)
-				.filter(
-					(child) =>
-						!checking.has(child.id) &&
-						waitsAt(child) &&
-						hasSlot(child, starterId) &&
-						!archiving.has(child.id) &&
-						![child.id, child.worktreeId, `repo:${child.repoId}`].some((id) => held.has(id))
-				)
-				.sort((a, b) => waitsAt(a)! - waitsAt(b)!);
-			if (!next) return;
-			// Whichever of the two has waited longest is what it is started for. But a turn that
-			// was cut off is taken up again before anything else is said.
-			if (next.queuedActions?.[0]?.id === 'retry' || waitsAt(next) === waitsSince(next))
-				startWaiting(next);
-			else askParent(next);
-		}
-	}
-
-	/** Since when an idle agent waits to start: for its messages, or for what an agent of its asks. */
-	function waitsAt(workspace: Workspace) {
-		const since = [
-			waitsSince(workspace),
-			workspace.team && unheardQuestion(workspace)?.asked.seq
-		].filter((seq) => seq !== undefined);
-		return since.length ? Math.min(...since) : undefined;
-	}
-
-	/** Whether a steering message came too late: one that began a turn has the settings of that turn. */
-	const missedTurn = (workspace: Workspace) =>
-		!!workspace.pendingMessages?.some((message) => !message.settings);
-
-	/** Whether an agent that has completed its turn is about to begin the next; see `carryOn`. */
-	const goesOn = (workspace: Workspace) =>
-		workspace.status === 'idle' &&
-		workspace.lastTurn === 'completed' &&
-		!waitsSince(workspace) &&
-		(workspace.queue.length > 0 || missedTurn(workspace));
-
-	/**
-	 * Whether there is a slot for an agent among those its starter has. An interrupted one
-	 * keeps its own until it is resumed or its starter has new input: nothing starts because
-	 * of an interruption (ADR-010).
-	 */
-	function hasSlot(workspace: Workspace, starterId: string) {
-		const lastInput = projection.get().get(starterId)?.turnSeq ?? 0;
-		const taken = childrenOf(starterId).filter(
-			(child) =>
-				child !== workspace &&
-				(isRunning(child) ||
-					checking.has(child.id) ||
-					goesOn(child) ||
-					(child.interrupted && (child.failedSeq ?? 0) > lastInput))
-		);
-		return taken.length < limits.children;
-	}
-
-	/** Resends what a daemon has not confirmed, and ends the turns it no longer has; see `reconcile`. */
-	function catchUp(running: string[]) {
-		const reported = new Set(running);
-		for (const workspace of projection.get().values()) {
-			if (workspace.archivedAt) continue;
-			let working = reported.has(workspace.id);
-			if (working) questions.resendAnswers(workspace);
-			for (const message of workspace.pendingMessages ?? [])
-				if (deliver(workspace, message, working)) working = true;
-			// A restart can fall between recording completion and what follows it.
-			carryOn(workspace);
-			notifyQuestion(workspace);
-		}
-		for (const id of running)
-			if (projection.get().get(id)?.status !== 'running')
-				dispatch({ type: 'agent.stop', workspaceId: id });
-		for (const workspace of projection.get().values())
-			if (
-				workspace.status === 'running' &&
-				!workspace.pendingMessages?.length &&
-				!reported.has(workspace.id)
-			)
-				record(workspace.id, {
-					kind: 'turn.failed',
-					error: stoppedUnexpectedly(workspace.agent),
-					detail: 'The daemon no longer had this turn. It may have restarted.',
-					interrupted: true
-				});
-	}
-
-	function slotFreed(workspace: Workspace, event: AgentEvent) {
-		const starter = starterOf(workspace);
-		if (!starter) return;
-		if (event.kind === 'turn.completed' || (event.kind === 'turn.failed' && !event.interrupted))
-			fillSlots(starter);
-	}
-
-	/** Whether a message to an agent has to wait for a slot. Those that waited longer go first. */
-	function mustWait(workspace: Workspace, starterId: string | null) {
-		if (isRunning(workspace) || !starterId) return false;
-		fillSlots(starterId);
-		return !isRunning(workspace) && !hasSlot(workspace, starterId);
-	}
-
-	/**
-	 * What follows a completed turn. A steering message that came too late for it has a turn of
-	 * its own, in the same CLI: that counts as begun until the agent says so, and what waits in
-	 * the queue goes on waiting. Otherwise the next waiting message goes out.
-	 */
-	function carryOn(workspace: Workspace) {
-		if (workspace.lastTurn !== 'completed' || archiving.has(workspace.id)) return;
-		if (missedTurn(workspace)) record(workspace.id, { kind: 'turn.started' });
-		else if (workspace.queue.length && !waitsSince(workspace)) sendNext(workspace);
 	}
 
 	/**
@@ -992,18 +878,6 @@ export function createWorkspaces(
 	}
 
 	// --- Agents starting agents (FDR-002) -------------------------------------------------
-
-	const isRunning = (workspace: Workspace) => workspace.status === 'running';
-
-	/** Refuses to set another of a workspace's agents to work while too many already are. */
-	function ensureCapacity(parentId: string) {
-		const children = childrenOf(parentId);
-		if (children.filter((w) => isRunning(w) || goesOn(w)).length >= limits.children)
-			error(429, `${limits.children} agents are already running; wait for one to finish`);
-		// Whoever waits has every slot that is not in use: a new agent must not overtake them.
-		if (children.some(waitsAt))
-			error(429, 'Other agents are already waiting for a free slot; wait for one to finish');
-	}
 
 	// A waiting parent's tool returns the request. Otherwise the child can wait for the
 	// parent's next free turn. Persist the wake-up with its receipt so a restart can retry it.
@@ -2115,26 +1989,6 @@ export function createWorkspaces(
 				.map((workspace) => workspace.id);
 		},
 
-		/**
-		 * Called when a daemon (re)connects, with the workspaces whose agents are at work as
-		 * far as it has told us. Turns we think are running but the daemon doesn't know about
-		 * were lost. Turns it runs that we have given up (stopped while it was away, say) are
-		 * stopped now: no agent works on unseen. (One that began to work by itself while we
-		 * were apart is not among them; it says so next.)
-		 */
-		reconcile(running: string[]) {
-			reconciling = true;
-			try {
-				catchUp(running);
-			} finally {
-				reconciling = false;
-			}
-			// We may have gone away while a slot was free but its agent was held. Those of the
-			// turns that were lost are not free.
-			const starters = [...projection.get().values()].flatMap((workspace) =>
-				!workspace.archivedAt && waitsAt(workspace) ? (starterOf(workspace) ?? []) : []
-			);
-			for (const starter of new Set(starters)) fillSlots(starter);
-		}
+		reconcile
 	};
 }
