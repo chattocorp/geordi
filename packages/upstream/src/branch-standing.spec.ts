@@ -48,6 +48,8 @@ async function setup(token = 'fixture') {
 			.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 	const listed = (pull: Pull) => ({
 		title: `Pull ${pull.number}`,
+		mergeable: pull.mergeable,
+		reviewDecision: 'CHANGES_REQUESTED',
 		isDraft: true,
 		baseRefName: 'main',
 		url: `https://github.com/acme/widgets/pull/${pull.number}`,
@@ -215,6 +217,44 @@ afterEach(() => {
 });
 
 const day = (hour: number) => `2026-11-18T${String(hour).padStart(2, '0')}:00:00Z`;
+
+describe('sidebar summaries', () => {
+	it('uses summaries for earlier branches and refreshes them on an explicit read', async () => {
+		const { github, asked, branchPulls } = await setup();
+		github.paged = true;
+		github.pulls = [
+			{ number: 4, state: 'open', updatedAt: day(1), branch: 'old', mergeable: 'CONFLICTING' }
+		];
+		expect(await branchPulls(remote, ['old', 'gone'], { sidebar: true })).toMatchObject([
+			{ number: '4', conflicts: true }
+		]);
+		expect(asked()).toEqual(['recent widgets', 'find old gone']);
+		await branchPulls(remote, ['old'], { fresh: true, sidebar: true });
+		expect(asked()).toContain('read 4');
+	});
+
+	it('combines repositories and reads the full thread only when opened', async () => {
+		const { github, asked, branchStanding } = await setup();
+		github.pulls = [
+			{ number: 1, state: 'open', updatedAt: day(1), checks: 'PENDING', mergeable: 'CONFLICTING' },
+			{ number: 2, state: 'merged', updatedAt: day(2), repo: 'other' }
+		];
+		const [one, two] = await Promise.all([
+			branchStanding('one', facts(), { initial: true }),
+			branchStanding('two', facts({ remote: 'git@github.com:acme/other.git' }), { initial: true })
+		]);
+		expect(one?.pull).toMatchObject({
+			number: '1',
+			checks: { state: 'pending' },
+			review: 'changes_requested',
+			conflicts: true
+		});
+		expect(two?.pull).toMatchObject({ number: '2', mergedHead: 'abc' });
+		expect(asked()).toEqual(['recent widgets other', 'find feat/one feat/one']);
+		await branchStanding('one', facts(), { includeChecks: true });
+		expect(asked()).toContain('read 1');
+	});
+});
 
 describe('archiveStanding', () => {
 	it('checks all branches together without reading reviews or CI', async () => {

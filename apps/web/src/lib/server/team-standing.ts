@@ -1,6 +1,7 @@
 import type { Upstream } from '@geordi/protocol';
 import {
 	actionsFor,
+	hasFiles,
 	INTERRUPTED,
 	openPullStanding,
 	standingOf,
@@ -10,7 +11,7 @@ import {
 } from '@geordi/ui/actions';
 import type { Rest } from '../attention.ts';
 import type { SidebarPull } from '../family.ts';
-import type { WorktreeStanding } from './standings.ts';
+import type { SidebarStanding } from './standings.ts';
 
 /** Only the forge can say a PR is open. A link in a chat message is not enough. */
 export function openTeamPulls(upstream: Upstream | null) {
@@ -29,9 +30,14 @@ type Row = {
 	actions: WorkspaceAction[];
 };
 
+export function hasOutgoing(changes: NonNullable<SidebarStanding['changes']>) {
+	return 'hasOutgoing' in changes ? changes.hasOutgoing : !!changes.outgoing?.commits;
+}
+
 /** A review link must open a checkout with actual changes, never a clean or landed branch. */
-export function reviewable(tree: WorktreeStanding | null | undefined) {
-	if (!tree || tree.checking || tree.upstreamProblem || !tree.changes?.files.length) return false;
+export function reviewable(tree: SidebarStanding | null | undefined) {
+	if (!tree || tree.checking || tree.upstreamProblem || !tree.changes || !hasFiles(tree.changes))
+		return false;
 	const { changes, upstream } = tree;
 	if (upstream?.pull?.state === 'unknown') return false;
 	if (changes.uncommitted) return true;
@@ -40,7 +46,7 @@ export function reviewable(tree: WorktreeStanding | null | undefined) {
 
 /** One row per team. Keep checkout-specific actions on the Outline's rows. */
 export function teamStanding(
-	trees: ((WorktreeStanding & { repoId?: string }) | null)[],
+	trees: ((SidebarStanding & { repoId?: string }) | null)[],
 	locked: boolean,
 	rest: Rest | null = null
 ): Row {
@@ -106,8 +112,8 @@ export function teamStanding(
 		)
 			return row;
 		archive = actionsFor(tree).find((a) => a.id === 'archive');
-		const unpushed = tree.changes.unpushed ?? tree.changes.outgoing?.commits ?? 0;
-		if (!archive || unpushed > 0) {
+		const changes = tree.changes;
+		if (!archive || (changes.unpushed !== null ? changes.unpushed > 0 : hasOutgoing(changes))) {
 			const status = standingOf(tree);
 			return {
 				...row,

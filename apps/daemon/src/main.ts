@@ -7,6 +7,7 @@ import { turnStarts } from './turn-starts.ts';
 import { eventDelivery } from './event-delivery.ts';
 import { pruneFileCheckpoints } from './file-index-cache.ts';
 import { createFileSearch } from './file-search.ts';
+import { repositoryScan } from './scan.ts';
 import { git, originOf } from './git.ts';
 import { repoIcon, withIcons } from './icon.ts';
 import {
@@ -54,6 +55,7 @@ import {
 	extraCheckouts,
 	readSource,
 	readWorktreePicture,
+	sidebarStatus,
 	status,
 	uncommittedFiles,
 	versions
@@ -642,7 +644,9 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 	if (request.kind === 'origin') {
 		if (!hasCheckout(request.repoPath))
 			return { url: null, problem: 'The repository checkout is missing' };
-		return originOf(request.repoPath);
+		return (
+			(await repositoryScan(request.repoPath, request.scan))?.origin ?? originOf(request.repoPath)
+		);
 	}
 	if (request.kind === 'repoIcon') return repoIcon(request.repoPath);
 	if (request.kind === 'branches') return branchesOf(request.repoPath);
@@ -744,10 +748,18 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 
 	const worktree = await locateWorktree(worktreesDir, request);
 	switch (request.kind) {
+		case 'sidebarChanges':
 		case 'changes': {
-			const origin = comparisonOrigin(worktree, request);
+			const origin = {
+				...comparisonOrigin(worktree, request),
+				snapshot: await repositoryScan(request.repoPath, request.scan)
+			};
 			const [changes, extra] = await Promise.all([
-				status(worktree, origin, request.includePending),
+				(request.kind === 'sidebarChanges' ? sidebarStatus : status)(
+					worktree,
+					origin,
+					request.includePending
+				),
 				request.includePending
 					? extraCheckouts(worktree, origin, request.worktreeHints).catch(() => ({}))
 					: {}
@@ -824,7 +836,11 @@ async function readRequest(request: DaemonRequest, signal?: AbortSignal) {
 				? readWorktreePicture(worktree, request.path)
 				: readPicture(worktree.path, request.path);
 		case 'upstreamBranch':
-			return upstreamBranch(worktree, request.repoPath);
+			return upstreamBranch(
+				worktree,
+				request.repoPath,
+				await repositoryScan(request.repoPath, request.scan)
+			);
 		case 'reviewMerge':
 			return reviewMerge(worktree, request, (cmd) => approvals.has(request.repoPath, cmd));
 		case 'updateWorktree':

@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { previewFor, readPreviews, savePreviews } from './sidebar-preview.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TURN_FAILED } from '@geordi/ui/actions';
 import { sidebarList } from './sidebar-attention.ts';
 import { groupKey, stepThrough } from './family.ts';
@@ -67,5 +68,60 @@ describe('sidebar attention', () => {
 			id: 'lead',
 			query: '?tab=chat'
 		});
+	});
+});
+
+describe('last known sidebar signs', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+	it('restores only display data and drops it on activity, a clean result or removal', () => {
+		let stored = '';
+		vi.stubGlobal('localStorage', {
+			getItem: () => stored,
+			setItem: (_key: string, value: string) => {
+				stored = value;
+			}
+		});
+		const waiting = row('tree', { awaitingStanding: true });
+		const saved = row('tree', {
+			title: 'Private title',
+			teamOpenPulls: 2,
+			standing: {
+				label: 'Conflicts',
+				tone: 'danger',
+				icon: 'icon-[lucide--git-merge-conflict]',
+				hint: { text: 'private', href: 'private' }
+			}
+		});
+		savePreviews([saved], 100);
+		expect(stored).not.toMatch(/private|href|actions/i);
+		savePreviews([waiting], 200);
+		const previous = readPreviews(300);
+		expect(previewFor(waiting, previous)).toMatchObject({
+			at: 100,
+			badge: '2 PRs',
+			sign: { label: 'Conflicts' }
+		});
+		expect(list([waiting]).count).toBe(0);
+		expect(previewFor({ ...waiting, working: true }, previous)).toBeUndefined();
+		expect(previewFor({ ...waiting, updatedAt: 'changed' }, previous)).toBeUndefined();
+		expect(previewFor(row('tree'), previous)).toBeUndefined();
+		expect(readPreviews(86_400_101).size).toBe(0);
+		savePreviews([row('tree')], 400);
+		expect(readPreviews(401).size).toBe(0);
+		savePreviews([saved], 500);
+		savePreviews([], 600);
+		expect(readPreviews(601).size).toBe(0);
+	});
+	it('ignores corrupt or unavailable browser storage', () => {
+		vi.stubGlobal('localStorage', {
+			getItem: () => '{',
+			setItem: () => {
+				throw new Error('disabled');
+			}
+		});
+		expect(readPreviews().size).toBe(0);
+		expect(() => savePreviews([review])).not.toThrow();
 	});
 });

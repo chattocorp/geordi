@@ -15,7 +15,9 @@ vi.mock('./app.ts', () => ({
 	workspaces: vi.fn(),
 	repos: () => ({ list: () => [] }),
 	standings: () => ({
+		sidebar: () => standing,
 		state: () => standing,
+		look: vi.fn(),
 		get: () => standing,
 		address: () => undefined,
 		reported: () => undefined,
@@ -49,7 +51,7 @@ vi.mock('./app.ts', () => ({
 			return () => sessionListeners.delete(notify);
 		}
 	}),
-	watchers: () => ({ watch: () => () => {}, state: watchState }),
+	watchers: () => ({ watch: () => () => {}, isWatched: () => false, state: watchState }),
 	terminals: () => ({
 		reconciled: true,
 		skippedSetup: () => false,

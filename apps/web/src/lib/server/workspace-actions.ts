@@ -94,7 +94,7 @@ export async function requestWorkspaceAction(
 		if (expected && action === 'merge-upstream' && !ribbon?.actions.some((a) => a.id === action))
 			error(409, 'Sync is no longer available for this checkout.');
 		if (!ribbon?.number) {
-			const branch = standings().state(tree)?.changes?.branch;
+			const branch = standings().sidebar(tree)?.changes?.branch;
 			return {
 				target: targetOf(ribbon),
 				recipient: member,

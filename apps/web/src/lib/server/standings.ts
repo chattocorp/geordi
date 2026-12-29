@@ -1,11 +1,19 @@
-import { CI_REFRESH_MS, type Changes, type PullRequest, type Upstream } from '@geordi/protocol';
+import {
+	CI_REFRESH_MS,
+	type Changes,
+	type SidebarChanges,
+	type PullRequest,
+	type Upstream
+} from '@geordi/protocol';
 import { isPauseError, type NumberedPull } from '@geordi/upstream';
 import { RETRY_MS, createLookups, reason, retryAfter, shownOf } from './lookups.ts';
 import { pullUrlsIn } from './pull-url.ts';
 
 /** What a daemon says of a worktree's files and branch. */
 export type Local = {
-	/** `null` if the daemon couldn't say; `unavailable` then says why. */
+	/** A background answer contains no file lists. Only the sidebar reads it. */
+	summary?: SidebarChanges;
+	/** Full changes, or null while only the summary is available or the read failed. */
 	changes: Changes | null;
 	unavailable: string | null;
 	/** The daemon says the worktree's directory is not there: not made yet, or removed. */
@@ -67,8 +75,9 @@ const BUSY_LOCAL_MS = 15_000;
 const BUSY_FACTOR = 3;
 /** How many worktrees' local Git is asked about at a time: a full status is expensive. */
 const AT_ONCE = 3;
-/** How many first looks upstream run at a time. A daemon answers those that arrive together with few requests. */
-const FIRST_AT_ONCE = 8;
+/** Keep Git subprocesses bounded independently of the forge's batched network reads. */
+const BRANCHES_AT_ONCE = 8;
+const FIRST_AT_ONCE = 64;
 /** How many known worktrees are asked about upstream per `CI_REFRESH_MS`. */
 const PULL_BATCH = 20;
 
@@ -114,7 +123,13 @@ const reportKey = (origin: string, number: string) => `${origin.toLowerCase()}#$
 const sameUpstream = (a: Upstream | null, b: Upstream | null) =>
 	JSON.stringify(a && { ...a, checkedAt: 0 }) === JSON.stringify(b && { ...b, checkedAt: 0 });
 
-function otherBranches(changes?: Changes | null) {
+const facts = (local?: Local) => local?.changes ?? local?.summary ?? null;
+export type SidebarStanding = Omit<WorktreeStanding, 'changes'> & {
+	awaiting?: true;
+	changes: Changes | SidebarChanges | null;
+};
+
+function otherBranches(changes?: Changes | SidebarChanges | null) {
 	const visited = changes?.branches ?? [];
 	return changes?.extraBranches ? [...new Set([...visited, ...changes.extraBranches])] : visited;
 }
@@ -160,7 +175,7 @@ export function createStandings(options: {
 	/** The worktrees in use, and those someone has open. */
 	worktrees: () => string[];
 	/** Asks a daemon about a worktree's files and branch. Never rejects: it says why it could not. */
-	loadLocal: (worktreeId: string) => Promise<Local>;
+	loadLocal: (worktreeId: string, sidebar?: boolean) => Promise<Local>;
 	/**
 	 * Asks how a worktree's branch stands upstream, with the pull requests of the other
 	 * `branches` it has been on (FDR-024). Rejects if there is no telling. `fresh`: as of
@@ -170,7 +185,8 @@ export function createStandings(options: {
 		worktreeId: string,
 		fresh: boolean,
 		branches: string[],
-		archive?: { known: Upstream | null }
+		archive?: { known: Upstream | null },
+		branchRead?: () => void
 	) => Promise<Upstream | null>;
 	/** The pull requests agents reported creating, the latest last. */
 	reports?: () => Reports[];
@@ -185,6 +201,8 @@ export function createStandings(options: {
 	busy?: (worktreeId: string) => boolean;
 	/** Whether someone has a worktree open: a daemon then reports every change of its files. */
 	open?: (worktreeId: string) => boolean;
+	/** Whether a daemon can answer background worktree requests. */
+	connected?: () => boolean;
 	/** Has a daemon watch these worktrees, and report when they change. */
 	watch?: (worktreeIds: string[]) => void;
 	/** Told when the forge cannot be asked about a worktree: once per reason. */
@@ -198,6 +216,7 @@ export function createStandings(options: {
 		loadPull,
 		busy = () => false,
 		open = () => false,
+		connected = () => true,
 		warn = () => {},
 		now = Date.now
 	} = options;
@@ -232,6 +251,9 @@ export function createStandings(options: {
 	const dirty = new Set<string>();
 	/** Worktrees whose local Git a tick found due, waiting for a free look. */
 	const waiting = new Set<string>();
+	/** Initial upstream reads waiting for a free slot. */
+	const first = new Set<string>();
+	let readingBranch = 0;
 	/** The pull requests an agent's tools named in a worktree without one, each looked for once. */
 	const named = new Map<string, Set<string>>();
 	/** Worktrees whose pull request changed since they were last looked at. */
@@ -280,7 +302,7 @@ export function createStandings(options: {
 	/** What is known upstream, unless it is of another branch than the worktree is on. */
 	function upstreamOf(worktreeId: string): Upstream | null {
 		const upstream = remotes.get(worktreeId)?.upstream ?? null;
-		const changes = locals.get(worktreeId)?.changes;
+		const changes = facts(locals.get(worktreeId));
 		return changes && upstream?.localBranch !== undefined && upstream.localBranch !== changes.branch
 			? null
 			: upstream;
@@ -289,13 +311,13 @@ export function createStandings(options: {
 	function tookLocal(worktreeId: string, answer: Local) {
 		const previous = locals.get(worktreeId);
 		// nobody could say (no daemon, say): what was known stands
-		if (!answer.changes && !answer.missing && previous?.changes) {
+		if (!facts(answer) && !answer.missing && previous?.changes) {
 			previous.at = now();
 			return;
 		}
 		locals.set(worktreeId, { ...answer, at: now(), version: (previous?.version ?? 0) + 1 });
-		const before = previous?.changes;
-		const { changes } = answer;
+		const before = facts(previous);
+		const changes = facts(answer);
 		// a worktree that is there now (made, or its daemon back): the forge can be asked
 		if (previous && !before && changes) void lookUpstream(worktreeId, { again: true });
 		if (before && changes) {
@@ -326,11 +348,11 @@ export function createStandings(options: {
 		tell(worktreeId);
 	}
 
-	function startLocal(worktreeId: string) {
+	function startLocal(worktreeId: string, sidebar = false) {
 		dirty.delete(worktreeId);
 		waiting.delete(worktreeId);
 		const read: Promise<void> = options
-			.loadLocal(worktreeId)
+			.loadLocal(worktreeId, sidebar)
 			.catch((error): Local => ({ changes: null, unavailable: reason(error), missing: false }))
 			.then((answer) => {
 				if (reading.get(worktreeId) !== read) return;
@@ -391,9 +413,11 @@ export function createStandings(options: {
 		{
 			fresh = false,
 			again = fresh,
-			archive = false
-		}: { fresh?: boolean; again?: boolean; archive?: boolean } = {}
+			archive = false,
+			branchRead
+		}: { fresh?: boolean; again?: boolean; archive?: boolean; branchRead?: () => void } = {}
 	): Promise<void> {
+		first.delete(worktreeId);
 		const running = looks.get(worktreeId);
 		if (running && !again) return running.promise;
 		stale.delete(worktreeId);
@@ -402,10 +426,11 @@ export function createStandings(options: {
 			if (looks.get(worktreeId)?.token !== token) return;
 			looks.delete(worktreeId);
 			if (apply()) tell(worktreeId);
+			pumpFirst();
 		};
-		const branches = otherBranches(locals.get(worktreeId)?.changes);
+		const branches = otherBranches(facts(locals.get(worktreeId)));
 		const preview = archive ? { known: upstreamOf(worktreeId) } : undefined;
-		const load = options.loadUpstream(worktreeId, fresh, branches, preview);
+		const load = options.loadUpstream(worktreeId, fresh, branches, preview, branchRead);
 		const promise = load.then(
 			(upstream) =>
 				settle(() => {
@@ -455,16 +480,40 @@ export function createStandings(options: {
 		return promise;
 	}
 
+	/** Refill initial reads as answers arrive. Periodic refreshes still use the polling budget. */
+	function pumpFirst() {
+		const started: Promise<void>[] = [];
+		if (!first.size || !connected()) return started;
+		for (const id of first) {
+			if (looks.size >= FIRST_AT_ONCE || readingBranch >= BRANCHES_AT_ONCE) break;
+			first.delete(id);
+			if (locals.get(id)?.missing) continue;
+			readingBranch++;
+			let released = false;
+			const branchRead = () => {
+				if (released) return;
+				released = true;
+				readingBranch--;
+				pumpFirst();
+			};
+			started.push(lookUpstream(id, { branchRead }).finally(branchRead));
+		}
+		return started;
+	}
+
 	/**
 	 * Looks at local Git that is due, a few at a time: what a tick found due, and what changed
 	 * where nobody has it open and no agent is at work. Open worktrees first, then the stalest.
 	 */
 	function pump() {
+		if (!connected()) return [];
 		const at = (id: string) => locals.get(id)?.at ?? -Infinity;
 		const due = [...new Set([...waiting, ...[...dirty].filter((id) => !busy(id))])]
 			.filter((id) => !reading.has(id))
 			.sort((a, b) => Number(open(b)) - Number(open(a)) || at(a) - at(b) || 0);
-		return due.slice(0, Math.max(0, AT_ONCE - reading.size)).map(startLocal);
+		return due
+			.slice(0, Math.max(0, AT_ONCE - reading.size))
+			.map((id) => startLocal(id, !locals.get(id)?.changes && !open(id)));
 	}
 
 	/**
@@ -740,7 +789,21 @@ export function createStandings(options: {
 			return { changes, upstream };
 		},
 
-		/** The same, with all that someone looking at the worktree is shown. */
+		/** Classic rows wait for both sides, like get(). Teams can show an open PR immediately. */
+		sidebar(worktreeId: string, settledOnly = false): SidebarStanding | null {
+			const local = locals.get(worktreeId);
+			if (settledOnly && (!local || (!remotes.has(worktreeId) && !local.missing))) return null;
+			const state = this.state(worktreeId);
+			return (
+				state && {
+					...state,
+					changes: facts(local),
+					...(!local?.missing &&
+						(!facts(local) || !remotes.get(worktreeId)?.answered) && { awaiting: true as const })
+				}
+			);
+		},
+
 		state(worktreeId: string): WorktreeStanding | null {
 			const local = locals.get(worktreeId);
 			const remote = remotes.get(worktreeId);
@@ -790,7 +853,7 @@ export function createStandings(options: {
 			const changed = new Set(branches);
 			for (const [id, { upstream }] of remotes) {
 				if (upstream?.repoUrl?.toLowerCase() !== repoUrl.toLowerCase()) continue;
-				const own = [upstream.branch, ...otherBranches(locals.get(id)?.changes)];
+				const own = [upstream.branch, ...otherBranches(facts(locals.get(id)))];
 				if (!own.some((branch) => changed.has(branch))) continue;
 				if (looks.has(id)) stale.add(id);
 				else void lookUpstream(id);
@@ -838,8 +901,9 @@ export function createStandings(options: {
 			const used = new Set(inUse);
 			for (const known of [locals, remotes, announced, earlier, named, checks])
 				for (const id of known.keys()) if (!used.has(id)) known.delete(id);
-			for (const pending of [dirty, waiting, stale])
+			for (const pending of [dirty, waiting, stale, first])
 				for (const id of pending) if (!used.has(id)) pending.delete(id);
+			if (!connected()) return reportsRead;
 			const key = inUse.join(' ');
 			if (reconnected || key !== watched) {
 				watched = key;
@@ -856,7 +920,7 @@ export function createStandings(options: {
 				}
 				const atWork = busy(id) && !open(id);
 				const every =
-					!local.changes && !local.missing
+					!facts(local) && !local.missing
 						? reconnected
 							? 0
 							: RETRY_MS
@@ -868,22 +932,24 @@ export function createStandings(options: {
 			}
 			const localDue = pump();
 
-			const first: string[] = [];
+			const initial: string[] = [];
 			const due: { id: string; due: number }[] = [];
 			for (const id of inUse) {
 				if (looks.has(id) || locals.get(id)?.missing) continue;
 				const remote = remotes.get(id);
-				if (!remote || (reconnected && (!remote.answered || open(id)))) {
-					first.push(id);
+				if (!remote || first.has(id) || (reconnected && (!remote.answered || open(id)))) {
+					initial.push(id);
 					continue;
 				}
 				const interval = stale.has(id) ? 0 : intervalOf(id, remote);
 				if (remote.at + interval <= time) due.push({ id, due: remote.at + interval });
 			}
+			first.clear();
+			for (const id of initial.sort((a, b) => Number(open(b)) - Number(open(a)))) first.add(id);
 			await Promise.all([
 				reportsRead,
 				...localDue,
-				...first.slice(0, Math.max(0, FIRST_AT_ONCE - looks.size)).map((id) => lookUpstream(id)),
+				...pumpFirst(),
 				...poll(
 					due.sort((a, b) => a.due - b.due).map((entry) => entry.id),
 					(id) => lookUpstream(id)

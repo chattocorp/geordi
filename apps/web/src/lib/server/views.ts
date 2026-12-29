@@ -1,7 +1,7 @@
 import { gitRun } from '#lib/worktree-run.ts';
 import { pendingFiles, teamWork } from './team-work.ts';
-import { reviewable, teamStanding } from './team-standing.ts';
-import { actionsFor, PUBLISHING, standingOf } from '@geordi/ui/actions';
+import { hasOutgoing, reviewable, teamStanding } from './team-standing.ts';
+import { actionsFor, hasFiles, PUBLISHING, standingOf } from '@geordi/ui/actions';
 import { error } from '@sveltejs/kit';
 import { safeParse } from 'valibot';
 import { outcome } from '#lib/attention.ts';
@@ -77,10 +77,9 @@ function sessionModelsOf(members: { id: string; sessionId?: string; sessions?: o
 
 /** Regular workspaces have one checkout and can act directly on its branch. */
 function workspaceStanding(workspace: WorkspaceSummary, working: boolean) {
-	const { changes, upstream } = standings().get(workspace.worktreeId) ?? {
-		changes: null,
-		upstream: null
-	};
+	const row = standings().sidebar(workspace.worktreeId, true);
+	const changes = row?.changes ?? null;
+	const upstream = row?.upstream ?? null;
 	const state = {
 		changes,
 		upstream,
@@ -150,11 +149,12 @@ export const navigation = () => {
 				const activeAction =
 					trees.map((tree) => operations.get(tree.worktreeId)).find(Boolean) ??
 					atWork.find((member) => member.activeAction)?.activeAction;
+				const states = trees.map((tree) => standings().sidebar(tree.worktreeId));
 				const team =
 					workspace.team &&
 					teamStanding(
-						trees.map((tree) => {
-							const state = standings().state(tree.id);
+						trees.map((tree, i) => {
+							const state = states[i];
 							return state && tree.repoId !== workspace.repoId
 								? { ...state, repoId: tree.repoId }
 								: state;
@@ -164,7 +164,7 @@ export const navigation = () => {
 					);
 				const reviewTree =
 					!unfinished && (rest === 'completed' || rest === null) && !team?.teamOpenPulls
-						? trees.find((tree) => reviewable(standings().state(tree.id)))?.id
+						? trees.find((_, i) => reviewable(states[i]))?.id
 						: undefined;
 				const parent = parentId && byId.get(parentId);
 				const parentRow = parent ? rowOf(parent) : null;
@@ -184,6 +184,9 @@ export const navigation = () => {
 					...(activeAction && { activeAction }),
 					...(waiting && { waiting: true }),
 					outcome: unfinished && rest === 'completed' ? null : rest,
+					...(states.some((state) => !state || state.awaiting) && {
+						awaitingStanding: true as const
+					}),
 					...(reviewTree && { reviewTree }),
 					...(failed && { failedSession: failed.id }),
 					...(team?.attentionPull && { attentionPull: team.attentionPull }),
@@ -344,8 +347,20 @@ export const workspace = (id: string) => {
 			if (workspace.archivedAt) {
 				unwatch?.();
 				unwatch = undefined;
-			} else if (notify) {
-				unwatch ??= watchers().watch(owner, notify);
+			} else if (notify && !unwatch) {
+				unwatch = watchers().watch(owner, notify);
+				// The Outline also shows files from the team's other active checkouts.
+				if (chat) {
+					const trees = new Set(
+						chat.members
+							.flatMap((m) => m.sessions ?? [m])
+							.filter((m) => !m.archived)
+							.map((m) => m.worktreeId)
+					);
+					for (const tree of trees)
+						if (tree !== owner && !watchers().isWatched(tree) && !standings().state(tree)?.changes)
+							void standings().look(tree);
+				}
 			}
 			const parents = workspaces().ancestors(id);
 			ancestors = new Set(parents.map((parent) => parent.id));
@@ -649,7 +664,7 @@ export type WorktreeChanges = ReturnType<ReturnType<typeof worktreeChanges>['rea
 const pullActions = (id: string) =>
 	({
 		read: () => {
-			const state = standings().state(id);
+			const state = standings().sidebar(id);
 			if (!state || state.missing) return null;
 			const { changes, upstream } = state;
 			const pull = upstream?.pull;
@@ -658,10 +673,10 @@ const pullActions = (id: string) =>
 				(pull && pull.state !== 'open') ||
 				(upstream && (upstream.localBranch ?? upstream.branch) !== changes.branch) ||
 				(!pull &&
-					!changes.files.length &&
+					!hasFiles(changes) &&
 					!changes.uncommitted &&
 					!changes.unpushed &&
-					!changes.outgoing?.commits &&
+					!hasOutgoing(changes) &&
 					!changes.incoming?.commits) ||
 				workspaces().worktreeOf(id) !== id
 			)

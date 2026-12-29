@@ -1,4 +1,5 @@
 import type { KnownPull, MergeCandidate, ReleaseReview, UpstreamBranch } from '@geordi/protocol';
+import type { RepositoryScan } from './scan.ts';
 import { originOf, quietGit } from './git.ts';
 import { reviewRelease } from './release-review.ts';
 import { branchOf, gitIn, upstreamBranchOf, type Worktree } from './worktree.ts';
@@ -33,13 +34,15 @@ export function knownPull(id: string, branch: string | null): KnownPull | null |
  */
 export async function upstreamBranch(
 	worktree: Worktree,
-	repoPath: string
+	repoPath: string,
+	snapshot?: RepositoryScan
 ): Promise<UpstreamBranch | null> {
-	const { url, problem } = await originOf(repoPath);
+	const { url, problem } = snapshot?.origin ?? (await originOf(repoPath));
 	if (problem) throw new Error(problem);
 	const local = branchOf(worktree);
 	// a detached HEAD has no branch to have a pull request
 	if (!url || !local) return null;
+	if (snapshot) return { remote: url, ...snapshot.branch(local) };
 	const branch = await upstreamBranchOf(repoPath, local);
 	const [sha, remote, start] = await Promise.all([
 		quietGit(repoPath, 'rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}`),

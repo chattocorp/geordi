@@ -15,15 +15,18 @@ import type { PullRequest } from '@geordi/protocol';
  * per provider, which answers for each of their items in order. Calls with the same key
  * share an item.
  */
-function batched<T, R>(run: (provider: ForgeProvider, items: T[]) => Promise<R[]>) {
+function batched<T, R>(
+	run: (provider: ForgeProvider, items: T[]) => Promise<R[]>,
+	limit = Infinity
+) {
 	type Batch = { items: Map<string, T>; results: Promise<Map<string, R>> };
 	const queues = new WeakMap<ForgeProvider, Batch>();
 	return async (provider: ForgeProvider, key: string, item: T): Promise<R> => {
 		let batch = queues.get(provider);
-		if (!batch) {
+		if (!batch || (batch.items.size >= limit && !batch.items.has(key))) {
 			const items = new Map<string, T>();
 			const results = delay(20).then(async () => {
-				queues.delete(provider);
+				if (queues.get(provider) === batch) queues.delete(provider);
 				const results = await run(provider, [...items.values()]);
 				return new Map([...items.keys()].map((key, i) => [key, results[i]]));
 			});
@@ -35,7 +38,9 @@ function batched<T, R>(run: (provider: ForgeProvider, items: T[]) => Promise<R[]
 	};
 }
 
-const getMany = batched((provider, refs: ResolvedThreadRef[]) => provider.threads.getMany(refs));
+// Full threads include reviews and CI. A large query holds up every PR in it
+// and can reach GitHub’s timeout during startup. Keep summaries batched separately.
+const getMany = batched((provider, refs: ResolvedThreadRef[]) => provider.threads.getMany(refs), 8);
 
 export async function readPull(
 	provider: ForgeProvider,
@@ -70,12 +75,20 @@ export type BranchPull = {
 	headRepository: { name: string } | null;
 };
 type BranchSummary = BranchPull & {
+	headRefOid?: string;
+	baseRefOid?: string;
+	mergedAt?: string | null;
+	statusCheckRollup?: { state: string } | null;
+	mergeable?: string;
+	mergeStateStatus?: string;
+	reviewDecision?: string | null;
+
 	title: string;
 	isDraft: boolean;
 	baseRefName: string;
 	url: string;
 };
-type Branch = { owner: string; name: string; branch: string; after?: string };
+type Branch = { owner: string; name: string; branch: string; sidebar?: boolean; after?: string };
 
 /** One request for the pull requests of several branches, the most recently updated first. */
 async function queryBranches(provider: ForgeProvider, branches: Branch[]) {
@@ -83,10 +96,12 @@ async function queryBranches(provider: ForgeProvider, branches: Branch[]) {
 		(_, i) => `$o${i}: String!, $n${i}: String!, $b${i}: String!, $a${i}: String`
 	);
 	const fields = branches.map(
-		(_, i) => `r${i}: repository(owner: $o${i}, name: $n${i}) {
+		({ sidebar }, i) => `r${i}: repository(owner: $o${i}, name: $n${i}) {
 			pullRequests(headRefName: $b${i}, first: 10, after: $a${i}, orderBy: { field: UPDATED_AT, direction: DESC }) {
 				pageInfo { hasNextPage endCursor }
-				nodes { number state title isDraft baseRefName url headRepositoryOwner { login } headRepository { name } }
+				nodes { number state title isDraft baseRefName url headRepositoryOwner { login } headRepository { name }
+					${sidebar ? 'headRefOid baseRefOid mergedAt mergeable mergeStateStatus reviewDecision statusCheckRollup { state } autoMergeRequest { enabledAt } viewerCanEnableAutoMerge viewerCanDisableAutoMerge' : ''}
+				}
 			}
 		}`
 	);
@@ -148,8 +163,9 @@ async function allOrEach<T, R>(
 	}
 }
 
-const findMany = batched((provider, branches: Branch[]) =>
-	allOrEach(branches, (some) => queryBranches(provider, some))
+const findMany = batched(
+	(provider, branches: Branch[]) => allOrEach(branches, (some) => queryBranches(provider, some)),
+	16
 );
 
 /**

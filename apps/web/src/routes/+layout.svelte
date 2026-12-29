@@ -2,7 +2,8 @@
 	import './layout.css';
 	import { sidebarMotion } from '#lib/ui/sidebar-motion.ts';
 	import favicon from '#lib/assets/favicon.svg';
-	import { tick, untrack } from 'svelte';
+	import { readPreviews, savePreviews } from '#lib/sidebar-preview.ts';
+	import { onMount, tick, untrack } from 'svelte';
 	import { innerWidth } from 'svelte/reactivity/window';
 	import { afterNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -48,6 +49,28 @@
 
 	const lost = $derived(connection.state === 'lost');
 	const nav = follow<Navigation>('navigation');
+	let previews = $state.raw(readPreviews());
+	onMount(() => {
+		// Stop showing old signs if the daemon never connects.
+		const expiry = setTimeout(() => {
+			previews = new Map();
+		}, 30_000);
+		const save = () => {
+			if (nav.current) savePreviews(nav.current.workspaces);
+		};
+		window.addEventListener('pagehide', save);
+		return () => {
+			clearTimeout(expiry);
+			window.removeEventListener('pagehide', save);
+		};
+	});
+	// Coalesce the burst of live rows during startup into a single storage write.
+	$effect(() => {
+		const rows = nav.current?.workspaces;
+		if (!rows) return;
+		const timer = setTimeout(() => savePreviews(rows), 300);
+		return () => clearTimeout(timer);
+	});
 
 	/** The workspace on screen, if any. */
 	const viewed = $derived(page.url.pathname.match(/^\/workspaces\/([^/]+)$/)?.[1] ?? null);
@@ -292,6 +315,7 @@
 			bind:attentionFolds
 			{lost}
 			nav={nav.current}
+			{previews}
 			path={page.url.pathname}
 			{folded}
 			bind:repoOrder={() => repoOrder.current, (next) => (repoOrder.current = next)}

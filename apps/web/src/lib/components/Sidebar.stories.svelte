@@ -4,6 +4,7 @@
 	import type { WorkspaceStanding } from '@geordi/ui/actions';
 	import type { Navigation } from '#lib/server/views.ts';
 	import ContextMenu from '#lib/ui/ContextMenu.svelte';
+	import type { Preview } from '#lib/sidebar-preview.ts';
 	import { sidebarList } from '#lib/sidebar-attention.ts';
 	import Sidebar from './Sidebar.svelte';
 
@@ -312,11 +313,17 @@
 	};
 </script>
 
-{#snippet frame(nav: Navigation | undefined, path: string, lost = false)}
+{#snippet frame(
+	nav: Navigation | undefined,
+	path: string,
+	lost = false,
+	previews?: Map<string, Preview>
+)}
 	<!-- as the layout holds it: in the frame, as tall as the window -->
 	<div class="flex h-dvh max-h-full w-64 bg-frame p-2">
 		<Sidebar
 			{nav}
+			{previews}
 			list={sidebarList(nav, {
 				showSnoozed: filters.showSnoozed,
 				focus: focus.current,
@@ -910,6 +917,51 @@
 
 <Story name="Reconnecting with workspaces" asChild>
 	{@render frame(nav, '/workspaces/ready', true)}
+</Story>
+
+<Story
+	name="Last known standings"
+	asChild
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const readyRow = within(canvas.getByText('Raise light mode text contrast').closest('li')!);
+		await expect(readyRow.getByRole('img', { name: 'Last known: Ready to merge' })).toBeVisible();
+		await expect(canvas.getByRole('button', { name: /^Needs attention/ })).toHaveTextContent('1');
+		await expect(canvas.getByText('#829').closest('a')).toBeNull();
+		await expect(canvas.queryByRole('button', { name: /Merge PR/ })).toBeNull();
+	}}
+>
+	{@render frame(
+		{
+			...nav,
+			workspaces: nav.workspaces.map((row) => ({
+				...row,
+				actions: [],
+				standing: null,
+				awaitingStanding: true as const
+			}))
+		},
+		'/workspaces/ready',
+		false,
+		new Map(
+			nav.workspaces.flatMap((row) =>
+				row.standing
+					? [
+							[
+								row.id,
+								{
+									id: row.id,
+									updatedAt: row.updatedAt,
+									at: 1,
+									sign: row.standing,
+									badge: row.id === 'ready' ? '#829' : undefined
+								}
+							] as const
+						]
+					: []
+			)
+		)
+	)}
 </Story>
 
 <Story name="Waiting for navigation" asChild>

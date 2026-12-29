@@ -29,6 +29,7 @@ const upstream = (patch: Partial<Upstream> = {}): Upstream => ({
 function setup(ids: string[], { busy = [] as string[], open = [] as string[] } = {}) {
 	const state = {
 		now: 0,
+		connected: true,
 		asked: [] as string[],
 		local: { changes: changes(), unavailable: null, missing: false } as Local,
 		upstream: null as Upstream | null,
@@ -45,6 +46,7 @@ function setup(ids: string[], { busy = [] as string[], open = [] as string[] } =
 		state.hold ? new Promise<void>((resolve) => state.held.push(resolve)) : Promise.resolve();
 	const standings = createStandings({
 		worktrees: () => ids,
+		connected: () => state.connected,
 		loadLocal: async (id) => {
 			state.asked.push(id);
 			const answer = state.local;
@@ -181,6 +183,87 @@ describe('standings', () => {
 		await release();
 		expect((await second).upstream).toMatchObject({ branch: 'geordi/w' });
 		expect(state.asked.filter((each) => each === 'a upstream!')).toHaveLength(asked);
+	});
+
+	it('keeps summaries out of file views and gets full data on open and archive', async () => {
+		const reads: string[] = [];
+		const standings = createStandings({
+			worktrees: () => ['a', 'b', 'c'],
+			open: (id) => id === 'c',
+			loadLocal: async (id, sidebar) => {
+				reads.push(id + (sidebar ? ' summary' : ' full'));
+				const { files, ...rest } = changes();
+				return {
+					changes: sidebar ? null : { ...rest, files },
+					summary: sidebar ? { ...rest, hasFiles: true, hasOutgoing: false } : undefined,
+					missing: false,
+					unavailable: null
+				};
+			},
+			loadUpstream: async () => null
+		});
+		await standings.tick(true);
+		expect(standings.sidebar('a')?.changes).toMatchObject({ hasFiles: true });
+		expect(standings.state('a')?.changes).toBeNull();
+		expect(standings.get('a')?.changes).toBeNull();
+		await standings.look('a');
+		expect(standings.state('a')?.changes).toEqual(changes());
+		await standings.forTeamArchive('b');
+		expect(reads).toEqual(['c full', 'a summary', 'b summary', 'a full', 'b full']);
+	});
+
+	it('waits for the daemon before starting background worktree reads', async () => {
+		const { standings, state } = setup(['a']);
+		state.connected = false;
+		await standings.tick();
+		expect(state.asked).toEqual([]);
+		state.connected = true;
+		await standings.tick(true);
+		expect(state.asked).toEqual(['a', 'a upstream']);
+	});
+
+	it('keeps reading branches while the forge is still answering the first batch', async () => {
+		const ids = Array.from({ length: 70 }, (_, i) => String(i));
+		const branches: (() => void)[] = [];
+		const forge = Promise.withResolvers<null>();
+		const standings = createStandings({
+			worktrees: () => ids,
+			loadLocal: async () => ({ changes: changes(), unavailable: null, missing: false }),
+			loadUpstream: async (_id, _fresh, _branches, _archive, branchRead) => {
+				branches.push(branchRead!);
+				return forge.promise;
+			}
+		});
+		const tick = standings.tick();
+		expect(branches).toHaveLength(8);
+		// Git has answered, but no network request has completed yet.
+		branches[0]();
+		expect(branches).toHaveLength(9);
+		for (const done of branches) done();
+		expect(branches).toHaveLength(64);
+		forge.resolve(null);
+		await tick;
+		await settled();
+		expect(branches).toHaveLength(ids.length);
+		expect(ids.every((id) => standings.get(id))).toBe(true);
+	});
+
+	it('checks the open PR first and drains a large startup queue without waiting for ticks', async () => {
+		const ids = Array.from({ length: 111 }, (_, i) => String(i));
+		const { standings, state, release } = setup(ids, { open: ['110'] });
+		state.hold = true;
+		void standings.tick(true);
+		const reads = () => state.asked.filter((entry) => entry.endsWith(' upstream'));
+		expect(reads()).toHaveLength(8);
+		expect(reads()[0]).toBe('110 upstream');
+		// Completing one PR frees one slot, even without another tick.
+		state.held.splice(state.asked.indexOf('110 upstream'), 1)[0]();
+		await settled();
+		expect(reads()).toHaveLength(9);
+		state.hold = false;
+		await release();
+		expect(reads()).toHaveLength(ids.length);
+		expect(ids.every((id) => standings.get(id))).toBe(true);
 	});
 
 	it('looks at everything at first: local Git a few at a time, upstream all at once', async () => {
@@ -369,8 +452,8 @@ describe('standings', () => {
 		state.now = 10_000;
 		await standings.tick();
 		expect(state.asked.filter((asked) => asked.endsWith('upstream'))).toEqual([
-			'a upstream',
 			'b upstream',
+			'a upstream',
 			'b upstream'
 		]);
 		state.now = 30_000;

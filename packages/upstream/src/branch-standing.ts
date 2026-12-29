@@ -7,7 +7,14 @@ import {
 } from '@geordi/protocol';
 import type { ForgeProvider, Thread } from 'forges';
 import { checksReadWith, graphqlOf, groupPullChecks, toPullCheck } from './checks.ts';
-import { findBranchPull, findPull, isFor, pullRef, readThread } from './find-pull.ts';
+import {
+	findBranchPull,
+	findPull,
+	isFor,
+	pullRef,
+	readThread,
+	sidebarThread
+} from './find-pull.ts';
 import { concernsOne, rollupCounts } from './pull-batch.ts';
 import { mergeUnknown, summarise, withKnownMergeability } from './pulls.ts';
 import {
@@ -165,6 +172,8 @@ const cache = new Map<string, Cached>();
 const looking = new Map<string, Promise<Upstream | null>>();
 
 type Options = {
+	/** First background read, before anyone has opened the workspace. */
+	initial?: boolean;
 	/** Ask the forge now, rather than answer from what was learnt a moment ago. */
 	fresh?: boolean;
 	/** Someone has the worktree open: with each of the pull request's checks. */
@@ -183,7 +192,7 @@ export function branchStanding(
 	options: Options = {},
 	now = Date.now()
 ): Promise<Upstream | null> {
-	const key = JSON.stringify([worktreeId, branch, !!options.includeChecks]);
+	const key = JSON.stringify([worktreeId, branch, !!options.includeChecks, !!options.initial]);
 	const shared = !options.fresh && looking.get(key);
 	if (shared) return shared;
 	const lookup = lookUp(worktreeId, branch, options, now).finally(() => {
@@ -196,7 +205,7 @@ export function branchStanding(
 async function lookUp(
 	worktreeId: string,
 	{ remote, local, branch, sha, tracked, defaultBranch }: UpstreamBranch,
-	{ fresh: asked = false, includeChecks = false }: Options,
+	{ fresh: asked = false, includeChecks = false, initial = false }: Options,
 	now: number
 ): Promise<Upstream | null> {
 	const found = (await forges()).parseUrl(remote);
@@ -271,7 +280,10 @@ async function lookUp(
 					now - baseline.readAt >= OPEN_READ_MS));
 		/** `undefined`: what we know stands. */
 		let pull: Thread | null | undefined;
-		if (listed) {
+		const sidebar = initial && polled && !includeChecks && !asked && !baseline;
+		if (sidebar) {
+			pull = listing?.complete && !listed ? null : await sidebarThread(provider, repo, branch);
+		} else if (listed) {
 			const same = known?.number === listed.number && baseline?.stamp === listed.stamp;
 			pull = same && !due ? undefined : await readThread(provider, pullRef(repo, listed.number));
 		} else if (
@@ -288,12 +300,12 @@ async function lookUp(
 			pull = !known ? null : due ? await readKnown(known.number) : undefined;
 		} else pull = await findPull(provider, repo, branch);
 
-		if (pull) noteNumbered(repo, pull, listed?.stamp, now);
+		if (pull && !sidebar) noteNumbered(repo, pull, listed?.stamp, now);
 		const reread = pull !== undefined;
 		const unknown = !!pull && mergeUnknown(pull);
 		const unsettledNow = reread ? (unknown ? unsettled + 1 : 0) : unsettled;
 		const read = pull
-			? summarise(pull, await checksFor(provider, repo, pull, includeChecks))
+			? summarise(pull, sidebar ? {} : await checksFor(provider, repo, pull, includeChecks))
 			: null;
 		// Not knowing for a moment whether it can be merged does not make it mergeable.
 		const summary = !reread ? known : read && unknown ? withKnownMergeability(read, known) : read;
@@ -412,7 +424,7 @@ const others = new Map<
 export async function branchPulls(
 	remote: string,
 	branches: string[],
-	{ fresh = false }: { fresh?: boolean } = {},
+	{ fresh = false, sidebar = false }: { fresh?: boolean; sidebar?: boolean } = {},
 	now = Date.now()
 ): Promise<(PullRequest & { branch: string })[]> {
 	if (!branches.length) return [];
@@ -425,6 +437,11 @@ export async function branchPulls(
 	inUse.set(remote, now);
 
 	async function find(branch: string, listing: Awaited<ReturnType<typeof listingOf>>) {
+		if (sidebar && !fresh && graphqlOf(provider)) {
+			if (listing.complete && !pickFor(listing.pulls, branch)) return null;
+			const thread = await sidebarThread(provider, repo, branch);
+			return thread && summarise(thread);
+		}
 		const listed = pickFor(listing.pulls, branch);
 		if (listed) numbers.set(branch, listed.number);
 		// older than the listing goes back: looked for once, since it would be listed if it changed

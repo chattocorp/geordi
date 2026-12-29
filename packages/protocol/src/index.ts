@@ -263,6 +263,12 @@ export type Changes = {
 	unknownForge?: string;
 };
 
+/** Background rows need to know whether a comparison is empty, without the file lists. */
+export type SidebarChanges = Omit<Changes, 'files' | 'uncommittedFiles' | 'outgoing'> & {
+	hasFiles: boolean;
+	hasOutgoing: boolean;
+};
+
 /** A file as the viewer shows it: its text, or a picture or sound in its bytes. */
 export type FileContent = string | Picture | Sound;
 
@@ -723,7 +729,12 @@ export type DaemonRequest =
 	| { kind: 'startCodexLogin' }
 	| { kind: 'cancelCodexLogin'; id: string }
 	/** What changed since the workspace branched off, and whether it is committed and pushed. */
-	| ({ kind: 'changes'; includePending?: boolean; worktreeHints?: WorktreeHint[] } & WorktreeRef)
+	| ({
+			scan?: string;
+			includePending?: boolean;
+			worktreeHints?: WorktreeHint[];
+	  } & WorktreeRef &
+			({ kind: 'changes' } | { kind: 'sidebarChanges' }))
 	/** A version of the work that archiving would discard, or null for a clean worktree. */
 	| ({ kind: 'archiveState' } & WorktreeRef)
 	/**
@@ -818,7 +829,7 @@ export type DaemonRequest =
 	 */
 	| ({ kind: 'picture'; path: string; worktreeOnly?: boolean } & WorktreeRef)
 	/** Where the worktree's branch belongs upstream. */
-	| ({ kind: 'upstreamBranch' } & WorktreeRef)
+	| ({ kind: 'upstreamBranch'; scan?: string } & WorktreeRef)
 	/**
 	 * Looks at what merging a worktree's pull request, as `candidate` has it, would release.
 	 * Refused unless the worktree is at that very commit. `null` if there is nothing for a
@@ -839,7 +850,7 @@ export type DaemonRequest =
 	/** Up to forty ranked paths with highlight positions for the composer. */
 	| ({ kind: 'findFiles'; query: string } & (WorktreeRef | { repoPath: string }))
 	/** Where a repository's `origin` remote points, for the forge to ask upstream (ADR-018). */
-	| { kind: 'origin'; repoPath: string }
+	| { kind: 'origin'; repoPath: string; scan?: string }
 	/** Fetches from `origin`, after a merge there: every worktree of the repository then sees it. */
 	| { kind: 'fetchUpstream'; repoPath: string }
 	/** The picture a repository has of itself (a favicon, a logo); `null` if it has none. */
@@ -865,6 +876,7 @@ export type DaemonResults = {
 	startCodexLogin: null;
 	cancelCodexLogin: null;
 	changes: Changes;
+	sidebarChanges: SidebarChanges;
 	archiveState: string | null;
 	archiveScratchpad: { text: string | null } | null;
 	/** The branch the worktree was on, as with `changes`; `null` if it was not there or on none. */

@@ -1,3 +1,4 @@
+import { repositoryScan } from './scan.ts';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -36,12 +37,23 @@ describe('upstream', () => {
 		};
 		expect(await upstreamBranch(worktree, ref.repoPath)).toEqual(unpushed);
 
+		const first = repositoryScan(ref.repoPath, 'first');
+		expect(repositoryScan(ref.repoPath, 'first')).toBe(first);
+		const snapshot = await first;
+		expect(snapshot).toBeDefined();
+		expect(await upstreamBranch(worktree, ref.repoPath, snapshot)).toEqual(unpushed);
 		// pushed under another name
 		git('update-ref', 'refs/remotes/origin/feat/thing', 'HEAD');
 		git('update-ref', 'refs/remotes/origin/main', 'HEAD');
 		git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
 		git('config', 'branch.geordi/abcdefgh.remote', 'origin');
 		git('config', 'branch.geordi/abcdefgh.merge', 'refs/heads/feat/thing');
+		const next = await repositoryScan(ref.repoPath, 'next');
+		expect(next).toBeDefined();
+		expect(await upstreamBranch(worktree, ref.repoPath, next)).toEqual(
+			await upstreamBranch(worktree, ref.repoPath)
+		);
+		expect(await upstreamBranch(worktree, ref.repoPath, snapshot)).toEqual(unpushed);
 		expect(await upstreamBranch(worktree, ref.repoPath)).toEqual({
 			...unpushed,
 			branch: 'feat/thing',
