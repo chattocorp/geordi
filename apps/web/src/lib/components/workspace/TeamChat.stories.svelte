@@ -7445,6 +7445,7 @@ function saveRoom(input: RoomInput) {
 			const before = actions();
 			if (typeof name === 'string')
 				await expect(before).toEqual([
+					'Show changes: 54 added, 18 removed',
 					'Stop all tasks',
 					'Open terminal',
 					'Sync 2 incoming commits',
@@ -7524,7 +7525,7 @@ function saveRoom(input: RoomInput) {
 				.queryAllByRole('button')
 				.filter((button) => !button.closest('[data-task-shortcut]'))
 				.map((button) => button.getAttribute('aria-label'))
-				.filter(Boolean);
+				.filter((label) => label && !label.startsWith('Show changes'));
 		// The header keeps secondary actions alongside the next step.
 		await waitFor(() => expect(next('feat/room-search')).toEqual(['Create PR', 'Review setup']));
 		await expect(next('feat/room-topics')).toEqual(['Sync 2 incoming commits', 'Create PR']);
@@ -7558,6 +7559,23 @@ function saveRoom(input: RoomInput) {
 		await expect(totals()).toHaveLength(1);
 		await expect(totals()[0]).toBeVisible();
 		await userEvent.click(title('feat/room-topics'));
+
+		// They lead to the files, in a worktree or in a pull request without one.
+		for (const [name, count] of [
+			['feat/room-topics', '+54'],
+			[/Translate room/, '+128']
+		] as const) {
+			await expect(title(name)).toHaveAttribute('aria-expanded', 'false');
+			await userEvent.click(row(name).getByText(count));
+			const changes = await row(name).findByRole('button', { name: /^Changes\b/ });
+			await waitFor(() => expect(changes).toHaveFocus());
+			await expect(changes).toHaveAttribute('aria-expanded', 'true');
+			// Again, it stays open.
+			await userEvent.click(row(name).getByText(count));
+			await expect(changes).toHaveAttribute('aria-expanded', 'true');
+			await userEvent.click(changes);
+			await userEvent.click(title(name));
+		}
 
 		await userEvent.click(title(/Check roles in the API/));
 		const shared = row(/Check roles in the API/);
@@ -7674,12 +7692,16 @@ function saveRoom(input: RoomInput) {
 		const title = pulls.getByRole('button', { name: /Optional private room names/ });
 		await userEvent.click(title);
 		await userEvent.tab();
+		await expect(document.activeElement).toHaveAccessibleName(
+			/^Show changes: \d+ added, \d+ removed$/
+		);
+		await userEvent.tab();
 		await expect(pulls.getByRole('button', { name: 'Checks running · Show checks' })).toHaveFocus();
 		await userEvent.tab();
 		await expect(pulls.getByRole('button', { name: 'Sync 1 incoming commit' })).toHaveFocus();
 		await userEvent.tab();
 		await expect(pulls.getByRole('button', { name: 'Auto-merge' })).toHaveFocus();
-		for (let i = 0; i < 3; i++) await userEvent.tab({ shift: true });
+		for (let i = 0; i < 4; i++) await userEvent.tab({ shift: true });
 		await expect(title).toHaveFocus();
 	}}
 />
