@@ -201,7 +201,9 @@ export function createTeamChatView(
 				projection.threads.read(w.id).flatMap((thread) => {
 					const answer = threadAnswer(thread, memberId(w));
 					if (!answer || (before !== undefined && answer.seq >= before)) return [];
-					if (posts.some((p) => p.seq > thread.input && saysSame(p, w.id, answer.text))) return [];
+					const repeats = (p: TeamPost) =>
+						p.seq > thread.input && p.seq < answer.seq && saysSame(p, w.id, answer.text);
+					if (posts.some(repeats)) return [];
 					return [{ ...answer, answers: thread.post }];
 				})
 			);

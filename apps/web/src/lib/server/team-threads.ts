@@ -32,24 +32,31 @@ export const saysSame = (post: TeamPost, session: string, text: string) =>
 export function threadState() {
 	const active = new Map<string, Active>();
 	const history = new Map<string, TeamThread[]>();
-	// The person's messages from Team Chat (their inputs) that a session has yet to answer.
-	const asked = new Map<string, number[]>();
+	const asked = new Map<string, Asked>();
 	return { active, history, asked };
 }
 
-/**
- * What a completed turn ended with, unless it did something else after that, and the inputs
- * that only came once it was said.
- */
+/** What the person asked a session from Team Chat that it has yet to answer. */
+type Asked = {
+	questions: { input: number; deliveryId?: string }[];
+	/** The input of the last one it had read when it last said something. */
+	about?: number;
+};
+
+/** Whether a message to a busy agent has not reached it yet. It may get a turn of its own (ADR-010). */
+const unread = (w: Workspace, deliveryId?: string) =>
+	!!w.pendingMessages?.some((m) => !m.settings && m.deliveryId === deliveryId);
+
+const isAnswer = (item: TranscriptItem) =>
+	item.kind === 'text' && !!item.text.trim() && !isBrowserCompletion(item.text);
+
+/** What a completed turn ended with, unless it did something else after that. */
 function closingText(transcript: TranscriptItem[]) {
-	const later = new Set<number>();
 	for (let i = transcript.length - 1; i >= 0; i--) {
 		const item = transcript[i];
-		if (item.kind === 'user') {
-			if (item.teamInput) later.add(item.teamInput);
-		} else if (item.kind === 'text') {
-			if (item.text.trim() && !isBrowserCompletion(item.text)) return { text: item.text, later };
-		} else if (item.kind !== 'plan' && item.kind !== 'note' && item.kind !== 'compaction') return;
+		if (item.kind === 'text') {
+			if (isAnswer(item)) return item.text;
+		} else if (!['user', 'plan', 'note', 'compaction'].includes(item.kind)) return;
 	}
 }
 
@@ -82,38 +89,52 @@ export function createTeamThreads(state: ReturnType<typeof threadState>) {
 
 	return {
 		finish,
-		begin(w: Workspace, at: string, post: number, input: number, sender: string | null) {
+		begin(
+			w: Workspace,
+			at: string,
+			post: number,
+			input: number,
+			sender: string | null,
+			deliveryId?: string
+		) {
 			active.set(w.id, {
 				thread: { post, input, session: w.id, tools: 0, subagents: 0, updates: 0 },
 				started: Date.parse(at),
 				sender
 			});
-			if (sender === null && w.team?.root !== w.id)
-				asked.set(w.id, [...(asked.get(w.id) ?? []), input]);
+			// A retry goes on with an earlier question. It asks nothing itself.
+			if (sender === null && w.team?.root !== w.id && w.activeAction !== 'retry') {
+				const waiting = asked.get(w.id) ?? { questions: [] };
+				waiting.questions.push({ input, deliveryId });
+				asked.set(w.id, waiting);
+			}
 		},
-		/** Another turn begins, which is not about what the person asked before. */
-		moveOn(id: string) {
-			asked.delete(id);
+		/** Another turn begins. It is only about questions the session had not read before. */
+		moveOn(w: Workspace) {
+			const questions = asked.get(w.id)?.questions.filter((q) => unread(w, q.deliveryId));
+			if (questions?.length) asked.set(w.id, { questions });
+			else asked.delete(w.id);
+		},
+		undeliverable(id: string, deliveryId: string) {
+			const waiting = asked.get(id);
+			if (waiting) waiting.questions = waiting.questions.filter((q) => q.deliveryId !== deliveryId);
 		},
 		/**
 		 * A turn completed: its closing text answers the last message from Team Chat that the
-		 * teammate had when it said it. Call it before the end of the turn joins the transcript.
+		 * teammate had read when it said it. Call it before the end of the turn joins the transcript.
 		 */
 		answer(w: Workspace, posts: TeamPost[] | undefined, seq: number, at: string) {
-			const inputs = asked.get(w.id);
-			if (!inputs) return;
-			asked.delete(w.id);
-			const closing = closingText(w.transcript);
-			const input = closing && inputs.findLast((each) => !closing.later.has(each));
-			if (!input) return;
-			const { text } = closing;
+			const input = asked.get(w.id)?.about;
+			this.moveOn(w);
+			const text = input && closingText(w.transcript);
+			if (!text) return;
+			const entries = history.get(w.id) ?? [];
+			const index = entries.findIndex((t) => t.input === input);
+			if (index < 0) return;
 			const published = posts?.some(
 				(p) => p.seq > input && !p.mentions.length && saysSame(p, w.id, text)
 			);
-			const entries = history.get(w.id) ?? [];
-			const index = entries.findIndex((t) => t.input === input);
-			if (published || index < 0) return;
-			const thread = { ...entries[index], answer: { seq, at, text } };
+			const thread = { ...entries[index], ...(!published && { answer: { seq, at, text } }) };
 			// It was resumed after all.
 			delete thread.outcome;
 			history.set(w.id, entries.with(index, thread));
@@ -135,13 +156,16 @@ export function createTeamThreads(state: ReturnType<typeof threadState>) {
 				sender: null
 			});
 		},
-		append(id: string, item: TranscriptItem) {
+		append(w: Workspace, item: TranscriptItem) {
+			const { id } = w;
+			const waiting = asked.get(id);
+			if (waiting && isAnswer(item))
+				waiting.about = waiting.questions.findLast((q) => !unread(w, q.deliveryId))?.input;
 			const entry = active.get(id);
 			if (!entry) return;
 			if (item.kind === 'tool') entry.thread.tools++;
 			if (item.kind === 'subagent') entry.thread.subagents++;
-			if (item.kind === 'text' && item.text.trim() && !isBrowserCompletion(item.text))
-				entry.thread.updates++;
+			if (isAnswer(item)) entry.thread.updates++;
 		},
 		posted(id: string, post: TeamPost, root: string) {
 			const entry = active.get(id);
