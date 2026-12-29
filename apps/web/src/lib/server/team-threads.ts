@@ -14,7 +14,13 @@ export type TeamThread = {
 	replies?: number[];
 	followUps?: number;
 	/** What the teammate answered to a message the person sent it from Team Chat. */
-	answer?: { seq: number; at: string; text: string };
+	answer?: {
+		seq: number;
+		at: string;
+		text: string;
+		/** The lead got the same text in a post of the teammate's. */
+		reported?: true;
+	};
 };
 
 type Active = {
@@ -22,10 +28,6 @@ type Active = {
 	started: number;
 	sender: string | null;
 };
-
-/** Whether a session already posted this text itself. */
-export const saysSame = (post: TeamPost, session: string, text: string) =>
-	(post.senderSession ?? post.author) === session && post.text.trim() === text.trim();
 
 /** One stretch of work per delivery, bounded by the next input or turn end.
  * A private message also closes a stretch, even if it steers the same turn. */
@@ -41,6 +43,8 @@ type Asked = {
 	questions: { input: number; deliveryId?: string }[];
 	/** The input of the last one it had read when it last said something. */
 	about?: number;
+	/** The end of the turn that these questions came too late for. */
+	since?: number;
 };
 
 /** Whether a message to a busy agent has not reached it yet. It may get a turn of its own (ADR-010). */
@@ -111,8 +115,9 @@ export function createTeamThreads(state: ReturnType<typeof threadState>) {
 		},
 		/** Another turn begins. It is only about questions the session had not read before. */
 		moveOn(w: Workspace) {
-			const questions = asked.get(w.id)?.questions.filter((q) => unread(w, q.deliveryId));
-			if (questions?.length) asked.set(w.id, { questions });
+			const waiting = asked.get(w.id);
+			const questions = waiting?.questions.filter((q) => unread(w, q.deliveryId));
+			if (questions?.length) asked.set(w.id, { questions, since: waiting?.since });
 			else asked.delete(w.id);
 		},
 		undeliverable(id: string, deliveryId: string) {
@@ -124,17 +129,31 @@ export function createTeamThreads(state: ReturnType<typeof threadState>) {
 		 * teammate had read when it said it. Call it before the end of the turn joins the transcript.
 		 */
 		answer(w: Workspace, posts: TeamPost[] | undefined, seq: number, at: string) {
-			const input = asked.get(w.id)?.about;
+			const { about: input, since = 0 } = asked.get(w.id) ?? {};
 			this.moveOn(w);
+			const missed = asked.get(w.id);
+			if (missed) missed.since = seq;
 			const text = input && closingText(w.transcript);
 			if (!text) return;
 			const entries = history.get(w.id) ?? [];
 			const index = entries.findIndex((t) => t.input === input);
 			if (index < 0) return;
-			const published = posts?.some(
-				(p) => p.seq > input && !p.mentions.length && saysSame(p, w.id, text)
+			// What it posted before this turn answered something else.
+			const same = (posts ?? []).filter(
+				(p) =>
+					p.seq > Math.max(input, since) &&
+					(p.senderSession ?? p.author) === w.id &&
+					p.text.trim() === text.trim()
 			);
-			const thread = { ...entries[index], ...(!published && { answer: { seq, at, text } }) };
+			const published = same.some((p) => !p.mentions.length);
+			const root = w.team!.root;
+			const reported = same.some((p) => (p.recipientSessions ?? p.mentions).includes(root));
+			const thread: TeamThread = {
+				...entries[index],
+				...(!published && {
+					answer: { seq, at, text, ...(reported && { reported }) }
+				})
+			};
 			// It was resumed after all.
 			delete thread.outcome;
 			history.set(w.id, entries.with(index, thread));

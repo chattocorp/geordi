@@ -4676,6 +4676,28 @@ describe('team chat', () => {
 				]);
 		});
 
+		it.each(['everyone', 'the lead'])(
+			'keeps the answer to a message that missed its turn, though the turn before told %s the same',
+			(to) => {
+				const { w, lead, dev, ask, say, end, both } = asked();
+				const first = ask('A?');
+				say(dev, 'Checking');
+				const second = ask('B?');
+				w.agents.postMessage(dev, 'Yes', to === 'everyone' ? [] : [lead]);
+				w.record(dev, { kind: 'text', text: 'Yes' });
+				w.record(dev, { kind: 'turn.completed' });
+				say(dev, 'Yes');
+				end(dev);
+				for (const current of both()) {
+					expect(answers(current, lead)).toEqual([
+						...(to === 'everyone' ? [] : [[first, 'Yes']]),
+						[second, 'Yes']
+					]);
+					expect(texts(current, lead)).toEqual(['Plan', 'A?', 'B?', 'Yes', 'Yes']);
+				}
+			}
+		);
+
 		it('keeps the answer to a retried assignment between agents in its thread', () => {
 			const { w, lead, dev, reviewer, say, retry, end, both } = asked();
 			w.agents.postMessage(dev, 'Please review', [reviewer]);

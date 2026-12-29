@@ -1,6 +1,5 @@
 import { nextName } from '#lib/team-invite.ts';
 import { threadAnswer } from '#lib/transcript.ts';
-import { saysSame } from './team-threads.ts';
 import type { BackgroundTask } from '@geordi/protocol';
 import {
 	memberId,
@@ -200,10 +199,8 @@ export function createTeamChatView(
 			const answers = team.flatMap((w) =>
 				projection.threads.read(w.id).flatMap((thread) => {
 					const answer = threadAnswer(thread, memberId(w));
-					if (!answer || (before !== undefined && answer.seq >= before)) return [];
-					const repeats = (p: TeamPost) =>
-						p.seq > thread.input && p.seq < answer.seq && saysSame(p, w.id, answer.text);
-					if (posts.some(repeats)) return [];
+					if (!answer || answer.reported || (before !== undefined && answer.seq >= before))
+						return [];
 					return [{ ...answer, answers: thread.post }];
 				})
 			);

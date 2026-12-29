@@ -795,7 +795,7 @@ function workspaceState() {
  * a workspace out gives a copy. Also tells followers of a transcript each edit made to it.
  */
 export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
-	const cache = store.checkpoint('workspaces', 3, workspaceState);
+	const cache = store.checkpoint('workspaces', 4, workspaceState);
 	const {
 		running,
 		baseAuthors,
