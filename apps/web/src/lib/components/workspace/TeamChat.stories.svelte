@@ -622,6 +622,49 @@ function saveRoom(input: RoomInput) {
 		work: [],
 		pulls: []
 	});
+	const pictureRequests: string[] = [];
+	type Thread = NonNullable<ComponentProps<typeof TeamChat>['chat']['threads']>[number];
+	/** You write to teammates from Team Chat. Developer works on two branches. */
+	const asked = (
+		mentions: string[],
+		threads: Partial<Thread>[],
+		text = 'Can guests invite others to a private room?'
+	): ComponentProps<typeof TeamChat> => ({
+		...parallel,
+		chat: {
+			...parallel.chat,
+			posts: [
+				{ seq: 1, at, author: null, text: 'Let’s restrict invitations to admins.', mentions: [] },
+				{ seq: 3, at, author: null, text, mentions },
+				{
+					seq: 20,
+					at,
+					author: 'Ada',
+					text: 'Both branches are up to date with `main`.',
+					mentions: []
+				}
+			],
+			threads: threads.map((thread, i) => ({
+				post: 3,
+				input: 4 + i,
+				session: 'permissions',
+				tools: 2,
+				subagents: 0,
+				updates: 1,
+				...thread
+			}))
+		}
+	});
+	const guestsAnswer = {
+		seq: 12,
+		at,
+		text: 'No. **Only admins** can invite people, and the API refuses everyone else.\n\n- Guests no longer see the button\n- An old invite link shows an error\n\n![The invite dialog](.context/invite.png)'
+	};
+	const apiAnswer = {
+		seq: 14,
+		at,
+		text: 'The API agrees: `POST /invites` returns 403 for guests.'
+	};
 	const activeTeam = $state(structuredClone(parallel.chat.members));
 	const inProgress: ComponentProps<typeof TeamChat>['chat'] = {
 		...parallel.chat,
@@ -4750,6 +4793,9 @@ function saveRoom(input: RoomInput) {
 		await expect(rows[1]).toHaveTextContent('The policy now covers every entry point.');
 		await expect(rows[2]).toHaveTextContent('Review the invitation policy');
 		await expect(rows).toHaveLength(3);
+		// An assignment between agents is only its row: the answer is in the thread.
+		await expect(rows[0].children).toHaveLength(1);
+		await expect(rows[2].children).toHaveLength(1);
 		await expect(log.queryByText(/All 42 tests passed/)).toBeNull();
 		await expect(log.getAllByText('The background checks passed.')).toHaveLength(1);
 		const textLeft = (node: HTMLElement) => node.getBoundingClientRect().left;
@@ -5127,6 +5173,100 @@ function saveRoom(input: RoomInput) {
 	</TeamChat>
 	<ContextMenu />
 </Story>
+
+<Story
+	name="Teammate works on your message"
+	args={asked(['Linus'], [{}])}
+	play={async ({ canvas }) => {
+		const log = within(canvas.getByRole('log'));
+		const row = await log.findByRole('button', { name: /Open thread for Developer/ });
+		await expect(row).toHaveTextContent('Working');
+		await expect(row.closest('article')!.children).toHaveLength(1);
+	}}
+/>
+
+<Story
+	name="Teammate answers your message"
+	args={asked(['Linus'], [{ took: 134000, answer: guestsAnswer }])}
+	beforeEach={() => {
+		pictureRequests.length = 0;
+		const seen = (event: Event) => {
+			if (event.target instanceof HTMLImageElement) pictureRequests.push(event.target.src);
+		};
+		// Storybook has no such file, so the page asks for it and fails.
+		window.addEventListener('error', seen, true);
+		return () => window.removeEventListener('error', seen, true);
+	}}
+	play={async ({ canvas }) => {
+		const user = userEvent.setup();
+		const log = within(canvas.getByRole('log'));
+		const row = await log.findByRole('button', { name: /Open thread for Developer/ });
+		const answer = log.getByText('Only admins').closest('p')!;
+		const article = row.closest('article')!;
+		await expect(article).toContainElement(answer);
+		// One name and one avatar for both, with the answer below the name.
+		await expect(within(article).getAllByText('Developer')).toHaveLength(1);
+		await expect(article.querySelectorAll('svg[viewBox="0 0 36 36"]')).toHaveLength(1);
+		await expect(answer.getBoundingClientRect().left).toBeCloseTo(
+			within(row).getByText('Developer').getBoundingClientRect().left
+		);
+		await expect(row).toHaveTextContent('feat/room-permissions');
+		// It is read where the teammate works, not in the lead's checkout.
+		await waitFor(() =>
+			expect(pictureRequests).toContainEqual(
+				expect.stringMatching(/\/workspaces\/permissions\/picture\?at=12&path=.*invite\.png/)
+			)
+		);
+		row.focus();
+		await user.keyboard('{Enter}');
+		await expect(await canvas.findByRole('dialog', { name: 'Developer thread' })).toBeVisible();
+		await user.keyboard('{Escape}');
+		await waitFor(() => expect(row).toHaveFocus());
+	}}
+/>
+
+<Story
+	name="Several teammates answer your message"
+	args={asked(
+		['Linus', 'Grace'],
+		[
+			{ took: 134000, answer: guestsAnswer },
+			{ session: 'permissions-review', took: 35000, answer: apiAnswer }
+		]
+	)}
+	play={async ({ canvas }) => {
+		const log = within(canvas.getByRole('log'));
+		const row = async (name: RegExp) =>
+			(await log.findByRole('button', { name })).closest('article')!;
+		const developer = await row(/Open thread for Developer/);
+		const reviewer = await row(/Open thread for Reviewer/);
+		await expect(developer).toHaveTextContent('Guests no longer see the button');
+		await expect(developer).not.toHaveTextContent('The API agrees');
+		await expect(reviewer).toHaveTextContent('The API agrees');
+	}}
+/>
+
+<Story
+	name="Teammate fails on your message"
+	args={asked(['Linus'], [{ took: 8000, outcome: 'failed' }])}
+	play={async ({ canvas }) => {
+		const log = within(canvas.getByRole('log'));
+		const row = await log.findByRole('button', { name: /Open thread for Developer/ });
+		await expect(row).toHaveTextContent('Failed');
+		await expect(row.closest('article')!.children).toHaveLength(1);
+	}}
+/>
+
+<Story
+	name="Follow-up after an answer"
+	args={asked(['Linus'], [{ followUps: 1, answer: guestsAnswer }])}
+	play={async ({ canvas }) => {
+		const log = within(canvas.getByRole('log'));
+		const row = await log.findByRole('button', { name: /Open thread for Developer/ });
+		await expect(row).toHaveTextContent('Working');
+		await expect(log.getByText('Only admins')).toBeVisible();
+	}}
+/>
 
 <Story
 	name="Direct handoffs"

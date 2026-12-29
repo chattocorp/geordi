@@ -225,6 +225,7 @@ export function teamWork({ replyCandidates, homeRepoId, ...chat }: Team, known: 
 	};
 	for (const text of replyCandidates) discover(text);
 	for (const post of chat.posts) discover(post.text);
+	for (const { answer } of chat.threads ?? []) if (answer) discover(answer.text);
 	for (const [key, pull] of pulls) {
 		// Don't break a tie between current checkouts using an older checkout.
 		const current = currentOwners.get(key);

@@ -795,7 +795,7 @@ function workspaceState() {
  * a workspace out gives a copy. Also tells followers of a transcript each edit made to it.
  */
 export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
-	const cache = store.checkpoint('workspaces', 2, workspaceState);
+	const cache = store.checkpoint('workspaces', 4, workspaceState);
 	const {
 		running,
 		baseAuthors,
@@ -874,7 +874,11 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				senderTurns.set(workspace.id, history);
 			}
 		}
-		if (workspace.status !== 'running') workspace.turnStartedAt = at;
+		if (workspace.status !== 'running') {
+			workspace.turnStartedAt = at;
+			// A retry goes on with what the turn that failed was asked.
+			if (!restoring && workspace.activeAction !== 'retry') threads.moveOn(workspace);
+		}
 		workspace.turnSeq = seq;
 		workspace.status = 'running';
 		workspace.lastTurn = null;
@@ -1029,7 +1033,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 					item.teamSeq ??= (remove ? transcript[index]?.teamSeq : undefined) ?? seq;
 			transcript.splice(index, remove, ...items);
 			if (restoring) return;
-			if (workspace.team && !remove && items.length === 1) threads.append(id, items[0]);
+			if (workspace.team && !remove && items.length === 1) threads.append(workspace, items[0]);
 			if (workspace.team)
 				for (const item of items)
 					if (item.kind === 'question' && item.route !== 'parent') indexQuestion(id, seq, item);
@@ -1296,6 +1300,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			workspace.pendingMessages = workspace.pendingMessages?.filter(
 				(m) => m.deliveryId !== event.data.deliveryId
 			);
+			if (!restoring) threads.undeliverable(id, event.data.deliveryId);
 			append({ kind: 'error', error: event.data.reason, at });
 			return;
 		}
@@ -1409,7 +1414,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				}
 				if (!restoring) {
 					if (threadInput) threads.resume(id, threadInput, at);
-					else if (post) threads.begin(workspace, at, post, seq, sender);
+					else if (post) threads.begin(workspace, at, post, seq, sender, event.data.deliveryId);
 				}
 			}
 			const senderDetails = event.data.queued ? queuedDetails : detailsAt(sender, seq);
@@ -1607,7 +1612,11 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 					workspace.lastTurn = 'completed';
 					delete workspace.recovering;
 				}
-				if (!restoring && workspace.team) threads.finish(workspace, at);
+				if (!restoring && workspace.team) {
+					threads.finish(workspace, at);
+					if (output.kind === 'turn.completed')
+						threads.answer(workspace, workspaces.get(workspace.team.root)?.posts, seq, at);
+				}
 				append({
 					kind: 'turn',
 					agent: workspace.agent,

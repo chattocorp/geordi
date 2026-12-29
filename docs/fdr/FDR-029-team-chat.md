@@ -1,7 +1,7 @@
 # FDR-029: Team chat
 
 **Status:** Active
-**Last reviewed:** 2026-12-28
+**Last reviewed:** 2026-12-29
 
 ## Overview
 
@@ -33,12 +33,13 @@ New workspaces you start in Geordi open in Team Chat. You can work with one lead
 - When you address only the lead in the original checkout, you can change the model, effort and permissions, see context and usage limits, and use the lead’s slash commands. You can switch providers when the session is idle and has no background tasks. File suggestions use the lead’s checkout.
 - While the lead works, press Enter to steer or Cmd/Ctrl+Enter to queue a reply. OpenCode only accepts queued replies while busy. You can remove a queued reply before delivery. The team sees a public reply only when the lead receives it.
 - You can stop the lead from the Team Chat composer. Each thread has its own stop button for the teammate working there.
-- Each assignment to a teammate gets one row with the agent, a short description and the status or duration. Address a teammate directly to start a thread below your own message. A message to several teammates opens one thread per recipient. Public posts and questions keep their place in the main chat.
+- Each assignment to a teammate gets one row with the agent, a short description and the status or duration. Address a teammate directly to start a thread below your own message. A message to several teammates opens one thread per recipient. When a teammate finishes its turn, its final answer appears in full below your message, one for each recipient. Its progress and tool calls stay in the thread. A turn that fails, is stopped or ends without an answer only shows its outcome. If you retry it or resume it, the answer appears below your original message once it is done, not below the retry. Public posts and questions keep their place in the main chat.
 - Select an assignment to open its thread over Team Chat. The pane shows the request, native subagents and reports to the sender. Each message includes activity up to the next input to that session or the end of its turn. Outline stays available. Press Escape or close the pane to return to the same place and draft. Choose **Show full conversation** in the tab’s context menu to see all assignments and direct messages for that agent in the same worktree. The pane opens the full conversation at the original request. Native subagents also open in this pane.
 - Write in the thread to reach the agent in the same checkout. You can steer a running agent or queue your reply. The thread shows your follow-ups and the agent’s responses. You can also read them in the full conversation. Geordi does not repost this exchange to Team Chat. The agent can still post to the team explicitly. Each thread keeps its own draft.
 - Pictures in a handoff or thread appear in place, read from the sender’s checkout. The lead shows you the pictures and context you need before asking for a decision, because you may not have opened its teammates’ messages.
+- If more messages reach a teammate before its turn ends, its final answer appears once, below the last message you sent it from Team Chat that it had read when it gave that answer. This also holds when the later messages came from an agent or from you in a thread. A message that reaches the teammate too late for that turn gets its answer from the next one. If the teammate also posted the same text to the whole team, you only see that post.
 - You can still expand older handoffs and exchanges with archived teammates when their original thread is unavailable.
-- When agents catch up with `read_chat`, they see public posts and addressed posts their current session sent or received. Direct assignments and follow-ups stay in the recipient’s conversation and your timeline. This applies to the lead too. Your message with no explicit recipient or comparison starts a turn for the lead and remains available to the team. A line comment only goes to its recipient. This filters chat context. Repository agents retain their existing ability to inspect individual workspace conversations (FDR-002).
+- When agents catch up with `read_chat`, they see public posts and addressed posts their current session sent or received. The lead also sees every message you send to a teammate from Team Chat, line comments included, and the teammate’s final answer. Other teammates see neither. Assignments between other agents and follow-ups in threads stay in the recipient’s conversation and your timeline, also for the lead. Your message with no explicit recipient or comparison starts a turn for the lead and remains available to the team. A line comment only starts a turn for its recipient. The lead is not told of it, but can read it when it catches up. This filters chat context. Repository agents retain their existing ability to inspect individual workspace conversations (FDR-002).
 - A ping appears as a pill around the recipient’s @name in the message. Recipients who do not appear in the text stay beside the sender’s name.
 - Each agent keeps the same robot avatar across branches. The same avatar is beside their replies, in Team Chat and in their own conversations. Their avatars also move in the conversation pane and their latest message group. The animation stops while waiting for your answer or when you prefer reduced motion.
 - Select a sender’s name in Team Chat to address them in the draft.
@@ -107,7 +108,7 @@ New workspaces you start in Geordi open in Team Chat. You can work with one lead
 
 **Decision:** Use the lead’s transcript and the standard conversation view. Show team posts and assignments in event order. A post and its delivery appear once. When the lead also posts the same answer to the team in one turn, show the answer once. Show every turn as a separate message with its last text at full strength, also when nothing visible stands between two turns. Dim only the text before it. Ask the lead to answer in one line when a report changes nothing for the person.
 **Why:** The transcript already records every turn, including work that resumes without a new message. Replay restores the same conversation without copying replies into the event log. A report that starts a turn is only visible in its thread. When turns shared one message, the report’s answer dimmed the one before it, which often held a question the person had not read yet.
-**Tradeoff:** Routine updates also stay at full strength, because Geordi cannot tell which answers still matter. The main conversation includes the lead’s tool calls. Other agents still need an explicit post to read a reply with `read_chat`.
+**Tradeoff:** Routine updates also stay at full strength, because Geordi cannot tell which answers still matter. The main conversation includes the lead’s tool calls. Teammates still need an explicit post to read a reply with `read_chat`. The lead can also read what teammates answered you (decision 14).
 
 ### 2. Group work by the team that started it
 
@@ -125,7 +126,7 @@ New workspaces you start in Geordi open in Team Chat. You can work with one lead
 
 **Decision:** Each comment starts with the agent responsible for that comparison. The lead receives comments when the owner is unclear.
 **Why:** You can review several pull requests in one pass. Each agent gets the relevant lines directly, without waiting for the lead to delegate.
-**Tradeoff:** One send can produce several posts in your chat.
+**Tradeoff:** One send can produce several posts in your chat, each with its own answer.
 
 ### 5. Show work created outside Geordi
 
@@ -211,7 +212,13 @@ Each teammate's row under Team ends with what it runs on: the provider's mark, t
 **Why:** Agents retried refused messages, asked for slots to be kept free and gave up work only to make room. The queue already survives restarts and can be withdrawn from. Counting interrupted agents as running keeps ADR-010 without a second rule for the moment Geordi opens.
 **Tradeoff:** The sender cannot tell how long a message will wait. A withdrawn message stays in the chat, and its sender is not told. After an interruption, a waiting message can stay put although fewer agents are running, until you or the lead carry on.
 
+### 14. Show what a teammate answers you
+
+**Decision:** Show a teammate’s final answer in the main chat when you wrote to it from there. Take it from the text its turn completed with, provided nothing but notes came after. Keep it with the summary of the thread, without a new event. Give the lead the exchange with `read_chat`, but do not wake it. Keep assignments between agents and follow-ups in threads as they are.
+**Why:** You asked in the main chat, so you look for the answer there. A row with a duration read as if nobody had replied. The lead coordinates the work and could not know what you had agreed with a teammate. The answer is already in the event log, so earlier conversations show theirs too, and no transcript has to be loaded for it. Asking agents to post their answers again would depend on each of them doing so.
+**Tradeoff:** An answer below your message can appear above newer messages. When a turn took up several messages, its one answer can also cover what another agent asked, or what you wrote in a thread. Your earlier messages in that turn show no answer of their own. An answer given in a later turn, once something in the background has finished, stays in the teammate’s conversation, because Geordi cannot tell what it belongs to.
+
 ## Related
 
-- **ADRs:** ADR-004, ADR-009, ADR-010, ADR-014, ADR-020
+- **ADRs:** ADR-001, ADR-004, ADR-009, ADR-010, ADR-014, ADR-020, ADR-021
 - **FDRs:** FDR-002, FDR-003, FDR-006, FDR-010, FDR-016, FDR-020, FDR-023, FDR-024, FDR-026, FDR-027, FDR-031
