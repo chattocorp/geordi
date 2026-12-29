@@ -741,6 +741,7 @@ describe('workspaces', () => {
 			db.exec("UPDATE sqlite_sequence SET seq = 10000 WHERE name = 'events'");
 			const [lead, dev] = createTeam('Plan');
 			workspaces.agents.postMessage(lead, 'Build', [dev]);
+			workspaces.postToTeam(lead, 'How is it going?', [dev]);
 			workspaces.record(dev, { kind: 'text', id: 'a', text: 'Starting' });
 			vi.advanceTimersByTime(5000);
 			// An update during compression must not advance the saved sequence.
@@ -759,6 +760,7 @@ describe('workspaces', () => {
 			expect(parsed.some((json) => json.includes('Finished'))).toBe(true);
 			expect(replay.get(dev).transcript).toEqual(transcript);
 			expect(replay.teamChat(lead)).toEqual(expected);
+			expect(expected?.threads?.at(-1)?.answer?.text).toBe('Finished');
 			fresh.close();
 		} finally {
 			db.close();
@@ -4436,6 +4438,197 @@ describe('team chat', () => {
 		});
 	});
 
+	describe('what teammates answer the person', () => {
+		const answers = (domain: ReturnType<typeof createWorkspaces>, lead: string) =>
+			domain.teamChat(lead)!.threads!.flatMap((t) => (t.answer ? [[t.post, t.answer.text]] : []));
+		const texts = (domain: ReturnType<typeof createWorkspaces>, id: string) =>
+			domain.agents.readChat(id).messages.map((p) => p.text);
+		const say = (w: ReturnType<typeof createWorkspaces>, id: string, text: string) =>
+			w.record(id, { kind: 'text', text });
+		function asked() {
+			const all = setup();
+			const { workspaces: w, createTeam, sent, store, repos, dispatch } = all;
+			const [lead, dev, reviewer] = createTeam('Plan', ['Lead', 'Dev', 'Reviewer']);
+			const ask = (text: string, mentions = [dev]) => {
+				w.postToTeam(lead, text, mentions);
+				return w.teamChat(lead)!.posts.at(-1)!.seq;
+			};
+			const end = (id: string, event: AgentEvent = { kind: 'turn.completed' }) => {
+				readsAll(w, sent, id);
+				w.record(id, event);
+			};
+			/** The same before and after a restart. */
+			const both = () => [w, createWorkspaces(store, repos, dispatch)];
+			return { ...all, w, lead, dev, reviewer, ask, end, both };
+		}
+
+		it('shows only the closing text, in the chat and to the lead, without loading a transcript', () => {
+			const { w, store, repos, dispatch, lead, dev, reviewer, ask, end } = asked();
+			const post = ask('Why the room ID?');
+			say(w, dev, 'Reading the ADR');
+			w.record(dev, { kind: 'tool', id: 'read', name: 'Read', input: '{}' });
+			expect(answers(w, lead)).toEqual([]);
+			say(w, dev, 'So that deletion is cheap.');
+			say(w, dev, '::browser-complete{title="Checked"}');
+			end(dev);
+			const replay = createWorkspaces(store, repos, dispatch);
+			const read = vi.spyOn(store, 'readStream');
+			for (const current of [w, replay]) {
+				expect(answers(current, lead)).toEqual([[post, 'So that deletion is cheap.']]);
+				expect(current.agents.readChat(lead).messages.slice(1)).toMatchObject([
+					{ seq: post, author: null, text: 'Why the room ID?' },
+					{ author: dev, senderSession: dev, answers: post, text: 'So that deletion is cheap.' }
+				]);
+				expect(texts(current, reviewer)).toEqual(['Plan']);
+				expect(texts(current, dev)).toEqual(['Plan', 'Why the room ID?']);
+			}
+			expect(read).not.toHaveBeenCalled();
+			const { seq } = replay.agents.readChat(lead).messages.at(-1)!;
+			expect(replay.agents.readChat(lead, seq).messages.at(-1)?.seq).toBe(post);
+		});
+
+		it('leaves assignments between agents and follow-ups in a thread where they are', () => {
+			const { w, lead, dev, reviewer, ask, end, both } = asked();
+			w.agents.postMessage(lead, 'Build', [dev]);
+			say(w, dev, 'Built');
+			end(dev);
+			w.agents.postMessage(dev, 'Please review', [reviewer]);
+			say(w, reviewer, 'Reviewed');
+			end(reviewer);
+			const post = ask('Ready?');
+			say(w, dev, 'Yes');
+			end(dev);
+			const { input } = w.teamChat(lead)!.threads!.find((t) => t.post === post)!;
+			w.replyInThread(dev, input, 'Sure?');
+			expect(answers(w, lead)).toEqual([[post, 'Yes']]);
+			say(w, dev, 'Quite sure');
+			end(dev);
+			for (const current of both()) {
+				expect(answers(current, lead)).toEqual([[post, 'Yes']]);
+				expect(texts(current, lead)).toEqual(['Plan', 'Build', 'Ready?', 'Yes']);
+			}
+		});
+
+		it('gives each recipient an answer, from the session that got the message', () => {
+			const { w, lead, dev, reviewer, end, both } = asked();
+			const tree = w.agents.postMessage(lead, 'Build', [dev], { worktree: 'own' }).worktreeId!;
+			end(tree);
+			w.postToTeam(lead, 'Status?', [dev, reviewer], { worktree: tree });
+			const chat = w.teamChat(lead)!;
+			const post = chat.posts.at(-1)!;
+			for (const id of post.recipientSessions!) {
+				say(w, id, `From ${id}`);
+				end(id);
+			}
+			expect(post.recipientSessions).toContain(tree);
+			for (const current of both()) {
+				const { threads } = current.teamChat(lead)!;
+				for (const id of post.recipientSessions!)
+					expect(threads!.find((t) => t.post === post.seq && t.session === id)?.answer?.text).toBe(
+						`From ${id}`
+					);
+				expect(
+					current.agents.readChat(lead).messages.find((m) => m.text === `From ${tree}`)
+				).toMatchObject({ author: dev, senderSession: tree });
+			}
+		});
+
+		it('gives the closing text of a steered turn to the last message it can answer', () => {
+			const { w, lead, dev, ask, end, both } = asked();
+			const first = ask('Rename it');
+			say(w, dev, 'Looking');
+			const second = ask('And test it');
+			w.agents.postMessage(lead, 'Mind the docs', [dev]);
+			say(w, dev, 'Renamed and tested');
+			end(dev);
+			// what it had said before the second message came cannot answer that one
+			const third = ask('Push it');
+			say(w, dev, 'Pushed');
+			ask('Thanks');
+			end(dev);
+			for (const current of both())
+				expect(answers(current, lead)).toEqual([
+					[second, 'Renamed and tested'],
+					[third, 'Pushed']
+				]);
+			expect(first).toBeLessThan(second);
+		});
+
+		it('makes up no answer for a turn that failed, stopped or ended without one', () => {
+			const { w, lead, dev, ask, end, both } = asked();
+			for (const event of [
+				{ kind: 'turn.failed', error: 'Overloaded' },
+				{ kind: 'turn.failed', error: 'Stopped' }
+			] satisfies AgentEvent[]) {
+				ask('Try');
+				say(w, dev, 'Trying');
+				end(dev, event);
+			}
+			ask('Silent');
+			end(dev);
+			ask('Progress only');
+			say(w, dev, 'I will check');
+			w.record(dev, { kind: 'tool', id: 'late', name: 'Read', input: '{}' });
+			end(dev);
+			// nor does a later turn about something else answer it
+			ask('Fail again');
+			end(dev, { kind: 'turn.failed', error: 'Overloaded' });
+			w.record(dev, { kind: 'turn.started' });
+			say(w, dev, 'The build in the background is done');
+			end(dev);
+			for (const current of both()) {
+				expect(answers(current, lead)).toEqual([]);
+				expect(
+					current
+						.teamChat(lead)!
+						.threads!.filter((t) => t.session === dev)
+						.map((t) => t.outcome)
+				).toEqual(['failed', 'stopped', undefined, undefined, 'failed']);
+			}
+		});
+
+		it.each([
+			['interrupted', { interrupted: true as const }],
+			['failed', {}]
+		])('shows the answer once a turn that was %s is taken up again', (outcome, extra) => {
+			const { w, lead, dev, ask, end, both } = asked();
+			const post = ask('Check');
+			say(w, dev, 'Checking');
+			end(dev, { kind: 'turn.failed', error: 'Gone', ...extra });
+			const thread = () => w.teamChat(lead)!.threads!.find((t) => t.post === post);
+			expect(thread()).toMatchObject({ outcome });
+			w.send(dev, 'Carry on', null, [], 'retry');
+			say(w, dev, 'Checked');
+			end(dev);
+			expect(thread()).not.toHaveProperty('outcome');
+			for (const current of both()) expect(answers(current, lead)).toEqual([[post, 'Checked']]);
+		});
+
+		it('shows an answer once that the teammate also posted', () => {
+			const { w, lead, dev, ask, end, both } = asked();
+			ask('Public?');
+			w.agents.postMessage(dev, 'It is public.', []);
+			say(w, dev, 'It is public.\n');
+			end(dev);
+			const post = ask('To the lead?');
+			w.agents.postMessage(dev, 'It went to the lead.', [lead]);
+			say(w, dev, 'It went to the lead.');
+			end(dev);
+			w.archive(dev);
+			for (const current of both()) {
+				// the person reads the one below their message; the report stays in the thread
+				expect(answers(current, lead)).toEqual([[post, 'It went to the lead.']]);
+				expect(texts(current, lead)).toEqual([
+					'Plan',
+					'Public?',
+					'It is public.',
+					'To the lead?',
+					'It went to the lead.'
+				]);
+			}
+		});
+	});
+
 	it('keeps progress in the conversation and shows the lead’s answer after steering across reconnects', () => {
 		const { workspaces: w, createTeam, sent, store, repos, dispatch } = setup();
 		const [lead, dev] = createTeam('Build the menu');
@@ -5323,7 +5516,8 @@ describe('team chat', () => {
 		]);
 		expect(replay.agents.readChat(linus).messages).toEqual([posts[0], posts[3]]);
 		expect(replay.agents.readChat(grace).messages).toEqual([posts[1]]);
-		expect(replay.agents.readChat(root).messages).toEqual([posts[2]]);
+		// the lead can catch up on all the person said
+		expect(replay.agents.readChat(root).messages).toEqual(posts);
 		expect(replay.agents.readChat(grace, posts[3].seq).messages).toEqual([posts[1]]);
 	});
 	it('publishes separately from private turns and only wakes explicit recipients', () => {
@@ -6031,7 +6225,7 @@ it('seats repository roles before the first turn and starts only the selected le
 	expect(JSON.stringify(chat)).not.toContain('Only review');
 	expect(chat.posts.map((p) => p.text)).toEqual(['Check site', 'Check links']);
 	w.record(pip, { kind: 'turn.completed' });
-	expect(w.agents.readChat(id).messages).toEqual([chat.posts[0]]);
+	expect(w.agents.readChat(id).messages).toEqual(chat.posts);
 	expect(w.agents.readChat(pip).messages).toEqual(chat.posts);
 });
 

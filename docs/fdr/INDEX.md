@@ -29,6 +29,6 @@
 | [FDR-026](FDR-026-preconfigured-agents.md)                | Preconfigured agents                                             | Active    | 2026-12-26    |
 | [FDR-027](FDR-027-composer-pills.md)                      | Composer pills                                                   | Active    | 2026-12-26    |
 | [FDR-028](FDR-028-copy-conversation.md)                   | Copy conversation                                                | Active    | 2026-12-21    |
-| [FDR-029](FDR-029-team-chat.md)                           | Team chat                                                        | Active    | 2026-12-28    |
+| [FDR-029](FDR-029-team-chat.md)                           | Team chat                                                        | Active    | 2026-12-29    |
 | [FDR-030](FDR-030-signing-in-to-codex-again.md)           | Signing in to Codex again                                        | Active    | 2026-12-23    |
 | [FDR-031](FDR-031-linked-issues.md)                       | Linked issues                                                    | Active    | 2026-12-28    |

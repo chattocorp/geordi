@@ -65,6 +65,22 @@ it('exports the public timeline once, including summaries and completed replies'
 		].join('\n\n')
 	);
 });
+it('exports what a teammate answered below the message it was asked in', () => {
+	const posts = [{ seq: 1, author: null, text: 'Why?', mentions: ['Grace'], at }];
+	const answer = { seq: 4, at, text: 'Because.' };
+	const thread = {
+		post: 1,
+		input: 2,
+		session: 'Grace',
+		tools: 1,
+		updates: 1,
+		subagents: 0,
+		answer
+	};
+	expect(copyTeam('Rooms', 'Ada', [], { ...chat, posts, threads: [thread] }, roster)).toContain(
+		['## You', 'Why?', '## Grace', 'Because.'].join('\n\n')
+	);
+});
 it('keeps a thread report once, without promoting earlier progress to a final reply', () => {
 	const exchanges = threadExchanges(
 		[

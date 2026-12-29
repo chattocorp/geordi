@@ -1,4 +1,5 @@
 import type { Agent, TurnDiff, TurnUsage } from '@geordi/protocol';
+import type { TeamThread } from '#lib/server/team-threads.ts';
 import type { SubagentItem, TranscriptItem } from '#lib/server/workspaces.ts';
 
 import { isBrowserCompletion } from './agent-directives.ts';
@@ -208,6 +209,11 @@ export function threadExchanges(transcript: TranscriptItem[], input: number, rep
 		i = end - 1;
 	}
 	return exchanges;
+}
+
+/** The answer a thread gave the person, as a post of the session that gave it. */
+export function threadAnswer({ answer, session }: TeamThread, author: string) {
+	return answer && { ...answer, author, senderSession: session, mentions: [] };
 }
 
 /** Provider IDs identify a child even when its row is several levels deep. */

@@ -795,7 +795,7 @@ function workspaceState() {
  * a workspace out gives a copy. Also tells followers of a transcript each edit made to it.
  */
 export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
-	const cache = store.checkpoint('workspaces', 2, workspaceState);
+	const cache = store.checkpoint('workspaces', 3, workspaceState);
 	const {
 		running,
 		baseAuthors,
@@ -874,7 +874,11 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				senderTurns.set(workspace.id, history);
 			}
 		}
-		if (workspace.status !== 'running') workspace.turnStartedAt = at;
+		if (workspace.status !== 'running') {
+			workspace.turnStartedAt = at;
+			// A retry goes on with what the turn that failed was asked.
+			if (!restoring && workspace.activeAction !== 'retry') threads.moveOn(workspace.id);
+		}
 		workspace.turnSeq = seq;
 		workspace.status = 'running';
 		workspace.lastTurn = null;
@@ -1607,7 +1611,11 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 					workspace.lastTurn = 'completed';
 					delete workspace.recovering;
 				}
-				if (!restoring && workspace.team) threads.finish(workspace, at);
+				if (!restoring && workspace.team) {
+					threads.finish(workspace, at);
+					if (output.kind === 'turn.completed')
+						threads.answer(workspace, workspaces.get(workspace.team.root)?.posts, seq, at);
+				}
 				append({
 					kind: 'turn',
 					agent: workspace.agent,

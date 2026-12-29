@@ -109,7 +109,7 @@ export function copyTeam(
 	chat: Chat,
 	roster: TeamRoster
 ) {
-	const { timelineItems, entries } = teamTimeline(id, transcript, chat);
+	const { timelineItems, entries, assignments } = teamTimeline(id, transcript, chat);
 	return copyText({
 		title,
 		speaker: roster.nameOf(id),
@@ -124,6 +124,8 @@ export function copyTeam(
 			if (post.author && post.mentions.length) {
 				writer.add(who + ' → ' + post.mentions.map(roster.nameOf).join(', '), handoffPreview(post));
 			} else writer.message(who, post.text, post.images?.length);
+			for (const { session, answer } of assignments.get(seq) ?? [])
+				if (answer) writer.message(roster.sessions.get(session)?.name ?? 'Agent', answer.text);
 		}
 	});
 }

@@ -1,4 +1,6 @@
 import { nextName } from '#lib/team-invite.ts';
+import { threadAnswer } from '#lib/transcript.ts';
+import { saysSame } from './team-threads.ts';
 import type { BackgroundTask } from '@geordi/protocol';
 import {
 	memberId,
@@ -186,11 +188,24 @@ export function createTeamChatView(
 			const posts = (root.posts ?? []).filter((p) => {
 				if (before !== undefined && p.seq >= before) return false;
 				// The person sees the whole log. Agents catch up on public discussion
-				// and their own exchanges only, even when the reader is the lead.
+				// and their own exchanges only. The lead also sees what the person asked others.
+				if (p.author === null && id === root.id) return true;
 				if (p.mentions.length || p.reference?.path || p.recipientSessions)
 					return (p.senderSession ?? p.author) === id || received(p, id, root.id);
 				return true;
 			});
+			// What teammates answered the person, unless they posted the same to the lead themselves.
+			const team =
+				id === root.id ? [...projection.get().values()].filter((w) => w.team?.root === id) : [];
+			const answers = team.flatMap((w) =>
+				projection.threads.read(w.id).flatMap((thread) => {
+					const answer = threadAnswer(thread, memberId(w));
+					if (!answer || (before !== undefined && answer.seq >= before)) return [];
+					if (posts.some((p) => p.seq > thread.input && saysSame(p, w.id, answer.text))) return [];
+					return [{ ...answer, answers: thread.post }];
+				})
+			);
+			const messages = [...posts, ...answers].sort((a, b) => a.seq - b.seq);
 			return {
 				you: memberId(reader),
 				sessionId: id,
@@ -218,8 +233,8 @@ export function createTeamChatView(
 						}))
 					};
 				}),
-				messages: posts.slice(-40),
-				before: posts.length > 40 ? posts.at(-40)?.seq : null
+				messages: messages.slice(-40),
+				before: messages.length > 40 ? messages.at(-40)?.seq : null
 			};
 		}
 	};

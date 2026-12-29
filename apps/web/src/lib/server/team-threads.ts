@@ -1,7 +1,7 @@
 import { isBrowserCompletion } from '#lib/agent-directives.ts';
 import type { TeamPost, TranscriptItem, Workspace } from './workspace-projection.ts';
 
-/** Only the summary travels with the chat. The transcript owns the details. */
+/** The summary and the answer to the person travel with the chat. The transcript owns the details. */
 export type TeamThread = {
 	post: number;
 	input: number;
@@ -13,6 +13,8 @@ export type TeamThread = {
 	outcome?: 'failed' | 'interrupted' | 'stopped';
 	replies?: number[];
 	followUps?: number;
+	/** What the teammate answered to a message the person sent it from Team Chat. */
+	answer?: { seq: number; at: string; text: string };
 };
 
 type Active = {
@@ -21,16 +23,38 @@ type Active = {
 	sender: string | null;
 };
 
+/** Whether a session already posted this text itself. */
+export const saysSame = (post: TeamPost, session: string, text: string) =>
+	(post.senderSession ?? post.author) === session && post.text.trim() === text.trim();
+
 /** One stretch of work per delivery, bounded by the next input or turn end.
  * A private message also closes a stretch, even if it steers the same turn. */
 export function threadState() {
 	const active = new Map<string, Active>();
 	const history = new Map<string, TeamThread[]>();
-	return { active, history };
+	// The person's messages from Team Chat (their inputs) that a session has yet to answer.
+	const asked = new Map<string, number[]>();
+	return { active, history, asked };
+}
+
+/**
+ * What a completed turn ended with, unless it did something else after that, and the inputs
+ * that only came once it was said.
+ */
+function closingText(transcript: TranscriptItem[]) {
+	const later = new Set<number>();
+	for (let i = transcript.length - 1; i >= 0; i--) {
+		const item = transcript[i];
+		if (item.kind === 'user') {
+			if (item.teamInput) later.add(item.teamInput);
+		} else if (item.kind === 'text') {
+			if (item.text.trim() && !isBrowserCompletion(item.text)) return { text: item.text, later };
+		} else if (item.kind !== 'plan' && item.kind !== 'note' && item.kind !== 'compaction') return;
+	}
 }
 
 export function createTeamThreads(state: ReturnType<typeof threadState>) {
-	const { active, history } = state;
+	const { active, history, asked } = state;
 
 	function finish(w: Workspace, at: string, continuing?: number) {
 		const entry = active.get(w.id);
@@ -64,6 +88,35 @@ export function createTeamThreads(state: ReturnType<typeof threadState>) {
 				started: Date.parse(at),
 				sender
 			});
+			if (sender === null && w.team?.root !== w.id)
+				asked.set(w.id, [...(asked.get(w.id) ?? []), input]);
+		},
+		/** Another turn begins, which is not about what the person asked before. */
+		moveOn(id: string) {
+			asked.delete(id);
+		},
+		/**
+		 * A turn completed: its closing text answers the last message from Team Chat that the
+		 * teammate had when it said it. Call it before the end of the turn joins the transcript.
+		 */
+		answer(w: Workspace, posts: TeamPost[] | undefined, seq: number, at: string) {
+			const inputs = asked.get(w.id);
+			if (!inputs) return;
+			asked.delete(w.id);
+			const closing = closingText(w.transcript);
+			const input = closing && inputs.findLast((each) => !closing.later.has(each));
+			if (!input) return;
+			const { text } = closing;
+			const published = posts?.some(
+				(p) => p.seq > input && !p.mentions.length && saysSame(p, w.id, text)
+			);
+			const entries = history.get(w.id) ?? [];
+			const index = entries.findIndex((t) => t.input === input);
+			if (published || index < 0) return;
+			const thread = { ...entries[index], answer: { seq, at, text } };
+			// It was resumed after all.
+			delete thread.outcome;
+			history.set(w.id, entries.with(index, thread));
 		},
 		// Resume only the explicitly addressed delivery. Time between inputs does
 		// not count as work, and a direct reply never supplies a public answer.
@@ -112,6 +165,7 @@ export function createTeamThreads(state: ReturnType<typeof threadState>) {
 		remove(id: string) {
 			active.delete(id);
 			history.delete(id);
+			asked.delete(id);
 		}
 	};
 }

@@ -405,7 +405,7 @@ const tools = {
 	},
 	read_chat: {
 		description:
-			'Read the latest 40 public posts and exchanges for your session. Use member IDs for mentions. Each member has sessions keyed by worktreeId. Sessions on the same worktreeId share files and commits. Pass before to go back.',
+			'Read the latest 40 public posts and exchanges for your session. The lead also gets the person’s messages to teammates and their final answers. Use member IDs for mentions. Each member has sessions keyed by worktreeId. Sessions on the same worktreeId share files and commits. Pass before to go back.',
 		input: v.strictObject({ before: v.optional(v.number()) }),
 		run: (agents: Agents, caller: string, input: { before?: number }) =>
 			agents.readChat(caller, input.before)
