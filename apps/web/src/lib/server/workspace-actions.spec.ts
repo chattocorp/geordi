@@ -16,7 +16,14 @@ import { continueWorkspace, archiveWorkspace, tryUpdateWorkspace } from './app.t
 
 vi.mock('./app.ts', () => ({
 	workspaces: () => domain,
-	standings: () => ({ get: state, state, look, address: () => undefined, reported }),
+	standings: () => ({
+		get: state,
+		sidebar: state,
+		state,
+		look,
+		address: () => undefined,
+		reported
+	}),
 	hub: () => ({ request, background }),
 	tryUpdateWorkspace: vi.fn(),
 	continueWorkspace: vi.fn(),

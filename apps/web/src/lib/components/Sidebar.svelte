@@ -7,6 +7,7 @@
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { slide } from 'svelte/transition';
 	import { watchScrollEdges } from '#lib/ui/scroll-edges.ts';
+	import { previewFor, type Preview } from '#lib/sidebar-preview.ts';
 	import { MERGED, type WorkspaceStanding } from '@geordi/ui/actions';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import RepoPicker from '#lib/components/workspace/RepoPicker.svelte';
@@ -46,6 +47,7 @@
 
 	let {
 		nav,
+		previews,
 		list,
 		attentionFolds = $bindable(),
 		path,
@@ -58,6 +60,7 @@
 		lost = false
 	}: {
 		nav: Navigation | undefined;
+		previews?: ReadonlyMap<string, Preview>;
 		list: ReturnType<typeof sidebarList>;
 		attentionFolds?: { current: string[] };
 		path: string;
@@ -757,6 +760,7 @@
 )}
 	{@const href = resolve('/workspaces/[id]', { id: workspace.id })}
 	{@const workHref = href + pullQuery(shown.pull)}
+	{@const previous = previewFor(workspace, previews)}
 	{#snippet pullNumber()}
 		{#if workspace.teamOpenPulls && workspace.teamOpenPulls > 1}
 			<Badge href={workHref} title="Show the team's work">
@@ -766,6 +770,8 @@
 			<Badge href={workHref} title="Show the pull request">
 				#{shown.pull.number}
 			</Badge>
+		{:else if previous?.badge}
+			<Badge title="Last known pull request">{previous.badge}</Badge>
 		{/if}
 	{/snippet}
 	{@const attention = list.targets.get(workspace.id)}
@@ -816,7 +822,9 @@
 			description={shown.description}
 			{href}
 			icon={shown.icon}
-			beforeStanding={shown.pull || workspace.teamOpenPulls ? pullNumber : undefined}
+			beforeStanding={shown.pull || workspace.teamOpenPulls || previous?.badge
+				? pullNumber
+				: undefined}
 			{current}
 			{leaving}
 			unread={unread.has(workspace.id)}
@@ -826,7 +834,14 @@
 			locked={workspace.locked}
 			snoozed={workspace.snoozedUntil != null}
 			progress={progressOf(workspace)}
-			standing={shown.standing}
+			standing={shown.standing ??
+				(previous?.sign
+					? {
+							label: 'Last known: ' + previous.sign.label,
+							icon: previous.sign.icon,
+							tone: previous.sign.tone
+						}
+					: null)}
 			actions={shown.actions}
 			fold={shown.fold}
 			onaction={shown.busy || leaving ? undefined : (action) => actFromAfar(workspace, action)}

@@ -67,10 +67,11 @@ type State = {
 	archived?: boolean;
 	/** `null` while unknown (no daemon, or not asked yet). */
 	changes:
-		| (Pick<Changes, 'files' | 'uncommitted' | 'unpushed' | 'unknownForge'> & {
-				landed?: boolean;
-				incoming?: Changes['incoming'];
-		  })
+		| (({ files: Changes['files'] } | { hasFiles: boolean }) &
+				Pick<Changes, 'uncommitted' | 'unpushed' | 'unknownForge'> & {
+					landed?: boolean;
+					incoming?: Changes['incoming'];
+				})
 		| null;
 	/** `null` if the repository is not on a forge we know, or not asked yet. */
 	upstream: Upstream | null;
@@ -84,6 +85,9 @@ type State = {
 	locked?: boolean;
 };
 
+export const hasFiles = (changes: NonNullable<State['changes']>) =>
+	'hasFiles' in changes ? changes.hasFiles : changes.files.length > 0;
+
 /** Whether everything the workspace did is in the branch it started from, with no pull request to say so. */
 const landedLocally = ({ changes, upstream }: State) =>
 	!!changes?.landed &&
@@ -95,7 +99,7 @@ const awaitsPull = ({ changes, upstream }: State) =>
 	!!changes &&
 	!!upstream?.pushed &&
 	(!upstream.pull || upstream.pull.state === 'unknown') &&
-	changes.files.length > 0;
+	hasFiles(changes);
 
 /** What to tell the agent to bring the latest of the branch its work is based on into it. */
 const mergeFrom = (branch: string | null) =>
@@ -190,11 +194,11 @@ function nextActions(state: State): WorkspaceAction[] {
 	if (landedLocally(state)) return [ARCHIVE];
 	const uncommitted = changes.uncommitted > 0;
 	// committed work that the remote doesn't have: commits ahead of it, or a branch not there at all
-	const unpushed = changes.unpushed === null ? changes.files.length > 0 : changes.unpushed > 0;
+	const unpushed = changes.unpushed === null ? hasFiles(changes) : changes.unpushed > 0;
 	const local = uncommitted || unpushed;
 	const pull = upstream?.pull;
 
-	if (!pull && !local && !changes.files.length)
+	if (!pull && !local && !hasFiles(changes))
 		return [{ ...ARCHIVE, aside: (changes.incoming?.commits ?? 0) > 0 }];
 
 	// Without a forge to send work to, committing is as far as it goes.
@@ -413,7 +417,7 @@ function branchStanding(state: State): WorkspaceStanding | null {
 			icon: 'icon-[lucide--git-merge]'
 		};
 	const uncommitted = changes.uncommitted > 0;
-	const unpushed = changes.unpushed === null ? changes.files.length > 0 : changes.unpushed > 0;
+	const unpushed = changes.unpushed === null ? hasFiles(changes) : changes.unpushed > 0;
 	const pull = upstream?.pull;
 
 	if (!pull || pull.state === 'unknown') {

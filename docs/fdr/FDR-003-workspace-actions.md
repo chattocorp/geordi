@@ -1,13 +1,15 @@
 # FDR-003: Workspace actions
 
 **Status:** Active
-**Last reviewed:** 2026-12-28
+**Last reviewed:** 2026-12-29
 
 ## Overview
 
 Each worktree and pull request in Outline (FDR-029) shows what could or should happen next: publish the work, fix what is failing, merge, archive. One click sets it in motion. People use it to move a workspace along without having to work out its state, or to phrase the same instructions again and again.
 
 ## Behavior
+
+- While the first Git and pull request reads are pending, the sidebar can show the last known icon and PR number for an unchanged workspace. They are passive and identified as last known on hover. Only live data enables actions and contributes to attention counts. A result replaces the preview even when it clears the row. Previews expire after a day and disappear after 30 seconds if the connection fails.
 
 - The action ribbon says where the checkout or pull request stands in a few words ("Changes to publish", "Checks failing", "Ready to merge", "Merged"), coloured by how that should feel, with a link to the pull request if there is one, and the actions right beside it as one unit.
 - The actions follow from where the workspace's changes and its pull request stand. The most pressing one is shown as the main action at the far right; other actions sit to its left.

@@ -32,13 +32,50 @@ export async function readThread(provider: ForgeProvider, ref: Thread['ref']) {
 export async function findBranchPull(
 	provider: ForgeProvider,
 	{ owner, name }: Repo,
-	branch: string
+	branch: string,
+	sidebar = false
 ) {
 	const same = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowerCase();
-	const ours = (await findBranchPulls(provider, { owner, name, branch })).filter(
+	const ours = (await findBranchPulls(provider, { owner, name, branch, sidebar })).filter(
 		(pull) => same(pull.headRepositoryOwner?.login, owner) && same(pull.headRepository?.name, name)
 	);
 	return ours.find((pull) => pull.state === 'OPEN') ?? ours[0];
+}
+
+/** Read just the fields that determine the sidebar standing, across branches and repositories. */
+export async function sidebarThread(
+	provider: ForgeProvider,
+	repo: Repo,
+	branch: string
+): Promise<Thread | null> {
+	const pull = await findBranchPull(provider, repo, branch, true);
+	if (!pull) return null;
+	const state = pull.statusCheckRollup?.state;
+	const states: Record<string, NonNullable<Thread['checks']>['state']> = {
+		SUCCESS: 'success',
+		FAILURE: 'failure',
+		ERROR: 'failure',
+		PENDING: 'pending',
+		EXPECTED: 'pending'
+	};
+	return {
+		ref: pullRef(repo, String(pull.number)),
+		kind: 'pull_request',
+		title: pull.title,
+		url: pull.url,
+		isDraft: pull.isDraft,
+		state: pull.state === 'OPEN' ? 'open' : pull.state === 'MERGED' ? 'merged' : 'closed',
+		mergedAt: pull.mergedAt ? new Date(pull.mergedAt) : undefined,
+		branches: {
+			head: { ref: branch, sha: pull.headRefOid },
+			base: { ref: pull.baseRefName, sha: pull.baseRefOid }
+		},
+		checks: state ? { state: states[state] ?? 'unknown' } : undefined,
+		assignees: [],
+		reviewers: [],
+		labels: [],
+		raw: pull
+	};
 }
 
 /**

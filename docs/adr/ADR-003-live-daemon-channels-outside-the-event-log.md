@@ -21,6 +21,8 @@ Storing either in the event log would bloat it with data that is derived (Git al
 
 ## Consequences
 
+- A browser can keep a disposable preview of the last sidebar signs and PR numbers in local storage. The forge still requests every standing on startup. Only the sidebar renderer reads the preview, so it cannot change actions, links, attention counts or notifications.
+
 - The event log stays small and meaningful; changes are as fresh as Git, within a fraction of a second, without background requests while nothing happens.
 - What happens on an upstream forge (ADR-006) can't be watched this way and is still asked for periodically.
 - Changes and the terminal need a connected daemon, and say so when there is none.

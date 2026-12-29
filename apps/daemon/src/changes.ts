@@ -1,3 +1,4 @@
+import type { RepositoryScan } from './scan.ts';
 import { git } from './git.ts';
 import {
 	closeSync,
@@ -20,6 +21,7 @@ import {
 	soundTypeOf,
 	type FileContent,
 	type Changes,
+	type SidebarChanges,
 	type FileChange,
 	type FileVersions,
 	type WorktreeHint,
@@ -48,6 +50,7 @@ export const SAFE_DIFF_OPTIONS = ['--no-ext-diff', '--no-textconv', '--ignore-su
 
 /** Where a workspace's changes are measured from: its repository, and the branch it started from. */
 export type Origin = {
+	snapshot?: RepositoryScan;
 	repoPath: string;
 	base?: string;
 	/** The branch its pull request merges into, where it has one: that is what it is measured against. */
@@ -55,10 +58,14 @@ export type Origin = {
 };
 
 /** The one branch a workspace is measured against: its pull request's target, else its base. */
-async function comparison(worktree: Worktree, origin: Origin) {
+async function comparison(
+	worktree: Worktree,
+	origin: Origin,
+	base = origin.pullBase ? null : baseOf(origin)
+) {
 	const target = origin.pullBase
 		? branchRef(origin.pullBase).replace('refs/heads/', 'refs/remotes/origin/')
-		: ((await baseOf(origin)) ??
+		: ((await base) ??
 			// a base that is gone (merged and deleted) leaves where work in the repository starts
 			(await baseOf({ repoPath: origin.repoPath })) ??
 			(await git(origin.repoPath, ['rev-parse', 'HEAD'])).trim());
@@ -432,17 +439,19 @@ async function modifiedFiles(worktree: Worktree) {
 // Git writes `branch: Created from …` but `Branch: renamed …`.
 const ownWork = (move: string) => !/: Fast-forward$|^reset:|^branch:/i.test(move);
 
-async function landed(worktree: Worktree, origin: Origin, head: string): Promise<boolean> {
-	if (!head.startsWith('refs/heads/')) return false;
+async function landed(
+	worktree: Worktree,
+	start: string | null,
+	head: string,
+	tip: string
+): Promise<boolean> {
+	if (!start || !head.startsWith('refs/heads/')) return false;
 	try {
-		const tip = (await gitIn(worktree, 'rev-parse', head)).trim();
 		const moves = (await gitIn(worktree, 'reflog', 'show', '--format=%gs', head))
 			.trim()
 			.split('\n')
 			.slice(0, -1); // the last is where it was made
 		if (!moves.some(ownWork)) return false;
-		const start = await baseOf(origin);
-		if (!start) return false;
 		await gitIn(worktree, 'merge-base', '--is-ancestor', tip, start); // throws if it is not
 		return true;
 	} catch {
@@ -454,8 +463,15 @@ async function landed(worktree: Worktree, origin: Origin, head: string): Promise
  * The branch a workspace's work is based on, as a full ref (`refs/remotes/origin/main`, or
  * the branch of the workspace that started it); `null` where there is none to name.
  */
-export async function baseOf({ repoPath, base }: Origin): Promise<string | null> {
+export async function baseOf({ repoPath, base, snapshot }: Origin): Promise<string | null> {
 	try {
+		if (snapshot && !base && snapshot.start) return snapshot.start;
+		if (snapshot && base) {
+			const local = branchRef(base);
+			const remote = 'refs/remotes/origin/' + base;
+			if (snapshot.tips.has(remote)) return remote;
+			if (snapshot.tips.has(local)) return local;
+		}
 		const ref = base ? await branchOn(repoPath, base) : await startOf(repoPath);
 		if (!ref) return null;
 		// Resolve HEAD in the source repository, never in the workspace.
@@ -467,8 +483,7 @@ export async function baseOf({ repoPath, base }: Origin): Promise<string | null>
 }
 
 /** Compare against the base as last fetched; a missing base is unknown, not up to date. */
-async function incoming(worktree: Worktree, origin: Origin): Promise<Changes['incoming']> {
-	const branch = await baseOf(origin);
+async function incoming(worktree: Worktree, branch: string | null): Promise<Changes['incoming']> {
 	if (!branch) return null;
 	try {
 		const commits = Number(
@@ -507,20 +522,8 @@ export async function visitedBranches(worktree: Worktree, origin: Origin): Promi
 	}
 	/** By name, the latest visit last. */
 	const seen: string[] = [];
-	// a checkout of anything but a branch (`origin/main`, a tag, a commit) detaches HEAD
-	const notBranches = new Set(
-		(
-			await git(origin.repoPath, [
-				'for-each-ref',
-				'--format=%(refname:lstrip=2)',
-				'refs/remotes/',
-				'refs/tags/'
-			])
-		).split('\n')
-	);
 	const visit = (name: string | undefined) => {
-		if (!name || !BRANCH_NAME.test(name) || /^[0-9a-f]{4,64}$/.test(name) || notBranches.has(name))
-			return;
+		if (!name || !BRANCH_NAME.test(name) || /^[0-9a-f]{4,64}$/.test(name)) return;
 		const at = seen.indexOf(name);
 		if (at >= 0) seen.splice(at, 1);
 		seen.push(name);
@@ -541,14 +544,39 @@ export async function visitedBranches(worktree: Worktree, origin: Origin): Promi
 		}
 		visit(/^rebase.*: returning to refs\/heads\/(\S+)$/.exec(move)?.[1]);
 	}
-	const others = await otherBranches(worktree, origin, seen.reverse());
-	const named = await Promise.all(others.map((name) => upstreamBranchOf(origin.repoPath, name)));
+	// Most worktrees never leave their current branch. Avoid enumerating every tag
+	// and remote ref in the repository when there is no other candidate.
+	const current = branchOf(worktree);
+	if (seen.every((name) => name === current)) return [];
+	// a checkout of anything but a branch (`origin/main`, a tag, a commit) detaches HEAD
+	const notBranches =
+		origin.snapshot?.notBranches ??
+		new Set(
+			(
+				await git(origin.repoPath, [
+					'for-each-ref',
+					'--format=%(refname:lstrip=2)',
+					'refs/remotes/',
+					'refs/tags/'
+				])
+			).split('\n')
+		);
+	const others = await otherBranches(
+		worktree,
+		origin,
+		seen.reverse().filter((name) => !notBranches.has(name))
+	);
+	const named = await Promise.all(
+		others.map(
+			(name) => origin.snapshot?.branch(name).branch ?? upstreamBranchOf(origin.repoPath, name)
+		)
+	);
 	return [...new Set(named)];
 }
 
 async function otherBranches(worktree: Worktree, origin: Origin, names: string[]) {
 	const current = branchOf(worktree);
-	const main = await mainBranchOf(origin.repoPath);
+	const main = origin.snapshot?.defaultBranch ?? (await mainBranchOf(origin.repoPath));
 	const base = origin.base
 		?.replace(/^(refs\/remotes\/)?origin\//, '')
 		.replace(/^refs\/heads\//, '');
@@ -575,7 +603,12 @@ export async function extraCheckouts(
 	origin: Origin,
 	hints: WorktreeHint[] = []
 ): Promise<Pick<Changes, 'extraWorktrees' | 'extraBranches'>> {
-	const linked = await linkedCheckouts(origin.repoPath, worktree.path, hints);
+	const linked = await linkedCheckouts(
+		origin.repoPath,
+		worktree.path,
+		hints,
+		origin.snapshot?.listing
+	);
 	if (!linked.length && !hints.length) return {};
 	const branches = [...new Set(linked.flatMap(({ branch }) => (branch ? [branch] : [])))].slice(
 		0,
@@ -584,7 +617,12 @@ export async function extraCheckouts(
 	const upstreams = new Map(
 		await Promise.all(
 			branches.map(
-				async (branch) => [branch, await upstreamBranchOf(origin.repoPath, branch)] as const
+				async (branch) =>
+					[
+						branch,
+						origin.snapshot?.branch(branch).branch ??
+							(await upstreamBranchOf(origin.repoPath, branch))
+					] as const
 			)
 		)
 	);
@@ -641,6 +679,7 @@ export function status(
 		origin.repoPath,
 		origin.base,
 		origin.pullBase,
+		!!origin.snapshot,
 		includePending
 	]);
 	let result = loading.get(key);
@@ -651,17 +690,43 @@ export function status(
 	return result;
 }
 
+/** Stop at the first difference. Git exits with 1 for differences and other codes for errors. */
+async function differs(worktree: Worktree, fork: string) {
+	try {
+		await gitIn(worktree, 'diff', '--quiet', '--no-renames', ...SAFE_DIFF_OPTIONS, fork, '--');
+		return false;
+	} catch (error) {
+		if (error instanceof Error && 'code' in error && error.code === 1) return true;
+		throw error;
+	}
+}
+
+export function sidebarStatus(worktree: Worktree, origin: Origin, includePending = false) {
+	return readStatus(worktree, origin, includePending, true);
+}
+
+function readStatus(
+	worktree: Worktree,
+	origin: Origin,
+	includePending: boolean,
+	sidebar: true
+): Promise<SidebarChanges>;
+function readStatus(worktree: Worktree, origin: Origin, includePending: boolean): Promise<Changes>;
 async function readStatus(
 	worktree: Worktree,
 	origin: Origin,
-	includePending: boolean
-): Promise<Changes> {
+	includePending: boolean,
+	sidebar = false
+): Promise<Changes | SidebarChanges> {
 	const head = headOf(worktree);
-	const [{ fork, name }, modified, others, tip] = await Promise.all([
-		comparison(worktree, origin),
+	// The comparison, landed check and incoming count all use the same base.
+	const base = baseOf(origin);
+	const [{ fork, name }, modified, others, tip, start] = await Promise.all([
+		comparison(worktree, origin, base),
 		modifiedFiles(worktree),
 		untracked(worktree),
-		gitIn(worktree, 'rev-parse', head).then((value) => value.trim())
+		gitIn(worktree, 'rev-parse', head).then((value) => value.trim()),
+		base
 	]);
 
 	// What is on the remote, as far as this machine knows: the remote-tracking branch.
@@ -669,46 +734,66 @@ async function readStatus(
 	let remote: string | undefined;
 	if (head.startsWith('refs/heads/')) {
 		// under whatever name the branch was pushed
-		const branch = await upstreamBranchOf(origin.repoPath, head.slice('refs/heads/'.length));
+		const local = head.slice('refs/heads/'.length);
+		const branch =
+			origin.snapshot?.branch(local).branch ?? (await upstreamBranchOf(origin.repoPath, local));
 		const ref = `refs/remotes/origin/${branch}`;
 		try {
-			remote = includePending ? (await gitIn(worktree, 'rev-parse', '--verify', ref)).trim() : ref;
-			unpushed = Number(await gitIn(worktree, 'rev-list', '--count', `${remote}..${tip}`));
+			remote = origin.snapshot
+				? origin.snapshot.tips.get(ref)
+				: includePending
+					? (await gitIn(worktree, 'rev-parse', '--verify', ref)).trim()
+					: ref;
+			if (remote)
+				unpushed =
+					remote === tip
+						? 0
+						: Number(await gitIn(worktree, 'rev-list', '--count', `${remote}..${tip}`));
 		} catch {
 			// no such remote branch: nothing of this branch is pushed
 		}
 	}
 
-	const [files, outgoing] = await Promise.all([
-		filesSince(worktree, fork, others),
-		includePending && head.startsWith('refs/heads/') && (remote || !origin.pullBase)
-			? outgoingChanges(worktree, remote, fork, tip, unpushed).catch(() => undefined)
-			: undefined
-	]);
 	const uncommitted = new Set([...modified, ...others]).size;
 	const unmerged = tip !== fork;
-	// A file can contain both published and local edits. Compare it with the worktree's
-	// own commit, reusing the branch comparison when both start at the same commit.
-	const [isLanded, behind, branches, pending] = await Promise.all([
-		landed(worktree, origin, head),
-		incoming(worktree, origin),
-		visitedBranches(worktree, origin),
-		includePending && uncommitted && unmerged ? filesSince(worktree, tip, others) : undefined
+	const outgoing = includePending && head.startsWith('refs/heads/') && (remote || !origin.pullBase);
+	const [isLanded, behind, branches] = await Promise.all([
+		// If we forked from this base and HEAD is ahead, it cannot have landed there.
+		unmerged && !origin.pullBase ? false : landed(worktree, start, head, tip),
+		incoming(worktree, start),
+		visitedBranches(worktree, origin)
 	]);
-
-	return {
+	const common = {
 		branch: branchOf(worktree),
 		head: tip,
 		comparisonTarget: name,
-		files,
 		unmerged,
 		uncommitted,
-		...(pending && { uncommittedFiles: pending }),
 		unpushed,
-		...(outgoing && { outgoing }),
 		landed: isLanded,
 		incoming: behind,
 		...(branches.length > 0 && { branches })
+	};
+	if (sidebar) {
+		return {
+			...common,
+			hasFiles:
+				others.length > 0 || ((unmerged || uncommitted > 0) && (await differs(worktree, fork))),
+			hasOutgoing: !!outgoing && (unpushed === null ? unmerged : unpushed > 0)
+		};
+	}
+	const [files, commits, pending] = await Promise.all([
+		filesSince(worktree, fork, others),
+		outgoing
+			? outgoingChanges(worktree, remote, fork, tip, unpushed).catch(() => undefined)
+			: undefined,
+		includePending && uncommitted && unmerged ? filesSince(worktree, tip, others) : undefined
+	]);
+	return {
+		...common,
+		files,
+		...(pending && { uncommittedFiles: pending }),
+		...(commits && { outgoing: commits })
 	};
 }
 

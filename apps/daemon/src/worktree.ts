@@ -108,13 +108,18 @@ export const hasWorktree = (baseDir: string, ref: WorktreeRef) =>
  * directory named by a tool call or another worktree's metadata. A sibling belongs
  * to nobody here unless the session actually named that destination.
  */
-export async function linkedCheckouts(repoPath: string, path: string, hints: WorktreeHint[] = []) {
+export async function linkedCheckouts(
+	repoPath: string,
+	path: string,
+	hints: WorktreeHint[] = [],
+	worktrees?: string
+) {
 	const root = realpathSync(path);
 	// Hints are newest first. A later checkout can reuse a previous destination.
 	const destinations = new Map(
 		hints.map((hint) => [resolve(root, hint.path), hint] as const).reverse()
 	);
-	const listing = await git(repoPath, ['worktree', 'list', '--porcelain', '-z']);
+	const listing = worktrees ?? (await git(repoPath, ['worktree', 'list', '--porcelain', '-z']));
 	const linked: { path: string; branch: string | null }[] = [];
 	// The first record is the repository's main checkout.
 	for (const record of listing.split('\0\0').slice(1)) {
@@ -239,7 +244,8 @@ export async function branchesOf(
 export async function upstreamBranchOf(repoPath: string, branch: string): Promise<string> {
 	const config = (key: string) => quietGit(repoPath, 'config', '--get', `branch.${branch}.${key}`);
 	const name = /^refs\/heads\/(.+)$/.exec((await config('merge')) ?? '')?.[1];
-	if ((await config('remote')) !== 'origin' || !name || !BRANCH_NAME.test(name)) return branch;
+	if (!name || name === branch || !BRANCH_NAME.test(name) || (await config('remote')) !== 'origin')
+		return branch;
 	// set to follow the main branch, it has not been pushed there: it has no place upstream yet
 	return `refs/remotes/origin/${name}` === (await startOf(repoPath)) ? branch : name;
 }

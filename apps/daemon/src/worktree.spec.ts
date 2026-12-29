@@ -1,3 +1,4 @@
+import { repositoryScan } from './scan.ts';
 import { execFileSync } from 'node:child_process';
 import { NO_WORKTREE } from '@geordi/protocol';
 import {
@@ -22,6 +23,7 @@ import {
 	downloadChunk,
 	extraCheckouts,
 	readText,
+	sidebarStatus,
 	status,
 	uncommittedFiles,
 	versions,
@@ -334,11 +336,12 @@ describe('ensureWorktree', () => {
 			// by the name it was pushed under
 			'feat/two-upstream'
 		]);
-		expect((await status(worktree, { repoPath, base: 'feat/base' })).branches).toEqual([
-			'feat/one',
-			'feat/three',
-			'feat/two-upstream'
-		]);
+		const origin = { repoPath, base: 'feat/base' };
+		const snapshot = await repositoryScan(repoPath, 'startup');
+		expect(snapshot).toBeDefined();
+		const full = await status(worktree, origin, true);
+		expect(await status(worktree, { ...origin, snapshot }, true)).toEqual(full);
+		expect(full.branches).toEqual(['feat/one', 'feat/three', 'feat/two-upstream']);
 	});
 
 	it('knows a branch by the name it was pushed under', async () => {
@@ -1048,6 +1051,38 @@ describe('status', () => {
 		expect(await read()).toEqual(outgoing);
 		git('update-ref', remote, 'HEAD');
 		expect(await read()).toBeUndefined();
+	});
+
+	it('matches the full comparison in the sidebar without returning file lists', async () => {
+		const { worktree, git, origin } = await workspace();
+		async function compare() {
+			const {
+				files,
+				outgoing,
+				uncommittedFiles: _pending,
+				...rest
+			} = await status(worktree, origin, true);
+			const row = await sidebarStatus(worktree, origin, true);
+			expect(row).toEqual({
+				...rest,
+				hasFiles: files.length > 0,
+				hasOutgoing: !!outgoing?.commits
+			});
+			return row;
+		}
+		expect((await compare()).hasFiles).toBe(false);
+		git('commit', '--allow-empty', '-qm', 'empty');
+		expect(await compare()).toMatchObject({ hasFiles: false, hasOutgoing: true });
+		const path = join(worktree.path, 'new.txt');
+		writeFileSync(path, 'untracked');
+		expect((await compare()).hasFiles).toBe(true);
+		git('add', 'new.txt');
+		rmSync(path);
+		expect(await compare()).toMatchObject({ hasFiles: false, uncommitted: 1 });
+		git('commit', '-qm', 'added');
+		expect((await compare()).hasFiles).toBe(false);
+		writeFileSync(path, 'untracked');
+		expect((await compare()).hasFiles).toBe(true);
 	});
 
 	it('tells uncommitted from committed from pushed', async () => {

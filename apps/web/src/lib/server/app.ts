@@ -9,7 +9,6 @@ import {
 	NO_WORKTREE,
 	REMOVE_TIMEOUT_MS,
 	UPSTREAM_TICK_MS,
-	type Changes,
 	type ForgeMessage,
 	type PullCheck,
 	type PullRequest,
@@ -91,10 +90,11 @@ const reason = (error: unknown) => (error instanceof Error ? error.message : Str
  * Asks a daemon what a worktree has changed, and notes the branch it says the worktree is on,
  * which its agent may have renamed: that is what the worktree comes back from.
  */
-async function changesOf(ref: WorktreeRef): Promise<Changes> {
+async function changesOf(ref: WorktreeRef, sidebar: boolean, scan?: string) {
 	const [changes, unknown] = await Promise.all([
 		hub().request({
-			kind: 'changes',
+			kind: sidebar ? 'sidebarChanges' : 'changes',
+			scan,
 			...ref,
 			includePending:
 				!!workspaces().teamRoot(ref.worktreeId) || workspaces().isLegacyOwner(ref.worktreeId),
@@ -102,7 +102,7 @@ async function changesOf(ref: WorktreeRef): Promise<Changes> {
 		}),
 		// without it, all the rest still stands
 		hub()
-			.request({ kind: 'origin', repoPath: ref.repoPath })
+			.request({ kind: 'origin', repoPath: ref.repoPath, scan })
 			.then(({ url }) => (url ? unknownForge(url) : null))
 			.catch(() => null)
 	]);
@@ -143,10 +143,17 @@ async function upstreamOf(
 	ref: WorktreeRef,
 	fresh: boolean,
 	branches: string[],
-	archive?: { known: Upstream | null }
+	archive?: { known: Upstream | null },
+	branchRead?: () => void
 ): Promise<Upstream | null> {
 	const { worktreeId } = ref;
-	const branch = await hub().request({ kind: 'upstreamBranch', ...ref });
+	const initial = !!branchRead && !watchers().isWatched(worktreeId);
+	const branch = await hub().request({
+		kind: 'upstreamBranch',
+		...ref,
+		scan: initial ? scanOf(worktreeId) : undefined
+	});
+	branchRead?.();
 	if (!branch) return null;
 	if (archive) {
 		const { known } = archive;
@@ -173,6 +180,7 @@ async function upstreamOf(
 	}
 	const [upstream, pulls] = await Promise.all([
 		branchStanding(worktreeId, branch, {
+			initial,
 			fresh,
 			includeChecks:
 				watchers().isWatched(worktreeId) ||
@@ -180,7 +188,10 @@ async function upstreamOf(
 					.sharing(worktreeId)
 					.some((w) => w.queuedActions?.some((q) => q?.id === 'fix-checks'))
 		}),
-		branchPulls(branch.remote, branches, { fresh })
+		branchPulls(branch.remote, branches, {
+			fresh,
+			sidebar: !!scanOf(worktreeId) && !watchers().isWatched(worktreeId)
+		})
 	]);
 	if (!upstream) return null;
 	const { pull } = upstream;
@@ -234,12 +245,19 @@ export const linkedIssues = lazy(() => {
 	return issues;
 });
 
+/** Only worktrees already present when the daemon connected share the initial Git reads. */
+let startupScan: { id: string; worktrees: Set<string> } | undefined;
+function scanOf(id: string) {
+	return startupScan?.worktrees.has(id) ? startupScan.id : undefined;
+}
+
 /**
  * How every worktree in use stands (see `createStandings`): asked about in the background,
  * the stalest first, for as long as the forge runs.
  */
 export const standings = lazy(() => {
 	const standings = createStandings({
+		connected: () => hub().connected().length > 0,
 		worktrees: () => [
 			...new Set([
 				...workspaces()
@@ -249,18 +267,21 @@ export const standings = lazy(() => {
 				...watchers().ids()
 			])
 		],
-		loadLocal: (id) =>
+		loadLocal: (id, sidebar = false) =>
 			Promise.resolve()
-				.then(() => changesOf(workspaces().ref(id)))
+				.then(() => changesOf(workspaces().ref(id), sidebar, sidebar ? scanOf(id) : undefined))
 				.then(
-					(changes) => ({ changes, unavailable: null, missing: false }),
+					(changes) =>
+						'hasFiles' in changes
+							? { changes: null, summary: changes, unavailable: null, missing: false }
+							: { changes, unavailable: null, missing: false },
 					(error) => {
 						const unavailable = reason(error);
 						return { changes: null, unavailable, missing: unavailable === NO_WORKTREE };
 					}
 				),
-		loadUpstream: async (id, fresh, branches, archive) =>
-			upstreamOf(workspaces().ref(id), fresh, branches, archive),
+		loadUpstream: async (id, fresh, branches, archive, branchRead) =>
+			upstreamOf(workspaces().ref(id), fresh, branches, archive, branchRead),
 		reports: () =>
 			workspaces()
 				.pullReports()
@@ -280,7 +301,10 @@ export const standings = lazy(() => {
 			workspaces()
 				.sharing(id)
 				.some((workspace) => workspace.status === 'running'),
-		open: (id) => watchers().isWatched(id),
+		open: (id) => {
+			const root = workspaces().teamRoot(id);
+			return watchers().isWatched(id) || (!!root && watchers().isWatched(root));
+		},
 		watch: (ids) =>
 			hub().send({
 				type: 'watch',
@@ -505,6 +529,19 @@ export const hub: () => ReturnType<typeof createHub> = lazy(() =>
 				if (workspaces().sharing(id).length) hub().send(message);
 				else toldPulls.delete(id);
 			// a daemon is there to ask: how the workspaces stand is wanted right away
+			const scan = {
+				id: crypto.randomUUID(),
+				worktrees: new Set(
+					workspaces()
+						.all()
+						.filter((w) => w.worktree)
+						.map((w) => w.worktreeId)
+				)
+			};
+			startupScan = scan;
+			setTimeout(() => {
+				if (startupScan === scan) startupScan = undefined;
+			}, 15_000).unref();
 			void standings().tick(true);
 			// and the repositories' home pages, before anyone opens one
 			void repositoryHomes().warm();
