@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import { waitForRender } from '#lib/wait-for-render.ts';
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import { expect, waitFor } from 'storybook/test';
 	import FileView from './FileView.svelte';
@@ -150,7 +151,14 @@
 	name="Markdown change"
 	args={{ path: 'notes.md', old: null, current: '# Release notes\n\nImages in the workspace.' }}
 	template={withTools}
-	play={async ({ canvas, userEvent }) => {
+	play={async ({ canvas, canvasElement, userEvent }) => {
+		const rendered = () =>
+			waitForRender(() =>
+				expect(
+					canvasElement.querySelector('diffs-container')?.shadowRoot?.querySelector('code')
+				).toHaveTextContent('# Release notes')
+			);
+		await rendered();
 		await expect(canvas.getByRole('radio', { name: 'Diff', checked: true })).toBeVisible();
 		await expect(canvas.getByRole('button', { name: 'Wrap lines' })).toBeVisible();
 		await userEvent.click(canvas.getByRole('radio', { name: 'Preview' }));
@@ -158,6 +166,7 @@
 		await expect(canvas.queryByRole('button', { name: 'Wrap lines' })).toBeNull();
 		await userEvent.click(canvas.getByRole('radio', { name: 'Diff' }));
 		await expect(canvas.queryByRole('heading', { name: 'Release notes' })).toBeNull();
+		await rendered();
 	}}
 />
 
@@ -171,9 +180,8 @@
 	}}
 	play={async ({ canvasElement, canvas }) => {
 		// The plain text appears before highlightFile loads @pierre/diffs.
-		await waitFor(
-			() => expect(canvas.getByLabelText('Line 3').querySelector('span[style]')).toBeTruthy(),
-			{ timeout: 5000 }
+		await waitForRender(() =>
+			expect(canvas.getByLabelText('Line 3').querySelector('span[style]')).toBeTruthy()
 		);
 		await expect(canvasElement.querySelector('pre')?.textContent).toContain(
 			'export function greet(name: string)'
@@ -198,7 +206,7 @@
 	args={{ path: 'options.go', old: goSource, current: goSource.replace('Data', 'Name') }}
 	play={async ({ canvasElement }) => {
 		const { getHighlighterType } = await import('@pierre/diffs');
-		await waitFor(() => {
+		await waitForRender(() => {
 			expect(getHighlighterType()).toBe('shiki-wasm');
 			expect(
 				canvasElement.querySelector('diffs-container')?.shadowRoot?.querySelector('pre')
@@ -216,7 +224,7 @@
 		wrap: true
 	}}
 	play={async ({ canvasElement }) => {
-		await waitFor(() =>
+		await waitForRender(() =>
 			expect(
 				canvasElement.querySelector('diffs-container')?.shadowRoot?.querySelector('pre')
 			).toHaveAttribute('data-overflow', 'wrap')
