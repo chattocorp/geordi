@@ -17,6 +17,7 @@
 		withActivity,
 		type Activity
 	} from '#lib/components/workspace/activity-location.ts';
+	import { activityStep, historyQueue } from '#lib/components/workspace/team-history.ts';
 	import TeamAgent from '#lib/components/workspace/TeamAgent.svelte';
 	import ArchivedChat from '#lib/components/workspace/ArchivedChat.svelte';
 	import TeamChat from '#lib/components/workspace/TeamChat.svelte';
@@ -118,13 +119,7 @@
 	});
 	const readyActivity = $derived(ready ? activitySearch : '');
 	const archivedActivity = $derived(!!activity?.expanded && !!session?.archived);
-	// Going back takes a moment. What follows it must start from where it ends.
-	let steps: Promise<unknown> = Promise.resolve();
-	function step(run: () => unknown) {
-		steps = steps
-			.then(() => (page.params.id === id.current ? run() : undefined))
-			.catch((error) => console.error(error));
-	}
+	const step = historyQueue(() => (page.params.id === id.current ? id.current : undefined));
 	function goBack(count: number) {
 		return new Promise<void>((done) => {
 			// SvelteKit updates the page right after the event.
@@ -135,17 +130,14 @@
 	}
 	function navigateActivity(next?: Activity, replace = false) {
 		step(() => {
-			if (withActivity('', next) === activitySearch) return;
-			const depth = page.state.overlays;
-			if (!next && depth) return goBack(depth);
-			let overlays: number | undefined;
-			if (next && replace) overlays = depth;
-			// A direct link has no chat under it to go back to.
-			else if (next && (depth || !activity)) overlays = (depth ?? 0) + 1;
-			return goto(
-				resolve(`/workspaces/[id]${withActivity(location.search, next)}`, { id: id.current }),
-				{ shallow: true, replace: replace || !next, state: { overlays } }
-			);
+			const action = activityStep(location.search, page.state.overlays, next, replace);
+			if (!action) return;
+			if (action.back !== undefined) return goBack(action.back);
+			return goto(resolve(`/workspaces/[id]${action.search}`, { id: id.current }), {
+				shallow: true,
+				replace: action.replace,
+				state: { overlays: action.overlays }
+			});
 		});
 	}
 	$effect(() => {

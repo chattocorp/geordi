@@ -1275,6 +1275,7 @@ function saveRoom(input: RoomInput) {
 		]
 	};
 	let linkedSearch = $state('');
+	let linkedRequest = $state(0);
 	let linkedNews = $state(0);
 	let linkedTree = $state(false);
 	let starting = $state(true);
@@ -3490,6 +3491,10 @@ function saveRoom(input: RoomInput) {
 		await waitFor(() => expect(canvas.getByText('Checks').closest('button')).toHaveFocus());
 		await expect(row()).toHaveAttribute('aria-expanded', 'true');
 		await expect(canvas.queryByRole('tab', { name: /#4042/ })).toBeNull();
+		await userEvent.click(editor);
+		await expect(canvas.getByText('Checks').closest('button')).not.toHaveFocus();
+		linkedRequest++;
+		await waitFor(() => expect(canvas.getByText('Checks').closest('button')).toHaveFocus());
 		linkedSearch = '?work=all';
 		await tick();
 		await expect(canvas.getByRole('tab', { name: 'Outline', selected: true })).toBeVisible();
@@ -3497,7 +3502,7 @@ function saveRoom(input: RoomInput) {
 		await userEvent.clear(editor);
 	}}
 >
-	<TeamChat {...parallel} workSearch={linkedSearch} />
+	<TeamChat {...parallel} workSearch={linkedSearch} workRequest={linkedRequest} />
 </Story>
 
 <Story
