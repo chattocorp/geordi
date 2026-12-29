@@ -27,6 +27,29 @@ The tests render the UI's stories in a real browser.
 
 Before you open a pull request: `pnpm check && pnpm lint && pnpm test && sweet doctor`.
 
+## Measuring forge startup
+
+Run `pnpm benchmark:startup` from the repository root. It builds the forge and creates a temporary
+SQLite database under `.context`. Allow about 2 GB of free space. It uses synthetic conversations
+and starts no daemon or agents.
+
+The benchmark keeps 174 sessions unarchived, including three running turns, while growing the
+log from about 50,000 to 650,000 events. Each sample starts a new Node process. At each size it
+runs one full replay to create a checkpoint, then reports medians from five checkpoint restores.
+The last five samples include 5,000 events appended after the checkpoint.
+
+- **Nav** measures time from process startup to the first sidebar response over WebSocket.
+- **RSS** and **Heap** measure resident memory and live JavaScript heap after forced garbage
+  collection. **Peak** includes the first checkpoint write on full replay. **Ckpt** is the
+  compressed checkpoint size. All sizes use decimal MB.
+- **Open** measures the first workspace response, including transcript reconstruction when needed,
+  serialization, transfer and parsing. The final case opens a conversation updated since the checkpoint.
+
+The command checks the replay counts, sidebar and transcript. It replaces
+`.context/startup-benchmark.json` with the raw samples (times in ms and sizes in bytes).
+Save a copy before comparing revisions on the same machine and Node version. Run on an idle
+machine. Timings vary with load and filesystem caching, so they have no fixed pass threshold.
+
 ## Working on Geordi in Geordi
 
 In a Geordi workspace, expand the worktree under **Outline → Work** and open **Tasks**.

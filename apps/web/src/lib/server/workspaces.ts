@@ -170,7 +170,6 @@ export function createWorkspaces(
 	const preferences = createPreferences(store);
 	const imageStore = createImages(store);
 	const projection = createWorkspaceProjection(store);
-	const { transcriptOf } = projection;
 	// All visible files of a review share this lookup, including while its legacy patch parses.
 	let review: { id: string; turn: number; files: ReturnType<typeof turnBlobIndex> } | undefined;
 
@@ -199,16 +198,15 @@ export function createWorkspaces(
 		store.append({ type: 'workspace.usage', stream: `workspace:${id}`, data: { id, usage } });
 	}
 
+	// The projection keeps transcript non-enumerable. Destructuring it would load every conversation.
 	const summarise = ({
 		savedScratchpad,
 		todos,
 		posts,
-		transcript,
 		pendingMessages,
 		...workspace
 	}: Workspace): WorkspaceSummary => {
 		void savedScratchpad;
-		void transcript;
 		void posts;
 		void todos;
 
@@ -221,7 +219,7 @@ export function createWorkspaces(
 	};
 	const view = (workspace: Workspace): Workspace => ({
 		...summarise(workspace),
-		transcript: structuredClone(transcriptOf(workspace))
+		transcript: structuredClone(workspace.transcript)
 	});
 
 	// Each follower owns only the edits since its last read. Replaced items are immutable.
@@ -233,7 +231,7 @@ export function createWorkspaces(
 			read(): TranscriptUpdate {
 				const previous = edits;
 				edits = [];
-				return previous ? { edits: previous } : transcriptOf(find(id)).slice();
+				return previous ? { edits: previous } : find(id).transcript.slice();
 			},
 			close: stop
 		};
@@ -1419,7 +1417,7 @@ export function createWorkspaces(
 	}
 
 	function latestTurn(workspace: Workspace) {
-		const transcript = transcriptOf(workspace);
+		const transcript = workspace.transcript;
 		// A completed turn has its own closing marker. Search before it for the previous turn.
 		let end = transcript.length;
 		if (workspace.status === 'idle' && transcript[end - 1]?.kind === 'turn') end--;
@@ -1932,7 +1930,7 @@ export function createWorkspaces(
 		},
 		readWorkspace(callerId: string, id: string, before?: number) {
 			const workspace = findFor(callerId, id);
-			const transcript = transcriptOf(workspace);
+			const transcript = workspace.transcript;
 			return {
 				...entry(workspace),
 				...pageOf(turnsOf(transcript), before),
@@ -2577,7 +2575,7 @@ export function createWorkspaces(
 		async turnBlobs(id: string, turn: number, path: string) {
 			const workspace = find(id);
 			if (review?.id !== id || review.turn !== turn) {
-				const diff = transcriptOf(workspace).filter((item) => item.kind === 'turn')[turn - 1]?.diff;
+				const diff = workspace.transcript.filter((item) => item.kind === 'turn')[turn - 1]?.diff;
 				if (!diff) return;
 				review = { id, turn, files: turnBlobIndex(diff) };
 			}

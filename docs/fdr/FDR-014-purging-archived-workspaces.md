@@ -62,5 +62,5 @@ Archiving a workspace keeps its conversation, so the event log only ever grows, 
 
 ## Related
 
-- **ADRs:** ADR-001, ADR-012, ADR-015
+- **ADRs:** ADR-001, ADR-012, ADR-015, ADR-021
 - **FDRs:** FDR-001, FDR-002, FDR-012

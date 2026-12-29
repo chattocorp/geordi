@@ -24,11 +24,16 @@ export type LegacyItemEvent =
 type Placement = { parentId: string | null; workspace: boolean };
 
 /** Recover supervision and sidebar positions from former workspace and item events. */
-export function legacyOutline() {
+export function outlineState() {
 	const placements = new Map<string, Placement>();
 	// Bottom to top. New workspaces go first, so attaching one can just append to the set.
-	let order = new Set<string>();
-	let hasLegacyOrder = false;
+	const order = new Set<string>();
+	const hasLegacyOrder = false;
+	return { placements, order, hasLegacyOrder };
+}
+
+export function legacyOutline(state: ReturnType<typeof outlineState>) {
+	const { placements } = state;
 	let positions: ReadonlyMap<string, number> | undefined;
 	const childrenOf = (parentId: string) =>
 		[...placements].filter(([, placement]) => placement.parentId === parentId);
@@ -47,12 +52,12 @@ export function legacyOutline() {
 	}
 
 	function place(id: string, before: string | null) {
-		if (before !== null && !order.has(before) && order.has(id)) return;
-		order.delete(id);
-		const ids = [...order];
+		if (before !== null && !state.order.has(before) && state.order.has(id)) return;
+		state.order.delete(id);
+		const ids = [...state.order];
 		const at = before === null ? 0 : ids.indexOf(before) + 1;
 		ids.splice(at, 0, id);
-		order = new Set(ids);
+		state.order = new Set(ids);
 		positions = undefined;
 	}
 
@@ -60,7 +65,7 @@ export function legacyOutline() {
 		const placement = placements.get(id);
 		if (!placement || id === before) return false;
 		if (parentId !== undefined) placement.parentId = parentId;
-		hasLegacyOrder = true;
+		state.hasLegacyOrder = true;
 		positions = undefined;
 		place(id, before);
 		return true;
@@ -81,7 +86,7 @@ export function legacyOutline() {
 	function remove(ids: Iterable<string>) {
 		for (const id of ids) {
 			placements.delete(id);
-			order.delete(id);
+			state.order.delete(id);
 		}
 		positions = undefined;
 	}
@@ -93,17 +98,17 @@ export function legacyOutline() {
 				parentId: placements.has(id) ? placements.get(id)!.parentId : parentId,
 				workspace: true
 			});
-			order.add(id);
+			state.order.add(id);
 			positions = undefined;
 		},
 		move,
 		supervisorOf,
 		sidebarPositions(): ReadonlyMap<string, number> | undefined {
-			if (!hasLegacyOrder) return;
+			if (!state.hasLegacyOrder) return;
 			if (positions) return positions;
 			// Replay folder positions only. The sidebar builds the workspace hierarchy from
 			// the supervisors it shows, and an archived supervisor cannot set a child's rank.
-			const entries = [...order].reverse().flatMap((id) => {
+			const entries = [...state.order].reverse().flatMap((id) => {
 				const { workspace, parentId } = placements.get(id)!;
 				const supervisor = supervisorOf(id);
 				if (!workspace && supervisor) return [];
@@ -118,7 +123,7 @@ export function legacyOutline() {
 			const { id } = event.data;
 			if (event.type === 'item.created') {
 				placements.set(id, { parentId: event.data.parentId, workspace: false });
-				hasLegacyOrder = true;
+				state.hasLegacyOrder = true;
 				place(id, event.data.before);
 				return [];
 			}

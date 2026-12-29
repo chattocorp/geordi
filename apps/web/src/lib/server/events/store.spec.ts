@@ -92,6 +92,29 @@ describe('EventStore', () => {
 		}
 	});
 
+	it.each([
+		{ domains: ['repo'], expected: [1, 4] },
+		{ domains: ['access', 'repo'], expected: [1, 3, 4] },
+		{ domains: ['workspace', 'access'], expected: [2, 3] },
+		{ domains: [], expected: [1, 2, 3, 4] }
+	])('keeps $domains in sequence order on replay and append', ({ domains, expected }) => {
+		const store = new EventStore(':memory:');
+		const events = ['repo.added', 'workspace.output', 'access.granted', 'repo.removed'].map(
+			(type) => ({ type, stream: 'test', data: {} })
+		);
+		store.append(events);
+		const projection = store.project(
+			'test',
+			(): number[] => [],
+			(seqs, event) => [...seqs, event.seq],
+			domains
+		);
+		expect(projection.get()).toEqual(expected);
+		store.append(events);
+		expect(projection.get()).toEqual([...expected, ...expected.map((seq) => seq + events.length)]);
+		store.close();
+	});
+
 	it('updates projections before notifying listeners', () => {
 		const store = new EventStore<TestEvent>(':memory:');
 		const total = store.project(
@@ -201,6 +224,47 @@ describe('EventStore', () => {
 		gone.abort();
 		expect((await waiting).done).toBe(true);
 		expect(listening).toBe(false);
+	});
+
+	it('discards incompatible and corrupted checkpoints and invalidates them on purge', async () => {
+		const path = join(mkdtempSync(join(tmpdir(), 'geordi-checkpoint-')), 'events.db');
+		const store = new EventStore<TestEvent>(path);
+		const db = new DatabaseSync(path);
+		const cache = (version = 1) => store.checkpoint('total', version, () => ({ sum: 0 }));
+		vi.useFakeTimers();
+		try {
+			store.append(counted(1));
+			db.exec("UPDATE sqlite_sequence SET seq = 10000 WHERE name = 'events'");
+			store.append(counted(2));
+			const saved = cache();
+			store.project(
+				'total',
+				() => saved.state,
+				(state, event) => {
+					state.sum += event.data.by;
+					return state;
+				},
+				[],
+				saved
+			);
+			vi.advanceTimersByTime(5000);
+			const payload = () => db.prepare('SELECT payload FROM checkpoints').get()?.payload;
+			await vi.waitFor(() => expect(payload()).toBeTruthy());
+			const original = payload() as Uint8Array;
+			expect(cache().state.sum).toBe(3);
+			expect(cache(2).after).toBe(0);
+			db.exec("UPDATE checkpoints SET payload = x'00'");
+			expect(cache().after).toBe(0);
+			db.prepare('UPDATE checkpoints SET payload = ?').run(original);
+			expect(cache().after).toBe(10001);
+			store.purge(['counter:1'], counted(0, 'purges'));
+			expect(payload()).toBeUndefined();
+			expect(cache().after).toBe(0);
+		} finally {
+			db.close();
+			store.close();
+			vi.useRealTimers();
+		}
 	});
 
 	describe('purging', () => {

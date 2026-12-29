@@ -1,7 +1,11 @@
+import { channel } from 'node:diagnostics_channel';
 import { randomUUID } from 'node:crypto';
 import { chmodSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { checkpoint, CHECKPOINT_SCHEMA, type Checkpoint } from './checkpoint.ts';
+
+const replayed = channel('geordi.events.replayed');
 
 /** An event as produced by application code. */
 export type EventInput = { type: string; stream: string; data: unknown };
@@ -18,6 +22,10 @@ export type StoredEvent<E extends EventInput = EventInput> = E & {
  * through, with `pending-` in front while it is still under way (or never went through).
  */
 const COPY = /^(pending-)?\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.\d{3}Z-[0-9a-f]{8}$/;
+
+// Keep the small projections in sequence order without indexing every agent output.
+// SQLite needs this predicate in the query too to use the partial index.
+const NON_WORKSPACE = "type NOT GLOB 'workspace.*'";
 
 type Row = {
 	seq: number;
@@ -46,6 +54,7 @@ type Row = {
 export class EventStore<E extends EventInput = EventInput> {
 	readonly #db: DatabaseSync;
 	readonly #projections = new Map<string, (event: StoredEvent<E>) => void>();
+	readonly #checkpoints = new Map<string, Checkpoint>();
 	readonly #listeners = new Set<(events: StoredEvent<E>[]) => void>();
 
 	readonly path: string;
@@ -71,6 +80,9 @@ export class EventStore<E extends EventInput = EventInput> {
 				at     TEXT NOT NULL
 			);
 			CREATE INDEX IF NOT EXISTS events_stream ON events (stream, seq);
+			CREATE INDEX IF NOT EXISTS events_non_workspace ON events (seq, type)
+				WHERE ${NON_WORKSPACE};
+			${CHECKPOINT_SCHEMA}
 		`);
 	}
 
@@ -131,6 +143,8 @@ export class EventStore<E extends EventInput = EventInput> {
 		}
 		// It is deleted: from here on, nothing may fail the purge or keep the projections from
 		// hearing of it.
+		// The in-memory indexes still know about deleted streams until a clean replay.
+		for (const cache of this.#checkpoints.values()) cache.stop();
 		const [event] = this.#publish(rows);
 		const later = (what: string, work: () => void) => {
 			try {
@@ -209,11 +223,18 @@ export class EventStore<E extends EventInput = EventInput> {
 	}
 
 	/** All events of one stream, in order. */
-	readStream(stream: string): StoredEvent<E>[] {
+	readStream(stream: string, before = Number.MAX_SAFE_INTEGER): StoredEvent<E>[] {
 		const rows = this.#db
-			.prepare('SELECT * FROM events WHERE stream = ? ORDER BY seq')
-			.all(stream) as Row[];
+			.prepare('SELECT * FROM events WHERE stream = ? AND seq < ? ORDER BY seq')
+			.all(stream, before) as Row[];
 		return rows.map((row) => this.#parse(row));
+	}
+
+	checkpoint<S>(name: string, version: number, initial: () => S) {
+		this.#checkpoints.get(name)?.stop();
+		const cache = checkpoint(this.#db, name, version, initial);
+		this.#checkpoints.set(name, cache);
+		return cache;
 	}
 
 	/**
@@ -224,13 +245,16 @@ export class EventStore<E extends EventInput = EventInput> {
 		name: string,
 		initial: () => S,
 		evolve: (state: S, event: StoredEvent<E>) => S,
-		domains: string[] = []
+		domains: string[] = [],
+		cache?: Checkpoint
 	) {
 		let state = initial();
 		const evolveSafely = (event: StoredEvent<E>) => {
 			try {
 				state = evolve(state, event);
+				cache?.advance(event.seq);
 			} catch (problem) {
+				cache?.stop();
 				console.error(
 					`[events] projection ${name} failed on event ${event.seq} (${event.type})`,
 					problem
@@ -238,11 +262,24 @@ export class EventStore<E extends EventInput = EventInput> {
 			}
 		};
 		const domainsOfInterest = new Set(domains);
-		const where = domains.length ? 'WHERE ' + domains.map(() => 'type GLOB ?').join(' OR ') : '';
-		const rows = this.#db
-			.prepare(`SELECT * FROM events ${where} ORDER BY seq`)
-			.iterate(...domains.map((domain) => domain + '.*'));
-		for (const row of rows) evolveSafely(this.#parse(row as Row));
+		const filters = domains.map(() => 'type GLOB ?');
+		const small = domains.length && !domainsOfInterest.has('workspace');
+		const clauses: string[] = [];
+		const params: (number | string)[] = domains.map((domain) => domain + '.*');
+		if (cache?.after) {
+			clauses.push('seq > ?');
+			params.unshift(cache.after);
+		}
+		if (small) clauses.push(NON_WORKSPACE);
+		if (filters.length) clauses.push(`(${filters.join(' OR ')})`);
+		const where = clauses.length ? 'WHERE ' + clauses.join(' AND ') : '';
+		const rows = this.#db.prepare(`SELECT * FROM events ${where} ORDER BY seq`).iterate(...params);
+		let count = 0;
+		for (const row of rows) {
+			evolveSafely(this.#parse(row as Row));
+			count++;
+		}
+		replayed.publish({ name, after: cache?.after ?? 0, count });
 		this.#projections.set(name, (event) => {
 			if (!domains.length || domainsOfInterest.has(event.type.split('.', 1)[0]))
 				evolveSafely(event);
@@ -296,6 +333,7 @@ export class EventStore<E extends EventInput = EventInput> {
 	}
 
 	close() {
+		for (const cache of this.#checkpoints.values()) cache.stop();
 		this.#db.close();
 	}
 
