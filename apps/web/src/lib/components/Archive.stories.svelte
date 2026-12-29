@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from '@storybook/addon-svelte-csf';
-	import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test';
+	import { expect, fireEvent, fn, userEvent, within } from 'storybook/test';
 	import ContextMenu from '#lib/ui/ContextMenu.svelte';
 	import Archive from './Archive.svelte';
 	const { Story } = defineMeta({ title: 'Geordi/Archive', component: Archive });
@@ -21,6 +21,23 @@
 			archivedAt: new Date(2026, 10, 16, 12).toISOString()
 		}
 	];
+
+	function checkWarning(dialog: HTMLElement) {
+		expect(dialog).toHaveTextContent('Git branches stay on disk.');
+		expect(dialog).toHaveTextContent('You can’t undo this in the app.');
+		expect(dialog).toHaveTextContent(
+			'recovery copy in purge-copies. It includes the full event log and any images removed by this deletion.'
+		);
+		expect(dialog).toHaveTextContent('The next successful deletion replaces this copy.');
+		expect(dialog).toHaveTextContent('Total disk usage may increase.');
+	}
+	function checkRecoveryCopy(status: HTMLElement) {
+		expect(status).toHaveTextContent(
+			'The recovery copy stays in purge-copies until the next successful deletion'
+		);
+		expect(status).toHaveTextContent('total disk usage may increase');
+		expect(status).not.toHaveTextContent(/freed|reclaimed/i);
+	}
 </script>
 
 <Story
@@ -83,13 +100,14 @@
 		await userEvent.click(canvas.getByRole('button', { name: 'Delete all' }));
 		const dialog = within(document.body).getByRole('dialog');
 		await expect(dialog).toHaveAccessibleName('Delete 2 archived workspaces permanently?');
+		checkWarning(dialog);
 		await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
 		await expect(args.onpurge).toHaveBeenCalledWith(['sidebar', 'release']);
-		await waitFor(() =>
-			expect(
-				canvas.getByText("Deleted 2 workspaces. Geordi's log is 52.4 MB smaller.")
-			).toBeVisible()
+		const status = await canvas.findByRole('status');
+		expect(status).toHaveTextContent(
+			'Deleted 2 workspaces. The active event log is 52.4 MB smaller.'
 		);
+		checkRecoveryCopy(status);
 	}}
 />
 <Story
@@ -101,9 +119,13 @@
 		await userEvent.click(canvas.getByRole('button', { name: 'Delete 1' }));
 		const dialog = within(document.body).getByRole('dialog');
 		await expect(dialog).toHaveAccessibleName('Delete “Publish the release guide” permanently?');
+		checkWarning(dialog);
 		await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
 		await expect(args.onpurge).toHaveBeenCalledWith(['release']);
-		await waitFor(() => expect(canvas.getByText('Deleted one workspace.')).toBeVisible());
+		const status = await canvas.findByRole('status');
+		expect(status).toHaveTextContent('Deleted one workspace.');
+		expect(status).not.toHaveTextContent('MB');
+		checkRecoveryCopy(status);
 	}}
 />
 <Story
@@ -118,7 +140,9 @@
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole('button', { name: 'Delete all' }));
 		const dialog = within(document.body).getByRole('dialog');
+		checkWarning(dialog);
 		await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+		expect(canvas.queryByRole('status')).toBeNull();
 		await expect(await within(dialog).findByRole('alert')).toHaveTextContent(
 			'“Help” is not archived'
 		);

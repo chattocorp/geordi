@@ -1,20 +1,20 @@
 # FDR-014: Deleting archived workspaces for good
 
 **Status:** Active
-**Last reviewed:** 2026-11-20
+**Last reviewed:** 2026-12-29
 
 ## Overview
 
-Archiving a workspace keeps its conversation, so the event log only ever grows, and most of it is agent output from work that is done. In the archive, a person can delete archived workspaces for good, one at a time or all of them. This makes Geordi's data smaller and its start faster.
+Archiving a workspace keeps its conversation, so the event log only ever grows, and most of it is agent output from work that is done. In the archive, a person can delete archived workspaces for good, one at a time or all of them. This can shrink the active event log and speed up startup.
 
 ## Behavior
 
 - In **Archive**, right-click a workspace and choose **Delete permanently…**, or select **Delete all** next to the search. While a search is entered, that button reads **Delete N** and deletes only the workspaces listed.
-- A dialog asks first. It names the one workspace, or says how many there are, and says that this can't be undone and that Git branches are kept.
+- A dialog asks first. It names the one workspace, or says how many there are, and explains that Git branches stay on disk. There is no undo in the app. The dialog describes the recovery copy and warns that total disk usage may increase.
 - A workspace is deleted together with the agents it started and those working alongside it in its worktree. If one of them isn't archived (it was restored, say), nothing is deleted and the dialog says which one stands in the way.
 - Permanent deletion releases the Git objects held for those turn reviews. Other workspaces keep their own versions. A restored backup can still show its compact patches after Git reclaims an object.
 - Images sent in those conversations are deleted with them. Their files go too, unless another image has the same bytes.
-- Afterwards, the archive says how many workspaces were deleted and how much smaller Geordi's log got. Until the next deletion, the copy of the data from before it (below) takes about the old size.
+- Afterwards, the archive reports the number of deleted workspaces and any reduction of at least 0.1 MB in the active event log. The message explains that the recovery copy stays in `purge-copies` until the next successful deletion. Total disk usage may increase even when the active log shrinks.
 - Everything else is as it was:
   - **Messages:** a message one of their agents sent to another workspace still shows as that agent's, under the name it had.
   - **Shared worktrees:** a workspace one of them worked alongside still knows where its worktree is.

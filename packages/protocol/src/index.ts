@@ -19,7 +19,9 @@ import type { Sound } from './sounds.ts';
  * The daemon connects to the forge over a WebSocket; each frame is one JSON message.
  * Both sides authenticate before anything else is exchanged (see `./auth.ts`). See ADR-002.
  */
-export const PROTOCOL_VERSION = 55;
+export const PROTOCOL_VERSION = 58;
+export const ARCHIVE_CHANGED =
+	'The worktree has new uncommitted or untracked changes. Review them before archiving.';
 /** A first search can include a cold scan of a large checkout. */
 export const FILE_SEARCH_TIMEOUT_MS = 120_000;
 
@@ -722,15 +724,19 @@ export type DaemonRequest =
 	| { kind: 'cancelCodexLogin'; id: string }
 	/** What changed since the workspace branched off, and whether it is committed and pushed. */
 	| ({ kind: 'changes'; includePending?: boolean; worktreeHints?: WorktreeHint[] } & WorktreeRef)
+	/** A version of the work that archiving would discard, or null for a clean worktree. */
+	| ({ kind: 'archiveState' } & WorktreeRef)
 	/**
 	 * Removes the worktree (the branch stays). Refuses if it has uncommitted or untracked
-	 * files, unless `force` says to discard them. With `teardown`, runs the repository's
+	 * files, unless the reviewed version still matches. With `teardown`, runs the repository's
 	 * teardown script first, if a person agreed to it: give this `REMOVE_TIMEOUT_MS`. Only
 	 * for a person archiving: unasked, it would run what an agent wrote in the worktree.
 	 */
 	| ({
 			kind: 'removeWorktree';
-			force: boolean;
+			reviewed?: string;
+			/** Final notes already saved by the forge. Refuse a later edit. */
+			savedScratchpad?: string | null;
 			teardown: boolean;
 			/** Delete remaining workspace files even when the registered checkout is gone. */
 			removingRepository?: boolean;
@@ -766,14 +772,16 @@ export type DaemonRequest =
 	 * workspace started without anything to do yet, or one whose worktree was removed
 	 * behind Geordi's back (which comes back from its branch). Answers where it is.
 	 */
-	| ({ kind: 'prepareWorktree'; requireBranch?: boolean } & WorktreeRef)
+	| ({ kind: 'prepareWorktree'; requireBranch?: boolean; restoreScratchpad?: string } & WorktreeRef)
 	/** What the worktree holds for the repository's next releases; `null` if it uses no release tool we know. */
 	| ({ kind: 'release' } & WorktreeRef)
 	| ({ kind: 'editReleaseNote'; path: string; original: string; body: string } & WorktreeRef)
+	/** Snapshot before deletion. A missing worktree can mean a retry after a lost reply. */
+	| ({ kind: 'archiveScratchpad' } & WorktreeRef)
 	/** What is in the workspace's scratchpad, `.context/scratchpad.md` (FDR-021). */
 	| ({ kind: 'scratchpad' } & WorktreeRef)
-	/** Writes the scratchpad: all of it. */
-	| ({ kind: 'writeScratchpad'; text: string } & WorktreeRef)
+	/** Writes the scratchpad only if the editor’s original text still matches the file. */
+	| ({ kind: 'writeScratchpad'; text: string; expected: string | null } & WorktreeRef)
 	/** What the repository's configuration says for this workspace. */
 	| ({ kind: 'config' } & WorktreeRef)
 	/**
@@ -857,6 +865,8 @@ export type DaemonResults = {
 	startCodexLogin: null;
 	cancelCodexLogin: null;
 	changes: Changes;
+	archiveState: string | null;
+	archiveScratchpad: { text: string | null } | null;
 	/** The branch the worktree was on, as with `changes`; `null` if it was not there or on none. */
 	removeWorktree: { branch: string | null };
 	prepareWorktree: { path: string; branch: string };
@@ -871,7 +881,7 @@ export type DaemonResults = {
 	editReleaseNote: null;
 	/** The text of the scratchpad, or `null` if there is no readable file. */
 	scratchpad: { text: string | null };
-	writeScratchpad: null;
+	writeScratchpad: null | { conflict: string | null };
 	origin: RepoOrigin;
 	repoIcon: RepoIcon | null;
 	/** `start`: the branch work starts from unless another is named. */

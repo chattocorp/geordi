@@ -99,7 +99,7 @@
 			// what is too little to name is not worth a number
 			outcome =
 				freed >= 100_000
-					? `${deleted}. Geordi's log is ${megabytes(freed)} smaller.`
+					? `${deleted}. The active event log is ${megabytes(freed)} smaller.`
 					: `${deleted}.`;
 			asking = null;
 		} catch (error) {
@@ -110,12 +110,21 @@
 	}
 </script>
 
+{#snippet result()}
+	{#if outcome}
+		<p class="text-sm text-muted" role="status">
+			{outcome} The recovery copy stays in <code class="code">purge-copies</code> until the next successful
+			deletion, so total disk usage may increase.
+		</p>
+	{/if}
+{/snippet}
+
 <Page title="Archived workspaces">
 	{#if !entries}
 		<WaitingForView {lost} />
 	{:else if !entries.length}
 		<p class="empty">No archived workspaces.</p>
-		{#if outcome}<p class="text-sm text-muted">{outcome}</p>{/if}
+		{@render result()}
 	{:else}
 		<div class="flex items-center gap-2">
 			<input
@@ -131,7 +140,7 @@
 				</Button>
 			{/if}
 		</div>
-		{#if outcome}<p class="text-sm text-muted">{outcome}</p>{/if}
+		{@render result()}
 		<div class="space-y-6">
 			{#each days as [heading, workspaces] (heading)}
 				<section class="space-y-2">
@@ -182,15 +191,18 @@
 <Dialog
 	bind:open={() => asking !== null, (open) => !open && !busy && (asking = null)}
 	label={asking?.heading ?? ''}
-	class="max-w-lg"
+	class="max-w-lg overflow-y-auto"
 >
 	<div class="flex flex-col gap-4 p-6">
 		<p class="heading wrap-anywhere">{asking?.heading}</p>
 		<p class="text-sm">
-			{asking?.ids.length === 1
-				? 'Its conversation, and those of the agents it started, are'
-				: 'Their conversations, and those of the agents they started, are'} deleted from Geordi for good.
-			This can't be undone. Git branches are kept.
+			Geordi deletes {asking?.ids.length === 1 ? 'this conversation' : 'these conversations'} and all
+			related agent conversations. Git branches stay on disk. You can’t undo this in the app.
+		</p>
+		<p class="text-sm">
+			Before deleting, Geordi saves a recovery copy in <code class="code">purge-copies</code>. It
+			includes the full event log and any images removed by this deletion. The next successful
+			deletion replaces this copy. Total disk usage may increase.
 		</p>
 		{#if problem}<p class="text-sm text-danger" role="alert">{problem}</p>{/if}
 		<div class="dialog-actions">

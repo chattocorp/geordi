@@ -9,7 +9,7 @@ import {
 	type Upstream,
 	type UpstreamBranch
 } from '@geordi/protocol';
-import { navigation } from './views.ts';
+import { navigation, workspace } from './views.ts';
 import { expect, it, vi } from 'vitest';
 import {
 	archiveWorkspace,
@@ -24,9 +24,9 @@ import {
 const { send, request, branchStanding } = vi.hoisted(() => ({
 	branchStanding: vi.fn<(worktreeId: string) => Promise<Upstream | null>>(),
 	send: vi.fn<(message: ForgeMessage) => boolean>(() => true),
-	request: vi.fn<(request: { kind: string; worktreeId?: string }) => Promise<unknown>>(
-		async () => true
-	)
+	request: vi.fn<
+		(request: { kind: string; worktreeId?: string; workspaceId?: string }) => Promise<unknown>
+	>(async () => true)
 }));
 
 vi.mock('@geordi/upstream', async (original) => ({
@@ -44,6 +44,7 @@ vi.mock('./daemons.ts', async (original) => ({
 		send,
 		request,
 		background: () => [],
+		sessionModel: () => undefined,
 		operations: () => [],
 		harnesses: () => [],
 		connected: () => []
@@ -63,20 +64,84 @@ function repository() {
 	return repos().register(checkout);
 }
 
-it('archives an idle workspace and closes its shell and task without confirmation', async () => {
+it('archives an idle shell and a finished task without confirmation', async () => {
 	const id = workspaces().create({ repoId: repository().id, agent: 'codex', prompt: '' });
 	const shell = id + ':shell';
 	const task = id + ':' + JOB_TERMINAL + 'web';
 	terminals().opened(shell);
 	terminals().opened(task, { job: 'web', command: 'pnpm dev' });
 
+	terminals().ended(task, 0);
+	request.mockResolvedValueOnce(false).mockResolvedValueOnce(false);
 	const preview = await concernsAboutArchiving(id);
-	expect(preview).toEqual({ concerns: [], discard: false, stopAgents: false });
-	expect(request).not.toHaveBeenCalled();
-	await archiveWorkspace(id, preview.discard, null, preview.stopAgents);
+	expect(preview).toEqual({ concerns: [], discard: {}, stopAgents: false });
+	expect(request).toHaveBeenCalledExactlyOnceWith({ kind: 'terminalActivity', workspaceId: id });
+	await archiveWorkspace(id, preview.discard, null, preview.stopAgents, preview.stopProcesses);
 	expect(send).toHaveBeenCalledWith({ type: 'terminal.close', terminalId: shell });
 	expect(send).toHaveBeenCalledWith({ type: 'terminal.close', terminalId: task });
 	expect(workspaces().summary(id).archivedAt).not.toBeNull();
+});
+
+it('does not inspect processes when there are no terminals', async () => {
+	const id = workspaces().create({ repoId: repository().id, agent: 'codex', prompt: '' });
+	request.mockClear();
+	expect((await concernsAboutArchiving(id)).concerns).toEqual([]);
+	expect(request).not.toHaveBeenCalled();
+});
+
+it('warns about a running task in a clean, idle workspace before closing anything', async () => {
+	const id = workspaces().create({ repoId: repository().id, agent: 'codex', prompt: '' });
+	const task = id + ':' + JOB_TERMINAL + 'web';
+	terminals().opened(task, { job: 'web', command: 'pnpm dev' });
+	request.mockResolvedValueOnce(true);
+	const preview = await concernsAboutArchiving(id);
+	expect(preview).toEqual({
+		concerns: ['Running processes will be stopped.'],
+		stopProcesses: [id],
+		discard: {},
+		stopAgents: false
+	});
+	expect(send).not.toHaveBeenCalledWith({ type: 'terminal.close', terminalId: task });
+	expect(workspaces().summary(id).archivedAt).toBeNull();
+	await archiveWorkspace(id, preview.discard, null, preview.stopAgents, preview.stopProcesses);
+	expect(send).toHaveBeenCalledWith({ type: 'terminal.close', terminalId: task });
+});
+
+it('leaves a command started after the preview running until confirmed', async () => {
+	const id = workspaces().create({ repoId: repository().id, agent: 'codex', prompt: '' });
+	const shell = id + ':shell';
+	terminals().opened(shell);
+	request.mockResolvedValueOnce(false);
+	const preview = await concernsAboutArchiving(id);
+	expect(preview.concerns).toEqual([]);
+	request.mockResolvedValueOnce(true);
+	await expect(
+		archiveWorkspace(id, preview.discard, null, preview.stopAgents, preview.stopProcesses)
+	).rejects.toMatchObject({ status: 428 });
+	expect(terminals().running(id)).toEqual(['shell']);
+	expect(workspaces().summary(id).archivedAt).toBeNull();
+	const fresh = await concernsAboutArchiving(id);
+	expect(fresh.stopProcesses).toEqual([id]);
+	await archiveWorkspace(id, fresh.discard, null, fresh.stopAgents, fresh.stopProcesses);
+	expect(send).toHaveBeenCalledWith({ type: 'terminal.close', terminalId: shell });
+});
+
+it('refuses an agent archive that would stop a running command', async () => {
+	const id = workspaces().create({ repoId: repository().id, agent: 'codex', prompt: '' });
+	terminals().opened(id + ':shell');
+	request.mockResolvedValueOnce(true);
+	await expect(archiveWorkspace(id, {}, 'agent')).rejects.toMatchObject({ status: 409 });
+	expect(terminals().running(id)).toEqual(['shell']);
+	expect(workspaces().summary(id).archivedAt).toBeNull();
+});
+
+it('warns when the daemon cannot check an open shell', async () => {
+	const id = workspaces().create({ repoId: repository().id, agent: 'codex', prompt: '' });
+	terminals().opened(id + ':shell');
+	request.mockRejectedValueOnce(new Error('Cannot inspect processes'));
+	expect((await concernsAboutArchiving(id)).concerns).toEqual([
+		'Any running terminal processes will be stopped.'
+	]);
 });
 
 it('mentions running processes when a busy agent needs confirmation', async () => {
@@ -84,7 +149,8 @@ it('mentions running processes when a busy agent needs confirmation', async () =
 	terminals().opened(id + ':shell');
 	expect(await concernsAboutArchiving(id)).toEqual({
 		concerns: ['Busy agents will be stopped.', 'Running processes will be stopped.'],
-		discard: false,
+		stopProcesses: [id],
+		discard: {},
 		stopAgents: true
 	});
 });
@@ -117,7 +183,7 @@ it('removes a repository with a shared worktree, preserving its conversations', 
 	domain.send(helper, 'Queued until later');
 	domain.record(helper, { kind: 'turn.failed', error: 'Stopped' });
 	const cleanup = Promise.withResolvers<{ branch: null }>();
-	request.mockImplementationOnce(async () => {
+	request.mockResolvedValueOnce({ text: 'Shared notes' }).mockImplementationOnce(async () => {
 		// A background result starts and finishes a turn after the initial stop check.
 		domain.record(helper, { kind: 'turn.started' });
 		domain.record(helper, { kind: 'turn.completed' });
@@ -132,8 +198,7 @@ it('removes a repository with a shared worktree, preserving its conversations', 
 		expect.objectContaining({
 			kind: 'removeWorktree',
 			worktreeId: id,
-			removingRepository: true,
-			force: true
+			removingRepository: true
 		}),
 		expect.any(Number)
 	);
@@ -141,6 +206,7 @@ it('removes a repository with a shared worktree, preserving its conversations', 
 	expect(send).toHaveBeenCalledWith({ type: 'terminal.close', terminalId: job });
 	expect(domain.list(repo.id)).toEqual([]);
 	expect(domain.summary(helper).archivedAt).toBeTruthy();
+	expect(domain.archivedScratchpad(helper)).toBe('Shared notes');
 });
 
 it('keeps the team together when a second checkout has an open PR, even after a clean preview', async () => {
@@ -187,7 +253,13 @@ it('keeps the team together when a second checkout has an open PR, even after a 
 			checks: { state: 'pending', total: 4, failed: 0, url: null }
 		}
 	}));
-	request.mockImplementation(async ({ kind, worktreeId }) => {
+	request.mockImplementation(async ({ kind, worktreeId, workspaceId }) => {
+		if (kind === 'terminalActivity') return workspaceId === review;
+		if (kind === 'archiveState') return null;
+		if (kind === 'archiveScratchpad') {
+			expect(worktreeId).toBe(lead);
+			return { text: 'Lead notes' };
+		}
 		if (kind === 'changes')
 			return { branch: worktreeId, files: [], uncommitted: 0, unpushed: 0, landed: false };
 		if (kind === 'upstreamBranch')
@@ -212,6 +284,11 @@ it('keeps the team together when a second checkout has an open PR, even after a 
 	const preview = await concernsAboutArchiving(lead);
 	expect(preview.concerns).toEqual([]);
 	expect(row()?.actions).toMatchObject([{ id: 'archive' }]);
+	terminals().opened(review + ':shell');
+	expect((await concernsAboutArchiving(lead)).concerns).toEqual([
+		'Running processes will be stopped.'
+	]);
+	terminals().exit(review + ':shell');
 	state = 'open';
 	// noticed since the preview, whose answer then no longer counts
 	await standings().look(tree, { fresh: true });
@@ -227,7 +304,7 @@ it('keeps the team together when a second checkout has an open PR, even after a 
 	expect(JSON.stringify(row())).not.toContain('private details');
 	domain.send(lead, 'Another task');
 	send.mockClear();
-	await expect(archiveWorkspace(lead, true, null, true)).rejects.toMatchObject(blocked);
+	await expect(archiveWorkspace(lead, {}, null, true)).rejects.toMatchObject(blocked);
 	expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'agent.stop' }));
 	expect(removed).toEqual([]);
 	for (const id of [lead, tree, dev.id, reviewer.id, review])
@@ -236,6 +313,120 @@ it('keeps the team together when a second checkout has an open PR, even after a 
 	state = 'merged';
 	await standings().look(tree, { fresh: true });
 	expect(row()?.actions).toMatchObject([{ id: 'archive' }]);
-	await archiveWorkspace(lead, false);
+	await archiveWorkspace(lead, {});
 	expect(removed).toEqual([tree, lead]);
+	for (const id of [lead, tree, review]) expect(domain.archivedScratchpad(id)).toBe('Lead notes');
+	expect(workspace(lead).read().archivedScratchpad).toBe('Lead notes');
+});
+
+it('only sends the reviewed version to the worktree that supplied it', async () => {
+	const domain = workspaces();
+	const lead = domain.create({ repoId: repository().id, agent: 'codex', prompt: 'Build' });
+	const child = domain.agents.start(lead, { worktree: 'own', prompt: 'Test' }).id;
+	for (const id of [child, lead]) {
+		domain.record(id, { kind: 'worktree', path: '/wt/' + id, branch: id });
+		for (const [message] of [...send.mock.calls])
+			if (message.type === 'agent.message' && message.workspaceId === id && message.deliveryId)
+				domain.record(id, { kind: 'message.received', id: message.deliveryId });
+		domain.record(id, { kind: 'turn.completed' });
+	}
+	const versions = new Map([[child, 'first']]);
+	const removals: unknown[] = [];
+	request.mockImplementation(async (request) => {
+		const { kind, worktreeId } = request;
+		if (kind === 'changes')
+			return {
+				branch: worktreeId,
+				files: [],
+				uncommitted: versions.has(worktreeId!) ? 1 : 0,
+				unpushed: 0,
+				landed: false
+			};
+		if (kind === 'archiveState') return versions.get(worktreeId!) ?? null;
+		if (kind === 'removeWorktree') {
+			removals.push(request);
+			return { branch: worktreeId };
+		}
+		return null;
+	});
+	const preview = await concernsAboutArchiving(lead);
+	expect(preview.discard).toEqual({ [child]: 'first' });
+	expect(preview.concerns).toContain('Uncommitted changes will be discarded.');
+	versions.set(lead, 'later');
+	await expect(archiveWorkspace(lead, preview.discard)).rejects.toMatchObject({ status: 412 });
+	expect(removals).toEqual([]);
+	const fresh = await concernsAboutArchiving(lead);
+	await archiveWorkspace(lead, fresh.discard);
+	expect(removals).toMatchObject([
+		{ worktreeId: child, reviewed: 'first' },
+		{ worktreeId: lead, reviewed: 'later' }
+	]);
+});
+
+it('keeps the final scratchpad of a clean workspace even after a lost removal reply', async () => {
+	const domain = workspaces();
+	const id = domain.create({ repoId: repository().id, agent: 'codex', prompt: '' });
+	domain.record(id, { kind: 'worktree', path: '/wt/' + id, branch: id });
+	let gone = false;
+	const notes = '## Decisions\n\nKeep the original branch.\n';
+	request.mockImplementation(async ({ kind }) => {
+		if (kind === 'changes')
+			return { branch: id, files: [], uncommitted: 0, unpushed: 0, landed: false };
+		if (kind === 'archiveScratchpad') return gone ? null : { text: notes };
+		if (kind === 'removeWorktree') {
+			if (!gone) {
+				gone = true;
+				throw new Error('Lost reply');
+			}
+			return { branch: id };
+		}
+		return null;
+	});
+	const preview = await concernsAboutArchiving(id);
+	expect(preview.concerns).toEqual([]);
+	await expect(archiveWorkspace(id, preview.discard)).rejects.toMatchObject({ status: 422 });
+	expect(domain.archivedScratchpad(id)).toBeUndefined();
+	await archiveWorkspace(id, preview.discard);
+	expect(workspace(id).read().archivedScratchpad).toBe(notes);
+	expect(domain.summary(id)).not.toHaveProperty('savedScratchpad');
+	domain.restore(id);
+	domain.archive(id);
+	expect(domain.archivedScratchpad(id)).toBeUndefined();
+});
+
+it('lists a clean cross-repository subtree once per session and excludes unrelated work', async () => {
+	const domain = workspaces();
+	const source = repository();
+	const target = repository();
+	const lead = domain.create({ repoId: source.id, agent: 'codex', prompt: 'Update API' });
+	const child = domain.agents.start(lead, {
+		repository: target.id,
+		worktree: 'own',
+		prompt: 'Update client'
+	}).id;
+	const review = domain.agents.start(child, { worktree: 'shared', prompt: 'Review client' }).id;
+	const unrelated = domain.create({ repoId: target.id, agent: 'codex', prompt: '' });
+	for (const id of [review, child, lead]) {
+		for (const [message] of [...send.mock.calls])
+			if (message.type === 'agent.message' && message.workspaceId === id && message.deliveryId)
+				domain.record(id, { kind: 'message.received', id: message.deliveryId });
+		domain.record(id, { kind: 'turn.completed' });
+	}
+	expect((await concernsAboutArchiving(child)).scope).toBeUndefined();
+	const preview = await concernsAboutArchiving(lead);
+	expect(preview.concerns).toEqual([]);
+	expect(preview.scope).toEqual([
+		{ name: source.name, members: [{ id: lead, title: 'Update API', shared: false }] },
+		{
+			name: target.name,
+			members: [
+				{ id: child, title: 'Update client', shared: false },
+				{ id: review, title: 'Review client', shared: true }
+			]
+		}
+	]);
+	await expect(archiveWorkspace(lead, {})).rejects.toMatchObject({ status: 428 });
+	await archiveWorkspace(lead, {}, null, false, [], [lead, child, review]);
+	for (const id of [lead, child, review]) expect(domain.summary(id).archivedAt).not.toBeNull();
+	expect(domain.summary(unrelated).archivedAt).toBeNull();
 });

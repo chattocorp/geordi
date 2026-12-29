@@ -298,6 +298,8 @@ export const workspace = (id: string) => {
 			if (!event.stream.startsWith('workspace:') || !('id' in event.data)) return false;
 			const source = event.data.id;
 			if (source === id || transcripts.has(source)) return true;
+			// A shared session may already be open when its owner finishes archiving.
+			if (source === root && event.type === 'workspace.archived') return true;
 			if (workspaces().teamRoot(source) === id) return true;
 			if (
 				supervisorSources.has(source) &&
@@ -375,6 +377,7 @@ export const workspace = (id: string) => {
 			}
 			return {
 				...workspace,
+				...(workspace.archivedAt && { archivedScratchpad: workspaces().archivedScratchpad(id) }),
 				// The owner can be restored while this session is already open.
 				...(!workspace.archivedAt &&
 					root !== id &&

@@ -26,7 +26,7 @@ import {
 	GEORDI_LIVE_PORT
 } from '$app/env/private';
 import { archiveConcerns, type Standing } from '../archiving.ts';
-import { createArchiver } from './archive.ts';
+import { archiveFamily, createArchiver } from './archive.ts';
 import { openTeamPulls } from './team-standing.ts';
 import { pullUrl } from './pull-url.ts';
 import { store } from './events/index.ts';
@@ -617,9 +617,33 @@ async function checkTeamWorktree(id: string) {
 	return known;
 }
 
+const archiveState = (ref: WorktreeRef) =>
+	hub()
+		.request({ kind: 'archiveState', ...ref })
+		.catch((cause) => error(503, reason(cause)));
+
+// The daemon distinguishes an idle prompt from a command. An unavailable
+// process list needs the same confirmation as a running task.
+async function terminalActivity(ids: string[]) {
+	const open = ids.filter((id) => terminals().running(id).length);
+	const states = await Promise.all(
+		open.map((workspaceId) =>
+			hub()
+				.request({ kind: 'terminalActivity', workspaceId })
+				.catch(() => null)
+		)
+	);
+	return {
+		active: states.includes(true),
+		stopProcesses: open.filter((_, i) => states[i] !== false)
+	};
+}
+
 /** Check every workspace affected by the archive, including agents sharing a worktree. */
 export async function concernsAboutArchiving(id: string) {
-	const family = [id, ...workspaces().descendants(id)].map(workspaces().summary);
+	const { family, repositories } = archiveFamily(workspaces(), id);
+	const affected =
+		repositories.size > 1 ? Array.from(repositories.keys(), (id) => repos().get(id)) : undefined;
 	workspaces().refuseLocked(family.map((workspace) => workspace.id));
 	const previews = await Promise.all(
 		family.map(async (workspace) => {
@@ -641,53 +665,80 @@ export async function concernsAboutArchiving(id: string) {
 			if (stopAgents) concerns.push('Busy agents will be stopped.');
 			return {
 				concerns,
-				discard: !!standing.changes?.uncommitted,
+				discard: standing.changes?.uncommitted
+					? await archiveState(workspaces().ref(workspace.id))
+					: null,
+				id: workspace.id,
 				stopAgents
 			};
 		})
 	);
 	const concerns = [...new Set(previews.flatMap((preview) => preview.concerns))];
-	if (concerns.length) {
-		const activity = await Promise.all(
-			family
-				.filter((workspace) => terminals().running(workspace.id).length)
-				.map((workspace) =>
-					hub()
-						.request({ kind: 'terminalActivity', workspaceId: workspace.id })
-						.catch(() => null)
-				)
-		);
-		if (activity.includes(true)) concerns.push('Running processes will be stopped.');
-		else if (activity.includes(null))
-			concerns.push('Any running terminal processes will be stopped.');
-	}
+	// A running command can be the only reason to confirm a clean archive.
+	const { active, stopProcesses } = await terminalActivity(family.map((w) => w.id));
+	if (active) concerns.push('Running processes will be stopped.');
+	else if (stopProcesses.length) concerns.push('Any running terminal processes will be stopped.');
 	return {
 		concerns,
-		discard: previews.some((preview) => preview.discard),
+		...(affected && {
+			scope: affected.map((repo) => ({
+				name: affected.some((other) => other.id !== repo.id && other.name === repo.name)
+					? repo.path
+					: repo.name,
+				members: repositories.get(repo.id)!.map(({ id, title, worktreeId }) => ({
+					id,
+					title,
+					shared: id !== worktreeId
+				}))
+			}))
+		}),
+		...(stopProcesses.length && { stopProcesses }),
+		discard: Object.fromEntries(
+			previews.flatMap(({ id, discard }) => (discard ? [[id, discard] as const] : []))
+		),
 		stopAgents: previews.some((preview) => preview.stopAgents)
 	};
+}
+
+// Save the notes before deleting the only file. A retry after a lost removal reply
+// must leave the saved copy alone if the directory has already gone.
+async function saveArchiveNotes(ref: WorktreeRef) {
+	const root = workspaces().teamRoot(ref.worktreeId);
+	if (root && root !== ref.worktreeId) return;
+	const snapshot = await hub().request({ kind: 'archiveScratchpad', ...ref });
+	if (snapshot) workspaces().saveScratchpad(ref.worktreeId, snapshot.text);
+	return snapshot?.text ?? null;
 }
 
 /** Archives a workspace and the workspaces its agent started; see `createArchiver`. */
 export const archiveWorkspace = (
 	id: string,
-	discard: boolean,
+	discard: Record<string, string>,
 	actor: string | null = null,
-	stopAgents = false
+	stopAgents = false,
+	stopProcesses: string[] = [],
+	confirmedIds: string[] = []
 ) =>
 	createArchiver({
+		async checkTerminals(ids) {
+			const pending = actor === null ? ids.filter((id) => !stopProcesses.includes(id)) : ids;
+			if ((await terminalActivity(pending)).stopProcesses.length)
+				error(actor === null ? 428 : 409, 'Check running terminal processes before archiving.');
+		},
+		archiveState,
 		workspaces: workspaces(),
 		checkTeamWorktree,
 		closeTerminals: (workspaceId) => terminals().closeAll(workspaceId),
 		// with the repository's teardown script first, which may take a while
-		removeWorktree: async (ref, force, teardown) => {
+		removeWorktree: async (ref, reviewed, teardown) => {
+			const savedScratchpad = await saveArchiveNotes(ref);
 			const { branch } = await hub().request(
-				{ kind: 'removeWorktree', force, teardown, ...ref },
+				{ kind: 'removeWorktree', reviewed, savedScratchpad, teardown, ...ref },
 				REMOVE_TIMEOUT_MS
 			);
 			workspaces().onBranch(ref.worktreeId, branch);
 		}
-	})(id, discard, actor, stopAgents);
+	})(id, discard, actor, stopAgents, confirmedIds);
 
 /** Remove the registration only after its worktrees have been cleaned up by the daemon. */
 export async function removeRepository(id: string) {
@@ -704,7 +755,7 @@ export async function removeRepository(id: string) {
 				{
 					kind: 'removeWorktree',
 					...domain.ref(owner),
-					force: true,
+					savedScratchpad: await saveArchiveNotes(domain.ref(owner)),
 					teardown: true,
 					removingRepository: true
 				},

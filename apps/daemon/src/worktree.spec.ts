@@ -29,7 +29,8 @@ import {
 } from './changes.ts';
 import { turnFile, releaseTurnRefs } from './turn-blobs.ts';
 import { startTurnDiff } from './turn-diff.ts';
-import { archiveWorktree, hasCheckout, removeWorktree } from './remove.ts';
+import { writeScratchpad, readScratchpad } from './scratchpad.ts';
+import { archiveState, archiveWorktree, hasCheckout, removeWorktree } from './remove.ts';
 import {
 	branchesOf,
 	branchOf,
@@ -96,7 +97,7 @@ describe('ensureWorktree', () => {
 
 		expect((await ensureWorktree(base, first)).path).toBe(join(base, 'api', '12345678'));
 		expect((await ensureWorktree(base, second)).path).toBe(join(base, 'api-2', '12345678'));
-		await removeWorktree(base, first, false);
+		await removeWorktree(base, first);
 		expect((await locateWorktree(base, second)).path).toBe(join(base, 'api-2', '12345678'));
 		expect(await ensureWorktree(base, legacy)).toMatchObject({ path: legacyPath, created: false });
 		expect(branchOf(await locateWorktree(base, legacy))).toBe('old');
@@ -200,7 +201,7 @@ describe('ensureWorktree', () => {
 		expect(branchOf(worktree)).toBe('geordi/fix-login');
 		expect(await status(worktree, { repoPath })).toMatchObject({ branch: 'geordi/fix-login' });
 
-		await removeWorktree(base, { repoPath, worktreeId: '12345678-aaaa' }, false);
+		await removeWorktree(base, { repoPath, worktreeId: '12345678-aaaa' });
 		const again = await ensureWorktree(base, {
 			repoPath,
 			worktreeId: '12345678-aaaa',
@@ -244,11 +245,13 @@ describe('ensureWorktree', () => {
 		git('worktree', 'remove', '.context/inspection');
 		writeFileSync(join(team.path, nested, 'important'), 'keep');
 		for (const force of [false, true])
-			await expect(removeWorktree(base, ref, force)).rejects.toThrow(/nested Git worktree/);
+			await expect(removeWorktree(base, { ...ref, removingRepository: force })).rejects.toThrow(
+				/nested Git worktree/
+			);
 		expect(readFileSync(join(team.path, nested, 'important'), 'utf8')).toBe('keep');
 		git('worktree', 'remove', '--force', nested);
 		expect(await extraCheckouts(team, ref, hints)).toEqual({ extraBranches: ['side', 'done'] });
-		await removeWorktree(base, ref, false);
+		await removeWorktree(base, ref);
 		expect(existsSync(other.path)).toBe(true);
 	});
 
@@ -275,12 +278,16 @@ describe('ensureWorktree', () => {
 			'-m',
 			'stray'
 		]);
-		await expect(removeWorktree(base, ref, true)).rejects.toThrow(/nested Git worktree/);
+		await expect(removeWorktree(base, { ...ref, removingRepository: true })).rejects.toThrow(
+			/nested Git worktree/
+		);
 		git('worktree', 'remove', '.context/look');
 		writeFileSync(join(team.path, '.context/wt-adr', 'draft.md'), 'unsaved');
-		await expect(removeWorktree(base, ref, true)).rejects.toThrow(/nested Git worktree/);
+		await expect(removeWorktree(base, { ...ref, removingRepository: true })).rejects.toThrow(
+			/nested Git worktree/
+		);
 		rmSync(join(team.path, '.context/wt-adr', 'draft.md'));
-		await removeWorktree(base, ref, false);
+		await removeWorktree(base, ref);
 		expect(existsSync(team.path)).toBe(false);
 		const listing = execFileSync('git', ['-C', repoPath, 'worktree', 'list'], { encoding: 'utf8' });
 		expect(listing).not.toContain('wt-adr');
@@ -1090,7 +1097,6 @@ describe('status', () => {
 				kind: 'removeWorktree',
 				worktreeId: 'abcdefgh-1',
 				repoPath,
-				force: true,
 				teardown: false
 			} as const;
 			const local = (...args: string[]) =>
@@ -1136,17 +1142,84 @@ describe('status', () => {
 		}
 	);
 
+	it.each(['untracked', 'tracked', 'index only', 'teardown'])(
+		'requires fresh archive approval for a later edit (%s)',
+		async (kind) => {
+			const { repoPath, base, worktree, git } = await workspace();
+			const ref = { repoPath, worktreeId: 'abcdefgh-1' };
+			const path = join(worktree.path, 'draft');
+			if (kind === 'tracked') {
+				writeFileSync(path, 'base');
+				git('add', 'draft');
+				git('commit', '-qm', 'base');
+			}
+			writeFileSync(path, 'first');
+			if (kind === 'index only') git('add', 'draft');
+			const reviewed = await archiveState(base, ref);
+			expect(reviewed).toBeTruthy();
+			const change = async () => {
+				writeFileSync(path, 'later');
+				if (kind === 'index only') {
+					git('add', 'draft');
+					writeFileSync(path, 'first');
+				}
+			};
+			if (kind !== 'teardown') await change();
+			const request = {
+				...ref,
+				kind: 'removeWorktree',
+				teardown: true,
+				reviewed: reviewed!
+			} as const;
+			const teardown = vi.fn(change);
+			await expect(archiveWorktree(base, request, teardown, vi.fn())).rejects.toThrow(
+				/Review them before archiving/
+			);
+			expect(teardown).toHaveBeenCalledTimes(kind === 'teardown' ? 1 : 0);
+			expect(readFileSync(path, 'utf8')).toBe(kind === 'index only' ? 'first' : 'later');
+			if (kind === 'index only') expect(git('show', ':draft').toString()).toBe('later');
+			const updated = await archiveState(base, ref);
+			await archiveWorktree(base, { ...request, reviewed: updated! }, vi.fn(), vi.fn());
+			expect(existsSync(worktree.path)).toBe(false);
+		}
+	);
+
+	it('refuses to delete notes changed during teardown even when Git is clean', async () => {
+		const { repoPath, base, worktree } = await workspace();
+		writeScratchpad(worktree, 'Original', null);
+		const request = {
+			repoPath,
+			worktreeId: 'abcdefgh-1',
+			kind: 'removeWorktree',
+			teardown: true,
+			savedScratchpad: 'Original'
+		} as const;
+		await expect(
+			archiveWorktree(
+				base,
+				request,
+				async () => {
+					writeScratchpad(worktree, 'Later', 'Original');
+				},
+				vi.fn()
+			)
+		).rejects.toThrow(/scratchpad changed/);
+		expect(readScratchpad(worktree)).toBe('Later');
+		await archiveWorktree(base, { ...request, savedScratchpad: 'Later' }, vi.fn(), vi.fn());
+		expect(existsSync(worktree.path)).toBe(false);
+	});
+
 	it('removes a clean worktree, keeps its branch, and refuses to discard work unless told to', async () => {
 		const { repoPath, base, worktree, git } = await workspace();
 		writeFileSync(join(worktree.path, 'a.txt'), 'a\n');
-		await expect(
-			removeWorktree(base, { repoPath, worktreeId: 'abcdefgh-1' }, false)
-		).rejects.toThrow(/uncommitted or untracked/);
+		await expect(removeWorktree(base, { repoPath, worktreeId: 'abcdefgh-1' })).rejects.toThrow(
+			/uncommitted or untracked/
+		);
 		expect(existsSync(worktree.path)).toBe(true);
 
 		git('add', '.');
 		git('commit', '-qm', 'a');
-		await removeWorktree(base, { repoPath, worktreeId: 'abcdefgh-1' }, false);
+		await removeWorktree(base, { repoPath, worktreeId: 'abcdefgh-1' });
 		expect(existsSync(worktree.path)).toBe(false);
 		const branches = execFileSync('git', ['-C', repoPath, 'branch', '--list', 'geordi/*']);
 		expect(String(branches)).toContain('geordi/abcdefgh');
@@ -1155,11 +1228,11 @@ describe('status', () => {
 		const listed = execFileSync('git', ['-C', repoPath, 'worktree', 'list']);
 		expect(String(listed)).not.toContain('abcdefgh');
 
-		// already gone is fine; and force discards
-		await removeWorktree(base, { repoPath, worktreeId: 'abcdefgh-1' }, false);
+		// already gone is fine; and removing the repository discards
+		await removeWorktree(base, { repoPath, worktreeId: 'abcdefgh-1' });
 		const second = await ensureWorktree(base, { repoPath, worktreeId: 'second00-1' });
 		writeFileSync(join(second.path, 'junk.txt'), 'x\n');
-		await removeWorktree(base, { repoPath, worktreeId: 'second00-1' }, true);
+		await removeWorktree(base, { repoPath, worktreeId: 'second00-1', removingRepository: true });
 		expect(existsSync(second.path)).toBe(false);
 	});
 
@@ -1172,11 +1245,11 @@ describe('status', () => {
 		execFileSync('git', ['-C', evil, 'config', 'core.fsmonitor', `touch ${marker}; false`]);
 		writeFileSync(join(worktree.path, '.git'), `gitdir: ${join(evil, '.git')}`);
 
-		await expect(
-			removeWorktree(base, { repoPath, worktreeId: 'abcdefgh-1' }, false)
-		).rejects.toThrow(/was modified/);
+		await expect(removeWorktree(base, { repoPath, worktreeId: 'abcdefgh-1' })).rejects.toThrow(
+			/was modified/
+		);
 		expect(existsSync(worktree.path)).toBe(true);
-		await removeWorktree(base, { repoPath, worktreeId: 'abcdefgh-1' }, true);
+		await removeWorktree(base, { repoPath, worktreeId: 'abcdefgh-1', removingRepository: true });
 		expect(existsSync(worktree.path)).toBe(false);
 		expect(existsSync(marker)).toBe(false);
 	});
@@ -1522,7 +1595,6 @@ describe('removing a repository', () => {
 				kind: 'removeWorktree',
 				repoPath,
 				worktreeId: 'abcdefgh-test',
-				force: true,
 				teardown: true,
 				removingRepository: true
 			} as const;

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { TurnUsage } from '@geordi/protocol';
 	import { tick } from 'svelte';
+	import Markdown from '#lib/components/Markdown.svelte';
 	import Button from '@geordi/ui/Button.svelte';
 	import ConversationPage from './ConversationPage.svelte';
 	import { problemOf } from '#lib/problem.ts';
@@ -21,6 +22,7 @@
 		chat,
 		workspace,
 		usage = workspace?.workspaceTokenUsage,
+		scratchpad = workspace?.archivedScratchpad,
 		restore,
 		openThread = $bindable(),
 		watchThread
@@ -30,12 +32,14 @@
 		repo?: string;
 		chat?: Chat | null;
 		usage?: TurnUsage;
+		scratchpad?: string;
 		workspace?: WorkspaceLive;
 		restore: (id: string) => Promise<unknown>;
 		/** The assignment whose thread is open. */
 		openThread?: number;
 		watchThread?: WatchThread;
 	} = $props();
+	let showNotes = $state(false);
 	let busy = $state(false);
 	let problem = $state('');
 	async function resume() {
@@ -104,7 +108,27 @@
 			<span class="icon-[lucide--archive] size-4"></span>This workspace is archived.
 		</span>
 		{#if problem}<span role="alert" class="text-danger">{problem}</span>{/if}
-		<Button icon="icon-[lucide--rotate-ccw]" {busy} onclick={resume}>Restore</Button>
+		<div class="flex items-center gap-2">
+			{#if scratchpad}
+				<Button
+					variant="ghost"
+					icon="icon-[lucide--notebook-pen]"
+					aria-expanded={showNotes}
+					onclick={() => (showNotes = !showNotes)}
+				>
+					Scratchpad
+				</Button>
+			{/if}
+			<Button icon="icon-[lucide--rotate-ccw]" {busy} onclick={resume}>Restore</Button>
+		</div>
+		{#if scratchpad && showNotes}
+			<section
+				aria-label="Scratchpad"
+				class="max-h-64 w-full min-w-0 overflow-auto rounded-control bg-surface px-4 py-3 text-prose"
+			>
+				<Markdown text={scratchpad} />
+			</section>
+		{/if}
 	</div>
 	{#if chat && roster && thread && session}
 		<TeamOverlay {copy} {roster} {session} {thread} onclose={close}>

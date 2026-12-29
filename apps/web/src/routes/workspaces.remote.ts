@@ -384,7 +384,11 @@ export const restoreWorkspace = command(v.string(), async (id) => {
 			{
 				kind: 'prepareWorktree',
 				...ref,
-				requireBranch: !!ref.branch
+				requireBranch: !!ref.branch,
+				restoreScratchpad:
+					id === (workspace.team?.root ?? ref.worktreeId)
+						? domain.archivedScratchpad(id)
+						: undefined
 			},
 			90_000
 		);
@@ -414,11 +418,13 @@ export const previewArchive = command(v.string(), concernsAboutArchiving);
 export const archiveWorkspace = command(
 	v.object({
 		workspaceId: v.string(),
-		discard: v.boolean(),
+		discard: v.record(v.string(), v.string()),
+		stopProcesses: v.optional(v.array(v.string())),
+		confirmedIds: v.optional(v.array(v.string())),
 		stopAgents: v.optional(v.boolean(), false)
 	}),
-	async ({ workspaceId, discard, stopAgents }) => {
-		await archive(workspaceId, discard, null, stopAgents);
+	async ({ workspaceId, discard, stopAgents, stopProcesses, confirmedIds }) => {
+		await archive(workspaceId, discard, null, stopAgents, stopProcesses, confirmedIds);
 	}
 );
 
@@ -610,10 +616,20 @@ export const answerQuestion = command(
 
 /** The person wrote in the workspace's scratchpad (FDR-021): all of its text, saved now and then. */
 export const editScratchpad = command(
-	v.object({ workspaceId: v.string(), text: v.pipe(v.string(), v.maxLength(200_000)) }),
-	async ({ workspaceId, text }) => {
+	v.object({
+		workspaceId: v.string(),
+		text: v.pipe(v.string(), v.maxLength(200_000)),
+		expected: v.nullable(v.pipe(v.string(), v.maxLength(1_000_000)))
+	}),
+	async ({ workspaceId, text, expected }) => {
+		if (workspaces().summary(workspaceId).archivedAt) error(409, 'This workspace is archived');
 		try {
-			await hub().request({ kind: 'writeScratchpad', ...workspaces().ref(workspaceId), text });
+			return await hub().request({
+				kind: 'writeScratchpad',
+				...workspaces().ref(workspaceId),
+				text,
+				expected
+			});
 		} catch (cause) {
 			error(409, message(cause));
 		}

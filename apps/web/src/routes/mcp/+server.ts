@@ -42,7 +42,7 @@ export const POST: RequestHandler = async ({ request }) => {
 			workspaces().agents.linkedIssues(actor, id).map(linkedIssues().describe),
 		linkIssue: (actor: string, url: string) => linkedIssues().link(actor, url, actor),
 		unlinkIssue: (actor: string, url: string) => linkedIssues().unlink(actor, url, actor),
-		archive: (actor: string, id: string) => archiveWorkspace(id, false, actor),
+		archive: (actor: string, id: string) => archiveWorkspace(id, {}, actor),
 		configuration: (id: string) =>
 			hub()
 				.request({ kind: 'config', ...workspaces().ref(id) })

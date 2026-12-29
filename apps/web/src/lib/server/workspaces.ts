@@ -74,7 +74,7 @@ export type {
 
 export type WorkspaceSummary = Omit<
 	Workspace,
-	'transcript' | 'pendingMessages' | 'posts' | 'todos'
+	'transcript' | 'pendingMessages' | 'posts' | 'todos' | 'savedScratchpad'
 > & {
 	pendingDelivery?: boolean;
 };
@@ -200,12 +200,14 @@ export function createWorkspaces(
 	}
 
 	const summarise = ({
+		savedScratchpad,
 		todos,
 		posts,
 		transcript,
 		pendingMessages,
 		...workspace
 	}: Workspace): WorkspaceSummary => {
+		void savedScratchpad;
 		void transcript;
 		void posts;
 		void todos;
@@ -2619,6 +2621,21 @@ export function createWorkspaces(
 				.sort((a, b) => b.archivedAt.localeCompare(a.archivedAt));
 		},
 
+		saveScratchpad(id: string, text: string | null) {
+			const workspace = find(id);
+			if ((workspace.savedScratchpad ?? null) === (text || null)) return;
+			store.append({
+				type: 'workspace.scratchpadSaved',
+				stream: `workspace:${id}`,
+				data: { id, text }
+			});
+		},
+		archivedScratchpad(id: string) {
+			const workspace = find(id);
+			if (!workspace.archivedAt) return;
+			const owner = projection.get().get(workspace.team?.root ?? workspace.worktreeId);
+			return owner?.archivedAt ? owner.savedScratchpad : undefined;
+		},
 		restore(id: string) {
 			if (find(id).archivedAt)
 				store.append({ type: 'workspace.restored', stream: `workspace:${id}`, data: { id } });

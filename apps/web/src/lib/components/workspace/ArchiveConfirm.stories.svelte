@@ -66,3 +66,39 @@
 		await expect(answer).toHaveBeenCalledWith(true);
 	}}
 />
+
+<Story
+	name="Across repositories"
+	args={{
+		asking: {
+			title: 'Add support for unnamed rooms',
+			scope: [
+				{
+					name: 'chatto',
+					members: [{ id: 'lead', title: 'Add support for unnamed rooms', shared: false }]
+				},
+				{
+					name: 'chatto-ios',
+					members: [
+						{ id: 'client', title: 'Update the room picker', shared: false },
+						{ id: 'review', title: 'Review VoiceOver labels', shared: true }
+					]
+				}
+			],
+			concerns: [],
+			stopAgents: false,
+			busy: false,
+			answer: fn()
+		}
+	}}
+	play={async ({ canvas }) => {
+		const dialog = await canvas.findByRole('dialog', { name: 'Archive across 2 repositories?' });
+		await waitFor(() => expect(canvas.getByRole('heading', { name: 'chatto' })).toBeVisible());
+		expect(canvas.getByText('Add support for unnamed rooms')).toBeVisible();
+		expect(dialog).toHaveTextContent('chatto-ios');
+		expect(dialog).toHaveTextContent('Update the room picker');
+		expect(dialog).toHaveTextContent('Review VoiceOver labels · Shared worktree');
+		expect(canvas.getByRole('button', { name: 'Cancel' })).toBeVisible();
+		expect(canvas.getByRole('button', { name: 'Archive' })).toBeVisible();
+	}}
+/>

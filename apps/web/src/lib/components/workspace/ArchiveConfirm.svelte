@@ -1,10 +1,15 @@
 <script lang="ts">
 	import Button from '@geordi/ui/Button.svelte';
+	import { watchScrollEdges } from '#lib/ui/scroll-edges.ts';
 	import Dialog from '#lib/ui/Dialog.svelte';
 	import type { ArchiveQuestion } from './archive.svelte.ts';
 
 	let { asking }: { asking: ArchiveQuestion | null } = $props();
-	const heading = $derived(`Archive “${asking?.title ?? ''}”?`);
+	const heading = $derived(
+		asking?.scope
+			? `Archive across ${asking.scope.length} repositories?`
+			: `Archive “${asking?.title ?? ''}”?`
+	);
 </script>
 
 <Dialog
@@ -14,11 +19,35 @@
 >
 	<div class="flex min-h-0 flex-col gap-4 p-6">
 		<p class="heading wrap-anywhere">{heading}</p>
-		<ul class="scroller min-h-0 list-disc space-y-1 overflow-y-auto pl-5 text-sm marker:text-muted">
-			{#each asking?.concerns ?? [] as concern (concern)}
-				<li>{concern}</li>
-			{/each}
-		</ul>
+		<div
+			class="min-h-0 space-y-3 overflow-y-auto scroll-fade text-sm wrap-anywhere"
+			{@attach watchScrollEdges}
+		>
+			{#if asking?.concerns.length}
+				<ul class="list-disc space-y-1 pl-5 marker:text-muted">
+					{#each asking?.concerns ?? [] as concern (concern)}
+						<li>{concern}</li>
+					{/each}
+				</ul>
+			{/if}
+			{#if asking?.scope}
+				<p>Geordi will archive these workspaces together and remove worktrees no longer in use.</p>
+				{#each asking.scope as repo (repo.name)}
+					<section class="space-y-1">
+						<h3 class="label">{repo.name}</h3>
+						<ul>
+							{#each repo.members as member (member.id)}
+								<li>
+									{member.title}{#if member.shared}<span class="text-muted">
+											&nbsp;· Shared worktree
+										</span>{/if}
+								</li>
+							{/each}
+						</ul>
+					</section>
+				{/each}
+			{/if}
+		</div>
 		<p class="text-sm text-muted">Your conversations and branches with unmerged work are kept.</p>
 		<div class="dialog-actions">
 			<Button variant="soft" disabled={asking?.busy} onclick={() => asking?.answer(false)}>

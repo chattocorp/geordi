@@ -1242,6 +1242,7 @@ function saveRoom(input: RoomInput) {
 					if (key.startsWith('geordi:outline:' + id)) localStorage.removeItem(key);
 				}
 				sessionStorage.removeItem('geordi:draft:team:' + id);
+				sessionStorage.removeItem('geordi:scratchpad-draft:' + id);
 			}
 		}
 	});
@@ -3279,6 +3280,73 @@ function saveRoom(input: RoomInput) {
 		scratchpad={firstNotes === undefined ? undefined : { text: firstNotes, save: saveNotes }}
 	/>
 </Story>
+
+<Story
+	name="Concurrent scratchpad edits"
+	asChild
+	beforeEach={() => {
+		notes = 'Review the invite flow.';
+		saveNotes.mockClear();
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const pad = () => canvas.findByRole('textbox', { name: 'Scratchpad' });
+		const editor = await pad();
+		await userEvent.click(editor);
+		window
+			.getSelection()
+			?.collapse(editor.lastElementChild!, editor.lastElementChild!.childNodes.length);
+		await userEvent.keyboard('{Enter}Check the email preview.');
+		notes = 'Review the invite flow.\n\nTest expired invitations.';
+		const warning = await canvas.findByRole('alert');
+		expect(warning).toHaveTextContent('Test expired invitations.');
+		expect(editor).toHaveTextContent('Check the email preview.');
+		await new Promise((resolve) => setTimeout(resolve, 900));
+		expect(saveNotes).not.toHaveBeenCalled();
+		await userEvent.click(
+			within(canvas.getByRole('region', { name: 'Scratchpad' })).getByRole('button', {
+				name: 'Close'
+			})
+		);
+		await userEvent.click(await canvas.findByRole('button', { name: 'Open scratchpad' }));
+		expect(await pad()).toHaveTextContent('Check the email preview.');
+		expect(await canvas.findByRole('alert')).toHaveTextContent('Test expired invitations.');
+		expect(saveNotes).not.toHaveBeenCalled();
+	}}
+>
+	<TeamChat {...rooms} scratchpad={{ text: notes, save: saveNotes }} />
+</Story>
+
+<Story
+	name="Scratchpad changed before the watcher caught up"
+	args={{
+		...rooms,
+		scratchpad: {
+			text: 'Initial notes',
+			save: fn(async (_value: string, expected: string | null) =>
+				expected === 'Initial notes' ? { conflict: 'New notes' } : null
+			)
+		}
+	}}
+	play={async ({ canvas, userEvent, args }) => {
+		const editor = await canvas.findByRole('textbox', { name: 'Scratchpad' });
+		await userEvent.click(editor);
+		window
+			.getSelection()
+			?.collapse(editor.lastElementChild!, editor.lastElementChild!.childNodes.length);
+		await userEvent.keyboard(' updated');
+		const warning = await canvas.findByRole('alert', {}, { timeout: 3000 });
+		expect(warning).toHaveTextContent('New notes');
+		expect(editor).toHaveTextContent('updated');
+		await userEvent.click(within(warning).getByRole('button', { name: 'Replace file' }));
+		await waitFor(() =>
+			expect(args.scratchpad!.save).toHaveBeenLastCalledWith(
+				expect.stringContaining('updated'),
+				'New notes'
+			)
+		);
+		expect(canvas.queryByRole('alert')).toBeNull();
+	}}
+/>
 
 <Story
 	name="Team scratchpad"
@@ -6658,32 +6726,13 @@ function saveRoom(input: RoomInput) {
 	/>
 </Story>
 
-<Story
-	name="Archived workspace"
-	asChild
-	play={async ({ canvas, userEvent }) => {
-		restoreArchived.mockClear();
-		expect(canvas.getByTitle(/Team tokens · 32,000 tokens/)).toBeVisible();
-		expect(canvas.queryByRole('button', { name: 'Send' })).toBeNull();
-		expect(canvas.queryByText('Outline')).toBeNull();
-		await userEvent.click(await canvas.findByRole('button', { name: /Open thread for Linus/ }));
-		const pane = within(await canvas.findByRole('dialog', { name: 'Linus thread' }));
-		await waitFor(() =>
-			expect(pane.getByText('The room settings guide is up to date.')).toBeVisible()
-		);
-		expect(pane.queryByRole('textbox')).toBeNull();
-		await userEvent.keyboard('{Escape}');
-		await userEvent.click(canvas.getByRole('button', { name: 'Restore' }));
-		expect(restoreArchived).toHaveBeenCalledWith('Ada');
-		expect(await canvas.findByRole('alert')).toHaveTextContent('The original branch is missing.');
-		expect(canvas.getByText('Please update the guide, too.')).toBeVisible();
-	}}
->
+{#snippet archived(scratchpad?: string)}
 	<ArchivedChat
 		id="Ada"
 		title="Private room names"
 		repo="chatto"
 		restore={restoreArchived}
+		{scratchpad}
 		usage={{ totalTokens: 32000, inputTokens: 30000, outputTokens: 2000 }}
 		chat={{
 			...rooms.chat,
@@ -6736,6 +6785,50 @@ function saveRoom(input: RoomInput) {
 			}
 		})}
 	/>
+{/snippet}
+
+<Story
+	name="Archived scratchpad"
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		const notes = canvas.getByRole('button', { name: 'Scratchpad' });
+		await userEvent.click(notes);
+		const section = canvas.getByRole('region', { name: 'Scratchpad' });
+		expect(section).toHaveTextContent('Room names stay private');
+		expect(section.querySelector('[contenteditable=true]')).toBeNull();
+		await userEvent.click(notes);
+		expect(canvas.queryByRole('region', { name: 'Scratchpad' })).toBeNull();
+		await userEvent.click(notes);
+	}}
+>
+	{@render archived(
+		'## Room names stay private\n\nOnly members can see the room name. Invitations show the workspace name until the recipient joins.\n\n- Checked the invitation email and the notification preview.\n- Updated the guide for workspace owners.'
+	)}
+</Story>
+
+<Story
+	name="Archived workspace"
+	asChild
+	play={async ({ canvas, userEvent }) => {
+		restoreArchived.mockClear();
+		expect(canvas.queryByRole('button', { name: 'Scratchpad' })).toBeNull();
+		expect(canvas.getByTitle(/Team tokens · 32,000 tokens/)).toBeVisible();
+		expect(canvas.queryByRole('button', { name: 'Send' })).toBeNull();
+		expect(canvas.queryByText('Outline')).toBeNull();
+		await userEvent.click(await canvas.findByRole('button', { name: /Open thread for Linus/ }));
+		const pane = within(await canvas.findByRole('dialog', { name: 'Linus thread' }));
+		await waitFor(() =>
+			expect(pane.getByText('The room settings guide is up to date.')).toBeVisible()
+		);
+		expect(pane.queryByRole('textbox')).toBeNull();
+		await userEvent.keyboard('{Escape}');
+		await userEvent.click(canvas.getByRole('button', { name: 'Restore' }));
+		expect(restoreArchived).toHaveBeenCalledWith('Ada');
+		expect(await canvas.findByRole('alert')).toHaveTextContent('The original branch is missing.');
+		expect(canvas.getByText('Please update the guide, too.')).toBeVisible();
+	}}
+>
+	{@render archived()}
 </Story>
 
 <Story

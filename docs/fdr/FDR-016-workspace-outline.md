@@ -1,7 +1,7 @@
 # FDR-016: Workspace navigation and delegation
 
 **Status:** Active
-**Last reviewed:** 2026-12-23
+**Last reviewed:** 2026-12-29
 
 ## Overview
 
@@ -16,7 +16,7 @@ The sidebar lists workspaces by repository. Delegated workspaces appear under th
 - You can fold a repository group or a workspace's descendants. The browser remembers which groups and workspaces you folded.
 - With a row focused, **Up** and **Down** move between visible rows across repository groups. **Right** expands a group or moves to its first child. **Left** collapses it or moves to its parent. **Enter** opens the focused link. **Tab** reaches the other controls on a row.
 - You can filter by repository or include snoozed workspaces. The repository filter keeps the ancestors and descendants of matching workspaces in view.
-- Snoozing a workspace hides its descendants with it (FDR-001). Archiving takes the whole subtree, across repositories, and includes agents sharing their worktrees. A locked workspace prevents the entire archive operation (FDR-015).
+- Snoozing a workspace hides its descendants with it (FDR-001). Archiving takes the whole subtree, across repositories, and includes agents sharing their worktrees. If the subtree spans repositories, the confirmation lists the affected workspaces under their own repositories (FDR-001). A locked workspace prevents the entire archive operation (FDR-015).
 - Existing workspaces keep their supervisors, including relationships formed by a move in the former outliner. On upgrade, the sidebar uses the previous workspace order within each group. Workspaces previously filed in folders appear in their repository groups.
 
 ## Design Decisions

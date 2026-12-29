@@ -1,10 +1,16 @@
-import type { DaemonRequest, KnownPull, WorktreeRef } from '@geordi/protocol';
+import {
+	ARCHIVE_CHANGED,
+	type DaemonRequest,
+	type KnownPull,
+	type WorktreeRef
+} from '@geordi/protocol';
 import { randomUUID } from 'node:crypto';
+import { archiveScratchpad } from './scratchpad.ts';
 import { git } from './git.ts';
 import { existsSync, lstatSync, mkdirSync, realpathSync, renameSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { uncommittedFiles } from './changes.ts';
+import { discardVersion, uncommittedFiles } from './changes.ts';
 import {
 	cleanMergedBranch,
 	branchBeforeCleanup,
@@ -85,20 +91,42 @@ async function disposable(repoPath: string, commonDir: string, path: string) {
 	}
 }
 
+type Removal = WorktreeRef &
+	Pick<
+		Extract<DaemonRequest, { kind: 'removeWorktree' }>,
+		'reviewed' | 'removingRepository' | 'savedScratchpad'
+	>;
+
+export function snapshotScratchpad(baseDir: string, ref: WorktreeRef) {
+	const path = worktreePath(baseDir, ref);
+	checkParent(path);
+	return archiveScratchpad(path);
+}
+
+function checkScratchpad(baseDir: string, ref: Removal) {
+	if (ref.savedScratchpad === undefined) return;
+	const snapshot = snapshotScratchpad(baseDir, ref);
+	if (snapshot && snapshot.text !== ref.savedScratchpad)
+		throw new Error('The scratchpad changed. Archive again to keep the latest notes.');
+}
+
+export async function archiveState(baseDir: string, ref: WorktreeRef) {
+	const tree = await describe(baseDir, ref);
+	if (!existsSync(tree.path)) return null;
+	verifyLinks(tree);
+	return discardVersion(tree);
+}
+
 /**
  * The workspace's worktree, if it is there and may be removed: it has no uncommitted or
- * untracked files, or `force` says to discard them. Throws if it may not.
+ * untracked files, or approval covers them. Throws if it may not.
  */
-async function removable(
-	baseDir: string,
-	ref: WorktreeRef,
-	force: boolean
-): Promise<Worktree | null> {
+async function removable(baseDir: string, ref: Removal): Promise<Worktree | null> {
 	const worktree = await describe(baseDir, ref);
 	if (!existsSync(worktree.path)) return null;
 	// A nested checkout in the ignored .context directory can look completely
 	// clean to its parent. Discarding the parent deletes its files as well: only
-	// when that loses nothing (see `disposable`), whatever `force` says.
+	// when that loses nothing (see `disposable`), even during repository removal.
 	if (lstatSync(worktree.path).isDirectory()) {
 		const root = realpathSync(worktree.path);
 		for (const child of await linkedCheckouts(ref.repoPath, root))
@@ -107,35 +135,34 @@ async function removable(
 					`The nested Git worktree at ${child.path} has work that is not saved elsewhere. Move it before archiving.`
 				);
 	}
-	if (!force) {
-		// if its Git metadata was tampered with, we can't tell what is in it: that takes `force`
+	if (!ref.removingRepository) {
 		verifyLinks(worktree);
-		if ((await uncommittedFiles(worktree)).length > 0)
-			throw new Error('The worktree has uncommitted or untracked files.');
+		if (ref.reviewed) {
+			const version = await discardVersion(worktree);
+			if (version && version !== ref.reviewed) throw new Error(ARCHIVE_CHANGED);
+		} else if ((await uncommittedFiles(worktree)).length) throw new Error(ARCHIVE_CHANGED);
 	}
 	return worktree;
 }
 
 /**
  * Removes a workspace's worktree; its branch stays. Refuses while the worktree has
- * uncommitted or untracked files, unless `force` says to discard them (see `removable`). A
+ * uncommitted or untracked files, unless approved (see `removable`). A
  * worktree that is already gone is fine.
  *
  * Not `git worktree remove`: that runs git inside the worktree, on the worktree's own
  * metadata, which an agent can write. We look for uncommitted work the careful way, delete
  * the directory ourselves, and have git forget it from the repository's side.
  */
-export async function removeWorktree(
-	baseDir: string,
-	ref: WorktreeRef,
-	force: boolean,
-	signal?: AbortSignal
-) {
-	const worktree = await removable(baseDir, ref, force);
+export async function removeWorktree(baseDir: string, ref: Removal, signal?: AbortSignal) {
+	const worktree = await removable(baseDir, ref);
 	signal?.throwIfAborted();
 	if (!hasCheckout(ref.repoPath))
 		throw new Error('The checkout disappeared. Review the archive again.');
-	if (worktree) discard(baseDir, worktree.path);
+	if (worktree) {
+		checkScratchpad(baseDir, ref);
+		discard(baseDir, worktree.path);
+	}
 	await git(ref.repoPath, ['worktree', 'prune']);
 }
 
@@ -155,13 +182,14 @@ export async function archiveWorktree(
 		if (!hasCheckout(request.repoPath)) {
 			await stopSessions(path);
 			signal?.throwIfAborted();
+			checkScratchpad(baseDir, request);
 			if (entryExists(path)) discard(baseDir, path);
 			return null;
 		}
 	} else if (!hasCheckout(request.repoPath)) {
 		throw new Error('The checkout is missing. Remove the repository in Settings → Repositories.');
 	}
-	const tree = await removable(baseDir, request, request.force);
+	const tree = await removable(baseDir, request);
 	signal?.throwIfAborted();
 	if (tree && request.teardown) await tearDown(tree, request);
 	signal?.throwIfAborted();
@@ -176,7 +204,7 @@ export async function archiveWorktree(
 	} catch {
 		// Forced removal can encounter an unreadable HEAD. Keep the forge's last known branch.
 	}
-	await removeWorktree(baseDir, request, request.force, signal);
+	await removeWorktree(baseDir, request, signal);
 	if (previous && !request.removingRepository)
 		await cleanMergedBranch(request.repoPath, previous, {
 			base: request.base,

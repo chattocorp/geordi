@@ -2061,6 +2061,18 @@ describe('archiving', () => {
 		expect(workspaces.summary(workspaces.join(id)).worktreeId).toBe(id);
 	});
 
+	it('replays the archived notes with the conversation and purges both together', () => {
+		const { store, repos, workspaces, create, dispatch } = setup();
+		const id = create('Review');
+		workspaces.record(id, { kind: 'turn.completed' });
+		workspaces.saveScratchpad(id, '# Review notes');
+		workspaces.archive(id);
+		const replay = createWorkspaces(store, repos, dispatch);
+		expect(replay.archivedScratchpad(id)).toBe('# Review notes');
+		replay.purge([id]);
+		expect(store.readStream(`workspace:${id}`)).toEqual([]);
+	});
+
 	it('continues the saved session and replays each restored transcript exactly once', () => {
 		const { store, repos, workspaces, create, dispatch, sent } = setup();
 		const id = create('First');
@@ -4827,11 +4839,13 @@ describe('team chat', () => {
 		const [root, peer] = createTeam();
 		w.agents.postMessage(peer, 'Published', []);
 		await createArchiver({
+			checkTerminals: vi.fn(),
+			archiveState: async () => null,
 			checkTeamWorktree: vi.fn(),
 			workspaces: w,
 			closeTerminals: vi.fn(),
 			removeWorktree: async () => {}
-		})(root, false);
+		})(root, {});
 		const replay = createWorkspaces(store, repos, dispatch);
 		expect(replay.teamChat(root)?.members.map((m) => m.archived)).toEqual([true, true]);
 		expect(replay.teamChat(root)?.posts.at(-1)?.text).toBe('Published');
