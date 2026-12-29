@@ -241,7 +241,9 @@
 	{#if detail && !statsBelow && lines}
 		{@render lineCounts(header, lines, '@max-2xs/outline:hidden')}
 		<!-- Without room for them, they are only read out. -->
-		<span class="sr-only hidden @max-2xs/outline:block">{linesChanged(lines)}</span>
+		{#if lines.added || lines.removed}
+			<span class="sr-only hidden @max-2xs/outline:block">{linesChanged(lines)}</span>
+		{/if}
 	{/if}
 	{#if trees.length}
 		<OutlineCrew
