@@ -46,7 +46,7 @@ function target(workspace: Item, unfinished: boolean) {
 			label: 'Review',
 			title: 'Review changes',
 			icon: 'icon-[lucide--file-diff]',
-			tone: 'bg-hover text-ink',
+			tone: 'bg-hover text-muted',
 			query: '?changes=' + encodeURIComponent(workspace.reviewTree) + '&resume'
 		};
 	// A team may have several PRs. Open the work instead of merging from here.
