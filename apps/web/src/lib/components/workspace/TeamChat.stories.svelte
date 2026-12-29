@@ -7441,11 +7441,11 @@ function saveRoom(input: RoomInput) {
 				within(header)
 					.getAllByRole('button')
 					.slice(1)
-					.map((button) => button.getAttribute('aria-label') ?? button.title);
+					.map((button) => button.getAttribute('aria-label'));
 			const before = actions();
 			if (typeof name === 'string')
 				await expect(before).toEqual([
-					'Show changes',
+					'Show changes: 54 added, 18 removed',
 					'Stop all tasks',
 					'Open terminal',
 					'Sync 2 incoming commits',
@@ -7525,7 +7525,7 @@ function saveRoom(input: RoomInput) {
 				.queryAllByRole('button')
 				.filter((button) => !button.closest('[data-task-shortcut]'))
 				.map((button) => button.getAttribute('aria-label'))
-				.filter(Boolean);
+				.filter((label) => label && !label.startsWith('Show changes'));
 		// The header keeps secondary actions alongside the next step.
 		await waitFor(() => expect(next('feat/room-search')).toEqual(['Create PR', 'Review setup']));
 		await expect(next('feat/room-topics')).toEqual(['Sync 2 incoming commits', 'Create PR']);
@@ -7692,7 +7692,9 @@ function saveRoom(input: RoomInput) {
 		const title = pulls.getByRole('button', { name: /Optional private room names/ });
 		await userEvent.click(title);
 		await userEvent.tab();
-		await expect(document.activeElement).toHaveAttribute('title', 'Show changes');
+		await expect(document.activeElement).toHaveAccessibleName(
+			/^Show changes: \d+ added, \d+ removed$/
+		);
 		await userEvent.tab();
 		await expect(pulls.getByRole('button', { name: 'Checks running · Show checks' })).toHaveFocus();
 		await userEvent.tab();

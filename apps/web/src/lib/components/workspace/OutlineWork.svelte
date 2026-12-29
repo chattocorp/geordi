@@ -203,6 +203,8 @@
 		const detail = workDetail(trees, crew, setup, ribbon, item, pr);
 		return { trees, only, waiting, setup, ribbon, crew, item, detail, pr } as const;
 	}
+	const linesChanged = ({ added, removed }: { added: number; removed: number }) =>
+		`${added} added, ${removed} removed`;
 	type Header = ReturnType<typeof headerFor>;
 	const header = $derived(headerFor(checkouts, pull));
 </script>
@@ -217,6 +219,7 @@
 		<button
 			type="button"
 			title="Show changes"
+			aria-label={`Show changes: ${linesChanged({ added, removed })}`}
 			class={['h-6 shrink-0 rounded-control px-1 hover:bg-hover', extra]}
 			onclick={() =>
 				void outline.jump([
@@ -237,6 +240,8 @@
 	{@const statsBelow = detail?.kind === 'activity' || detail?.kind === 'review'}
 	{#if detail && !statsBelow && lines}
 		{@render lineCounts(header, lines, '@max-2xs/outline:hidden')}
+		<!-- Without room for them, they are only read out. -->
+		<span class="sr-only hidden @max-2xs/outline:block">{linesChanged(lines)}</span>
 	{/if}
 	{#if trees.length}
 		<OutlineCrew
