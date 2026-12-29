@@ -207,17 +207,36 @@
 	const header = $derived(headerFor(checkouts, pull));
 </script>
 
+<!-- The lines changed, which lead to the files they are in. -->
+{#snippet lineCounts(
+	{ only, pr }: Header,
+	{ added, removed }: { added: number; removed: number },
+	extra?: string
+)}
+	{#if added || removed}
+		<button
+			type="button"
+			title="Show changes"
+			class={['h-6 shrink-0 rounded-control px-1 hover:bg-hover', extra]}
+			onclick={() =>
+				void outline.jump([
+					row.key,
+					...(only && checkouts.length > 1 ? [subtreeKey(only)] : []),
+					...(only ? [treeSectionKey(only, 'changes')] : pr ? [pullSectionKey(pr, 'changes')] : [])
+				])}
+		>
+			<DiffStat class="font-mono item-meta" {added} {removed} />
+		</button>
+	{/if}
+{/snippet}
+
 <!-- Only the children depend on the fold state. -->
 {#snippet headerActions(header: Header, lines?: { added: number; removed: number })}
 	{@const { trees, only, waiting, setup, ribbon, crew, item, detail, pr } = header}
 	{@const run = waiting && runs[waiting]}
 	{@const statsBelow = detail?.kind === 'activity' || detail?.kind === 'review'}
 	{#if detail && !statsBelow && lines}
-		<DiffStat
-			class="mx-1 font-mono item-meta @max-2xs/outline:sr-only"
-			added={lines.added}
-			removed={lines.removed}
-		/>
+		{@render lineCounts(header, lines, '@max-2xs/outline:hidden')}
 	{/if}
 	{#if trees.length}
 		<OutlineCrew
@@ -246,7 +265,7 @@
 			</span>
 		{/if}
 		{#if lines && statsBelow}
-			<DiffStat class="mr-1 font-mono item-meta" added={lines.added} removed={lines.removed} />
+			{@render lineCounts(header, lines)}
 		{/if}
 		{#if ribbon && detail?.kind !== 'review'}
 			{@render ribbon.render({
