@@ -1,7 +1,8 @@
+import { workspaceTranscripts } from './workspace-transcripts.ts';
 import { applyTodo, emptyTodos, type TodoEvent, type TodoList } from '#lib/todo.ts';
 import { childReport } from '#lib/transcript.ts';
 import { teamPullKey } from '#lib/review.ts';
-import { createTeamThreads } from './team-threads.ts';
+import { createTeamThreads, threadState } from './team-threads.ts';
 import type { Pill } from '@geordi/ui/pills';
 import type { SnoozedUntil } from '#lib/snooze.ts';
 import type { WorkspaceAction } from '@geordi/ui/actions';
@@ -32,12 +33,13 @@ import type { TurnEnd } from '../attention.ts';
 import type { EventStore, GeordiEvent } from './events/index.ts';
 import {
 	createUpcaster,
+	legacyState,
 	isItemEvent,
 	plainFailure,
 	type CurrentEvent,
 	type CurrentItemEvent
 } from './legacy.ts';
-import { legacyOutline } from './legacy-outline.ts';
+import { legacyOutline, outlineState } from './legacy-outline.ts';
 
 /*
  * The workspaces as the event log has them (ADR-001): their events, their state, and the
@@ -734,31 +736,93 @@ function initialWorkspace(
 const continuedBriefing = (branch: string) =>
 	`(A note from Geordi, not from the person: since your last turn, this workspace was continued. Its working directory is now on a new branch, \`${branch}\`, which starts from the latest state of the repository's main branch. What you did before is not on it unless it was merged; your earlier branch still exists. Look at the files as they are now before you rely on what you remember of them.)`;
 
+type TeamQuestion = { seq: number; request: Asked };
+
+// Bump the checkpoint version when a replay would produce different state (ADR-021).
+function workspaceState() {
+	return {
+		workspaces: new Map<string, Workspace>(),
+		// In-flight turns resume directly, including partial tool calls and questions.
+		running: new Map<string, TranscriptItem[]>(),
+		// A base change can name someone whose own stream is unavailable on a single read.
+		baseAuthors: new Map<string, Map<number, string>>(),
+		legacy: legacyState(),
+		outline: outlineState(),
+		threads: threadState(),
+		/**
+		 * Who steered a workspace's agent in the way of before ADR-010 (`workspace.steered`), until
+		 * the message that came of it: only ever set while old events are replayed.
+		 */
+		steerers: new Map<string, string | null>(),
+		// The first session of an old workspace could have a different ID.
+		sessionStreams: new Map<string, string>(),
+		// All sessions sharing a checkout contribute to its history, including
+		// checkouts created and removed in a single turn. Rebuilt on replay.
+		checkouts: new Map<string, WorktreeHint[]>(),
+		// Only questions addressed to the person belong in the chat. Index them as
+		// they change so a live update need not scan every session's transcript.
+		teamQuestions: new Map<string, Map<string, TeamQuestion>>(),
+		// Deliveries per pair of sessions, in either direction, by team: the person's input
+		// resets the whole team. Replaying a single archived transcript must not change them.
+		teamDeliveries: new Map<string, Map<string, number>>(),
+		// The person's last input to each team. Known before replay where a purge deleted it.
+		teamInputs: new Map<string, number>(),
+		// Keep direct deliveries with the receiving session, separate from published
+		// posts. Only the person's timeline includes them, never read_chat.
+		handoffs: new Map<string, TeamPost[]>(),
+		// Branch notices from other checkouts belong in the person's timeline only.
+		continuations: new Map<string, { seq: number; at: string; text: string }[]>(),
+		// Keep link discovery off the full transcript on every live update.
+		replyCandidates: new Map<string, string[]>(),
+		// A team post and its recipients' messages can reference the same image.
+		// Also count messages withdrawn or still queued at archive.
+		attachedImages: new Map<string, Set<string>>(),
+		// Sender attribution on a later replay must reflect who existed at the time.
+		born: new Map<
+			string,
+			{ seq: number; parentId?: string; agent?: Agent; purgedTitle?: string }
+		>(),
+		// Where people moved workspaces (FDR-016), for whose child a sender was at the time.
+		parents: new Map<string, { seq: number; parentId: string | null }[]>(),
+		// Archived transcripts replay one stream. Keep the settings used by each sender's
+		// turns so a message can still resolve them at its original event sequence.
+		senderTurns: new Map<string, SenderTurn[]>()
+	};
+}
+
 /**
  * The workspaces projection. Mutates in place (O(1) per event during replay); whoever hands
  * a workspace out gives a copy. Also tells followers of a transcript each edit made to it.
  */
 export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
-	/**
-	 * Who steered a workspace's agent in the way of before ADR-010 (`workspace.steered`), until
-	 * the message that came of it: only ever set while old events are replayed.
-	 */
-	const steerers = new Map<string, string | null>();
+	const cache = store.checkpoint('workspaces', 2, workspaceState);
+	const {
+		running,
+		baseAuthors,
+		steerers,
+		sessionStreams,
+		checkouts,
+		teamQuestions,
+		teamDeliveries,
+		teamInputs,
+		handoffs,
+		continuations,
+		replyCandidates,
+		attachedImages,
+		born,
+		parents,
+		senderTurns
+	} = cache.state;
 	const listeners = new Map<string, Set<(edit: TranscriptEdit) => void>>();
-	// The first session of an old workspace could have a different ID.
-	const sessionStreams = new Map<string, string>();
-	// All sessions sharing a checkout contribute to its history, including
-	// checkouts created and removed in a single turn. Rebuilt on replay.
-	const checkouts = new Map<string, WorktreeHint[]>();
-	// Only questions addressed to the person belong in the chat. Index them as
-	// they change so a live update need not scan every session's transcript.
-	type TeamQuestion = { seq: number; request: Asked };
-	const teamQuestions = new Map<string, Map<string, TeamQuestion>>();
-	// Deliveries per pair of sessions, in either direction, by team: the person's input
-	// resets the whole team. Replaying a single archived transcript must not change them.
-	const teamDeliveries = new Map<string, Map<string, number>>();
-	// The person's last input to each team. Known before replay where a purge deleted it.
-	const teamInputs = new Map<string, number>();
+	// During replay or a batched append SQLite already contains the current event
+	// and possibly later ones. Restore only the prefix the reducer has seen.
+	let through = cache.after;
+	const transcripts = workspaceTranscripts(
+		(workspace) => rebuild(workspace, through + 1),
+		(id) => listeners.has(id)
+	);
+	for (const workspace of cache.state.workspaces.values())
+		transcripts.attach(workspace, running.get(workspace.id));
 	function resetDeliveries(root: string, seq: number) {
 		teamDeliveries.delete(root);
 		teamInputs.set(root, Math.max(seq, teamInputs.get(root) ?? 0));
@@ -771,14 +835,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		const pairs = teamDeliveries.get(root) ?? new Map<string, number>();
 		teamDeliveries.set(root, pairs.set(pairOf(from, to), deliveriesBetween(root, from, to) + 1));
 	}
-	// Keep direct deliveries with the receiving session, separate from published
-	// posts. Only the person's timeline includes them, never read_chat.
-	const handoffs = new Map<string, TeamPost[]>();
-	// Branch notices from other checkouts belong in the person's timeline only.
-	const continuations = new Map<string, { seq: number; at: string; text: string }[]>();
-	// Keep link discovery off the full transcript on every live update.
-	const replyCandidates = new Map<string, string[]>();
-	const threads = createTeamThreads();
+	const threads = createTeamThreads(cache.state.threads);
 	function indexQuestion(id: string, seq: number, item: Asked) {
 		if (!item.open && !item.answers) {
 			teamQuestions.get(id)?.delete(item.id);
@@ -796,26 +853,14 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		questions.set(item.id, { seq: questions.get(item.id)?.seq ?? seq, request });
 		teamQuestions.set(id, questions);
 	}
-	// A team post and its recipients' messages can reference the same image.
-	// Also count messages withdrawn or still queued at archive.
-	const attachedImages = new Map<string, Set<string>>();
-	// Sender attribution on a later replay must reflect who existed at the time.
-	const born = new Map<
-		string,
-		{ seq: number; parentId?: string; agent?: Agent; purgedTitle?: string }
-	>();
-	// Where people moved workspaces (FDR-016), for whose child a sender was at the time.
-	const parents = new Map<string, { seq: number; parentId: string | null }[]>();
 	function parentAt(id: string, seq: number) {
 		const moved = parents.get(id)?.findLast((each) => each.seq <= seq);
 		return moved ? moved.parentId : born.get(id)?.parentId;
 	}
 
-	// Archived transcripts replay one stream. Keep the settings used by each sender's
-	// turns so a message can still resolve them at its original event sequence.
-	const senderTurns = new Map<string, SenderTurn[]>();
 	function beginTurn(workspace: Workspace, at: string, seq: number, restoring: boolean) {
 		if (!restoring && workspace.status !== 'running') {
+			running.set(workspace.id, workspace.transcript);
 			const history = senderTurns.get(workspace.id) ?? [];
 			const previous = history.at(-1)?.details;
 			const { model, effort } = workspace.settings;
@@ -880,6 +925,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				for (let n = 2; used.has(name); n++) name = label + '-' + n;
 				workspace.team = { root, name, delegated: true };
 			}
+			transcripts.attach(workspace);
 			workspaces.set(workspace.id, workspace);
 			return;
 		}
@@ -898,6 +944,9 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				replyCandidates.delete(id);
 				attachedImages.delete(id);
 				listeners.delete(id);
+				running.delete(id);
+				baseAuthors.delete(id);
+				transcripts.drop(id);
 			}
 			for (const { id, path, branch } of event.data.worktrees) {
 				const owner = workspaces.get(id);
@@ -970,22 +1019,23 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				threads.posted(senderSession ?? actor, workspace.posts.at(-1)!, workspace.id);
 			return;
 		}
-		const { id, transcript } = workspace;
-		function edit(index: number, remove: number, ...items: TranscriptItem[]) {
+		const { id } = workspace;
+		const edit = (index: number, remove: number, ...items: TranscriptItem[]) => {
+			const { transcript } = workspace;
 			// Merge the lead's normal transcript with team events in log order, even
 			// when timestamps tie. Replacing a tool result keeps its original place.
-			if (workspace?.team?.root === id)
+			if (workspace.team?.root === id)
 				for (const item of items)
 					item.teamSeq ??= (remove ? transcript[index]?.teamSeq : undefined) ?? seq;
 			transcript.splice(index, remove, ...items);
 			if (restoring) return;
-			if (workspace?.team && !remove && items.length === 1) threads.append(id, items[0]);
-			if (workspace?.team)
+			if (workspace.team && !remove && items.length === 1) threads.append(id, items[0]);
+			if (workspace.team)
 				for (const item of items)
 					if (item.kind === 'question' && item.route !== 'parent') indexQuestion(id, seq, item);
 			for (const listener of listeners.get(id) ?? []) listener([index, remove, ...items]);
-		}
-		const append = (item: TranscriptItem) => edit(transcript.length, 0, item);
+		};
+		const append = (item: TranscriptItem) => edit(workspace.transcript.length, 0, item);
 		/** Whether `sender` is an agent (a workspace, or an external client) rather than a person. */
 		const byAgent = (sender: string | null): sender is string =>
 			!!sender && (isExternal(sender) || (born.get(sender)?.seq ?? Infinity) <= seq);
@@ -1006,7 +1056,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			wake(workspace.worktreeId);
 		};
 		const replace = (item: TranscriptItem, next: TranscriptItem) =>
-			edit(transcript.indexOf(item), 1, next);
+			edit(workspace.transcript.indexOf(item), 1, next);
 		function closeQuestion(question: Asked) {
 			if (question.open || question.delivery === 'pending')
 				replace(question, {
@@ -1025,7 +1075,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			// a title someone chose, as opposed to one its agent's session goes by
 			if (actor) workspace.named = true;
 			// A prompt title for an empty workspace arrives before its first message.
-			else if (transcript.length) workspace.sessionTitleUsed = true;
+			else if (workspace.transcript.length) workspace.sessionTitleUsed = true;
 			if (actor === 'person') workspace.manuallyNamed = true;
 			return;
 		}
@@ -1075,7 +1125,13 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				if (other.worktreeId === workspace.worktreeId) other.base = event.data.base ?? null;
 			// what the changes are shown against is what is reviewed: nobody changes it unseen
 			const author = byAgent(actor) ? workspaces.get(actor) : undefined;
-			const name = byAgent(actor) ? (author?.team?.name ?? author?.title ?? 'an agent') : null;
+			const name = byAgent(actor)
+				? (baseAuthors.get(id)?.get(seq) ?? author?.team?.name ?? author?.title ?? 'an agent')
+				: null;
+			if (!restoring && name) {
+				const authors = baseAuthors.get(id) ?? new Map<number, string>();
+				baseAuthors.set(id, authors.set(seq, name));
+			}
 			const base = event.data.base;
 			append({
 				kind: 'note',
@@ -1113,13 +1169,13 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		}
 		if (event.type === 'workspace.restored') {
 			delete workspace.savedScratchpad;
-			if (!restoring) workspace.transcript = transcriptOf(workspace, seq);
+
 			workspace.archivedAt = null;
 			return;
 		}
 		if (event.type === 'workspace.archived') {
 			workspace.archivedAt = at;
-			if (!restoring) workspace.transcript = [];
+			if (!restoring) transcripts.drop(id);
 			workspace.queue = [];
 			delete workspace.queuedActions;
 			delete workspace.queuedTeam;
@@ -1264,7 +1320,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 					deliveryId: event.data.deliveryId,
 					...(threadInput && { threadInput }),
 					...(workspace.needsHistory &&
-						workspace.status === 'idle' && { historyEnd: transcript.length }),
+						workspace.status === 'idle' && { historyEnd: workspace.transcript.length }),
 					text: workspace.branchToAnnounce
 						? continuedBriefing(workspace.branchToAnnounce) + '\n\n' + event.data.text
 						: event.data.text,
@@ -1390,7 +1446,8 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		const output = plainFailure(event.data.event);
 		switch (output.kind) {
 			case 'subagent':
-				if (output.path.length) edit(...subagentEdit(transcript, output.path, output.update, at));
+				if (output.path.length)
+					edit(...subagentEdit(workspace.transcript, output.path, output.update, at));
 				break;
 			case 'message.received':
 				workspace.pendingMessages = workspace.pendingMessages?.filter(
@@ -1423,6 +1480,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				break;
 			}
 			case 'plan': {
+				const { transcript } = workspace;
 				const index = transcript.findIndex((item) => item.kind === 'plan' && item.id === output.id);
 				// Wrappers can reuse a session-wide checklist in the next exchange.
 				// Bring it into that reply so live updates stay visible.
@@ -1440,7 +1498,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			}
 			case 'compaction': {
 				const { kind, id, ...compaction } = output;
-				const previous = transcript.findLast(
+				const previous = workspace.transcript.findLast(
 					(item) => item.kind === 'compaction' && item.id === id
 				);
 				// it stays where it began
@@ -1509,11 +1567,12 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				if (output.usage) workspace.tokenUsage = addUsage(workspace.tokenUsage, output.usage);
 				delete workspace.activeAction;
 				workspace.status = 'idle';
+				if (!restoring) running.delete(id);
 				// a turn that is over waits for no answer
 				workspace.asking = false;
 				// What is left in the queue goes by how this turn ended, not by slots.
 				for (const queued of workspace.queuedTeam ?? []) delete queued.waiting;
-				for (const item of transcript) {
+				for (const item of workspace.transcript) {
 					if (item.kind === 'question') closeQuestion(item);
 					// one its agent never said the end of ended with the turn
 					else if (item.kind === 'compaction' && item.status === 'running')
@@ -1565,7 +1624,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 	/**
 	 * Replay former item placements to recover workspace supervision and order from old logs.
 	 */
-	const outline = legacyOutline();
+	const outline = legacyOutline(cache.state.outline);
 	/**
 	 * Sets the parent of each of `ids` to what the outline says now; where a person's
 	 * move (`moved`) changed it, the external client that started it no longer supervises it.
@@ -1604,20 +1663,21 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 
 	// Mutates in place (O(1) per event during replay); readers get copies. Events from
 	// before a workspace had exactly one conversation are translated first (see legacy.ts).
-	const upcast = createUpcaster();
+	const upcast = createUpcaster(cache.state.legacy);
 	// Purged workspaces were workspaces from when they were born, which replay no longer sees.
-	for (const event of store.readStream('purges'))
-		if (event.type === 'workspace.purged') {
-			for (const { root, seq } of event.data.teamInputs ?? []) teamInputs.set(root, seq);
-			for (const { id, born: seq, parentId, title, senderTurns: history } of event.data
-				.workspaces) {
-				born.set(id, { seq, parentId, purgedTitle: title });
-				if (history) senderTurns.set(id, history);
+	if (!cache.after)
+		for (const event of store.readStream('purges'))
+			if (event.type === 'workspace.purged') {
+				for (const { root, seq } of event.data.teamInputs ?? []) teamInputs.set(root, seq);
+				for (const { id, born: seq, parentId, title, senderTurns: history } of event.data
+					.workspaces) {
+					born.set(id, { seq, parentId, purgedTitle: title });
+					if (history) senderTurns.set(id, history);
+				}
 			}
-		}
 	const projection = store.project(
 		'workspaces',
-		() => new Map<string, Workspace>(),
+		() => cache.state.workspaces,
 		(workspaces, event) => {
 			for (const current of upcast(event)) {
 				if (isItemEvent(current)) {
@@ -1647,15 +1707,18 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				apply(workspaces, current, event.at, event.actor, event.seq);
 				place(workspaces, current, event.seq);
 			}
+			through = event.seq;
 			return workspaces;
 		},
-		['workspace', 'session', 'item']
+		['workspace', 'session', 'item'],
+		cache
 	);
+
+	transcripts.finishReplay(projection.get());
 
 	// Reuse the normal reducer for a private reconstruction. Session mappings were learned
 	// during replay. Never feed creation events back into that stateful upcaster.
-	function transcriptOf(workspace: Workspace, before = Infinity): TranscriptItem[] {
-		if (!workspace.archivedAt) return workspace.transcript;
+	function rebuild(workspace: Workspace, before: number): TranscriptItem[] {
 		const { id, repoId, agent, title } = workspace;
 		const restored = initialWorkspace(
 			{ id, repoId, team: workspace.team, agent: born.get(id)?.agent ?? agent, title },
@@ -1664,14 +1727,13 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		const copy = new Map([[id, restored]]);
 		const steering = new Map<string, string | null>();
 		const createdAtSeq = born.get(id)!.seq;
-		const events = store.readStream(`workspace:${id}`);
+		const events = store.readStream(`workspace:${id}`, before);
 		const session = sessionStreams.get(id);
 		if (session) {
-			for (const event of store.readStream(session)) events.push(event);
+			for (const event of store.readStream(session, before)) events.push(event);
 			events.sort((a, b) => a.seq - b.seq);
 		}
 		for (const event of events) {
-			if (event.seq >= before) break;
 			if (event.seq <= createdAtSeq) continue;
 			if (event.type === 'workspace.created' || event.type === 'session.created') continue;
 			for (const current of upcast(event))
@@ -1694,8 +1756,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		teamHandoffs: (id: string) => handoffs.get(id),
 		legacyItemStreamsOf: outline.streamsOf,
 		sidebarPositions: outline.sidebarPositions,
-		/** A workspace's transcript; an archived one's is read again from the log. */
-		transcriptOf,
+
 		/** Only release image IDs when every workspace that used them goes. */
 		imagesOnlyIn(ids: Set<string>): string[] {
 			const images = new Set<string>();
@@ -1721,7 +1782,11 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 			followers.add(listener);
 			return () => {
 				followers.delete(listener);
-				if (!followers.size) listeners.delete(id);
+				if (!followers.size) {
+					listeners.delete(id);
+					const workspace = projection.get().get(id);
+					if (workspace) transcripts.touch(workspace);
+				}
 			};
 		}
 	};

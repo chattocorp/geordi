@@ -13,6 +13,7 @@ import {
 	renameSync,
 	statSync
 } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -322,6 +323,110 @@ describe('workspaces', () => {
 			{ kind: 'turn' },
 			{ kind: 'user' }
 		]);
+	});
+
+	it('loads idle transcripts only on demand and keeps them while followed or running', () => {
+		const { store, repos, dispatch, workspaces, create, sent } = setup();
+		const id = create('Review');
+		acknowledgePrompt(workspaces, sent.at(-1));
+		workspaces.record(id, { kind: 'text', text: 'Ready' });
+		workspaces.record(id, { kind: 'turn.completed' });
+		const expected = workspaces.get(id).transcript;
+		const replay = createWorkspaces(store, repos, dispatch);
+		const read = vi.spyOn(store, 'readStream');
+		vi.useFakeTimers();
+		try {
+			expect(replay.all()[0]).not.toHaveProperty('transcript');
+			replay.summary(id);
+			replay.reconcile([]);
+			replay.record(id, { kind: 'worktree', path: '/repo', branch: 'main' });
+			expect(read).not.toHaveBeenCalled();
+
+			const follower = replay.followTranscript(id);
+			expect(follower.read()).toEqual(expected);
+			vi.advanceTimersByTime(60_000);
+			expect(replay.get(id).transcript).toEqual(expected);
+			follower.close();
+			vi.advanceTimersByTime(20_000);
+			expect(replay.get(id).transcript).toEqual(expected);
+			vi.advanceTimersByTime(20_000);
+			expect(replay.get(id).transcript).toEqual(expected);
+			expect(read).toHaveBeenCalledTimes(1);
+
+			vi.advanceTimersByTime(31_000);
+			expect(replay.get(id).transcript).toEqual(expected);
+			expect(read).toHaveBeenCalledTimes(2);
+			replay.record(id, { kind: 'turn.started' });
+			vi.advanceTimersByTime(60_000);
+			replay.record(id, { kind: 'text', text: 'More' });
+			expect(replay.get(id).transcript.at(-1)).toMatchObject({ text: 'More' });
+			expect(read).toHaveBeenCalledTimes(2);
+			replay.record(id, { kind: 'turn.completed' });
+			vi.advanceTimersByTime(31_000);
+			expect(replay.get(id).transcript.at(-2)).toMatchObject({ text: 'More' });
+			expect(read).toHaveBeenCalledTimes(3);
+		} finally {
+			vi.useRealTimers();
+			store.close();
+		}
+	});
+
+	it('rebuilds only the prefix before applying a batch to an unloaded conversation', () => {
+		const { store, repos, dispatch, workspaces, create } = setup();
+		const id = create('Check');
+		workspaces.record(id, { kind: 'turn.completed' });
+		const before = workspaces.get(id).transcript;
+		const replay = createWorkspaces(store, repos, dispatch);
+		const output = (event: AgentEvent): GeordiEvent => ({
+			type: 'workspace.output',
+			stream: `workspace:${id}`,
+			data: { id, event }
+		});
+		store.append([
+			output({ kind: 'turn.started' }),
+			output({ kind: 'text', text: 'One reply' }),
+			output({ kind: 'turn.completed' })
+		]);
+		expect(replay.get(id).transcript).toMatchObject([
+			...before,
+			{ kind: 'text', text: 'One reply' },
+			{ kind: 'turn' }
+		]);
+	});
+
+	it('restores a team checkpoint and replays only the events after it', async () => {
+		const database = join(mkdtempSync(join(tmpdir(), 'geordi-checkpoint-')), 'events.db');
+		const { store, workspaces, createTeam, dispatch } = setup({ database });
+		const db = new DatabaseSync(database);
+		vi.useFakeTimers();
+		try {
+			// Cross the checkpoint interval without generating ten thousand events.
+			db.exec("UPDATE sqlite_sequence SET seq = 10000 WHERE name = 'events'");
+			const [lead, dev] = createTeam('Plan');
+			workspaces.agents.postMessage(lead, 'Build', [dev]);
+			workspaces.record(dev, { kind: 'text', id: 'a', text: 'Starting' });
+			vi.advanceTimersByTime(5000);
+			// An update during compression must not advance the saved sequence.
+			workspaces.record(dev, { kind: 'text', id: 'a', text: 'Finished' });
+			workspaces.record(dev, { kind: 'turn.completed' });
+			await vi.waitFor(() => expect(db.prepare('SELECT 1 FROM checkpoints').get()).toBeTruthy());
+			const expected = workspaces.teamChat(lead);
+			const transcript = workspaces.get(dev).transcript;
+			store.close();
+			const fresh = new EventStore<GeordiEvent>(database);
+			const parse = vi.spyOn(JSON, 'parse');
+			const replay = createWorkspaces(fresh, createRepos(fresh), dispatch);
+			const parsed = parse.mock.calls.map(([json]) => json);
+			parse.mockRestore();
+			expect(parsed.some((json) => json.includes('Starting'))).toBe(false);
+			expect(parsed.some((json) => json.includes('Finished'))).toBe(true);
+			expect(replay.get(dev).transcript).toEqual(transcript);
+			expect(replay.teamChat(lead)).toEqual(expected);
+			fresh.close();
+		} finally {
+			db.close();
+			vi.useRealTimers();
+		}
 	});
 
 	it('counts each team session once across branches, archive and replay', () => {
@@ -2242,7 +2347,7 @@ describe('event logs from before a workspace had one conversation', () => {
 		restart.reconcile(['w']);
 		expect(read).not.toHaveBeenCalled();
 		expect(restart.get('w').transcript).toEqual(before);
-		expect(read.mock.calls).toEqual([['workspace:w'], ['session:s1']]);
+		expect(read.mock.calls.map(([stream]) => stream)).toEqual(['workspace:w', 'session:s1']);
 		expect(restart.agents.workspace('s2').transcript).toEqual([
 			{ kind: 'text', text: 'Reviewed.', at: expect.any(String) }
 		]);

@@ -22,3 +22,4 @@
 | [ADR-018](ADR-018-the-forge-talks-to-upstream-forges.md)         | The forge talks to upstream forges; the daemon does what needs a machine | 2026-12-02 |
 | [ADR-019](ADR-019-workspace-supervision-without-the-outline.md)  | Workspace supervision without the outline                                | 2026-12-03 |
 | [ADR-020](ADR-020-team-members-and-sessions.md)                  | Team members and their worktree sessions                                 | 2026-12-16 |
+| [ADR-021](ADR-021-workspace-checkpoints.md)                      | Workspace projection checkpoints                                         | 2026-12-29 |

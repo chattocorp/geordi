@@ -7,6 +7,7 @@
 	"scripts": {
 		"dev": "pnpm --parallel --filter './apps/*' dev",
 		"build": "pnpm -r build",
+		"benchmark:startup": "pnpm --filter @geordi/web build && node apps/web/scripts/benchmark-startup.mjs",
 		"check": "pnpm -r check",
 		"lint": "prettier --check . && eslint .",
 		"format": "prettier --write .",

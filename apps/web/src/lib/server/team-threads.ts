@@ -23,9 +23,14 @@ type Active = {
 
 /** One stretch of work per delivery, bounded by the next input or turn end.
  * A private message also closes a stretch, even if it steers the same turn. */
-export function createTeamThreads() {
+export function threadState() {
 	const active = new Map<string, Active>();
 	const history = new Map<string, TeamThread[]>();
+	return { active, history };
+}
+
+export function createTeamThreads(state: ReturnType<typeof threadState>) {
+	const { active, history } = state;
 
 	function finish(w: Workspace, at: string, continuing?: number) {
 		const entry = active.get(w.id);

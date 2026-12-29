@@ -92,7 +92,7 @@ export function plainFailure<T extends AgentEvent>(event: T): T {
  *   there is at the top.
  * - Items had notes, and a workspace todos that were ticked off: neither says anything now.
  */
-export function createUpcaster() {
+export function legacyState() {
 	/** Which workspace an old session's messages and output belong to now. */
 	const workspaceOf = new Map<string, string>();
 	/** Old workspaces still waiting for their first session, to learn their agent. */
@@ -104,6 +104,11 @@ export function createUpcaster() {
 	 * other events need no filtering: the projection ignores events of unknown workspaces.
 	 */
 	const gone = new Set<string>();
+	return { workspaceOf, waiting, known, gone };
+}
+
+export function createUpcaster(state: ReturnType<typeof legacyState>) {
+	const { workspaceOf, waiting, known, gone } = state;
 	/** Types of events no version of this code wrote (a branch's build, say): said once each. */
 	const unknown = new Set<string>();
 
