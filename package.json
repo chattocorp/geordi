@@ -11,7 +11,7 @@
 		"check": "pnpm -r check",
 		"lint": "prettier --check . && eslint .",
 		"format": "prettier --write .",
-		"test": "pnpm -r test",
+		"test": "node --test scripts/test.test.mjs && node scripts/test.mjs",
 		"cli": "pnpm --filter @geordi/cli start",
 		"desktop": "pnpm --filter @geordi/desktop start",
 		"desktop:dev": "pnpm --filter @geordi/desktop dev:app",
