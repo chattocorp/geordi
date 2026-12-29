@@ -11,6 +11,7 @@
 	import Disclosure from '@geordi/ui/Disclosure.svelte';
 	import TeamThreadLink from './TeamThreadLink.svelte';
 	import TeamAvatar from '@geordi/ui/TeamAvatar.svelte';
+	import { threadAnswer } from '#lib/transcript.ts';
 	import { teamPullKey, teamPullRef } from '#lib/review.ts';
 	import { setWorkLinks, type WorkLinks } from '#lib/workspace-links.ts';
 	import type { TeamReference } from '#lib/server/workspace-projection.ts';
@@ -382,6 +383,7 @@
 				{#each threads as thread, index (thread.input)}
 					{@const session = sessions.get(thread.session)}
 					{#if session}
+						{@const answer = threadAnswer(thread, session.id)}
 						<article class:mt-1={index > 0}>
 							<TeamThreadLink
 								{session}
@@ -390,6 +392,23 @@
 								summary={handoff(post) ? handoffPreview(post) : undefined}
 								showBranch={!!members.get(session.id)?.sessions}
 							/>
+							<!-- The row above is its header: it says who answered, and opens the thread. -->
+							{#if answer}
+								<div class="flex gap-3.5 pb-3">
+									<span class="w-8 shrink-0"></span>
+									<div class="min-w-0 flex-1">
+										<Markdown
+											agentDirectives
+											preserveLineBreaks
+											text={answer.text}
+											fileLinks={navigation?.links(session.worktreeId) ?? null}
+											onrun={shellFor?.(session)}
+											pictures={postPictures(answer)}
+											pullRepo={roster.postRepo(answer)}
+										/>
+									</div>
+								</div>
+							{/if}
 						</article>
 					{/if}
 				{/each}
