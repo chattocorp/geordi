@@ -17,7 +17,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import type { Agent, AgentEvent, Changes, ForgeMessage } from '@geordi/protocol';
+import type { Agent, AgentEvent, Changes, ForgeMessage, Harness } from '@geordi/protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { sidebarRows } from '#lib/family.ts';
 import { rosterFor } from '#lib/available-presets.ts';
@@ -133,6 +133,343 @@ const refusal = (message: RegExp) =>
 	expect.objectContaining({
 		body: expect.objectContaining({ message: expect.stringMatching(message) })
 	});
+
+describe('workspace views', () => {
+	it('lists idle teams, classic chats and archived usage without reading any transcripts', () => {
+		const { store, repos, repo, dispatch, workspaces: w, create, createTeam, sent } = setup();
+		const [lead, dev] = createTeam('Plan');
+		w.agents.postMessage(lead, 'Build', [dev]);
+		const classic = create('Review');
+		const usage = { totalTokens: 7, inputTokens: 5, outputTokens: 2 };
+		for (const id of [lead, dev, classic]) {
+			readsAll(w, sent, id);
+			w.record(id, { kind: 'turn.completed', usage });
+		}
+		w.archive(dev);
+		const replay = createWorkspaces(store, repos, dispatch);
+		const read = vi.spyOn(store, 'readStream');
+		expect(replay.workspaceChat(classic)?.legacy).toBe(true);
+		expect(replay.teamChat(classic)).toBeNull();
+		expect(replay.workspaceChat(lead)?.members).toHaveLength(2);
+		expect(replay.agents.readChat(lead).members).toHaveLength(1);
+		expect(replay.workspaceTokenUsage(lead)?.totalTokens).toBe(14);
+		expect(replay.archived()).toMatchObject([{ id: dev, tokenUsage: usage }]);
+		expect(replay.all().map((w) => w.id)).toEqual([classic, lead]);
+		expect(replay.list(repo.id, true).map((w) => w.id)).toEqual([classic, dev, lead]);
+		expect(read).not.toHaveBeenCalled();
+		replay.get(classic);
+		expect(read).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps live usage local to its session and flushes once on failure', () => {
+		const { store, repos, dispatch, workspaces: w, create, sent } = setup();
+		const id = create('Check');
+		acknowledgePrompt(w, sent.at(-1));
+		const other = create('Build');
+		const listener = vi.fn();
+		const stop = w.followUsage(listener);
+		w.measure(id, { used: 1, size: 10 });
+		stop();
+		const latest = { used: 2, size: 10 };
+		w.measure(id, latest);
+		expect(listener.mock.calls).toEqual([[id]]);
+		expect(w.summary(other).usage).toBeNull();
+		expect(w.summary(id).usage).toEqual(latest);
+		expect(createWorkspaces(store, repos, dispatch).summary(id).usage).toBeNull();
+		w.record(id, { kind: 'turn.failed', error: 'Stopped' }, 'host/12');
+		const replay = createWorkspaces(store, repos, dispatch);
+		replay.record(id, { kind: 'turn.failed', error: 'Stopped' }, 'host/12');
+		replay.measure(id, latest);
+		expect(replay.summary(id).usage).toEqual(latest);
+		expect(store.readAll().filter((e) => e.type === 'workspace.usage')).toHaveLength(1);
+	});
+
+	it('selects the busy session without exposing its private delivery to the original session', () => {
+		const { workspaces: w, createTeam, repos, store, dispatch } = setup();
+		const [lead, dev, third] = createTeam('Plan', ['Lead', 'Dev', 'Third']);
+		const other = w.agents.postMessage(lead, 'Separate review', [dev], {
+			worktree: 'own'
+		}).worktreeId!;
+		for (const domain of [w, createWorkspaces(store, repos, dispatch)]) {
+			const chat = domain.workspaceChat(lead)!;
+			expect(chat.members.find((m) => m.id === dev)).toMatchObject({
+				sessionId: other,
+				worktreeId: other
+			});
+			expect(chat.posts.map((p) => p.text)).toContain('Separate review');
+			const messages = (id: string) => domain.agents.readChat(id).messages.map((p) => p.text);
+			expect(messages(other)).toContain('Separate review');
+			expect(messages(dev)).not.toContain('Separate review');
+			expect(messages(third)).not.toContain('Separate review');
+		}
+	});
+
+	it('keeps transcript edits independent for followers with different read schedules', () => {
+		const { workspaces: w, create } = setup();
+		const id = create('Plan');
+		const first = w.followTranscript(id);
+		const second = w.followTranscript(id);
+		expect(first.read()).toEqual(second.read());
+		w.record(id, { kind: 'text', id: 'reply', text: 'Starting' });
+		const initial = first.read();
+		expect(first.read()).toEqual({ edits: [] });
+		w.record(id, { kind: 'text', id: 'reply', text: 'Done' });
+		const update = first.read();
+		const both = second.read();
+		expect(both).toEqual({
+			edits: [initial, update].flatMap((batch) => ('edits' in batch ? batch.edits : []))
+		});
+		expect(both).toMatchObject({ edits: [expect.anything(), expect.anything()] });
+		first.close();
+		second.close();
+	});
+});
+
+describe('workspace settings, naming and access across replay', () => {
+	it('keeps only supported inherited settings and refuses invalid explicit efforts before creation', () => {
+		const { workspaces: w, create, store, repos, dispatch } = setup();
+		const root = create('Delegate');
+		w.configure(root, { model: 'large', effort: 'high', permissionMode: 'sandboxed' });
+		const offered: Harness[] = [
+			{
+				agent: 'claude',
+				efforts: ['low', 'high'],
+				permissionModes: ['sandboxed'],
+				models: [{ id: 'small', name: 'Small', efforts: ['low'] }]
+			}
+		];
+		const task = { worktree: 'own', prompt: 'Build', model: 'small' } as const;
+		const before = store.readAll().length;
+		expect(() => w.agents.start(root, { ...task, effort: 'high' }, offered)).toThrow(
+			refusal(/offers no effort high/)
+		);
+		expect(store.readAll()).toHaveLength(before);
+		const child = w.agents.start(root, task, offered).id;
+		const preset = w.agents.start(
+			root,
+			{
+				worktree: 'own',
+				prompt: 'Check',
+				preset: { name: 'review', label: 'Review', description: 'Reviewer', agent: 'claude' }
+			},
+			offered
+		).id;
+		for (const domain of [w, createWorkspaces(store, repos, dispatch)]) {
+			expect(domain.summary(child).settings).toStrictEqual({
+				model: 'small',
+				permissionMode: 'sandboxed'
+			});
+			expect(domain.summary(preset).settings).toStrictEqual({ permissionMode: 'sandboxed' });
+		}
+	});
+
+	it('preserves a deliberate choice of the current title after an echoed prompt and restart', () => {
+		const { workspaces: w, create, store, repos, dispatch } = setup();
+		const id = create('');
+		w.send(id, 'Check the build\nInclude the tests');
+		w.record(id, { kind: 'title', title: 'Check the build Include…' });
+		expect(w.summary(id).title).toBe('Check the build');
+		w.record(id, { kind: 'title', title: 'Build verification' });
+		expect(w.summary(id).title).toBe('Build verification');
+		w.rename(id, 'Build verification');
+		const replay = createWorkspaces(store, repos, dispatch);
+		expect(() => replay.agents.name(id, 'Replace it')).toThrow(refusal(/person chose/));
+		replay.record(id, { kind: 'title', title: 'Late title' });
+		expect(replay.summary(id)).toMatchObject({ title: 'Build verification', manuallyNamed: true });
+	});
+
+	it('archives a reviewer with the checkout owner while only its supervisor can control it', () => {
+		const { workspaces: w, create, store, repos, dispatch } = setup();
+		const lead = create('Plan');
+		const owner = w.agents.start(lead, { worktree: 'own', prompt: 'Build' }).id;
+		const reviewer = w.agents.start(lead, {
+			worktree: 'shared',
+			workspace: owner,
+			prompt: 'Review'
+		}).id;
+		for (const domain of [w, createWorkspaces(store, repos, dispatch)]) {
+			expect(domain.ancestors(reviewer).map((w) => w.id)).toEqual([lead]);
+			expect(domain.sharing(owner).map((w) => w.id)).toEqual([owner, reviewer]);
+			expect(domain.worktreeInUse(owner)).toBe(true);
+			expect(domain.children(owner)).toEqual([]);
+			expect(domain.descendants(owner)).toEqual([reviewer]);
+			expect(domain.descendants(lead)).toEqual([owner, reviewer]);
+			expect(domain.agents.get(lead, reviewer).id).toBe(reviewer);
+			expect(domain.agents.workspace(owner, reviewer).id).toBe(reviewer);
+			expect(() => domain.agents.stop(owner, reviewer)).toThrow(refusal(/supervise/));
+			expect(() => domain.agents.send(owner, reviewer, 'Stop')).toThrow(refusal(/report to/));
+		}
+	});
+
+	it('keeps a reviewer in the purge set after it leaves the active worktree and supervision lists', () => {
+		const { workspaces: w, create, store, repos, dispatch } = setup();
+		const root = create('Plan');
+		const owner = w.agents.start(root, { worktree: 'own', prompt: 'Build' }).id;
+		const reviewer = w.agents.start(root, {
+			workspace: owner,
+			worktree: 'shared',
+			prompt: 'Review'
+		}).id;
+		for (const id of [reviewer, owner]) {
+			w.record(id, { kind: 'turn.completed' });
+			w.archive(id);
+		}
+		const replay = createWorkspaces(store, repos, dispatch);
+		expect(replay.sharing(owner)).toEqual([]);
+		expect(replay.children(root)).toEqual([]);
+		expect(replay.purge([owner]).purged).toBe(2);
+		const after = createWorkspaces(store, repos, dispatch);
+		expect(after.summary(root).id).toBe(root);
+		expect(() => after.summary(reviewer)).toThrow(refusal(/not found/));
+	});
+
+	it('checks an external grant through every generation, including after revocation', () => {
+		const { workspaces: w, repo, store, repos, dispatch } = setup();
+		const token = w.access.issue('Client', [repo.id]);
+		const client = w.agents.authenticate(token)!;
+		const lead = w.agents.start(client, {
+			repository: repo.id,
+			worktree: 'own',
+			prompt: 'Plan'
+		}).id;
+		const child = w.agents.start(lead, { worktree: 'shared', prompt: 'Build' }).id;
+		const other = w.agents.start(child, { worktree: 'own', prompt: 'Review' }).id;
+		const later = mkdtempSync(join(tmpdir(), 'geordi-later-'));
+		execFileSync('git', ['init', '-q', later]);
+		const repo2 = repos.register(later);
+		const hidden = w.create({ repoId: repo2.id, agent: 'claude', prompt: '' });
+		const replay = createWorkspaces(store, repos, dispatch);
+		expect(replay.agents.listRepositories(other).map((r) => r.id)).toEqual([repo.id]);
+		expect(replay.agents.workspace(other, lead).id).toBe(lead);
+		expect(() => replay.agents.workspace(other, hidden)).toThrow(refusal(/not found/));
+		replay.access.revoke(client);
+		for (const domain of [replay, createWorkspaces(store, repos, dispatch)]) {
+			expect(domain.agents.authenticate(token)).toBeNull();
+			expect(domain.agents.listRepositories(other)).toEqual([]);
+			expect(() => domain.agents.workspace(other, lead)).toThrow(refusal(/not found/));
+		}
+	});
+});
+
+describe('message and question delivery', () => {
+	it('checks every recipient before creating a session and delivers once per member in mention order', () => {
+		const { workspaces: w, createTeam, sent, store, repos, dispatch } = setup();
+		const [lead, dev, reviewer] = createTeam('Plan', ['Lead', 'Dev', 'Reviewer']);
+		const tree = w.agents.postMessage(lead, 'Build', [dev], { worktree: 'own' }).worktreeId!;
+		const before = store.readAll().length;
+		const count = sent.length;
+		expect(() =>
+			w.agents.postMessage(lead, 'Check', [reviewer, 'missing'], { worktree: tree })
+		).toThrow(refusal(/Unknown team member/));
+		expect(store.readAll()).toHaveLength(before);
+		expect(sent).toHaveLength(count);
+		const result = w.agents.postMessage(lead, 'Check', [reviewer, dev, reviewer], {
+			worktree: tree
+		});
+		const [extra] = result.sessions!;
+		expect(result.sessions).toEqual([extra, tree]);
+		expect(
+			sent
+				.slice(count)
+				.filter((m) => m.type === 'agent.message')
+				.map((m) => m.workspaceId)
+		).toEqual([extra, tree]);
+		const replay = createWorkspaces(store, repos, dispatch);
+		expect(replay.workspaceChat(lead)?.posts.at(-1)).toMatchObject({
+			mentions: [reviewer, dev],
+			recipientSessions: [extra, tree]
+		});
+		expect(replay.agents.readChat(reviewer).messages.some((p) => p.text === 'Check')).toBe(false);
+	});
+
+	it('retries an unacknowledged branch delivery with its original settings and the lead scratchpad', () => {
+		const { workspaces: w, createTeam, sent, store, repos, dispatch } = setup();
+		const [lead, dev] = createTeam('Plan');
+		readsAll(w, sent, lead);
+		w.configure(dev, { model: 'large', effort: 'high' });
+		const tree = w.agents.postMessage(lead, 'Build', [dev], { worktree: 'own' }).worktreeId!;
+		const original = sent.find((m) => m.type === 'agent.message' && m.workspaceId === tree);
+		if (original?.type !== 'agent.message') throw new Error('Missing delivery');
+		w.configure(tree, { model: 'small' });
+		const replay = createWorkspaces(store, repos, dispatch);
+		sent.length = 0;
+		replay.reconcile([lead, tree]);
+		expect(sent).toMatchObject([
+			{
+				type: 'agent.message',
+				workspaceId: tree,
+				worktreeId: tree,
+				deliveryId: original.deliveryId,
+				settings: { model: 'large', effort: 'high' },
+				scratchpad: { worktreeId: lead },
+				prompt: original.prompt
+			}
+		]);
+		acknowledgePrompt(replay, sent[0]);
+		sent.length = 0;
+		replay.reconcile([lead, tree]);
+		expect(sent).toEqual([]);
+	});
+
+	it('keeps a queued review private through restart and publishes its reference once', () => {
+		const { workspaces: w, createTeam, sent, store, repos, dispatch } = setup();
+		const [lead, peer] = createTeam('First');
+		readsAll(w, sent, lead);
+		const reference = { worktree: lead, branch: 'main', path: 'src/main.ts' };
+		w.postToTeam(lead, 'Check this', [lead], { reference, queue: true });
+		const replay = createWorkspaces(store, repos, dispatch);
+		expect(replay.workspaceChat(lead)?.posts.map((p) => p.text)).toEqual(['First']);
+		replay.record(lead, { kind: 'turn.completed' }, 'host/11');
+		const restored = createWorkspaces(store, repos, dispatch);
+		restored.record(lead, { kind: 'turn.completed' }, 'host/11');
+		expect(
+			restored.workspaceChat(lead)?.posts.filter((p) => p.text === 'Check this')
+		).toMatchObject([{ reference, mentions: [lead] }]);
+		expect(restored.agents.readChat(peer).messages.map((p) => p.text)).toEqual(['First']);
+	});
+
+	it('retries only the unacknowledged answer when siblings use the same question ID', () => {
+		const { workspaces: w, create, sent, store, repos, dispatch } = setup();
+		const root = create('Plan');
+		const children = ['One', 'Two'].map(
+			(prompt) => w.agents.start(root, { worktree: 'own', prompt }).id
+		);
+		for (const id of [root, ...children]) readsAll(w, sent, id);
+		for (const id of children)
+			w.record(id, {
+				kind: 'question',
+				id: 'choice',
+				questions: [
+					{
+						question: 'Pick',
+						multiSelect: true,
+						options: [{ label: 'A (Recommended)' }, { label: 'B' }]
+					}
+				]
+			});
+		const [first, second] = children;
+		w.agents.forwardQuestion(root, first, 'choice');
+		w.answer(first, 'choice', ['B']);
+		w.record(first, { kind: 'answer.received', id: 'choice' });
+		w.agents.answerQuestion(root, second, 'choice', ['A\nB']);
+		const replay = createWorkspaces(store, repos, dispatch);
+		sent.length = 0;
+		replay.reconcile([root, ...children]);
+		expect(sent).toEqual([
+			{
+				type: 'agent.answer',
+				workspaceId: second,
+				questionId: 'choice',
+				answers: ['A (Recommended)\nB']
+			}
+		]);
+		replay.record(second, { kind: 'answer.received', id: 'choice' });
+		sent.length = 0;
+		createWorkspaces(store, repos, dispatch).reconcile([root, ...children]);
+		expect(sent).toEqual([]);
+		expect(store.readAll().filter((e) => e.type === 'workspace.answered')).toHaveLength(2);
+	});
+});
 
 describe('workspaces', () => {
 	it('finds idle workspaces whose worktree it never heard of, and records each once', () => {
