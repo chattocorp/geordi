@@ -2,10 +2,31 @@ import { resolve } from 'node:path';
 import { storybookTest } from '@storybook/addon-vitest/vitest-plugin';
 import tailwindcss from '@tailwindcss/vite';
 import { playwright } from '@vitest/browser-playwright';
+import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { unreleased } from './unreleased.ts';
+
+// Browser fixtures have no daemon or image store. Native image requests bypass
+// window.fetch mocks and would otherwise run SvelteKit's server in Vitest.
+const fixtureImages: Plugin = {
+	name: 'geordi-browser-fixture-images',
+	enforce: 'pre',
+	configureServer(server) {
+		server.middlewares.use((request, response, next) => {
+			if (request.method !== 'GET') return next();
+			const path = request.url?.split('?')[0] ?? '';
+			if (/^\/(repos\/[^/]+\/icon|workspaces\/[^/]+\/picture)$/.test(path)) {
+				// Exercise the fallback for unavailable repository and worktree pictures.
+				response.writeHead(204).end();
+			} else if (/^\/images\/(photo|image-\d+)$/.test(path)) {
+				response.writeHead(200, { 'Content-Type': 'image/svg+xml' });
+				response.end('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>');
+			} else next();
+		});
+	}
+};
 
 export default defineConfig({
 	define: {
@@ -45,6 +66,7 @@ export default defineConfig({
 			{
 				// What only runs in a browser: runes' effects, components' modules (`*.svelte.spec.ts`).
 				extends: './vite.config.ts',
+				plugins: [fixtureImages],
 				test: {
 					name: 'client',
 					include: ['src/**/*.svelte.{test,spec}.{js,ts}'],
@@ -76,7 +98,7 @@ export default defineConfig({
 						'pele/lazy'
 					]
 				},
-				plugins: [storybookTest({ configDir: `${import.meta.dirname}/.storybook` })],
+				plugins: [fixtureImages, storybookTest({ configDir: `${import.meta.dirname}/.storybook` })],
 				test: {
 					name: 'storybook',
 					// After the other projects: beside a second browser that loads every story, each

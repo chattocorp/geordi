@@ -23,6 +23,10 @@ import { EventStore, type GeordiEvent } from './events/index.ts';
 import { createRepos } from './repos.ts';
 import { createWorkspaces } from './workspaces.ts';
 
+const WAIT = { timeout: 10_000 };
+// A test can start a host, reconnect and start a replacement before cleaning up.
+vi.setConfig({ testTimeout: 4 * WAIT.timeout });
+
 /** The agent's side of ACP: it notes what it is told and in which mode, and holds a turn on request. */
 const AGENT = `
 const fs = require('node:fs');
@@ -48,9 +52,9 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
 	fs.appendFileSync(process.env.HEARD, said + ' in ' + mode.currentValue + '\\n');
 	state('running');
 	result({ messageId: String(id) });
-	if (said !== 'First') return done();
+	if (said !== 'First' && said !== 'Second') return done();
 	const wait = setInterval(() => {
-		if (!fs.existsSync(process.env.RELEASE)) return;
+		if (!fs.existsSync(process.env.RELEASE + said)) return;
 		clearInterval(wait);
 		done();
 	}, 10);
@@ -86,7 +90,7 @@ async function setup() {
 		onSuggestion: vi.fn()
 	});
 	const workspaces = createWorkspaces(store, repos, (message) => hub.send(message));
-	await vi.waitFor(() => expect(hub.port()).toBeTruthy());
+	await vi.waitFor(() => expect(hub.port()).toBeTruthy(), WAIT);
 
 	let socket: WebSocket | undefined;
 	/** Set, the forge is not told of a turn's end; or it is, but its answers are lost. */
@@ -181,7 +185,7 @@ async function setup() {
 				harnesses: []
 			} satisfies DaemonMessage)
 		);
-		await vi.waitFor(() => expect(socket).toBe(next));
+		await vi.waitFor(() => expect(socket).toBe(next), WAIT);
 	}
 	await connect();
 
@@ -194,7 +198,7 @@ async function setup() {
 	const reconnect = async () => {
 		end = undefined;
 		socket!.terminate();
-		await vi.waitFor(() => expect(hub.connected()).toEqual([]));
+		await vi.waitFor(() => expect(hub.connected()).toEqual([]), WAIT);
 		await connect();
 	};
 
@@ -219,7 +223,7 @@ async function setup() {
 		heard: () => (existsSync(heard) ? readFileSync(heard, 'utf8').trim().split('\n') : []),
 		endOfTurn: (what: typeof end, ending: typeof kind = 'turn.completed') =>
 			([end, kind] = [what, ending]),
-		release: () => writeFileSync(release, ''),
+		release: (turn = 'First') => writeFileSync(release + turn, ''),
 		/** Keeps the host from reading what it is told, as between two looks at its input. */
 		freeze: (id: string) => process.kill(host(id), 'SIGSTOP'),
 		die: (id: string) => process.kill(-host(id), 'SIGKILL'),
@@ -231,7 +235,7 @@ async function setup() {
 				left.add(session);
 				session.detach();
 			}
-			await vi.waitFor(() => expect(sessions.size).toBe(0));
+			await vi.waitFor(() => expect(sessions.size).toBe(0), WAIT);
 			starts = daemon();
 			for (const [id, session] of resumeSessions(sessionsDir, emitFor, connected))
 				follow(id, session);
@@ -266,8 +270,24 @@ async function working(before: PermissionMode, run: (team: Team, id: string) => 
 	}
 }
 
-const WAIT = { timeout: 10_000 };
 const IN = { auto: 'auto', 'full-access': 'bypassPermissions' };
+
+it('can replace the host twice as queued turns change permissions', async ({ task }) => {
+	// Each replacement can use the full startup wait, in addition to the initial host.
+	expect(task.timeout).toBeGreaterThan(3 * WAIT.timeout);
+	await working('auto', async (team, id) => {
+		const { workspaces } = team;
+		workspaces.send(id, 'Second');
+		workspaces.configure(id, { permissionMode: 'full-access' });
+		team.release();
+		await vi.waitFor(() => expect(team.heard()).toHaveLength(2), WAIT);
+		workspaces.send(id, 'Third');
+		workspaces.configure(id, { permissionMode: 'auto' });
+		team.release('Second');
+		await vi.waitFor(() => expect(team.heard()).toHaveLength(3), WAIT);
+		expect(team.heard()).toEqual(['First in auto', 'Second in bypassPermissions', 'Third in auto']);
+	});
+});
 
 it.each([
 	['full-access', 'auto', undefined],

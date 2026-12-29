@@ -1,5 +1,6 @@
 <script module lang="ts">
-	import { expect, waitFor } from 'storybook/test';
+	import { waitForRender } from '#lib/wait-for-render.ts';
+	import { expect } from 'storybook/test';
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import DiffSection from '@geordi/ui/DiffSection.svelte';
 	import DiffView from '@geordi/ui/DiffView.svelte';
@@ -38,7 +39,7 @@
 	name="New file"
 	asChild
 	play={async ({ canvasElement }) => {
-		await waitFor(() =>
+		await waitForRender(() =>
 			expect(
 				canvasElement.querySelector('diffs-container')?.shadowRoot?.querySelector('code')
 					?.textContent
@@ -94,7 +95,7 @@
 	asChild
 	play={async ({ canvasElement }) => {
 		// shown in its place in the viewer, not where the story put it
-		await waitFor(() =>
+		await waitForRender(() =>
 			expect(canvasElement.querySelector('diffs-container')?.textContent).toContain(
 				'Is this one needed?'
 			)

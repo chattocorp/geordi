@@ -230,6 +230,8 @@ it('treats a restored image alone as a task', async () => {
 	sessionStorage.setItem('geordi:draft:new', JSON.stringify({ text: '', images: ['photo'] }));
 	open();
 	answer([]);
+	const image = page.getByRole('img', { name: 'Attached image 1' }).element() as HTMLImageElement;
+	await image.decode();
 	await expect.element(button(/^Start workspace$/)).toBeEnabled();
 	expect(page.getByText(/Geordi will create a new branch/).query()).toBeNull();
 });

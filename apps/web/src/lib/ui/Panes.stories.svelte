@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import { waitForRender } from '#lib/wait-for-render.ts';
 	import { expect, fireEvent, waitFor, within } from 'storybook/test';
 	import { defineMeta } from '@storybook/addon-svelte-csf';
 	import {
@@ -299,9 +300,13 @@
 		const button = canvas.getByRole('button', { name: 'Open scratchpad' });
 		const tab = canvas.getByRole('tab', { name: 'Scratchpad' });
 		await expect(tab).toHaveAttribute('aria-selected', 'true');
-		await expect(
-			await canvas.findByRole('textbox', { name: 'Scratchpad' }, { timeout: 4000 })
-		).toHaveTextContent('Check the preview');
+		const rendered = () =>
+			waitForRender(() =>
+				expect(canvas.getByRole('textbox', { name: 'Scratchpad' })).toHaveTextContent(
+					'Check the preview'
+				)
+			);
+		await rendered();
 		await expect(canvas.getByRole('tablist').getBoundingClientRect().right).toBeLessThanOrEqual(
 			button.getBoundingClientRect().left
 		);
@@ -317,6 +322,7 @@
 			'aria-selected',
 			'true'
 		);
+		await rendered();
 	}}
 >
 	<div class="flex h-48 bg-frame p-2">

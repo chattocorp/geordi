@@ -980,7 +980,8 @@
 			'Guard shared worktrees from update and continue'
 		);
 		// the picture of the repository its worktree is in, not its parent's
-		await expect(row.querySelector('img[src$="/repos/sample/icon"]')).not.toBeNull();
+		await expect(row.querySelector('img[src^="/repos/sample/icon"]')).not.toBeNull();
+		await expect(await within(row).findByText('S')).toBeVisible();
 		await expect(within(row).queryByRole('img', { name: 'Delegated workspace' })).toBeNull();
 	}}
 >
