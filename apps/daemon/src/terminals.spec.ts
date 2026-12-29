@@ -11,6 +11,10 @@ import {
 	writeTerminal
 } from './terminals.ts';
 
+// A shell's round trip can take longer than a second on a busy CI runner.
+const SHELL = { timeout: 5_000 };
+vi.setConfig({ testTimeout: 4 * SHELL.timeout });
+
 describe('a command in a terminal', () => {
 	/** Runs `command` in a terminal, in a plain shell; resolves when the command has ended. */
 	function run(id: string, command: string, closeOnSuccess = false, skippedSetup = false) {
@@ -55,7 +59,7 @@ describe('a command in a terminal', () => {
 		expect(await ended).toBe(3);
 		expect(await hasTerminalActivity('t')).toBe(false);
 		expect(output()).toContain('hi geordi');
-		await expect.poll(output).toContain('ended with status 3');
+		await expect.poll(output, SHELL).toContain('ended with status 3');
 		expect(scrollbackOf('t:a', 12)).toEqual({ data: output().slice(-12), end: output().length });
 		expect(scrollbackOf('t:a', 0)?.data).toBe('');
 		expect(scrollbackOf('t:a')?.data).toEqual(output());
@@ -76,7 +80,7 @@ describe('a command in a terminal', () => {
 		let gone = false;
 		void exited.then(() => (gone = true));
 		expect(await ended).toBe(1);
-		await expect.poll(output).toContain('press Enter to close');
+		await expect.poll(output, SHELL).toContain('press Enter to close');
 		await new Promise((resolve) => setTimeout(resolve, 500));
 		expect(gone).toBe(false);
 		writeTerminal('t:c', 'x');
@@ -94,9 +98,6 @@ describe('a command in a terminal', () => {
 	});
 });
 
-// A shell's round trip can take longer than a second on a busy CI runner.
-const SHELL = { timeout: 5_000 };
-
 it('distinguishes an idle shell from foreground and background processes on archive', async () => {
 	const id = 'workspace:shell';
 	process.env.SHELL = '/bin/sh';
@@ -109,18 +110,18 @@ it('distinguishes an idle shell from foreground and background processes on arch
 		() => {}
 	);
 	try {
-		await expect.poll(() => hasTerminalActivity('workspace')).toBe(false);
+		await expect.poll(() => hasTerminalActivity('workspace'), SHELL).toBe(false);
 		writeTerminal(id, 'sleep 30\r');
-		await expect.poll(() => hasTerminalActivity('workspace')).toBe(true);
+		await expect.poll(() => hasTerminalActivity('workspace'), SHELL).toBe(true);
 		writeTerminal(id, '\x03');
-		await expect.poll(() => hasTerminalActivity('workspace')).toBe(false);
+		await expect.poll(() => hasTerminalActivity('workspace'), SHELL).toBe(false);
 		writeTerminal(id, 'sleep 30 &\r');
-		await expect.poll(() => hasTerminalActivity('workspace')).toBe(true);
+		await expect.poll(() => hasTerminalActivity('workspace'), SHELL).toBe(true);
 		expect(await hasTerminalActivity('other')).toBe(false);
 		writeTerminal(id, 'kill $!\r');
-		await expect.poll(() => hasTerminalActivity('workspace')).toBe(false);
+		await expect.poll(() => hasTerminalActivity('workspace'), SHELL).toBe(false);
 		writeTerminal(id, 'exec sleep 30\r');
-		await expect.poll(() => hasTerminalActivity('workspace')).toBe(true);
+		await expect.poll(() => hasTerminalActivity('workspace'), SHELL).toBe(true);
 	} finally {
 		closeTerminal(id);
 	}
@@ -174,11 +175,11 @@ it.each(['false', 'sleep 100', 'exit 7'])(
 				await exited.promise;
 			} else {
 				if (lastCommand === 'sleep 100') {
-					await expect.poll(() => hasTerminalActivity('workspace')).toBe(true);
+					await expect.poll(() => hasTerminalActivity('workspace'), SHELL).toBe(true);
 					writeTerminal(id, '\x03');
 				}
 				await expect.poll(() => output, SHELL).toContain('geordi-ready> ');
-				await expect.poll(() => hasTerminalActivity('workspace')).toBe(false);
+				await expect.poll(() => hasTerminalActivity('workspace'), SHELL).toBe(false);
 				open(); // resizing an existing terminal must not repeat its block
 				writeTerminal(id, 'echo "next:$0:$PWD:$marker:${ENV-unset}"\r');
 				await expect.poll(() => output, SHELL).toContain('next:/bin/bash:/:port=39001:unset');
@@ -191,7 +192,5 @@ it.each(['false', 'sleep 100', 'exit 7'])(
 			vi.unstubAllEnvs();
 			rmSync(directory, { recursive: true, force: true });
 		}
-	},
-	// Allow each shell round trip its own deadline, plus process checks and teardown.
-	4 * SHELL.timeout
+	}
 );

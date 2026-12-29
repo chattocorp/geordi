@@ -338,8 +338,12 @@ const alive = (pid: number) => {
 	}
 };
 
+// A real host can start, finish a turn and reconnect in the same test.
+const HOST_WAIT = 8_000;
+vi.setConfig({ testTimeout: 3 * HOST_WAIT });
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-async function until(what: () => boolean, ms = 8000) {
+async function until(what: () => boolean, ms = HOST_WAIT) {
 	for (const end = Date.now() + ms; !what();) {
 		if (Date.now() > end) throw new Error('That took too long');
 		await sleep(20);

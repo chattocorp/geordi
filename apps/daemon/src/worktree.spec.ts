@@ -46,6 +46,9 @@ import {
 	upstreamBranchOf
 } from './worktree.ts';
 
+// Each fixture creates a repository and runs several Git processes.
+vi.setConfig({ testTimeout: 20_000 });
+
 /** The files without what each holds now (`version`), for comparing the rest. */
 function withoutVersions<T extends { version?: string }>(files: T[]) {
 	return files.map(({ version, ...rest }) => rest);

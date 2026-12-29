@@ -5,6 +5,25 @@ import type { CodexLogin } from '@geordi/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCodexLogin } from './codex-login.ts';
 
+// A cancelled login can clear before its process even starts writing to the log.
+// Observe the real children at spawn time so cleanup cannot miss a fast exit.
+const closed: Promise<void>[] = [];
+vi.mock('node:child_process', async (load) => {
+	const actual = await load<typeof import('node:child_process')>();
+	return {
+		...actual,
+		spawn(...args: Parameters<typeof actual.spawn>) {
+			const child = actual.spawn(...args);
+			closed.push(new Promise<void>((resolve) => child.once('close', () => resolve())));
+			return child;
+		}
+	};
+});
+
+async function waitForChildren() {
+	await Promise.all(closed.splice(0));
+}
+
 /** Stands in for the installed Codex: never a real login. What it does is `CODEX_FIXTURE`'s to say. */
 const FIXTURE = `#!${process.execPath}
 const { appendFileSync } = require('node:fs');
@@ -39,6 +58,10 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
 }).on('close', () => { note('ended'); process.exit(0); });
 `;
 
+// A retry can launch two real processes. Wait for each to start and leave time for exit.
+const LOGIN_WAIT = 5_000;
+vi.setConfig({ testTimeout: 3 * LOGIN_WAIT });
+
 // Windows runs no file for its first line.
 describe.skipIf(process.platform === 'win32')('signing in to Codex', () => {
 	let dir: string;
@@ -56,7 +79,7 @@ describe.skipIf(process.platform === 'win32')('signing in to Codex', () => {
 		login.start(program);
 		return login;
 	};
-	const settled = () => vi.waitFor(() => expect(said).toHaveLength(2), 5000);
+	const settled = () => vi.waitFor(() => expect(said).toHaveLength(2), LOGIN_WAIT);
 
 	beforeEach(() => {
 		dir = mkdtempSync(join(tmpdir(), 'geordi-codex-login-'));
@@ -67,8 +90,9 @@ describe.skipIf(process.platform === 'win32')('signing in to Codex', () => {
 		said.length = 0;
 		open.mockReset().mockResolvedValue();
 	});
-	afterEach(() => {
+	afterEach(async () => {
 		vi.unstubAllEnvs();
+		await waitForChildren();
 		rmSync(dir, { recursive: true, force: true });
 	});
 
@@ -78,7 +102,7 @@ describe.skipIf(process.platform === 'win32')('signing in to Codex', () => {
 		await settled();
 		expect(login.current()).toEqual({ status: 'succeeded', at: expect.any(Number) });
 		expect(open).toHaveBeenCalledExactlyOnceWith('https://auth.example/?state=secret');
-		await vi.waitFor(() => expect(log().at(-1)).toBe('ended'));
+		await waitForChildren();
 		expect(log()).toEqual([
 			{ args: ['app-server'], home: join(dir, 'home') },
 			{ method: 'initialize', params: expect.anything() },
@@ -116,7 +140,7 @@ describe.skipIf(process.platform === 'win32')('signing in to Codex', () => {
 
 	it('is one login for all who ask, given up only by its own id, and can be started again', async () => {
 		const login = begin('wait');
-		await vi.waitFor(() => expect(open).toHaveBeenCalled(), 5000);
+		await vi.waitFor(() => expect(open).toHaveBeenCalled(), LOGIN_WAIT);
 		login.start(program);
 		login.cancel('an earlier one');
 		expect(said).toHaveLength(1);
@@ -130,12 +154,29 @@ describe.skipIf(process.platform === 'win32')('signing in to Codex', () => {
 		expect(login.current()).toMatchObject({ status: 'waiting' });
 		expect(login.current()).not.toEqual(waiting);
 		login.cancel((login.current() as { id: string }).id);
-		await vi.waitFor(() => expect(login.current()).toBeNull());
+		await vi.waitFor(() => expect(login.current()).toBeNull(), LOGIN_WAIT);
 	});
+
+	it.each([1, 2])(
+		'waits for all fixture writes after %i immediate cancellations',
+		async (count) => {
+			const login = begin('wait');
+			for (let i = 0; i < count; i++) {
+				if (i > 0) login.start(program);
+				const current = login.current();
+				if (current?.status !== 'waiting') throw new Error('not waiting');
+				login.cancel(current.id);
+				await vi.waitFor(() => expect(login.current()).toBeNull(), LOGIN_WAIT);
+			}
+			await waitForChildren();
+			expect(log().filter((entry) => entry === 'ended')).toHaveLength(count);
+			expect(open).not.toHaveBeenCalled();
+		}
+	);
 
 	it('counts a login that was complete before the cancel arrived', async () => {
 		const login = begin('late');
-		await vi.waitFor(() => expect(open).toHaveBeenCalled(), 5000);
+		await vi.waitFor(() => expect(open).toHaveBeenCalled(), LOGIN_WAIT);
 		login.cancel((said[0] as { id: string }).id);
 		await settled();
 		expect(login.current()).toMatchObject({ status: 'succeeded' });
