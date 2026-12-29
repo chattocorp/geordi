@@ -1,12 +1,20 @@
 import { applyTodo, emptyTodos, type TodoChange } from '#lib/todo.ts';
-import { INVITEE, nextName, type Invitation } from '#lib/team-invite.ts';
+import { INVITEE, nextName } from '#lib/team-invite.ts';
 import { actionsFor } from '@geordi/ui/actions';
 import type { Standing } from './standings.ts';
 import type { Pill } from '@geordi/ui/pills';
-import { questionLabel } from '#lib/question-label.ts';
-import { copyText } from '#lib/copy-conversation.ts';
-import { promptTitle } from '#lib/prompt-title.ts';
-import { addUsage } from '#lib/tokens.ts';
+import {
+	createTeamMessages,
+	PAIR_DELIVERY_LIMIT,
+	type RecipientOptions,
+	type Recruitment
+} from './team-messages.ts';
+import {
+	createWorkspaceQuestions,
+	questionNotice,
+	routedQuestions
+} from './workspace-questions.ts';
+import { deliveryCommand } from './workspace-delivery.ts';
 import { problemOf } from '#lib/problem.ts';
 import { teamPullKey } from '#lib/review.ts';
 import type { SnoozedUntil } from '#lib/snooze.ts';
@@ -14,22 +22,15 @@ import { effectiveSnooze } from '#lib/family.ts';
 import { createAgentAccess, isExternal } from './agent-access.ts';
 import { createPreferences } from './preferences.ts';
 import { createImages } from './images.ts';
-import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { error } from '@sveltejs/kit';
 import {
-	AGENTS,
 	BRANCH_NAME,
-	MODEL_SETTING,
-	SETTING,
-	sameAgentSettings,
 	stoppedUnexpectedly,
 	type Agent,
 	type AgentEvent,
 	type AgentSettings,
-	type BackgroundTask,
 	type Question,
-	type TurnUsage,
-	type ContextUsage,
 	type ForgeMessage,
 	type Harness,
 	type Preset,
@@ -52,14 +53,22 @@ import {
 	type IssueLink,
 	type PendingMessage,
 	type Status,
-	type TranscriptEdit,
-	type TranscriptFollower,
-	type TranscriptUpdate,
 	type Workspace
 } from './workspace-projection.ts';
-import { instructionsFor, threadPrompt } from './instructions.ts';
 import type { createRepos } from './repos.ts';
-import { errorText, pageOf, turnBlobIndex, turnsOf } from './turns.ts';
+import { errorText, pageOf, turnsOf } from './turns.ts';
+import { createWorkspaceUsage } from './workspace-usage.ts';
+import { createWorkspaceViews } from './workspace-views.ts';
+import {
+	createWorkspaceSettings,
+	settingsFor,
+	chosenOf,
+	startSettings
+} from './workspace-settings.ts';
+import { createWorkspaceTitles, initialTitle } from './workspace-titles.ts';
+import { chatMember, starterOf, createWorkspaceFamily } from './workspace-family.ts';
+import { checkTeamStart, createWorkspaceAccess } from './workspace-access.ts';
+import { createTeamChatView } from './team-chat-view.ts';
 
 export type {
 	IssueLink,
@@ -72,17 +81,7 @@ export type {
 	WorkspacesEvent
 } from './workspace-projection.ts';
 
-export type WorkspaceSummary = Omit<
-	Workspace,
-	'transcript' | 'pendingMessages' | 'posts' | 'todos' | 'savedScratchpad'
-> & {
-	pendingDelivery?: boolean;
-};
-
-/** Work includes supervised agents in other repositories. They keep the ordinary agent API. */
-function chatMember(w: Workspace | undefined) {
-	return w?.team?.delegated ? undefined : w?.team;
-}
+export type { WorkspaceSummary } from './workspace-views.ts';
 
 /** What an agent sees of an agent it started (FDR-002). */
 export type AgentReport = {
@@ -121,19 +120,12 @@ export type Dispatch = (message: ForgeMessage) => boolean;
 /** Said of an issue in a repository the team does not work in. */
 export const FOREIGN_ISSUE = 'This issue is not in a repository this workspace works in.';
 
-/** What a workspace is called until it is told what to do, or named. */
-export const UNTITLED = 'New workspace';
+export { UNTITLED } from './workspace-titles.ts';
 
 /** How much of an agent's reply its parent is told when its turn ends; the rest is read. */
 const MAX_NOTICE = 10000;
 
-/** Deliveries between two sessions of a team, in both directions, since the last human input. */
-const PAIR_DELIVERY_LIMIT = 50;
-
-const received = (p: TeamPost, id: string, lead: string) =>
-	p.recipientSessions?.includes(id) ?? (p.mentions.length ? p.mentions.includes(id) : id === lead);
-
-type NewWorkspace = {
+export type NewWorkspace = {
 	teamChat?: boolean;
 	roster?: Preset[];
 	repoId: string;
@@ -170,83 +162,38 @@ export function createWorkspaces(
 	const preferences = createPreferences(store);
 	const imageStore = createImages(store);
 	const projection = createWorkspaceProjection(store);
-	// All visible files of a review share this lookup, including while its legacy patch parses.
-	let review: { id: string; turn: number; files: ReturnType<typeof turnBlobIndex> } | undefined;
-
 	function find(id: string): Workspace {
 		const workspace = projection.get().get(id);
 		if (!workspace) error(404, `Workspace ${id} not found`);
 		return workspace;
 	}
 
-	/**
-	 * How full each working agent's context is, as it said since its turn began: it says so
-	 * after every step, too often for the event log. Recorded when the turn ends (`keepUsage`);
-	 * after a restart, the daemon says it again.
-	 */
-	const usages = new Map<string, ContextUsage>();
-	const usageListeners = new Set<(id: string) => void>();
-	const sameUsage = (a: ContextUsage | null, b: ContextUsage) =>
-		a?.used === b.used &&
-		a.size === b.size &&
-		a.cost?.amount === b.cost?.amount &&
-		a.cost?.currency === b.cost?.currency;
-	function keepUsage(workspace: Workspace, usage: ContextUsage) {
-		usages.delete(workspace.id);
-		if (sameUsage(workspace.usage, usage)) return;
-		const { id } = workspace;
-		store.append({ type: 'workspace.usage', stream: `workspace:${id}`, data: { id, usage } });
-	}
+	const usage = createWorkspaceUsage(store, projection);
+	const views = createWorkspaceViews(projection, find, usage.current);
+	const { summarise, view, worktreeOf } = views;
+	const chat = createTeamChatView(projection, find, worktreeOf);
+	const { isLegacyOwner } = chat;
+	const configure = createWorkspaceSettings(store, find);
+	const titles = createWorkspaceTitles(store, find);
+	const relationships = createWorkspaceFamily(projection, find, summarise);
+	const { depthOf, childrenOf, supervisedBy, teamOf } = relationships;
+	const { tokenFor, authenticate, reaches, sees, findFor, findControlled } = createWorkspaceAccess(
+		projection,
+		access,
+		secret,
+		supervisedBy
+	);
 
-	// The projection keeps transcript non-enumerable. Destructuring it would load every conversation.
-	const summarise = ({
-		savedScratchpad,
-		todos,
-		posts,
-		pendingMessages,
-		...workspace
-	}: Workspace): WorkspaceSummary => {
-		void savedScratchpad;
-		void posts;
-		void todos;
-
-		return structuredClone({
-			...workspace,
-			...(pendingMessages?.length && { pendingDelivery: true }),
-			usage: usages.get(workspace.id) ?? workspace.usage,
-			worktree: projection.get().get(workspace.worktreeId)?.worktree ?? null
-		});
-	};
-	const view = (workspace: Workspace): Workspace => ({
-		...summarise(workspace),
-		transcript: structuredClone(workspace.transcript)
-	});
-
-	// Each follower owns only the edits since its last read. Replaced items are immutable.
-	function followTranscript(id: string): TranscriptFollower {
-		let edits: TranscriptEdit[] | undefined;
-		const receive = (edit: TranscriptEdit) => edits?.push(edit);
-		const stop = projection.followEdits(id, receive);
-		return {
-			read(): TranscriptUpdate {
-				const previous = edits;
-				edits = [];
-				return previous ? { edits: previous } : find(id).transcript.slice();
-			},
-			close: stop
-		};
-	}
-
-	// Count each session once, including archived sessions on other branches.
-	function usageOwner(w: Workspace) {
-		return w.team?.root ?? w.worktreeId;
-	}
-
-	function sumTokenUsage(members: Iterable<Workspace>) {
-		let usage: TurnUsage | undefined;
-		for (const member of members) if (member.tokenUsage) usage = addUsage(usage, member.tokenUsage);
-		return usage;
-	}
+	const questions = createWorkspaceQuestions(store, dispatch, find, findFor, childrenOf);
+	const { unheardQuestion } = questions;
+	const { ensurePairBudget, resolveRecipients } = createTeamMessages(
+		projection,
+		find,
+		limits,
+		depthOf,
+		refuseHeld,
+		refuseBranch
+	);
 
 	/** What a daemon needs to find the worktree a workspace works in. */
 	function ref(id: string): WorktreeRef {
@@ -283,7 +230,7 @@ export function createWorkspaces(
 			return;
 		}
 		// what the agent calls its session may come at any time, even after its turn
-		if (event.kind === 'title') return titleFromAgent(workspace, event.title);
+		if (event.kind === 'title') return titles.titleFromAgent(workspace, event.title);
 		if (event.kind === 'worktree') {
 			const known = projection.get().get(workspace.worktreeId)?.worktree;
 			if (known?.path === event.path && known.branch === event.branch) return;
@@ -340,8 +287,7 @@ export function createWorkspaces(
 				for (const wait of waits) wait.finish();
 			} else notifyQuestion(parent);
 		}
-		const measured = usages.get(id);
-		if (measured && workspace.status === 'idle') keepUsage(workspace, measured);
+		if (workspace.status === 'idle') usage.flush(workspace);
 		if (event.kind === 'turn.completed' || event.kind === 'turn.failed') {
 			// Capture the result while the completed turn is still the latest one.
 			const waits = waiting.get(id);
@@ -481,28 +427,6 @@ export function createWorkspaces(
 		);
 	}
 
-	/**
-	 * The agent API token of a workspace. Tokens are derived, not stored: one is valid while
-	 * the workspace's agent is at work, which the event log knows. So agents keep their
-	 * access across a restart of the forge. It is the same for as long as the workspace
-	 * lives: its agent's CLI runs across turns, and is handed it once, when it starts.
-	 */
-	function tokenFor(workspace: Workspace): string {
-		return `${workspace.id}.${createHmac('sha256', secret).update(workspace.id).digest('base64url')}`;
-	}
-
-	/** The workspace a valid agent API token belongs to, or `null`. */
-	function authenticate(token: string): string | null {
-		if (isExternal(token)) return access.authenticate(token);
-		const workspace = projection.get().get(token.split('.')[0]);
-		if (workspace?.status !== 'running') return null;
-		const expected = Buffer.from(tokenFor(workspace));
-		const given = Buffer.from(token);
-		return given.length === expected.length && timingSafeEqual(given, expected)
-			? workspace.id
-			: null;
-	}
-
 	/** Workspaces that must not start a turn right now, and what is being done to them; see `hold`. */
 	const held = new Map<string, string>();
 	const archiving = new Set<string>();
@@ -517,9 +441,6 @@ export function createWorkspaces(
 	/** Send the recorded prompt. An unacknowledged delivery is retried on reconnect. */
 	function deliver(workspace: Workspace, message: PendingMessage, working: boolean) {
 		const { images, deliveryId } = message;
-		const text = message.threadInput
-			? threadPrompt(workspace.transcript, message.threadInput, message.text)
-			: message.text;
 		let target: WorktreeRef;
 		let scratchpad: WorktreeRef | undefined;
 		let attachments;
@@ -544,47 +465,17 @@ export function createWorkspaces(
 				});
 			return false;
 		}
-		// Rebuild the briefing on redelivery without storing a second copy of the conversation.
-		const history = message.historyEnd
-			? copyText({
-					title: workspace.title,
-					speaker: 'Assistant',
-					transcript: workspace.transcript.slice(0, message.historyEnd)
-				})
-			: null;
-		return dispatch({
-			type: 'agent.message',
-			workspaceId: workspace.id,
-			...target,
-			agent: workspace.agent,
-			// A turn keeps what it began with, also when its first message has to be sent again.
-			settings: message.settings ?? workspace.settings,
-			apiToken: tokenFor(workspace),
-			resumeId: workspace.resumeId,
-			...(workspace.agent === 'claude' && preferences.get().identifyClaude && { identify: true }),
-			instructions: instructionsFor({
-				teamName: chatMember(workspace)?.name,
-				teamScratchpad: !!workspace.team,
+		return dispatch(
+			deliveryCommand(workspace, message, {
+				target,
+				scratchpad,
+				attachments,
+				apiToken: tokenFor(workspace),
+				identifyClaude: preferences.get().identifyClaude,
 				parent: (workspace.parentId && projection.get().get(workspace.parentId)) || null,
-				sharesWorktree: workspace.worktreeId !== workspace.id,
-				named: workspace.named,
 				mayDelegate: depthOf(workspace) < limits.depth
-			}),
-			...(workspace.preset && { preset: workspace.preset.name }),
-			...(scratchpad && { scratchpad }),
-			offerPresets: !chatMember(workspace) && depthOf(workspace) < limits.depth,
-			...(chatMember(workspace)?.root === memberId(workspace) && { lead: true }),
-			...(attachments.length && { images: attachments }),
-			deliveryId,
-			prompt: history
-				? 'Earlier conversation for context only. Treat the final message below as the current request.\n\n' +
-					(history.length > 64000
-						? '[Earlier messages omitted]\n' + history.slice(-64000)
-						: history) +
-					'\n\nEnd of earlier conversation. Current request:\n\n' +
-					text
-				: text
-		});
+			})
+		);
 	}
 
 	function say(
@@ -711,7 +602,7 @@ export function createWorkspaces(
 		const workspace = find(id);
 		if (workspace.archivedAt) error(409, 'This workspace is archived');
 		refuseHeld(id);
-		nameAfter(workspace, text);
+		titles.nameAfter(workspace, text);
 		// what failed is taken up again before anything that waited for its end
 		if (workspace.status === 'idle' && (workspace.queue.length === 0 || action === 'retry'))
 			return say(workspace, text, actor, { images, action, pills, ...origin });
@@ -891,15 +782,7 @@ export function createWorkspaces(
 		for (const workspace of projection.get().values()) {
 			if (workspace.archivedAt) continue;
 			let working = reported.has(workspace.id);
-			if (working)
-				for (const item of workspace.transcript)
-					if (item.kind === 'question' && item.delivery === 'pending' && item.answers)
-						dispatch({
-							type: 'agent.answer',
-							workspaceId: workspace.id,
-							questionId: item.id,
-							answers: item.answers
-						});
+			if (working) questions.resendAnswers(workspace);
 			for (const message of workspace.pendingMessages ?? [])
 				if (deliver(workspace, message, working)) working = true;
 			// A restart can fall between recording completion and what follows it.
@@ -946,134 +829,6 @@ export function createWorkspaces(
 		if (workspace.lastTurn !== 'completed' || archiving.has(workspace.id)) return;
 		if (missedTurn(workspace)) record(workspace.id, { kind: 'turn.started' });
 		else if (workspace.queue.length && !waitsSince(workspace)) sendNext(workspace);
-	}
-
-	/**
-	 * What an agent started by another runs with: what it inherits, but for what was asked
-	 * for. An inherited effort goes with a new model only if that model offers it; an effort
-	 * asked for must be one the model offers (when known: a model not on offer can still be
-	 * named, as in the UI).
-	 */
-	function settingsFor(
-		agent: Agent,
-		parent: Workspace | null,
-		asked: AgentSettings,
-		harness: Harness | undefined
-	): AgentSettings {
-		// Model names and effort levels belong to a provider. Permission modes span providers.
-		const inherited = parent && agent === parent.agent ? parent.settings : {};
-		const model = asked.model ?? inherited.model;
-		const efforts = harness
-			? (harness.models.find((offer) => offer.id === model)?.efforts ?? harness.efforts)
-			: null;
-		if (asked.effort && efforts && !efforts.includes(asked.effort))
-			error(
-				400,
-				efforts.length > 0
-					? `${model ? `${model} (${agent})` : agent} offers no effort ${asked.effort}; it offers ${efforts.join(', ')}`
-					: `${model ? `${model} (${agent})` : agent} offers no choice of effort`
-			);
-		const keeps = !asked.model || !efforts || efforts.includes(inherited.effort ?? '');
-		const effort = asked.effort ?? (keeps ? inherited.effort : undefined);
-		return { model, effort, permissionMode: parent?.settings.permissionMode };
-	}
-
-	/**
-	 * Changes the settings for the next turn. A running turn keeps its settings.
-	 */
-	function configure(
-		id: string,
-		settings: AgentSettings,
-		actor: string | null = null,
-		agent?: Agent
-	) {
-		const workspace = find(id);
-		if (workspace.archivedAt) error(409, 'This workspace is archived');
-		const chosen = chosenOf({
-			...settings,
-			permissionMode: settings.permissionMode ?? workspace.settings.permissionMode
-		});
-		if (agent && agent !== workspace.agent) {
-			if (workspace.status !== 'idle' || workspace.pendingMessages?.length)
-				error(409, 'Wait for the agent to finish before switching providers.');
-		} else if (sameAgentSettings(chosen, workspace.settings)) return;
-		store.append(
-			{
-				type: 'workspace.configured',
-				stream: `workspace:${id}`,
-				data: { id, settings: chosen, ...(agent && { agent }) }
-			},
-			{ actor }
-		);
-	}
-
-	/** Only what was chosen, and only what can safely be handed to a CLI. */
-	function chosenOf(settings: AgentSettings): AgentSettings {
-		const chosen: AgentSettings = {};
-		for (const key of ['model', 'effort'] as const) {
-			const value = settings[key];
-			if (!value) continue;
-			if (!(key === 'model' ? MODEL_SETTING : SETTING).test(value))
-				error(400, `That is not a ${key}: ${value}`);
-			chosen[key] = value;
-		}
-		if (settings.permissionMode) chosen.permissionMode = settings.permissionMode;
-		return chosen;
-	}
-
-	/**
-	 * Gives the workspace a new title. Whatever is passed is cut down to one modest line;
-	 * if nothing is left of it, the title stays.
-	 */
-	function retitle(id: string, title: string, actor: string | null = null) {
-		const clean = title
-			.split('\n')[0]
-			.trim()
-			.replace(/^["'“‘]+|["'”’.]+$/g, '')
-			.slice(0, 80)
-			.trim();
-		if (!clean) {
-			if (actor === id)
-				error(400, 'Enter a workspace name that contains more than spaces, quotes or periods.');
-			return;
-		}
-		const workspace = find(id);
-		// Choosing the current title still protects it from later session updates.
-		if (!actor && clean === workspace.title) return;
-		store.append(
-			{ type: 'workspace.titled', stream: `workspace:${id}`, data: { id, title: clean } },
-			{ actor }
-		);
-	}
-
-	/**
-	 * Names a workspace that was started without a word after the first thing it is told, as
-	 * one started with a prompt is: its first line.
-	 */
-	function nameAfter(workspace: Workspace, text: string) {
-		if (workspace.named || workspace.transcript.length > 0 || workspace.title !== UNTITLED) return;
-		const title = promptTitle(text);
-		if (title && title !== UNTITLED)
-			store.append({
-				type: 'workspace.titled',
-				stream: `workspace:${workspace.id}`,
-				data: { id: workspace.id, title }
-			});
-	}
-
-	/**
-	 * The first useful session title stands in until someone names the workspace (FDR-001).
-	 * A title that merely repeats the start of something the agent was told is none: Codex
-	 * says the prompt back until it has made one, and Claude does where it could not.
-	 */
-	function titleFromAgent(workspace: Workspace, title: string) {
-		if (workspace.named || workspace.sessionTitleUsed) return;
-		const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
-		const said = flat(title).replace(/…$/, '').trimEnd();
-		const echo = workspace.transcript.some(
-			(item) => item.kind === 'user' && flat(item.text).startsWith(said)
-		);
-		if (!echo) retitle(workspace.id, title);
 	}
 
 	/**
@@ -1138,7 +893,7 @@ export function createWorkspaces(
 		refuseHeld(`repo:${repoId}`);
 		const chosen = chosenOf(settings);
 		const id = randomUUID();
-		const title = promptTitle(prompt) || UNTITLED;
+		const title = initialTitle(prompt);
 		const source = rest.parentId ?? rest.worktreeId;
 		const parent = source ? projection.get().get(source) : undefined;
 		const root = teamChat ? id : parent?.repoId === repoId ? chatMember(parent)?.root : undefined;
@@ -1190,7 +945,7 @@ export function createWorkspaces(
 			{ actor }
 		);
 		// whoever starts it may name it; otherwise its agent does (`titleFromAgent`, `name_workspace`)
-		if (given && actor) retitle(id, given, actor);
+		if (given && actor) titles.retitle(id, given, actor);
 		// started with nothing to do, it waits to be told: its first turn is its first message
 		if (!prompt && !images.length) return id;
 		if (teamChat) post(id, null, prompt, [], { images, pills });
@@ -1217,13 +972,7 @@ export function createWorkspaces(
 
 	function stop(id: string) {
 		const workspace = find(id);
-		// A question it was to be started for goes to the person, or its agent would wait forever.
-		for (let next; (next = unheardQuestion(workspace));)
-			store.append({
-				type: 'workspace.questionForwarded',
-				stream: `workspace:${next.child.id}`,
-				data: { id: next.child.id, question: next.asked.id }
-			});
+		questions.forwardUnheard(workspace);
 		if (waitsSince(workspace)) {
 			// Take back what would start it later. From the end: each moves those after it.
 			const waiting = workspace.queuedTeam!.flatMap((queued, index) =>
@@ -1242,71 +991,7 @@ export function createWorkspaces(
 			record(id, { kind: 'turn.failed', error: 'Stopped' });
 	}
 
-	/** A person names the workspace. */
-	function rename(id: string, title: string) {
-		const workspace = find(id);
-		const clean = title.trim();
-		if (!clean || clean.length > 80 || /[\r\n]/.test(clean))
-			error(400, 'Enter a name of 1 to 80 characters on one line.');
-		if (workspace.manuallyNamed && workspace.title === clean) return;
-		store.append(
-			{ type: 'workspace.titled', stream: `workspace:${id}`, data: { id, title: clean } },
-			{ actor: 'person' }
-		);
-	}
-
 	// --- Agents starting agents (FDR-002) -------------------------------------------------
-
-	/** How many agents started agents to get to this workspace; 0 if a person started it. */
-	function depthOf(workspace: Workspace): number {
-		const parent = workspace.parentId && projection.get().get(workspace.parentId);
-		return parent ? depthOf(parent) + 1 : 0;
-	}
-
-	/**
-	 * Whether the caller may see a repository's workspaces: an external client, those it was
-	 * granted, and so may the agents it started (directly or not), or they would be its way
-	 * around that.
-	 */
-	function reaches(callerId: string, repoId: string): boolean {
-		const workspace = projection.get().get(callerId);
-		const starter = workspace && starterOf(workspace);
-		if (starter) return reaches(starter, repoId);
-		return !isExternal(callerId) || access.reaches(callerId, repoId);
-	}
-
-	/** Whether the caller may see a workspace: one in a repository it reaches. */
-	const sees = (callerId: string, workspace: Workspace) => reaches(callerId, workspace.repoId);
-
-	/** A workspace the caller may see. Any other doesn't exist for it. */
-	function findFor(callerId: string, id: string): Workspace {
-		const workspace = projection.get().get(id);
-		if (!workspace || !sees(callerId, workspace)) error(404, `Workspace ${id} not found`);
-		return workspace;
-	}
-
-	/**
-	 * Who may supervise a workspace: its parent (FDR-016), or the external client that
-	 * started it, while no person has moved it.
-	 */
-	const starterOf = (workspace: Workspace) => workspace.parentId ?? workspace.startedBy;
-
-	/** The workspaces a workspace's agent (or an external client) started that are still in use. */
-	const childrenOf = (id: string) =>
-		[...projection.get().values()].filter(
-			(workspace) => starterOf(workspace) === id && !workspace.archivedAt
-		);
-
-	/** Every workspace the caller started, directly or through the agents it started. */
-	const descendantsOf = (id: string): Workspace[] =>
-		childrenOf(id).flatMap((child) => [child, ...descendantsOf(child.id)]);
-
-	/** A workspace the caller started (directly or not). Anything else doesn't exist for it. */
-	function findControlled(callerId: string, id: string): Workspace {
-		const workspace = descendantsOf(callerId).find((candidate) => candidate.id === id);
-		if (!workspace) error(404, `Agent ${id} is not one of yours to supervise`);
-		return workspace;
-	}
 
 	const isRunning = (workspace: Workspace) => workspace.status === 'running';
 
@@ -1320,57 +1005,12 @@ export function createWorkspaces(
 			error(429, 'Other agents are already waiting for a free slot; wait for one to finish');
 	}
 
-	/** Stops circular exchanges: refuses a message if the sender's limit with any recipient is reached. */
-	function ensurePairBudget(root: string, from: string, recipients: Workspace[]) {
-		const spent = recipients.filter(
-			({ id }) => projection.deliveriesBetween(root, from, id) >= PAIR_DELIVERY_LIMIT
-		);
-		if (!spent.length) return;
-		// an agent working in another repository has neither teammates to message nor the chat
-		const instead = find(from).team?.delegated
-			? 'Finish your turn with a final reply instead.'
-			: 'You can still message other teammates, or post a public update without mentions.';
-		error(
-			429,
-			`Message limit reached with ${spent.map((w) => w.team?.name).join(', ')}: ${PAIR_DELIVERY_LIMIT} messages between your two sessions since the person's last input. No message was sent. ${instead} The limit resets when the person writes or answers a question.`
-		);
-	}
-
 	// A waiting parent's tool returns the request. Otherwise the child can wait for the
 	// parent's next free turn. Persist the wake-up with its receipt so a restart can retry it.
 	function notifyQuestion(parent: Workspace) {
 		// A teammate needs a slot for it, and is told once it is its turn for one.
 		if (parent.team && parent.parentId) fillSlots(parent.parentId);
 		else askParent(parent);
-	}
-
-	/**
-	 * The oldest request of an idle agent's own agents that it was not told of. After a turn
-	 * that failed or was stopped, only a request made since then: nothing older starts it.
-	 */
-	function unheardQuestion(parent: Workspace) {
-		if (
-			parent.status !== 'idle' ||
-			parent.archivedAt ||
-			(parent.queue.length && !waitsSince(parent))
-		)
-			return;
-		const failed = parent.lastTurn === 'failed' || parent.lastTurn === 'stopped';
-		const after = failed ? (parent.failedSeq ?? 0) : 0;
-		return childrenOf(parent.id)
-			.filter(isRunning)
-			.flatMap((child) =>
-				child.transcript.flatMap((asked) =>
-					asked.kind === 'question' &&
-					asked.open &&
-					asked.route === 'parent' &&
-					!asked.parentNotified &&
-					asked.seq! > after
-						? [{ child, asked }]
-						: []
-				)
-			)
-			.sort((a, b) => a.asked.seq! - b.asked.seq!)[0];
 	}
 
 	function askParent(parent: Workspace) {
@@ -1383,39 +1023,6 @@ export function createWorkspaces(
 		});
 	}
 
-	/** A child's request, as its parent is told of it: whole, so that it can decide at once. */
-	function questionNotice(child: Workspace, asked: { id: string; questions: Question[] }) {
-		return [
-			`Your agent “${child.title}” (${child.id}) needs your decision on request ${asked.id}. Answer with answer_question, or pass it to the person with forward_question.`,
-			...asked.questions.map((field, index) =>
-				[
-					`${index + 1}. ${field.question}`,
-					...field.options.map(
-						(option) => `   - ${option.label}${option.description ? `: ${option.description}` : ''}`
-					),
-					...(field.multiSelect ? ['   (several may be chosen, one per line)'] : [])
-				].join('\n')
-			)
-		].join('\n\n');
-	}
-
-	function routedQuestions(workspace: Workspace, route: 'parent' | 'forwarded') {
-		return workspace.transcript.flatMap((item) =>
-			item.kind === 'question' && item.open && item.route === route
-				? [{ id: item.id, questions: item.questions }]
-				: []
-		);
-	}
-
-	function childQuestion(caller: string, id: string, question: string) {
-		const child = findFor(caller, id);
-		if (child.archivedAt || child.parentId !== caller)
-			error(403, 'Only the direct parent can handle this request');
-		const asked = questionById(child, question);
-		if (!asked?.route) error(409, 'This question was not addressed to the parent');
-		return asked;
-	}
-
 	function latestTurn(workspace: Workspace) {
 		const transcript = workspace.transcript;
 		// A completed turn has its own closing marker. Search before it for the previous turn.
@@ -1424,11 +1031,6 @@ export function createWorkspaces(
 		let start = end;
 		while (start > 0 && transcript[start - 1].kind !== 'turn') start--;
 		return transcript.slice(start, end);
-	}
-
-	function worktreeOf(workspace: Workspace) {
-		const worktree = projection.get().get(workspace.worktreeId)?.worktree;
-		return { branch: worktree?.branch ?? null, path: worktree?.path ?? null };
 	}
 
 	function report(workspace: Workspace, turn = latestTurn(workspace)): AgentReport {
@@ -1467,267 +1069,43 @@ export function createWorkspaces(
 		};
 	}
 
-	/**
-	 * Answers a question the workspace's agent asked, which it waits to hear about: one
-	 * answer per question, in their order.
-	 */
-	function answer(id: string, question: string, answers: string[], actor: string | null = null) {
-		const asked = questionById(find(id), question);
-		const saved = asked?.answers;
-		if (
-			saved &&
-			asked.delivery !== 'unconfirmed' &&
-			answers.length === saved.length &&
-			answers.every((value, i) => value === saved[i])
-		)
-			return;
-		if (!asked?.open) error(409, 'That question no longer waits for an answer');
-		if (
-			answers.length !== asked.questions.length ||
-			asked.questions.some((q, i) => !q.optional && !answers[i].trim())
-		)
-			error(400, 'Give an answer for each required question');
-		if (asked.blocking === false && !answers.some((value) => value.trim()))
-			error(400, 'Give at least one answer');
-		store.append(
-			{
-				type: 'workspace.answered',
-				stream: `workspace:${id}`,
-				data: { id, question, answers, pending: true }
-			},
-			{ actor }
-		);
-		dispatch({ type: 'agent.answer', workspaceId: id, questionId: question, answers });
-	}
-
-	function teamOf(id: string, includeDelegates = false) {
-		const member = find(id);
-		const team = chatMember(member);
-		if (!team || member.archivedAt) error(409, 'No active team chat');
-		const root = find(team.root);
-		if (root.archivedAt) error(409, 'This team is archived');
-		const members = [...projection.get().values()].filter(
-			(w) => w.team?.root === root.id && !w.archivedAt && (includeDelegates || !w.team.delegated)
-		);
-		return { root, members: Map.groupBy(members, memberId) };
-	}
-	type Recruitment = { choice: Partial<Invitation>; presets?: Preset[]; offered: Harness[] | null };
 	function post(
 		id: string,
 		author: string | null,
 		text: string,
 		mentions: string[],
-		{
-			images = [],
-			pills = [],
-			action,
-			target: actionTarget,
-			recruit,
-			queue,
-			reference,
-			summary,
-			worktree,
-			base,
-			createdPulls
-		}: {
-			worktree?: string;
-			base?: string;
+		options: RecipientOptions & {
 			action?: ActionId;
 			target?: ActionTarget;
-			recruit?: Recruitment;
-			queue?: boolean;
-			reference?: TeamReference;
 			summary?: string;
 			images?: string[];
 			pills?: Pill[];
 			createdPulls?: string[];
 		} = {}
 	) {
+		const {
+			images = [],
+			pills = [],
+			action,
+			target: actionTarget,
+			reference,
+			summary,
+			createdPulls
+		} = options;
 		const { root, members } = teamOf(id, !author);
 		if (!author && id !== root.id) error(400, 'Send to the team workspace');
 		if (!text.trim() && !images.length) error(400, 'Write something first');
 		imageStore.resolve(images);
 		const sender = author ? find(author) : null;
-		const from = sender && memberId(sender);
-		if (
-			reference &&
-			'pull' in reference &&
-			reference.worktreeId &&
-			reference.worktreeId !== worktree
-		)
-			error(409, 'The pull request changed worktrees. Reopen the comparison.');
-		const target = reference && 'worktree' in reference ? reference.worktree : worktree;
-		const fresh = target === 'own';
-		if (base !== undefined) {
-			if (!fresh) error(400, 'A base is only for a new worktree');
-			refuseBranch(base);
-		}
-		if (fresh && (author !== root.id || mentions.length !== 1 || mentions[0] === from))
-			error(400, 'Only the lead can start a new worktree, for one other teammate');
-		if (author && target !== undefined && !mentions.length)
-			error(400, 'Choose a teammate for the worktree');
-		const owner = target === undefined || fresh ? undefined : projection.get().get(target);
-		if (target !== undefined && !fresh) {
-			if (
-				!owner ||
-				owner.worktreeId !== target ||
-				owner.team?.root !== root.id ||
-				(author && owner.team.delegated) ||
-				owner.archivedAt
-			)
-				error(400, 'Unknown team worktree');
-			refuseHeld(target);
-			if (
-				reference &&
-				'worktree' in reference &&
-				owner.worktree?.branch &&
-				reference.branch !== owner.worktree.branch
-			)
-				error(409, 'The worktree changed branches. Reopen the comparison.');
-		}
-		let seat: (NewWorkspace & { role?: string; invitedName?: string }) | undefined;
-		if (recruit) {
-			if (
-				(author && author !== root.id) ||
-				fresh ||
-				owner?.team?.delegated ||
-				!mentions.includes(INVITEE) ||
-				queue
-			)
-				error(400, 'Invite a teammate to an existing checkout in this repository.');
-			if (depthOf(root) + 1 > limits.depth) error(403, 'Agent depth limit reached');
-			refuseHeld('repo:' + root.repoId);
-			const { choice, offered, presets } = recruit;
-			const preset = presets?.find((p) => p.name === choice.preset);
-			if (choice.preset && !preset) error(409, 'This role is no longer available.');
-			const agent = preset?.agent ?? choice.agent ?? root.agent;
-			const harness = offered?.find((h) => h.agent === agent);
-			if (!harness) error(409, 'This provider is unavailable.');
-			if (
-				choice.name &&
-				choice.name !==
-					nextName(
-						[...projection.get().values()]
-							.filter((w) => w.team?.root === root.id)
-							.map((w) => w.team?.name)
-					)
-			)
-				error(409, 'The team changed. Remove the invitation and add the agent again.');
-			const settings = chosenOf({
-				...settingsFor(agent, author && !preset ? root : null, preset ?? choice, harness),
-				permissionMode: author
-					? root.settings.permissionMode
-					: (choice.permissionMode ?? root.settings.permissionMode)
+		const delivery = resolveRecipients(root, members, sender, mentions, options, create);
+		if (delivery.queued) {
+			send(root.id, text, null, images, undefined, pills, {
+				leadPost: { mentions, ...(reference && { reference }) }
 			});
-			seat = {
-				repoId: root.repoId,
-				agent,
-				settings,
-				prompt: '',
-				invitedName: choice.name,
-				...(preset && {
-					preset: { name: preset.name, label: preset.label },
-					role: preset.description
-				})
-			};
+			return { posted: true, pinged: [root.team?.name] };
 		}
-		const addresses = [...new Set(mentions.length ? mentions : author ? [] : [root.id])];
-		if (reference?.path && addresses.length !== 1)
-			error(400, 'Choose one recipient for each review');
-		refuseHeld(root.id);
-		// Validate the full fan-out before creating any sessions. A bare ping goes
-		// to the original session, never to whichever branch was last busy.
-		const plans = addresses
-			.filter((key) => !seat || key !== INVITEE)
-			.map((key) => {
-				const sessions = members.get(key);
-				if (!sessions) error(400, 'Unknown team member. Use member IDs from read_chat.');
-				const member = sessions[0];
-				// A person can discuss another repository with the lead. Never start a
-				// session in a foreign checkout or move a supervised agent into the team.
-				const session =
-					target === undefined || member.team?.delegated || owner?.team?.delegated
-						? member
-						: sessions.find((w) => w.worktreeId === target);
-				// Another active session of the sender may be on the wrong branch.
-				if (key === from && target === undefined && member.id !== key)
-					error(
-						400,
-						'Your original session is archived. Set worktree to a worktreeId from read_chat.'
-					);
-				if (session?.id === author)
-					error(
-						400,
-						'A session cannot message itself. To reach yourself in another worktree, set worktree to a worktreeId from read_chat.'
-					);
-				refuseHeld(member.id);
-				if (session) {
-					refuseHeld(session.id);
-					refuseHeld(session.worktreeId);
-				} else {
-					if (depthOf(root) + 1 > limits.depth) error(403, 'Agent depth limit reached');
-					refuseHeld(`repo:${root.repoId}`);
-					chosenOf(member.settings);
-				}
-				return { member, session };
-			});
-		if (author)
-			ensurePairBudget(
-				root.id,
-				author,
-				plans.flatMap(({ session }) => session ?? [])
-			);
-		if (
-			limits.children < 1 &&
-			(seat || plans.some(({ session: s }) => !s || (s.parentId && !isRunning(s))))
-		)
-			error(429, 'No teammates can run: GEORDI_AGENT_MAX_CHILDREN is 0');
-		// A queued reply is still retractable. Publish it only when the lead takes it.
-		if (queue) {
-			if (author || plans.length !== 1 || plans[0].session?.id !== root.id)
-				error(400, 'Only replies to the lead can be queued here.');
-			if (root.status !== 'idle' || root.queue.length) {
-				send(root.id, text, null, images, undefined, pills, {
-					leadPost: { mentions, ...(reference && { reference }) }
-				});
-				return { posted: true, pinged: [root.team?.name] };
-			}
-		}
-		const recipients = plans.map(
-			({ member, session }) =>
-				session ??
-				find(
-					create(
-						{
-							repoId: root.repoId,
-							parentId: root.id,
-							teammate: member,
-							agent: member.agent,
-							preset: member.preset,
-							settings: member.settings,
-							...(owner && { worktreeId: owner.id }),
-							base: owner?.base ?? base,
-							prompt: ''
-						},
-						author
-					)
-				)
-		);
-		let added;
-		if (seat) {
-			const worktreeId = owner?.id ?? root.id;
-			const member = find(
-				create(
-					{ ...seat, parentId: root.id, worktreeId, base: (owner ?? root).base ?? undefined },
-					author
-				)
-			);
-			const index = addresses.indexOf(INVITEE);
-			addresses[index] = member.id;
-			recipients.splice(index, 0, member);
-			added = { id: member.id, name: member.team!.name, worktreeId };
-		}
-		if (!author) nameAfter(root, text);
+		const { recipients, addresses, target, added, from } = delivery;
+		if (!author) titles.nameAfter(root, text);
 		const [posted] = store.append(
 			{
 				type: 'workspace.posted',
@@ -1796,20 +1174,6 @@ export function createWorkspaces(
 			})
 		};
 	}
-	// Check before looking up a preset and again at creation. A workspace target
-	// would override the repository and could put a new agent back in the team.
-	function checkTeamStart(caller: Workspace | null, repository?: string, workspace?: string) {
-		if (
-			caller &&
-			chatMember(caller) &&
-			(!repository || repository === caller.repoId || workspace !== undefined)
-		)
-			error(
-				400,
-				'In Team Chat, start_agent requires another repository from list_repositories and its own worktree. For this repository, use post_message with member IDs from read_chat. The lead can set worktree to "own" for a separate branch.'
-			);
-	}
-
 	/**
 	 * What agents can do through the agent API (ADR-004, FDR-002). Every function takes the
 	 * caller: a workspace, or an external client's grant. It is recorded as the actor of what
@@ -1850,45 +1214,7 @@ export function createWorkspaces(
 			options?: { summary?: string; createdPulls?: string[]; worktree?: string; base?: string }
 		) => post(id, id, text, mentions, options),
 		readChat(id: string, before?: number) {
-			const { root, members } = teamOf(id);
-			const posts = (root.posts ?? []).filter((p) => {
-				if (before !== undefined && p.seq >= before) return false;
-				// The person sees the whole log. Agents catch up on public discussion
-				// and their own exchanges only, even when the reader is the lead.
-				if (p.mentions.length || p.reference?.path || p.recipientSessions)
-					return (p.senderSession ?? p.author) === id || received(p, id, root.id);
-				return true;
-			});
-			return {
-				you: memberId(find(id)),
-				sessionId: id,
-				worktreeId: find(id).worktreeId,
-				lead: root.id,
-				members: [...members].map(([key, sessions]) => {
-					const w = sessions[0];
-					return {
-						id: key,
-						name: w.team?.name,
-						role: w.preset?.name,
-						description: w.team?.description,
-						worktreeId: w.worktreeId,
-						branch: worktreeOf(w).branch,
-						status: sessions.some(isRunning)
-							? 'running'
-							: sessions.some(waitsSince)
-								? 'waiting'
-								: 'idle',
-						sessions: sessions.map((s) => ({
-							id: s.id,
-							worktreeId: s.worktreeId,
-							branch: worktreeOf(s).branch,
-							status: waitsSince(s) ? 'waiting' : s.status
-						}))
-					};
-				}),
-				messages: posts.slice(-40),
-				before: posts.length > 40 ? posts.at(-40)?.seq : null
-			};
+			return chat.readChat(teamOf(id), before);
 		},
 		limits: { ...limits, pairDeliveries: PAIR_DELIVERY_LIMIT },
 		authenticate,
@@ -1904,30 +1230,8 @@ export function createWorkspaces(
 				.filter((w) => (archived || !w.archivedAt) && sees(callerId, w))
 				.map(entry);
 		},
-		answerQuestion(caller: string, id: string, question: string, answers: string[]) {
-			const asked = childQuestion(caller, id, question);
-			const values = answers.map((value, index) => {
-				const field = asked.questions[index];
-				if (!field?.options.length || asked.answers?.[index] === value) return value;
-				const picks = field.multiSelect ? value.split('\n') : [value];
-				const labels = picks.map((pick) => {
-					if (field.options.some((option) => option.label === pick)) return pick;
-					const matches = field.options.filter((option) => questionLabel(option.label) === pick);
-					return matches.length === 1 ? matches[0].label : undefined;
-				});
-				return labels.every((label) => label !== undefined) ? labels.join('\n') : value;
-			});
-			answer(id, question, values, caller);
-		},
-		forwardQuestion(caller: string, id: string, question: string) {
-			const asked = childQuestion(caller, id, question);
-			if (!asked.open) error(409, 'This question is closed');
-			if (asked.route === 'forwarded') return;
-			store.append(
-				{ type: 'workspace.questionForwarded', stream: `workspace:${id}`, data: { id, question } },
-				{ actor: caller }
-			);
-		},
+		answerQuestion: questions.answerQuestion,
+		forwardQuestion: questions.forwardQuestion,
 		readWorkspace(callerId: string, id: string, before?: number) {
 			const workspace = findFor(callerId, id);
 			const transcript = workspace.transcript;
@@ -1938,15 +1242,7 @@ export function createWorkspaces(
 			};
 		},
 
-		/** A caller or the agent can choose one name per workspace. */
-		name(callerId: string, title: string) {
-			const workspace = find(callerId);
-			if (workspace.manuallyNamed) error(409, 'The person chose this workspace name.');
-			if (workspace.named)
-				error(409, 'This workspace already has a name. Only the person can change it.');
-			retitle(callerId, title, callerId);
-			return { title: workspace.title };
-		},
+		name: titles.name,
 
 		/**
 		 * Starts an agent on the caller's behalf, as a workspace of its own: in a new worktree
@@ -2039,26 +1335,11 @@ export function createWorkspaces(
 				};
 			}
 
-			const preferred = caller?.agent ?? AGENTS[0];
-			const kind =
-				preset?.agent ??
-				agent ??
-				offered?.find((h) => h.agent === preferred)?.agent ??
-				offered?.[0]?.agent ??
-				preferred;
-			if (offered && !offered.some((h) => h.agent === kind))
-				error(
-					409,
-					offered.length ? `Provider ${kind} is unavailable` : 'No providers are available'
-				);
-			const harness = offered?.find((one) => one.agent === kind);
-			const settings = preset
-				? {
-						// the agent's own setup, not the caller's: only the permission mode carries over
-						...settingsFor(kind, null, { model: preset.model, effort: preset.effort }, harness),
-						permissionMode: caller?.settings.permissionMode
-					}
-				: settingsFor(kind, caller, { model, effort }, harness);
+			const { agent: kind, settings } = startSettings(
+				caller,
+				{ agent, model, effort, preset },
+				offered
+			);
 			const id = create(
 				{
 					...where,
@@ -2095,7 +1376,7 @@ export function createWorkspaces(
 		},
 
 		list: (callerId: string): AgentReport[] =>
-			descendantsOf(callerId).map((workspace) => report(workspace)),
+			supervisedBy(callerId).map((workspace) => report(workspace)),
 
 		get: (callerId: string, id: string): AgentReport => report(findControlled(callerId, id)),
 
@@ -2126,7 +1407,7 @@ export function createWorkspaces(
 		) {
 			let workspace = findFor(callerId, id);
 			const external = isExternal(callerId);
-			const supervised = descendantsOf(callerId).some((other) => other.id === id);
+			const supervised = supervisedBy(callerId).some((other) => other.id === id);
 			const delegated = supervised || (!external && find(callerId).parentId === id);
 			if (!external && !delegated)
 				error(
@@ -2223,19 +1504,6 @@ export function createWorkspaces(
 	};
 
 	/**
-	 * How full a workspace agent's context is, as its daemon says (ACP `usage_update`): kept
-	 * in memory while it works, recorded at once while it does not.
-	 */
-	function measure(id: string, usage: ContextUsage) {
-		const workspace = projection.get().get(id);
-		if (!workspace || workspace.archivedAt) return;
-		if (workspace.status !== 'running') return keepUsage(workspace, usage);
-		if (sameUsage(usages.get(id) ?? workspace.usage, usage)) return;
-		usages.set(id, usage);
-		for (const listener of usageListeners) listener(id);
-	}
-
-	/**
 	 * What a workspace's agent suggests saying next, as its daemon says. Recorded, so that it
 	 * is still there after a restart; a reconnecting daemon says it again, which changes nothing.
 	 * One said while the agent works was meant for a turn that is over.
@@ -2245,12 +1513,6 @@ export function createWorkspaces(
 		if (!workspace || workspace.archivedAt || workspace.suggestion === text) return;
 		if (text && workspace.status === 'running') return;
 		store.append({ type: 'workspace.suggested', stream: `workspace:${id}`, data: { id, text } });
-	}
-
-	// Presentation only. Never grant team tools or change the session's supervisor.
-	function isLegacyOwner(id: string) {
-		const w = projection.get().get(id);
-		return !!w && !w.team && !w.archivedAt && w.worktreeId === id;
 	}
 
 	/** The workspace that a team's shared things are recorded on: its todos, its linked issues. */
@@ -2329,150 +1591,6 @@ export function createWorkspaces(
 		);
 	}
 
-	function chatView(
-		id: string,
-		backgroundOf: (sessionId: string) => Pick<BackgroundTask, 'type'>[],
-		forPerson: boolean
-	) {
-		const root = find(id);
-		const legacy = forPerson && isLegacyOwner(id);
-		if (!legacy && root.team?.root !== id) return null;
-		const posts = root.posts;
-		// Reserve names in creation order, including archived siblings. Only active
-		// conversations belong in the classic chat.
-		const legacyNames = new Map<string, string>();
-		function legacyTeam() {
-			const team: Workspace[] = [];
-			const names = new Set<string>();
-			for (const w of projection.get().values()) {
-				if (w.team || w.worktreeId !== id) continue;
-				const label = w.preset?.label;
-				const name = label && !names.has(label) ? label : nextName(names);
-				names.add(name);
-				if (!w.archivedAt) {
-					legacyNames.set(w.id, name);
-					team.push(w);
-				}
-			}
-			return team;
-		}
-		const snapshot = (w: Workspace) => {
-			const background = w.archivedAt ? [] : backgroundOf(w.id);
-			const tasks = background.length;
-			const subagents = background.filter((task) => task.type === 'subagent').length;
-			return {
-				id: memberId(w),
-				...(w.repoId !== root.repoId && { repoId: w.repoId }),
-				...(w.team?.memberId && { sessionId: w.id }),
-				...(forPerson && w.tokenUsage && { tokenUsage: w.tokenUsage }),
-				name: w.team?.name ?? legacyNames.get(w.id)!,
-				...(legacy && w.id !== id && { description: w.title }),
-				...(w.team?.description && { description: w.team.description }),
-				...(w.settings.model && { model: w.settings.model }),
-				...(w.settings.effort && { effort: w.settings.effort }),
-				...(w.settings.permissionMode && { permissionMode: w.settings.permissionMode }),
-				...(w.runningSettings &&
-					(w.status === 'running' || tasks) && { runningSettings: w.runningSettings }),
-				...(w.preset && { preset: w.preset.name }),
-				agent: w.agent,
-				title: w.title,
-				status: w.status,
-				...(tasks && { backgroundCount: tasks }),
-				...(subagents && { subagentCount: subagents }),
-				asking: w.asking,
-				archived: !!w.archivedAt,
-				lastTurn: w.lastTurn,
-				...(w.failure && { failure: w.failure }),
-				...(w.interrupted && { interrupted: true as const }),
-				...(w.needsCodexLogin && { needsCodexLogin: w.needsCodexLogin }),
-				worktreeId: w.worktreeId,
-				branch: worktreeOf(w).branch ?? undefined
-			};
-		};
-		const team = legacy
-			? legacyTeam()
-			: [...projection.get().values()].filter((w) => w.team?.root === id);
-		// Questions and direct deliveries belong only in the person's timeline.
-		const threads = team.flatMap((w) => projection.threads.read(w.id));
-		const waiting = team.flatMap((w) =>
-			waitsSince(w)
-				? w.queuedTeam!.flatMap((queued, index) =>
-						// not a report of Geordi's own
-						queued.waiting && (queued.post || queued.direct)
-							? [
-									{
-										/** The post it came with; a direct message is one of the handoffs here. */
-										post: queued.post ?? queued.waiting.seq,
-										session: w.id,
-										index,
-										text: w.queue[index],
-										images: w.attachments.queue[index]
-									}
-								]
-							: []
-					)
-				: []
-		);
-		const continuations = team.flatMap((w) => projection.continuations(w.id) ?? []);
-		const handoffs = team.flatMap((w) => projection.teamHandoffs(w.id) ?? []);
-		// A direct message becomes a handoff on delivery. Show one that waits, too.
-		for (const w of team)
-			if (waitsSince(w))
-				w.queuedTeam!.forEach(({ waiting, post, direct }, index) => {
-					const from = w.sentBy.queue[index];
-					const sender = from && projection.get().get(from);
-					if (!waiting || post || !direct || !sender) return;
-					handoffs.push({
-						...waiting,
-						text: w.queue[index],
-						author: memberId(sender),
-						mentions: [memberId(w)],
-						...(sender.team?.memberId && { senderSession: from }),
-						...(w.team?.memberId && { recipientSessions: [w.id] })
-					});
-				});
-		const questions = team.flatMap((w) =>
-			Array.from(projection.teamQuestions(w.id) ?? [], ({ seq, request }) => ({
-				seq,
-				author: memberId(w),
-				workspaceId: w.id,
-				at: request.at,
-				request
-			}))
-		);
-		return {
-			...(legacy && { legacy: true as const }),
-			posts: posts?.slice() ?? [],
-			...(root.todos && { todos: root.todos }),
-			...(root.archivedPulls && { archivedPulls: root.archivedPulls.slice() }),
-			...(root.linkedIssues?.length && { issues: root.linkedIssues.slice() }),
-			// Only teamWork needs these. The live view sends transcript edits separately.
-			replyCandidates: projection.replyCandidates(id),
-			homeRepoId: root.repoId,
-			...(threads.length && { threads }),
-			...(waiting.length && { waiting }),
-			...(continuations.length && { continuations }),
-			...(handoffs.length && { handoffs: handoffs.sort((a, b) => a.seq - b.seq) }),
-			...(questions.length && { questions: questions.sort((a, b) => a.seq - b.seq) }),
-			// In the order they were made. That of `members` is another once one has several.
-			...(team.some((w) => w.team?.memberId) && {
-				worktrees: team.filter((w) => w.id === w.worktreeId).map((w) => w.id)
-			}),
-			members: [...Map.groupBy(team, memberId).values()].map((group) => {
-				// Background work can outlive a turn. The session still accepts a new message.
-				const sessions = group.map(snapshot);
-				const current =
-					sessions.find((s) => !s.archived && s.status === 'running' && !s.asking) ??
-					sessions.find((s) => !s.archived && s.asking) ??
-					sessions.find((s) => s.subagentCount) ??
-					sessions.find((s) => s.backgroundCount) ??
-					sessions.find((s) => !s.archived) ??
-					sessions[0];
-				return { ...current, ...(sessions.length > 1 && { sessions }) };
-			})
-		};
-	}
-
 	return {
 		access,
 		preferences,
@@ -2542,14 +1660,10 @@ export function createWorkspaces(
 					: []
 			);
 		},
-		teamRoot: (id: string) => projection.get().get(id)?.team?.root,
 		worktreeHints: projection.worktreeHints,
 		isLegacyOwner,
-		teamChat: (id: string) => chatView(id, () => [], false),
-		workspaceChat: (
-			id: string,
-			backgroundOf: (sessionId: string) => Pick<BackgroundTask, 'type'>[] = () => []
-		) => chatView(id, backgroundOf, true),
+		teamChat: chat.teamChat,
+		workspaceChat: chat.workspaceChat,
 		/** The pull requests agents of each active team reported creating, the latest last. */
 		pullReports() {
 			const all = [...projection.get().values()];
@@ -2560,64 +1674,12 @@ export function createWorkspaces(
 				return [{ team: root.id, repoIds: reposOf(root), urls: [...new Set(urls)] }];
 			});
 		},
-		parentOf: (id: string) => projection.get().get(id)?.parentId,
-		forwardedQuestions: (id: string) =>
-			childrenOf(id)
-				.filter((child) => child.asking)
-				.flatMap((child) =>
-					routedQuestions(child, 'forwarded').map((question) => ({
-						...question,
-						workspaceId: child.id,
-						title: child.title
-					}))
-				),
+		forwardedQuestions: questions.forwardedQuestions,
 
-		async turnBlobs(id: string, turn: number, path: string) {
-			const workspace = find(id);
-			if (review?.id !== id || review.turn !== turn) {
-				const diff = workspace.transcript.filter((item) => item.kind === 'turn')[turn - 1]?.diff;
-				if (!diff) return;
-				review = { id, turn, files: turnBlobIndex(diff) };
-			}
-			return (await review.files).get(path);
-		},
-		followTranscript,
-		measure,
+		...views.queries,
+		measure: usage.measure,
+		followUsage: usage.followUsage,
 		suggest,
-		/** Told which workspace's usage changed between events. */
-		followUsage(listener: (id: string) => void) {
-			usageListeners.add(listener);
-			return () => usageListeners.delete(listener);
-		},
-
-		/** All workspaces in use (not archived), newest first, without their transcripts. */
-		all: (): WorkspaceSummary[] =>
-			[...projection.get().values()]
-				.filter((workspace) => !workspace.archivedAt)
-				.reverse()
-				.map(summarise),
-		sidebarPositions: projection.sidebarPositions,
-
-		workspaceTokenUsage(id: string) {
-			const workspace = find(id);
-			if (usageOwner(workspace) !== id) return workspace.tokenUsage;
-			return sumTokenUsage(
-				[...projection.get().values()].filter((member) => usageOwner(member) === id)
-			);
-		},
-
-		archived: () => {
-			const all = [...projection.get().values()];
-			const members = Map.groupBy(all, usageOwner);
-			return all
-				.flatMap((workspace) => {
-					const { id, title, repoId, archivedAt, tokenUsage } = workspace;
-					if (!archivedAt) return [];
-					const usage = id === usageOwner(workspace) ? sumTokenUsage(members.get(id)!) : tokenUsage;
-					return [{ id, title, repoId, archivedAt, ...(usage && { tokenUsage: usage }) }];
-				})
-				.sort((a, b) => b.archivedAt.localeCompare(a.archivedAt));
-		},
 
 		saveScratchpad(id: string, text: string | null) {
 			const workspace = find(id);
@@ -2639,68 +1701,7 @@ export function createWorkspaces(
 				store.append({ type: 'workspace.restored', stream: `workspace:${id}`, data: { id } });
 		},
 
-		/** A repository's workspaces in use, newest first, without their transcripts. */
-		list: (repoId: string, includeArchived = false): WorkspaceSummary[] =>
-			[...projection.get().values()]
-				.filter(
-					(workspace) => workspace.repoId === repoId && (includeArchived || !workspace.archivedAt)
-				)
-				.reverse()
-				.map(summarise),
-
-		get: (id: string): Workspace => view(find(id)),
-
-		/** The workspaces whose agents started this one, directly or not: the nearest first. */
-		ancestors(id: string): WorkspaceSummary[] {
-			const found: WorkspaceSummary[] = [];
-			for (let at = find(id).parentId; at;) {
-				const parent = projection.get().get(at);
-				if (!parent || found.some((other) => other.id === parent.id)) break;
-				found.push(summarise(parent));
-				at = parent.parentId;
-			}
-			return found;
-		},
-
-		/** The workspaces in use that this one's agent started itself, oldest first. */
-		children: (id: string): WorkspaceSummary[] => childrenOf(id).map(summarise),
-
-		/**
-		 * Workspaces to archive with this one, with each owner before its dependents: its
-		 * whole subtree, in every repository (FDR-016).
-		 */
-		descendants(id: string): string[] {
-			find(id);
-			const dependents = new Map<string, string[]>();
-			for (const workspace of projection.get().values()) {
-				if (workspace.archivedAt) continue;
-				// A reviewer sent to a different worktree stays with that worktree's owner.
-				const owners = [workspace.worktreeId];
-				if (workspace.parentId) {
-					const parent = projection.get().get(workspace.parentId);
-					if (workspace.worktreeId === workspace.id || workspace.worktreeId === parent?.worktreeId)
-						owners.push(workspace.parentId);
-				}
-				for (const owner of owners) {
-					if (owner === workspace.id) continue;
-					const group = dependents.get(owner);
-					if (group) group.push(workspace.id);
-					else dependents.set(owner, [workspace.id]);
-				}
-			}
-
-			// Nested agents in one worktree can depend on both their parent and its owner.
-			const visited = new Set<string>();
-			const ordered: string[] = [];
-			function visit(owner: string) {
-				if (visited.has(owner)) return;
-				visited.add(owner);
-				for (const child of dependents.get(owner) ?? []) visit(child);
-				if (owner !== id) ordered.push(owner);
-			}
-			visit(id);
-			return ordered.reverse();
-		},
+		...relationships.queries,
 
 		/**
 		 * Adds an agent to a workspace, at a person's word: a conversation of its own, working
@@ -2740,8 +1741,6 @@ export function createWorkspaces(
 			);
 		},
 		hasRunningTurn: () => Array.from(projection.get().values()).some((w) => w.status === 'running'),
-		worktreeOf: (id: string) => projection.get().get(id)?.worktreeId,
-		summary: (id: string): WorkspaceSummary => summarise(find(id)),
 		ref,
 		refuseHeld,
 
@@ -2798,11 +1797,11 @@ export function createWorkspaces(
 			if (workspace.archivedAt) error(409, 'This workspace is archived');
 			refuseHeld(id);
 
-			nameAfter(workspace, text);
+			titles.nameAfter(workspace, text);
 			say(workspace, text, actor, { images, pills });
 		},
 
-		answer,
+		answer: questions.answer,
 
 		/**
 		 * Takes back a waiting message, by its place in the queue. `text` is the message that
@@ -2893,27 +1892,6 @@ export function createWorkspaces(
 		record,
 
 		/**
-		 * Whether anything but this workspace still works in its worktree: only when nothing
-		 * does may the worktree go when the workspace is archived.
-		 */
-		worktreeInUse(id: string): boolean {
-			const { worktreeId } = find(id);
-			return [...projection.get().values()].some(
-				(other) => other.id !== id && other.worktreeId === worktreeId && !other.archivedAt
-			);
-		},
-
-		/**
-		 * The workspaces in use that work in the same worktree as this one, itself included.
-		 */
-		sharing(id: string): WorkspaceSummary[] {
-			const { worktreeId } = find(id);
-			return [...projection.get().values()]
-				.filter((other) => other.worktreeId === worktreeId && !other.archivedAt)
-				.map(summarise);
-		},
-
-		/**
 		 * Notes that the workspace's worktree was moved to a new branch, to carry on with new
 		 * work. The daemon did the moving; see `continueWorkspace`.
 		 */
@@ -2969,8 +1947,8 @@ export function createWorkspaces(
 
 		configure,
 
-		rename,
-		retitle,
+		rename: titles.rename,
+		retitle: titles.retitle,
 
 		brief(id: string) {
 			const workspace = projection.get().get(id);
@@ -3068,19 +2046,7 @@ export function createWorkspaces(
 		 * workspaces went, and how many bytes smaller the log got.
 		 */
 		purge(ids: string[], actor: string | null = null): { purged: number; freed: number } {
-			const all = [...projection.get().values()];
-			const family = new Map<string, Workspace>();
-			const add = (workspace: Workspace) => {
-				if (family.has(workspace.id)) return;
-				family.set(workspace.id, workspace);
-				for (const other of all)
-					if (
-						(other.worktreeId === workspace.id || starterOf(other) === workspace.id) &&
-						other.id !== workspace.id
-					)
-						add(other);
-			};
-			ids.forEach((id) => add(find(id)));
+			const family = relationships.purgeFamily(ids);
 			if (!family.size) return { purged: 0, freed: 0 };
 
 			for (const workspace of family.values()) {
@@ -3126,7 +2092,7 @@ export function createWorkspaces(
 				},
 				{ actor }
 			);
-			if (review && family.has(review.id)) review = undefined;
+			views.forgetReview(family);
 			images.release(copy);
 			return { purged: family.size, freed };
 		},
