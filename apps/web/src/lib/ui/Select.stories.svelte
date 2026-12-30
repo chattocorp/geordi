@@ -39,7 +39,12 @@
 		label="Size"
 		hint="Choose a size for the preview."
 		options={[
-			{ value: 's', label: 'Small', description: 'Fits beside the editor.' },
+			{
+				value: 's',
+				label: 'Small',
+				detail: '320 pixels',
+				description: 'Fits beside the editor.'
+			},
 			{ value: 'm', label: 'Medium', description: 'Uses the full width of the preview pane.' }
 		]}
 		bind:value={size}

@@ -182,6 +182,11 @@
 		offeredPresets.map((one): SelectOption => ({
 			value: PRESET + one.name,
 			label: one.label,
+			// what it runs on, where it says
+			detail: presetSetup(
+				one,
+				harnesses.find((h) => h.agent === one.agent)?.models.find((m) => m.id === one.model)
+			),
 			description: one.description,
 			keywords: `${one.name} ${agentName[one.agent]} ${one.model ?? ''}`,
 			group: team ? 'Team lead' : 'Agents'
@@ -346,17 +351,9 @@
 	{/snippet}
 	{#snippet aside(option)}
 		{@const agent = agentOf(option)}
-		{@const one = presetNamed(option)}
 		<!-- by its label, for the limits that hold for one model alone (`Week (Opus)`) -->
-		{@const battery = one ? null : charge(limits[agent] ?? [], option.label)}
-		{#if one}
-			<!-- what a repository's agent runs on, where it says -->
-			{@const setup = presetSetup(
-				one,
-				harnesses.find((h) => h.agent === one.agent)?.models.find((m) => m.id === one.model)
-			)}
-			{#if setup}<span class="shrink-0 text-sm text-muted">{setup}</span>{/if}
-		{:else if battery}<Battery
+		{@const battery = presetNamed(option) ? null : charge(limits[agent] ?? [], option.label)}
+		{#if battery}<Battery
 				left={battery.left}
 				tone={battery.tone}
 				label="{agentName[agent]} usage: {Math.round(battery.left * 100)}% left"
