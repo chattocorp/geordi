@@ -1480,6 +1480,7 @@ describe('workspaces', () => {
 		// only what agents said is served
 		expect(replay.details({ output: 1 })).toBeUndefined();
 		expect(replay.details({ diff: b.source!.output })).toBeUndefined();
+		expect(replay.details({ ...b.source, diff: undefined })?.output).toBe('failed');
 		replay.purge([id]);
 		expect(replay.details(a.source!)).toBeUndefined();
 	});

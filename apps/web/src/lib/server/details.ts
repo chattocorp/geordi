@@ -40,7 +40,8 @@ export const outline = ({ files, added, removed }: TurnDiff): TurnDiff => ({
 });
 
 /** What an agent said in an event, if one did. */
-function saidIn(store: EventStore<GeordiEvent>, seq: number): Details | undefined {
+function saidIn(store: EventStore<GeordiEvent>, seq?: number): Details | undefined {
+	if (seq === undefined) return;
 	const event = store.readEvent(seq) as { type: string; data: unknown } | undefined;
 	// `session.output` is from before a workspace had exactly one conversation
 	if (event?.type !== 'workspace.output' && event?.type !== 'session.output') return;
@@ -51,13 +52,12 @@ function saidIn(store: EventStore<GeordiEvent>, seq: number): Details | undefine
 /** Reads what was left out from the log. Nothing if it is not there, as after a purge. */
 export function readDetails(store: EventStore<GeordiEvent>, source: Source): Details | undefined {
 	// a result has both an output and a diff: read once
-	const events = new Map(
+	const events = new Map<number | undefined, Details | undefined>(
 		[...new Set(Object.values(source))].map((seq) => [seq, saidIn(store, seq)])
 	);
-	const from = (seq?: number) => (seq === undefined ? undefined : events.get(seq));
-	const input = from(source.input)?.input;
-	const output = from(source.output)?.output;
-	const diff = from(source.diff)?.diff;
+	const input = events.get(source.input)?.input;
+	const output = events.get(source.output)?.output;
+	const diff = events.get(source.diff)?.diff;
 	if (input === undefined && output === undefined && !diff) return;
 	return {
 		...(input !== undefined && { input }),
