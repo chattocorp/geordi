@@ -1410,6 +1410,16 @@ describe('workspaces', () => {
 		expect(workspace.transcript[1]).toMatchObject({ output: '', isError: false });
 	});
 
+	it('shortens a long title that is also the name of a tool, between characters', () => {
+		const { workspaces: w, create } = setup();
+		const id = create('Run it');
+		const title = 'x'.repeat(298) + '😀'.repeat(5000);
+		w.record(id, { kind: 'tool', id: 'a', name: title, input: '{}', title });
+		w.record(id, { kind: 'tool.result', id: 'a', output: '', isError: false });
+		const short = 'x'.repeat(298) + '…';
+		expect(w.get(id).transcript[1]).toMatchObject({ name: short, title: short });
+	});
+
 	it('leaves what tools and turns hold in the log, for whoever opens them', () => {
 		const { workspaces: w, create, store, repos, dispatch } = setup();
 		const id = create('Edit it');
@@ -1453,11 +1463,14 @@ describe('workspaces', () => {
 		const replay = createWorkspaces(store, repos, dispatch);
 		expect(replay.get(id).transcript).toEqual(whole);
 		const reads = vi.spyOn(store, 'readStream');
+		const event = vi.spyOn(store, 'readEvent');
 		expect(replay.details(a.source!)).toEqual({
 			input,
 			output: 'long output',
 			diff: { files, patch }
 		});
+		// its output and diff are in one event
+		expect(event).toHaveBeenCalledTimes(2);
 		expect(replay.details(b.source!)).toEqual({
 			input: '{"file_path":"/wt/a.txt"}',
 			output: 'failed'
@@ -1466,6 +1479,7 @@ describe('workspaces', () => {
 		expect(reads).not.toHaveBeenCalled();
 		// only what agents said is served
 		expect(replay.details({ output: 1 })).toBeUndefined();
+		expect(replay.details({ diff: b.source!.output })).toBeUndefined();
 		replay.purge([id]);
 		expect(replay.details(a.source!)).toBeUndefined();
 	});

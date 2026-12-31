@@ -212,7 +212,14 @@ export type Source = { input?: number; output?: number; diff?: number };
 export type Details = { input?: string; output?: string; diff?: ToolDiff | TurnDiff };
 
 /** Asks for what was left out: a query, whose `current` is the answer once there is one. */
-export type LoadDetails = (source: Source) => { current?: Details; error?: unknown };
+export type LoadDetails = (source: Source) => {
+	current?: Details;
+	/** Stays until a `refresh` succeeds. */
+	error?: unknown;
+	loading: boolean;
+	/** Asks again. Rejects if that fails, too. */
+	refresh(): Promise<unknown>;
+};
 
 export type ToolEntry = ToolInfo & {
 	id: string;

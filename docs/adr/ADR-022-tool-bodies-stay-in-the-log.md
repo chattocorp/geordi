@@ -18,6 +18,6 @@ Nothing on the server may expect a tool's output in a transcript. What needs it 
 
 ## Consequences
 
-The conversation above opens with 4.6 MB instead of 22 MB, and transcripts in memory shrink alike. Opening a tool call takes one local request. With the forge away, what was not opened yet cannot be read; the row says so.
+The conversation above opens with 4.6 MB instead of 22 MB, and transcripts in memory shrink alike. Opening a tool call takes one local request. With the forge away, what was not opened yet cannot be read; the row says so and offers to try again.
 
 `source` is part of what a replay produces: a change to it needs a new checkpoint version (ADR-021). After a purge, the details are gone with the log's events.

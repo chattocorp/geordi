@@ -11,16 +11,21 @@ import type { TranscriptItem } from './workspace-projection.ts';
 /** A row shows its title on one line. An agent may give a whole script as one. */
 const MAX_TITLE = 300;
 const clip = (text: string) =>
-	text.length > MAX_TITLE ? `${text.slice(0, MAX_TITLE - 1)}…` : text;
+	text.length > MAX_TITLE
+		? // (never half of a character that takes two, such as an emoji)
+			text.slice(0, MAX_TITLE - 1).replace(/[\uD800-\uDBFF]$/, '') + '…'
+		: text;
 
 /** A tool call as a conversation keeps it. One still running keeps its input, to be shown live. */
 export function finished(tool: Extract<TranscriptItem, { kind: 'tool' }>) {
 	if (tool.output === null) return tool;
 	// (a subagent says what a tool of its changed along with the rest)
-	const { title, input, diff: _diff, ...rest } = tool;
+	const { name, title, input, diff: _diff, ...rest } = tool;
 	return {
 		...rest,
 		output: '',
+		// an agent that names no tool has its title for a name
+		name: clip(name),
 		...(title && { title: clip(title) }),
 		// without a title, its row is named after its input
 		input: title || typeof input !== 'string' ? '' : clip(toolSummary(input))
@@ -34,24 +39,29 @@ export const outline = ({ files, added, removed }: TurnDiff): TurnDiff => ({
 	files: files.map(({ operation, path }) => ({ operation, path }))
 });
 
-/** Reads what was left out from the log. Not found once its workspace was purged. */
-export function readDetails(
-	store: EventStore<GeordiEvent>,
-	{ input, output, diff }: Source
-): Details | undefined {
-	const read = (seq?: number): Details | undefined => {
-		if (seq === undefined) return;
-		const event = store.readEvent(seq) as { type: string; data: unknown } | undefined;
-		// `session.output` is from before a workspace had exactly one conversation
-		if (event?.type !== 'workspace.output' && event?.type !== 'session.output') return;
-		const said = (event.data as { event: AgentEvent }).event;
-		return (said.kind === 'subagent' ? said.update : said) as Details;
-	};
-	const [given, said, changed] = [read(input), read(output), read(diff)];
-	if (!given && !said && !changed) return;
+/** What an agent said in an event, if one did. */
+function saidIn(store: EventStore<GeordiEvent>, seq: number): Details | undefined {
+	const event = store.readEvent(seq) as { type: string; data: unknown } | undefined;
+	// `session.output` is from before a workspace had exactly one conversation
+	if (event?.type !== 'workspace.output' && event?.type !== 'session.output') return;
+	const said = (event.data as { event: AgentEvent }).event;
+	return (said.kind === 'subagent' ? said.update : said) as Details;
+}
+
+/** Reads what was left out from the log. Nothing if it is not there, as after a purge. */
+export function readDetails(store: EventStore<GeordiEvent>, source: Source): Details | undefined {
+	// a result has both an output and a diff: read once
+	const events = new Map(
+		[...new Set(Object.values(source))].map((seq) => [seq, saidIn(store, seq)])
+	);
+	const from = (seq?: number) => (seq === undefined ? undefined : events.get(seq));
+	const input = from(source.input)?.input;
+	const output = from(source.output)?.output;
+	const diff = from(source.diff)?.diff;
+	if (input === undefined && output === undefined && !diff) return;
 	return {
-		...(given?.input !== undefined && { input: given.input }),
-		...(said?.output !== undefined && { output: said.output }),
-		...(changed?.diff && { diff: changed.diff })
+		...(input !== undefined && { input }),
+		...(output !== undefined && { output }),
+		...(diff && { diff })
 	};
 }
