@@ -3,6 +3,7 @@
 	import Markdown from './Markdown.svelte';
 	import ContextMenu from '#lib/ui/ContextMenu.svelte';
 	import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test';
+	import type { Source, ToolEntry } from '@geordi/ui/tools';
 	import { setChangedFiles } from '#lib/changedFiles.ts';
 	import PatchView from './PatchView.svelte';
 	import AgentMessage from '@geordi/ui/AgentMessage.svelte';
@@ -18,6 +19,33 @@
 		return {};
 	}
 
+	// Read from the log when opened: one found, one still on its way, one gone.
+	const loadDetails = fn((source: Source) =>
+		source.output === 2
+			? {
+					current: {
+						input: 'git status --short && git diff --stat',
+						output: 'M src/changes.ts'
+					}
+				}
+			: source.output === 4
+				? {}
+				: { error: new Error('Gone') }
+	);
+	const leftOut: ToolEntry[] = [
+		'Check the changes',
+		'Wait for the answer',
+		'Read what is gone'
+	].map((title, i) => ({
+		id: String(i),
+		name: 'Bash',
+		title,
+		input: '',
+		output: '',
+		isError: false,
+		source: { input: 2 * i + 1, output: 2 * i + 2 }
+	}));
+	let watched = $state.raw(leftOut[0]);
 	const openDiff = fn();
 	const openSource = fn();
 	const openFolder = fn();
@@ -517,6 +545,46 @@
 		<ToolGroup {workspace} {PatchView} {tools} cwd="/work" live />
 		<!-- over, but a tool still runs in the background -->
 		<ToolGroup {workspace} {PatchView} {tools} cwd="/work" backgroundIds={[tools[0].id]} />
+	</div>
+</Story>
+
+<Story
+	name="Tool call that finishes while open"
+	asChild
+	play={async ({ canvas }) => {
+		watched = { ...leftOut[0], input: 'git status', output: null, source: { input: 1 } };
+		await userEvent.click(await canvas.findByText('Tool calls'));
+		await userEvent.click(canvas.getByText('Check the changes').closest('summary')!);
+		await expect(await canvas.findByText('git status')).toBeVisible();
+		watched = leftOut[0];
+		await expect(await canvas.findByText('M src/changes.ts')).toBeVisible();
+	}}
+>
+	<div class="max-w-2xl sheet p-4">
+		<ToolGroup tools={[watched]} load={loadDetails} live={watched.output === null} />
+	</div>
+</Story>
+
+<!-- What a finished tool was given and said is asked for when it is opened. -->
+<Story
+	name="Tool calls read when opened"
+	asChild
+	play={async ({ canvas }) => {
+		loadDetails.mockClear();
+		await userEvent.click(canvas.getByText('Tool calls').closest('summary')!);
+		await expect(loadDetails).not.toHaveBeenCalled();
+		await userEvent.click(canvas.getByText('Check the changes').closest('summary')!);
+		await expect(loadDetails).toHaveBeenCalledWith({ input: 1, output: 2 });
+		await expect(canvas.getByText('git status --short && git diff --stat')).toBeVisible();
+		await expect(canvas.getByText('M src/changes.ts')).toBeVisible();
+		await userEvent.click(canvas.getByText('Wait for the answer').closest('summary')!);
+		await expect(canvas.queryByText('No output.')).toBeNull();
+		await userEvent.click(canvas.getByText('Read what is gone').closest('summary')!);
+		await expect(canvas.getByText('Could not load this.')).toBeVisible();
+	}}
+>
+	<div class="max-w-2xl sheet p-4">
+		<ToolGroup {workspace} {PatchView} tools={leftOut} load={loadDetails} cwd="/work" />
 	</div>
 </Story>
 

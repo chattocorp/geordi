@@ -8,6 +8,7 @@
 	import Markdown from './Markdown.svelte';
 	import PatchView from './PatchView.svelte';
 	import { changedFiles } from '#lib/changedFiles.ts';
+	import { getDetails } from '../../routes/workspaces.remote';
 	import ToolCall from '@geordi/ui/ToolCall.svelte';
 	let {
 		child,
@@ -81,6 +82,7 @@
 					<ToolCall
 						{...entry}
 						{PatchView}
+						load={getDetails}
 						workspace={workspaceFiles}
 						{cwd}
 						running={child.state === 'running'}

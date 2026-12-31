@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { ToolDiff } from '@geordi/protocol';
 	import type { Component } from 'svelte';
-	import type { ChangedFiles, ToolEntry } from './tools.ts';
+	import type { ChangedFiles, LoadDetails, ToolEntry } from './tools.ts';
 	import Disclosure from './Disclosure.svelte';
 	import { filesOf, iconOf, relativeTo, titleOf } from './tools.ts';
 	import ToolTitle from './ToolTitle.svelte';
@@ -13,11 +13,15 @@
 		cwd?: string;
 		/** Whether it is running right now. One without output in a turn that is over never finished. */
 		running?: boolean;
+		/** Reads what the conversation leaves out, once opened. */
+		load?: LoadDetails;
 	};
 	let {
-		output,
+		output: said,
 		isError,
-		diff,
+		diff: changed,
+		source,
+		load,
 		cwd,
 		workspace,
 		PatchView,
@@ -28,13 +32,21 @@
 	let open = $state(false);
 
 	const parts = $derived(titleOf(tool, cwd));
-	const pending = $derived(running && output === null);
+	const pending = $derived(running && said === null);
+
+	// Once it has finished, the rest of it is asked for when it is opened.
+	const partial = $derived(said !== null && !!source && !!load);
+	const left = $derived(open && partial && source ? load?.(source) : undefined);
+	const details = $derived(left?.current);
+	const output = $derived(partial ? details?.output : said);
+	const diff = $derived(partial ? details?.diff : changed);
 	/** What the title does not already say of its input. */
-	const input = $derived(
-		tool.input === '{}' || (parts.length === 2 && parts[1].text === tool.input)
+	const input = $derived.by(() => {
+		const given = partial ? (details?.input ?? '') : tool.input;
+		return given === '{}' || (parts.length === 2 && parts[1].text === given)
 			? ''
-			: relativeTo(cwd, tool.input)
-	);
+			: relativeTo(cwd, given);
+	});
 
 	// The files it names lead to them, in the workspace: to the changes made to a file it
 	// changed, else to the file.
@@ -77,7 +89,14 @@
 			{/each}
 		</p>
 	{/if}
-	{#if diff && PatchView}
+	{#if partial && !details}
+		<!-- it comes at once: nothing is said unless it does not -->
+		{#if left?.error}
+			<p class="mx-3.5 mb-3 rounded-control bg-sunken p-3 code-dense text-muted">
+				Could not load this.
+			</p>
+		{/if}
+	{:else if diff && PatchView}
 		<!-- drawn only once opened: the viewer is loaded on first use -->
 		<div class="mx-3.5 mb-3">
 			{#if open}<PatchView {diff} {cwd} />{/if}

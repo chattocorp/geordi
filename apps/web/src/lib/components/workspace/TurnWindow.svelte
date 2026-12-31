@@ -1,4 +1,7 @@
 <script lang="ts">
+	import Loading from '@geordi/ui/Loading.svelte';
+	import Notice from '#lib/ui/Notice.svelte';
+	import { getDetails } from '../../../routes/workspaces.remote';
 	import PatchView from '../PatchView.svelte';
 	import DiffStat from '@geordi/ui/DiffStat.svelte';
 	import type { TurnChanges } from '#lib/transcript.ts';
@@ -17,6 +20,9 @@
 		getTurnFile?: Navigation['getTurnFile'];
 		label?: string;
 	} = $props();
+
+	const left = $derived(turn.source && getDetails(turn.source));
+	const diff = $derived(turn.source ? left?.current?.diff : turn.diff);
 </script>
 
 <div class="scroller px-3 pb-4">
@@ -31,14 +37,14 @@
 			</h2>
 			<DiffStat added={turn.diff.added} removed={turn.diff.removed} />
 		</header>
-		<PatchView
-			diff={turn.diff}
-			collapsible
-			{wrap}
-			{ontools}
-			load={!getTurnFile
-				? undefined
-				: async (path) => getTurnFile({ workspaceId: turn.workspaceId, turn: turn.number, path })}
-		/>
+		{#if diff}<PatchView
+				{diff}
+				collapsible
+				{wrap}
+				{ontools}
+				load={!getTurnFile
+					? undefined
+					: async (path) => getTurnFile({ workspaceId: turn.workspaceId, turn: turn.number, path })}
+			/>{:else if left?.error}<Notice>Could not load these changes.</Notice>{:else}<Loading />{/if}
 	{/key}
 </div>

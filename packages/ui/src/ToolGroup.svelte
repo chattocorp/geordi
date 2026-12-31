@@ -5,7 +5,7 @@
 	import type { ComponentProps, Snippet } from 'svelte';
 	import ToolCall from './ToolCall.svelte';
 
-	type Props = Pick<ComponentProps<typeof ToolCall>, 'workspace' | 'PatchView'> & {
+	type Props = Pick<ComponentProps<typeof ToolCall>, 'workspace' | 'PatchView' | 'load'> & {
 		tools: ToolEntry[];
 		open?: boolean;
 		cursor?: Snippet;
@@ -20,6 +20,7 @@
 		cwd,
 		workspace,
 		PatchView,
+		load,
 		live = false,
 		cursor,
 		open = $bindable(false),
@@ -93,7 +94,7 @@
 						}
 					: undefined}
 			>
-				<ToolCall {...tool} {workspace} {PatchView} {cwd} running={!!activityOf(tool)} />
+				<ToolCall {...tool} {workspace} {PatchView} {load} {cwd} running={!!activityOf(tool)} />
 			</div>
 		{/each}
 	</div>

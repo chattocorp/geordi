@@ -8,6 +8,7 @@
 	import PlanCard from '#lib/components/PlanCard.svelte';
 	import SubagentRow from '#lib/components/SubagentRow.svelte';
 	import ToolGroup from '@geordi/ui/ToolGroup.svelte';
+	import { getDetails } from '../../../routes/workspaces.remote';
 	import PassingNote from './PassingNote.svelte';
 	import Disclosure from '@geordi/ui/Disclosure.svelte';
 	let {
@@ -48,6 +49,7 @@
 	<!-- live: the agent is at work, and this is the last thing it did -->
 	<ToolGroup
 		{PatchView}
+		load={getDetails}
 		workspace={workspaceFiles}
 		tools={part.tools}
 		{cursor}

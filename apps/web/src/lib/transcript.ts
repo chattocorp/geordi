@@ -1,11 +1,13 @@
 import type { Agent, TurnDiff, TurnUsage } from '@geordi/protocol';
+import type { Source } from '@geordi/ui/tools';
 import type { TeamThread } from '#lib/server/team-threads.ts';
 import type { SubagentItem, TranscriptItem } from '#lib/server/workspaces.ts';
 
 import { isBrowserCompletion } from './agent-directives.ts';
 import { tokens } from './tokens.ts';
 
-export type TurnChanges = { number: number; diff: TurnDiff };
+/** `source`: where the patches are, which `diff` leaves out (ADR-022). */
+export type TurnChanges = { number: number; diff: TurnDiff; source?: Source };
 
 type Tool = Extract<TranscriptItem, { kind: 'tool' }>;
 
@@ -77,6 +79,13 @@ export function childReport(item: { text: string; from?: string | null }) {
 	return { report, senderName: notice.name, text };
 }
 
+function changesOf(
+	{ diff, source }: Extract<TranscriptItem, { kind: 'turn' }>,
+	number: number
+): TurnChanges | undefined {
+	return diff && { number, diff, ...(source && { source }) };
+}
+
 /** Groups a flat transcript into replies, one per turn (its end is what ends a reply, since what
  * started the next one may not be shown), merging consecutive tool calls into one part. */
 export function toBlocks(
@@ -135,7 +144,7 @@ export function toBlocks(
 			}
 			if (item.agent) agent.provider = item.agent;
 			agent.endedAt = item.at;
-			if (item.diff) agent.changes = { number: turnNumber, diff: item.diff };
+			if (item.diff) agent.changes = changesOf(item, turnNumber);
 			if (item.usage) agent.usage = item.usage;
 			if (item.startedAt) agent.took = Date.parse(item.at) - Date.parse(item.startedAt);
 			continue;
@@ -197,8 +206,7 @@ export function threadExchanges(transcript: TranscriptItem[], input: number, rep
 		if (echoed) items.pop();
 		const parts = toBlocks(items).flatMap((block) => (block.kind === 'agent' ? block.parts : []));
 		const turn = transcript[end];
-		const changes =
-			turn?.kind === 'turn' && turn.diff ? { number: number + 1, diff: turn.diff } : undefined;
+		const changes = turn?.kind === 'turn' ? changesOf(turn, number + 1) : undefined;
 		exchanges.push({
 			request,
 			root,

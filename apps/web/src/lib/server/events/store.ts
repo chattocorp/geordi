@@ -222,6 +222,12 @@ export class EventStore<E extends EventInput = EventInput> {
 		return rows.map((row) => this.#parse(row));
 	}
 
+	/** One event, by its sequence number. */
+	readEvent(seq: number): StoredEvent<E> | undefined {
+		const row = this.#db.prepare('SELECT * FROM events WHERE seq = ?').get(seq) as Row | undefined;
+		return row && this.#parse(row);
+	}
+
 	/** All events of one stream, in order. */
 	readStream(stream: string, before = Number.MAX_SAFE_INTEGER): StoredEvent<E>[] {
 		const rows = this.#db

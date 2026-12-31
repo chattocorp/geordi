@@ -23,3 +23,4 @@
 | [ADR-019](ADR-019-workspace-supervision-without-the-outline.md)  | Workspace supervision without the outline                                | 2026-12-03 |
 | [ADR-020](ADR-020-team-members-and-sessions.md)                  | Team members and their worktree sessions                                 | 2026-12-16 |
 | [ADR-021](ADR-021-workspace-checkpoints.md)                      | Workspace projection checkpoints                                         | 2026-12-29 |
+| [ADR-022](ADR-022-tool-bodies-stay-in-the-log.md)                | What tools and turns hold stays in the log until someone opens it        | 2026-12-31 |
