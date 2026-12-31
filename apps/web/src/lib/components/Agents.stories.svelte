@@ -52,7 +52,8 @@
 		{
 			name: 'reviewer',
 			label: 'Reviewer',
-			description: 'Reviews a branch for bugs; changes no code.',
+			description:
+				'Reviews a branch for bugs, design, tests and documentation, and reports what must be fixed; changes no code.',
 			agent: 'claude',
 			model: 'opus',
 			effort: 'high'

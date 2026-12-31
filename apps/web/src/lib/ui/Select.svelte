@@ -2,6 +2,8 @@
 	export type SelectOption<T extends string = string> = {
 		value: T;
 		label: string;
+		/** A line under the label: what is behind it. */
+		detail?: string;
 		description?: string;
 		/** Other words to find it by, not shown. */
 		keywords?: string;
@@ -223,9 +225,14 @@
 				aria-describedby={item.description ? id + '-' + index + '-description' : undefined}
 				onclick={() => choose(item)}
 				onpointermove={() => (active = index)}
-				class={['menu-item', index === active && 'item-picked']}
+				class={[
+					'menu-item',
+					index === active && 'item-picked',
+					(item.detail || item.description) && 'items-start'
+				]}
 			>
-				{@render icon?.(item)}
+				<!-- as tall as the label's line, which it stays beside when there is more below -->
+				{#if icon}<span class="flex h-lh shrink-0 items-center">{@render icon(item)}</span>{/if}
 				<span class="min-w-0 flex-1">
 					<span class="block truncate">
 						{#each fuzzySegments(item.label, indices) as segment, at (at)}
@@ -234,6 +241,9 @@
 								</mark>{:else}{segment.text}{/if}
 						{/each}
 					</span>
+					{#if item.detail}
+						<span class="block truncate text-xs font-normal text-muted">{item.detail}</span>
+					{/if}
 					{#if item.description}
 						<span
 							id="{id}-{index}-description"
@@ -244,7 +254,11 @@
 						</span>
 					{/if}
 				</span>
-				{#if item === selected}<span class="icon-[lucide--check] size-3.5 shrink-0"></span>{/if}
+				{#if item === selected}
+					<span class="flex h-lh shrink-0 items-center">
+						<span class="icon-[lucide--check] size-3.5"></span>
+					</span>
+				{/if}
 				<!-- last, so that what is aside lines up, whichever is chosen -->
 				{@render aside?.(item)}
 			</button>
