@@ -1,7 +1,8 @@
 <script lang="ts">
 	import type { ToolDiff } from '@geordi/protocol';
 	import type { Component } from 'svelte';
-	import type { ChangedFiles, ToolEntry } from './tools.ts';
+	import type { ChangedFiles, Details, LoadDetails, ToolEntry } from './tools.ts';
+	import LoadFailed from './LoadFailed.svelte';
 	import Disclosure from './Disclosure.svelte';
 	import { filesOf, iconOf, relativeTo, titleOf } from './tools.ts';
 	import ToolTitle from './ToolTitle.svelte';
@@ -13,11 +14,15 @@
 		cwd?: string;
 		/** Whether it is running right now. One without output in a turn that is over never finished. */
 		running?: boolean;
+		/** Reads what the conversation leaves out, once opened. */
+		load?: LoadDetails;
 	};
 	let {
-		output,
+		output: said,
 		isError,
-		diff,
+		diff: changed,
+		source,
+		load,
 		cwd,
 		workspace,
 		PatchView,
@@ -28,13 +33,25 @@
 	let open = $state(false);
 
 	const parts = $derived(titleOf(tool, cwd));
-	const pending = $derived(running && output === null);
+	const pending = $derived(running && said === null);
+
+	// Once it has finished, the rest of it is asked for when it is opened.
+	const partial = $derived(said !== null && !!source && !!load);
+	const left = $derived(open && partial && source ? load?.(source) : undefined);
+	const waiting = $derived(partial && !left?.current);
+	// What it showed while it ran stays until the rest is there: the row must not shrink and grow.
+	let live: Details = {};
+	const details = $derived.by((): Details => {
+		if (partial) return left?.current ?? live;
+		return (live = { input: tool.input, output: said ?? undefined, diff: changed });
+	});
 	/** What the title does not already say of its input. */
-	const input = $derived(
-		tool.input === '{}' || (parts.length === 2 && parts[1].text === tool.input)
+	const input = $derived.by(() => {
+		const given = details.input ?? '';
+		return given === '{}' || (parts.length === 2 && parts[1].text === given)
 			? ''
-			: relativeTo(cwd, tool.input)
-	);
+			: relativeTo(cwd, given);
+	});
 
 	// The files it names lead to them, in the workspace: to the changes made to a file it
 	// changed, else to the file.
@@ -77,25 +94,31 @@
 			{/each}
 		</p>
 	{/if}
-	{#if diff && PatchView}
+	{#if details.diff && PatchView}
 		<!-- drawn only once opened: the viewer is loaded on first use -->
 		<div class="mx-3.5 mb-3">
-			{#if open}<PatchView {diff} {cwd} />{/if}
+			{#if open}<PatchView diff={details.diff} {cwd} />{/if}
 		</div>
-	{:else}
+	{:else if input || !waiting}
 		<div class="mx-3.5 mb-3 overflow-hidden rounded-control bg-sunken code-dense">
 			{#if input}
 				<pre class="overflow-x-auto p-3 whitespace-pre-wrap">{input}</pre>
 			{/if}
-			{#if output}
+			{#if details.output}
 				<pre
 					class={[
 						'max-h-96 overflow-auto border-t border-line p-3 whitespace-pre-wrap first:border-t-0',
 						isError && 'text-danger'
-					]}>{output}</pre>
-			{:else if !pending}
-				<p class="p-3 text-muted">{output === null ? 'It was interrupted.' : 'No output.'}</p>
+					]}>{details.output}</pre>
+			{:else if !pending && !waiting}
+				<p class="p-3 text-muted">{said === null ? 'It was interrupted.' : 'No output.'}</p>
 			{/if}
+		</div>
+	{/if}
+	<!-- it comes at once: nothing is said unless it does not -->
+	{#if waiting && left?.error}
+		<div class="mx-3.5 mb-3 rounded-control bg-sunken px-3 py-2">
+			<LoadFailed text="Could not load this." query={left} />
 		</div>
 	{/if}
 </Disclosure>

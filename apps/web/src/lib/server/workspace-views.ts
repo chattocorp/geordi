@@ -7,6 +7,8 @@ import type {
 } from './workspace-projection.ts';
 import { sumTokenUsage, usageOwner, type createWorkspaceUsage } from './workspace-usage.ts';
 import { turnBlobIndex } from './turns.ts';
+import type { Details, Source } from '@geordi/ui/tools';
+import type { TurnDiff } from '@geordi/protocol';
 
 export type WorkspaceSummary = Omit<
 	Workspace,
@@ -18,7 +20,8 @@ export type WorkspaceSummary = Omit<
 export function createWorkspaceViews(
 	projection: ReturnType<typeof createWorkspaceProjection>,
 	find: (id: string) => Workspace,
-	currentUsage: ReturnType<typeof createWorkspaceUsage>['current']
+	currentUsage: ReturnType<typeof createWorkspaceUsage>['current'],
+	details: (source: Source) => Details | undefined
 ) {
 	// All visible files of a review share this lookup, including while its legacy patch parses.
 	let review: { id: string; turn: number; files: ReturnType<typeof turnBlobIndex> } | undefined;
@@ -78,13 +81,17 @@ export function createWorkspaceViews(
 			async turnBlobs(id: string, turn: number, path: string) {
 				const workspace = find(id);
 				if (review?.id !== id || review.turn !== turn) {
-					const diff = workspace.transcript.filter((item) => item.kind === 'turn')[turn - 1]?.diff;
+					const { source } =
+						workspace.transcript.filter((item) => item.kind === 'turn')[turn - 1] ?? {};
+					const diff = source && details(source)?.diff;
 					if (!diff) return;
-					review = { id, turn, files: turnBlobIndex(diff) };
+					review = { id, turn, files: turnBlobIndex(diff as TurnDiff) };
 				}
 				return (await review.files).get(path);
 			},
 			followTranscript,
+			/** What a conversation leaves out of a tool call or a turn, for whoever opens it. */
+			details,
 			/** All workspaces in use (not archived), newest first, without their transcripts. */
 			all: (): WorkspaceSummary[] =>
 				[...projection.get().values()]

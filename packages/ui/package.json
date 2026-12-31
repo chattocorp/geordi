@@ -20,6 +20,7 @@
 		"./FittedPath.svelte": "./src/FittedPath.svelte",
 		"./IncomingMessage.svelte": "./src/IncomingMessage.svelte",
 		"./JobMark.svelte": "./src/JobMark.svelte",
+		"./LoadFailed.svelte": "./src/LoadFailed.svelte",
 		"./Loading.svelte": "./src/Loading.svelte",
 		"./Keys.svelte": "./src/Keys.svelte",
 		"./LinkCard.svelte": "./src/LinkCard.svelte",

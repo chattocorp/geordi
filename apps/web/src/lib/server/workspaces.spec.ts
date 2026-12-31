@@ -20,6 +20,7 @@ import { execFileSync } from 'node:child_process';
 import type { Agent, AgentEvent, Changes, ForgeMessage, Harness } from '@geordi/protocol';
 import { describe, expect, it, vi } from 'vitest';
 import { sidebarRows } from '#lib/family.ts';
+import { subagents } from '#lib/transcript.ts';
 import { rosterFor } from '#lib/available-presets.ts';
 import { EventStore, type GeordiEvent } from './events/index.ts';
 import { createRepos } from './repos.ts';
@@ -651,15 +652,22 @@ describe('workspaces', () => {
 		const replay = createWorkspaces(store, repos, dispatch);
 		expect(replay.get(id).transcript).toMatchObject([
 			{ kind: 'user' },
-			{ title: 'daemon', state: 'done', items: [{ output: 'daemon' }, { text: 'Finished.' }] },
+			{ title: 'daemon', state: 'done', items: [{ output: '' }, { text: 'Finished.' }] },
 			{
 				title: 'ui',
 				state: 'done',
-				items: [{ output: 'ui' }, { title: 'design', items: [{ output: 'ui/design' }] }]
+				items: [{ output: '' }, { title: 'design', items: [{ output: '' }] }]
 			},
 			{ kind: 'turn' },
 			{ kind: 'user' }
 		]);
+		// each names its own output in the log
+		const outputs = [...subagents(replay.get(id).transcript)].flatMap(({ child }) =>
+			child.items.flatMap((item) =>
+				item.kind === 'tool' ? [replay.details(item.source!)?.output] : []
+			)
+		);
+		expect(outputs).toEqual(['daemon', 'ui', 'ui/design']);
 	});
 
 	it('loads idle transcripts only on demand and keeps them while followed or running', () => {
@@ -1399,7 +1407,82 @@ describe('workspaces', () => {
 			worktree: { path: '/wt', branch: 'geordi/x' }
 		});
 		expect(workspace.transcript.map((item) => item.kind)).toEqual(['user', 'tool', 'text', 'turn']);
-		expect(workspace.transcript[1]).toMatchObject({ output: 'contents', isError: false });
+		expect(workspace.transcript[1]).toMatchObject({ output: '', isError: false });
+	});
+
+	it('shortens a long title that is also the name of a tool, between characters', () => {
+		const { workspaces: w, create } = setup();
+		const id = create('Run it');
+		const title = 'x'.repeat(298) + '😀'.repeat(5000);
+		w.record(id, { kind: 'tool', id: 'a', name: title, input: '{}', title });
+		w.record(id, { kind: 'tool.result', id: 'a', output: '', isError: false });
+		const short = 'x'.repeat(298) + '…';
+		expect(w.get(id).transcript[1]).toMatchObject({ name: short, title: short });
+	});
+
+	it('leaves what tools and turns hold in the log, for whoever opens them', () => {
+		const { workspaces: w, create, store, repos, dispatch } = setup();
+		const id = create('Edit it');
+		const follower = w.followTranscript(id);
+		follower.read();
+		const input = JSON.stringify({ command: 'x'.repeat(5000) });
+		const patch = 'diff --git a/a b/a\n';
+		const files = [{ operation: 'modify', path: 'a' }];
+		w.record(id, { kind: 'tool', id: 'a', name: 'Bash', input: '{}', title: 'Bash' });
+		w.record(id, { kind: 'tool.update', id: 'a', input, title: 'y'.repeat(5000) });
+		// one that runs is shown live, with its input
+		expect(w.get(id).transcript[1]).toMatchObject({ input, output: null });
+		w.record(id, {
+			kind: 'tool.result',
+			id: 'a',
+			output: 'long output',
+			isError: false,
+			diff: { files, patch }
+		});
+		w.record(id, { kind: 'tool', id: 'b', name: 'Read', input: '{"file_path":"/wt/a.txt"}' });
+		w.record(id, { kind: 'tool.result', id: 'b', output: 'failed', isError: true });
+		const blobs = { old: '1', new: '2' };
+		const turn = { files: [{ ...files[0], blobs }], added: 1, removed: 2, patch };
+		w.record(id, { kind: 'turn.completed', diff: turn });
+
+		const { edits } = follower.read() as { edits: unknown[] };
+		follower.close();
+		const whole = w.get(id).transcript;
+		expect(JSON.stringify(edits.slice(-3))).not.toMatch(/long output|xxx|diff --git|blobs/);
+		expect(edits.at(-1)).toEqual([3, 0, whole[3]]);
+		const [a, b, end] = whole.slice(1);
+		if (a.kind !== 'tool' || b.kind !== 'tool' || end.kind !== 'turn') throw new Error('kinds');
+		expect(a).toMatchObject({ input: '', output: '' });
+		expect(a.title).toHaveLength(300);
+		expect(a.diff).toBeUndefined();
+		// what names a row without a title stays
+		expect(b).toMatchObject({ input: '/wt/a.txt', output: '', isError: true });
+		expect(end.diff).toEqual({ files, added: 1, removed: 2 });
+
+		w.archive(id);
+		const replay = createWorkspaces(store, repos, dispatch);
+		expect(replay.get(id).transcript).toEqual(whole);
+		const reads = vi.spyOn(store, 'readStream');
+		const event = vi.spyOn(store, 'readEvent');
+		expect(replay.details(a.source!)).toEqual({
+			input,
+			output: 'long output',
+			diff: { files, patch }
+		});
+		// its output and diff are in one event
+		expect(event).toHaveBeenCalledTimes(2);
+		expect(replay.details(b.source!)).toEqual({
+			input: '{"file_path":"/wt/a.txt"}',
+			output: 'failed'
+		});
+		expect(replay.details(end.source!)).toEqual({ diff: turn });
+		expect(reads).not.toHaveBeenCalled();
+		// only what agents said is served
+		expect(replay.details({ output: 1 })).toBeUndefined();
+		expect(replay.details({ diff: b.source!.output })).toBeUndefined();
+		expect(replay.details({ ...b.source, diff: undefined })?.output).toBe('failed');
+		replay.purge([id]);
+		expect(replay.details(a.source!)).toBeUndefined();
 	});
 
 	it('completes a tool call with what later updates say of it', () => {
@@ -1432,6 +1515,7 @@ describe('workspaces', () => {
 				locations: [{ path: '/wt/a.txt', line: 1 }],
 				output: null,
 				isError: false,
+				source: { input: expect.any(Number) },
 				at: expect.any(String)
 			}
 		]);

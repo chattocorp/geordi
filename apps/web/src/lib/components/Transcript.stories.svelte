@@ -3,8 +3,10 @@
 	import Markdown from './Markdown.svelte';
 	import ContextMenu from '#lib/ui/ContextMenu.svelte';
 	import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test';
+	import type { Details, Source, ToolEntry } from '@geordi/ui/tools';
 	import { setChangedFiles } from '#lib/changedFiles.ts';
 	import PatchView from './PatchView.svelte';
+	import TurnWindow from './workspace/TurnWindow.svelte';
 	import AgentMessage from '@geordi/ui/AgentMessage.svelte';
 	import AgentText from '@geordi/ui/AgentText.svelte';
 	import UserMessage from '@geordi/ui/UserMessage.svelte';
@@ -18,6 +20,56 @@
 		return {};
 	}
 
+	// As SvelteKit's queries behave: one per source, which keeps its failure until asked again.
+	class DetailsQuery {
+		current = $state.raw<Details>();
+		error = $state.raw<unknown>();
+		loading = $state(false);
+		#answers: (Details | Error)[];
+		constructor(...answers: (Details | Error)[]) {
+			this.#answers = answers;
+			this.refresh().catch(() => {});
+		}
+		async refresh() {
+			this.loading = true;
+			const answer = this.#answers.shift();
+			if (!answer) return; // still on its way
+			await Promise.resolve();
+			this.loading = false;
+			if (answer instanceof Error) throw (this.error = answer);
+			this.error = undefined;
+			this.current = answer;
+		}
+	}
+	let queries: Record<number, DetailsQuery> = {};
+	function resetQueries() {
+		const gone = () => new Error('The forge is restarting');
+		queries = {
+			2: new DetailsQuery({
+				input: 'git status --short && git diff --stat',
+				output: 'M src/changes.ts'
+			}),
+			4: new DetailsQuery(),
+			6: new DetailsQuery(gone(), gone(), { output: 'Here after all' }),
+			8: new DetailsQuery(gone(), gone(), { diff: edits[0].diff })
+		};
+	}
+	const loadDetails = fn((source: Source) => queries[(source.output ?? source.diff)!]);
+	const leftOut: ToolEntry[] = [
+		'Check the changes',
+		'Wait for the answer',
+		'Read what is gone'
+	].map((title, i) => ({
+		id: String(i),
+		name: 'Bash',
+		title,
+		input: '',
+		output: '',
+		isError: false,
+		source: { input: 2 * i + 1, output: 2 * i + 2 }
+	}));
+	let reviewing = $state(false);
+	let watched = $state.raw(leftOut[0]);
 	const openDiff = fn();
 	const openSource = fn();
 	const openFolder = fn();
@@ -520,6 +572,72 @@
 	</div>
 </Story>
 
+<Story
+	name="Tool call that finishes while open"
+	asChild
+	play={async ({ canvas, canvasElement }) => {
+		resetQueries();
+		loadDetails.mockClear();
+		const answer = (queries[2] = new DetailsQuery());
+		const input = Array.from({ length: 18 }, (_, i) => `echo ${i}`).join('\n');
+		watched = { ...leftOut[0], input, output: null, source: { input: 1 } };
+		await userEvent.click(await canvas.findByText('Tool calls'));
+		await userEvent.click(canvas.getByText('Check the changes').closest('summary')!);
+		const shown = await canvas.findByText(/echo 17/);
+		await expect(shown).toBeVisible();
+		const height = canvasElement.offsetHeight;
+		watched = leftOut[0];
+		await waitFor(() => expect(canvasElement.querySelector('[data-live]')).toBeNull());
+		// still asking: it stays as it was
+		await waitFor(() => expect(loadDetails).toHaveBeenLastCalledWith({ input: 1, output: 2 }));
+		await expect(answer.current).toBeUndefined();
+		await expect(shown).toBeVisible();
+		await expect(canvasElement.offsetHeight).toBe(height);
+		await expect(canvas.queryByText('No output.')).toBeNull();
+		answer.current = { input, output: 'M src/changes.ts' };
+		await expect(await canvas.findByText('M src/changes.ts')).toBeVisible();
+		await expect(canvas.getByText(/echo 17/)).toBeVisible();
+	}}
+>
+	<div class="max-w-2xl sheet p-4">
+		<ToolGroup tools={[watched]} load={loadDetails} live={watched.output === null} />
+	</div>
+</Story>
+
+<!-- What a finished tool was given and said is asked for when it is opened. -->
+<Story
+	name="Tool calls read when opened"
+	asChild
+	play={async ({ canvas }) => {
+		resetQueries();
+		loadDetails.mockClear();
+		await userEvent.click(canvas.getByText('Tool calls').closest('summary')!);
+		await expect(loadDetails).not.toHaveBeenCalled();
+		await userEvent.click(canvas.getByText('Check the changes').closest('summary')!);
+		await expect(loadDetails).toHaveBeenCalledWith({ input: 1, output: 2 });
+		await expect(canvas.getByText('git status --short && git diff --stat')).toBeVisible();
+		await expect(canvas.getByText('M src/changes.ts')).toBeVisible();
+		await userEvent.click(canvas.getByText('Wait for the answer').closest('summary')!);
+		await expect(canvas.queryByText('No output.')).toBeNull();
+		await userEvent.click(canvas.getByText('Read what is gone').closest('summary')!);
+		const row = canvas.getByText('Read what is gone').closest('summary')!;
+		await expect(await canvas.findByText('Could not load this.')).toBeVisible();
+		// opening it anew asks nothing: the failure is kept
+		await userEvent.click(row);
+		await userEvent.click(row);
+		await userEvent.click(await canvas.findByRole('button', { name: 'Retry' }));
+		await waitFor(() => expect(canvas.getByRole('button', { name: 'Retry' })).toBeEnabled());
+		await expect(canvas.getByText('Could not load this.')).toBeVisible();
+		await userEvent.click(canvas.getByRole('button', { name: 'Retry' }));
+		await expect(await canvas.findByText('Here after all')).toBeVisible();
+		await expect(canvas.queryByText('Could not load this.')).toBeNull();
+	}}
+>
+	<div class="max-w-2xl sheet p-4">
+		<ToolGroup {workspace} {PatchView} tools={leftOut} load={loadDetails} cwd="/work" />
+	</div>
+</Story>
+
 <!--
 	As agents describe them: an icon for the kind, the title with its paths in mono. Open one
 	to see the files it names (a changed file leads to its changes), its input and output.
@@ -569,6 +687,36 @@
 	}}
 >
 	<div class="max-w-2xl"><ToolGroup {workspace} {PatchView} tools={edits} cwd="/work" /></div>
+</Story>
+
+<Story
+	name="Turn changes that failed to load"
+	loaders={[loadDiffParser]}
+	asChild
+	play={async ({ canvas, canvasElement }) => {
+		resetQueries();
+		reviewing = true;
+		await expect(await canvas.findByText('Could not load these changes.')).toBeVisible();
+		await userEvent.click(canvas.getByRole('button', { name: 'Retry' }));
+		await waitFor(() => expect(canvas.getByRole('button', { name: 'Retry' })).toBeEnabled());
+		await userEvent.click(canvas.getByRole('button', { name: 'Retry' }));
+		await waitFor(() => expect(canvasElement.querySelector('diffs-container')).toBeVisible());
+		await expect(canvas.queryByText('Could not load these changes.')).toBeNull();
+	}}
+>
+	{#if reviewing}
+		<TurnWindow
+			turn={{
+				workspaceId: 'w',
+				number: 1,
+				diff: { files: [{ operation: 'modify', path: 'src/greet.ts' }], added: 1, removed: 1 },
+				source: { diff: 8 }
+			}}
+			wrap={false}
+			ontools={() => () => {}}
+			{loadDetails}
+		/>
+	{/if}
 </Story>
 
 <Story

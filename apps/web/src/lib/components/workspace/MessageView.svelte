@@ -27,7 +27,7 @@
 	import { onDestroy, onMount, tick, untrack, type Snippet } from 'svelte';
 	import { Virtualizer, type VirtualizerHandle } from 'virtua/svelte';
 	import BackgroundTasks from './BackgroundTasks.svelte';
-	import { toolSummary } from '@geordi/ui/tools';
+	import { titleOf, toolSummary } from '@geordi/ui/tools';
 	import type { Agent, BackgroundTask, TurnUsage } from '@geordi/protocol';
 	import { tokenBreakdown, tokenSummary } from '#lib/tokens.ts';
 	import type { SenderDetails } from '#lib/server/workspace-projection.ts';
@@ -169,7 +169,14 @@
 					if (tool)
 						return {
 							task,
-							label: task.label || toolSummary(tool.input, cwd) || tool.name,
+							label:
+								task.label ||
+								(tool.title
+									? titleOf(tool, cwd)
+											.map((part) => part.text)
+											.join('')
+									: toolSummary(tool.input, cwd)) ||
+								tool.name,
 							kind:
 								task.type === 'terminal' || /^(shell|bash|exec_command)$/i.test(tool.name)
 									? 'Terminal'

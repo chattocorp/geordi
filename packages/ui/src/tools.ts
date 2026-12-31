@@ -1,6 +1,6 @@
 /** Presentation helpers for agent tool calls. */
 
-import type { ToolKind, ToolLocation, ToolInfo, ToolDiff } from '@geordi/protocol';
+import type { ToolKind, ToolLocation, ToolInfo, ToolDiff, TurnDiff } from '@geordi/protocol';
 
 /** An icon for a tool, by the names Claude and Codex use. */
 export function toolIcon(name: string): string {
@@ -205,11 +205,30 @@ export type ChangedFiles = {
 	reveal?: (path: string) => void;
 };
 
+/** The events, by `seq`, that hold what a conversation leaves out of a tool call or turn (ADR-022). */
+export type Source = { input?: number; output?: number; diff?: number };
+
+/** What was left out, read when someone opens it. */
+export type Details = { input?: string; output?: string; diff?: ToolDiff | TurnDiff };
+
+/** Asks for what was left out: a query, whose `current` is the answer once there is one. */
+export type LoadDetails = (source: Source) => {
+	current?: Details;
+	/** Stays until a `refresh` succeeds. */
+	error?: unknown;
+	loading: boolean;
+	/** Asks again. Rejects if that fails, too. */
+	refresh(): Promise<unknown>;
+};
+
 export type ToolEntry = ToolInfo & {
 	id: string;
 	name: string;
+	/** Once it has finished, no more than its row shows, if there is a `source`. */
 	input: string;
+	/** `null` until it has finished. Then empty, if there is a `source`. */
 	output: string | null;
 	isError: boolean;
 	diff?: ToolDiff;
+	source?: Source;
 };

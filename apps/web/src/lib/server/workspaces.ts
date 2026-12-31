@@ -58,6 +58,7 @@ import {
 import type { createRepos } from './repos.ts';
 import { errorText, pageOf, turnsOf } from './turns.ts';
 import { createWorkspaceUsage } from './workspace-usage.ts';
+import { readDetails } from './details.ts';
 import { createWorkspaceViews } from './workspace-views.ts';
 import {
 	createWorkspaceSettings,
@@ -169,7 +170,9 @@ export function createWorkspaces(
 	}
 
 	const usage = createWorkspaceUsage(store, projection);
-	const views = createWorkspaceViews(projection, find, usage.current);
+	const views = createWorkspaceViews(projection, find, usage.current, (source) =>
+		readDetails(store, source)
+	);
 	const { summarise, view, worktreeOf } = views;
 	const chat = createTeamChatView(projection, find, worktreeOf);
 	const { isLegacyOwner } = chat;

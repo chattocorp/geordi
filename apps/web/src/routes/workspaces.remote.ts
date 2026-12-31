@@ -776,6 +776,16 @@ export const getTurnFile = query(
 	}
 );
 
+/** What a conversation leaves out of a tool call or a turn (ADR-022), once someone opens it. */
+export const getDetails = query(
+	v.object({
+		input: v.optional(v.pipe(v.number(), v.integer())),
+		output: v.optional(v.pipe(v.number(), v.integer())),
+		diff: v.optional(v.pipe(v.number(), v.integer()))
+	}),
+	(source) => workspaces().details(source) ?? error(404, 'This is no longer available.')
+);
+
 export const getSource = query(
 	v.object({ workspaceId: v.string(), path: v.string() }),
 	async ({ workspaceId, path }) => {

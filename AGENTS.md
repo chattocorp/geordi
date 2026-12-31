@@ -130,6 +130,9 @@ it, perhaps you.
     the middle of its turn) or queues (`workspace.queued`: sent when the turn ends).
   - An agent can ask the person something (`question`, answered with `workspace.answered`
     and `agent.answer`); the workspace is `asking` while a blocking form needs input. The forge retries saved answers until the host acknowledges the question ID or the request closes.
+  - A transcript holds rows, not what is in them (ADR-022): a finished tool call's input,
+    output and diff, and a turn's patches, stay in the log. Items name the events (`source`),
+    and who opens one asks for them (`getDetails`, `readDetails` in `details.ts`).
   - A workspace is named after the first line of its first message, then after the title
     its agent gives its root session (ACP `session_info_update`, the `title` event;
     `titleFromAgent` drops Codex's echo of the prompt), until someone names it on purpose

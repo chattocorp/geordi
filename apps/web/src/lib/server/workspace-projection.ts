@@ -11,6 +11,8 @@ import { addUsage } from '#lib/tokens.ts';
 import { promptTitle } from '#lib/prompt-title.ts';
 import { isExternal } from './agent-access.ts';
 import { worktreeHints } from './worktree-hints.ts';
+import { finished, outline as turnOutline } from './details.ts';
+import type { Source } from '@geordi/ui/tools';
 import { codexLoginNeeded, sameAgentSettings } from '@geordi/protocol';
 import type {
 	PresetRef,
@@ -355,7 +357,8 @@ function subagentEdit(
 	items: readonly (TranscriptItem | SubagentItem['items'][number])[],
 	[id, ...nested]: string[],
 	update: SubagentUpdate,
-	at: string
+	at: string,
+	seq: number
 ): [number, number, SubagentItem] {
 	const index = items.findIndex((item) => item.kind === 'subagent' && item.id === id);
 	const previous = items[index];
@@ -364,7 +367,7 @@ function subagentEdit(
 			? { ...previous }
 			: { kind: 'subagent', id, at, state: 'unknown', items: [] };
 	if (nested.length) {
-		child.items = child.items.toSpliced(...subagentEdit(child.items, nested, update, at));
+		child.items = child.items.toSpliced(...subagentEdit(child.items, nested, update, at, seq));
 	} else if (update.kind === 'info') {
 		if (update.title !== undefined) child.title = update.title;
 		if (update.description !== undefined) child.description = update.description;
@@ -377,15 +380,21 @@ function subagentEdit(
 		const entry =
 			update.kind === 'message'
 				? update
-				: {
+				: finished({
 						name: 'Tool',
 						input: '',
 						output: null,
 						isError: false,
 						at,
 						...(previousEntry?.kind === 'tool' && previousEntry),
-						...update
-					};
+						...update,
+						source: {
+							...(previousEntry?.kind === 'tool' && previousEntry.source),
+							...(update.input !== undefined && { input: seq }),
+							...(update.output !== undefined && { output: seq }),
+							...(update.diff && { diff: seq })
+						}
+					});
 		child.items = entryIndex < 0 ? [...child.items, entry] : child.items.with(entryIndex, entry);
 	}
 	return index < 0 ? [items.length, 0, child] : [index, 1, child];
@@ -419,8 +428,9 @@ type Item =
 			input: string;
 			output: string | null;
 			isError: boolean;
-			/** What it changed in files, once it succeeded; absent in events from before diffs were kept. */
 			diff?: ToolDiff;
+			/** Where its input, output and diff are: once it has finished, they are left out here (ADR-022). */
+			source?: Source;
 			at: string;
 	  } & ToolInfo)
 	/**
@@ -435,7 +445,9 @@ type Item =
 	| {
 			kind: 'turn';
 			agent?: Agent;
+			/** The files and line counts alone; the rest is where `source` says. */
 			diff?: TurnDiff;
+			source?: Source;
 			startedAt?: string;
 			usage?: TurnUsage;
 			at: string;
@@ -795,7 +807,7 @@ function workspaceState() {
  * a workspace out gives a copy. Also tells followers of a transcript each edit made to it.
  */
 export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
-	const cache = store.checkpoint('workspaces', 4, workspaceState);
+	const cache = store.checkpoint('workspaces', 5, workspaceState);
 	const {
 		running,
 		baseAuthors,
@@ -1452,7 +1464,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 		switch (output.kind) {
 			case 'subagent':
 				if (output.path.length)
-					edit(...subagentEdit(workspace.transcript, output.path, output.update, at));
+					edit(...subagentEdit(workspace.transcript, output.path, output.update, at, seq));
 				break;
 			case 'message.received':
 				workspace.pendingMessages = workspace.pendingMessages?.filter(
@@ -1512,11 +1524,20 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 				break;
 			}
 			case 'tool':
-				append({ ...output, output: null, isError: false, at });
+				append({ ...output, output: null, isError: false, source: { input: seq }, at });
 				break;
 			case 'tool.update': {
 				const tool = toolById(workspace, output.id);
-				if (tool) replace(tool, { ...tool, ...output, kind: 'tool' });
+				if (tool)
+					replace(
+						tool,
+						finished({
+							...tool,
+							...output,
+							kind: 'tool',
+							source: { ...tool.source, ...(output.input !== undefined && { input: seq }) }
+						})
+					);
 				break;
 			}
 			case 'tool.result': {
@@ -1529,12 +1550,15 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 					}
 				}
 				if (tool)
-					replace(tool, {
-						...tool,
-						output: output.output,
-						isError: output.isError,
-						...(output.diff && { diff: output.diff })
-					});
+					replace(
+						tool,
+						finished({
+							...tool,
+							output: output.output,
+							isError: output.isError,
+							source: { ...tool.source, output: seq, ...(output.diff && { diff: seq }) }
+						})
+					);
 				break;
 			}
 			case 'answer.received': {
@@ -1622,7 +1646,7 @@ export function createWorkspaceProjection(store: EventStore<GeordiEvent>) {
 					agent: workspace.agent,
 					...(workspace.turnStartedAt && { startedAt: workspace.turnStartedAt }),
 					...(output.usage && { usage: output.usage }),
-					...(output.diff && { diff: output.diff }),
+					...(output.diff && { diff: turnOutline(output.diff), source: { diff: seq } }),
 					at
 				});
 				delete workspace.turnStartedAt;
