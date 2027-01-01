@@ -29,7 +29,8 @@ export async function listArtifacts(
 	limit = ARTIFACT_LIMIT
 ): Promise<Artifacts> {
 	const nothing = { folders: [], files: [], cut: false };
-	if (leavesWorktree(folder)) return nothing;
+	// one name for each folder: `.` would be the top by another
+	if (leavesWorktree(folder) || (folder && /(^|\/)\.?(\/|$)/.test(folder))) return nothing;
 	const path = folder ? `${CONTEXT_DIR}/${folder}` : CONTEXT_DIR;
 	try {
 		const at = join(await realpath(worktree.path), path);

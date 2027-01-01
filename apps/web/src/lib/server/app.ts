@@ -63,6 +63,7 @@ import {
 import { createTerminals } from './terminals.ts';
 import { webUrl } from '../url.ts';
 import { createWatchers } from './watchers.ts';
+import { createArtifactFolders } from './artifact-folders.ts';
 import { createWorkspaces } from './workspaces.ts';
 
 /** The forge's services, wired together. Everything is created on first use. */
@@ -509,6 +510,13 @@ export const watchers = lazy(() =>
 					.catch(() => null)
 			};
 		}
+	)
+);
+
+/** The folders of `.context` someone has open in Artifacts (FDR-029). */
+export const artifactFolders = lazy(() =>
+	createArtifactFolders(watchers(), async (id, folder) =>
+		hub().request({ kind: 'artifacts', folder, ...workspaces().ref(id) })
 	)
 );
 

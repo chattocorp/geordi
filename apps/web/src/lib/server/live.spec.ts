@@ -9,6 +9,7 @@ import * as app from './app.ts';
 import { EventStore, type GeordiEvent } from './events/index.ts';
 import { createRepos } from './repos.ts';
 import { createWorkspaces } from './workspaces.ts';
+import { createArtifactFolders } from './artifact-folders.ts';
 import { applyWorkspaceUpdate } from '../workspace-update.ts';
 
 vi.mock('./app.ts', () => ({
@@ -40,7 +41,6 @@ vi.mock('./app.ts', () => ({
 		}
 	}),
 	hub: () => ({
-		request: (asked: object) => request(asked),
 		background: (id: string) => background.get(id) ?? [],
 		harnesses: () => harnesses,
 		operations: () => [],
@@ -52,6 +52,7 @@ vi.mock('./app.ts', () => ({
 			return () => sessionListeners.delete(notify);
 		}
 	}),
+	artifactFolders: () => artifactFolders,
 	watchers: () => ({ watch: watchTree, isWatched: () => false, state: watchState }),
 	terminals: () => ({
 		reconciled: true,
@@ -70,6 +71,10 @@ const watchTree = (_id: string, changed: () => void) => {
 	watching.add(changed);
 	return () => watching.delete(changed);
 };
+const artifactFolders = createArtifactFolders(
+	{ watch: watchTree, state: () => watchState() as never },
+	(id, folder) => request({ id, folder }) as never
+);
 let standing: WorktreeStanding | null = null;
 const statsListeners = new Set<() => void>();
 const issueListeners = new Set<(team: string) => void>();
@@ -273,8 +278,6 @@ describe('live', () => {
 
 	it('lists the open folders of .context as files change, and lets go of folded ones', async () => {
 		const store = new EventStore<GeordiEvent>(':memory:');
-		const ref = { worktreeId: 'w', repoPath: '/repo' };
-		vi.mocked(app.workspaces).mockReturnValue({ ref: () => ref } as never);
 		const { connect } = await setup({
 			views: { artifacts: views.artifacts },
 			values: (view, signal) => store.live(view.read, view.also, signal, view.affects)
@@ -299,11 +302,18 @@ describe('live', () => {
 		connection.say({ follow: 1, view: 'artifacts', key: 'w' });
 		connection.say({ follow: 2, view: 'artifacts', key: 'w/shots/dark' });
 		await settled();
-		expect(request).toHaveBeenCalledWith({ kind: 'artifacts', folder: 'shots/dark', ...ref });
+		expect(request).toHaveBeenCalledWith({ id: 'w', folder: 'shots/dark' });
 		const of = (id: number) =>
 			connection.got.filter((frame) => frame.id === id).map((frame) => frame.value);
 		expect(of(1)).toEqual([null, disk['']]);
 		expect(of(2)).toEqual([null, disk['shots/dark']]);
+
+		// another window is shown what is known, without asking
+		const other = await connect();
+		other.say({ follow: 1, view: 'artifacts', key: 'w/shots/dark' });
+		await settled();
+		expect(other.got.map((frame) => frame.value)).toEqual([disk['shots/dark']]);
+		expect(request).toHaveBeenCalledTimes(2);
 
 		// told of a worktree whose files did not change, nobody is asked
 		request.mockClear();
@@ -336,11 +346,12 @@ describe('live', () => {
 		expect(request).toHaveBeenCalledTimes(4);
 
 		connection.say({ drop: 2 });
+		other.say({ drop: 1 });
 		await settled();
 		expect(watching.size).toBe(1);
 		request.mockClear();
 		await change();
-		expect(request.mock.calls).toEqual([[{ kind: 'artifacts', folder: '', ...ref }]]);
+		expect(request.mock.calls).toEqual([[{ id: 'w', folder: '' }]]);
 		connection.say({ drop: 1 });
 		await settled();
 		expect(watching.size).toBe(0);

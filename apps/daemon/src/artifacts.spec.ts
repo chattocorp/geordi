@@ -90,6 +90,7 @@ it('has nothing to list for a path that leads out, or to no folder', async () =>
 		'a\0',
 		'.GIT'
 	];
+	asked.push('.', './a', 'a/.', 'a//', 'a/');
 	for (const folder of asked)
 		expect(await listArtifacts({ path }, folder), folder).toEqual(NOTHING);
 	rmSync(join(path, '.context/a'), { recursive: true });
