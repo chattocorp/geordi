@@ -5,6 +5,7 @@ import {
 	insert,
 	outlineForWork,
 	prune,
+	sendBack,
 	singleGroup,
 	tabsOf,
 	type Zone
@@ -32,6 +33,13 @@ export function forgetEndedTerminals(
 	}
 	const main = prune(saved.main, keep);
 	const side = saved.side && prune(saved.side, keep);
+	return main === saved.main && side === saved.side ? saved : { ...saved, main, side };
+}
+
+/** A tab that went by itself keeps its place, but must not come back in front by itself. */
+export function sendTabBack(saved: Arrangement, tab: string): Arrangement {
+	const main = sendBack(saved.main, tab);
+	const side = saved.side && sendBack(saved.side, tab);
 	return main === saved.main && side === saved.side ? saved : { ...saved, main, side };
 }
 

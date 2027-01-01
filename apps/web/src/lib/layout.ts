@@ -135,6 +135,12 @@ export function outlineForWork(main: Layout, side: Layout): Layout {
 	return inMain.some((tab) => inFront(main, tab)) ? open(placed, 'outline') : placed;
 }
 
+/** Leaves a tab where it is, but no longer in front, as if it had been closed and added again. */
+export function sendBack(layout: Layout, tab: string): Layout {
+	if (!groupsOf(layout).some((g) => g.active === tab && g.tabs.length > 1)) return layout;
+	return mapGroups(layout, (g) => ({ ...g, active: without(g, tab)?.active ?? g.active }))!;
+}
+
 /** Closes every tab `keep` rejects. */
 export function prune(layout: Layout, keep: (tab: string) => boolean): Layout {
 	return tabsOf(layout)

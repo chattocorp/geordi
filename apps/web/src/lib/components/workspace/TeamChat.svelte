@@ -58,6 +58,7 @@
 		paneChanges,
 		panesOf,
 		restorePanes,
+		sendTabBack,
 		transferTab
 	} from './team-panes.ts';
 	import {
@@ -483,10 +484,14 @@
 				: []
 		)
 	);
-	const retained = $derived(forgetEndedTerminals(saved, terminals, starting));
+	const retained = $derived.by(() => {
+		const kept = forgetEndedTerminals(saved, terminals, starting);
+		return artifacts.length || artifactsPending ? kept : sendTabBack(kept, 'artifacts');
+	});
 	const areas = $derived(restorePanes(retained, exists, terminals, closing));
 	const { main, side: sideLayout } = $derived(areas);
-	// Forget closed terminals so a later run of the same task cannot reopen a tab.
+	// Forget closed terminals so a later run of the same task cannot reopen a tab, and that
+	// Artifacts was in front once it is empty, so that a new file does not bring it there.
 	$effect(() => {
 		if (retained !== saved) arrangement.current = retained;
 	});
@@ -729,21 +734,26 @@
 	);
 	const artifacts = $derived(
 		owners.flatMap(({ worktreeId: tree }): ArtifactTree[] => {
-			const list = runs[tree]?.artifacts.current;
-			if (!list?.files.length) return [];
+			const run = runs[tree];
+			const list = run?.artifacts.current;
+			if (!list || run?.live.current?.missing || !(list.files.length || list.cut)) return [];
 			return [{ tree, label: checkoutLabel(tree), list, files: navigationFor.links(tree) }];
 		})
+	);
+	/** Whether a checkout has yet to say what it holds. */
+	const artifactsPending = $derived(
+		!!execution?.watchArtifacts &&
+			owners.some(({ worktreeId: tree }) => {
+				const run = runs[tree];
+				return !run?.artifacts.current && run?.live.current?.available !== false;
+			})
 	);
 	/** A tab that was there keeps its place until every checkout has said what it holds. */
 	const artifactsShown = $derived(
 		!artifactsClosed.current &&
 			(artifacts.length > 0 ||
-				(!!execution?.watchArtifacts &&
-					[saved.main, saved.side].some((area) => area && tabsOf(area).includes('artifacts')) &&
-					owners.some(({ worktreeId: tree }) => {
-						const run = runs[tree];
-						return !run?.artifacts.current && run?.live.current?.available !== false;
-					})))
+				(artifactsPending &&
+					[saved.main, saved.side].some((area) => area && tabsOf(area).includes('artifacts'))))
 	);
 	function showArtifacts() {
 		artifactsClosed.current = false;

@@ -1313,8 +1313,17 @@ function saveRoom(input: RoomInput) {
 		cut: false
 	};
 	let listings = $state<Record<string, Artifacts | null>>({});
+	let missingTrees = $state<string[]>([]);
 	const withArtifacts: TeamExecution = {
 		...execution,
+		watch: (id) => ({
+			get current() {
+				const live = execution.watch(id).current;
+				return live && missingTrees.includes(id)
+					? { ...live, available: false, missing: true as const }
+					: live;
+			}
+		}),
 		watchArtifacts: (id) => ({
 			get current() {
 				return id in listings ? listings[id] : { files: [], cut: false };
@@ -8524,6 +8533,7 @@ function saveRoom(input: RoomInput) {
 	name="Artifacts of several checkouts"
 	asChild
 	beforeEach={() => {
+		missingTrees = [];
 		listings = {
 			Ada: adasArtifacts,
 			Grace: { files: [artifact('permissions-dialog.png', 2)], cut: true }
@@ -8549,8 +8559,25 @@ function saveRoom(input: RoomInput) {
 		listings = { Ada: adasArtifacts, Grace: { files: [], cut: false } };
 		await waitFor(() => expect(pane.queryByRole('button', { name: /^Ada · rooms/ })).toBeNull());
 		// Nothing is left to show.
-		listings = { Ada: { files: [], cut: false }, Grace: { files: [], cut: false } };
-		await waitFor(() => expect(canvas.queryByRole('tab', { name: 'Artifacts' })).toBeNull());
+		const none = { files: [], cut: false };
+		const gone = () =>
+			waitFor(() => expect(canvas.queryByRole('tab', { name: 'Artifacts' })).toBeNull());
+		listings = { Ada: none, Grace: none };
+		await gone();
+		// Files that come later do not bring the tab to the front again.
+		listings = { Ada: adasArtifacts, Grace: none };
+		const back = await canvas.findByRole('tab', { name: 'Artifacts' });
+		await expect(back).toHaveAttribute('aria-selected', 'false');
+		await expect(canvas.getByRole('tab', { name: 'Outline', selected: true })).toBeVisible();
+		// A worktree that is gone has nothing to open. Restored, it has.
+		missingTrees = ['Ada'];
+		await gone();
+		missingTrees = [];
+		await canvas.findByRole('tab', { name: 'Artifacts', selected: false });
+		// Everything lies too deep to be listed: the tab says so.
+		listings = { Ada: none, Grace: { files: [], cut: true } };
+		await userEvent.click(canvas.getByRole('tab', { name: 'Artifacts' }));
+		await expect(await canvas.findByText('Not all files are shown.')).toBeVisible();
 	}}
 >
 	<TeamChat {...rooms} execution={withArtifacts} navigation={artifactNavigation} />

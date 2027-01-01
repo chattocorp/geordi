@@ -8,6 +8,7 @@ import {
 	forgetEndedTerminals,
 	paneChanges,
 	restorePanes,
+	sendTabBack,
 	transferTab
 } from './team-panes.ts';
 import { terminalTab } from './terminal-tabs.ts';
@@ -72,6 +73,16 @@ describe('restoring Team Chat panes', () => {
 		expect(tabsOf(kept.side)).not.toContain('artifacts');
 		const gone = restorePanes(moved, (tab) => tab !== 'artifacts', new Map(), new Set());
 		expect(tabsOf(gone.main)).toEqual(['chat']);
+	});
+
+	it.each(['main', 'side'] as const)('keeps a tab’s place in %s, but not in front', (area) => {
+		const first = area === 'main' ? 'chat' : 'outline';
+		const layout = { main, side, [area]: open(singleGroup([first, 'artifacts']), 'artifacts') };
+		const back = sendTabBack(layout, 'artifacts');
+		expect(groupsOf(back[area]!)[0]).toMatchObject({ tabs: [first, 'artifacts'], active: first });
+		expect(sendTabBack(back, 'artifacts')).toBe(back);
+		const alone = { main, side: splitOf('column', 0.5, side, singleGroup(['artifacts'])) };
+		expect(sendTabBack(alone, 'artifacts')).toBe(alone);
 	});
 
 	it('restores a legacy Work sidebar without keeping unavailable tabs', () => {

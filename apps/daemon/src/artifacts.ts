@@ -20,6 +20,8 @@ export const ARTIFACT_LIMITS = {
 
 /** Left out: neither holds anything an agent made for someone to look at. */
 const SKIPPED_FOLDERS = new Set(['.git', 'node_modules']);
+/** A linked worktree or submodule has a file by this name, which nothing would open either. */
+const isGit = (name: string) => name.toLowerCase() === '.git';
 const SKIPPED_FILES = new Set([`${CONTEXT_DIR}/.gitignore`, SCRATCHPAD_FILE]);
 
 const newestFirst = (a: Artifact, b: Artifact) =>
@@ -57,7 +59,8 @@ export async function listArtifacts(
 				const path = `${folder}/${entry.name}`;
 				if (entry.isDirectory()) {
 					if (!SKIPPED_FOLDERS.has(entry.name.toLowerCase())) found.folders.push(path);
-				} else if (entry.isFile() && !SKIPPED_FILES.has(path)) found.files.push(path);
+				} else if (entry.isFile() && !isGit(entry.name) && !SKIPPED_FILES.has(path))
+					found.files.push(path);
 			}
 			const artifacts = await Promise.all(
 				found.files.map(async (path): Promise<Artifact | null> => {

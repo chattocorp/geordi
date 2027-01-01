@@ -54,6 +54,8 @@ it('has nothing to list without the folder, or with only what Geordi keeps there
 	expect(await listArtifacts({ path })).toEqual(none);
 	ensureContext(path);
 	write(path, '.context/scratchpad.md', '.context/clone/.git/config', '.context/node_modules/a.js');
+	// what a linked worktree and a submodule have instead of the folder
+	write(path, '.context/linked/.git', '.context/module/.GIT');
 	mkdirSync(join(path, '.context/empty'));
 	expect(await listArtifacts({ path })).toEqual(none);
 	// only those two files, not others by their names
