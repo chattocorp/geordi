@@ -1,4 +1,4 @@
-/** A directory in a file tree, and what is in it. */
+/** A directory in a file tree, and what is in it: directories first, then files, by name. */
 export type TreeDir<F> = { kind: 'dir'; path: string; name: string; children: TreeNode<F>[] };
 export type TreeFile<F> = { kind: 'file'; path: string; name: string; file: F };
 export type TreeNode<F> = TreeDir<F> | TreeFile<F>;
@@ -12,14 +12,8 @@ const byName = <F>(a: TreeNode<F>, b: TreeNode<F>) =>
 /**
  * Files arranged by their directories. A directory that holds nothing but one other directory
  * is shown together with it, as one (`src/lib/server`), the way VS Code compacts folders.
- * Directories come first, then files, each by name; with `order` as `null`, everything stays in
- * the order of the files, a directory where the first of its files is.
  */
-export function fileTree<F extends { path: string }>(
-	files: readonly F[],
-	order: typeof byName | null = byName
-): TreeNode<F>[] {
-	const arrange = (nodes: TreeNode<F>[]) => (order ? nodes.sort(order) : nodes);
+export function fileTree<F extends { path: string }>(files: readonly F[]): TreeNode<F>[] {
 	const root: TreeDir<F> = { kind: 'dir', path: '', name: '', children: [] };
 
 	for (const file of files) {
@@ -42,9 +36,9 @@ export function fileTree<F extends { path: string }>(
 			const only = dir.children[0];
 			dir = { ...only, name: `${dir.name}/${only.name}` };
 		}
-		return { ...dir, children: arrange(dir.children.map(compact)) };
+		return { ...dir, children: dir.children.map(compact).sort(byName) };
 	};
-	return arrange(root.children.map(compact));
+	return root.children.map(compact).sort(byName);
 }
 
 /** The rows of a tree that are in view: everything but what is in a folded directory. */

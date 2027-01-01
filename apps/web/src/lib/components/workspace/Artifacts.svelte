@@ -40,11 +40,7 @@
 
 	const rowsOf = ({ tree, list }: ArtifactTree, depth: number) =>
 		treeRows(
-			// The list is newest first. Kept in that order, a folder is where its newest file is.
-			fileTree(
-				list.files.map((file) => ({ ...file, path: file.path.slice(ROOT.length) })),
-				null
-			),
+			fileTree(list.files.map((file) => ({ ...file, path: file.path.slice(ROOT.length) }))),
 			{ has: (path) => !folds.isOpen(dirKey(tree, path)) },
 			depth
 		);

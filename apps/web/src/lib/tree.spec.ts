@@ -26,11 +26,6 @@ describe('fileTree', () => {
 		expect(inner?.path).toBe('apps/web/src/lib/server');
 	});
 
-	it('keeps the order of the files when asked to, a folder at its first file', () => {
-		const tree = fileTree(files('z.png', 'shots/new/b.png', 'a.md', 'shots/new/a.png'), null);
-		expect(show(tree)).toEqual(['z.png', { 'shots/new': ['b.png', 'a.png'] }, 'a.md']);
-	});
-
 	it('keeps the file a row stands for', () => {
 		const [node] = fileTree([{ path: 'a.ts', added: 1 }]);
 		expect(node).toMatchObject({ kind: 'file', path: 'a.ts', file: { added: 1 } });

@@ -8491,10 +8491,15 @@ function saveRoom(input: RoomInput) {
 			pane
 				.getAllByRole('button')
 				.map((row) => row.getAttribute('aria-label') ?? row.textContent?.trim());
-		// Newest first, folders folded and placed by their newest file.
-		await expect(names()).toEqual(['room-list-dark.png', 'mockups/rooms', 'plan.md', 'research']);
+		// Folders first and folded, then files, each by name: rows keep their place as files change.
+		const order = ['mockups/rooms', 'research', 'plan.md', 'room-list-dark.png'];
+		await expect(names()).toEqual(order);
+		const [oldest, ...newer] = adasArtifacts.files.toReversed();
+		listings.Ada = { ...adasArtifacts, files: [{ ...oldest, modified: Date.parse(at) }, ...newer] };
+		await tick();
+		await expect(names()).toEqual(order);
 		await userEvent.click(pane.getByRole('button', { name: 'mockups/rooms' }));
-		await expect(names().slice(1, 4)).toEqual(['mockups/rooms', 'narrow.png', 'wide.png']);
+		await expect(names().slice(0, 3)).toEqual(['mockups/rooms', 'narrow.png', 'wide.png']);
 		// A new file splits the row that stood for two folders. What was open stays open.
 		listings.Ada = {
 			...adasArtifacts,
@@ -8503,13 +8508,13 @@ function saveRoom(input: RoomInput) {
 		await waitFor(() =>
 			expect(names()).toEqual([
 				'mockups',
-				'index.md',
 				'rooms',
 				'narrow.png',
 				'wide.png',
-				'room-list-dark.png',
+				'index.md',
+				'research',
 				'plan.md',
-				'research'
+				'room-list-dark.png'
 			])
 		);
 		await fireEvent.contextMenu(pane.getByRole('button', { name: 'plan.md' }));
