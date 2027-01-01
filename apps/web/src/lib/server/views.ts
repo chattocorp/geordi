@@ -660,6 +660,17 @@ const worktreeChanges = (id: string) =>
 	}) satisfies View<unknown>;
 export type WorktreeChanges = ReturnType<ReturnType<typeof worktreeChanges>['read']>;
 
+/**
+ * The files in a worktree's scratch folder, newest first; `null` until a daemon has said. A
+ * view of its own, like `commands`: it can be long, and is sent only when it changes.
+ */
+const artifacts = (id: string) =>
+	({
+		read: () => watchers().artifacts(id),
+		also: (changed) => watchers().watch(id, changed),
+		affects: () => false
+	}) satisfies View<unknown>;
+
 /** The Outline follows this checkout. No transcript, patches or PR body. */
 const pullActions = (id: string) =>
 	({
@@ -731,6 +742,7 @@ export const views = {
 	workspace,
 	worktreeChanges,
 	worktreeRun,
+	artifacts,
 	pullActions,
 	commands,
 	archive,

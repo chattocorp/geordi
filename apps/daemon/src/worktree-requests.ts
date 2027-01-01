@@ -26,6 +26,7 @@ import {
 	versions
 } from './changes.ts';
 import { editReleaseNote, releasePlan } from './releases.ts';
+import { listArtifacts } from './artifacts.ts';
 import { readScratchpad, writeScratchpad, restoreScratchpad } from './scratchpad.ts';
 import { snapshotScratchpad, archiveState, archiveWorktree, hasCheckout } from './remove.ts';
 import { update } from './update.ts';
@@ -212,6 +213,8 @@ export function createWorktreeRequests(
 				return planFor(worktree, request);
 			case 'scratchpad':
 				return { text: readScratchpad(worktree) };
+			case 'artifacts':
+				return listArtifacts(worktree);
 			case 'diff':
 				return versions(
 					worktree,

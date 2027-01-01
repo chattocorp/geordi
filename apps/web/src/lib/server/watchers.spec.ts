@@ -1,4 +1,4 @@
-import type { Changes, ForgeMessage, ReleasePlan, Upstream } from '@geordi/protocol';
+import type { Artifacts, Changes, ForgeMessage, ReleasePlan, Upstream } from '@geordi/protocol';
 import { actionsFor } from '@geordi/ui/actions';
 import { describe, expect, it } from 'vitest';
 import { createStandings } from './standings.ts';
@@ -46,6 +46,7 @@ function setup() {
 		upstream: null as Upstream | null,
 		release: null as ReleasePlan | null,
 		scratchpad: { text: null },
+		artifacts: null as Artifacts | null,
 		asked: [] as string[],
 		/** Release plans held back until released. */
 		held: [] as (() => void)[],
@@ -77,6 +78,7 @@ function setup() {
 			return {
 				config: Promise.resolve(null),
 				scratchpad: Promise.resolve(daemon.scratchpad),
+				artifacts: Promise.resolve(daemon.artifacts && structuredClone(daemon.artifacts)),
 				release: daemon.hold
 					? new Promise((resolve) => daemon.held.push(() => resolve(release)))
 					: Promise.resolve(release)
@@ -173,6 +175,32 @@ describe('watchers', () => {
 		await settled();
 		expect(daemon.asked.filter((asked) => asked === 'a details')).toHaveLength(3);
 		expect(watchers.state('a')?.release).toEqual({ packages: [] });
+	});
+
+	it('lists the scratch folder again when only ignored files changed, and tells of it once', async () => {
+		const { watchers, standings, daemon } = setup();
+		const listing = (size: number): Artifacts => ({
+			files: [{ path: '.context/a.md', size, modified: 1 }],
+			cut: false
+		});
+		const seen: (Artifacts | null)[] = [];
+		watchers.watch('a', () => {
+			const artifacts = watchers.artifacts('a');
+			if (artifacts !== seen.at(-1)) seen.push(artifacts);
+		});
+		await settled();
+		expect(seen).toEqual([null]);
+
+		// Git sees no difference in any of these
+		for (const artifacts of [listing(1), listing(1), listing(2), null]) {
+			daemon.artifacts = artifacts;
+			standings.changed('a');
+			await settled();
+		}
+		// the same listing is not told of again, and one that failed leaves what was known
+		expect(seen).toEqual([null, listing(1), listing(2)]);
+		expect(watchers.state('a')).not.toHaveProperty('artifacts');
+		expect(watchers.artifacts('b')).toBeNull();
 	});
 
 	it('drops late answers after the last viewer leaves', async () => {
