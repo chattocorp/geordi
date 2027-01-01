@@ -1,5 +1,5 @@
 import { readdir, realpath } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { Artifacts } from '@geordi/protocol';
 import { leavesWorktree } from './folders.ts';
 import { SCRATCHPAD_FILE } from './scratchpad.ts';
@@ -12,7 +12,7 @@ import { CONTEXT_DIR, type Worktree } from './worktree.ts';
 export const ARTIFACT_LIMIT = 5000;
 
 /** Geordi's own two files, at the top. */
-const OWN = new Set([`${CONTEXT_DIR}/.gitignore`, SCRATCHPAD_FILE]);
+const OWN = new Set(['.gitignore', basename(SCRATCHPAD_FILE)]);
 const { compare } = new Intl.Collator();
 
 /**
@@ -29,11 +29,10 @@ export async function listArtifacts(
 	limit = ARTIFACT_LIMIT
 ): Promise<Artifacts> {
 	const nothing = { folders: [], files: [], cut: false };
-	// one name for each folder: `.` would be the top by another
-	if (leavesWorktree(folder) || (folder && /(^|\/)\.?(\/|$)/.test(folder))) return nothing;
-	const path = folder ? `${CONTEXT_DIR}/${folder}` : CONTEXT_DIR;
+	if (leavesWorktree(folder)) return nothing;
 	try {
-		const at = join(await realpath(worktree.path), path);
+		const top = join(await realpath(worktree.path), CONTEXT_DIR);
+		const at = join(top, folder);
 		if ((await realpath(at)) !== at) return nothing;
 		const entries = await readdir(at, { withFileTypes: true });
 		if ((await realpath(at)) !== at) return nothing;
@@ -42,7 +41,7 @@ export async function listArtifacts(
 		for (const entry of entries) {
 			if (entry.name.toLowerCase() === '.git') continue;
 			if (entry.isDirectory()) folders.push(entry.name);
-			else if (entry.isFile() && !OWN.has(`${path}/${entry.name}`)) files.push(entry.name);
+			else if (entry.isFile() && !(at === top && OWN.has(entry.name))) files.push(entry.name);
 		}
 		folders.sort(compare);
 		files.sort(compare);

@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { expect, it, onTestFinished } from 'vitest';
 import { listArtifacts } from './artifacts.ts';
 import { downloadChunk, readSource } from './changes.ts';
@@ -55,6 +55,9 @@ it('leaves out what Geordi keeps at the top, and Git’s own', async () => {
 		files: ['.gitignore', 'scratchpad.md']
 	});
 	expect(await listArtifacts({ path }, '.git')).toEqual(NOTHING);
+	// the top by another name
+	for (const top of ['.', './.', ...(sep === '\\' ? ['.\\.'] : [])])
+		expect((await listArtifacts({ path }, top)).files, top).toEqual([]);
 });
 
 it('never follows a link, nor lists one', async () => {
@@ -90,7 +93,6 @@ it('has nothing to list for a path that leads out, or to no folder', async () =>
 		'a\0',
 		'.GIT'
 	];
-	asked.push('.', './a', 'a/.', 'a//', 'a/');
 	for (const folder of asked)
 		expect(await listArtifacts({ path }, folder), folder).toEqual(NOTHING);
 	rmSync(join(path, '.context/a'), { recursive: true });
