@@ -1,12 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { status, versions } from './changes.ts';
 import { concerns, createWatches, route, type Member } from './watch.ts';
-import { ensureWorktree, locateWorktree } from './worktree.ts';
+import { ensureContext, ensureWorktree, locateWorktree } from './worktree.ts';
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -117,6 +117,27 @@ describe('watching workspaces', () => {
 
 		watches.stop();
 	});
+
+	it('reports what is written to the ignored scratch folder of every open worktree', async () => {
+		const { base, ref, seen, watches } = setup();
+		const teammate = { ...ref, worktreeId: 'teammate-1' };
+		const trees = [await ensureWorktree(base, ref), await ensureWorktree(base, teammate)];
+		for (const { path } of trees) ensureContext(path);
+		await wait(300);
+		watches.set([ref, teammate]);
+		await wait(600);
+		seen.length = 0;
+
+		// told of when it comes: macOS can be late with it
+		const reported = (id: string) =>
+			vi.waitFor(() => expect(seen).toContain(id), { timeout: 15_000, interval: 50 });
+		mkdirSync(join(trees[1].path, '.context/shots'));
+		writeFileSync(join(trees[1].path, '.context/shots/a.png'), 'one');
+		await reported(teammate.worktreeId);
+		writeFileSync(join(trees[0].path, '.context/plan.md'), 'one');
+		await reported(ref.worktreeId);
+		watches.stop();
+	}, 40_000);
 
 	it('is not set off by looking at the changes', async () => {
 		const { base, ref, seen, watches } = setup();

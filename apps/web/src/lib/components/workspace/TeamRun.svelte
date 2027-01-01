@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import type { DaemonResults } from '@geordi/protocol';
+	import type { Artifacts, DaemonResults } from '@geordi/protocol';
 	import type { WorkspaceLive, WorktreeRun } from '#lib/server/views.ts';
 	import type { TaskCommands } from './task-runner.svelte.ts';
 	export type TeamExecution = TaskCommands & {
@@ -13,6 +13,8 @@
 		setBase: (args: { workspaceId: string; base: string | null }) => Promise<unknown>;
 		watchSessions?: (key: () => string | undefined) => { current?: WorkspaceLive };
 		watch: (id: string) => { current?: WorktreeRun; error?: { message: string } | null };
+		/** A folder in a checkout's `.context`, by its path there; `null` while the daemon has not said. */
+		watchArtifacts?: (id: string, folder: string) => { current?: Artifacts | null };
 		startTerminal: (args: {
 			workspaceId: string;
 			terminal: string;
@@ -54,6 +56,28 @@
 		execution.watchSessions?.(() => (searching ? id : undefined))
 	);
 	export const live = untrack(() => execution.watch(id));
+	// Bookkeeping, never shown: `watchFolder` reads it along with what is followed.
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity
+	const listed = new Map<string, Artifacts>();
+	/**
+	 * Follows a folder in `.context`, for as long as the component that asks is there. What was
+	 * last known of it stays while a restarted forge waits for the daemon, and shows at once
+	 * when the folder is opened again.
+	 */
+	export function watchFolder(folder: string) {
+		const listing = execution.watchArtifacts?.(id, folder);
+		const known = $derived.by(() => {
+			if (listing?.current) listed.set(folder, listing.current);
+			return listed.get(folder);
+		});
+		return {
+			get current() {
+				return known;
+			}
+		};
+	}
+	/** What is at the top of `.context`. */
+	export const artifacts = watchFolder('');
 	export const releaseEditor = new ReleaseEditor();
 	export function saveNote(path: string, original: string, body: string) {
 		return execution.editReleaseNote({ workspaceId: id, path, original, body });

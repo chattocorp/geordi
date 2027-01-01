@@ -207,6 +207,12 @@ export type WatchRef = WorktreeRef & { includeLinked?: boolean };
 /** Stands in an agent's instructions for its scratchpad's absolute path, which only the daemon knows. */
 export const SCRATCHPAD_TOKEN = '$GEORDI_SCRATCHPAD';
 
+/**
+ * What lies directly in a folder of a worktree's scratch folder, `.context`: names, sorted.
+ * `cut`: there is more than is listed.
+ */
+export type Artifacts = { folders: string[]; files: string[]; cut: boolean };
+
 /** A literal destination in an agent's worktree command. Never a path to open. */
 export type WorktreeHint = { path: string; branch?: string };
 
@@ -791,6 +797,8 @@ export type DaemonRequest =
 	| ({ kind: 'archiveScratchpad' } & WorktreeRef)
 	/** What is in the workspace's scratchpad, `.context/scratchpad.md` (FDR-021). */
 	| ({ kind: 'scratchpad' } & WorktreeRef)
+	/** What is in a folder of the worktree's scratch folder, by its path there (`''` for `.context` itself). */
+	| ({ kind: 'artifacts'; folder: string } & WorktreeRef)
 	/** Writes the scratchpad only if the editor’s original text still matches the file. */
 	| ({ kind: 'writeScratchpad'; text: string; expected: string | null } & WorktreeRef)
 	/** What the repository's configuration says for this workspace. */
@@ -893,6 +901,7 @@ export type DaemonResults = {
 	editReleaseNote: null;
 	/** The text of the scratchpad, or `null` if there is no readable file. */
 	scratchpad: { text: string | null };
+	artifacts: Artifacts;
 	writeScratchpad: null | { conflict: string | null };
 	origin: RepoOrigin;
 	repoIcon: RepoIcon | null;

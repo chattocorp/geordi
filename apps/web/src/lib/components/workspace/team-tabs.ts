@@ -8,7 +8,8 @@ export type Arrangement = ReviewSelection & { main: Layout; side?: Layout };
 export const SIDE_LABELS = {
 	outline: 'Outline',
 	changes: 'Changes',
-	scratchpad: 'Scratchpad'
+	scratchpad: 'Scratchpad',
+	artifacts: 'Artifacts'
 };
 export const SIDE_TABS = new Set(Object.keys(SIDE_LABELS));
 

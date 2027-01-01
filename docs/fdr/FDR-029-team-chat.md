@@ -1,7 +1,7 @@
 # FDR-029: Team chat
 
 **Status:** Active
-**Last reviewed:** 2026-12-29
+**Last reviewed:** 2027-01-01
 
 ## Overview
 
@@ -51,7 +51,10 @@ New workspaces you start in Geordi open in Team Chat. You can work with one lead
 - In the full conversation you can switch worktrees, read the lead’s activity and reply to other teammates directly. Use `@` in the composer to find everyone, including teammates who have not received an assignment.
 - Drag a tab in the main area to reorder it. Drop it at the left, right, top or bottom edge to split the view. Drop it in the middle of another group to join that group. Tabs also move between the main area and the sidebar: Team Chat stays in the main area and Outline in the sidebar. In the sidebar, drop a tab at the top or bottom edge to dock it above or below. You can keep Team Chat open while you read a diff. The message box stays with the chat. The browser remembers the arrangement for this workspace.
 - The team's scratchpad is a tab in the sidebar beside Outline (FDR-021). Every member writes the same file, in the lead's worktree.
-- Outline, Changes and the scratchpad open in one sidebar. Drag the divider beside the chat or focus it and use the arrow keys to resize the sidebar. This browser remembers the width. A layout saved while Work was still a tab opens with Outline in its place. On a small screen, use the button in the title bar to switch between the main area and the sidebar.
+- The **Artifacts** tab, beside them, shows the files agents leave in `.context`: screenshots, mockups, plans and notes. It appears once there is anything in it, behind the tab you are on, and goes when there is nothing. Folders come first, then files, each by name. Folders start folded, and this browser remembers which you open. When more than one checkout has something there, each has a heading named as in Outline. Select a file to open it in a read-only tab in the main area, or right-click for the same actions as a file link in a message. Open folders follow what is added, removed and renamed. The scratchpad, `.context/.gitignore`, links and `.git` are left out.
+- Close Artifacts and it stays closed, whatever agents write, until you choose **Artifacts** in the command palette. You can move it like other tabs.
+- Artifacts lists each folder when you open it, whatever else `.context` holds. A folder shows up to 5,000 entries, the first by name. Beyond that it says that not all files are shown.
+- Outline, Changes, the scratchpad and Artifacts open in one sidebar. Drag the divider beside the chat or focus it and use the arrow keys to resize the sidebar. This browser remembers the width. A layout saved while Work was still a tab opens with Outline in its place. On a small screen, use the button in the title bar to switch between the main area and the sidebar.
 - An agent can post during a turn. Only an explicit ping in a post requests work. A name in prose and a finished turn do not wake teammates.
 - To stop circular exchanges, any two sessions can exchange 50 deliveries between your inputs, counting both directions. A teammate’s sessions in different worktrees count separately. The team as a whole has no limit. Each distinct teammate addressed in a post counts once. A direct message between teammates also counts once. Automatic notices and public posts don’t count. If the limit with any recipient is reached, nobody receives the message. Agents can still message other teammates, post public updates and use tools. An agent working in another repository is told to finish with a final reply instead.
 - Your messages in Team Chat, threads and individual conversations reset the limit for every pair in the team, as do your answers to questions. A queued message counts when submitted. Starting it later or restarting Geordi leaves the counts unchanged.
@@ -217,6 +220,12 @@ Each teammate's row under Team ends with what it runs on: the provider's mark, t
 **Decision:** Show a teammate’s final answer in the main chat when you wrote to it from there. Take it from the text its turn completed with, provided nothing but notes came after. Keep it with the summary of the thread, without a new event. Give the lead the exchange with `read_chat`, but do not wake it. Keep assignments between agents and follow-ups in threads as they are.
 **Why:** You asked in the main chat, so you look for the answer there. A row with a duration read as if nobody had replied. The lead coordinates the work and could not know what you had agreed with a teammate. The answer is already in the event log, so earlier conversations show theirs too, and no transcript has to be loaded for it. Asking agents to post their answers again would depend on each of them doing so.
 **Tradeoff:** An answer below your message can appear above newer messages. When a turn took up several messages, its one answer can also cover what another agent asked, or what you wrote in a thread. Your earlier messages in that turn show no answer of their own. An answer given in a later turn, once something in the background has finished, stays in the teammate’s conversation, because Geordi cannot tell what it belongs to.
+
+### 15. Show what agents leave in `.context`
+
+**Decision:** List the files in a quiet sidebar tab, one folder at a time, and open them in the file tabs that exist. The tab never comes to the front by itself, counts nothing and only reads.
+**Why:** Agents put what they want to show in `.context`, which Git ignores, so Changes never lists it. They also write there all the time: unlike the scratchpad, which is addressed to you, a new file is no reason to interrupt. Sorted by time, the rows would move under your hand with every write, so they are sorted by name and keep their place. Some `.context` folders hold tens of thousands of files, mostly caches and clones. Only the folders you have open are read and followed, so the rest costs nothing and no file is out of reach for lying deep. A listing is names only: an agent that writes to a file that is already there sends nothing.
+**Tradeoff:** The tab cannot say how many files a folder holds, when they were written or how large they are, and a folder with nothing in it is listed too. The listing is live data from the daemon, never stored (ADR-003), so an archived workspace has none.
 
 ## Related
 

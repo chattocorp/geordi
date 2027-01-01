@@ -9,6 +9,7 @@ import * as app from './app.ts';
 import { EventStore, type GeordiEvent } from './events/index.ts';
 import { createRepos } from './repos.ts';
 import { createWorkspaces } from './workspaces.ts';
+import { createArtifactFolders } from './artifact-folders.ts';
 import { applyWorkspaceUpdate } from '../workspace-update.ts';
 
 vi.mock('./app.ts', () => ({
@@ -51,7 +52,8 @@ vi.mock('./app.ts', () => ({
 			return () => sessionListeners.delete(notify);
 		}
 	}),
-	watchers: () => ({ watch: () => () => {}, isWatched: () => false, state: watchState }),
+	artifactFolders: () => artifactFolders,
+	watchers: () => ({ watch: watchTree, isWatched: () => false, state: watchState }),
 	terminals: () => ({
 		reconciled: true,
 		skippedSetup: () => false,
@@ -60,7 +62,19 @@ vi.mock('./app.ts', () => ({
 		finished: () => ({})
 	})
 }));
-const watchState = vi.fn<() => { missing?: boolean; config?: object } | null>(() => null);
+const watchState = vi.fn<() => { missing?: boolean; config?: object; version?: number } | null>(
+	() => null
+);
+const request = vi.fn<(asked: object) => Promise<unknown>>(async () => null);
+const watching = new Set<() => void>();
+const watchTree = (_id: string, changed: () => void) => {
+	watching.add(changed);
+	return () => watching.delete(changed);
+};
+const artifactFolders = createArtifactFolders(
+	{ watch: watchTree, state: () => watchState() as never },
+	(id, folder) => request({ id, folder }) as never
+);
 let standing: WorktreeStanding | null = null;
 const statsListeners = new Set<() => void>();
 const issueListeners = new Set<(team: string) => void>();
@@ -261,6 +275,89 @@ describe('live', () => {
 			store.close();
 		}
 	);
+
+	it('lists the open folders of .context as files change, and lets go of folded ones', async () => {
+		const store = new EventStore<GeordiEvent>(':memory:');
+		const { connect } = await setup({
+			views: { artifacts: views.artifacts },
+			values: (view, signal) => store.live(view.read, view.also, signal, view.affects)
+		});
+		const connection = await connect();
+		const disk: Record<string, object | Error> = {
+			'': { folders: ['shots'], files: [], cut: false },
+			'shots/dark': { folders: [], files: ['a.png'], cut: false }
+		};
+		request.mockImplementation(async (asked) => {
+			const listing = disk[(asked as { folder: string }).folder];
+			if (listing instanceof Error) throw listing;
+			return structuredClone(listing);
+		});
+		let version = 1;
+		watchState.mockImplementation(() => ({ version }));
+		const change = async () => {
+			version++;
+			for (const changed of watching) changed();
+			await settled();
+		};
+		connection.say({ follow: 1, view: 'artifacts', key: 'w' });
+		connection.say({ follow: 2, view: 'artifacts', key: 'w/shots/dark' });
+		await settled();
+		expect(request).toHaveBeenCalledWith({ id: 'w', folder: 'shots/dark' });
+		const of = (id: number) =>
+			connection.got.filter((frame) => frame.id === id).map((frame) => frame.value);
+		expect(of(1)).toEqual([null, disk['']]);
+		expect(of(2)).toEqual([null, disk['shots/dark']]);
+
+		// another window is shown what is known, without asking
+		const other = await connect();
+		other.say({ follow: 1, view: 'artifacts', key: 'w/shots/dark' });
+		await settled();
+		expect(other.got.map((frame) => frame.value)).toEqual([disk['shots/dark']]);
+		expect(request).toHaveBeenCalledTimes(2);
+
+		// told of a worktree whose files did not change, nobody is asked
+		request.mockClear();
+		for (const changed of watching) changed();
+		await settled();
+		expect(request).not.toHaveBeenCalled();
+		// only what is in a file changed: nothing is sent
+		await change();
+		expect(request).toHaveBeenCalledTimes(2);
+		expect(connection.got).toHaveLength(4);
+		// nobody could say: what was known stays
+		const before = disk['shots/dark'];
+		disk['shots/dark'] = new Error('No daemon');
+		await change();
+		expect(connection.got).toHaveLength(4);
+		disk['shots/dark'] = { ...before, files: ['a.png', 'b.png'] };
+		await change();
+		expect(of(1)).toHaveLength(2);
+		expect(of(2).at(-1)).toEqual(disk['shots/dark']);
+
+		// changed again while it was being listed: it is listed once more
+		const slow = Promise.withResolvers<unknown>();
+		request.mockClear();
+		request.mockReturnValueOnce(slow.promise);
+		await change();
+		await change();
+		expect(request).toHaveBeenCalledTimes(3);
+		slow.resolve(disk['']);
+		await settled();
+		expect(request).toHaveBeenCalledTimes(4);
+
+		connection.say({ drop: 2 });
+		other.say({ drop: 1 });
+		await settled();
+		expect(watching.size).toBe(1);
+		request.mockClear();
+		await change();
+		expect(request.mock.calls).toEqual([[{ id: 'w', folder: '' }]]);
+		connection.say({ drop: 1 });
+		await settled();
+		expect(watching.size).toBe(0);
+		watchState.mockImplementation(() => null);
+		store.close();
+	});
 
 	it('shares Todo edits in the workspace view without sending them in navigation', () => {
 		const store = new EventStore<GeordiEvent>(':memory:');

@@ -5,10 +5,10 @@
 	import PillButton from '@geordi/ui/Pill.svelte';
 	import type { Pill } from '@geordi/ui/pills';
 	import type { Attachment } from 'svelte/attachments';
-	import { opensInDefaultApp } from '@geordi/protocol';
+	import { fileMenu } from '#lib/file-menu.ts';
 	import { changedFiles } from '#lib/changedFiles.ts';
 	import { drawDiagrams } from '#lib/diagrams.ts';
-	import { changedFileIn, isPage, renderMarkdown } from '#lib/markdown.ts';
+	import { changedFileIn, renderMarkdown } from '#lib/markdown.ts';
 	import { contextMenu, type MenuItem } from '#lib/ui/menu.svelte.ts';
 	import ImageViewer from '#lib/ui/ImageViewer.svelte';
 	import SoundPlayer from '#lib/ui/SoundPlayer.svelte';
@@ -187,43 +187,7 @@
 	function linkMenu(event: MouseEvent): MenuItem[] {
 		const link = event.target instanceof Element && linked(event.target);
 		if (!link || !files) return [];
-		const { path, folder, fragment, open } = link;
-		const { root, download, reveal, openPage, openFile } = files;
-		const items: MenuItem[] = [
-			{ label: 'Open', icon: 'icon-[lucide--external-link]', onselect: open }
-		];
-		if (openPage && !folder && isPage(path))
-			items.push({
-				label: 'Open in browser',
-				icon: 'icon-[lucide--globe]',
-				onselect: () => openPage(path, fragment)
-			});
-		// only in the desktop app: in a browser, the machine it opens on may be another one
-		if (openFile && !folder && opensInDefaultApp(path) && 'geordiDesktop' in globalThis)
-			items.push({
-				label: 'Open in default app',
-				icon: 'icon-[lucide--app-window]',
-				onselect: () => openFile(path)
-			});
-		if (root)
-			items.push({
-				label: 'Copy path',
-				icon: 'icon-[lucide--link]',
-				onselect: () => void navigator.clipboard.writeText(path === '.' ? root : `${root}/${path}`)
-			});
-		if (reveal)
-			items.push({
-				label: 'Show in Finder',
-				icon: 'icon-[lucide--folder-open]',
-				onselect: () => reveal(path)
-			});
-		if (download && !folder)
-			items.push({
-				label: 'Download',
-				icon: 'icon-[lucide--download]',
-				onselect: () => download(path)
-			});
-		return items;
+		return fileMenu(files, link);
 	}
 
 	/**

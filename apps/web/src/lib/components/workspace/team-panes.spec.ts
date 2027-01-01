@@ -8,6 +8,7 @@ import {
 	forgetEndedTerminals,
 	paneChanges,
 	restorePanes,
+	sendTabBack,
 	transferTab
 } from './team-panes.ts';
 import { terminalTab } from './terminal-tabs.ts';
@@ -35,7 +36,14 @@ describe('restoring Team Chat panes', () => {
 		]);
 		const areas = restorePanes(saved, () => true, terminals, new Set([terminalTab('a', 'ending')]));
 		expect(tabsOf(areas.main)).toEqual(['chat', terminalTab('a', 'other')]);
-		expect(tabsOf(areas.side)).toEqual(['outline', shell, log, 'changes', 'scratchpad']);
+		expect(tabsOf(areas.side)).toEqual([
+			'outline',
+			shell,
+			log,
+			'changes',
+			'scratchpad',
+			'artifacts'
+		]);
 	});
 
 	it('puts notes beside the Outline and preserves a moved Changes tab', () => {
@@ -47,10 +55,57 @@ describe('restoring Team Chat panes', () => {
 		expect(tabsOf(areas.main)).toEqual(['chat', 'changes']);
 		expect(groupsOf(areas.side).map((group) => group.tabs)).toEqual([
 			['diff'],
-			['outline', 'scratchpad']
+			['outline', 'scratchpad', 'artifacts']
 		]);
 		expect(tabsOf(layout.main)).toContain('turn');
 	});
+
+	it('adds Artifacts to a layout from before it, behind the tab in front, and keeps it where it was moved', () => {
+		const before = { main, side: open(singleGroup(['outline', 'scratchpad']), 'scratchpad') };
+		const added = restorePanes(before, () => true, new Map(), new Set());
+		expect(groupsOf(added.side)[0]).toMatchObject({
+			tabs: ['outline', 'scratchpad', 'changes', 'artifacts'],
+			active: 'scratchpad'
+		});
+		const moved = { main: singleGroup(['chat', 'artifacts']), side };
+		const kept = restorePanes(moved, () => true, new Map(), new Set());
+		expect(tabsOf(kept.main)).toEqual(['chat', 'artifacts']);
+		expect(tabsOf(kept.side)).not.toContain('artifacts');
+		const gone = restorePanes(moved, (tab) => tab !== 'artifacts', new Map(), new Set());
+		expect(tabsOf(gone.main)).toEqual(['chat']);
+	});
+
+	it.each(['main', 'side'] as const)('keeps a tab’s place in %s, but not in front', (area) => {
+		const first = area === 'main' ? 'chat' : 'outline';
+		const layout = { main, side, [area]: open(singleGroup([first, 'artifacts']), 'artifacts') };
+		const back = sendTabBack(layout, 'artifacts', () => true);
+		expect(groupsOf(back[area]!)[0]).toMatchObject({ tabs: [first, 'artifacts'], active: first });
+		expect(sendTabBack(back, 'artifacts', () => true)).toBe(back);
+		const alone = { main, side: splitOf('column', 0.5, side, singleGroup(['artifacts'])) };
+		expect(sendTabBack(alone, 'artifacts', () => true)).toBe(alone);
+	});
+
+	const file = 'source:tree:plan.md';
+	it.each([
+		['main', ['chat', 'artifacts', file], 'artifacts', file, 'chat'],
+		['main', ['chat', 'artifacts', file], file, file, 'chat'],
+		['side', ['outline', 'scratchpad', 'artifacts'], 'artifacts', 'scratchpad', 'outline'],
+		['side', ['outline', 'scratchpad', 'artifacts'], 'scratchpad', 'scratchpad', 'outline'],
+		['side', ['outline', 'artifacts', shell], 'artifacts', 'scratchpad', shell]
+	] as const)(
+		'stays behind in %s when it fills again: %j, %s in front, without %s',
+		(area, tabs, active, unavailable, front) => {
+			const layout = { main, side, [area]: open(singleGroup([...tabs]), active) };
+			const has = (artifacts: boolean) => (tab: string) =>
+				tab === 'artifacts' ? artifacts : tab !== unavailable;
+			const emptied = sendTabBack(layout, 'artifacts', has(false));
+			for (const filled of [false, true]) {
+				const shown = restorePanes(emptied, has(filled), new Map(), new Set())[area];
+				expect(groupsOf(shown)[0].active).toBe(front);
+				expect(tabsOf(shown).includes('artifacts')).toBe(filled);
+			}
+		}
+	);
 
 	it('restores a legacy Work sidebar without keeping unavailable tabs', () => {
 		const areas = restorePanes(
@@ -93,8 +148,8 @@ describe('changing Team Chat panes', () => {
 
 	it('keeps required tabs open', () => {
 		expect(
-			['chat', 'outline', 'changes', 'scratchpad', 'diff', shell, log].filter(closable)
-		).toEqual(['scratchpad', 'diff', shell, log]);
+			['chat', 'outline', 'changes', 'scratchpad', 'artifacts', 'diff', shell, log].filter(closable)
+		).toEqual(['scratchpad', 'artifacts', 'diff', shell, log]);
 	});
 });
 

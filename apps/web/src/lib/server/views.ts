@@ -8,6 +8,7 @@ import { outcome } from '#lib/attention.ts';
 import { effectiveSnooze, withAides } from '#lib/family.ts';
 import { pullRevision } from '#lib/review.ts';
 import {
+	artifactFolders,
 	hub,
 	jobs,
 	limits,
@@ -660,6 +661,17 @@ const worktreeChanges = (id: string) =>
 	}) satisfies View<unknown>;
 export type WorktreeChanges = ReturnType<ReturnType<typeof worktreeChanges>['read']>;
 
+/**
+ * A folder in a worktree's `.context` (`<worktree>/<path there>`). A view for each, so that
+ * only the ones someone has open are listed.
+ */
+const artifacts = (key: string) =>
+	({
+		read: () => artifactFolders().read(key),
+		also: (changed) => artifactFolders().follow(key, changed),
+		affects: () => false
+	}) satisfies View<unknown>;
+
 /** The Outline follows this checkout. No transcript, patches or PR body. */
 const pullActions = (id: string) =>
 	({
@@ -731,6 +743,7 @@ export const views = {
 	workspace,
 	worktreeChanges,
 	worktreeRun,
+	artifacts,
 	pullActions,
 	commands,
 	archive,

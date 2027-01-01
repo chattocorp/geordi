@@ -5,6 +5,7 @@ import {
 	insert,
 	outlineForWork,
 	prune,
+	sendBack,
 	singleGroup,
 	tabsOf,
 	type Zone
@@ -35,6 +36,18 @@ export function forgetEndedTerminals(
 	return main === saved.main && side === saved.side ? saved : { ...saved, main, side };
 }
 
+/** A tab that went by itself keeps its place, but must not come back in front by itself. */
+export function sendTabBack(
+	saved: Arrangement,
+	tab: string,
+	available: (tab: string) => boolean
+): Arrangement {
+	const exists = (other: string) => !!terminalOf(other) || available(other);
+	const main = sendBack(saved.main, tab, exists);
+	const side = saved.side && sendBack(saved.side, tab, exists);
+	return main === saved.main && side === saved.side ? saved : { ...saved, main, side };
+}
+
 /** Restore the visible panes without forgetting temporarily unavailable files or diffs. */
 export function restorePanes(
 	saved: Arrangement,
@@ -60,7 +73,7 @@ export function restorePanes(
 	for (const tab of tabsOf(main)) placed.add(tab);
 	side = add(side, 'outline', undefined, true);
 	const home = groupsOf(side).find((group) => group.tabs.includes('outline'))?.id;
-	for (const tab of ['changes', 'scratchpad'])
+	for (const tab of ['changes', 'scratchpad', 'artifacts'])
 		if (available(tab) && !placed.has(tab)) side = add(side, tab, home);
 	return { main, side };
 }

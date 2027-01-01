@@ -135,6 +135,21 @@ export function outlineForWork(main: Layout, side: Layout): Layout {
 	return inMain.some((tab) => inFront(main, tab)) ? open(placed, 'outline') : placed;
 }
 
+/**
+ * Leaves a tab where it is, but not in front, nor next in line for it. The one in front is
+ * then one that shows: the tabs `keep` rejects are still in the layout, but not on screen.
+ */
+export function sendBack(layout: Layout, tab: string, keep: (tab: string) => boolean): Layout {
+	return mapGroups(layout, (g) => {
+		if (!g.tabs.includes(tab)) return g;
+		const shown = g.tabs
+			.filter((other) => other !== tab && !keep(other))
+			.reduce((rest, other) => without(rest, other)!, g);
+		const next = shown.active === tab && without(shown, tab)?.active;
+		return next ? { ...g, active: next } : g;
+	})!;
+}
+
 /** Closes every tab `keep` rejects. */
 export function prune(layout: Layout, keep: (tab: string) => boolean): Layout {
 	return tabsOf(layout)
