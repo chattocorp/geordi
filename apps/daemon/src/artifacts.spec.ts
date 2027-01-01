@@ -1,117 +1,123 @@
 import { execFileSync } from 'node:child_process';
-import {
-	mkdirSync,
-	mkdtempSync,
-	realpathSync,
-	rmSync,
-	symlinkSync,
-	utimesSync,
-	writeFileSync
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, it, onTestFinished } from 'vitest';
-import { ARTIFACT_LIMITS, listArtifacts } from './artifacts.ts';
+import { listArtifacts } from './artifacts.ts';
 import { downloadChunk, readSource } from './changes.ts';
 import { entryIn } from './folders.ts';
 import { ensureContext } from './worktree.ts';
+
+const NOTHING = { folders: [], files: [], cut: false };
 
 function folder() {
 	const path = realpathSync(mkdtempSync(join(tmpdir(), 'geordi-artifacts-')));
 	onTestFinished(() => rmSync(path, { recursive: true, force: true }));
 	return path;
 }
-
-/** Writes files, each a second newer than the one before. */
 function write(root: string, ...paths: string[]) {
-	paths.forEach((path, i) => {
+	for (const path of paths) {
 		const file = join(root, path);
 		mkdirSync(dirname(file), { recursive: true });
 		writeFileSync(file, path);
-		utimesSync(file, 1000 + i, 1000 + i);
-	});
+	}
 }
-const paths = async (path: string, limits = {}) => {
-	const { files, cut } = await listArtifacts({ path }, { ...ARTIFACT_LIMITS, ...limits });
-	return { files: files.map((file) => file.path), cut };
-};
 
-it('lists the files of the scratch folder, newest first, with size and time', async () => {
+it('lists what lies directly in a folder, by name', async () => {
 	const path = folder();
-	write(path, '.context/plan.md', '.context/shots/a b.png', 'src/main.ts');
-	expect(await listArtifacts({ path })).toEqual({
-		files: [
-			{ path: '.context/shots/a b.png', size: 22, modified: 1_001_000 },
-			{ path: '.context/plan.md', size: 16, modified: 1_000_000 }
-		],
+	write(
+		path,
+		'.context/plan.md',
+		'.context/Notes.md',
+		'.context/b/deep/x.md',
+		'.context/a b/1.png'
+	);
+	write(path, '.context/node_modules/left-pad/index.js', 'src/main.ts');
+	expect(await listArtifacts({ path }, '')).toEqual({
+		folders: ['a b', 'b', 'node_modules'],
+		files: ['Notes.md', 'plan.md'],
 		cut: false
 	});
+	expect(await listArtifacts({ path }, 'b')).toEqual({ ...NOTHING, folders: ['deep'] });
+	expect(await listArtifacts({ path }, 'b/deep')).toEqual({ ...NOTHING, files: ['x.md'] });
 });
 
-it('has nothing to list without the folder, or with only what Geordi keeps there', async () => {
+it('leaves out what Geordi keeps at the top, and Git’s own', async () => {
 	const path = folder();
-	const none = { files: [], cut: false };
-	expect(await listArtifacts({ path })).toEqual(none);
+	expect(await listArtifacts({ path }, '')).toEqual(NOTHING);
 	ensureContext(path);
-	write(path, '.context/scratchpad.md', '.context/clone/.git/config', '.context/node_modules/a.js');
-	// what a linked worktree and a submodule have instead of the folder
-	write(path, '.context/linked/.git', '.context/module/.GIT');
-	mkdirSync(join(path, '.context/empty'));
-	expect(await listArtifacts({ path })).toEqual(none);
-	// only those two files, not others by their names
-	write(path, '.context/notes/scratchpad.md', '.context/clone/.gitignore');
-	expect((await paths(path)).files.toSorted()).toEqual([
-		'.context/clone/.gitignore',
-		'.context/notes/scratchpad.md'
-	]);
+	// a clone has a folder by that name, a linked worktree a file
+	write(path, '.context/scratchpad.md', '.context/.git/config', '.context/tree/.git');
+	write(path, '.context/tree/scratchpad.md', '.context/tree/.gitignore');
+	expect(await listArtifacts({ path }, '')).toEqual({ ...NOTHING, folders: ['tree'] });
+	expect(await listArtifacts({ path }, 'tree')).toEqual({
+		...NOTHING,
+		files: ['.gitignore', 'scratchpad.md']
+	});
+	expect(await listArtifacts({ path }, '.git')).toEqual(NOTHING);
 });
 
-it('never follows a link, nor lists what is no file', async () => {
+it('never follows a link, nor lists one', async () => {
 	const path = folder();
 	const outside = folder();
-	write(outside, 'secret.txt');
-	write(path, '.context/real.txt');
+	write(outside, 'secret.txt', 'below/secret.txt');
+	write(path, '.context/real/a.txt');
 	symlinkSync(outside, join(path, '.context/folder'));
 	symlinkSync(join(outside, 'secret.txt'), join(path, '.context/file.txt'));
 	symlinkSync('.', join(path, '.context/loop'));
 	if (process.platform !== 'win32') execFileSync('mkfifo', [join(path, '.context/pipe')]);
-	expect(await paths(path)).toEqual({ files: ['.context/real.txt'], cut: false });
+	expect(await listArtifacts({ path }, '')).toEqual({ ...NOTHING, folders: ['real'] });
+	for (const asked of ['folder', 'folder/below', 'loop', 'loop/real', 'file.txt'])
+		expect(await listArtifacts({ path }, asked), asked).toEqual(NOTHING);
 
 	rmSync(join(path, '.context'), { recursive: true });
 	symlinkSync(outside, join(path, '.context'));
-	expect(await paths(path)).toEqual({ files: [], cut: false });
+	expect(await listArtifacts({ path }, '')).toEqual(NOTHING);
+	expect(await listArtifacts({ path }, 'below')).toEqual(NOTHING);
 });
 
-it('keeps what is nearest to the top, then the newest, and says that the rest is left out', async () => {
+it('has nothing to list for a path that leads out, or to no folder', async () => {
 	const path = folder();
-	write(path, '.context/top.md', '.context/cache/1', '.context/cache/2', '.context/cache/3');
-	write(path, '.context/cache/deep/newest');
-	utimesSync(join(path, '.context/cache/deep/newest'), 9000, 9000);
-	expect(await paths(path, { files: 5 })).toMatchObject({ cut: false });
-	expect(await paths(path, { files: 3 })).toEqual({
-		files: ['.context/cache/3', '.context/cache/2', '.context/top.md'],
-		cut: true
-	});
-	expect(await paths(path, { depth: 2 })).toMatchObject({
-		files: expect.not.arrayContaining(['.context/cache/deep/newest']),
-		cut: true
-	});
-	expect(await paths(path, { depth: 3 })).toMatchObject({ cut: false });
-	// top.md, cache, 1, 2, 3, deep, newest
-	expect(await paths(path, { entries: 7 })).toMatchObject({ cut: false });
-	const few = await paths(path, { entries: 4 });
-	expect(few.cut).toBe(true);
-	expect(few.files).toContain('.context/top.md');
+	write(path, '.context/a/b.md', 'src/main.ts');
+	const asked = [
+		'..',
+		'../src',
+		'a/../../src',
+		`${path}/src`,
+		'/',
+		'a/b.md',
+		'gone',
+		'a\0',
+		'.GIT'
+	];
+	for (const folder of asked)
+		expect(await listArtifacts({ path }, folder), folder).toEqual(NOTHING);
+	rmSync(join(path, '.context/a'), { recursive: true });
+	expect(await listArtifacts({ path }, 'a')).toEqual(NOTHING);
 });
 
-it('lists paths that can be shown, downloaded and opened', async () => {
+it('takes as much of a large folder as is listed from the top, and says that there is more', async () => {
+	const path = folder();
+	write(path, '.context/z/1', '.context/3', '.context/1', '.context/2');
+	expect(await listArtifacts({ path }, '', 4)).toMatchObject({ cut: false });
+	expect(await listArtifacts({ path }, '', 3)).toEqual({
+		folders: ['z'],
+		files: ['1', '2'],
+		cut: true
+	});
+	write(path, '.context/y/1');
+	expect(await listArtifacts({ path }, '', 1)).toEqual({ folders: ['y'], files: [], cut: true });
+});
+
+it('lists names that can be shown, downloaded and opened', async () => {
 	const path = folder();
 	execFileSync('git', ['init', '-q', path]);
 	ensureContext(path); // ignored by Git
 	write(path, '.context/shots/a b.md');
 	const worktree = { path, branch: 'main', adminDir: '', commonDir: '' };
-	const [file] = (await listArtifacts(worktree)).files;
-	expect(readSource(worktree, file.path)).toBe('.context/shots/a b.md');
-	expect(downloadChunk(worktree, file.path, 0)).toMatchObject({ size: file.size });
-	expect(entryIn(worktree, file.path)).toEqual({ kind: 'file', at: join(path, file.path) });
+	const [name] = (await listArtifacts(worktree, 'shots')).files;
+	const file = `.context/shots/${name}`;
+	expect(readSource(worktree, file)).toBe('.context/shots/a b.md');
+	expect(downloadChunk(worktree, file, 0)).toMatchObject({ size: 21 });
+	expect(entryIn(worktree, file)).toEqual({ kind: 'file', at: join(path, file) });
 });

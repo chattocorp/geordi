@@ -214,7 +214,7 @@ export function createWorktreeRequests(
 			case 'scratchpad':
 				return { text: readScratchpad(worktree) };
 			case 'artifacts':
-				return listArtifacts(worktree);
+				return listArtifacts(worktree, request.folder);
 			case 'diff':
 				return versions(
 					worktree,

@@ -44,7 +44,7 @@ export function fileTree<F extends { path: string }>(files: readonly F[]): TreeN
 /** The rows of a tree that are in view: everything but what is in a folded directory. */
 export function treeRows<F>(
 	nodes: readonly TreeNode<F>[],
-	folded: Pick<ReadonlySet<string>, 'has'>,
+	folded: ReadonlySet<string>,
 	depth = 0
 ): TreeRow<F>[] {
 	return nodes.flatMap((node) => {

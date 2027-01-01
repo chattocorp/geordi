@@ -23,7 +23,7 @@ import {
 } from './app.ts';
 import { complete, withRead } from './pull-stats.ts';
 import { listRequest } from './repository-lists.ts';
-import type { SessionModel } from '@geordi/protocol';
+import type { Artifacts, SessionModel } from '@geordi/protocol';
 import type { GeordiEvent } from './events/index.ts';
 import {
 	UNTITLED,
@@ -661,15 +661,44 @@ const worktreeChanges = (id: string) =>
 export type WorktreeChanges = ReturnType<ReturnType<typeof worktreeChanges>['read']>;
 
 /**
- * The files in a worktree's scratch folder, newest first; `null` until a daemon has said. A
- * view of its own, like `commands`: it can be long, and is sent only when it changes.
+ * A folder in a worktree's `.context`, by the worktree's ID and the folder's path there
+ * (`<id>`, `<id>/shots/dark`); `null` until a daemon has said. A view for each, so that only
+ * the ones someone has open are listed, again whenever the worktree's files changed.
  */
-const artifacts = (id: string) =>
-	({
-		read: () => watchers().artifacts(id),
-		also: (changed) => watchers().watch(id, changed),
+const artifacts = (key: string) => {
+	const [id, ...path] = key.split('/');
+	let listing: Artifacts | null = null;
+	return {
+		read: () => listing,
+		also: (changed) => {
+			let listed: number | undefined;
+			let loading = false;
+			let stopped = false;
+			async function load() {
+				const version = watchers().state(id)?.version ?? 0;
+				if (stopped || loading || listed === version) return;
+				listed = version;
+				loading = true;
+				try {
+					const ref = workspaces().ref(id);
+					listing = await hub().request({ kind: 'artifacts', folder: path.join('/'), ...ref });
+					if (!stopped) changed();
+				} catch {
+					// nobody could say: what was known stays
+				}
+				loading = false;
+				void load(); // the files may have changed meanwhile
+			}
+			const unwatch = watchers().watch(id, () => void load());
+			void load();
+			return () => {
+				stopped = true;
+				unwatch();
+			};
+		},
 		affects: () => false
-	}) satisfies View<unknown>;
+	} satisfies View<unknown>;
+};
 
 /** The Outline follows this checkout. No transcript, patches or PR body. */
 const pullActions = (id: string) =>

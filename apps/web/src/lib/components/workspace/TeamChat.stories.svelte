@@ -1297,22 +1297,30 @@ function saveRoom(input: RoomInput) {
 			}
 		}
 	});
-	const artifact = (path: string, minutes: number, size = 48_200) => ({
-		path: '.context/' + path,
-		size,
-		modified: Date.parse(at) - minutes * 60_000
-	});
-	const adasArtifacts: Artifacts = {
-		files: [
-			artifact('room-list-dark.png', 1),
-			artifact('mockups/rooms/narrow.png', 4),
-			artifact('mockups/rooms/wide.png', 6),
-			artifact('plan.md', 30, 812),
-			artifact('research/permissions.md', 90)
-		],
-		cut: false
-	};
-	let listings = $state<Record<string, Artifacts | null>>({});
+	/** What each folder of a `.context` with these files holds, as the daemon lists it. */
+	function folders(...paths: string[]) {
+		const listed: Record<string, Artifacts> = { '': { folders: [], files: [], cut: false } };
+		for (const path of paths.toSorted()) {
+			const parts = path.split('/');
+			parts.forEach((name, i) => {
+				const at = (listed[parts.slice(0, i).join('/')] ??= { folders: [], files: [], cut: false });
+				const names = i < parts.length - 1 ? at.folders : at.files;
+				if (!names.includes(name)) names.push(name);
+			});
+		}
+		return listed;
+	}
+	const adasFiles = [
+		'room-list-dark.png',
+		'mockups/rooms/narrow.png',
+		'mockups/rooms/wide.png',
+		'plan.md',
+		'research/permissions.md'
+	];
+	const adasArtifacts = folders(...adasFiles);
+	let listings = $state.raw<Record<string, Record<string, Artifacts> | null>>({});
+	/** The folders someone follows, each as often as it is followed. */
+	let followed: string[] = [];
 	let missingTrees = $state<string[]>([]);
 	const withArtifacts: TeamExecution = {
 		...execution,
@@ -1324,11 +1332,21 @@ function saveRoom(input: RoomInput) {
 					: live;
 			}
 		}),
-		watchArtifacts: (id) => ({
-			get current() {
-				return id in listings ? listings[id] : { files: [], cut: false };
-			}
-		})
+		watchArtifacts(id, folder) {
+			$effect(() => {
+				const key = `${id}/${folder}`;
+				followed.push(key);
+				return () => followed.splice(followed.indexOf(key), 1);
+			});
+			return {
+				get current() {
+					const listed = listings[id];
+					return listed === null
+						? null
+						: (listed?.[folder] ?? { folders: [], files: [], cut: false });
+				}
+			};
+		}
 	};
 	const artifactNavigation: NonNullable<ComponentProps<typeof TeamChat>['navigation']> = {
 		findPaths: async ({ paths }) => ({ files: paths, folders: [] }),
@@ -8491,32 +8509,26 @@ function saveRoom(input: RoomInput) {
 			pane
 				.getAllByRole('button')
 				.map((row) => row.getAttribute('aria-label') ?? row.textContent?.trim());
-		// Folders first and folded, then files, each by name: rows keep their place as files change.
-		const order = ['mockups/rooms', 'research', 'plan.md', 'room-list-dark.png'];
-		await expect(names()).toEqual(order);
-		const [oldest, ...newer] = adasArtifacts.files.toReversed();
-		listings.Ada = { ...adasArtifacts, files: [{ ...oldest, modified: Date.parse(at) }, ...newer] };
-		await tick();
-		await expect(names()).toEqual(order);
-		await userEvent.click(pane.getByRole('button', { name: 'mockups/rooms' }));
-		await expect(names().slice(0, 3)).toEqual(['mockups/rooms', 'narrow.png', 'wide.png']);
-		// A new file splits the row that stood for two folders. What was open stays open.
-		listings.Ada = {
-			...adasArtifacts,
-			files: [artifact('mockups/index.md', 0), ...adasArtifacts.files]
-		};
-		await waitFor(() =>
-			expect(names()).toEqual([
-				'mockups',
-				'rooms',
-				'narrow.png',
-				'wide.png',
-				'index.md',
-				'research',
-				'plan.md',
-				'room-list-dark.png'
-			])
-		);
+		// Folders first and folded, then files, each by name. Only what is open is followed.
+		await expect(names()).toEqual(['mockups', 'research', 'plan.md', 'room-list-dark.png']);
+		const below = () => followed.filter((key) => !key.endsWith('/')).toSorted();
+		await expect(below()).toEqual([]);
+		await userEvent.click(pane.getByRole('button', { name: 'mockups' }));
+		await userEvent.click(pane.getByRole('button', { name: 'rooms' }));
+		const open = ['mockups', 'rooms', 'narrow.png', 'wide.png'];
+		await expect(names().slice(0, 5)).toEqual([...open, 'research']);
+		await expect(below()).toEqual(['Ada/mockups', 'Ada/mockups/rooms']);
+		// Folded away with what holds it, and as it was when that opens again.
+		await userEvent.click(pane.getByRole('button', { name: 'mockups' }));
+		await expect(below()).toEqual([]);
+		await userEvent.click(pane.getByRole('button', { name: 'mockups' }));
+		await expect(names().slice(0, 4)).toEqual(open);
+		listings = { Ada: folders('mockups/index.md', ...adasFiles) };
+		await waitFor(() => expect(names().slice(0, 5)).toEqual([...open, 'index.md']));
+		// An open folder that is removed is gone, with what was open in it.
+		listings = { Ada: folders('plan.md') };
+		await waitFor(() => expect(names()).toEqual(['plan.md']));
+		await expect(below()).toEqual([]);
 		await fireEvent.contextMenu(pane.getByRole('button', { name: 'plan.md' }));
 		await userEvent.click(await canvas.findByRole('menuitem', { name: 'Show in Finder' }));
 		await expect(revealNotes).toHaveBeenCalledWith({
@@ -8541,7 +8553,7 @@ function saveRoom(input: RoomInput) {
 		missingTrees = [];
 		listings = {
 			Ada: adasArtifacts,
-			Grace: { files: [artifact('permissions-dialog.png', 2)], cut: true }
+			Grace: { '': { folders: [], files: ['permissions-dialog.png'], cut: true } }
 		};
 	}}
 	play={async ({ canvas, userEvent }) => {
@@ -8561,10 +8573,10 @@ function saveRoom(input: RoomInput) {
 		await tick();
 		await expect(pane.getByRole('button', { name: 'plan.md' })).toBeVisible();
 		// Only one checkout has files: no headings.
-		listings = { Ada: adasArtifacts, Grace: { files: [], cut: false } };
+		listings = { Ada: adasArtifacts, Grace: folders() };
 		await waitFor(() => expect(pane.queryByRole('button', { name: /^Ada · rooms/ })).toBeNull());
 		// Nothing is left to show.
-		const none = { files: [], cut: false };
+		const none = folders();
 		const gone = () =>
 			waitFor(() => expect(canvas.queryByRole('tab', { name: 'Artifacts' })).toBeNull());
 		listings = { Ada: none, Grace: none };
@@ -8579,10 +8591,40 @@ function saveRoom(input: RoomInput) {
 		await gone();
 		missingTrees = [];
 		await canvas.findByRole('tab', { name: 'Artifacts', selected: false });
-		// Everything lies too deep to be listed: the tab says so.
-		listings = { Ada: none, Grace: { files: [], cut: true } };
-		await userEvent.click(canvas.getByRole('tab', { name: 'Artifacts' }));
-		await expect(await canvas.findByText('Not all files are shown.')).toBeVisible();
+	}}
+>
+	<TeamChat {...rooms} execution={withArtifacts} navigation={artifactNavigation} />
+</Story>
+
+<Story
+	name="Artifacts in a large folder"
+	asChild
+	beforeEach={() => {
+		const frames = Array.from(
+			{ length: 5000 },
+			(_, i) => `frame-${String(i).padStart(4, '0')}.png`
+		);
+		listings = {
+			Ada: {
+				'': { folders: ['frames'], files: ['plan.md'], cut: false },
+				frames: { folders: [], files: frames, cut: true }
+			}
+		};
+	}}
+	play={async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole('tab', { name: 'Artifacts' }));
+		const panel = await canvas.findByRole('tabpanel', { name: 'Artifacts' });
+		await userEvent.click(within(panel).getByRole('button', { name: 'frames' }));
+		const rows = () => panel.querySelectorAll('li button').length;
+		// Drawn some at a time, more as the end comes near.
+		await waitFor(() => expect(rows()).toBeGreaterThan(100));
+		await expect(rows()).toBeLessThan(1000);
+		await expect(within(panel).queryByText('Not all files are shown.')).toBeNull();
+		const before = rows();
+		const scroller = panel.querySelector('.scroller')!;
+		scroller.scrollTop = scroller.scrollHeight;
+		await waitFor(() => expect(rows()).toBeGreaterThan(before));
+		await expect(rows()).toBeLessThan(2000);
 	}}
 >
 	<TeamChat {...rooms} execution={withArtifacts} navigation={artifactNavigation} />
@@ -8599,10 +8641,7 @@ function saveRoom(input: RoomInput) {
 		await userEvent.click(
 			within(tab.closest('[draggable]') as HTMLElement).getByRole('button', { name: 'Close' })
 		);
-		listings.Ada = {
-			...adasArtifacts,
-			files: [artifact('new.png', 0), ...adasArtifacts.files]
-		};
+		listings = { Ada: folders('new.png', ...adasFiles) };
 		await waitFor(() => expect(canvas.queryByRole('tab', { name: 'Artifacts' })).toBeNull());
 		const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 		await fireEvent.keyDown(document.body, { code: 'KeyK', key: 'k', metaKey: mac, ctrlKey: !mac });

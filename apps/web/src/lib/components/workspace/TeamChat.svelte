@@ -736,8 +736,10 @@
 		owners.flatMap(({ worktreeId: tree }): ArtifactTree[] => {
 			const run = runs[tree];
 			const list = run?.artifacts.current;
-			if (!list || run?.live.current?.missing || !(list.files.length || list.cut)) return [];
-			return [{ tree, label: checkoutLabel(tree), list, files: navigationFor.links(tree) }];
+			const count = list ? list.folders.length + list.files.length : 0;
+			if (!run || run.live.current?.missing || !count) return [];
+			const files = navigationFor.links(tree);
+			return [{ tree, label: checkoutLabel(tree), count, watch: run.watchFolder, files }];
 		})
 	);
 	/** Whether a checkout has yet to say what it holds. */

@@ -506,8 +506,7 @@ export const watchers = lazy(() =>
 				release: ref.then((ref) => hub().request({ kind: 'release', ...ref })).catch(() => null),
 				scratchpad: ref
 					.then((ref) => hub().request({ kind: 'scratchpad', ...ref }))
-					.catch(() => null),
-				artifacts: ref.then((ref) => hub().request({ kind: 'artifacts', ...ref })).catch(() => null)
+					.catch(() => null)
 			};
 		}
 	)

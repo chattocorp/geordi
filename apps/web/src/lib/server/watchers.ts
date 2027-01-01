@@ -1,11 +1,4 @@
-import { isDeepStrictEqual } from 'node:util';
-import type {
-	Artifacts,
-	DaemonResults,
-	ReleasePlan,
-	RepoConfig,
-	WorktreeRef
-} from '@geordi/protocol';
+import type { DaemonResults, ReleasePlan, RepoConfig, WorktreeRef } from '@geordi/protocol';
 import type { Standings, WorktreeStanding } from './standings.ts';
 import type { Dispatch } from './workspaces.ts';
 
@@ -28,8 +21,6 @@ export type Details = {
 	release: Promise<ReleasePlan | null>;
 	/** `null` if the daemon couldn't say: what was known stays. */
 	scratchpad: Promise<WatchedState['scratchpad']>;
-	/** As with the scratchpad. */
-	artifacts: Promise<Artifacts | null>;
 };
 
 const unknown: WorktreeStanding = {
@@ -62,7 +53,6 @@ export function createWatchers(
 		config: RepoConfig | null;
 		release: ReleasePlan | null;
 		scratchpad: WatchedState['scratchpad'];
-		artifacts: Artifacts | null;
 		releasePending: boolean;
 		configPending: boolean;
 		/** The look at the worktree's files the details were last loaded for. */
@@ -101,12 +91,9 @@ export function createWatchers(
 			Object.assign(entry, patch);
 			for (const viewer of entry.viewers) viewer();
 		};
-		const { config, release, scratchpad, artifacts } = loadDetails(worktreeId);
+		const { config, release, scratchpad } = loadDetails(worktreeId);
 		void Promise.all([
 			scratchpad.then((scratchpad) => scratchpad !== null && publish({ scratchpad })),
-			artifacts.then((artifacts) => {
-				if (artifacts && !isDeepStrictEqual(artifacts, entry.artifacts)) publish({ artifacts });
-			}),
 			config.then((config) => publish({ config, configPending: false })),
 			release.then((release) => publish({ release, releasePending: false }))
 		]).finally(() => {
@@ -136,7 +123,6 @@ export function createWatchers(
 					config: null,
 					release: null,
 					scratchpad: null,
-					artifacts: null,
 					releasePending: true,
 					configPending: true,
 					loading: false
@@ -178,13 +164,6 @@ export function createWatchers(
 				configPending
 			};
 		},
-
-		/**
-		 * The files in the worktree's scratch folder; `null` until a daemon has said, or if
-		 * nobody is looking. Apart from `state`, which is sent along with a conversation every
-		 * time that changes: this can be a thousand files.
-		 */
-		artifacts: (worktreeId: string) => watched.get(worktreeId)?.artifacts ?? null,
 
 		/** A daemon (re)connected: it watches nothing until told. */
 		resync: sync

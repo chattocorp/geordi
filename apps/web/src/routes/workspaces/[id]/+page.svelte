@@ -232,7 +232,8 @@
 							? restoreWorktree
 							: undefined}
 						execution={{
-							watchArtifacts: (key) => follow<Artifacts | null>('artifacts', () => key),
+							watchArtifacts: (key, folder) =>
+								follow<Artifacts | null>('artifacts', () => (folder ? `${key}/${folder}` : key)),
 							watchSessions: (key) => follow<WorkspaceLive>('workspace', key),
 							listBranches,
 							setBase,

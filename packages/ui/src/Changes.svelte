@@ -7,9 +7,9 @@
 	import FittedPath from './FittedPath.svelte';
 	import RowLabel from './RowLabel.svelte';
 	import ViewedToggle from './ViewedToggle.svelte';
-	import type { Attachment } from 'svelte/attachments';
 	import type { Snippet } from 'svelte';
 	import { fileTree, treeRows, type TreeRow } from './tree.ts';
+	import { nearEnd, PAGE } from './near-end.ts';
 	import { bySection, type Section } from './sections.ts';
 	import type { Changes, FileChange, RepoSection } from '@geordi/protocol';
 
@@ -127,28 +127,14 @@
 	const levelOf = (row: Row) =>
 		row.kind === 'section' ? 0 : 'depth' in row ? row.depth : groups.length > 1 ? 1 : 0;
 
-	/**
-	 * A branch may change thousands of files: rows are drawn some hundred at a time, more as
-	 * the end of what is drawn comes near. (Not a virtualized list: one broke as the page
-	 * rendered another workspace in the background.)
-	 */
-	const PAGE = 200;
+	/** A branch may change thousands of files: they are drawn some at a time. */
 	let drawn = $state(PAGE);
 	// shown another way, it starts again from the top
 	$effect.pre(() => {
 		void view;
 		drawn = PAGE;
 	});
-	const more: Attachment<HTMLElement> = (node) => {
-		const observer = new IntersectionObserver(
-			(entries) => {
-				if (entries.some((entry) => entry.isIntersecting)) drawn += PAGE;
-			},
-			{ root: node.closest('.scroller'), rootMargin: '600px' }
-		);
-		observer.observe(node);
-		return () => observer.disconnect();
-	};
+	const more = nearEnd(() => (drawn += PAGE));
 	const views: { value: View; label: string; icon: string }[] = [
 		{ value: 'list', label: 'As a list', icon: 'icon-[lucide--list]' },
 		{ value: 'tree', label: 'As a tree', icon: 'icon-[lucide--list-tree]' }
