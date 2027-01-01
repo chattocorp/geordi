@@ -486,7 +486,7 @@
 	);
 	const retained = $derived.by(() => {
 		const kept = forgetEndedTerminals(saved, terminals, starting);
-		return artifacts.length || artifactsPending ? kept : sendTabBack(kept, 'artifacts');
+		return artifacts.length || artifactsPending ? kept : sendTabBack(kept, 'artifacts', exists);
 	});
 	const areas = $derived(restorePanes(retained, exists, terminals, closing));
 	const { main, side: sideLayout } = $derived(areas);

@@ -78,12 +78,34 @@ describe('restoring Team Chat panes', () => {
 	it.each(['main', 'side'] as const)('keeps a tab’s place in %s, but not in front', (area) => {
 		const first = area === 'main' ? 'chat' : 'outline';
 		const layout = { main, side, [area]: open(singleGroup([first, 'artifacts']), 'artifacts') };
-		const back = sendTabBack(layout, 'artifacts');
+		const back = sendTabBack(layout, 'artifacts', () => true);
 		expect(groupsOf(back[area]!)[0]).toMatchObject({ tabs: [first, 'artifacts'], active: first });
-		expect(sendTabBack(back, 'artifacts')).toBe(back);
+		expect(sendTabBack(back, 'artifacts', () => true)).toBe(back);
 		const alone = { main, side: splitOf('column', 0.5, side, singleGroup(['artifacts'])) };
-		expect(sendTabBack(alone, 'artifacts')).toBe(alone);
+		expect(sendTabBack(alone, 'artifacts', () => true)).toBe(alone);
 	});
+
+	const file = 'source:tree:plan.md';
+	it.each([
+		['main', ['chat', 'artifacts', file], 'artifacts', file, 'chat'],
+		['main', ['chat', 'artifacts', file], file, file, 'chat'],
+		['side', ['outline', 'scratchpad', 'artifacts'], 'artifacts', 'scratchpad', 'outline'],
+		['side', ['outline', 'scratchpad', 'artifacts'], 'scratchpad', 'scratchpad', 'outline'],
+		['side', ['outline', 'artifacts', shell], 'artifacts', 'scratchpad', shell]
+	] as const)(
+		'stays behind in %s when it fills again: %j, %s in front, without %s',
+		(area, tabs, active, unavailable, front) => {
+			const layout = { main, side, [area]: open(singleGroup([...tabs]), active) };
+			const has = (artifacts: boolean) => (tab: string) =>
+				tab === 'artifacts' ? artifacts : tab !== unavailable;
+			const emptied = sendTabBack(layout, 'artifacts', has(false));
+			for (const filled of [false, true]) {
+				const shown = restorePanes(emptied, has(filled), new Map(), new Set())[area];
+				expect(groupsOf(shown)[0].active).toBe(front);
+				expect(tabsOf(shown).includes('artifacts')).toBe(filled);
+			}
+		}
+	);
 
 	it('restores a legacy Work sidebar without keeping unavailable tabs', () => {
 		const areas = restorePanes(

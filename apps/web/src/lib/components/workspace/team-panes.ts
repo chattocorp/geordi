@@ -37,9 +37,14 @@ export function forgetEndedTerminals(
 }
 
 /** A tab that went by itself keeps its place, but must not come back in front by itself. */
-export function sendTabBack(saved: Arrangement, tab: string): Arrangement {
-	const main = sendBack(saved.main, tab);
-	const side = saved.side && sendBack(saved.side, tab);
+export function sendTabBack(
+	saved: Arrangement,
+	tab: string,
+	available: (tab: string) => boolean
+): Arrangement {
+	const exists = (other: string) => !!terminalOf(other) || available(other);
+	const main = sendBack(saved.main, tab, exists);
+	const side = saved.side && sendBack(saved.side, tab, exists);
 	return main === saved.main && side === saved.side ? saved : { ...saved, main, side };
 }
 
