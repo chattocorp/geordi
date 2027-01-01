@@ -35,7 +35,14 @@ describe('restoring Team Chat panes', () => {
 		]);
 		const areas = restorePanes(saved, () => true, terminals, new Set([terminalTab('a', 'ending')]));
 		expect(tabsOf(areas.main)).toEqual(['chat', terminalTab('a', 'other')]);
-		expect(tabsOf(areas.side)).toEqual(['outline', shell, log, 'changes', 'scratchpad']);
+		expect(tabsOf(areas.side)).toEqual([
+			'outline',
+			shell,
+			log,
+			'changes',
+			'scratchpad',
+			'artifacts'
+		]);
 	});
 
 	it('puts notes beside the Outline and preserves a moved Changes tab', () => {
@@ -47,9 +54,24 @@ describe('restoring Team Chat panes', () => {
 		expect(tabsOf(areas.main)).toEqual(['chat', 'changes']);
 		expect(groupsOf(areas.side).map((group) => group.tabs)).toEqual([
 			['diff'],
-			['outline', 'scratchpad']
+			['outline', 'scratchpad', 'artifacts']
 		]);
 		expect(tabsOf(layout.main)).toContain('turn');
+	});
+
+	it('adds Artifacts to a layout from before it, behind the tab in front, and keeps it where it was moved', () => {
+		const before = { main, side: open(singleGroup(['outline', 'scratchpad']), 'scratchpad') };
+		const added = restorePanes(before, () => true, new Map(), new Set());
+		expect(groupsOf(added.side)[0]).toMatchObject({
+			tabs: ['outline', 'scratchpad', 'changes', 'artifacts'],
+			active: 'scratchpad'
+		});
+		const moved = { main: singleGroup(['chat', 'artifacts']), side };
+		const kept = restorePanes(moved, () => true, new Map(), new Set());
+		expect(tabsOf(kept.main)).toEqual(['chat', 'artifacts']);
+		expect(tabsOf(kept.side)).not.toContain('artifacts');
+		const gone = restorePanes(moved, (tab) => tab !== 'artifacts', new Map(), new Set());
+		expect(tabsOf(gone.main)).toEqual(['chat']);
 	});
 
 	it('restores a legacy Work sidebar without keeping unavailable tabs', () => {
@@ -93,8 +115,8 @@ describe('changing Team Chat panes', () => {
 
 	it('keeps required tabs open', () => {
 		expect(
-			['chat', 'outline', 'changes', 'scratchpad', 'diff', shell, log].filter(closable)
-		).toEqual(['scratchpad', 'diff', shell, log]);
+			['chat', 'outline', 'changes', 'scratchpad', 'artifacts', 'diff', shell, log].filter(closable)
+		).toEqual(['scratchpad', 'artifacts', 'diff', shell, log]);
 	});
 });
 

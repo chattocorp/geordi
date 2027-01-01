@@ -329,7 +329,8 @@ it, perhaps you.
   is the sidebar's fixed first tab: Todo, Team and Work, whose rows (one for each
   worktree or pull request, or for both together: `outlineWork`; before them the linked
   issues, `OutlineIssues`) hold changes, tasks, release notes, agents and next actions. Rows are addressed by the
-  paths in `outline-rows.ts`: to lead to one, `jump` there.
+  paths in `outline-rows.ts`: to lead to one, `jump` there. Beside it are Changes, Scratchpad
+  (FDR-021) and `Artifacts`, the files in each checkout's `.context` (the `artifacts` view).
   `TeamRun` follows a checkout independently of its row. The main and side areas use
   `Panes` and `#lib/layout.ts`. Tab arrangements are per-browser preferences.
 - **Diffs** are rendered by `@geordi/ui/DiffView.svelte` with `@pierre/diffs`

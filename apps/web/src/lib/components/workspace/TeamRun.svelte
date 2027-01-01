@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import type { DaemonResults } from '@geordi/protocol';
+	import type { Artifacts, DaemonResults } from '@geordi/protocol';
 	import type { WorkspaceLive, WorktreeRun } from '#lib/server/views.ts';
 	import type { TaskCommands } from './task-runner.svelte.ts';
 	export type TeamExecution = TaskCommands & {
@@ -13,6 +13,8 @@
 		setBase: (args: { workspaceId: string; base: string | null }) => Promise<unknown>;
 		watchSessions?: (key: () => string | undefined) => { current?: WorkspaceLive };
 		watch: (id: string) => { current?: WorktreeRun; error?: { message: string } | null };
+		/** The files in a checkout's `.context`; `null` while the daemon has not said. */
+		watchArtifacts?: (id: string) => { current?: Artifacts | null };
 		startTerminal: (args: {
 			workspaceId: string;
 			terminal: string;
@@ -54,6 +56,18 @@
 		execution.watchSessions?.(() => (searching ? id : undefined))
 	);
 	export const live = untrack(() => execution.watch(id));
+	const listing = untrack(() => execution.watchArtifacts?.(id));
+	let listed: Artifacts | undefined;
+	/** The last known files stay while a restarted forge waits for the daemon. */
+	const known = $derived.by(() => {
+		if (listing?.current) listed = listing.current;
+		return listed;
+	});
+	export const artifacts = {
+		get current() {
+			return known;
+		}
+	};
 	export const releaseEditor = new ReleaseEditor();
 	export function saveNote(path: string, original: string, body: string) {
 		return execution.editReleaseNote({ workspaceId: id, path, original, body });

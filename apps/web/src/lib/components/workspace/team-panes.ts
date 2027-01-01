@@ -60,7 +60,7 @@ export function restorePanes(
 	for (const tab of tabsOf(main)) placed.add(tab);
 	side = add(side, 'outline', undefined, true);
 	const home = groupsOf(side).find((group) => group.tabs.includes('outline'))?.id;
-	for (const tab of ['changes', 'scratchpad'])
+	for (const tab of ['changes', 'scratchpad', 'artifacts'])
 		if (available(tab) && !placed.has(tab)) side = add(side, tab, home);
 	return { main, side };
 }

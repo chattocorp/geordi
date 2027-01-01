@@ -5,7 +5,13 @@
 	import { expect, fireEvent, fn, mocked, userEvent, waitFor, within } from 'storybook/test';
 	import HarnessPicker from './HarnessPicker.svelte';
 	import ContextMeter from './ContextMeter.svelte';
-	import { PERMISSION_MODES, type CodexLogin, type Harness, type Preset } from '@geordi/protocol';
+	import {
+		PERMISSION_MODES,
+		type Artifacts,
+		type CodexLogin,
+		type Harness,
+		type Preset
+	} from '@geordi/protocol';
 	import { setViewed } from '#lib/viewed.svelte.ts';
 	import { addComment, draftComments, dropComments } from '#lib/review-draft.svelte.ts';
 	import ContextMenu from '#lib/ui/ContextMenu.svelte';
@@ -1281,6 +1287,8 @@ function saveRoom(input: RoomInput) {
 				localStorage.removeItem('geordi:team-layout:' + id);
 				localStorage.removeItem('geordi:work:' + id);
 				localStorage.removeItem('geordi:team-scratchpad:' + id);
+				localStorage.removeItem('geordi:team-artifacts-closed:' + id);
+				localStorage.removeItem('geordi:artifact-folds:' + id);
 				for (const key of Object.keys(localStorage)) {
 					if (key.startsWith('geordi:outline:' + id)) localStorage.removeItem(key);
 				}
@@ -1289,6 +1297,42 @@ function saveRoom(input: RoomInput) {
 			}
 		}
 	});
+	const artifact = (path: string, minutes: number, size = 48_200) => ({
+		path: '.context/' + path,
+		size,
+		modified: Date.parse(at) - minutes * 60_000
+	});
+	const adasArtifacts: Artifacts = {
+		files: [
+			artifact('room-list-dark.png', 1),
+			artifact('mockups/rooms/narrow.png', 4),
+			artifact('mockups/rooms/wide.png', 6),
+			artifact('plan.md', 30, 812),
+			artifact('research/permissions.md', 90)
+		],
+		cut: false
+	};
+	let listings = $state<Record<string, Artifacts | null>>({});
+	const withArtifacts: TeamExecution = {
+		...execution,
+		watchArtifacts: (id) => ({
+			get current() {
+				return id in listings ? listings[id] : { files: [], cut: false };
+			}
+		})
+	};
+	const artifactNavigation: NonNullable<ComponentProps<typeof TeamChat>['navigation']> = {
+		findPaths: async ({ paths }) => ({ files: paths, folders: [] }),
+		openFolder: async () => {},
+		openPage: async () => {},
+		openFile: async () => {},
+		revealFile: revealNotes,
+		getSource: ({ path }) => ({
+			current: { content: '# ' + path },
+			refresh: async () => {}
+		}),
+		getTurnFile: async () => null
+	};
 	const firstChat = $state<ComponentProps<typeof TeamChat>['chat']>({
 		members: [{ ...members[0], status: 'idle' }],
 		posts: [],
@@ -8421,6 +8465,120 @@ function saveRoom(input: RoomInput) {
 	{#key outlineWorkspace}
 		<TeamChat {...longOutline} id={outlineWorkspace} />
 	{/key}
+</Story>
+
+<Story
+	name="Artifacts"
+	asChild
+	beforeEach={() => {
+		listings = { Ada: adasArtifacts };
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const tab = await canvas.findByRole('tab', { name: 'Artifacts' });
+		await expect(tab).toHaveAttribute('aria-selected', 'false');
+		await userEvent.click(tab);
+		const pane = within(await canvas.findByRole('tabpanel', { name: 'Artifacts' }));
+		const names = () =>
+			pane
+				.getAllByRole('button')
+				.map((row) => row.getAttribute('aria-label') ?? row.textContent?.trim());
+		// Newest first, folders folded and placed by their newest file.
+		await expect(names()).toEqual(['room-list-dark.png', 'mockups/rooms', 'plan.md', 'research']);
+		await userEvent.click(pane.getByRole('button', { name: 'mockups/rooms' }));
+		await expect(names().slice(1, 4)).toEqual(['mockups/rooms', 'narrow.png', 'wide.png']);
+		// A new file splits the row that stood for two folders. What was open stays open.
+		listings.Ada = {
+			...adasArtifacts,
+			files: [artifact('mockups/index.md', 0), ...adasArtifacts.files]
+		};
+		await waitFor(() =>
+			expect(names()).toEqual([
+				'mockups',
+				'index.md',
+				'rooms',
+				'narrow.png',
+				'wide.png',
+				'room-list-dark.png',
+				'plan.md',
+				'research'
+			])
+		);
+		await fireEvent.contextMenu(pane.getByRole('button', { name: 'plan.md' }));
+		await userEvent.click(await canvas.findByRole('menuitem', { name: 'Show in Finder' }));
+		await expect(revealNotes).toHaveBeenCalledWith({
+			workspaceId: 'Ada',
+			path: '.context/plan.md'
+		});
+		await userEvent.click(pane.getByRole('button', { name: 'plan.md' }));
+		await expect(await canvas.findByRole('tab', { name: /^plan\.md/ })).toHaveAttribute(
+			'aria-selected',
+			'true'
+		);
+	}}
+>
+	<TeamChat {...rooms} execution={withArtifacts} navigation={artifactNavigation} />
+	<ContextMenu />
+</Story>
+
+<Story
+	name="Artifacts of several checkouts"
+	asChild
+	beforeEach={() => {
+		listings = {
+			Ada: adasArtifacts,
+			Grace: { files: [artifact('permissions-dialog.png', 2)], cut: true }
+		};
+	}}
+	play={async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole('tab', { name: 'Artifacts' }));
+		const pane = within(await canvas.findByRole('tabpanel', { name: 'Artifacts' }));
+		const lead = pane.getByRole('button', { name: /^Ada · rooms/ });
+		const grace = pane.getByRole('button', { name: /^feat\/room-permissions/ });
+		await expect(pane.getByText('Not all files are shown.')).toBeVisible();
+		await userEvent.click(lead);
+		await expect(pane.queryByRole('button', { name: 'plan.md' })).toBeNull();
+		await userEvent.click(grace);
+		await expect(pane.queryByText('Not all files are shown.')).toBeNull();
+		await userEvent.click(lead);
+		await userEvent.click(grace);
+		// A forge that restarted knows nothing yet: the files stay.
+		listings = { Ada: null, Grace: null };
+		await tick();
+		await expect(pane.getByRole('button', { name: 'plan.md' })).toBeVisible();
+		// Only one checkout has files: no headings.
+		listings = { Ada: adasArtifacts, Grace: { files: [], cut: false } };
+		await waitFor(() => expect(pane.queryByRole('button', { name: /^Ada · rooms/ })).toBeNull());
+		// Nothing is left to show.
+		listings = { Ada: { files: [], cut: false }, Grace: { files: [], cut: false } };
+		await waitFor(() => expect(canvas.queryByRole('tab', { name: 'Artifacts' })).toBeNull());
+	}}
+>
+	<TeamChat {...rooms} execution={withArtifacts} navigation={artifactNavigation} />
+</Story>
+
+<Story
+	name="Closed Artifacts stay closed"
+	asChild
+	beforeEach={() => {
+		listings = { Ada: adasArtifacts };
+	}}
+	play={async ({ canvas, userEvent }) => {
+		const tab = await canvas.findByRole('tab', { name: 'Artifacts' });
+		await userEvent.click(
+			within(tab.closest('[draggable]') as HTMLElement).getByRole('button', { name: 'Close' })
+		);
+		listings.Ada = {
+			...adasArtifacts,
+			files: [artifact('new.png', 0), ...adasArtifacts.files]
+		};
+		await waitFor(() => expect(canvas.queryByRole('tab', { name: 'Artifacts' })).toBeNull());
+		const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+		await fireEvent.keyDown(document.body, { code: 'KeyK', key: 'k', metaKey: mac, ctrlKey: !mac });
+		await userEvent.click(await canvas.findByRole('option', { name: /^Artifacts/ }));
+		await canvas.findByRole('tab', { name: 'Artifacts', selected: true });
+	}}
+>
+	<TeamChat {...rooms} execution={withArtifacts} navigation={artifactNavigation} />
 </Story>
 
 <Story

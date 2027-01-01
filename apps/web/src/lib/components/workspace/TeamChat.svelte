@@ -117,7 +117,9 @@
 	import TeamThread, { type ThreadTarget, type WatchThread } from './TeamThread.svelte';
 	import TeamMessages from './TeamMessages.svelte';
 	import ReferenceMenu from './ReferenceMenu.svelte';
+	import Loading from '@geordi/ui/Loading.svelte';
 	import Scratchpad from './Scratchpad.svelte';
+	import Artifacts, { type ArtifactTree } from './Artifacts.svelte';
 	import {
 		arrangementFor,
 		conversationFor,
@@ -412,6 +414,7 @@
 			];
 		}
 	);
+	const sourceTab = (tree: string, path: string) => 'source:' + tree + ':' + path;
 	const sources = new SvelteMap<string, { tree: string; path: string; line?: number }>();
 	let turn = $state.raw<TurnChanges & { workspaceId: string; label: string }>();
 	const threadPositions = new Map<number, number>();
@@ -433,7 +436,7 @@
 			let known = fileCache.get(tree);
 			if (known) return known;
 			const source = (path: string, line?: number) => {
-				const key = 'source:' + tree + ':' + path;
+				const key = sourceTab(tree, path);
 				sources.set(key, { tree, path, line });
 				selectTab(key);
 			};
@@ -470,6 +473,7 @@
 		if (tab === 'chat' || tab === 'outline') return true;
 		if (tab === 'diff' || tab === 'changes') return !!diff;
 		if (tab === 'scratchpad') return scratchpadShown;
+		if (tab === 'artifacts') return artifactsShown;
 		return false;
 	}
 	const terminals = $derived(
@@ -546,6 +550,7 @@
 			snapshots.delete(key);
 			if (key === 'turn') turn = undefined;
 			if (key === 'scratchpad') scratchpadTab.current = { ...scratchpadTab.current, open: false };
+			if (key === 'artifacts') artifactsClosed.current = true;
 		}
 		for (const { key, at } of changes.shells) {
 			const start = starting.get(key);
@@ -715,6 +720,34 @@
 	function showScratchpad() {
 		scratchpadTab.current = { ...scratchpadTab.current, open: true };
 		selectTab('scratchpad');
+	}
+	// Agents write there all the time: the tab is there once files are, never in front by
+	// itself, and closed it stays closed until the person asks for it.
+	const artifactsClosed = persisted(
+		untrack(() => `geordi:team-artifacts-closed:${id}`),
+		false
+	);
+	const artifacts = $derived(
+		owners.flatMap(({ worktreeId: tree }): ArtifactTree[] => {
+			const list = runs[tree]?.artifacts.current;
+			if (!list?.files.length) return [];
+			return [{ tree, label: checkoutLabel(tree), list, files: navigationFor.links(tree) }];
+		})
+	);
+	/** A tab that was there keeps its place until every checkout has said what it holds. */
+	const artifactsShown = $derived(
+		!artifactsClosed.current &&
+			(artifacts.length > 0 ||
+				(!!execution?.watchArtifacts &&
+					[saved.main, saved.side].some((area) => area && tabsOf(area).includes('artifacts')) &&
+					owners.some(({ worktreeId: tree }) => {
+						const run = runs[tree];
+						return !run?.artifacts.current && run?.live.current?.available !== false;
+					})))
+	);
+	function showArtifacts() {
+		artifactsClosed.current = false;
+		selectTab('artifacts');
 	}
 	// What this window wrote comes back from the file, perhaps after the tab closed.
 	const written = new SvelteSet<string>();
@@ -1425,6 +1458,14 @@
 			});
 		if (scratchpad)
 			result.push({ group: 'Windows', id: 'scratchpad', label: 'Scratchpad', run: showScratchpad });
+		if (artifacts.length)
+			result.push({
+				group: 'Windows',
+				id: 'artifacts',
+				label: 'Artifacts',
+				keywords: 'files .context screenshots',
+				run: showArtifacts
+			});
 		if (turn)
 			result.push({
 				group: 'Windows',
@@ -1828,6 +1869,14 @@
 		{#if scratchpad}
 			<Scratchpad bind:this={pad} workspaceId={id} text={scratchpad.text} onsave={saveScratchpad} />
 		{/if}
+	{:else if key === 'artifacts'}
+		{#if artifacts.length}
+			<Artifacts
+				{id}
+				trees={artifacts}
+				isActive={(tree, path) => panes.some((pane) => pane.active === sourceTab(tree, path))}
+			/>
+		{:else}<Loading label="Loading the files…" />{/if}
 	{:else if key === 'chat'}
 		{#if welcome}
 			<div class="scroller flex min-h-0 flex-1 flex-col px-5">

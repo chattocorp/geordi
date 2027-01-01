@@ -4,7 +4,7 @@
 	import { snoozeAndNavigate } from '#lib/components/workspace/afar.svelte.ts';
 	import { getShowSnoozed } from '#lib/components/settings.svelte.ts';
 	import { RETRY } from '@geordi/ui/actions';
-	import type { CodexLogin } from '@geordi/protocol';
+	import type { Artifacts, CodexLogin } from '@geordi/protocol';
 	import { page } from '$app/state';
 	import { afterNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -232,6 +232,7 @@
 							? restoreWorktree
 							: undefined}
 						execution={{
+							watchArtifacts: (key) => follow<Artifacts | null>('artifacts', () => key),
 							watchSessions: (key) => follow<WorkspaceLive>('workspace', key),
 							listBranches,
 							setBase,

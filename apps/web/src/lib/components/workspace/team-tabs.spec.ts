@@ -21,7 +21,7 @@ describe('Team Chat tabs', () => {
 		expect(arrangementFor(chat.areas, selection)).toMatchObject(selection);
 	});
 
-	it.each(['changes', 'scratchpad'])('opens %s beside Outline unless moved', (tab) => {
+	it.each(['changes', 'scratchpad', 'artifacts'])('opens %s beside Outline unless moved', (tab) => {
 		const split = splitOf('column', 0.5, singleGroup(['turn']), side);
 		const opened = revealTab({ main, side: split }, tab);
 		expect(opened.inSide).toBe(true);
